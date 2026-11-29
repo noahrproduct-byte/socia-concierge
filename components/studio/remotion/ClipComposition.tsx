@@ -921,6 +921,29 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         );
       })}
       </PictureShift>
+      {/* A wall of clips over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts): each tile
+          is one of the project's clips from its own in point, muted; the cut underneath keeps the sound. */}
+      {edl.grid && (() => {
+        const g = edl.grid;
+        const frames = Math.min(tl.durationFrames, Math.max(1, secToFrames(g.sec)));
+        const gap = Math.round(edl.width * 0.008);
+        return (
+          <Sequence from={0} durationInFrames={frames} name={`grid · ${g.cols} by ${g.rows}`}>
+            <AbsoluteFill style={{ background: "#000", display: "grid", gridTemplateColumns: `repeat(${g.cols}, 1fr)`, gridTemplateRows: `repeat(${g.rows}, 1fr)`, gap, padding: gap }}>
+              {g.tiles.map((t, k) => {
+                const src = sources[t.clipId];
+                // A tile never runs past its clip: a short clip holds its last frame rather than going black.
+                const tileFrames = src ? Math.max(1, Math.min(frames, secToFrames(Math.max(0.2, src.durationSec - t.in)))) : 0;
+                return (
+                  <div key={k} style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0 }}>
+                    {src && <ShotVideo preview={Boolean(preview)} src={src.url} trimBefore={secToFrames(t.in)} frames={tileFrames} effects={undefined} cssFilter={lookCssFilter(theme?.color.grade)} muted volume={0} objectFit="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+                  </div>
+                );
+              })}
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })()}
       {bars > 0 && <Letterbox px={bars} />}
       {theme?.layout.progressBar && <ProgressBar total={tl.durationFrames} color={theme.color.accent} />}
       {hasLowerThird && theme && edl.lowerThird && (

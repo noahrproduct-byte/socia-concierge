@@ -96,7 +96,10 @@ const forEdl = (cs: StudioClip[]): ClipForEdl[] => cs.map((c) => ({ id: c.id, po
 /** SOCIA's cut of the first post. */
 export function edl(durationSec: number): Edl {
   const d = Math.max(8, durationSec);
+  // ?grid=1 shows the opening as a 3 by 3 wall of the fixture clips (lib/studioClips/grid.ts).
+  const wall = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("grid") === "1";
   return {
+    ...(wall ? { grid: { cols: 3, rows: 3, sec: 6, tiles: ["c1", "c2", "c3", "c2", "c3", "c1", "c3", "c1", "c2"].map((clipId, i) => ({ clipId, in: (i * 0.7) % 4 })) } } : {}),
     version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 8, max: 15 },
     segments: [
       { id: "s1", clipId: "c1", in: 0.4, out: 3.6, role: "opener", note: "the cheese pull and the spoken hook" },

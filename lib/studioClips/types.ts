@@ -361,6 +361,8 @@ export type Edl = {
   cleanSound?: boolean;
   /** Editor V2: font, brand accent, text background and caption style (lib/studioClips/style.ts). Absent = the original look. */
   style?: EdlStyle;
+  /** Several clips on screen at once over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts). */
+  grid?: import("./grid").EdlGrid;
   /** A cut made from a written brief and/or a reference video (lib/studioClips/reference.ts): what it follows, so Regenerate follows it too. */
   brief?: EdlBrief;
   /** The ending in big type in the middle of the frame: the place, the ask, the website. */

@@ -19,6 +19,7 @@ import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
+import { gridFromClips } from "./grid";
 import { pickStyle, speechShare, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
@@ -791,6 +792,9 @@ export async function buildFromBrief(client: Supa, args: {
     edl.style = referenceStyle(reference.breakdown, edl.style);
     // Word-by-word captions only when the reference has them and the clips have real speech.
     if (reference.breakdown.captions && usable.some((r) => r.transcript?.words?.length)) edl.captions = { source: "transcript" };
+    // A reference built as a wall of clips gets one too, from this project's own clips (lib/studioClips/grid.ts).
+    const grid = reference.breakdown.layout ? gridFromClips(reference.breakdown.layout, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), edlDurationSec(edl)) : null;
+    if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
   Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)));

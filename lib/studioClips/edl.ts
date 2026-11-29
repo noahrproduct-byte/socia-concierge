@@ -15,6 +15,7 @@ import { cleanVolume, isCaptionStyleId, sanitizeStyle } from "./style";
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard } from "./teach";
 import { isEditStyle } from "./profiles";
+import { sanitizeGrid } from "./grid";
 import { readEmphasis } from "@/lib/clipper/emphasis";
 import { sanitizeCaptionOverrides } from "./captionMotion";
 import { sanitizeScenes } from "./scenes";
@@ -392,6 +393,9 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   if (scenes && edited.scenesSound === true) r.edl.scenesSound = true;
   const logo = sanitizeLogo(edited.logo);
   if (logo) r.edl.logo = logo;
+  // The grid of clips over the start of the cut (lib/studioClips/grid.ts), for clips still in the project.
+  const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
+  if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
   return r;
 }

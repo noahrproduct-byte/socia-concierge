@@ -123,7 +123,8 @@ export async function breakDownReference(ref: ReferenceInput, acct: AccountConte
 - text: the on-screen text style as seen in the frames: where it sits, its background (dark box, light box, a coloured box = accent, or none), capitals or not, size relative to the frame, the closest font from the list (bebas = tall condensed bold, anton = heavy condensed, montserrat = wide geometric bold, poppins = rounded, tiktok = plain sans), and accent as #rrggbb only when a coloured box or text colour is clearly visible, else "".
 - captions: true when word-by-word subtitles of the speech are on screen.
 - transitions: how the shots join, from the frames around the measured cuts: hard cuts, dissolves, a white flash, a warm light-leak wash, slides ("hard cuts; one warm light leak at 12 s").
-- textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.`;
+- textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.
+- layout: "grid" when the frame is split into several tiles that each show their own moving clip at the same time (a 2x2, 3x3 or similar wall of clips), with cols and rows counted from the frames and sec the seconds of the video the grid is on screen; otherwise "single" with cols 1, rows 1 and sec 0. A picture-in-picture or a single split screen of the same person is "single".`;
   const content: Content = [
     { type: "text", text: `${accountText(acct)}
 
