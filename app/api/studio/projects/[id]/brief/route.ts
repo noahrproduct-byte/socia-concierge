@@ -10,6 +10,7 @@ import { briefIntent } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
+import { briefParts } from "@/lib/studioClips/briefParts";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, templateById, withStyle } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
@@ -101,7 +102,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
     const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
-    const forModel = guide ? [prompt, guide].filter(Boolean).join("\n\n").slice(0, PROMPT_MAX) : prompt;
+    const { forModel } = briefParts(prompt, guide, PROMPT_MAX);
     const styled = reference ? forModel : withStyle(forModel, styleLines(inForce, { name: template ? `${template.label} style` : "Follow this account's style", hasDirection: body?.hasDirection === true || /Creative direction:/.test(prompt ?? "") }), PROMPT_MAX);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);

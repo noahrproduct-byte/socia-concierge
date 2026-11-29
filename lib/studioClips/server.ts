@@ -20,7 +20,7 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
-import { askedSeconds, pickStyle, styleNote, styleOf, talkShare, textForStyle, type EditStyleId, type StylePick } from "./profiles";
+import { styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
@@ -845,10 +845,11 @@ function taught(edl: Edl, raw: RawEdl, acct: AccountContext, forEdl: ClipForEdl[
 /** The editing style for these clips (lib/studioClips/profiles.ts): the prompt, then how much of the footage is talk, then the account's niche. */
 /** `asked` is the person's own words only (see pickStyle): never the guide or the style lines SOCIA adds for the model. */
 function styleFor(rows: ClipRow[], acct: AccountContext, asked: string | null | undefined): StylePick {
-  return pickStyle({ brief: asked, niche: acct.niche, speechShare: talkShare(rows.map((r) => ({ durationSec: r.duration_s ?? 0, words: r.transcript?.words })), askedSeconds(asked)) });
+  return styleForFootage({ asked, niche: acct.niche, clips: rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words })) });
 }
 
 const STYLE_NOTE = /^SOCIA edited this as/;
+const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disagree/;
 
 /** The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick` adds the note saying which style and why. */
 function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false): Edl {
@@ -856,7 +857,7 @@ function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: 
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
-  if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n)), styleNote(pick)];
+  if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;
 }
 

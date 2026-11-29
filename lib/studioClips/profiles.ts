@@ -7,7 +7,9 @@
 // again in another style. Pure, unit-tested (profiles.test.ts).
 
 import { asHookPair, asStepLabel, becomesStepLabel } from "@/lib/textPresets";
-import type { EdlText } from "./types";
+import { findMistakes } from "./speech";
+import { findTakes } from "./takes";
+import type { EdlText, TranscriptWord } from "./types";
 
 export type EditStyleId = "process" | "talking" | "demo" | "energetic" | "calm";
 
@@ -127,7 +129,13 @@ const NICHE: [EditStyleId, RegExp][] = [
   ["process", /\b(restaurant|food|pizza\w*|bakery|cafe|café|coffee|barber\w*|tattoo|nails?|craft\w*|kitchen|chef|bar|catering|cake\w*)\b/],
 ];
 
-export type StylePick = { id: EditStyleId; why: string };
+/**
+ * What a style choice rests on, strongest first: the person's own words; what was measured in the footage; the kind
+ * of business (a guess: a restaurant can post an interview, a software company a cinematic video); nothing at all.
+ * The two weak ones are said as what they are in the cut's notes, never as if the footage had decided.
+ */
+export type StyleBasis = "asked" | "footage" | "niche" | "default";
+export type StylePick = { id: EditStyleId; why: string; basis?: StyleBasis; /** clips whose speech had not been read when the style was chosen */ unread?: number };
 
 /**
  * The style a cut is edited in: what the person asked for, then whether the
@@ -147,13 +155,16 @@ export function pickStyle(a: { brief?: string | null; niche?: string | null; spe
     if (!re.test(brief)) continue;
     // Footage nobody talks in is never cut as talking to camera, whatever word the prompt used (2026-11-12 launch test).
     if (id === "talking" && a.speechShare < SILENT_SHARE) continue;
-    return { id, why: "your prompt asked for it" };
+    return { id, why: "your prompt asked for it", basis: "asked" };
   }
+  // The footage decides before the kind of business does. A talking video is a talking video whoever posts it: until
+  // 2026-11-29 a tech account's talking footage became "product demo" from the word "app" in its niche.
+  if (a.speechShare >= TALKING_SHARE) return { id: "talking", why: "someone is talking in most of the footage", basis: "footage" };
   const niche = (a.niche ?? "").toLowerCase();
   const nicheStyle = NICHE.find(([, re]) => re.test(niche))?.[0];
-  if (a.speechShare >= TALKING_SHARE) return nicheStyle === "demo" ? { id: "demo", why: "someone explains a product in most of the footage" } : { id: "talking", why: "someone is talking in most of the footage" };
-  if (nicheStyle) return { id: nicheStyle, why: "it suits the account's niche" };
-  return { id: "process", why: "it suits footage of something being made or served" };
+  // Neither of these two is a reading of the footage, and the note says so.
+  if (nicheStyle) return { id: nicheStyle, why: "of the kind of business this is; the footage itself did not decide it", basis: "niche" };
+  return { id: "process", why: "nothing in your prompt or the speech pointed to another style, and this is how SOCIA edits by default", basis: "default" };
 }
 
 /** The share of the footage in which someone is speaking, 0..1, from the transcripts' word timings. */
@@ -191,5 +202,59 @@ export function talkShare(clips: { durationSec: number; words: { startMs: number
   return Math.min(1, spoken / Math.min(total, videoSec && videoSec > 0 ? videoSec : USUAL_VIDEO_SEC));
 }
 
+type FootageClip = { id: string; position: number; durationSec: number; words: TranscriptWord[] | null | undefined };
+
+/**
+ * The seconds of speech in the footage that a video would actually use: every line once. A line said three times
+ * (takes) is one line; an earlier take or a restart inside a clip (lib/studioClips/speech.ts findMistakes) and a
+ * whole clip that repeats another (lib/studioClips/takes.ts) are left out, so retakes never make footage look more
+ * spoken than it is.
+ */
+export function usableSpeechSec(clips: FootageClip[]): number {
+  const repeats = findTakes(clips).repeats;
+  let sec = 0;
+  for (const c of clips) {
+    if (repeats.has(c.id) || !c.words?.length) continue;
+    const dropped = findMistakes(c.words).filter((m) => m.why === "retake" || m.why === "restart");
+    for (const w of c.words) {
+      const a = w.startMs / 1000, b = w.endMs / 1000;
+      if (dropped.some((m) => a >= m.start - 0.05 && b <= m.end + 0.05)) continue;
+      sec += Math.max(0, b - a);
+    }
+  }
+  return sec;
+}
+
+/**
+ * The editing style for this footage and this request: pickStyle, fed with what can be measured. `asked` is the
+ * person's own words only. Speech is counted once per line and set against the length of the video. A clip whose
+ * speech has not been read yet (no transcript at all, as opposed to a transcript with no words) is counted as
+ * unknown, and the pick says how many there were instead of treating them as silent.
+ */
+export function styleForFootage(a: { asked?: string | null; niche?: string | null; clips: FootageClip[] }): StylePick {
+  const total = a.clips.reduce((n, c) => n + Math.max(0, c.durationSec), 0);
+  const videoSec = askedSeconds(a.asked) ?? USUAL_VIDEO_SEC;
+  const share = total ? Math.min(1, usableSpeechSec(a.clips) / Math.min(total, videoSec)) : 0;
+  const pick = pickStyle({ brief: a.asked, niche: a.niche, speechShare: share });
+  const unread = a.clips.filter((c) => c.words == null && c.durationSec > 0).length;
+  return unread && pick.basis !== "asked" ? { ...pick, unread } : pick;
+}
+
+/** The editing style each footage genre goes with; a genre with no entry says nothing about the style. */
+const GENRE_STYLE: Partial<Record<string, EditStyleId>> = { talking_head_reel: "talking", saas_demo: "demo", food_reel: "process", food_reel_text_led: "process", sports_montage: "energetic" };
+
+/**
+ * Two parts of SOCIA can describe the same video: this style choice, made before the cut, and the genre the editing
+ * model gives the cut after looking at the footage (lib/studioClips/houseStyle.ts). When they disagree and the style
+ * was not the person's own request, the cut's notes say so, in plain words, with what to do. It is not resolved here:
+ * one decision step that reads the footage first is the roadmap's phase 6 (docs/editor/CREATIVE_DECISIONS.md).
+ * Until then a disagreement is never silent.
+ */
+export function styleDisagreement(pick: StylePick, genre: string | null | undefined): string | null {
+  const seen = genre ? GENRE_STYLE[genre] : undefined;
+  if (!seen || seen === pick.id || pick.basis === "asked") return null;
+  return `SOCIA's read of the footage and its editing style disagree: the footage looks like ${EDIT_STYLES[seen].label.toLowerCase()}, and it was edited as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. If that is wrong, make it again in another style.`;
+}
+
 /** One line for the cut's notes. */
-export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)} Regenerate can make it again in another style.`;
+export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)}${pick.unread ? ` The speech in ${pick.unread} clip${pick.unread === 1 ? "" : "s"} had not been read when this was chosen.` : ""} Regenerate can make it again in another style.`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asHookPair } from "@/lib/textPresets";
-import { EDIT_STYLES, askedSeconds, pickStyle, speechShare, styleNote, styleOf, talkShare, textForStyle, TALKING_SHARE } from "./profiles";
+import { EDIT_STYLES, askedSeconds, pickStyle, speechShare, styleDisagreement, styleForFootage, styleNote, styleOf, talkShare, textForStyle, usableSpeechSec, TALKING_SHARE } from "./profiles";
 import { PICTURE_BRIEF } from "./quickEdit";
 import { PACING, pacingRules } from "./pacing";
 import { decideJoins } from "./joins";
@@ -14,17 +14,21 @@ describe("which style a cut is edited in", () => {
     expect(pickStyle({ brief: "a quick tutorial on booking", niche: "pizza restaurant", speechShare: 0 }).id).toBe("demo");
     expect(pickStyle({ brief: "hype montage of game day", niche: null, speechShare: 0.9 }).id).toBe("energetic");
     expect(pickStyle({ brief: "something calm and luxurious", niche: "gym", speechShare: 0 }).id).toBe("calm");
-    expect(pickStyle({ brief: "show the double crust being made", niche: "gym", speechShare: 0.8 })).toEqual({ id: "process", why: "your prompt asked for it" });
+    expect(pickStyle({ brief: "show the double crust being made", niche: "gym", speechShare: 0.8 })).toEqual({ id: "process", why: "your prompt asked for it", basis: "asked" });
   });
   it("then whether the footage is mostly someone talking", () => {
     expect(pickStyle({ brief: "", niche: "pizza restaurant", speechShare: TALKING_SHARE }).id).toBe("talking");
-    expect(pickStyle({ brief: null, niche: "social media app", speechShare: 0.7 }).id).toBe("demo");
+    // The footage decides before the kind of business: a tech account's talking video is a talking video.
+    expect(pickStyle({ brief: null, niche: "social media app", speechShare: 0.7 })).toMatchObject({ id: "talking", basis: "footage" });
   });
   it("then the account's niche, then food and process", () => {
     expect(pickStyle({ niche: "CrossFit gym in Austin", speechShare: 0.1 }).id).toBe("energetic");
     expect(pickStyle({ niche: "luxury real estate", speechShare: 0 }).id).toBe("calm");
     expect(pickStyle({ niche: "barbershop", speechShare: 0 }).id).toBe("process");
-    expect(pickStyle({ niche: null, speechShare: 0 })).toEqual({ id: "process", why: "it suits footage of something being made or served" });
+    // Neither is a reading of the footage, and each says so.
+    expect(pickStyle({ niche: "barbershop", speechShare: 0 })).toMatchObject({ basis: "niche", why: "of the kind of business this is; the footage itself did not decide it" });
+    expect(pickStyle({ niche: null, speechShare: 0 })).toMatchObject({ id: "process", basis: "default" });
+    expect(pickStyle({ niche: null, speechShare: 0 }).why).not.toMatch(/footage of something being made/);
   });
   it("measures how much of the footage is talk from the word timings", () => {
     expect(speechShare([{ durationSec: 10, words: [w("hi", 0, 2), w("there", 2, 4)] }, { durationSec: 10, words: null }])).toBeCloseTo(0.2);
@@ -92,7 +96,7 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
   it("was caused by SOCIA's own guide being read as the person's words", () => {
     // The guide the one-screen editor adds for the model names "the making". Read as the brief, it asks for food and process.
     expect(PICTURE_BRIEF).toMatch(/show the making/);
-    expect(pickStyle({ brief: `${own}\n\n${PICTURE_BRIEF}`, niche: null, speechShare: 0.9 })).toEqual({ id: "process", why: "your prompt asked for it" });
+    expect(pickStyle({ brief: `${own}\n\n${PICTURE_BRIEF}`, niche: null, speechShare: 0.9 })).toMatchObject({ id: "process", why: "your prompt asked for it" });
     // His words alone ask for no style.
     expect(pickStyle({ brief: own, niche: null, speechShare: 0.9 }).why).not.toBe("your prompt asked for it");
   });
@@ -101,7 +105,7 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
     expect(speechShare(footage)).toBeCloseTo(0.284, 2);
     expect(speechShare(footage)).toBeLessThan(TALKING_SHARE);
     expect(talkShare(footage, askedSeconds(own))).toBe(1);
-    expect(pickStyle({ brief: own, niche: null, speechShare: talkShare(footage, askedSeconds(own)) })).toEqual({ id: "talking", why: "someone is talking in most of the footage" });
+    expect(pickStyle({ brief: own, niche: null, speechShare: talkShare(footage, askedSeconds(own)) })).toEqual({ id: "talking", why: "someone is talking in most of the footage", basis: "footage" });
   });
 
   it("still calls a making video with one spoken line a making video", () => {
@@ -122,5 +126,96 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
     expect(askedSeconds("make it 30s")).toBe(30);
     expect(askedSeconds("day 1 of 30")).toBeNull();
     expect(askedSeconds(null)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Regression cover Noah asked for on 2026-11-29: the system never silently substitutes an unrelated editing style.
+// Each case goes through styleForFootage, the one way the server picks a style.
+// ---------------------------------------------------------------------------------------------------------------
+describe("the editing style is not silently substituted", () => {
+  /** A line of speech as words, about 2.7 words a second, each sentence closed with a full stop. */
+  const say = (line: string, from: number): TranscriptWord[] => {
+    const parts = line.split(" ");
+    return parts.map((text, i) => w(text, from + i * 0.37, from + i * 0.37 + 0.3));
+  };
+  const clip = (id: string, position: number, durationSec: number, words: TranscriptWord[] | null) => ({ id, position, durationSec, words });
+  const DAY1 = "Day 1 of 30 of trying to scale my app to thirty thousand in monthly revenue starting from scratch.";
+  const ASK = "Is it possible for a sixteen year old from high school to build grow and scale an app that far?";
+  const silent = (id: string, position: number, sec: number) => clip(id, position, sec, []);
+
+  it("1. talking-head footage with silent B-roll is a talking video", () => {
+    const clips = [clip("talk", 0, 14, [...say(ASK, 0.5), ...say("Well we are about to find out together.", 8)]), silent("b1", 1, 17), silent("b2", 2, 22.6)];
+    expect(styleForFootage({ asked: "Make a 14 second video from the three clips", niche: null, clips })).toMatchObject({ id: "talking", basis: "footage" });
+  });
+
+  it("2. alternative takes of one line count once: retakes never make footage look more spoken than it is", () => {
+    // The same 6.5 second line three times in one clip, then 60 seconds of silent making footage.
+    const takes = clip("takes", 0, 24, [...say(DAY1, 0.5), ...say(DAY1, 8), ...say(DAY1, 15.5)]);
+    const once = clip("once", 0, 24, say(DAY1, 15.5));
+    expect(usableSpeechSec([takes])).toBeLessThan(usableSpeechSec([once]) * 1.6);
+    const making = [takes, silent("m1", 1, 20), silent("m2", 2, 20), silent("m3", 3, 20)];
+    // One 6.5 second line cannot carry a 30 second video: it stays a making video, though 19 seconds were "spoken".
+    expect(styleForFootage({ asked: "a 30 second reel", niche: "bakery", clips: making }).id).toBe("process");
+  });
+
+  it("3. food preparation footage with a brief spoken line stays a making video", () => {
+    const clips = [clip("hello", 0, 6, say("Fresh out of the oven today.", 1)), silent("p1", 1, 12), silent("p2", 2, 10), silent("p3", 3, 14)];
+    expect(styleForFootage({ asked: null, niche: "pizza restaurant", clips }).id).toBe("process");
+  });
+
+  it("4. a restaurant founder's interview is a talking video, not a food video", () => {
+    const interview = clip("founder", 0, 40, [...say("We opened this place eleven years ago with one oven and my mother's recipes.", 0.5), ...say("People drive an hour for the square pie and I still make the dough myself every morning.", 7), ...say("If you come in on a Tuesday you will probably see me behind the counter.", 15), ...say("That is the whole secret of this restaurant honestly.", 22)]);
+    expect(styleForFootage({ asked: null, niche: "pizza restaurant", clips: [interview] })).toMatchObject({ id: "talking", basis: "footage" });
+  });
+
+  it("5. a software product demonstration is a demo when the person asks for one, never because the account is a tech company", () => {
+    const narrated = clip("screen", 0, 30, [...say("Here is the dashboard and this button builds your whole week of posts.", 0.5), ...say("Pick a day and SOCIA writes the idea the hook and the caption for it.", 8), ...say("Then you press schedule and you are done for the week.", 16)]);
+    expect(styleForFootage({ asked: "a quick walkthrough of the planner", niche: "software app", clips: [narrated] })).toMatchObject({ id: "demo", basis: "asked" });
+    expect(styleForFootage({ asked: "make a reel from this", niche: "software app", clips: [narrated] })).toMatchObject({ id: "talking", basis: "footage" });
+  });
+
+  it("6. the person's own creative direction beats whatever would be inferred", () => {
+    const talk = clip("talk", 0, 20, [...say(ASK, 0.5), ...say(DAY1, 9)]);
+    expect(styleForFootage({ asked: "keep it calm and luxurious", niche: "gym", clips: [talk] })).toMatchObject({ id: "calm", basis: "asked" });
+  });
+
+  it("7. SOCIA's own guidance is never an input: only the person's words are read as a request", () => {
+    const talk = clip("talk", 0, 20, [...say(ASK, 0.5), ...say(DAY1, 9)]);
+    const own = "Make a 14 second video. Open on the question.";
+    // What used to be joined on: the guide (it names "the making") and the account's style lines (they can name any style).
+    const internal = `${PICTURE_BRIEF} Follow this account's style: fast-paced montage, calm luxury looks, behind the scenes of the process.`;
+    expect(styleForFootage({ asked: own, niche: null, clips: [talk] })).toMatchObject({ id: "talking", basis: "footage" });
+    // The same words read as a request would have chosen something else, which is why they are not passed.
+    expect(pickStyle({ brief: `${own}\n\n${internal}`, niche: null, speechShare: 1 }).basis).toBe("asked");
+    expect(pickStyle({ brief: `${own}\n\n${internal}`, niche: null, speechShare: 1 }).id).not.toBe("talking");
+  });
+
+  it("8. the kind of business never outranks the footage, and when it is all there is, it says it is a guess", () => {
+    const interview = clip("talk", 0, 20, [...say(ASK, 0.5), ...say(DAY1, 9)]);
+    for (const niche of ["pizza restaurant", "luxury real estate", "CrossFit gym", "software app"]) expect(styleForFootage({ asked: null, niche, clips: [interview] }).id).toBe("talking");
+    const quiet = [silent("a", 0, 12), silent("b", 1, 9)];
+    const guess = styleForFootage({ asked: null, niche: "software app", clips: quiet });
+    expect(guess).toMatchObject({ id: "demo", basis: "niche" });
+    expect(styleNote(guess)).toMatch(/because of the kind of business this is; the footage itself did not decide it/);
+  });
+
+  it("9. footage whose speech has not been read is unknown, not silent, and the cut's notes say so", () => {
+    const clips = [clip("unread", 0, 20, null), silent("b", 1, 10)];
+    const pick = styleForFootage({ asked: null, niche: null, clips });
+    expect(pick).toMatchObject({ basis: "default", unread: 1 });
+    expect(styleNote(pick)).toMatch(/The speech in 1 clip had not been read when this was chosen\./);
+    // An explicit request needs no caveat.
+    expect(styleForFootage({ asked: "a calm aesthetic video", niche: null, clips }).unread).toBeUndefined();
+  });
+
+  it("10. when the style choice and SOCIA's read of the footage disagree, the cut says so", () => {
+    const guess = { id: "demo" as const, why: "of the kind of business this is; the footage itself did not decide it", basis: "niche" as const };
+    expect(styleDisagreement(guess, "talking_head_reel")).toBe("SOCIA's read of the footage and its editing style disagree: the footage looks like talking to camera, and it was edited as product demo or how-to because of the kind of business this is; the footage itself did not decide it. If that is wrong, make it again in another style.");
+    // Agreement, a genre with no style of its own, or the person's own request: nothing to say.
+    expect(styleDisagreement({ id: "talking", why: "x", basis: "footage" }, "talking_head_reel")).toBeNull();
+    expect(styleDisagreement(guess, "one_take_skit")).toBeNull();
+    expect(styleDisagreement({ id: "process", why: "your prompt asked for it", basis: "asked" }, "talking_head_reel")).toBeNull();
+    expect(styleDisagreement(guess, null)).toBeNull();
   });
 });
