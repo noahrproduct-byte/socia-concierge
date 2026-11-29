@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getEntitlements, checkFeature } from "@/lib/entitlements";
 import { requireFeature } from "@/lib/planGuard";
 import { can } from "@/lib/context";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildFeature, buildPlayerData, isManualBuild, saveBuildEdl } from "@/lib/studioClips/server";
 import type { Edl } from "@/lib/studioClips/types";
 import { readPresets } from "@/lib/studioClips/styleStore";
@@ -27,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const ent = await getEntitlements(ctx.client, ctx.ownerId);
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (manual == null) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (manual == null) return buildMissing(ctx, id);
     const feature = buildFeature(manual);
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, feature, ent);
     if (denied) return denied;
@@ -35,7 +35,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
     if (!handed.ok) return handed.res;
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, checkFeature(ent, feature).ok && can(ctx, "draft"));
-    if (!data) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!data) return buildMissing(ctx, id);
     data.presets = await readPresets(ctx).catch(() => ({ brand: null, templates: [] }));
     data.canManageBrand = can(ctx, "manage_workspace");
     return NextResponse.json(data);
@@ -56,7 +56,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (manual == null) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (manual == null) return buildMissing(ctx, id);
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, buildFeature(manual));
     if (denied) return denied;
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });

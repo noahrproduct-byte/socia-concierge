@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows } from "@/lib/studioClips/server";
 import { transcribeClips } from "@/lib/studioClips/job";
 import { getTranscriptionProvider } from "@/lib/transcribe";
@@ -27,7 +27,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!provider) return NextResponse.json({ started: false, notConfigured: true, error: "Transcription isn't set up on this server, so captions can't be made." }, { status: 200 });
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     const rows = (await clipRows(ctx.client, id)).filter((c) => (c.status === "uploaded" || c.status === "ready") && c.audio_path && !c.transcript && c.facts?.audio?.hasAudio !== false);
     if (!rows.length) return NextResponse.json({ started: false, pending: 0 });
     const limited = await perUserLimit(ctx.ownerId, "studio_transcribe", 20, "transcriptions");

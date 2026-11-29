@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData } from "@/lib/studioClips/server";
 import { effectAt, sceneSpans, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { MAX_EFFECTS, isSceneFx } from "@/lib/studioClips/sceneFx";
@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (limited) return limited;
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
-    if (!data) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!data) return buildMissing(ctx, id);
     const known = new Set(data.sources.map((s) => s.clipId));
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
     const words = Object.fromEntries(data.sources.map((s) => [s.clipId, s.words]));

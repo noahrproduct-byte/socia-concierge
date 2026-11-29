@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { loadProject, getProjectRow, updateProject, deleteProject } from "@/lib/studioClips/server";
 import { errorResponse } from "@/lib/dbError";
 
@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!r.ok) return r.res;
   try {
     const project = await loadProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(r.ctx, id);
     return NextResponse.json(project);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
@@ -35,7 +35,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (typeof body?.title !== "string") return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
   try {
     const row = await getProjectRow(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!row) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!row) return projectMissing(r.ctx, id);
     await updateProject(r.ctx.client, id, { title: body.title.trim().slice(0, 120) || null });
     return NextResponse.json({ ok: true });
   } catch (e) {
@@ -51,7 +51,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (forbidden) return forbidden;
   try {
     const ok = await deleteProject(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, id);
-    if (!ok) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!ok) return projectMissing(r.ctx, id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse("studio/projects/[id]", e);

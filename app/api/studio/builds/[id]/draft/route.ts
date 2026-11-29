@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireFeature } from "@/lib/planGuard";
 import { getActiveConnection } from "@/lib/instagramSync";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildFeature, loadBuildRow, markRendered, isOwnCutIdx } from "@/lib/studioClips/server";
 import { isOwnPath } from "@/lib/storagePaths";
 import { verifyExportPath } from "@/lib/studioClips/exportToken";
@@ -27,7 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!body?.path || !isOwnPath(body.path, [viewerId]) || !verifyExportPath(body.path, viewerId, id)) return NextResponse.json({ error: "That media file is not yours." }, { status: 403 });
   try {
     const row = await loadBuildRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!row) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!row) return buildMissing(ctx, id);
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, buildFeature(isOwnCutIdx(row.opportunity_idx)));
     if (denied) return denied;
 

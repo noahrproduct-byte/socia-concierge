@@ -5,7 +5,7 @@ import { requireFeature } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
 import { brandContext } from "@/lib/prompt";
 import { brandWorkspace } from "@/lib/context";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { accountContext, clipRows, getProjectRow } from "@/lib/studioClips/server";
 import { cleanPrompt } from "@/lib/studioClips/reference";
 import { clipLines, ENHANCE_SCHEMA, ENHANCE_SYSTEM, sanitizeEnhanced } from "@/lib/studioClips/enhancePrompt";
@@ -47,7 +47,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (limited) return limited;
     const wsId = ctx.workspace?.id ?? null;
     const project = await getProjectRow(ctx.client, ctx.ownerId, wsId, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     const [rows, acct] = await Promise.all([clipRows(ctx.client, project.id), accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx))]);
     const usable = rows.filter((c) => !c.purged_at && c.status !== "expired");
     const brand = [acct.niche ? `Niche: ${acct.niche}` : null, acct.goals ? `Goal: ${acct.goals}` : null, brandContext(acct.brand) || null].filter(Boolean).join("\n");
