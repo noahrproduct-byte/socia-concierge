@@ -133,6 +133,12 @@ export type StylePick = { id: EditStyleId; why: string };
  * The style a cut is edited in: what the person asked for, then whether the
  * footage is mostly someone talking, then the account's niche, then food and
  * process (how most of SOCIA's small businesses film).
+ *
+ * `brief` must be the person's own words and nothing else. The text SOCIA adds for the model (its general guide for
+ * a cut, the account's style lines) is not something the person asked for: until 2026-11-29 it was passed in here
+ * with the prompt, and the guide's own sentence "then show the making in the order it happens" matched the
+ * food-and-process words below, so every video made on the one-screen editor was "food and process because your
+ * prompt asked for it", whatever was in the footage.
  */
 export function pickStyle(a: { brief?: string | null; niche?: string | null; speechShare: number }): StylePick {
   // "No speech in the clips" names speech to rule it out (the prompt improver writes it): negations don't count.
@@ -156,6 +162,33 @@ export function speechShare(clips: { durationSec: number; words: { startMs: numb
   if (!total) return 0;
   const spoken = clips.reduce((a, c) => a + (c.words ?? []).reduce((b, w) => b + Math.max(0, w.endMs - w.startMs) / 1000, 0), 0);
   return Math.min(1, spoken / total);
+}
+
+/** The length a video is taken to be when nobody said one: the middle of what SOCIA makes by default. */
+const USUAL_VIDEO_SEC = 20;
+
+/** The length the person asked for in their own words ("14 second", "15 to 20 seconds", "a 30s reel"), or null. */
+export function askedSeconds(brief: string | null | undefined): number | null {
+  const m = /\b(\d{1,3})(?:\s*(?:to|-|–)\s*(\d{1,3}))?\s*(?:s|sec|secs|second|seconds)\b/i.exec(brief ?? "");
+  if (!m) return null;
+  const sec = Number(m[2] ?? m[1]);
+  return sec >= 3 && sec <= 600 ? sec : null;
+}
+
+/**
+ * How much of the VIDEO could be someone talking, 0..1: the seconds of speech in the footage against the length of
+ * the video being made (or all the footage, when there is less of it than that).
+ *
+ * speechShare above divides by all the footage that was uploaded, so every silent clip added beside a talking one
+ * pushed the answer down: one 27 second clip of someone talking to camera with two silent clips of them at a laptop
+ * measured 28% and was not taken for a talking video (Noah's "day 1 of 30" video, 2026-11-29, labelled food and
+ * process). B-roll does not make a video less of a talking video; what matters is whether the speech can carry it.
+ */
+export function talkShare(clips: { durationSec: number; words: { startMs: number; endMs: number }[] | null | undefined }[], videoSec?: number | null): number {
+  const total = clips.reduce((a, c) => a + Math.max(0, c.durationSec), 0);
+  if (!total) return 0;
+  const spoken = clips.reduce((a, c) => a + (c.words ?? []).reduce((b, w) => b + Math.max(0, w.endMs - w.startMs) / 1000, 0), 0);
+  return Math.min(1, spoken / Math.min(total, videoSec && videoSec > 0 ? videoSec : USUAL_VIDEO_SEC));
 }
 
 /** One line for the cut's notes. */

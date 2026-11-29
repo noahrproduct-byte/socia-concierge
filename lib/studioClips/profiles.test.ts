@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { asHookPair } from "@/lib/textPresets";
-import { EDIT_STYLES, pickStyle, speechShare, styleNote, styleOf, textForStyle, TALKING_SHARE } from "./profiles";
+import { EDIT_STYLES, askedSeconds, pickStyle, speechShare, styleNote, styleOf, talkShare, textForStyle, TALKING_SHARE } from "./profiles";
+import { PICTURE_BRIEF } from "./quickEdit";
 import { PACING, pacingRules } from "./pacing";
 import { decideJoins } from "./joins";
 import { classifyPauses } from "./speech";
@@ -79,5 +80,47 @@ describe("on-screen words by style (Noah's caption taste, 2026-11-12)", () => {
     expect(EDIT_STYLES.process.prompt).toMatch(/never a label on every shot/);
     expect(EDIT_STYLES.process.prompt).toMatch(/finished thing for 1 to 2 seconds/);
     expect(EDIT_STYLES.process.prompt).not.toMatch(/\u2014/);
+  });
+});
+
+describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2026-11-29)", () => {
+  // His own words, shortened; the footage: one 26.7 s clip of him talking to camera (18.8 s of speech) and two silent clips at a laptop.
+  const own = 'Make a 14 second vertical video from the three clips. Open on the talking clip at 0:19. Then play the second take of "day 1 of 30". Over that line show the side laptop clip of me typing. Captions on.';
+  const words = (sec: number) => [{ startMs: 0, endMs: sec * 1000 }];
+  const footage = [{ durationSec: 26.7, words: words(18.8) }, { durationSec: 17, words: [] }, { durationSec: 22.6, words: null }];
+
+  it("was caused by SOCIA's own guide being read as the person's words", () => {
+    // The guide the one-screen editor adds for the model names "the making". Read as the brief, it asks for food and process.
+    expect(PICTURE_BRIEF).toMatch(/show the making/);
+    expect(pickStyle({ brief: `${own}\n\n${PICTURE_BRIEF}`, niche: null, speechShare: 0.9 })).toEqual({ id: "process", why: "your prompt asked for it" });
+    // His words alone ask for no style.
+    expect(pickStyle({ brief: own, niche: null, speechShare: 0.9 }).why).not.toBe("your prompt asked for it");
+  });
+
+  it("and by silent clips diluting the speech: against all the footage it is 28%, against the video it carries it", () => {
+    expect(speechShare(footage)).toBeCloseTo(0.284, 2);
+    expect(speechShare(footage)).toBeLessThan(TALKING_SHARE);
+    expect(talkShare(footage, askedSeconds(own))).toBe(1);
+    expect(pickStyle({ brief: own, niche: null, speechShare: talkShare(footage, askedSeconds(own)) })).toEqual({ id: "talking", why: "someone is talking in most of the footage" });
+  });
+
+  it("still calls a making video with one spoken line a making video", () => {
+    const making = [{ durationSec: 6, words: words(4) }, ...Array.from({ length: 6 }, () => ({ durationSec: 10, words: [] }))];
+    expect(talkShare(making, null)).toBeCloseTo(0.2, 2);
+    expect(pickStyle({ brief: "", niche: "pizza restaurant", speechShare: talkShare(making, null) }).id).toBe("process");
+  });
+
+  it("measures one talking clip on its own as before", () => {
+    const one = [{ durationSec: 10, words: words(6) }];
+    expect(talkShare(one, null)).toBeCloseTo(speechShare(one), 5);
+    expect(talkShare([], null)).toBe(0);
+  });
+
+  it("reads the length the person asked for", () => {
+    expect(askedSeconds(own)).toBe(14);
+    expect(askedSeconds("a 15 to 20 second reel")).toBe(20);
+    expect(askedSeconds("make it 30s")).toBe(30);
+    expect(askedSeconds("day 1 of 30")).toBeNull();
+    expect(askedSeconds(null)).toBeNull();
   });
 });

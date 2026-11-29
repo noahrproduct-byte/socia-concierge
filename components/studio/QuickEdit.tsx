@@ -365,10 +365,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const guide = choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
       const voiceLen = choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "";
-      const brief = composeBrief(`${choice.prompt.trim()}\n\n${voiceLen ? `${voiceLen}\n\n` : ""}${guide}`, choice.creative);
+      // The person's words (with the settings they chose) and SOCIA's general guide go separately: the model reads
+      // both, but only the person's words are read as what they asked for (the guide used to be joined on, and its
+      // own sentence about "the making" made every video here a "food and process" edit).
+      const brief = composeBrief(`${choice.prompt.trim()}${voiceLen ? `\n\n${voiceLen}` : ""}`, choice.creative);
       const { from: _from, ...refFacts } = choice.ref ?? ({} as Reference); void _from;
       const res = await call(`/api/studio/projects/${projectId}/brief`, post({
         prompt: brief,
+        guide,
         reference: choice.ref ? refFacts : null,
         // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,

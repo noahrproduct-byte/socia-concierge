@@ -49,10 +49,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
+  // `prompt` is the person's own words (with the settings they chose). `guide` is SOCIA's general guide for a cut,
+  // which the one-screen editor sends beside it: the model reads both, but only the person's words are ever read
+  // as what they asked for. Sent as one text until 2026-11-29, the guide's "show the making in the order it happens"
+  // made every such video "food and process because your prompt asked for it".
   const prompt = cleanPrompt(body?.prompt);
+  const guide = cleanPrompt(body?.guide);
   const reference = body?.reference != null ? sanitizeReference(body.reference) : null;
   if (body?.reference != null && !reference) return NextResponse.json({ error: "SOCIA couldn't read that reference video. Try an MP4 under 3 minutes." }, { status: 400 });
   if (!prompt && !reference) return NextResponse.json({ error: "Write what you want, or add a reference video." }, { status: 400 });
@@ -96,10 +101,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
     const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
-    const styled = reference ? prompt : withStyle(prompt, styleLines(inForce, { name: template ? `${template.label} style` : "Follow this account's style", hasDirection: body?.hasDirection === true || /Creative direction:/.test(prompt ?? "") }), PROMPT_MAX);
+    const forModel = guide ? [prompt, guide].filter(Boolean).join("\n\n").slice(0, PROMPT_MAX) : prompt;
+    const styled = reference ? forModel : withStyle(forModel, styleLines(inForce, { name: template ? `${template.label} style` : "Follow this account's style", hasDirection: body?.hasDirection === true || /Creative direction:/.test(prompt ?? "") }), PROMPT_MAX);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt: styled, reference: ref, preset, voiceover });
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt: styled, asked: prompt, reference: ref, preset, voiceover });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);

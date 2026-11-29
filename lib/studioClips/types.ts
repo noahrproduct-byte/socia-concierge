@@ -455,6 +455,12 @@ export type EndCard = { location: string; cta: string; site: string };
 
 export type EdlBrief = {
   prompt: string | null; reference: string | null; referenceName: string | null;
+  /**
+   * The person's own words, when `prompt` also carries text SOCIA added for the model (its general guide, the
+   * account's style lines). Whatever reads "what the person asked for" (the editing style, the pace, the joins)
+   * reads this; the model is given `prompt`. Absent on older cuts and when the two are the same.
+   */
+  asked?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
 };
