@@ -25,11 +25,11 @@ import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studi
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
 import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
-import { DEFAULT_STYLE, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { DEFAULT_STYLE, captionBoxOf, captionFontOf, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
-import { presetOf, safeZoneFor } from "@/lib/textPresets";
+import { presetOf, readableOn, safeZoneFor } from "@/lib/textPresets";
 import { renderTextLayer } from "@/lib/textRender";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
@@ -125,7 +125,7 @@ const outlineWeight = (font: EdlStyle["font"]) => (font === "anton" || font === 
  * so neither path ever paints a fallback face. Only the way in and out is
  * animated here: a fade or a small pop, as the preset says.
  */
-function TextLayer({ line, width, height, font, textBox, accent, animation, captionsOn }: { line: EdlText; width: number; height: number; font: FontId; textBox: EdlStyle["textBox"]; accent: string; /** the theme's entrance; absent = the look's own */ animation?: "pop" | "rise" | "wipe" | "settle" | "letters"; /** captions are on screen in this cut: a live-type line without a slot of its own sits at the top, clear of them */ captionsOn?: boolean }) {
+function TextLayer({ line, width, height, font, textBox, accent, animation, captionsOn, rule, pill }: { line: EdlText; width: number; height: number; font: FontId; textBox: EdlStyle["textBox"]; accent: string; /** the theme's entrance; absent = the look's own */ animation?: "pop" | "rise" | "wipe" | "settle" | "letters"; /** captions are on screen in this cut: a live-type line without a slot of its own sits at the top, clear of them */ captionsOn?: boolean; /** a "letters" line: the theme asks for the accent rule under it */ rule?: boolean; /** a "letters" line: the theme asks for a dark pill behind it on the clean shadow */ pill?: boolean }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const preset = presetOf(line);
@@ -140,8 +140,8 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
       .finally(() => continueRender(handle));
     return () => { alive = false; };
   }, [args, line.id]);
-  // The Showroom theme's lines are live type, not an image: letters rise in one by one under a gold rule.
-  if (animation === "letters") return <KineticLine text={line.text} slot={line.slot ?? (captionsOn ? "top" : preset.slot)} family={familyFor(font)} accent={accent} width={width} height={height} />;
+  // The Showroom and Mograph themes' lines are live type, not an image: letters rise in one by one (under a rule when the theme asks for one).
+  if (animation === "letters") return <KineticLine text={line.text} slot={line.slot ?? (captionsOn ? "top" : preset.slot)} family={familyFor(font)} accent={accent} width={width} height={height} textBox={textBox} rule={Boolean(rule)} pill={Boolean(pill)} />;
   if (!src) return null;
   const inF = Math.max(1, Math.round(fps * 0.25)), outF = Math.max(1, Math.round(fps * 0.25));
   const leave = interpolate(frame, [durationInFrames - outF, durationInFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -188,11 +188,15 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
 }
 
 /**
- * A line of live type (the Showroom theme, from the hand-cut rug reels): the letters rise out of a
- * clipping mask one after another on a spring, then a gold rule draws under them; out is a short
- * rise and fade. Sits in the line's slot of the safe zone, in a dark pill. Everything is frame-driven.
+ * A line of live type (the Showroom and Mograph themes, from the hand-cut rug reels): the letters rise out of a
+ * clipping mask one after another on a spring; out is a short rise and fade. Sits in the line's slot of the safe
+ * zone, inside 92% of the frame's width, and wraps at whole words. What is around the words follows the Text background choice: a dark,
+ * light or brand-coloured pill when one is chosen, an outline, the soft shadow, or nothing ("None"). The accent rule
+ * under the words and a pill on the soft shadow come only when the theme asks for them (2026-11-29: before, every
+ * line drawn this way had a dark pill and a gold rule whatever was chosen, and a long line ran off the frame).
+ * Everything is frame-driven.
  */
-function KineticLine({ text, slot, family, accent, width, height }: { text: string; slot: "top" | "middle" | "bottom"; family: string; accent: string; width: number; height: number }) {
+function KineticLine({ text, slot, family, accent, width, height, textBox, rule: withRule, pill: themePill }: { text: string; slot: "top" | "middle" | "bottom"; family: string; accent: string; width: number; height: number; textBox: EdlStyle["textBox"]; rule: boolean; pill: boolean }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -203,20 +207,33 @@ function KineticLine({ text, slot, family, accent, width, height }: { text: stri
   const z = safeZoneFor(width, height);
   const top = slot === "top" ? z.y + z.height * 0.06 : slot === "middle" ? z.y + z.height * 0.42 : z.y + z.height * 0.74;
   const size = Math.round((lines.some((l) => l.length > 16) ? 64 : 78) * (width / 1080));
+  const px = (n: number) => Math.round((n * width) / 1080);
+  const fill = textBox === "dark" || (textBox === "none" && themePill) ? "rgba(10,8,6,0.55)" : textBox === "light" ? "rgba(255,255,255,0.92)" : textBox === "accent" && /^#[0-9a-f]{6}$/i.test(accent) ? accent : null;
+  const ink = textBox === "light" ? "#000" : textBox === "accent" && fill ? readableInk(accent) : "#fff";
+  // The outline look strokes the letters; "None" draws them bare; otherwise the soft shadow (inside a pill too, as before).
+  const edge: React.CSSProperties = textBox === "outline" ? { WebkitTextStroke: `${Math.max(2, Math.round(size * 0.1))}px #000`, paintOrder: "stroke fill" } : textBox === "plain" || textBox === "light" ? {} : { textShadow: "0 3px 10px rgba(0,0,0,0.6)" };
   let n = 0;
   return (
     <AbsoluteFill style={{ opacity: 1 - out, transform: `translateY(${-out * 40}px)` }}>
       <div style={{ position: "absolute", top, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <div style={{ overflow: "hidden", padding: `${Math.round(10 * width / 1080)}px ${Math.round(36 * width / 1080)}px ${Math.round(4 * width / 1080)}px`, borderRadius: Math.round(24 * width / 1080), backgroundColor: "rgba(10,8,6,0.55)", display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "92%" }}>
+        <div style={{ padding: fill ? `${px(10)}px ${px(36)}px ${px(4)}px` : `${px(10)}px 0 ${px(4)}px`, borderRadius: fill ? px(24) : 0, backgroundColor: fill ?? "transparent", display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "92%", boxSizing: "border-box" }}>
           {lines.map((l, li) => (
-            <div key={li} style={{ overflow: "hidden", display: "flex", lineHeight: 1.1, paddingBottom: Math.round(6 * width / 1080), fontFamily: family, fontWeight: 800, fontSize: size, letterSpacing: 1, color: "#fff", textShadow: "0 3px 10px rgba(0,0,0,0.6)", whiteSpace: "pre" }}>
-              {l.split("").map((ch, i) => {
-                const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
-                return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - k) * 110}%)` }}>{ch}</span>;
+            <div key={li} style={{ lineHeight: 1.1, textAlign: "center", fontFamily: family, fontWeight: 800, fontSize: size, letterSpacing: 1, color: ink, whiteSpace: "normal", overflowWrap: "anywhere", ...edge }}>
+              {l.split(/(\s+)/).map((word, wi) => {
+                if (!word.trim()) return " ";
+                // Each word is its own mask, so the line can wrap between words and the letters still rise out of it.
+                return (
+                  <span key={wi} style={{ display: "inline-block", overflow: "hidden", whiteSpace: "nowrap", paddingBottom: px(6), verticalAlign: "top" }}>
+                    {word.split("").map((ch, i) => {
+                      const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
+                      return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - k) * 110}%)` }}>{ch}</span>;
+                    })}
+                  </span>
+                );
               })}
             </div>
           ))}
-          <div style={{ height: Math.round(6 * width / 1080), width: `${rule * 100}%`, backgroundImage: `linear-gradient(90deg, ${lighten(accent)} 0%, ${accent} 50%, ${darken(accent)} 100%)`, borderRadius: 3, marginBottom: Math.round(10 * width / 1080) }} />
+          {withRule && <div style={{ height: px(6), width: `${rule * 100}%`, backgroundImage: `linear-gradient(90deg, ${lighten(accent)} 0%, ${accent} 50%, ${darken(accent)} 100%)`, borderRadius: 3, marginBottom: px(10) }} />}
         </div>
       </div>
     </AbsoluteFill>
@@ -316,6 +333,8 @@ const mix = (hex: string, to: number, k: number): string => { const [r, g, b] = 
 /** A lighter and a darker step of the highlight colour, for the gold's top light and bottom shade. */
 const lighten = (hex: string) => mix(hex, 255, 0.45);
 const darken = (hex: string) => mix(hex, 0, 0.35);
+/** Black or white, whichever reads on a pill of this colour (the text renderer's rule, lib/textPresets.ts readableOn). */
+const readableInk = (hex: string) => readableOn(hex);
 /** A voiced line fades in and out over this many frames, and keeps this many after its last word, so it never clicks or clips a breath. */
 const VOICE_FADE_FRAMES = 3;
 const VOICE_TAIL_FRAMES = 6;
@@ -332,7 +351,9 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   const { fps, width, durationInFrames: seqFrames } = useVideoConfig();
   // A caption styled on its own takes that style's face and colour; the track's size, position and case stay.
   const style = override?.preset && override.preset !== trackStyle.captions.preset ? withCaptionStyle(trackStyle, override.preset) : trackStyle;
-  const fontFamily = style === trackStyle ? trackFamily : familyFor(style.font);
+  // The captions' own face and edge (lib/studioClips/style.ts captionFontOf, captionBoxOf), else the video's.
+  const capFont = captionFontOf(style);
+  const fontFamily = style === trackStyle ? trackFamily : familyFor(capFont);
   const nowMs = page.startMs + (frame / fps) * 1000;
   const spec = captionStyle(style.captions.preset);
   if (spec.mark === "motion") {
@@ -348,7 +369,8 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   const base = lowerThird && base0.bottom && style.captions.position === "bottom" ? { ...base0, bottom: "38%" } : base0;
   // One word at a time reads at half again the size; a theme scales the type on top.
   const l = { ...base, fontSize: Math.round(base.fontSize * (spec.maxWords === 1 ? 1.5 : 1) * (ty?.sizeScale ?? 1) * (width / 1080)) };
-  const outline = style.textBox === "outline";
+  const edgeBox = captionBoxOf(style);
+  const outline = edgeBox === "outline";
   const hi = style.captions.highlight;
   const left = spec.id === "vox" || tyOwn?.align === "left";
   const animation: CaptionAnimation = style.captions.animation ?? spec.animation;
@@ -361,7 +383,7 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
     : animation === "fade" ? { opacity: Math.min(1, frame / 4) }
     : animation === "bounce" ? { transform: `scale(${interpolate(bounce, [0, 1], [0.5, 1])})`, opacity: Math.min(1, frame / 2) }
     : {};
-  const stroke = outline && !style.captions.box ? { fontWeight: outlineWeight(style.font), WebkitTextStroke: `${Math.max(9, Math.round(l.fontSize * 0.18))}px #000`, paintOrder: "stroke fill" as const } : {};
+  const stroke = outline && !style.captions.box ? { fontWeight: outlineWeight(capFont), WebkitTextStroke: `${Math.max(9, Math.round(l.fontSize * 0.18))}px #000`, paintOrder: "stroke fill" as const } : {};
   const tokens = page.tokens.filter((t) => t.text.trim());
   // Typewriter: the page's letters arrive a few a frame; the words before the cursor are shown, the rest held back.
   const typed = animation === "typewriter" ? Math.floor(frame * 2.5) : Infinity;
@@ -375,11 +397,12 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
       <div style={{ position: "absolute", ...(l.top ? { top: l.top } : { bottom: l.bottom! }), left: left ? "8%" : "6%", right: left ? "14%" : "6%", textAlign: left ? "left" : "center", ...pageStyle }}>
         <span
           style={{
-            display: "inline-block", fontFamily, fontWeight: outlineWeight(style.font) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
+            display: "inline-block", fontFamily, fontWeight: outlineWeight(capFont) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
             textTransform: style.captions.uppercase ? "uppercase" : "none",
             letterSpacing: tyOwn?.letterSpacing ? `${tyOwn.letterSpacing}em` : undefined,
             padding: "10px 18px", borderRadius: 16, backgroundColor: pill,
-            textShadow: style.captions.box || outline ? "none" : "0 2px 14px rgba(0,0,0,0.8)",
+            // "None" (plain): no shadow and no outline.
+            textShadow: style.captions.box || outline || edgeBox === "plain" ? "none" : "0 2px 14px rgba(0,0,0,0.8)",
             ...stroke,
           }}
         >
@@ -758,6 +781,9 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const bars = letterboxPx(theme?.color.grade, height);
   const hasLowerThird = Boolean(theme && theme.layout.lowerThird !== "none" && edl.lowerThird && (edl.lowerThird.name || edl.lowerThird.line));
   const fontFamily = useMemo(() => familyFor(style.font), [style.font]);
+  // The captions may be set in a face of their own (a caption style or caption font picked on top); it loads with the cut.
+  const capFont = captionFontOf(style);
+  const captionFamily = useMemo(() => familyFor(capFont), [capFont]);
   // The theme's second face (the key word of a "script" caption page, the ending's line): loaded with the cut's own.
   // The "Script key word" caption style promises a script face on any cut, so it brings one when the theme has none.
   const usesScript = style.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((o) => o.preset === "script");
@@ -774,7 +800,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
     loadEditorFont(style.font).catch(() => null).finally(() => continueRender(handle));
   }, [style.font]);
   // A caption styled on its own may be set in another face: those load with the cut too.
-  const overrideFonts = useMemo(() => Array.from(new Set(Object.values(edl.captionOverrides ?? {}).flatMap((o) => (o.preset ? [withCaptionStyle(style, o.preset).font] : [])))).filter((f) => f !== style.font).join(","), [edl.captionOverrides, style]);
+  const overrideFonts = useMemo(() => Array.from(new Set([capFont, ...Object.values(edl.captionOverrides ?? {}).flatMap((o) => (o.preset ? [captionFontOf(withCaptionStyle(style, o.preset))] : []))])).filter((f) => f !== style.font).join(","), [edl.captionOverrides, style, capFont]);
   useEffect(() => {
     if (!overrideFonts) return;
     const handle = delayRender(`caption fonts ${overrideFonts}`, { timeoutInMilliseconds: 30_000 });
@@ -978,7 +1004,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
         // premountFor: the line's image is drawn before it is due. Without it the Player paused about 170 ms
         // the moment a line came on ("sliced to order" at 8.9 s, 2026-11-12): a visible hitch in picture and sound.
         <Sequence key={t.id} from={secToFrames(t.at)} durationInFrames={Math.max(1, secToFrames(t.end - t.at))} premountFor={PREMOUNT_FRAMES} name={`text · ${presetOf(t).label}`}>
-          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && pages.length > 0} />
+          <TextLayer line={t} width={width} height={height} font={style.font} textBox={style.textBox} accent={style.accent} animation={theme?.typography.titleAnimation} captionsOn={captionsOn && pages.length > 0} rule={theme?.typography.titleRule} pill={theme?.typography.titlePill} />
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
@@ -1040,7 +1066,7 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
       })}
       {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
-          <CaptionPage page={p.page} style={style} fontFamily={fontFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
+          <CaptionPage page={p.page} style={style} fontFamily={captionFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
         </Sequence>
       ))}
       {card && (

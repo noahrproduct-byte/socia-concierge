@@ -35,7 +35,11 @@ export const STYLE_TEMPLATES: StyleTemplate[] = [
 ];
 export const templateById = (id: unknown): StyleTemplate | null => STYLE_TEMPLATES.find((t) => t.id === id) ?? null;
 
-const FONT_OF: Record<VideoStyle["identity"]["font"], FontId> = { sans: "inter", condensed: "bebas", serif: "playfair", rounded: "nunito", mono: "spacemono", handwritten: "kaushan" };
+/**
+ * The editor's face for the kind of type an account's Reels use. Handwritten is read as the account's look, not a
+ * face for on-screen words: it takes the clean default's sans (until 2026-11-29 it set every line in Kaushan Script).
+ */
+const FONT_OF: Record<VideoStyle["identity"]["font"], FontId> = { sans: "inter", condensed: "bebas", serif: "playfair", rounded: "nunito", mono: "spacemono", handwritten: DEFAULT_STYLE.font };
 const hex = (v: unknown): string | null => (typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : null);
 const one = (s: string | null | undefined, max: number): string => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -59,7 +63,9 @@ export function sheetFromVideoStyle(vs: VideoStyle | null | undefined): StyleShe
   const key = hex(vs.identity.key) ?? hex(vs.identity.accent);
   const notes = [
     vs.identity.type ? `Your look: ${one(vs.identity.type, 170)}` : null,
-    hex(vs.identity.text) && hex(vs.identity.background) ? `Your colours: text ${vs.identity.text} on ${vs.identity.background}${key ? `, key words in ${key}` : ""}.` : null,
+    // The text colour and the key-word colour only. The background read from the Reels is the page or the footage behind
+    // the words, never a box to put behind them (2026-11-29: "text #F2F1EC on #07080A" came back as a dark text box).
+    hex(vs.identity.text) ? `Your colours: text ${vs.identity.text}${key ? `, key words in ${key}` : ""}.` : null,
     own ? `Your Reels: ${own} cuts every 10 seconds${vs.measured.own.seconds ? `, about ${Math.round(vs.measured.own.seconds)} seconds long` : ""}.` : null,
     theirs || vs.structure.pacing ? `Best in your niche: ${theirs ? `${theirs} cuts every 10 seconds. ` : ""}${one(vs.structure.pacing, 140)}`.trim() : null,
     vs.structure.hooks.length ? `Openings that work in your niche: ${one(vs.structure.hooks.slice(0, 2).join("; "), 170)}` : null,
@@ -70,12 +76,19 @@ export function sheetFromVideoStyle(vs: VideoStyle | null | undefined): StyleShe
   return { direction, notes, cutPauses: false, sources, at: vs.read_at };
 }
 
-/** The caption look the account's own Reels use, on top of the editor's default. */
+/**
+ * The account's own face and brand colour, on top of the editor's clean default: white words, a soft shadow, no box
+ * behind lines or captions. A box only ever comes from a choice (the person's, a reference that shows one, or a
+ * saved brand style that has one), never from colours read off the account's Reels.
+ */
 export function edlStyleFromVideoStyle(vs: VideoStyle | null | undefined): EdlStyle | null {
   if (!vs) return null;
   const accent = hex(vs.identity.key) ?? hex(vs.identity.accent);
   return sanitizeStyle({ ...DEFAULT_STYLE, font: FONT_OF[vs.identity.font] ?? DEFAULT_STYLE.font, ...(accent ? { accent } : {}) }) ?? null;
 }
+
+/** A colours note saved before 2026-11-29 ("text #F2F1EC on #07080A, ..."), without the background colour. */
+const colourNote = (n: string): string => n.replace(/^(Your colours: text #[0-9A-Fa-f]{6}) on #[0-9A-Fa-f]{6}/, "$1");
 
 export const STYLE_LINES_MAX = 700;
 /** What a brief gains from the style in force. `hasDirection`: the brief already carries its own direction lines. */
@@ -83,7 +96,7 @@ export function styleLines(style: { direction: Record<string, string>; notes: st
   if (!style) return "";
   const d = { ...DEFAULT_DIRECTION, ...style.direction } as EditDirection;
   const parts = [
-    style.notes.length ? `${opts.name}: ${style.notes.join(" ")}` : null,
+    style.notes.length ? `${opts.name}: ${style.notes.map(colourNote).join(" ")}` : null,
     style.cutPauses ? "Cut every pause longer than 0.1 seconds." : null,
   ].filter(Boolean).join(" ").slice(0, STYLE_LINES_MAX);
   return [parts, opts.hasDirection ? null : directionText(d)].filter(Boolean).join("\n");

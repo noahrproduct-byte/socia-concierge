@@ -1,7 +1,7 @@
 // Regression tests for the editor bugs listed in docs/editor/BUGS.md. Each
 // test names the bug it guards.
 import { describe, it, expect } from "vitest";
-import { CLEAN_STYLE, sanitizeStyle } from "./style";
+import { CLEAN_STYLE, DEFAULT_STYLE, sanitizeStyle } from "./style";
 import { audioBalance, cleanFrame, revalidateEdl, validateEdl, type ClipForEdl, type RawEdl } from "./edl";
 import { OUTPUT, type Edl } from "./types";
 import { can } from "@/lib/context";
@@ -23,7 +23,9 @@ function cut(): Edl {
 describe("BUG-01 the Lower caption position survives a save", () => {
   it("sanitizeStyle keeps 'lower'", () => {
     expect(sanitizeStyle(CLEAN_STYLE)?.captions.position).toBe("lower");
-    expect(sanitizeStyle({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, position: "sideways" } })?.captions.position).toBe("bottom");
+    expect(sanitizeStyle({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, position: "bottom" } })?.captions.position).toBe("bottom");
+    // An unreadable position falls back to the clean default's (2026-11-29: "lower"; it was "bottom").
+    expect(sanitizeStyle({ ...CLEAN_STYLE, captions: { ...CLEAN_STYLE.captions, position: "sideways" } })?.captions.position).toBe(DEFAULT_STYLE.captions.position);
   });
 });
 

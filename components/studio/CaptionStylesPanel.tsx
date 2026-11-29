@@ -13,7 +13,7 @@ import { AbsoluteFill, continueRender, delayRender } from "remotion";
 import { Check, Play, RotateCcw } from "lucide-react";
 import { MotionCaption, captionMotionOf } from "./remotion/CaptionMotion";
 import { CAPTION_MOTIONS, DEMO_FRAMES, DEMO_PHRASE, emphasisWord, type CaptionMotion, type CaptionOverride } from "@/lib/studioClips/captionMotion";
-import { captionStyle, withCaptionStyle, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { captionFontOf, captionStyle, withCaptionStyle, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import { TRANSITIONS, type TransitionKind } from "@/lib/studioClips/types";
 import type { CaptionItem } from "@/lib/studioClips/tracks";
@@ -55,7 +55,7 @@ function PresetCard({ m, style, on, onPick, disabled, width, height }: { m: Capt
           <Player
             ref={ref}
             component={CaptionDemo}
-            inputProps={{ style: demoStyle, spec: m, font: demoStyle.font }}
+            inputProps={{ style: demoStyle, spec: m, font: captionFontOf(demoStyle) }}
             durationInFrames={DEMO_FRAMES}
             fps={30}
             compositionWidth={portrait ? 540 : 864}

@@ -62,7 +62,11 @@ describe("the breakdown", () => {
     const b = cleanBreakdown(raw, 12)!;
     expect(referenceStyle(b, undefined)).toEqual({ font: "bebas", accent: "#ff3300", textBox: "accent", captions: { position: "top", size: "l", box: true, uppercase: true, preset: "classic", highlight: "#ffd60a" } });
     const plain = cleanBreakdown({ ...raw, text: { ...raw.text, accent: "", box: "none", position: "none" } }, 12)!;
-    expect(referenceStyle(plain, { ...DEFAULT_STYLE, accent: "#00c853" })).toMatchObject({ accent: "#00c853", textBox: "none", captions: { position: "bottom", box: false } });
+    expect(referenceStyle(plain, { ...DEFAULT_STYLE, accent: "#00c853" })).toMatchObject({ accent: "#00c853", textBox: "none", captions: { position: DEFAULT_STYLE.captions.position, box: false } });
+    // A breakdown whose box can't be read puts no box behind the words (it was a dark box until 2026-11-29).
+    const unread = cleanBreakdown({ ...raw, text: { ...raw.text, box: "sparkles" } }, 12)!;
+    expect(unread.text.box).toBe("none");
+    expect(referenceStyle(unread, undefined)).toMatchObject({ textBox: "none", captions: { box: false } });
   });
 });
 

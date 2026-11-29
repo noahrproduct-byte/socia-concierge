@@ -749,7 +749,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? "Off. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>

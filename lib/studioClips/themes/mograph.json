@@ -30,6 +30,8 @@
     "highlight": "#ffd400",
     "titlePreset": "hook_title",
     "titleAnimation": "letters",
+    "titleRule": true,
+    "titlePill": true,
     "scriptFont": "kaushan"
   },
   "color": {

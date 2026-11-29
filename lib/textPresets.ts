@@ -108,6 +108,8 @@ const OUTLINE = { kind: "outline", padding: { x: 0, y: 8 }, radius: 0, strokeRat
 // Noah, 2026-11-25 (a pasta Reel): white lines over cream sauce and a white plate nearly vanished, so the
 // tight halo is darker and wider; it reads as a soft edge on dark footage and keeps the words on bright food.
 const SHADOW: TextBoxStyle = { kind: "shadow", padding: { x: 0, y: 10 }, radius: 0, shadow: { blur: 26, offsetY: 3, color: "rgba(0,0,0,0.6)" }, halo: "rgba(0,0,0,0.8)" };
+// "None" in the Text background control (textBox "plain"): white words with nothing around them, no shadow, no outline.
+const PLAIN: TextBoxStyle = { kind: "shadow", padding: { x: 0, y: 10 }, radius: 0 };
 const SERIF_ITALIC: TextFont = { family: "serif", weight: 400, italic: true };
 
 export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
@@ -218,6 +220,8 @@ export function presetInStyle(p: TextPreset, font?: FontId | null, textBox?: str
   const f = presetInFont(p, font);
   if (textBox === "outline" && f.box === SHADOW) return { ...f, box: OUTLINE };
   const plain = f.box.kind === "outline" || f.box === SHADOW;
+  // "None": the outline and the shadow both go; a label keeps the box it is made of.
+  if (textBox === "plain") return plain ? { ...f, box: PLAIN } : f;
   // A filled background behind the words (the Style tab's Dark box, Light box and Brand colour): the
   // outlined and shadowed looks take a box that hugs the words; labels keep their own box, except that
   // the brand colour takes over a Label's white box so the call to action carries the brand.
@@ -238,10 +242,15 @@ export function readableOn(hex: string): string {
   return l > 0.4 ? BRAND.black : BRAND.white;
 }
 
-/** The look for a new line: an opening written as two lines (small line, then the big words) is a Hook Pair. */
-export function presetForLine(role: TextRole | string | null | undefined, text: string): TextPreset {
-  if (role === "opening" && text.split("\n").filter((l) => l.trim()).length >= 2) return TEXT_PRESETS.hook_pair;
-  return presetForRole(role);
+/**
+ * The look for a new line SOCIA writes: white bold sans, no box. An opening is a Hook Title, also when it is written
+ * on two lines; every other line, an ask included, is a Caption. The Hook Pair's italic serif and the Label's white
+ * box are looks a person or a theme picks, never the default (Noah's editor brief, 2026-11-29). `text` is kept for
+ * callers that pass it.
+ */
+export function presetForLine(role: TextRole | string | null | undefined, text?: string): TextPreset {
+  void text;
+  return role === "opening" ? TEXT_PRESETS.hook_title : TEXT_PRESETS.caption_bar;
 }
 
 /**
@@ -271,7 +280,7 @@ export const isTextSlot = (v: unknown): v is TextSlot => v === "top" || v === "m
 /** The semantic tag SOCIA keeps on a line (opening / mid / cta), for cuts that predate presets. */
 export type TextRole = "opening" | "mid" | "cta";
 
-/** Cuts made before presets existed carry only a role: it maps to the closest look. */
+/** Cuts made before presets existed carry only a role: it maps to the closest look (so they draw as they always did). */
 export function presetForRole(role: TextRole | string | null | undefined): TextPreset {
   if (role === "opening") return TEXT_PRESETS.hook_title;
   if (role === "cta") return TEXT_PRESETS.callout_box;

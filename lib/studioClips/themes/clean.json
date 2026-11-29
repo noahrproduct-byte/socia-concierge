@@ -1,0 +1,85 @@
+{
+  "id": "clean",
+  "name": "Clean",
+  "description": "White sans-serif words with a soft shadow, no box, no outline, no underline. Hard cuts, no zooms. The default for every new video: the footage and the words do the work.",
+  "bestFor": "Any video. The default for new cuts.",
+  "tags": [
+    "clean",
+    "minimal",
+    "default",
+    "simple"
+  ],
+  "sample": {
+    "title": "Made fresh every morning",
+    "caption": "we start at 5am"
+  },
+  "typography": {
+    "font": "montserrat",
+    "weight": 700,
+    "sizeScale": 1,
+    "letterSpacing": 0,
+    "transform": "none",
+    "captionPosition": "lower",
+    "align": "center",
+    "maxWords": 5,
+    "captionPreset": "classic",
+    "captionAnimation": "none",
+    "textBox": "none",
+    "pill": false,
+    "highlight": "#ffd60a",
+    "titlePreset": "hook_title",
+    "titleAnimation": "settle"
+  },
+  "color": {
+    "primary": "#000000",
+    "accent": "#ffffff",
+    "text": "#ffffff",
+    "captionBg": "#000000",
+    "grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "warmth": 0,
+      "vignette": 0,
+      "grain": 0,
+      "chroma": 0,
+      "scanlines": 0,
+      "letterbox": 0
+    }
+  },
+  "motion": {
+    "zoom": {
+      "kind": "none",
+      "from": 1,
+      "to": 1,
+      "ease": "inOut"
+    },
+    "punchIn": 0,
+    "shake": 0,
+    "transition": "cut",
+    "transitionFrames": 2,
+    "brollSec": 2.2,
+    "beatSync": false,
+    "alternateZoom": false
+  },
+  "layout": {
+    "lowerThird": "none",
+    "progressBar": false,
+    "watermark": false,
+    "intro": "none",
+    "outro": "cta",
+    "frame": "none",
+    "dateStamp": false
+  },
+  "audio": {
+    "mood": "none",
+    "duck": 0.3,
+    "sfx": false,
+    "pops": false
+  },
+  "pacing": {
+    "hook": false,
+    "acts": false,
+    "maxClipSec": 8,
+    "silenceSec": 0.7
+  }
+}

@@ -31,7 +31,8 @@ describe("style is bounded", () => {
 describe("what the style draws", () => {
   it("places captions where chosen", () => {
     expect(captionLayout({ position: "top", size: "s" })).toEqual({ top: "12%", bottom: null, fontSize: 44 });
-    expect(captionLayout(DEFAULT_STYLE.captions)).toEqual({ top: null, bottom: "27%", fontSize: 54 });
+    expect(captionLayout({ position: "bottom", size: "m" })).toEqual({ top: null, bottom: "27%", fontSize: 54 });
+    expect(captionLayout(DEFAULT_STYLE.captions)).toEqual({ top: "52%", bottom: null, fontSize: 54 });
   });
 });
 

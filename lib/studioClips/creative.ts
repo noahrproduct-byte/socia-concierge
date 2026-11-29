@@ -56,8 +56,13 @@ export type Creative = {
 
 export type CreativeKey = keyof Creative;
 
+/**
+ * Graphics start off: picture graphics go in only when the prompt, a chosen style or the person asks for them
+ * (Noah's editor brief, 2026-11-29: a cut asked for one line and captions came back with a drawn picture card
+ * nobody asked for). Until then the default was "A few".
+ */
 export const DEFAULT_CREATIVE: Creative = {
-  pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "some", durationSec: 0, aspect: "9:16", music: "pick",
+  pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "off", durationSec: 0, aspect: "9:16", music: "pick",
 };
 
 /** Colour grades, from the shipped themes (cinematic and energetic) and two plain ones. Letterbox off: it would crop a vertical video. */
@@ -150,8 +155,9 @@ export function recommend(input: RecommendInput): Recommendation {
     if (has(p, /\bsmooth transitions?\b|\bsmooth\b/)) { out.transition = "fade"; said.push("smooth transitions"); }
     else if (has(p, /\bwhip/)) { out.transition = "whip"; said.push("whip transitions"); }
     else if (has(p, /\bhard cuts?\b|\bjump cuts?\b/)) { out.transition = "cut"; said.push("hard cuts"); }
-    if (has(p, /\bno (graphics|animations?)\b/)) { out.graphics = "off"; said.push("no graphics"); }
+    if (has(p, /\bno (graphics|animations?|pictures|visuals|images|illustrations)\b/)) { out.graphics = "off"; said.push("no graphics"); }
     else if (has(p, /\b(animated|animations?|motion graphics|lots of graphics)\b/)) { out.graphics = "lots"; said.push("animated graphics"); }
+    else if (has(p, /\b(graphics?|pictures?|visuals?|illustrations?|icons?|infographics?|diagrams?|charts?|logos? of)\b/)) { out.graphics = "some"; said.push("graphics"); }
     if (has(p, /\b(product|screen recording|demo|close[- ]ups?)\b/)) { out.focus = "screen"; said.push("the product in front"); }
     const secs = p.match(/\b(\d{1,2})\s*(?:-|to)?\s*(?:s|secs?|seconds?)\b/);
     if (secs) {
@@ -206,7 +212,6 @@ export function asksText(c: Creative): string {
   if (c.focus === "balanced") parts.push("Balance the person and the product or screen.");
   if (c.captions === "off") parts.push("Leave the spoken words off the screen.");
   if (c.transition !== "style") parts.push(c.transition === "cut" ? "Hard cuts between shots." : `${transitionLabel(c.transition)} transitions between shots.`);
-  if (c.graphics === "off") parts.push("No animated graphics.");
   if (c.graphics === "lots") parts.push("Animated text and graphics on the key points.");
   return parts.join(" ");
 }
@@ -260,7 +265,7 @@ export function creativeSummary(c: Creative, styleName: string): string {
     c.captions === "off" ? "no captions" : c.captions !== "style" ? `${captionLabel(c.captions)} captions` : null,
     c.transition !== "style" ? transitionLabel(c.transition).toLowerCase() : null,
     c.colour !== "style" ? `${colourLabel(c.colour).toLowerCase()} colour` : null,
-    c.graphics === "off" ? "no graphics" : c.graphics === "lots" ? "lots of graphics" : null,
+    c.graphics === "some" ? "a few graphics" : c.graphics === "lots" ? "lots of graphics" : null,
     c.durationSec ? `about ${c.durationSec} s` : null,
     c.aspect !== "9:16" ? aspectLabel(c.aspect) : null,
     c.music === "match" ? "music matched to the reference" : c.music === "similar" ? "similar-energy music" : c.music === "none" ? "no music" : null,

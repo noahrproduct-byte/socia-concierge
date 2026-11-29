@@ -7,7 +7,7 @@ A theme is one declarative object that fully describes an edit: typography, colo
 | Path | What |
 | --- | --- |
 | `lib/studioClips/themes/schema.ts` | The `Theme` zod schema (the single source of truth for every field and its bounds), `parseTheme`, `deepMerge`, `deepDiff`, `withOverrides` |
-| `lib/studioClips/themes/*.json` | The twelve shipped themes; `showroom.json` is the default every new cut gets; `mograph.json` and `editorial.json` are the owner's own hand edits as themes (2026-11-15) |
+| `lib/studioClips/themes/*.json` | The thirteen shipped themes; `clean.json` is the default every new cut gets (2026-11-29; `showroom.json` was until then); `mograph.json` and `editorial.json` are the owner's own hand edits as themes (2026-11-15) |
 | `lib/studioClips/themes/index.ts` | The registry (`THEMES`, `themeById`, `isThemeId`) |
 | `lib/studioClips/themes/apply.ts` | `applyTheme`, `setThemeOverride`, `resetToTheme`, `resolveTheme`, `styleFromTheme` |
 | `lib/studioClips/themes/autoEdit.ts` | The edit a theme makes from the raw footage (captions, dead air, hook, B-roll pacing and overlay, beat) |
@@ -91,12 +91,23 @@ The export uses the same composition and the same props builder (`lib/studioClip
 
 A new font needs its face in `public/fonts/editor` (`scripts/fetch-editor-fonts.mjs` adds a family to the manifest) and its id in `FONTS` (`lib/studioClips/style.ts`). A new caption animation is a case in `CaptionPage`; a new overlay is a layer in the composition keyed off a new `layout` field in the schema.
 
-## Showroom, the default
+## Clean, the default (2026-11-29)
 
-The owner's two rug reels cut by hand (Zein Rugs and Furniture, Nov 2026) are the reference: the footage untouched, hard cuts only, and the words doing the work. `showroom.json` is that look, and `DEFAULT_THEME_ID` points at it, so every cut SOCIA makes (brief, whole video, one clip, opportunity, regenerate) carries it; the Theme strip switches to any other.
+Noah's editor brief (`docs/plans/editor-control-brief.md`, section 3): decorative text is never the default. `clean.json` is the look every cut SOCIA makes starts in (brief, whole video, one clip, opportunity, regenerate, and an old cut opened with no theme), and `DEFAULT_STYLE` in `lib/studioClips/style.ts` is the same look, so every fallback lands on it too.
+
+- Lines and captions: Montserrat, white, the soft shadow (`textBox: "none"`), no box, no pill, no outline, no italic, no underline. The opening line is a Hook Title (`titlePreset: "hook_title"`), never the Hook Pair's italic serif. Captions are the Classic style, no animation, the spoken word brightening, a marked key word in the highlight colour.
+- Motion: none, hard cuts (as Showroom). No pops, no line pulled to the front (`pacing.hook: false`).
+- Ending: the plain CTA card (`outro: "cta"`), in white.
+- `textBox: "plain"` (the Text background control's "None") takes the soft shadow away as well.
+- A brand preset, the account's own look or a reference's text style is kept on top as overrides (`overridesForStyle`), so a later caption change restyles the captions only.
+- Captions carry their own face and edge (`captions.font`, `captions.textBox`; `typography.captionFont`, `captionTextBox` on a theme). A caption style sets those, never the lines' font or background. Without them the captions follow the video's font and text background, so older cuts draw as before.
+
+## Showroom
+
+The owner's two rug reels cut by hand (Zein Rugs and Furniture, Nov 2026) are the reference: the footage untouched, hard cuts only, and the words doing the work. `showroom.json` is that look; it was the default from 2026-11-13 to 2026-11-29 and is one pick away on the Theme strip.
 
 - Captions: the `script` caption style (`CAPTION_STYLES`): a phrase of up to five words in a dark pill, each word slamming in as it is said (a spring from 1.55x, white Inter Tight 800), the key word of the phrase a size up in Kaushan Script with a gold gradient and glow. The key word is a marked word when the cut has them, else the last word that is not a small word (`keyWordOf`).
-- Lines: `titleAnimation: "letters"` renders a text line as live type (`KineticLine`): letters rise out of a mask one after another, a gold rule draws under them, a short rise and fade out. Lines keep their slot (top, middle, bottom of the safe zone).
+- Lines: `titleAnimation: "letters"` renders a text line as live type (`KineticLine`): letters rise out of a mask one after another, a gold rule draws under them (`titleRule: true`), a short rise and fade out, in a dark pill (`titlePill: true` and the dark text background). Lines keep their slot (top, middle, bottom of the safe zone) and wrap at whole words. The pill follows the Text background choice; "None" draws the letters bare.
 - Ending: `layout.outro: "lockup"`: the picture dims softly, the ask lands in gold script on a spring, the place in spaced capitals under it.
 - Sound: `audio.pops: true` plays a soft pop (`public/editor-sfx/pop.m4a`, a short sine) as each line and the ending land. No whoosh on cuts.
 - Motion: none (`zoom.kind: "none"`, no punch-ins, no shake, `transition: "cut"`), as the owner asked for both reels.

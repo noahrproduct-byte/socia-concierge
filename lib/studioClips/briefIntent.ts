@@ -50,3 +50,25 @@ export function wholeAsk(a: { prompt: string | null | undefined; expanded?: stri
   const alone = !a.expanded?.trim() && !a.chosen?.trim() && !a.guide?.trim();
   return alone ? intent : { ...intent, keepWhole: false };
 }
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The brief's own on-screen words, exactly as written (Noah's editor brief, 2026-11-29): a line whose words appear
+ * in the brief gets the brief's wording back, its case, its punctuation and on one line, whatever the steps after
+ * the model did to it (a two-line hook split, a label set in lowercase). "day 1 of 30" stays "day 1 of 30"; a line
+ * SOCIA wrote itself is left as it is. Pure.
+ */
+export function keepBriefWords<T extends { text: string }>(lines: T[], brief: string | null | undefined): T[] {
+  const b = (brief ?? "").trim();
+  if (!b || !lines.length) return lines;
+  return lines.map((l) => {
+    const words = l.text.replace(/[“”"]/g, "").split(/\s+/).map((w) => w.trim()).filter(Boolean);
+    if (!words.length) return l;
+    // The same words in the brief, any spacing or line break between them, as whole words.
+    const hit = b.match(new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escapeRe).join("\\s+")}(?![\\p{L}\\p{N}])`, "iu"));
+    if (!hit) return l;
+    const exact = hit[0].replace(/\s+/g, " ");
+    return exact === l.text ? l : { ...l, text: exact };
+  });
+}

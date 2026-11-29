@@ -6,7 +6,7 @@
 // told (analysis.ts). They are starting points: the person can make the cut
 // again in another style. Pure, unit-tested (profiles.test.ts).
 
-import { asHookPair, asStepLabel, becomesStepLabel } from "@/lib/textPresets";
+import { asStepLabel, becomesStepLabel } from "@/lib/textPresets";
 import { findMistakes } from "./speech";
 import { findTakes } from "./takes";
 import type { EdlText, TranscriptWord } from "./types";
@@ -76,21 +76,12 @@ export const EDIT_STYLES: Record<EditStyleId, EditStyle> = {
  * On-screen words as this edit's style sets them: in a label style (food and
  * process, calm) the opening and middle lines become small Step Labels, on one
  * line and shortened only at a whole word; calls to action keep their label.
+ * Other styles leave the lines as written: until 2026-11-29 a one-line opening
+ * was split into a Hook Pair (a bold line over a big italic serif word), which
+ * put a decorative face on every new cut and changed the words' line breaks.
  */
 export function textForStyle<E extends { editStyle?: unknown; text: EdlText[]; style?: { textBox?: string } | null }>(edl: E): E {
-  if (styleOf(edl.editStyle).text !== "labels") {
-    // The clean look: a one-line opening title is set as a Hook Pair (bold line, big italic key word).
-    if (edl.style?.textBox === "outline") return edl;
-    let changed = false;
-    const text = edl.text.map((t) => {
-      if (t.role !== "opening" || (t.presetId ?? "hook_title") !== "hook_title") return t;
-      const pair = asHookPair(t.text);
-      if (!pair) return t;
-      changed = true;
-      return { ...t, text: pair, presetId: "hook_pair" as const };
-    });
-    return changed ? { ...edl, text } : edl;
-  }
+  if (styleOf(edl.editStyle).text !== "labels") return edl;
   const text = edl.text.map((t) => {
     if (!becomesStepLabel(t.presetId ?? (t.role === "cta" ? "callout_box" : "caption_bar"))) return t;
     const l = asStepLabel(t.text);

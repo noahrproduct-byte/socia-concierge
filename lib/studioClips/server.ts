@@ -2,7 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
+import { CLEAN_STYLE, DEFAULT_STYLE, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
 import { getProfile } from "@/lib/profile";
@@ -32,8 +32,10 @@ import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
 import { findTakes, takesNote, type Takes } from "./takes";
 import { settleCut } from "./cutCheck";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
-import { applyTheme, resolveTheme } from "./themes/apply";
+import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
+import { deepDiff, withOverrides } from "./themes/schema";
 import { DEFAULT_THEME_ID, themeById } from "./themes";
+import { keepBriefWords } from "./briefIntent";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -548,8 +550,8 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const forEdl = rows.map(toClipForEdl);
   const edl = shaped(raw, forEdl, acct, brief ? askedOf(brief) : null, style, pick, Boolean(brief));
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
-  // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
-  edl.style = row.edl.style ?? CAPCUT_STYLE;
+  // A new version keeps the look the cut had; a cut with none takes the clean default (the CapCut outline until 2026-11-29).
+  edl.style = row.edl.style ?? DEFAULT_STYLE;
   edl.cleanSound = row.edl.cleanSound ?? true;
   // A brief's cut keeps its size, its look and the brief itself.
   if (brief) { edl.brief = brief; edl.width = row.edl.width; edl.height = row.edl.height; if (row.edl.style) edl.style = row.edl.style; if (row.edl.captions) edl.captions = row.edl.captions; }
@@ -863,9 +865,14 @@ function styleFor(rows: ClipRow[], acct: AccountContext, typed: string | null | 
 const STYLE_NOTE = /^SOCIA edited this as/;
 const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disagree/;
 
-/** The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick` adds the note saying which style and why. */
-function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false): Edl {
+/**
+ * The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick`
+ * adds the note saying which style and why. Lines whose words the brief gave keep the brief's exact wording
+ * (lib/studioClips/briefIntent.ts keepBriefWords). Exported for the build tests; pure.
+ */
+export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false): Edl {
   const edl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+  edl.text = keepBriefWords(edl.text, asked);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
@@ -915,12 +922,12 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
 }
 
 /**
- * Every new cut carries the default theme (lib/studioClips/themes DEFAULT_THEME_ID): its look, its joins
- * and its motion, applied the way the editor's Theme strip applies one. A cut made from a brand preset or
- * a reference video keeps that style on top. Until this (2026-11-13) a cut from a brief had no theme at
- * all and rendered plain: no caption look, no motion, every join as the model left it.
+ * Every new cut carries the default theme (lib/studioClips/themes DEFAULT_THEME_ID, Clean since 2026-11-29): its
+ * look, its joins and its motion, applied the way the editor's Theme strip applies one. A cut made from a brand
+ * preset or a reference video keeps that style on top. Until 2026-11-13 a cut from a brief had no theme at all and
+ * rendered plain: no caption look, no motion, every join as the model left it. Exported for the build tests; pure.
  */
-function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle | null, themeId?: string | null, overrides?: NonNullable<Edl["theme"]>["overrides"]): Edl {
+export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle | null, themeId?: string | null, overrides?: NonNullable<Edl["theme"]>["overrides"]): Edl {
   const theme = themeById(themeId ?? edl.theme?.id) ?? themeById(DEFAULT_THEME_ID);
   if (!theme) return edl;
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
@@ -928,7 +935,11 @@ function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle |
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
   const themed = mine ? { ...applyTheme(edl, resolved, { words }), theme: mine } : applyTheme(edl, theme, { words });
-  return keepStyle ? { ...themed, style: keepStyle } : themed;
+  if (!keepStyle) return themed;
+  // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
+  // captions only and the lines keep this style's font and background (see overridesForStyle).
+  const kept = deepDiff(theme, withOverrides(resolved, overridesForStyle(keepStyle)));
+  return { ...themed, style: keepStyle, theme: { id: theme.id, ...(kept ? { overrides: kept } : {}) } };
 }
 
 async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false): Promise<{ edl: Edl; model: string }> {

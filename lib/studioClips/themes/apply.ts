@@ -40,7 +40,28 @@ export function styleFromTheme(t: Theme): EdlStyle {
       preset: ty.captionPreset as CaptionStyleId,
       highlight: ty.highlight,
       animation: ty.captionAnimation as CaptionAnimation,
+      // The captions' own face and edge, when a caption style was picked on top of the theme; the lines keep the theme's.
+      ...(ty.captionFont ? { font: ty.captionFont as FontId } : {}),
+      ...(ty.captionTextBox ? { textBox: ty.captionTextBox as TextBox } : {}),
     },
+  };
+}
+
+/**
+ * A style as theme overrides (the patch setThemeOverride takes): what a brand preset, the account's own look or a
+ * reference sets, recorded on the theme so a later change of the look (a caption style, a colour) restyles from it
+ * instead of from the bare theme. Until 2026-11-29 such a style sat on the cut alone, and the first caption change
+ * put the theme's font back on every line.
+ */
+export function overridesForStyle(s: EdlStyle): Record<string, unknown> {
+  const c = s.captions;
+  return {
+    typography: {
+      font: s.font, textBox: s.textBox, captionPosition: c.position, sizeScale: c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1, pill: c.box,
+      transform: c.uppercase ? "upper" : "none", captionPreset: c.preset, highlight: c.highlight,
+      ...(c.animation ? { captionAnimation: c.animation } : {}), ...(c.font ? { captionFont: c.font } : {}), ...(c.textBox ? { captionTextBox: c.textBox } : {}),
+    },
+    color: { accent: s.accent },
   };
 }
 

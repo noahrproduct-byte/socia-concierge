@@ -173,7 +173,8 @@ export function cleanBreakdown(raw: unknown, durationSec: number): ReferenceBrea
     summary: clip(o.summary, 400), hook: clip(o.hook, 240), pace: clip(o.pace, 240), ending: clip(o.ending, 240), beats,
     text: {
       position: pick(t.position, ["top", "middle", "bottom", "none"] as const, "middle"),
-      box: pick(t.box, ["dark", "light", "accent", "none"] as const, "dark"),
+      // A box only when the breakdown says the reference shows one; an unreadable answer is no box (it was "dark" until 2026-11-29).
+      box: pick(t.box, ["dark", "light", "accent", "none"] as const, "none"),
       uppercase: typeof t.uppercase === "boolean" ? t.uppercase : false,
       size: pick(t.size, ["s", "m", "l"] as const, "m"),
       font: pick(t.font, CAPCUT_FONTS.map((f) => f.id), CAPCUT_STYLE.font),

@@ -74,11 +74,24 @@ describe("presets", () => {
     expect(presetOf({ presetId: "nope", role: "cta" }).id).toBe("callout_box");
     expect(presetOf({}).id).toBe("caption_bar");
   });
-  it("set an opening written as two lines as a Hook Pair, and keep old cuts on their look (2026-11-11 study)", () => {
-    expect(presetForLine("opening", "straight from\nTHE DECK").id).toBe("hook_pair");
+  it("set a new line in the plain look for its role, never the Hook Pair or the boxed Label, and keep old cuts on their look (2026-11-29)", () => {
+    expect(presetForLine("opening", "straight from\nTHE DECK").id).toBe("hook_title");
     expect(presetForLine("opening", "Fresh out of the oven").id).toBe("hook_title");
     expect(presetForLine("mid", "the first\ncut").id).toBe("caption_bar");
+    expect(presetForLine("cta", "Book today").id).toBe("caption_bar");
     expect(presetForRole("opening").id).toBe("hook_title");
+    expect(presetForRole("cta").id).toBe("callout_box");
+  });
+  it("draw nothing around the words when the text background is None, and leave a label's own box", () => {
+    for (const id of ["hook_title", "caption_bar", "step_label", "hook_pair"] as const) {
+      const p = presetInStyle(TEXT_PRESETS[id], "montserrat", "plain");
+      expect(p.box.kind).toBe("shadow");
+      expect(p.box.shadow).toBeUndefined();
+      expect(p.box.halo).toBeUndefined();
+      expect(p.box.strokeRatio).toBeUndefined();
+    }
+    expect(presetInStyle(TEXT_PRESETS.callout_box, "montserrat", "plain").box.kind).toBe("fill");
+    expect(presetInStyle(TEXT_PRESETS.hook_title, "montserrat", "none").box.shadow).toBeDefined();
   });
   it("draw outlined looks with the clean shadow unless the video is set to the outline, and the other way round", () => {
     expect(presetInStyle(TEXT_PRESETS.hook_title, "montserrat", "none").box.kind).toBe("shadow");
