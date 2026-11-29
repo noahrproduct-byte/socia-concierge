@@ -46,6 +46,7 @@ import type { MyTask } from "@/lib/teamWork";
 import { standout } from "@/lib/postVerdicts";
 import type { PlanRow } from "@/lib/planStage";
 import PlanRows from "./PlanRows";
+import StyleAutoRead from "@/components/StyleAutoRead";
 
 const DASH = String.fromCharCode(0x2014);
 
@@ -296,6 +297,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
         </div>
       </header>
 
+      {/* The account's video style is read in the background once it is connected (components/StyleAutoRead.tsx). */}
+      {d.live && <StyleAutoRead />}
       {d.justConnected && (
         <p className="dash-notice" role="status">
           <CheckCircle2 aria-hidden />

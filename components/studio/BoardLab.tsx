@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import StoryboardReview from "./StoryboardReview";
 import StyleSheetDialog from "./StyleSheetDialog";
+import BriefPanel from "./BriefPanel";
 import { BUILD_ID, playerData } from "./labFixtures";
 
 const SHEET = {
@@ -17,6 +18,7 @@ export default function BoardLab() {
   const [screen, setScreen] = useState<string | null>(null);
   useEffect(() => { setScreen(new URLSearchParams(window.location.search).get("screen") ?? "board"); }, []);
   if (!screen) return null;
+  if (screen === "brief") return <div className="s-page"><BriefPanel projectId="fx" viewerId="lab" canMake onOpen={() => {}} /></div>;
   return screen === "style"
     ? <StyleSheetDialog viewerId="lab" current={SHEET} canSave onSaved={() => {}} onClose={() => {}} />
     : <StoryboardReview buildId={BUILD_ID} title="Friday shoot" initial={playerData([], 12)} onDone={() => {}} onClose={() => {}} />;

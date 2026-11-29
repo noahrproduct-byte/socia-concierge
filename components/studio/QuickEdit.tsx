@@ -370,6 +370,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const res = await call(`/api/studio/projects/${projectId}/brief`, post({
         prompt: brief,
         reference: choice.ref ? refFacts : null,
+        // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
+        styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
         ...(choice.voice ? { voiceover: { on: true, notes: choice.voice.notes, ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), approved: true } } : {}),
       }));
       const j = await json(res);

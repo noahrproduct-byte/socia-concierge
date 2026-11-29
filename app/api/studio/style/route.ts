@@ -4,6 +4,8 @@ import { can, forbiddenCopy } from "@/lib/context";
 import { studioRequest, requireMutate } from "@/lib/studioClips/auth";
 import { sanitizeSheet, sanitizeStyle } from "@/lib/studioClips/style";
 import { changePresets, readPresets } from "@/lib/studioClips/styleStore";
+import { sheetFromVideoStyle } from "@/lib/studioClips/styleTemplates";
+import { savedVideoStyle } from "@/lib/videoStyleLoad";
 
 export const runtime = "nodejs";
 
@@ -13,7 +15,10 @@ export const runtime = "nodejs";
 export async function GET() {
   const r = await studioRequest();
   if (!r.ok) return r.res;
-  return NextResponse.json(await readPresets(r.ctx));
+  const presets = await readPresets(r.ctx);
+  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts).
+  const auto = presets.sheet ? null : sheetFromVideoStyle(await savedVideoStyle(r.ctx).catch(() => null));
+  return NextResponse.json({ ...presets, auto });
 }
 
 export async function POST(req: Request) {

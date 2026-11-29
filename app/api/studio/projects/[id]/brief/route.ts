@@ -9,7 +9,9 @@ import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOn
 import { briefIntent } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
-import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats } from "@/lib/studioClips/reference";
+import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
+import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, templateById, withStyle } from "@/lib/studioClips/styleTemplates";
+import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
 
@@ -47,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; reference?: unknown; voiceover?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   const prompt = cleanPrompt(body?.prompt);
@@ -87,8 +89,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       ref = { name: reference.name, breakdown, brief: referenceBrief(breakdown, reference.durationSec, shotStats(reference), reference.cuts) };
     }
-    const preset = (await readPresets(ctx).catch(() => null))?.brand ?? null;
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, reference: ref, preset, voiceover });
+    // The style in force (lib/studioClips/styleTemplates.ts): a ready-made one the person picked, else the sheet
+    // the owner approved, else the account's own, read from its Reels and its competitors'. Added here, after the
+    // prompt's intent was read above. A reference video is its own style, so nothing is added to it.
+    const presets = await readPresets(ctx).catch(() => null);
+    const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
+    const template = templateById(body?.styleTemplate);
+    const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
+    const styled = reference ? prompt : withStyle(prompt, styleLines(inForce, { name: template ? `${template.label} style` : "Follow this account's style", hasDirection: body?.hasDirection === true || /Creative direction:/.test(prompt ?? "") }), PROMPT_MAX);
+    const ownLook = edlStyleFromVideoStyle(own);
+    const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt: styled, reference: ref, preset, voiceover });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);

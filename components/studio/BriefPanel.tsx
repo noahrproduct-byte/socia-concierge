@@ -24,7 +24,9 @@ import { AUTO_IMPROVE_TIMEOUT_MS, shouldAutoImprove } from "@/lib/studioClips/en
 import { STUDIO_BUCKET, type StudioBuild } from "@/lib/studioClips/types";
 import StoryboardReview from "./StoryboardReview";
 import StyleSheetDialog from "./StyleSheetDialog";
-import { CUT_PAUSES_LINE, sheetBrief } from "@/lib/studioClips/storyboard";
+import { CUT_PAUSES_LINE } from "@/lib/studioClips/storyboard";
+import { STYLE_TEMPLATES, templateById } from "@/lib/studioClips/styleTemplates";
+import StyleAutoRead from "@/components/StyleAutoRead";
 import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
 type Reference = {
@@ -272,9 +274,25 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   const [sheet, setSheet] = useState<StyleSheet | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [cutPauses, setCutPauses] = useState(false);
-  const applySheet = (p: VideoPresets | null) => {
+  // A ready-made style picked instead of the account's own; kept on this device (QuickEdit reads the same key).
+  const [template, setTemplate] = useState<string | null>(null);
+  const [auto, setAuto] = useState<StyleSheet | null>(null);
+  const directionOf = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>;
+  const pickTemplate = (id: string | null) => {
+    setTemplate(id);
+    try { if (id) localStorage.setItem("socia.editor.style", id); else localStorage.removeItem("socia.editor.style"); } catch { /* storage may be off */ }
+    const t = templateById(id);
+    setDirection((d) => ({ ...d, ...(t ? t.direction : directionOf((sheet ?? auto)?.direction ?? {})) }));
+  };
+  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null }) | null) => {
     const next = p?.sheet ?? null;
+    setAuto(p?.auto ?? null);
     setSheet(next);
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("socia.editor.style"); } catch { /* storage may be off */ }
+    const t = templateById(saved);
+    if (t) { setTemplate(t.id); if (!initialStyle) setDirection((d) => ({ ...d, ...t.direction })); setCutPauses(next?.cutPauses ?? false); return; }
+    if (!next && p?.auto && !initialStyle) setDirection((d) => ({ ...d, ...directionOf(p.auto!.direction) }));
     setCutPauses(next?.cutPauses ?? false);
     if (next && !initialStyle) setDirection((d) => ({ ...d, ...(Object.fromEntries(Object.entries(next.direction).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>) }));
   };
@@ -308,7 +326,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: withDirection([brief, sheetBrief(sheet ? { notes: sheet.notes, cutPauses: false } : null).slice(0, 700), cutPauses ? CUT_PAUSES_LINE : ""].filter(Boolean).join("\n"), direction).trim() || null, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: withDirection([brief, cutPauses ? CUT_PAUSES_LINE : ""].filter(Boolean).join("\n"), direction).trim() || null, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();
@@ -367,10 +385,18 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
 
           <div className="cbr-dir">
             <div className="cbr-dir-head">
-              <span className="cbr-ref-label">My style sheet</span>
+              <span className="cbr-ref-label">Editing style</span>
               <button type="button" className="ov-btn ghost small" onClick={() => setSheetOpen(true)}>{sheet ? "Change" : "Learn my style from videos"}</button>
             </div>
-            <p className="cbp-muted">{sheet ? `On. Learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}; every video you make here follows it.` : "Not set. Give SOCIA up to three videos you like and it edits yours that way every time."}</p>
+            <p className="cbp-muted">{template ? `${templateById(template)?.label} style is on for this device.` : sheet ? `Your approved sheet is on, learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}.` : auto ? "Your own style is on: read from your Reels and the best-edited Reels in your niche." : "SOCIA reads your Reels and your competitors' to learn your style. Until then it uses its own."}</p>
+            <div className="ss-pick" role="radiogroup" aria-label="Change style">
+              <span className="cbr-ref-label">Change style</span>
+              <button type="button" role="radio" aria-checked={!template} className={!template ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(null)}><b>My style</b><small>{sheet ? "Your approved sheet" : "From your account"}</small></button>
+              {STYLE_TEMPLATES.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={template === t.id} className={template === t.id ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(t.id)}><b>{t.label}</b><small>{t.sub}</small></button>
+              ))}
+            </div>
+            <StyleAutoRead />
             <label className="cbp-muted"><input type="checkbox" checked={cutPauses} disabled={busy} onChange={(e) => setCutPauses(e.target.checked)} /> Cut every pause longer than 0.1 seconds</label>
           </div>
 
