@@ -1,4 +1,4 @@
-/* Content Studio's hub: five tool tiles, the "animate or edit" choice, and the
+/* Content Studio's hub: four tool tiles, the "animate or edit" choice, and the
    Animate a video screen. Tokens only, so it follows light and dark. */
 .stu-hub {
   display: flex;
@@ -8,7 +8,7 @@
 }
 .stu-hub ul {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--sp-3);
   margin: 0;
   padding: 0;

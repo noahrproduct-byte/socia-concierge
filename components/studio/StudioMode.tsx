@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { Clapperboard, Gauge, Images, Music, Scissors } from "lucide-react";
+import { Clapperboard, Gauge, Images, Scissors } from "lucide-react";
 import "./studio-hub.css";
 
 export type StudioModeId = "quick" | "clips" | "edit" | "audio" | "guide" | "make" | "animate" | "clipper" | "ai";
 
-// Content Studio's five tools, each a tile: the Video editor (which asks
-// whether to animate a video or edit clips), Rate, Audio, the AI Clipper and
+// Content Studio's four tools, each a tile: the Video editor (which asks
+// whether to animate a video or edit clips), Rate, the AI Clipper and
 // AI Studio (Umar, 2026-11-21: the Clipper and AI Studio moved in from the
-// More panel). Plan a post (the production guide) is opened from a planned
-// post, and a Build project from an old link, so no tile is lit there.
+// More panel). Audio (music for a video) had a tile here until Noah took it
+// out (2026-11-29): music is chosen inside the Video editor, and the Audio
+// screen is still opened by Rate's "Add music", where no tile is lit. Plan a
+// post (the production guide) is opened from a planned post, and a Build
+// project from an old link, so no tile is lit there either.
 // The mode lives in the URL so a refresh keeps it.
 const HINT: Record<StudioModeId, string> = {
   quick: "Rate a video you've made and fix it before it goes out.",
@@ -27,7 +30,6 @@ const HINT: Record<StudioModeId, string> = {
 const TILES: { id: StudioModeId; also?: StudioModeId[]; href: string; label: string; sub: string; Icon: typeof Gauge }[] = [
   { id: "make", also: ["edit", "animate", "clips"], href: "/studio?mode=make", label: "Video editor", sub: "Animate or edit", Icon: Scissors },
   { id: "quick", href: "/studio", label: "Rate", sub: "Score a video", Icon: Gauge },
-  { id: "audio", href: "/studio?mode=audio", label: "Audio", sub: "Music for a video", Icon: Music },
   { id: "clipper", href: "/clipper", label: "AI Clipper", sub: "Long video to clips", Icon: Clapperboard },
   { id: "ai", href: "/ai-studio", label: "AI Studio", sub: "AI videos and images", Icon: Images },
 ];
