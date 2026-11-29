@@ -4,7 +4,7 @@ import { requireFeature, requireUsage } from "@/lib/planGuard";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { perUserLimit } from "@/lib/rateLimit";
 import { brandWorkspace } from "@/lib/context";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOnly, wholeFromBrief } from "@/lib/studioClips/server";
 import { briefIntent } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
@@ -34,7 +34,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     return NextResponse.json({ builds: await listBriefBuilds(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, project.id) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
@@ -63,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const limited = await perUserLimit(ctx.ownerId, "studio-brief", 20, "videos from a brief");
     if (limited) return limited;
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     // "add captions" and other finishing-only prompts keep the whole video and
     // only do that: no model call, nothing counted (lib/studioClips/briefIntent.ts).
     const intent = briefIntent(prompt, Boolean(reference));

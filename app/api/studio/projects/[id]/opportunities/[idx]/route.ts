@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { brandWorkspace } from "@/lib/context";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows, loadBuild, buildOpportunity, accountContext, guideOnly } from "@/lib/studioClips/server";
 import { AnalysisError } from "@/lib/studioClips/analysis";
 import { requireFeature } from "@/lib/planGuard";
@@ -27,7 +27,7 @@ async function load(idParam: string, idxParam: string) {
   if (!r.ok) return { res: r.res } as const;
   if (!Number.isInteger(idx) || idx < 0) return { res: NextResponse.json({ error: "Unknown post." }, { status: 400 }) } as const;
   const project = await getProjectRow(r.ctx.client, r.ctx.ownerId, r.ctx.workspace?.id ?? null, idParam);
-  if (!project) return { res: NextResponse.json({ error: "That project does not exist." }, { status: 404 }) } as const;
+  if (!project) return { res: await projectMissing(r.ctx, idParam) } as const;
   if (!project.yield?.opportunities.some((o) => o.idx === idx)) return { res: NextResponse.json({ error: "That post is not in this project's results." }, { status: 404 }) } as const;
   return { r, idx, project } as const;
 }

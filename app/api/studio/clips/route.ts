@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEntitlements } from "@/lib/entitlements";
 import { requireFeature } from "@/lib/planGuard";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, registerClip, type RegisterInput } from "@/lib/studioClips/server";
 import { sourcePath, framePath, audioPath } from "@/lib/studioClips/storage";
 import { MAX_CLIP_SEC, MIN_CLIP_SEC } from "@/lib/studioClips/types";
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "build_from_clips", ent);
     if (denied) return denied;
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, body.projectId);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, body.projectId);
     if (project.status === "understanding") return NextResponse.json({ error: "Wait for the current analysis to finish before adding clips." }, { status: 409 });
 
     const input: RegisterInput = {

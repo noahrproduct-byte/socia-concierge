@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import { applyOps, describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { opsFor } from "@/lib/studioClips/instructModel";
@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (limited) return limited;
   try {
     const data = await buildPlayerData(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, true);
-    if (!data) return NextResponse.json({ error: "That build does not exist." }, { status: 404 });
+    if (!data) return buildMissing(ctx, id);
     // What SOCIA saw in each clip it has watched (its card), so a request about the picture can be followed.
     const cards = new Map((await clipRows(ctx.client, data.build.projectId).catch(() => [])).map((row) => [row.id, row.card]));
     const clips: InstructClip[] = data.sources.map((s) => {

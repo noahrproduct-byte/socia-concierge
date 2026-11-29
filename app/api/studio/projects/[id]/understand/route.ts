@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
 import { requireUsage } from "@/lib/planGuard";
 import { brandWorkspace } from "@/lib/context";
-import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
+import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows, updateProject, accountContext, loadProject } from "@/lib/studioClips/server";
 import { runUnderstand } from "@/lib/studioClips/job";
 import { errorResponse } from "@/lib/dbError";
@@ -27,7 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const project = await getProjectRow(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
-    if (!project) return NextResponse.json({ error: "That project does not exist." }, { status: 404 });
+    if (!project) return projectMissing(ctx, id);
     // A run that is still writing progress is left alone; a stale one (the
     // function died) may be restarted.
     const fresh = project.status === "understanding" && project.progress && Date.now() - new Date(project.progress.updatedAt).getTime() < 90_000;
