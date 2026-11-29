@@ -18,7 +18,7 @@ import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
-import { editSpeech, speechNote } from "./speech";
+import { editSpeech, paceAsked, speechNote } from "./speech";
 import { pickStyle, speechShare, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
@@ -866,7 +866,7 @@ const SPEECH_NOTE = /^SOCIA tightened the speech/;
 function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: { tighten?: boolean } = {}): Edl {
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
   const style = styleOf(edl.editStyle);
-  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, style.speech);
+  const spoken = opts.tighten === false ? { segments: edl.segments, removed: [] } : editSpeech(edl.segments, words, paceAsked(asked, style.speech));
   const first = decideJoins(spoken.segments, forEdl, asked, style.joins);
   // SOCIA listens to its own check: repair, check, repair again until nothing is found or nothing changes (lib/studioClips/cutCheck.ts settleCut).
   const settled = settleCut({ ...edl, segments: first.segments }, forEdl, { keepTransitions: first.joins.some((j) => j.why === "asked") });

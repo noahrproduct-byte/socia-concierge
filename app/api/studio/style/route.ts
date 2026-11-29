@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { can, forbiddenCopy } from "@/lib/context";
 import { studioRequest, requireMutate } from "@/lib/studioClips/auth";
-import { sanitizeStyle } from "@/lib/studioClips/style";
+import { sanitizeSheet, sanitizeStyle } from "@/lib/studioClips/style";
 import { changePresets, readPresets } from "@/lib/studioClips/styleStore";
 
 export const runtime = "nodejs";
@@ -36,6 +36,14 @@ export async function POST(req: Request) {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     if (!style || !name) return NextResponse.json({ error: "Give the template a name." }, { status: 400 });
     saved = await changePresets(ctx, { action: "template", name, style, width: w, height: h });
+  } else if (b?.action === "sheet") {
+    // The style sheet every cut follows: the brand's, so owners and admins approve or remove it.
+    if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+    const sheet = b.sheet == null ? null : sanitizeSheet(b.sheet);
+    if (b.sheet != null && !sheet) return NextResponse.json({ error: "That style sheet is empty." }, { status: 400 });
+    saved = await changePresets(ctx, { action: "sheet", sheet });
+    // Its caption look becomes the brand's video style too, when it came with one.
+    if (saved && sheet && style) saved = (await changePresets(ctx, { action: "brand", style, width: w, height: h })) ?? saved;
   } else if (b?.action === "delete_template" && typeof b.id === "string") {
     saved = await changePresets(ctx, { action: "delete_template", id: b.id });
   } else {

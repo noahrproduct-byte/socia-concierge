@@ -23,6 +23,9 @@ import { REF_MAX_SEC, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { AUTO_IMPROVE_TIMEOUT_MS, shouldAutoImprove } from "@/lib/studioClips/enhancePrompt";
 import { STUDIO_BUCKET, type StudioBuild } from "@/lib/studioClips/types";
 import StoryboardReview from "./StoryboardReview";
+import StyleSheetDialog from "./StyleSheetDialog";
+import { CUT_PAUSES_LINE, sheetBrief } from "@/lib/studioClips/storyboard";
+import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
 type Reference = {
   name: string; durationSec: number; width: number | null; height: number | null;
@@ -264,6 +267,24 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   };
 
   const [board, setBoard] = useState<{ id: string; title: string } | null>(null);
+  // The brand's approved style sheet (components/studio/StyleSheetDialog.tsx): its direction is the starting
+  // direction here, and its notes ride along with every brief.
+  const [sheet, setSheet] = useState<StyleSheet | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [cutPauses, setCutPauses] = useState(false);
+  const applySheet = (p: VideoPresets | null) => {
+    const next = p?.sheet ?? null;
+    setSheet(next);
+    setCutPauses(next?.cutPauses ?? false);
+    if (next && !initialStyle) setDirection((d) => ({ ...d, ...(Object.fromEntries(Object.entries(next.direction).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>) }));
+  };
+  useEffect(() => {
+    let live = true;
+    fetch("/api/studio/style").then((r) => (r.ok ? r.json() : null)).then((j: VideoPresets | null) => { if (live && j) applySheet(j); }).catch(() => {});
+    return () => { live = false; };
+    // Read once when the panel opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const make = async () => {
     if (!projectId) return;
     setBusy(true); setError(null);
@@ -287,7 +308,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: withDirection(brief, direction).trim() || null, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: withDirection([brief, sheetBrief(sheet ? { notes: sheet.notes, cutPauses: false } : null).slice(0, 700), cutPauses ? CUT_PAUSES_LINE : ""].filter(Boolean).join("\n"), direction).trim() || null, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();
@@ -342,6 +363,15 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
             ) : (
               <small>{!projectId ? "Add clips first, so SOCIA can use what's in them." : ownWords != null && ownWords === prompt ? "SOCIA will use your words as written." : "SOCIA improves every prompt when you make the video, from what's in your clips: the length, the first shot, the order and the ending. It doesn't count as a video."}</small>
             )}
+          </div>
+
+          <div className="cbr-dir">
+            <div className="cbr-dir-head">
+              <span className="cbr-ref-label">My style sheet</span>
+              <button type="button" className="ov-btn ghost small" onClick={() => setSheetOpen(true)}>{sheet ? "Change" : "Learn my style from videos"}</button>
+            </div>
+            <p className="cbp-muted">{sheet ? `On. Learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}; every video you make here follows it.` : "Not set. Give SOCIA up to three videos you like and it edits yours that way every time."}</p>
+            <label className="cbp-muted"><input type="checkbox" checked={cutPauses} disabled={busy} onChange={(e) => setCutPauses(e.target.checked)} /> Cut every pause longer than 0.1 seconds</label>
           </div>
 
           <div className="cbr-dir">
@@ -459,6 +489,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
           ))}
         </ul>
       )}
+      {sheetOpen && <StyleSheetDialog viewerId={viewerId} current={sheet} canSave onClose={() => setSheetOpen(false)} onSaved={(p) => { applySheet(p); setSheetOpen(false); }} />}
       {board && <StoryboardReview key={board.id} buildId={board.id} title={board.title} onDone={() => { const b = board; setBoard(null); onOpen(b.id, b.title); }} onClose={() => setBoard(null)} />}
     </section>
   );

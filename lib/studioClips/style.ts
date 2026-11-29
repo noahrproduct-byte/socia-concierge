@@ -150,7 +150,25 @@ export function withCaptionStyle(style: EdlStyle, id: CaptionStyleId): EdlStyle 
 export const CLEAN_STYLE: EdlStyle = { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { position: "lower", size: "l", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
 
 export type VideoTemplate = { id: string; name: string; style: EdlStyle; width: number; height: number };
-export type VideoPresets = { brand: { style: EdlStyle; width: number; height: number } | null; templates: VideoTemplate[] };
+/**
+ * The brand's style sheet (Umar, 2026-11-28): learned from up to three videos the person likes, checked and
+ * approved by them, then followed on every cut made from a brief. `direction` holds the editor's own direction
+ * choices (lib/studioClips/editDirection.ts) as plain strings, `notes` what SOCIA saw in the videos, in words.
+ */
+export type StyleSheet = { direction: Record<string, string>; notes: string[]; cutPauses: boolean; sources: string[]; at: string };
+export type VideoPresets = { brand: { style: EdlStyle; width: number; height: number } | null; templates: VideoTemplate[]; sheet?: StyleSheet | null };
+
+const line = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, max) : "");
+export function sanitizeSheet(v: unknown): StyleSheet | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const d = (o.direction && typeof o.direction === "object" ? o.direction : {}) as Record<string, unknown>;
+  const direction = Object.fromEntries(Object.entries(d).filter(([k, x]) => /^[a-z]{2,16}$/.test(k) && typeof x === "string" && /^[a-z]{2,16}$/.test(x)).slice(0, 12)) as Record<string, string>;
+  const notes = (Array.isArray(o.notes) ? o.notes : []).map((n) => line(n, 200)).filter(Boolean).slice(0, 8);
+  const sources = (Array.isArray(o.sources) ? o.sources : []).map((n) => line(n, 80)).filter(Boolean).slice(0, 3);
+  if (!Object.keys(direction).length && !notes.length) return null;
+  return { direction, notes, cutPauses: o.cutPauses === true, sources, at: typeof o.at === "string" && !Number.isNaN(Date.parse(o.at)) ? o.at : new Date().toISOString() };
+}
 
 export const MAX_TEMPLATES = 6;
 /** Per-clip volume: 0 (muted) to 2 (twice as loud). */
@@ -199,7 +217,8 @@ export function sanitizePresets(v: unknown, sizeOk: (w: number, h: number) => bo
     if (!style || !name || !sizeOk(Number(x.width), Number(x.height)) || typeof x.id !== "string" || !/^tpl[0-9a-z]{3,16}$/.test(x.id)) return [];
     return [{ id: x.id, name, style, width: Number(x.width), height: Number(x.height) }];
   }).slice(0, MAX_TEMPLATES);
-  return { brand, templates };
+  const sheet = sanitizeSheet(o.sheet);
+  return { brand, templates, ...(sheet ? { sheet } : {}) };
 }
 
 /** Caption block placement and type size for a style (pixels at 1080 on the short side). */
