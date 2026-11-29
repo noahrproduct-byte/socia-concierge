@@ -11,7 +11,7 @@ main at `ce233cce` and its assertions were read.
 | Non-destructive | After any edit, save and export, the source row's `source_path`, `bytes` and the stored object are unchanged | `lib/studioClips/shrink.test.ts` covers the pre-upload re-encode decision only | No test that edits never write to `studio-sources` |
 | Predictable | Save of an unchanged cut returns the same cut (idempotent); a trim the person made survives save or the change is reported | `lib/studioClips/edl.test.ts`, `lib/studioClips/editorBugs.test.ts` (BUG-02: fields kept through save) | Snapping a manual trim on save is accepted, not reported |
 | Independent | For each op and each manual action, a diff of the EDL touches only the named fields | `lib/studioClips/instruct.test.ts` checks op outcomes | No "nothing else changed" diff; no test that text, B-roll and voiceover stay attached when a shot moves (they do not) |
-| Reversible | Every state change is one undo step; undo restores the exact previous EDL | None for `ClipBuilder.tsx` history | Volume, live accent, voiceover and music changes bypass `commit` |
+| Reversible | Every state change is one undo step; undo restores the exact previous EDL | None for `ClipBuilder.tsx` history | Voiceover level and switch, music levels, duck and start change the EDL with no undo push (`ClipBuilder.tsx:1494-1495,1511-1513`); clip volume and colour drags push once via `beginLive` (`:526`) |
 | Persistent | Reload after an unsaved edit offers the draft; a saved edit reloads identical | `lib/studioClips/localDraft.test.ts` | Round trip through the PATCH route and database |
 | Responsive | A drag or trim updates the preview within one frame budget | None | No measurement exists (see `docs/editor/BUGS.md` for past lag work) |
 | Accurate | Preview and export give the same shot, time, transform, text and captions per frame | `lib/studioClips/parity.test.ts:47-80` | Pixels, audio, the WebGL effect stack, `finish` grades (fixture has none), `Html5Video` vs `@remotion/media` decoding |
@@ -47,3 +47,5 @@ see `docs/editor/ARCHITECTURE.md` section 7). For the fundamentals specifically:
 4. Change the music level, press Undo: does the level come back?
 5. Export a cut with a colour look; compare one frame of the file with the Player at the same time.
 6. Ask "move the headline to the top and make it smaller": what was done, what was skipped?
+7. Set a shot to 2x, put the playhead halfway through it, press Split: does the split land on the
+   frame the Player shows?

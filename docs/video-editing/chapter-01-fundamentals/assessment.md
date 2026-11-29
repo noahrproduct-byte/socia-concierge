@@ -44,8 +44,12 @@ order to change.
 **6. What is the purpose of a playhead?**
 It is the "now" every part of the editor agrees on. Scrub to second 9 and the preview shows the
 finished pizza, the timeline highlights the third shot, and "Start here" trims that shot at the
-source second under the playhead (`ClipBuilder.tsx` `at()` maps playhead time back to
-`seg.in + offset`). Without one shared "now", "cut here" has no meaning.
+source second under the playhead. Without one shared "now", "cut here" has no meaning. SOCIA's
+playhead is shared but not fully accurate: `at()` (`ClipBuilder.tsx:506-513`) maps playhead time
+back to `seg.in + offset` and ignores the shot's speed, although the preview plays the shot through
+`clipSecAt` (`lib/studioClips/motion.ts:118`). So on a shot played at 2x, "Start here", "End here"
+and "Split" (`:514-522`) cut at half the source distance the picture shows, and on a 0.5x shot at
+twice it. On shots at normal speed they are right. Verified in code, not run.
 
 **7. What is the difference between captions and on-screen text?**
 Captions are what was said; on-screen text is what was not. If the owner says "this is our wood
@@ -82,8 +86,9 @@ Player, and the Before/After switch shows no picture change in the Player.
 **12. What makes a video editor intuitive for beginners?**
 One obvious place per task, plain words, and no surprises. Selecting a text line in SOCIA opens the
 Words panel, which is right. Choosing "Text background: none" in Style and finding every line
-changed is a surprise; so is a trim moving after save, and a volume change that Undo does not take
-back on its own.
+changed is a surprise; so is a trim moving after save, and a music or voiceover level change that
+Undo does not take back on its own (`ClipBuilder.tsx:1494-1495,1511-1513`). Dragging a clip's volume
+slider is done right: one drag, one undo step (`beginLive`, `:526`, `:1227`).
 
 **13. What are the consequences of rebuilding the entire composition for every small edit?**
 Lost work, waiting, cost, and a different result each time. "Make it again" in SOCIA replaces the
@@ -105,9 +110,12 @@ Each is detailed with references in `audit.md`:
 - Text, B-roll and voiceover do not follow their shot.
 - No layer model: fixed order, no free position, size or rotation.
 - Font and text background are video-wide, not per line.
-- Undo misses some changes and is lost on reload; server history cannot be restored.
+- Undo misses voiceover and music level, duck and start changes (`ClipBuilder.tsx:1494-1495,1511-1513`)
+  and is lost on reload; server history cannot be restored.
 - Save silently re-snaps manual trims.
-- AI trim allows 0.3 s but save drops anything under 0.8 s.
+- A middle shot the AI trims to 0.5 to 0.8 s survives `settleCut` and shows in the preview, then
+  save drops it (`instruct.ts:334-337`, `cutCheck.ts:417-428`, `edl.ts:84,251`).
+- "Start here", "End here" and "Split" ignore a shot's speed (`ClipBuilder.tsx:513-522`).
 - Preview and export draw colour differently.
 - "Make it again" reads the saved row, not unsaved edits, and replaces hand-made parts.
 - The cut model can't put one clip's picture over another's voice, which split a sentence in build

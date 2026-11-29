@@ -83,7 +83,10 @@ preview caveat in `audit.md`.
 ## State, history, saving
 
 - `commit(next)` pushes the old EDL onto a 40-step client stack (`ClipBuilder.tsx:460-467`).
-  Some changes bypass it (`setVolume`, `ClipBuilder.tsx:608`; live accent, `:538-539`).
+  Live drags (clip volume, highlight and brand colour) push once when they start (`beginLive`,
+  `:526`, wired at `:1227`, `:1421`, `:1543`), so each drag is one undo step. Voiceover level and
+  switch (`:1494-1495`) and music levels, duck and start (`:1511-1513`) call `setEdl` with no push,
+  so they are not their own undo step.
 - Save is explicit: `PATCH /api/studio/builds/:id` → `saveBuildEdl` (`server.ts:498-522`), which
   re-validates (`revalidateEdl`, `edl.ts:330`), snaps cuts to word and pause edges
   (`snapTime`, `edl.ts:99`) and appends the old EDL to `edl_history` (cap 20, `server.ts:71,517`).

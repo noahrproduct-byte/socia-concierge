@@ -91,5 +91,24 @@ The ten independent edits the brief lists, and what each should touch:
 | Undo | The last change only | Earlier changes |
 | Export | Nothing in the project | Anything the person sees |
 
-Where SOCIA meets this table today, and where it does not, is answered row by row in
-`assessment.md` question 13 and `audit.md`.
+Where SOCIA meets this table today, read in code at `ce233cce` (details in `audit.md`):
+
+- Replace the oven footage: met for the shot. "Swap for" changes only that segment's clip and range
+  and keeps its volume, frame and speed (`ClipBuilder.tsx:483-488`). If the new range is a different
+  length, every later shot moves while text and B-roll stay at their old times (`audit.md` section 3).
+- Move the pizza shot first: met for source ranges (order only, `ClipBuilder.tsx:481`); text, B-roll
+  and voiceover lines do not move with the shot.
+- Trim the preparation: met in the editor; save may re-snap the trim to a word or pause edge
+  (`audit.md` section 10). "Start here" and "Split" read the wrong source second on a speed-changed
+  shot (`audit.md` section 3).
+- Change the headline font: not met. Font is video-wide (`audit.md` section 5), so every text line
+  changes with it.
+- Remove the headline background: not met. The text box is video-wide.
+- Reposition the call to action: partly. It moves between top, middle and bottom slots only; no
+  free position (`audit.md` section 5).
+- Adjust music volume: met for what changes, but the change is not its own undo step
+  (`ClipBuilder.tsx:1511`; `audit.md` section 8).
+- Add another clip: no manual control found by search (`audit.md` section 4; Assumed).
+- Undo: met for committed changes and drags; music and voiceover level changes ride along with the
+  step before them (`audit.md` section 8).
+- Export: not checked in this chapter.

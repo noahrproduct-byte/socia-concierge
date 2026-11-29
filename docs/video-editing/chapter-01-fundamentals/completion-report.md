@@ -57,10 +57,15 @@ Weaknesses:
 - Text, B-roll and voiceover lines are stored in output time and do not follow their shot.
 - No track or layer model; fixed draw order; no x/y, scale, rotation, opacity or z.
 - Font and text background are video-wide; one line's box cannot be changed alone.
-- Undo is client-only, 40 steps, lost on reload; volume, live accent, voiceover and music changes
-  bypass it; `edl_history` is written but never read back.
+- Undo is client-only, 40 steps, lost on reload; voiceover level and switch and music levels, duck
+  and start are not their own undo step (`ClipBuilder.tsx:1494-1495,1511-1513`); `edl_history` is
+  written but never read back. Clip volume and colour drags are one undo step each (`beginLive`,
+  `:526`).
 - Save re-snaps manual trims to word and pause edges without saying so.
-- AI trim floor 0.3 s vs save floor 0.8 s.
+- A middle shot the AI trims to 0.5 to 0.8 s survives `settleCut` and is dropped on save
+  (`instruct.ts:334-337`, `cutCheck.ts:417-428`, `edl.ts:84,251`).
+- "Start here", "End here" and "Split" ignore a shot's speed when reading the playhead, so they cut
+  at the wrong source second on a sped-up or slowed shot (`ClipBuilder.tsx:513-522`).
 - Preview drops WebGL colour correction, grain and colour split; decoders differ.
 - "Make it again" reads the saved row (not unsaved edits) and replaces hand-made text, B-roll,
   scenes and per-shot settings.
@@ -98,7 +103,9 @@ Potential architectural risks:
 - Responsiveness of edits (not measured).
 - That no manual "add a clip" or "add B-roll" control exists (search found none in
   `ClipBuilder.tsx`; other screens not searched exhaustively).
-- That a 0.3 s AI trim is dropped on the next save (follows from reading, not run).
+- That a middle shot the AI trims to 0.5 to 0.8 s is dropped on the next save (follows from
+  reading, not run).
+- The size of the playhead error on a speed-changed shot in the browser (read in code, not run).
 - Whether a preset change in the UI re-fits words immediately.
 - Whether any live path still sets `studio_clips.expires_at`.
 - Build bfc4966a's actual EDL: explained from the mechanism and the parked branch's comment; no

@@ -52,6 +52,11 @@ editor session, no test run, no database query. Paths are from the repo root.
   likewise, `lib/studioClips/instruct.ts:152-182`). Save only clamps them
   (`edl.ts:285` text, `edl.ts:369-371` B-roll). V. Voiceover lines: no mover found by search, A.
 - Scenes follow their words (`scenes.ts:243-251`); captions are re-derived (question 6). V
+- The playhead's source second ignores speed. `at()` (`ClipBuilder.tsx:506-513`) returns
+  `seg.in + (playhead - startSec)`, not `clipSecAt` (`motion.ts:118`), which the composition uses
+  (`ClipComposition.tsx:494,538`). "Start here", "End here" and "Split" (`ClipBuilder.tsx:514-522`)
+  use that value, so on a shot at 2x the trim or split lands at half the source distance from `in`
+  that the picture shows, and at 0.5x twice as far (clamped by `MIN_SEG`). V (code); not run.
 
 ## 4. How tracks and layers are represented
 
@@ -108,9 +113,17 @@ editor session, no test run, no database query. Paths are from the repo root.
   (`:350-352`). V
 - `commit` pushes the old EDL on a 40-step stack and marks dirty (`:460-467`); undo and redo
   `:468-479`; Cmd/Ctrl+Z `:923`. Client memory only. V
-- Bypassing history: `setVolume` (`:608`), live accent and highlight (`:538-539`), voiceover level and
-  switch (`:1494-1495`), music levels, duck, start (`:1510-1513`). These ride into the next snapshot
-  rather than being their own undo step. V
+- Live drags are one undo step each: `beginLive` (`:526`) pushes the current EDL onto the stack when
+  the drag starts, and `setVolume` (`:608`), `liveAccent` and `liveHighlight` (`:538-539`) then
+  change the EDL without pushing more. The clip volume slider calls it on pointer down and key down
+  (`:1227`), the highlight colour on pointer down and focus (`:1421`), the brand colour likewise
+  (`:1543`). V
+- Bypassing history: voiceover level and switch (`:1494-1495`) and music levels, duck and start
+  (`:1511-1513`) call `setEdl` and `setDirty` with no `commit` and no `beginLive`. They ride into
+  the next snapshot rather than being their own undo step: Undo after a music level change restores
+  the EDL from before the last committed change (`undo`, `:468-473`), so it takes back that earlier
+  change and the level together. V (code); not run. Voiceover take and
+  soundtrack choice (`:1492`, `:1510`) are saved by the server and also skip the stack, by design.
 - Opening a cut saved before themes applies the default theme and marks it dirty (`:233-240`). V
 
 ## 9. How AI editing operations are applied
@@ -122,9 +135,13 @@ editor session, no test run, no database query. Paths are from the repo root.
   (`ClipBuilder.tsx:1176`). V
 - No op for B-roll, scenes, size, free position, logo or caption words. "Make the headline smaller"
   can only move its slot. V
-- AI trim allows a 0.3 s cut (`instruct.ts:168`); manual trims stop at 0.8 s (`tracks.ts:71`) and save
-  drops anything under 0.8 s (`edl.ts:84,251`). V (code); whether a 0.3 s AI cut then disappears on
-  save: A (by reading, it would).
+- AI trim and save use different floors. `trim_cut` accepts down to 0.3 s (`instruct.ts:168`), but
+  `applyOps` then runs `settleCut` whenever a cut changed (`instruct.ts:334-337`), and `settleCut`
+  drops a middle shot under 0.5 s and lengthens a first or last shot to 1 s when its clip has room
+  (`cutCheck.ts:41,225,417-428`). Save drops any shot under 0.8 s after snapping
+  (`edl.ts:84,251`); manual trims stop at 0.8 s (`tracks.ts:71`). So the real gap: a middle shot
+  the AI trims to 0.5 to 0.8 s survives apply, shows in the preview, and is dropped on save. V
+  (code); not run.
 - "Make it again" and the `regenerate` op call `regenerateBuild` (`server.ts:525-577`), which asks the
   model for a whole new cut. It reads the stored row, not unsaved edits (`ClipBuilder.tsx:634-646`
   sends only `{directive, style}`). It carries over a named list (style, sound, soundtrack, voiceover,
@@ -176,7 +193,7 @@ local in-memory copies of clips. `parity.test.ts` checks the plans, not pixels (
 | Non-destructive | Implemented, with caveat | Ranges only; stored source is a re-encode for HEVC and over 480 MB |
 | Predictable | Partial | Save re-snaps trims; text, B-roll, voiceover stay put when shots move; a join type shifts every later shot |
 | Independent | Partial | Transcript safe from style; font and text box are video-wide; repeated ranges share caption keys |
-| Reversible | Partial | 40-step client undo; several changes bypass it; lost on reload; server history unreadable |
+| Reversible | Partial | 40-step client undo; voiceover and music level changes bypass it; lost on reload; server history unreadable |
 | Persistent | Partial | Manual save; local draft and close warning mitigate |
 | Responsive | Assumed | Local state edits; not measured |
 | Accurate | Partial | One composition and parity test; picture differs by design between preview and export |
