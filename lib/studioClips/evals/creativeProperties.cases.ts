@@ -250,7 +250,8 @@ export const CASES: EvalCase[] = [
   },
   {
     id: "highlight-key-words", group: "positive", prompt: "highlight the key words",
-    properties: props({ highlighting: prop(true, [s("emphasis[] marks at least one spoken word", { kind: "emphasisCount", min: 1 })], [], NE.highlighting) }),
+    reading: "Scored on what the cut shows, not on emphasis[] alone: the cut keeps the model's marks that were said and adds numbers and names (pickEmphasis), and a new cut's classic captions colour them. In this footage the owner says a price (\"$4\") and capitalised words mid-sentence (\"Sal\", \"Main\", even \"I'm\"), so a cut with his speech colours words even when the model marks none: the case fails only when the cut shows none, and says little about the model's own marks.",
+    properties: props({ highlighting: prop(true, [s("the cut colours at least one spoken word in its captions (the model's marks that were said, then numbers and names)", { kind: "keyWordsShown", min: 1 })], [], NE.highlighting) }),
   },
   {
     id: "end-card-with-address", group: "positive", prompt: "add an end card with our address",

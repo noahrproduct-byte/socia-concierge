@@ -145,7 +145,9 @@ export function recommend(input: RecommendInput): Recommendation {
       out.durationSec = near;
       reasons.push(`About ${near} seconds, like the reference (${Math.round(ref.durationSec)} seconds).`);
     }
-    if (ref.speech) { out.captions = "highlight"; reasons.push("Captions on the key words, because someone speaks in the reference."); }
+    // The Highlight caption style goes on the cut (themePatch, in QuickEdit's run): three words at a time, each word
+    // in colour as it is said. It colours a stored key word only when the cut has one, so the note does not promise it.
+    if (ref.speech) { out.captions = "highlight"; reasons.push("Captions three words at a time, each word in colour as it is said, because someone speaks in the reference."); }
   }
 
   // The prompt's own words win over both. Never graphics: they come only from the graphics control or a chosen
@@ -158,7 +160,7 @@ export function recommend(input: RecommendInput): Recommendation {
     else if (has(p, /\b(bright|vibrant|colou?rful|punchy colou?rs?)\b/)) { out.colour = "bright"; said.push("bright colour"); }
     else if (has(p, /\bwarm\b/)) { out.colour = "warm"; said.push("warm colour"); }
     if (has(p, /\bno captions?\b|\bwithout captions?\b|\bno subtitles?\b/)) { out.captions = "off"; said.push("no captions"); }
-    else if (has(p, /\bbold captions?\b|\bbig captions?\b/)) { out.captions = "highlight"; said.push("bold captions"); }
+    else if (has(p, /\bbold captions?\b|\bbig captions?\b/)) { out.captions = "highlight"; said.push("bold captions, three words at a time with each word in colour as it is said"); }
     else if (has(p, /\bword[- ]by[- ]word\b|\bone word at a time\b/)) { out.captions = "pop"; said.push("word-by-word captions"); }
     if (has(p, /\bsmooth transitions?\b|\bsmooth\b/)) { out.transition = "fade"; said.push("smooth transitions"); }
     else if (has(p, /\bwhip/)) { out.transition = "whip"; said.push("whip transitions"); }

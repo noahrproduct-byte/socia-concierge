@@ -4,18 +4,27 @@
 // available."
 //
 // This file is pure: the shapes of a case, the fixture footage as the cut reads it, the request a case makes (built
-// with the same functions the brief cut uses), and the scoring of one model answer. It never calls a model. The
+// with the same functions the brief cut uses), and the scoring of one model answer, including the key words the cut
+// made from that answer would colour (shownKeyWords, through the brief cut's own shaping). It never calls a model. The
 // cases are in creativeProperties.cases.ts; the runner that does call the model, one call per case, only when asked
 // twice, is scripts/evals/creative-properties.ts.
 import type { AccountContext, ClipInput } from "../analysis";
-import type { RawEdl } from "../edl";
+import type { ClipForEdl, RawEdl } from "../edl";
 import { opportunityFromBrief, titleFor, briefText } from "../reference";
 import { askedSeconds, styleForFootage, type StylePick } from "../profiles";
-import { joinText, settingsOf } from "../briefParts";
+import { askedOf, joinText, settingsOf } from "../briefParts";
 import { wholeAsk } from "../briefIntent";
 import { PICTURE_BRIEF } from "../quickEdit";
 import { STYLE_TEMPLATES, styleLines, styleName } from "../styleTemplates";
 import type { ClipCard, EdlBrief, Opportunity, TranscriptWord } from "../types";
+import { shaped, withDefaultTheme } from "../server";
+import { asNewCut } from "../newCut";
+import { CLEAN_STYLE, captionStyle } from "../style";
+import { captionPages, clearOfText, timeline, FPS } from "../timeline";
+import { END_CARD_SEC } from "../teach";
+import { resolveTheme } from "../themes/apply";
+import { emphasisWord } from "../captionMotion";
+import { emphasisIndex } from "@/lib/clipper/emphasis";
 
 /** The nine properties of section 11, in its order. */
 export const PROPERTIES = ["captions", "headlines", "overlays", "endCard", "graphics", "animations", "typography", "capitalisation", "highlighting"] as const;
@@ -48,6 +57,7 @@ export type Check =
   | { kind: "endCardAllCaps" }
   | { kind: "endCardHasUppercase" }
   | { kind: "emphasisCount"; min?: number; max?: number }
+  | { kind: "keyWordsShown"; min?: number; max?: number }
   | { kind: "notesMatch"; pattern: string; flags?: string }
   | { kind: "allOf"; checks: Check[] }
   | { kind: "anyOf"; checks: Check[] };
@@ -186,6 +196,55 @@ export function caseRequest(c: EvalCase): CaseRequest {
   return { brief, text: briefText(brief), opp, clips, acct: FIXTURE_ACCOUNT, pick, whole };
 }
 
+// ------------------------------------------------------- what the cut shows ----
+
+/** The fixture clips as the cut's shaping reads them (lib/studioClips/server.ts toClipForEdl): no measured facts. */
+export const FIXTURE_FOR_EDL: ClipForEdl[] = FIXTURE_CLIPS.map((c) => {
+  const words = c.transcript?.words?.length ? c.transcript.words : null;
+  return {
+    id: c.id, position: c.position, durationSec: c.durationSec, words, silences: null, medianLuma: null, warmth: null,
+    brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.card?.speech.present && words),
+  };
+});
+const FIXTURE_WORDS = Object.fromEntries(FIXTURE_FOR_EDL.map((c) => [c.id, c.words]));
+
+/** What the brief cut reads besides the answer: the editing style and the person's words (askedOf, settingsOf). */
+export type CutContext = { style: StylePick["id"]; asked: string | null; person: string | null };
+const cutContext = (c: EvalCase): CutContext => {
+  const r = caseRequest(c);
+  return { style: r.pick.id, asked: settingsOf(r.brief), person: askedOf(r.brief) };
+};
+
+/**
+ * The key words a new cut made from this answer colours, one per caption page that has one, as the person would see
+ * them. The answer goes through the brief cut's own steps (buildFromBrief in lib/studioClips/server.ts): shaped,
+ * which keeps the model's marks that were really said and adds numbers and names (pickEmphasis); the new cut's style
+ * and theme (Clean, classic captions, which draw the stored key words); then the caption pages the composition draws,
+ * clear of the lines and the ending, and on each the word its caption style colours (ClipComposition.tsx). Left out:
+ * fillCut, which only adds clips after the key words are stored. [] when the cut has no captions. Pure.
+ */
+export function shownKeyWords(raw: RawEdl, ctx: CutContext = { style: "process", asked: null, person: null }): string[] {
+  const cut = shaped(raw, FIXTURE_FOR_EDL, FIXTURE_ACCOUNT, ctx.asked, ctx.style, null, true, ctx.person);
+  cut.style = CLEAN_STYLE;
+  const edl = asNewCut(withDefaultTheme(cut, FIXTURE_FOR_EDL, null), { brief: ctx.person });
+  const emphasis = edl.emphasis;
+  if (!edl.captions || !emphasis?.length) return [];
+  const style = edl.style ?? CLEAN_STYLE;
+  const spec = captionStyle(style.captions.preset);
+  const theme = resolveTheme(edl);
+  const card = edl.endCard && (!theme || theme.layout.outro !== "none") ? edl.endCard : null;
+  const cardFrom = card ? timeline(edl).durationFrames - Math.round(END_CARD_SEC * FPS) + 9 : Infinity;
+  const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
+  const pages = clearOfText(captionPages(edl, FIXTURE_WORDS, FPS, spec.pageMs, spec.maxWords), linesClearCaptions ? edl : { text: [] }, FPS, cardFrom);
+  const out: string[] = [];
+  for (const p of pages) {
+    const tokens = p.page.tokens.filter((t) => t.text.trim()).map((t) => t.text);
+    const key = spec.mark === "motion" ? emphasisWord(tokens.map((t) => t.trim()), undefined, emphasis) : emphasisIndex(tokens, emphasis);
+    if (key >= 0) out.push(tokens[key].trim());
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ scoring ----
 
 type Line = { at: number; end: number; text: string; role: string };
@@ -211,8 +270,8 @@ const hasUpper = (s: string): boolean => /\p{Lu}/u.test(s);
 const re = (pattern: string, flags?: string) => new RegExp(pattern, flags ?? "");
 const endText = (raw: RawEdl, field: "location" | "cta"): string => (typeof raw.endCard?.[field] === "string" ? (raw.endCard[field] as string) : "");
 
-/** Whether a check holds for one model answer. Pure. */
-export function holds(check: Check, raw: RawEdl): boolean {
+/** Whether a check holds for one model answer. `ctx` is the case's, for the checks that make the cut. Pure. */
+export function holds(check: Check, raw: RawEdl, ctx?: CutContext): boolean {
   switch (check.kind) {
     case "textCount": {
       const n = linesOf(raw, check.roles).length;
@@ -244,9 +303,13 @@ export function holds(check: Check, raw: RawEdl): boolean {
       const n = Array.isArray(raw.emphasis) ? raw.emphasis.filter((w) => typeof w === "string" && w.trim()).length : 0;
       return n >= (check.min ?? 0) && n <= (check.max ?? Infinity);
     }
+    case "keyWordsShown": {
+      const n = shownKeyWords(raw, ctx).length;
+      return n >= (check.min ?? 0) && n <= (check.max ?? Infinity);
+    }
     case "notesMatch": return (raw.notes ?? []).some((n) => re(check.pattern, check.flags).test(n));
-    case "allOf": return check.checks.every((c) => holds(c, raw));
-    case "anyOf": return check.checks.some((c) => holds(c, raw));
+    case "allOf": return check.checks.every((c) => holds(c, raw, ctx));
+    case "anyOf": return check.checks.some((c) => holds(c, raw, ctx));
   }
 }
 
@@ -254,11 +317,12 @@ export type PropertyScore = { property: Property; result: "pass" | "fail" | "not
 
 /** One answer scored property by property: every expected statement holds and no mustNot statement does. Pure. */
 export function scoreCase(c: EvalCase, raw: RawEdl): PropertyScore[] {
+  const ctx = cutContext(c);
   return PROPERTIES.map((property) => {
     const p = c.properties[property];
     const failed = [
-      ...p.expected.filter((s) => !holds(s.check, raw)).map((s) => `expected: ${s.says}`),
-      ...p.mustNot.filter((s) => holds(s.check, raw)).map((s) => `must not: ${s.says}`),
+      ...p.expected.filter((s) => !holds(s.check, raw, ctx)).map((s) => `expected: ${s.says}`),
+      ...p.mustNot.filter((s) => holds(s.check, raw, ctx)).map((s) => `must not: ${s.says}`),
     ];
     const scored = p.expected.length + p.mustNot.length;
     const result = !scored ? (p.notExpressible ? "not expressible" : "nothing to score") : failed.length ? "fail" : "pass";

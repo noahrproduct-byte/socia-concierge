@@ -237,7 +237,7 @@ What the cut model's structured output can say today, field by field. The model 
 | Animations | none (`segments[].transition` is the join between shots, not an animation of text or graphics) | caption animation in `style` and `theme`; scenes always animate | No |
 | Typography (font, size, weight, box) | none (`style` is in `RawEdl` but not in the schema) | `style` (`EdlStyle`), `theme`, text `presetId` | No |
 | Capitalisation | the letters written in `text[].text` and in `endCard` | text `presetId` (a preset may set capitals), `style.captions.uppercase`, end-card look | Partly: the model can write a line and a new cut's end card in the person's case, but a preset can still set a line in capitals, and captions set to upper case set the end card's ask and place in capitals too; the captions' case it cannot set |
-| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: which spoken words are highlighted, or none (`[]`). Not the highlight's look, and a caption style that marks each spoken word as it is said still does so |
+| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: the model suggests words. It cannot turn highlighting off: `[]` still leaves the numbers and names SOCIA adds (`pickEmphasis`). Not which caption style draws them or how, and a caption style that marks each spoken word as it is said still does so |
 
 "Lots of graphics but no animations" (static graphics) is not expressible. The model has no graphics field, and the
 graphics the engine can draw (`EdlScene`, `lib/studioClips/scenes.ts`) are animated cards by design; there is no
@@ -250,6 +250,24 @@ graphics control in the editor (off, a few, lots), or a style or direction the p
 `directionFor` in `lib/studioClips/editDirection.ts`). A sentence about graphics, on or off, stays with the model
 cases below. Not changed here: `recommend` still reads pace, colour, caption, transition, focus and length words
 from the prompt into the editor's settings; the person sees each one with its reason and can change it.
+
+Key-word highlighting, as the code does it now (the same as main; `lib/studioClips/keyWordIdentity.test.ts` checks
+it against main path by path). The model suggests words in `emphasis[]`. On a cut from a brief, `shaped`
+(`lib/studioClips/server.ts`) stores `pickEmphasis` (`lib/studioClips/emphasis.ts`): the model's words that were
+really said in the cut, then numbers (digits, prices, number words) and names (a capitalised word mid-sentence), at
+most about one for every six spoken words and never a filler word. The caption style decides whether and how the
+stored words are drawn (`CaptionPage` in `components/studio/remotion/ClipComposition.tsx`): when the cut has stored
+words, each caption page colours one word in the highlight colour, the first on the page that is stored, else the
+first with a digit (`emphasisIndex`, `lib/clipper/emphasis.ts`); the motion styles mark it in their own way
+(`emphasisWord`, `lib/studioClips/captionMotion.ts`). With nothing stored, the Script key word style picks its own word on each page
+(the last strong word, `keyWordOf`) and the others colour none. A new cut takes the Clean theme
+(`DEFAULT_THEME_ID`, `lib/studioClips/themes/clean.json`), whose classic captions draw the stored words in
+`#ffd60a`; a brand preset keeps its own caption style and colour. In the editor the "Highlight the key words"
+switch (`components/studio/ClipBuilder.tsx`) clears the stored words, or stores `pickEmphasis`'s numbers and names.
+Most caption styles also mark the word being said, stored or not: Classic brightens it, Highlight colours it,
+Karaoke fills it, Boxed puts a box on it, Vox sweeps a marker under it. In the one-screen
+editor, a reference with speech, or "bold captions" in the prompt, sets the Highlight caption style
+(`recommend`, `lib/studioClips/creative.ts`), and its note says what that style does, not that it marks key words.
 
 Tell SOCIA (`instructModel.ts`) can already change more of these after a cut, through its operations: `captions`
 on or off, `caption_style` (font, size, position, case, animation, highlight colour), `text_add`, `text_edit`,
@@ -267,7 +285,9 @@ Requirements for the later decision engine (Phase 6), from these gaps:
 - G6. Typography (font, weight, size, box) for captions, lines and the end card, each separately.
 - G7. Capitalisation per element (captions, lines, end card) as a decision, and a preset that keeps the person's
   case when they asked for it.
-- G8. Key-word highlighting on or off as a decision separate from the caption style's own word marking.
+- G8. Key-word highlighting on or off as a decision the model can return, separate from the caption style's own
+  word marking. Today the model only suggests words; `pickEmphasis` adds numbers and names whatever it returns, and
+  the caption style decides whether and how any of them are drawn (see above).
 
 ### Model evaluation cases
 
@@ -280,7 +300,9 @@ please", "No text apart from the price", "I hate all caps", "Lots of graphics bu
 the 28 phrasings that broke the detectors across three reviews ("I hate all caps" is among them and is run once),
 and five plain positives. Each case is the person's words, verbatim, and for each of the nine properties: whether
 the words are about it, `expected` and `mustNot` statements checked by code against the cut model's structured
-output (`text[]` roles, words and times against the segment order, `endCard`, `emphasis[]`, `notes`), and
+output (`text[]` roles, words and times against the segment order, `endCard`, `emphasis[]`, `notes`), or against
+the cut made from it (`highlight-key-words` is scored on the words a new cut would colour: `shownKeyWords` runs the
+answer through `shaped` and the new cut's Clean look), and
 `notExpressible` with the reason from the table above where the output cannot say it. Captions, graphics,
 animations and typography are never scored; capitalisation and highlighting are scored only on the part the output
 carries. Where a reading had to be chosen (is the end card "text"? which is "the first clip"?), the case says so

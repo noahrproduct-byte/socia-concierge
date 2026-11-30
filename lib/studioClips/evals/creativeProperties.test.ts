@@ -4,7 +4,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 const sent: { model: string; system: string; text: string }[] = [];
-vi.mock("@/lib/anthropic", () => ({
+// The rest of the module as it is: the scoring makes the cut through lib/studioClips/server.ts, which reads other exports.
+vi.mock("@/lib/anthropic", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/anthropic")>()),
   anthropic: {
     messages: {
       create: async (params: { model: string; system: string; messages: { content: { type: string; text?: string }[] }[] }) => {
@@ -21,7 +23,7 @@ vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 import { BRIEF_CUT_RULES, opportunityEdl } from "../analysis";
 import { withoutStyleLines } from "../styleTemplates";
 import { CASES } from "./creativeProperties.cases";
-import { FIXTURE_GUIDE, PROPERTIES, caseProblems, caseRequest, holds, isAllCaps, scoreCase } from "./creativeProperties";
+import { FIXTURE_GUIDE, PROPERTIES, caseProblems, caseRequest, holds, isAllCaps, scoreCase, shownKeyWords } from "./creativeProperties";
 import type { RawEdl } from "../edl";
 
 const OWN = /The person's own words:\n"""\n([\s\S]*?)\n"""/;
@@ -107,6 +109,20 @@ describe("the scoring", () => {
     expect(isAllCaps("Fresh pizza")).toBe(false);
     expect(result("not-in-capitals", raw({ text: [{ at: 0, end: 2, text: "FRESH PIZZA", role: "opening" }] }), "capitalisation").result).toBe("fail");
     expect(result("not-in-capitals", raw({ text: [{ at: 0, end: 2, text: "Fresh pizza", role: "opening" }] }), "capitalisation").result).toBe("pass");
+  });
+
+  it("scores highlighting on the words the cut colours, not on the model's marks alone", () => {
+    // The model marks nothing: the cut still colours the price and the names the owner says (pickEmphasis), in classic captions.
+    const unmarked = raw({});
+    expect(shownKeyWords(unmarked).length).toBeGreaterThan(0);
+    expect(result("highlight-key-words", unmarked, "highlighting").result).toBe("pass");
+    // A mark that was said is coloured; one that was never said is not.
+    expect(shownKeyWords(raw({ emphasis: ["fresh"] })).map((w) => w.toLowerCase())).toContain("fresh");
+    expect(shownKeyWords(raw({ emphasis: ["lasagna"] })).map((w) => w.toLowerCase())).not.toContain("lasagna");
+    // No speech in the cut: no captions, so nothing is coloured, whatever the model marked.
+    const silent = raw({ segments: [{ clipId: "clip-oven", in: 0.4, out: 3.2 }, { clipId: "clip-sign", in: 0.5, out: 3.5 }], emphasis: ["pizza"] });
+    expect(shownKeyWords(silent)).toEqual([]);
+    expect(result("highlight-key-words", silent, "highlighting").result).toBe("fail");
   });
 
   it("does not count a note that the request was about something else as a pass", () => {
