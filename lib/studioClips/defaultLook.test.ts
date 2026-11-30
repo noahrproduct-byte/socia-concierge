@@ -11,7 +11,7 @@ import { revalidateEdl, validateEdl, type ClipForEdl, type RawEdl } from "./edl"
 import type { AccountContext } from "./analysis";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines } from "./styleTemplates";
 import { briefNoText, briefQuotedLines, keepBriefWords } from "./briefIntent";
-import { DEFAULT_STYLE, LEGACY_STYLE, captionBoxOf, captionEdgeChoice, captionEdgeDrawn, captionFontOf, captionStyle, pinCaptionLook, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
+import { CAPCUT_STYLE, DEFAULT_STYLE, LEGACY_STYLE, captionBoxOf, captionEdgeChoice, captionEdgeDrawn, captionFontOf, captionStyle, pinCaptionLook, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
 import { DEFAULT_THEME_ID, LEGACY_THEME_ID, THEMES, themeById } from "./themes";
 import { applyTheme, effectiveStyle, overridesForStyle, resolveTheme, setThemeOverride, styleFromTheme } from "./themes/apply";
 import { DEFAULT_CREATIVE, recommend, settingsInForce, wantsPictures } from "./creative";
@@ -476,8 +476,15 @@ describe("the AI Clipper's captions (B4)", () => {
     text: [], captions: { source: "transcript" }, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [], style,
   });
   it("default to the clean look: white sans, the soft shadow, no outline, no box", () => {
-    expect(CLIPPER_STYLE).toMatchObject({ font: "montserrat", textBox: "none", captions: { box: false, font: "montserrat", textBox: "none", position: "lower", size: "m" } });
+    expect(CLIPPER_STYLE).toMatchObject({ captions: { box: false, font: "montserrat", textBox: "none", position: "lower", size: "m" } });
     expect(captionEdgeDrawn(CLIPPER_STYLE)).toBe("shadow");
+  });
+  it("the headline keeps the look it had before the clean captions: Montserrat in the black outline", () => {
+    // What a clip's lines were drawn in until 2026-11-29: CapCut's look (the clip_headline line takes the style's font and text background).
+    expect({ font: CLIPPER_STYLE.font, textBox: CLIPPER_STYLE.textBox, accent: CLIPPER_STYLE.accent }).toEqual({ font: CAPCUT_STYLE.font, textBox: "outline", accent: CAPCUT_STYLE.accent });
+    expect(presetInStyle(TEXT_PRESETS.clip_headline, CLIPPER_STYLE.font, CLIPPER_STYLE.textBox).box).toEqual(TEXT_PRESETS.clip_headline.box);
+    // The captions stay clean whatever the lines' background.
+    expect(captionBoxOf(CLIPPER_STYLE)).toBe("none");
   });
   it("a change of caption style restyles them and never touches their words or timing", () => {
     const tokens = (style: EdlStyle) => {

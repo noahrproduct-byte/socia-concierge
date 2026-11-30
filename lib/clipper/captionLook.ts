@@ -9,5 +9,8 @@ export const CLIPPER_STYLE: EdlStyle = {
   ...DEFAULT_STYLE,
   // The colour a clip's headline and highlights have always used.
   accent: CAPCUT_STYLE.accent,
+  // The headline (the "clip_headline" line, the only text line a clip has) keeps the outline it has always had; the
+  // captions carry their own clean edge below, so this never reaches them.
+  textBox: CAPCUT_STYLE.textBox,
   captions: { ...DEFAULT_STYLE.captions, size: "m", position: "lower" },
 };
