@@ -18,7 +18,7 @@ import { cutRequest } from "./cut";
 import { retrieveEditingContext, storeDeps, type RetrievalDeps } from "./retrieve";
 import { listHistory, listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { FORMATS, PLATFORMS, type ContentFormat, type Platform } from "./style";
-import type { EditingContextPackage, HistoryEntry, Preference, ReferenceVideo, Technique } from "./types";
+import type { BudgetOmission, BudgetReport, EditingContextPackage, HistoryEntry, PackagePart, Preference, ReferenceVideo, Technique } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -93,6 +93,52 @@ export function capabilityRows(): AdminView["capabilities"] {
   return (Object.entries(CAPABILITIES) as [CapabilityId, (typeof CAPABILITIES)[CapabilityId]][]).map(([id, c]) => ({
     id, status: c.status, what: c.what, editorFields: c.editorFields, ref: c.ref, ...("limits" in c && c.limits ? { limits: c.limits as string } : {}),
   }));
+}
+
+/** How each omission stage reads on the admin page. */
+export const OMIT_STAGE: Record<BudgetOmission["stage"], string> = { cap: "Count cap", budget: "Character budget" };
+/** How each omission role reads on the admin page; every role in types.ts. */
+export const OMIT_ROLE: Record<BudgetOmission["role"], string> = {
+  winning_value: "Its value won a style path, and the decision stands",
+  losing_value: "Its value lost or only agreed",
+  ranked_note: "Stands at a rank but carries no style value",
+  supporting: "Supporting text with no rank and no style value",
+  attached: "Travels with the item before it and shares its rank",
+};
+
+/** One row of the admin page's "Left out" table: every field is read from the omission, nothing is estimated. */
+export type OmissionRow = {
+  key: string; part: PackagePart; item: string; detail: string;
+  stage: string; reason: string; rank: string; role: string; won: string; chars: number;
+};
+
+/** budget.omitted as the admin page's rows, in the order removal recorded them. */
+export function omissionRows(budget: BudgetReport): OmissionRow[] {
+  return budget.omitted.map((o, n) => ({
+    key: `${o.part}-${o.entryId ?? "none"}-${n}`,
+    part: o.part,
+    item: o.kind.replace(/_/g, " "),
+    detail: `${o.entryId ? `${o.entryId}. ` : ""}${o.source}`,
+    stage: OMIT_STAGE[o.stage],
+    reason: o.reason ? `${o.reason.charAt(0).toUpperCase()}${o.reason.slice(1)}${/[.!?]$/.test(o.reason) ? "" : "."}` : "Reason unavailable",
+    rank: o.rank ? o.rank.replace(/_/g, " ") : "No rank (below every rank)",
+    role: OMIT_ROLE[o.role],
+    won: o.wins.length ? o.wins.join(", ") : "None",
+    chars: o.chars,
+  }));
+}
+
+/** The sentences above the "Left out" table: the budget, the mandatory share, an unusable budget given, and the counts by stage. */
+export function budgetSummary(budget: BudgetReport): string[] {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const lines = [
+    `Budget ${n(budget.maxChars)} characters; the person's words and the request's requirements take ${n(budget.mandatoryChars)}${budget.overBudget ? ", over the budget on their own, so they were kept whole and nothing else was added" : ""}. Every decision above was made before anything was left out.`,
+  ];
+  if (budget.invalidMaxChars !== null) lines.push(`The budget given (${budget.invalidMaxChars}) was not a number we can use, so the default of ${n(budget.maxChars)} characters was used.`);
+  const capped = budget.omitted.filter((o) => o.stage === "cap").length;
+  const cut = budget.omitted.length - capped;
+  lines.push(budget.omitted.length === 0 ? "Nothing was left out." : `${capped} left out by a count cap, ${cut} by the character budget.`);
+  return lines;
 }
 
 /** Runs the reads together, or one after another for a client that runs one statement at a time (the PGlite test client). */
