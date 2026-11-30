@@ -205,6 +205,51 @@ describe("regression 5: a technique the person named, with no value, outranks su
 });
 
 // ---------------------------------------------------------------------------
+// Regression 9: a chosen reference (or a named technique) whose value lost to a confirmed preference
+// ---------------------------------------------------------------------------
+
+describe("regression 9: an item that ranks as an instruction for this video but whose value lost never stays while the winner goes", () => {
+  // The chosen reference and the named technique rank project_instruction for removal; their values are a
+  // competitive pattern and a professional principle in the conflicts, so a confirmed preference beats them.
+  const stated = prefOf("explicit", "TEST stated slow", { pacing: { rhythm: "slow" } });
+  const chosen = refOf("chosen_fast", {
+    characteristics: { pacing: { rhythm: "fast" } },
+    observations: [{ fromSec: 0, toSec: 2, kind: "shot", text: "TEST a quick run of close shots of the counter", basis: "described" }],
+  });
+  const named = tech("test-quick-cut-opener", { pacing: { rhythm: "fast" } }, { name: "TEST quick cut opener", description: `TEST open on quick cuts, ${"one after another ".repeat(3)}` });
+  const cases: { label: string; loser: string; part: "competitive" | "professional"; input: RetrieveInput; d: RetrievalDeps }[] = [
+    { label: "chosen reference", loser: chosen.id, part: "competitive", input: { brandId: WS_A, format: "educational", referenceIds: [chosen.id], brief: { prompt: "a video" } }, d: deps({ prefs: [stated], refs: [chosen], techniques: [] }) },
+    { label: "named technique", loser: named.id, part: "professional", input: { brandId: WS_A, format: "educational", brief: { prompt: "use the test quick cut opener" } }, d: deps({ prefs: [stated], techniques: [named] }) },
+  ];
+
+  for (const { label, loser, part, input, d } of cases) {
+    it(`${label}: the budget removes the losing value first, never the confirmed winner alone`, async () => {
+      const full = await retrieveEditingContext({ ...input, maxChars: 1e9 }, d);
+      const dec = decision(full, "pacing.rhythm")!;
+      expect(dec.winner).toMatchObject({ rank: "confirmed_preference", value: "slow", provenance: { entryId: stated.id } });
+      expect(dec.losers).toEqual([expect.objectContaining({ value: "fast", provenance: expect.objectContaining({ entryId: loser }) })]);
+      const loserItem = full.parts[part].find((i) => i.provenance.entryId === loser)!;
+      const statedItem = full.parts.personal_dna.find((i) => i.provenance.entryId === stated.id)!;
+      expect(statedItem.text.length).toBeLessThan(loserItem.text.length);
+
+      // Room for the mandatory items and either one: the winner stays, the value it beat goes.
+      for (const room of [loserItem.text.length, statedItem.text.length]) {
+        const pkg = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + room }, d);
+        expect(ids(pkg.parts.personal_dna), `${room}`).toEqual([stated.id]);
+        expect(ids(pkg.parts[part]), `${room}`).toEqual([]);
+        expect(pkg.budget.omitted, `${room}`).toEqual([expect.objectContaining({ entryId: loser, rank: "project_instruction", role: "losing_value", wins: [], stage: "budget" })]);
+        expect(pkg.decisions).toEqual(full.decisions);
+      }
+      // Room for both: both stay. No room: both go, the winner last.
+      const both = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + loserItem.text.length + statedItem.text.length }, d);
+      expect([...ids(both.parts.personal_dna), ...ids(both.parts[part])]).toEqual([stated.id, loser]);
+      const none = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars }, d);
+      expect(none.budget.omitted.map((o) => o.entryId)).toEqual([stated.id, loser]);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Regression 8: a budget that is not a budget
 // ---------------------------------------------------------------------------
 
@@ -500,13 +545,40 @@ function checkPackage(c: Case, full: EditingContextPackage, cut: EditingContextP
   expect(cut.budget.overBudget).toBe(cut.budget.mandatoryChars > cut.budget.maxChars);
   if (!cut.budget.overBudget) expect(cut.stats.chars, `${label}: chars`).toBeLessThanOrEqual(cut.budget.maxChars);
 
-  // The invariant: no kept item ranks below a removed item, across kinds, value or not, winner or loser.
+  // The paths each item's value lost, and to whom, from the decisions (a value a rejection struck lost to the rejection).
+  const struckBy = (rank: ConflictRank, path: string, value: unknown) =>
+    c.rejections.some((rj) => rankIndex("confirmed_preference") <= rankIndex(rank) && leaves(rj).has(path) && hasRejected(value, leaves(rj).get(path)));
+  const beat: { path: string; winner: string; loser: string }[] = [];
+  for (const d of cut.decisions) {
+    const w = d.winner.provenance.entryId;
+    if (!w || !c.oracle.has(w)) continue;
+    for (const l of d.losers) if (l.provenance.entryId && l.provenance.entryId !== w && !struckBy(l.rank, d.path, l.value)) beat.push({ path: d.path, winner: w, loser: l.provenance.entryId });
+  }
+  // Where an item stands for removal: its rank, lifted to the level of any item whose value it beat (until nothing moves).
+  const lifted = new Map<string, number>();
+  const levelFor = (id: string | undefined, rank: ConflictRank | null) => (id && lifted.has(id) ? Math.min(lifted.get(id)!, level(rank)) : level(rank));
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const b of beat) {
+      const lw = levelFor(b.winner, c.oracle.get(b.winner)!.rank), ll = levelFor(b.loser, c.oracle.get(b.loser)?.rank ?? null);
+      if (ll < lw) { lifted.set(b.winner, ll); moved = true; }
+    }
+  }
+
+  // The invariant: no kept item stands below a removed item, across kinds, value or not, winner or loser. Where an item
+  // stands is its rank, or the level of an item whose value it beat when that is higher (a winner is never removed
+  // before what it beat).
   const removed = cut.budget.omitted.filter((o) => o.role !== "attached");
   const kept = everyItem(cut).filter((i) => !isAttached(i) && !expOf(i).mandatory);
   if (removed.length && kept.length) {
-    const top = Math.min(...removed.map((o) => level(o.rank)));
-    expect(kept.filter((i) => level(expOf(i).rank) > top).map((i) => `${i.provenance.entryId ?? i.part} (${expOf(i).rank ?? "supporting"})`), `${label}: kept below a removed item`).toEqual([]);
+    const top = Math.min(...removed.map((o) => levelFor(o.entryId, o.rank)));
+    expect(kept.filter((i) => levelFor(i.provenance.entryId, expOf(i).rank) > top).map((i) => `${i.provenance.entryId ?? i.part} (${expOf(i).rank ?? "supporting"})`), `${label}: kept below a removed item`).toEqual([]);
   }
+
+  // No kept item carries a value that lost a path whose winning item was removed.
+  const removedIds = new Set(removed.map((o) => o.entryId).filter(Boolean));
+  const keptIds = new Set(everyItem(cut).filter((i) => !isAttached(i)).map((i) => i.provenance.entryId).filter(Boolean));
+  expect(beat.filter((b) => removedIds.has(b.winner) && keptIds.has(b.loser)).map((b) => `${b.loser} kept with the value that lost ${b.path} to removed ${b.winner}`), `${label}: losing value kept`).toEqual([]);
 
   // No path is won by a value ranking below a removed item's value for that path (a value a rejection struck lost to the rejection).
   for (const o of removed) {
@@ -529,7 +601,7 @@ const rankedContent = (c: Case, pkg: EditingContextPackage) => ({
 
 describe("6. property: generated packages keep every removal rule together", () => {
   it("600 seeded cases, every kind of item, budgets from 0 to very large, shuffled loaders, varied free text", async () => {
-    const seen = { capped: 0, rankedRemoved: 0, protectedRemoved: 0, overBudget: 0, winnerRemoved: 0, noteRemoved: 0, manyConfirmed: 0, manyTemporary: 0, chosenNone: 0, namedNoValue: 0, zero: 0, huge: 0, rankedKeptOverSupport: 0 };
+    const seen = { lifted: 0, winnerOverLoserRemoved: 0, capped: 0, rankedRemoved: 0, protectedRemoved: 0, overBudget: 0, winnerRemoved: 0, noteRemoved: 0, manyConfirmed: 0, manyTemporary: 0, chosenNone: 0, namedNoValue: 0, zero: 0, huge: 0, rankedKeptOverSupport: 0 };
     for (let seed = 1; seed <= 600; seed++) {
       const c = generate(seed);
       const r = rng(seed * 7919);
@@ -553,6 +625,11 @@ describe("6. property: generated packages keep every removal rule together", () 
       expect(rankedContent(c, vFull), `seed ${seed} free text, full`).toEqual(rankedContent(c, full));
 
       const om = cut.budget.omitted.filter((o) => o.role !== "attached");
+      // A winner that ranks below, for removal, an item it beat (a chosen reference or a named technique that lost).
+      const lostAbove = cut.decisions.filter((d) => d.winner.provenance.entryId && c.oracle.get(d.winner.provenance.entryId)).some((d) =>
+        d.losers.some((l) => l.provenance.entryId && level(c.oracle.get(l.provenance.entryId)?.rank ?? null) < level(c.oracle.get(d.winner.provenance.entryId!)!.rank)));
+      if (lostAbove) seen.lifted++;
+      if (lostAbove && om.some((o) => o.role === "losing_value" && o.rank === "project_instruction")) seen.winnerOverLoserRemoved++;
       if (om.some((o) => o.stage === "cap")) seen.capped++;
       if (om.some((o) => o.rank)) seen.rankedRemoved++;
       if (om.some((o) => o.entryId && c.oracle.get(o.entryId)?.protected)) seen.protectedRemoved++;

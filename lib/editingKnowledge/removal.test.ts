@@ -3,7 +3,7 @@
 // Pure units, no retrieval.
 
 import { describe, expect, it } from "vitest";
-import { checkHierarchy, levelOf, removeFromBottom, SUPPORT_LEVEL, type Removal, type RemovalUnit } from "./removal";
+import { checkHierarchy, levelOf, liftWinners, removeFromBottom, SUPPORT_LEVEL, type Removal, type RemovalUnit } from "./removal";
 import { CONFLICT_PRIORITY, type ConflictRank } from "./types";
 
 type U = RemovalUnit;
@@ -146,5 +146,76 @@ describe("checkHierarchy", () => {
     expect(() => checkHierarchy([low], [r(high)], new Map([["p", high]]))).not.toThrow();
     // Only the paths the removed value speaks to count.
     expect(() => checkHierarchy([low], [r(valued("other", "project_instruction", 1, "confirmed_preference", ["q"]))], new Map([["p", low]]))).not.toThrow();
+  });
+});
+
+describe("liftWinners: a winner never comes after a unit whose value it beat", () => {
+  // The gap it closes: a chosen reference ranks as an instruction for this video, its value as a competitive pattern.
+  const setup = () => {
+    const words = M("words", 1);
+    const chosen = valued("chosen", "project_instruction", 10, "competitive_pattern", ["pacing.rhythm"]);
+    const named = u("named", "project_instruction", 10);
+    const stated = valued("stated", "confirmed_preference", 5, "confirmed_preference", ["pacing.rhythm"]);
+    const principle = u("principle", "professional_principle", 3);
+    const footage = u("footage", null, 3);
+    return { words, chosen, named, stated, principle, footage, order: [words, chosen, named, stated, principle, footage] };
+  };
+
+  it("moves the winner up to the place of the highest unit it beat, before it, and leaves the rest of the order alone", () => {
+    const { words, chosen, named, stated, principle, footage, order } = setup();
+    const winners = new Map([["pacing.rhythm", stated]]);
+    const losers = new Map([["pacing.rhythm", [chosen]]]);
+    const lifted = liftWinners(order, winners, losers);
+    expect(labels(lifted)).toEqual(["words", "stated", "chosen", "named", "principle", "footage"]);
+    expect(stated.liftedTo).toBe("project_instruction");
+    expect(stated.rank).toBe("confirmed_preference");
+    for (const x of [words, chosen, named, principle, footage]) expect(x.liftedTo, x.label).toBeNull();
+    expect(levelOf(stated)).toBe(levelOf(chosen));
+    // The budget reaches named, then chosen, before stated.
+    const res = removeFromBottom(lifted, { caps: NO_CAPS, maxChars: 6 }, winners, losers);
+    expect(labels(res.kept)).toEqual(["words", "stated"]);
+    expect(gone(res.removed)).toEqual([["chosen", "budget"], ["named", "budget"], ["principle", "budget"], ["footage", "budget"]]);
+  });
+
+  it("follows a chain until nothing moves, and is the identity when no winner ranks below what it beat", () => {
+    const a = valued("a", "project_instruction", 1, "hypothesis", ["p"]);
+    const b = valued("b", "confirmed_preference", 1, "observed_preference", ["p", "q"]);
+    const c = valued("c", "hypothesis", 1, "professional_principle", ["q"]);
+    // b beat a on p; c beat b on q: c goes up to a's place too, before b, before a.
+    const winners = new Map([["p", b], ["q", c]]);
+    const losers = new Map([["p", [a]], ["q", [b]]]);
+    expect(labels(liftWinners([a, b, c], winners, losers))).toEqual(["c", "b", "a"]);
+    expect([a.liftedTo, b.liftedTo, c.liftedTo]).toEqual([null, "project_instruction", "project_instruction"]);
+    const { order } = setup();
+    expect(liftWinners(order, new Map(), new Map())).toEqual(order);
+  });
+
+  it("does not count a loser whose value a rejection struck for the path (it lost to the rejection)", () => {
+    const chosen = valued("chosen", "project_instruction", 1, "competitive_pattern", []);
+    const stated = valued("stated", "confirmed_preference", 1, "confirmed_preference", ["p"]);
+    expect(labels(liftWinners([chosen, stated], new Map([["p", stated]]), new Map([["p", [chosen]]])))).toEqual(["chosen", "stated"]);
+    expect(stated.liftedTo).toBeNull();
+  });
+});
+
+describe("removeFromBottom and checkHierarchy: a losing value never stays while its winner goes", () => {
+  const chosen = valued("chosen", "project_instruction", 5, "competitive_pattern", ["pacing.rhythm"]);
+  const stated = valued("stated", "confirmed_preference", 5, "confirmed_preference", ["pacing.rhythm"]);
+  const winners = new Map([["pacing.rhythm", stated]]);
+  const losers = new Map([["pacing.rhythm", [chosen]]]);
+
+  it("refuses an order in which a loser comes before the unit that beat it", () => {
+    expect(() => removeFromBottom([M("words", 1), chosen, stated], { caps: NO_CAPS, maxChars: 1e9 }, winners, losers)).toThrow(/Removal order broken: chosen lost pacing.rhythm to stated but comes before it/);
+  });
+
+  it("throws when a kept unit carries a value that lost a path whose winner was removed, not otherwise", () => {
+    const r = (unit: U): Removal<U> => ({ unit, stage: "budget" });
+    expect(() => checkHierarchy([chosen], [r(stated)], winners, losers)).toThrow(/Hierarchy broken: chosen was kept with the value that lost pacing.rhythm while the winner stated was removed/);
+    // Kept winner, removed loser: fine once the winner stands at the loser's level (as liftWinners leaves it).
+    const lifted = valued("lifted", "confirmed_preference", 5, "confirmed_preference", ["pacing.rhythm"], { liftedTo: "project_instruction" });
+    expect(() => checkHierarchy([lifted], [r(chosen)], new Map([["pacing.rhythm", lifted]]), losers)).not.toThrow();
+    // A loser struck for the path (not in its value's paths) lost to a rejection: it may stay.
+    const struck = valued("struck", "project_instruction", 5, "competitive_pattern", []);
+    expect(() => checkHierarchy([struck], [r(stated)], winners, new Map([["pacing.rhythm", [struck]]]))).not.toThrow();
   });
 });

@@ -16,7 +16,10 @@
 //      first, then the library, then a structured order within the library),
 //      then its id. Supporting text (no rank) is last; only there may free
 //      text order things, for the room that is left.
-//   4. Remove, only in removal.ts removeFromBottom, strictly from the bottom:
+//   4. Move each winning unit up to the place of the highest unit whose value
+//      it beat (removal.ts liftWinners), so a value never stays while the
+//      value that beat it goes. Then remove, only in removal.ts
+//      removeFromBottom, strictly from the bottom:
 //      the count caps on supporting text (RETRIEVAL_CAPS), then the character
 //      budget. It checks that no kept item ranks below a removed one and
 //      throws if it does. Every removal is listed in package.budget.omitted
@@ -89,7 +92,7 @@ import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type 
 import type { Confidence, Evidence } from "./evidence";
 import { existingStylePreferences, patternForLibrary3, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
-import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
+import { levelOf, liftWinners, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
@@ -641,7 +644,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
 
   // =====================================================================================
   // Stage 2: resolve conflicts over everything retrieved. A candidate's tie term is its place in the total order, so
-  // conflicts and removal break ties the same way: a value that beats another is never removed while the other stays.
+  // conflicts and removal break ties the same way. Across levels, liftWinners (stage 3) keeps a winner above what it beat.
   // =====================================================================================
   const valued = order.filter((u) => u.candidate && u.item.style);
   const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u) }));
@@ -649,10 +652,13 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // The paths each unit's value won (a decision's winner carries the item's own provenance object).
   const wins = new Map<Unit, string[]>();
   const winners = new Map<string, Unit | null>();
+  // The units whose values lost each path (a value a rejection struck included): never kept while that path's winner goes.
+  const losers = new Map<string, Unit[]>();
   for (const dec of resolution.decisions) {
     const u = valued.find((x) => x.item.provenance === dec.winner.provenance) ?? null;
     winners.set(dec.path, u);
     if (u) wins.set(u, [...(wins.get(u) ?? []), dec.path]);
+    losers.set(dec.path, dec.losers.map((l) => valued.find((x) => x.item.provenance === l.provenance)).filter((x): x is Unit => !!x));
   }
 
   // =====================================================================================
@@ -664,7 +670,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const invalidMaxChars = given === undefined || validMax ? null : String(given);
   const maxChars = validMax ? given : DEFAULT_MAX_CHARS;
   if (invalidMaxChars !== null) missing(`The context budget given (${invalidMaxChars}) is not a finite number of zero or more, so the default of ${DEFAULT_MAX_CHARS} characters was used.`, "maxChars");
-  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(order, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners);
+  // A unit's rank for removal can be above its value's rank (a chosen reference), so a value can lose to a unit that
+  // ranks lower for removal. Each winner moves up to the place of the highest unit it beat (liftWinners), so the budget
+  // never keeps a losing value while its winner goes. The conflicts above used the order before this move.
+  const removalOrder = liftWinners(order, winners, losers);
+  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(removalOrder, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners, losers);
 
   const roleOf = (u: Unit): BudgetOmission["role"] => wins.has(u) ? "winning_value" : u.candidate ? "losing_value" : u.rank ? "ranked_note" : "supporting";
   const CAP_WHAT: Record<string, string> = { techniques: "techniques listed for reference only", references: "references listed as data only", patterns: "patterns" };
