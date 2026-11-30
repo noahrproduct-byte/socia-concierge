@@ -50,8 +50,6 @@ import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
-import { withoutAskedText } from "@/lib/studioClips/newCut";
-import { askedOf } from "@/lib/studioClips/briefParts";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -600,9 +598,6 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
           aiNotes.push(`Your instructions couldn't be applied to the cut this time (${typeof j?.error === "string" ? j.error.replace(/\.$/, "") : "SOCIA couldn't be reached"}).`);
         }
       }
-      // A request that asks for no text gets none, whatever the look would add (lib/studioClips/newCut.ts). Read from
-      // the person's own request only (askedOf): what they typed and the settings they chose, never SOCIA's text in the box.
-      made = withoutAskedText(made, askedOf(quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, chose: choice.chose, voiceLength: choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "", guide: "" })));
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");
       try {

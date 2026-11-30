@@ -114,7 +114,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const theirs = Boolean(template ?? presets?.sheet);
     const lines = reference ? "" : styleLines(inForce, { name: template ? `${template.label} style` : theirs ? "The style approved for this account" : "The style SOCIA read from this account's videos", hasDirection: body?.hasDirection === true || /Creative direction:/.test([prompt, expanded, chosenSent, guideSent].filter(Boolean).join("\n")) }).slice(0, PROMPT_MAX);
     // Their style's lines go apart from the settings they chose for this video: the model follows them and they set
-    // the pace, but the rules about words on screen read only this video's request (lib/studioClips/briefParts.ts askedOf).
+    // the pace, but the lines the person quoted are read only from this video's request (lib/studioClips/briefParts.ts askedOf).
     const chosen = chosenSent;
     const chosenStyle = theirs ? joinText(lines) : null;
     const guide = joinText(guideSent, theirs ? null : lines);

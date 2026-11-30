@@ -10,7 +10,7 @@ import { shaped, withDefaultTheme } from "./server";
 import { revalidateEdl, validateEdl, type ClipForEdl, type RawEdl } from "./edl";
 import type { AccountContext } from "./analysis";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines } from "./styleTemplates";
-import { briefNoText, briefQuotedLines, keepBriefWords } from "./briefIntent";
+import { briefQuotedLines, keepBriefWords } from "./briefIntent";
 import { CAPCUT_STYLE, DEFAULT_STYLE, LEGACY_STYLE, captionBoxOf, captionEdgeChoice, captionEdgeDrawn, captionFontOf, captionStyle, pinCaptionLook, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
 import { DEFAULT_THEME_ID, LEGACY_THEME_ID, THEMES, themeById } from "./themes";
 import { applyTheme, effectiveStyle, overridesForStyle, resolveTheme, setThemeOverride, styleFromTheme } from "./themes/apply";
@@ -18,7 +18,7 @@ import { DEFAULT_CREATIVE, recommend, settingsInForce, wantsPictures } from "./c
 import { cleanBreakdown, referenceStyle } from "./reference";
 import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
-import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
+import { asNewCut, keepPersonLines } from "./newCut";
 import { askedOf, settingsOf, type BriefParts } from "./briefParts";
 import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, textBackgroundReach, wordEm } from "./liveType";
 import { endCardDraw, endCardFace, endCardLookOf } from "./endCardLook";
@@ -354,10 +354,10 @@ describe("the brief's words (A7, B3 iii)", () => {
     expect(keepBriefWords([{ text: "“pov: you order”" }], pov)[0].text).toBe("“POV: You order”");
     expect(keepBriefWords([{ text: "Day 1!" }], 'say "day 1 of 30"')[0].text).toBe("day 1!");
   });
-  it("keep a case the brief asked for", () => {
-    expect(keepBriefWords([{ text: "day 1 of 30" }], 'Put "day 1 of 30" on screen in capitals.')[0].text).toBe("DAY 1 OF 30");
-    expect(keepBriefWords([{ text: "DAY 1 OF 30" }], 'Put "Day 1 of 30" on screen, all caps')[0].text).toBe("DAY 1 OF 30");
-    expect(keepBriefWords([{ text: "Day 1 Of 30" }], 'Put "Day 1 of 30" on screen, all lowercase')[0].text).toBe("day 1 of 30");
+  it("keep the person's own letters; no case is read from the brief", () => {
+    expect(keepBriefWords([{ text: "DAY 1 OF 30" }], 'Put "day 1 of 30" on screen in capitals.')[0].text).toBe("day 1 of 30");
+    expect(keepBriefWords([{ text: "day 1 of 30" }], 'Put "Day 1 of 30" on screen, all caps')[0].text).toBe("Day 1 of 30");
+    expect(keepBriefWords([{ text: "day 1 of 30" }], 'Put "DAY 1 OF 30" on screen, all lowercase')[0].text).toBe("DAY 1 OF 30");
   });
   it("a line the person wrote stays in the cut, whole, even where the house style would move the ask off screen or under the ending", () => {
     const brief = 'Show the pizza, then end with "Book a table today".';
@@ -377,22 +377,12 @@ describe("the brief's words (A7, B3 iii)", () => {
 });
 
 describe("no opening line by rule (B3)", () => {
-  it("a brief that asks for no text gets no text lines and no advice to add one", () => {
-    const brief = "Cut the best moments together. No text on screen.";
-    const edl = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }, { at: 5, end: 7, text: "the cheese pull", role: "mid" }], brief, { genre: "food_reel" });
-    expect(edl.text).toEqual([]);
-    expect(edl.notes.some((n) => /opening line|text line/i.test(n) && /add/i.test(n))).toBe(false);
-    expect(edl.notes).toContain("No text lines, as the brief asked.");
-    const both = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }], "No captions or text, just the footage.");
-    expect(both.text).toEqual([]);
-    expect(both.captions).toBeNull();
-  });
-  it("reads a no-text request, and nothing else, as one", () => {
-    for (const b of ["no text", "No words on screen please", "no captions or text", "without any text", "don't add any text", "text-free", "no on-screen text"]) expect(briefNoText(b).text).toBe(true);
-    for (const b of ["add text", "keep the captions", "no text-heavy slides", "put the text 'day 1' on", "no music", ""]) expect(briefNoText(b).text).toBe(false);
-    expect(briefNoText("no captions").captions).toBe(true);
-    expect(briefNoText("no captions").text).toBe(false);
-    expect(withoutAskedText(storedRepro(), "make it pop")).toEqual(storedRepro());
+  it("no rule removes lines or captions from words in a brief, and no note claims it did (Noah, 2026-11-30)", () => {
+    for (const brief of ["Cut the best moments together. No text on screen.", "No captions or text, just the footage.", "no text", "text-free"]) {
+      const edl = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }], brief, { genre: "food_reel" });
+      expect(edl.text.map((t) => t.text), brief).toEqual(["fresh pizza"]);
+      expect(edl.notes.some((n) => /as the brief asked/.test(n)), brief).toBe(false);
+    }
   });
   it("a cut without an opening line is left without one, and no note asks for one", () => {
     const base = validateEdl(raw([], { genre: "product_ab" }), clips).edl;
@@ -523,16 +513,14 @@ describe("the rules about words on screen read only the person's own request (P2
     expect(edl.text.map((t) => t.text)).toEqual(["Day 1 of 30"]);
     expect(edl.notes.some((n) => /as the brief asked/.test(n))).toBe(false);
     expect(edl.captions).not.toBeNull();
-    // QuickEdit's last step says the same.
-    expect(withoutAskedText(edl, prompt)).toEqual(edl);
     // And through the old one-text helper too.
     expect(briefCut(lines, prompt).text.map((t) => t.text)).toEqual(["Day 1 of 30"]);
   });
 
-  it("'no text' from the person removes the lines; the same words from SOCIA or a style do nothing", () => {
-    expect(partsCut(lines, { prompt: "No text." }).text).toEqual([]);
-    expect(partsCut(lines, { prompt: "Cut it fast.", chosen: "No text." }).text).toEqual([]);
+  it("'no text' removes no lines by rule, from the person, SOCIA or a style: the editing model follows it", () => {
     for (const parts of [
+      { prompt: "No text." },
+      { prompt: "Cut it fast.", chosen: "No text. No captions." },
       { prompt: "Cut it fast.", expanded: "Cut it fast. No text. No captions." },
       { prompt: "Cut it fast.", guide: "No text. No captions." },
       { prompt: "Cut it fast.", chosenStyle: "Your look: no text, no captions, all caps." },
@@ -545,10 +533,10 @@ describe("the rules about words on screen read only the person's own request (P2
     }
   });
 
-  it("the person's quoted lines and their case come only from their own request", () => {
+  it("the person's quoted lines come only from their own request, in their own letters", () => {
     const short = [{ at: 0, end: 2.5, text: "day 1 of 30", role: "opening" }];
-    // In capitals only when the person asked; a style or SOCIA's version asking for capitals changes nothing.
-    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen in capitals.' }).text[0].text).toBe("DAY 1 OF 30");
+    // No case is read from any part of the brief: the quoted line comes back as the person typed it.
+    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen in capitals.' }).text[0].text).toBe("Day 1 of 30");
     expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', chosenStyle: "Your look: all caps." }).text[0].text).toBe("Day 1 of 30");
     expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', expanded: 'Open on "Day 1 of 30" in capitals.', guide: "All caps." }).text[0].text).toBe("Day 1 of 30");
     // A line in quotes in SOCIA's version, its guidance or a style is not the person's: a step that took it out is not undone.

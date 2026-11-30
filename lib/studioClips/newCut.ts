@@ -3,23 +3,19 @@
 // stored cut renders and saves exactly as before). Every build path calls
 // asNewCut last (lib/studioClips/server.ts): the clean text look is written into
 // the cut explicitly (textLook, the captions' own face and edge, the ending in the
-// cut's own style), and a brief that asks for no text gets none. keepPersonLines
-// (called where the model's cut is shaped) keeps every line the person wrote.
+// cut's own style), and a line the person quoted keeps its words as they typed
+// them. keepPersonLines (called where the model's cut is shaped) keeps every line
+// the person wrote. No rule here removes lines, turns captions off or changes case
+// from words in a brief (Noah, 2026-11-30): that is the editing model's to follow.
 // Pure, unit-tested (defaultLook.test.ts).
 import type { Edl, EdlText } from "./types";
 import { captionBoxOf, captionFontOf } from "./style";
 import { deepDiff, withOverrides } from "./themes/schema";
 import { themeById } from "./themes";
 import { resolveTheme } from "./themes/apply";
-import { briefNoText, briefQuotedLines, keepBriefWords } from "./briefIntent";
+import { briefQuotedLines, keepBriefWords } from "./briefIntent";
 import { timeline } from "./timeline";
 import { END_CARD_SEC } from "./teach";
-
-/** Notes that tell the person to add an opening line: never on a cut whose brief asked for no text. */
-const ADD_LINE_NOTE = /\b(add|put) (an|a) (opening|text) line\b/i;
-// "Text lines": the captions of what is said and any picture graphic may still be on screen, so the note says only what was done.
-const NO_TEXT_NOTE = "No text lines, as the brief asked.";
-const NO_CAPTIONS_NOTE = "No captions, as the brief asked.";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -59,24 +55,6 @@ export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text
 }
 
 /**
- * A cut with what the brief said about words on screen done: no text lines (and no note telling the person to add one)
- * when it asked for no text, captions off when it asked for no captions. Anything else is left as it is. `asked` is
- * the person's own request and nothing else (askedOf in lib/studioClips/briefParts.ts): never SOCIA's version of the
- * prompt, its guidance or the account's style lines. Pure.
- */
-export function withoutAskedText(edl: Edl, asked: string | null | undefined): Edl {
-  const no = briefNoText(asked);
-  if (!no.text && !no.captions) return edl;
-  let out: Edl = edl;
-  if (no.text) {
-    const notes = out.notes.filter((n) => !ADD_LINE_NOTE.test(n));
-    out = { ...out, text: [], notes: notes.includes(NO_TEXT_NOTE) ? notes : [...notes, NO_TEXT_NOTE] };
-  }
-  if (no.captions && out.captions) out = { ...out, captions: null, captionsOff: true, notes: out.notes.includes(NO_CAPTIONS_NOTE) ? out.notes : [...out.notes, NO_CAPTIONS_NOTE] };
-  return out;
-}
-
-/**
  * A cut SOCIA has just built, made a new cut: the clean text look written in explicitly. `brief` is the person's own
  * request when the cut came from one, and nothing else: what they typed and the settings they chose (askedOf in
  * lib/studioClips/briefParts.ts), never SOCIA's version of the prompt, its guidance or the account's style lines.
@@ -85,7 +63,7 @@ export function withoutAskedText(edl: Edl, asked: string | null | undefined): Ed
  *    background leaves the captions' own (lib/studioClips/style.ts pinCaptionLook).
  *  - The captions carry their own face and edge, on the style and on the theme, so the two are styled apart.
  *  - The ending is drawn in the cut's own style ("style"), not the old capitals in a black outline.
- *  - The brief's words come back as it spells them; a brief asking for no text gets none.
+ *  - A line the person quoted comes back word for word, in their own letters (keepBriefWords).
  */
 export function asNewCut(edl: Edl, opts: { brief?: string | null } = {}): Edl {
   let out: Edl = { ...edl, textLook: "clean" };
@@ -102,5 +80,5 @@ export function asNewCut(edl: Edl, opts: { brief?: string | null } = {}): Edl {
   }
   if (out.endCard && !out.endCard.look) out.endCard = { ...out.endCard, look: "style" };
   if (opts.brief) out = { ...out, text: keepBriefWords(out.text, opts.brief) };
-  return withoutAskedText(out, opts.brief);
+  return out;
 }
