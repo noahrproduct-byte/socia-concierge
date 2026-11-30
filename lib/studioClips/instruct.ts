@@ -15,7 +15,6 @@ import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from 
 import { THEMES, isThemeId } from "./themes";
 import { SPEED_MAX, SPEED_MIN } from "./motion";
 import { settleCut } from "./cutCheck";
-import { commitKeyWords, pickEmphasis } from "./emphasis";
 import type { ClipForEdl } from "./edl";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
@@ -48,8 +47,6 @@ export const opSchema = z.discriminatedUnion("op", [
     /** What the font is for: every word on screen (the default when the request doesn't say), the captions only, or the text lines only. */
     fontFor: z.enum(["all", "captions", "lines"]).optional(),
     box: z.boolean().optional(),
-    /** The key words of the captions in the highlight colour (true) or every word white (false). */
-    keyWords: z.boolean().optional(),
   }),
   z.object({ op: z.literal("text_add"), text: z.string().min(1).max(120), atSec: z.number().min(0).optional(), endSec: z.number().min(0).optional(), slot: z.enum(["top", "middle", "bottom"]).optional(), role: z.enum(["opening", "mid", "cta"]).optional() }),
   z.object({ op: z.literal("text_edit"), index: z.number().int().min(1), text: z.string().min(1).max(120).optional(), atSec: z.number().min(0).optional(), endSec: z.number().min(0).optional(), slot: z.enum(["top", "middle", "bottom"]).optional() }),
@@ -122,7 +119,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Length ${spans.length ? spans[spans.length - 1].end.toFixed(1) : "0"}s, ${edl.segments.length} cuts.`,
     ...cuts,
     text.length ? `Text lines:\n${text.join("\n")}` : "No text lines.",
-    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, key words ${edl.emphasis?.length ? "highlighted" : edl.keyWords === "off" ? "not highlighted (the person turned them off)" : "not highlighted"}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
+    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
@@ -152,9 +149,6 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   const noCut = (ref: number | string) => skipped.push(`there is no cut ${ref} (the cut has ${out.segments.length})`);
   const themed = () => Boolean(out.theme?.id);
   const styleOf = (e: Edl): EdlStyle => e.style ?? LEGACY_STYLE;
-  // The person said every caption word stays white: a style or colour asked for in the same request adds no key words.
-  let keyWordsOff = false;
-  const KEY_WORDS_ON = "captions: key words highlighted";
 
   for (const op of ops) {
     switch (op.op) {
@@ -261,18 +255,6 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }
         if (op.animation) { caps.animation = op.animation as CaptionAnimation; patch.captionAnimation = op.animation; }
         if (op.box != null) { caps.box = op.box; patch.pill = op.box; }
-        // Key words on or off (lib/studioClips/emphasis.ts): on picks the numbers and names that carry each line.
-        // The choice is recorded on the cut (Edl.keyWords), so later changes and "Make it again" keep it.
-        if (op.keyWords === false) {
-          keyWordsOff = true;
-          const { emphasis: _e, ...rest } = out; void _e; out = { ...rest, keyWords: "off" };
-          done.push("captions: every word white, no key word highlighted");
-        } else if (op.keyWords === true) {
-          const list = out.emphasis?.length ? out.emphasis : pickEmphasis(out, words);
-          if (list.length) { keyWordsOff = false; out = { ...out, emphasis: list, keyWords: "on" }; done.push(KEY_WORDS_ON); }
-          else skipped.push("nothing in what is said stands out to highlight: no numbers or names");
-        }
-        if (op.keyWords != null && !Object.keys(patch).length && !op.font) break;
         // The font goes where it was asked for: every word on screen unless the request named the captions or the lines.
         // Lines only: the captions keep the face they are drawn in now (written onto them), so they don't follow.
         const font = op.font as FontId | undefined;
@@ -366,50 +348,11 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       }
     }
   }
-  // A highlight caption style or highlight colour asked for brings key words, unless this request turned them off; a
-  // choice made before holds (emphasis.ts commitKeyWords). The lines say what the returned cut shows.
-  if (!keyWordsOff) {
-    const had = Boolean(out.emphasis?.length);
-    out = commitKeyWords(edl, out, words);
-    if (!had && out.emphasis?.length && !done.includes(KEY_WORDS_ON)) done.push(KEY_WORDS_ON);
-  }
   if (cutsChanged) {
     const forCheck = clips.map((c) => ({ ...c, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.words?.length) })) as ClipForEdl[];
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;
   }
   return { edl: out, done, skipped, regenerate };
-}
-
-/** Whether an operation can change the key words (emphasis.ts commitKeyWords): the switch, a caption style or colour, a theme, captions on or off. */
-const touchesKeyWords = (op: EditOp): boolean =>
-  op.op === "theme" || op.op === "captions" || (op.op === "caption_style" && (op.keyWords != null || op.preset != null || op.highlight != null));
-const keyWordState = (e: Edl): string => `${e.keyWords ?? ""}|${(e.emphasis ?? []).join(",")}`;
-
-/** The same value, field by field; a field set to undefined counts as absent. */
-function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((v, i) => sameValue(v, (b as unknown[])[i]));
-  const ra = a as Record<string, unknown>, rb = b as Record<string, unknown>;
-  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
-  for (const k of keys) if (!sameValue(ra[k], rb[k])) return false;
-  return true;
-}
-
-/**
- * The sentence Tell SOCIA shows above the list of what was done. The model's own reply is free text and could say
- * something changed when it did not, or that key words were added or removed when the returned cut does not show it:
- *  - no operations, or a returned cut the same as the cut sent (and nothing to make again): "Nothing changed.";
- *  - an operation that can change the key words, or key words that differ between the two cuts: "Done.", and what
- *    happened to the key words is said only by the `done` lines, written from the returned cut (applyOps);
- *  - otherwise the model's sentence.
- * Decided by the operations and the two cuts, never by reading anyone's words. Pure.
- */
-export function shownReply(a: { reply: string; ops: EditOp[]; before: Edl; after: Edl; done: string[]; regenerate?: RegenerateDirective | null }): string {
-  if (!a.ops.length || (!a.regenerate && sameValue(a.before, a.after))) return "Nothing changed.";
-  const fallback = a.done.length ? "Done." : "Nothing changed.";
-  if (a.ops.some(touchesKeyWords) || keyWordState(a.before) !== keyWordState(a.after)) return fallback;
-  return a.reply || fallback;
 }
 
 /** Read a model's answer: every operation that fits the schema, in order; the rest are named. */

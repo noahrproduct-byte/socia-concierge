@@ -45,31 +45,6 @@ export function directionOwners(a: { direction: EditDirection; touched: Partial<
 }
 
 /**
- * Whether a setting of the one-screen editor is the person's: set by hand (`mine`), or the value a style they chose
- * in Ask SOCIA stands for, while still in force (`chose`). Every other setting in force is SOCIA's recommendation.
- */
-export const creativeIsTheirs = (a: { creative: Creative; mine: Partial<Creative>; chose?: Partial<Creative> | null }, k: CreativeKey): boolean =>
-  k in a.mine || (a.chose?.[k] !== undefined && a.chose[k] === a.creative[k]);
-
-/**
- * The prompt panel's key-word choice, as data for the build (the brief route's `keyWords`): "on" when "Bold key
- * words" is the captions setting and the setting is the person's choice (see directionOwners). The panel starts on
- * "Bold key words" by default; left as SOCIA's, it asks for nothing. Never read from the text the brief carries.
- */
-export function panelKeyWords(a: { direction: EditDirection; theirs: DirectionKey[] }): "on" | null {
-  return a.direction.captions === "bold" && a.theirs.includes("captions") ? "on" : null;
-}
-
-/**
- * The key-word choice a brief carries, read by the brief route from the request's data only: the panel's `keyWords`
- * ("on", see panelKeyWords), or a ready-made style the person picked whose own definition highlights them
- * (styleTemplates.ts `keyWords`). Undefined otherwise: the new cut colours no key word by itself.
- */
-export function briefKeyWords(a: { sent: unknown; template: { keyWords?: true } | null }): "on" | undefined {
-  return a.sent === "on" || a.template?.keyWords === true ? "on" : undefined;
-}
-
-/**
  * What the one-screen editor sends for a cut made from the picture.
  * `mine` holds the settings the person set themselves; `chose` the settings a choice of theirs stands for (a style
  * chosen in Ask SOCIA), theirs while still in force. Every other setting in force was SOCIA's recommendation.
@@ -78,7 +53,7 @@ export function briefKeyWords(a: { sent: unknown; template: { keyWords?: true } 
  */
 export function quickEditBrief(a: { typed: string; helper?: { before: string } | null; creative: Creative; mine: Partial<Creative>; chose?: Partial<Creative> | null; voiceLength?: string | null; guide: string }): Required<BriefParts> {
   const keys = Object.keys(a.creative) as CreativeKey[];
-  const theirs = (k: CreativeKey) => creativeIsTheirs(a, k);
+  const theirs = (k: CreativeKey) => k in a.mine || (a.chose?.[k] !== undefined && a.chose[k] === a.creative[k]);
   const recommended = asksFor(a.creative, keys.filter((k) => !theirs(k)));
   return {
     prompt: a.helper ? text(a.helper.before) : text(a.typed),

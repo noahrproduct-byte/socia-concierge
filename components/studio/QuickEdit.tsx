@@ -48,8 +48,8 @@ import type { EdlScene } from "@/lib/studioClips/scenes";
 import MicButton from "./MicButton";
 import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
-import { creativeIsTheirs, quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
-import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, withLookSettings, type QuickStats } from "@/lib/studioClips/quickEdit";
+import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
+import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -60,6 +60,7 @@ import Inspiration from "./Inspiration";
 import { servedVideoOf, sourceOfReel } from "@/lib/studioClips/referenceSource";
 import { useReference, type Reference } from "./useReference";
 import { actionCredits } from "@/lib/credits/config";
+import { setThemeOverride } from "@/lib/studioClips/themes/apply";
 import type { CreativeStyle } from "@/lib/research/direction";
 import type { HandoffReference } from "@/lib/studioClips/handoff";
 import type { LibraryClip } from "@/lib/studioClips/library";
@@ -555,9 +556,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let made = cut.edl;
       const aiNotes: string[] = [];
       // The look settings the person or SOCIA set: on the cut through its theme, the way the editor's own tabs change it.
-      // A caption style the person picked here gives the key words the same style picked in the editor gives
-      // (lib/studioClips/quickEdit.ts withLookSettings, emphasis.ts commitKeyWords).
-      made = withLookSettings(made, themePatch(choice.creative), creativeIsTheirs(choice, "captions"), wordsById);
+      const patch = themePatch(choice.creative);
+      if (patch && made.theme) made = setThemeOverride(made, patch, { words: wordsById });
       if (choice.creative.aspect !== "9:16") made = { ...made, ...aspectSize(choice.creative.aspect) };
       const ask = choice.prompt.trim();
       const anyWords = Object.values(wordsById).some((w) => w?.length);

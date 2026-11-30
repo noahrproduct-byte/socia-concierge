@@ -357,7 +357,7 @@ The house style above sets the genre, length, pace and text density; the format 
 - cta: a closing ask that fits the goal, or "". caption: a post caption in the brand's voice (with the ask when there is one).
 - music: one sentence recommending a style, tempo range and level ("keep it low under speech"); NEVER a specific song or artist. When a measured note on what sound has worked for this account is given, the recommendation must agree with it.
 - notes: anything the editor must know (e.g. "cut away before the pan shakes at 7s").
-- emphasis: your suggestion of key words, used only if the person turns key-word highlighting on (that is their choice, made in the editor or the brief, not yours; the captions are white with no word coloured until then). The words in the speech you used that carry the point, about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
+- emphasis: the words in the speech you used that carry the point, highlighted in the captions: about one for every six words spoken in the cut, each copied exactly as a single word from the transcript. Numbers, names, the product, the contrast ("300" then "12,000"), a strong claim. Never "the", "your", "but", "this", "really". [] when nobody talks in the cut.`;
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}
 

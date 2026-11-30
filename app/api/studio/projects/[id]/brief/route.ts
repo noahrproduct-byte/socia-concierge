@@ -11,7 +11,6 @@ import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { joinText } from "@/lib/studioClips/briefParts";
-import { briefKeyWords } from "@/lib/studioClips/briefRequest";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, templateById } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
@@ -51,7 +50,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown; keyWords?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
   // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
@@ -121,11 +120,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const guide = joinText(guideSent, theirs ? null : lines);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
-    // Key words, as data (lib/studioClips/briefRequest.ts briefKeyWords): the panel's "Bold key words" when it is the
-    // person's choice, or a ready-made style whose own definition highlights them (not with a reference, which is its
-    // own style and takes none of the template's lines). Never read from the brief's text.
-    const keyWords = briefKeyWords({ sent: body?.keyWords, template: reference ? null : template });
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, keyWords });
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);

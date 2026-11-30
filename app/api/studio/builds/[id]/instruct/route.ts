@@ -4,7 +4,7 @@ import { aiFailure } from "@/lib/anthropic";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMissing } from "@/lib/studioClips/auth";
 import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
-import { applyOps, describeCut, shownReply, type InstructClip } from "@/lib/studioClips/instruct";
+import { applyOps, describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { opsFor } from "@/lib/studioClips/instructModel";
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -45,9 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { ops, reply, rejected } = await opsFor(instruction, description, ctx.ownerId);
     const result = applyOps(body.edl, ops, clips);
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : result.skipped;
-    // The sentence shown is "Nothing changed." when the cut came back the same, and the model's only when the request
-    // could not touch the key words (instruct.ts shownReply): what happened to them is said by the done lines.
-    return NextResponse.json({ edl: result.edl, reply: shownReply({ reply, ops, before: body.edl, after: result.edl, done: result.done, regenerate: result.regenerate }), done: result.done, skipped, regenerate: result.regenerate, changed: result.done.length > 0 && Boolean(ops.length) });
+    return NextResponse.json({ edl: result.edl, reply: reply || (result.done.length ? "Done." : "Nothing changed."), done: result.done, skipped, regenerate: result.regenerate, changed: result.done.length > 0 && Boolean(ops.length) });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/instruct", e);

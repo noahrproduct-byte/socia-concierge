@@ -6,7 +6,7 @@
 // every cut, a few frames and its speech with times); only those facts are
 // sent, and the reference itself is never uploaded or kept.
 import { DIRECTION_OPTIONS, directionFor, directionSummary, styleDirection, type DirectionKey, type EditDirection } from "@/lib/studioClips/editDirection";
-import { directionOwners, panelBrief, panelKeyWords, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
+import { directionOwners, panelBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import type { CreativeStyle } from "@/lib/research/direction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -344,9 +344,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         }
         setStep(null);
       }
-      const theirs = directionOwners({ direction, touched: touchedKeys.current, sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] });
-      // "Bold key words" as the person's choice travels as data (keyWords), not only as a line in what they chose.
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs, cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), keyWords: panelKeyWords({ direction, theirs }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs: directionOwners({ direction, touched: touchedKeys.current, sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();

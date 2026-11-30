@@ -9,13 +9,12 @@ import type { FontMatch } from "./fontMatch";
 import { DEFAULT_DIRECTION, directionText, type EditDirection } from "./editDirection";
 import { DEFAULT_STYLE, sanitizeStyle, type EdlStyle, type FontId, type StyleSheet } from "./style";
 
-/** `keyWords`: the style's own definition highlights the key word of each caption line, so picking it turns them on. */
-export type StyleTemplate = { id: string; label: string; sub: string; direction: EditDirection; notes: string[]; keyWords?: true };
+export type StyleTemplate = { id: string; label: string; sub: string; direction: EditDirection; notes: string[] };
 
 /** Ready-made styles, named for what they are. */
 export const STYLE_TEMPLATES: StyleTemplate[] = [
   {
-    id: "explainer", label: "Explainer", sub: "Graphics that teach", keyWords: true,
+    id: "explainer", label: "Explainer", sub: "Graphics that teach",
     direction: { pace: "steady", captions: "clean", animation: "lots", transitions: "smooth", music: "calm", lead: "balanced", look: "natural" },
     notes: ["Explain one idea step by step, like a short documentary.", "Put a map, a chart, a number or a labelled picture on screen for each point, with the key word highlighted.", "Calm, even voice pacing; let each graphic finish before the next."],
   },
