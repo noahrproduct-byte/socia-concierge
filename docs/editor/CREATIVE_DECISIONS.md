@@ -206,3 +206,63 @@ the one function the server uses to pick a style:
 
 Limits of this cover: it tests the style choice and its notes. It does not test a finished video, and no model
 call is made in it.
+
+## 11. Independent creative properties
+
+Noah, 2026-11-30: captions, headlines, text overlays, end cards, graphics, animations, typography, capitalisation
+and key-word highlighting are independent creative properties. The editing model interprets the person's words;
+the editing engine executes the structured decisions it returns. A request about one property says nothing about
+the others. No keyword detector decides any of them: the ones for "no text" and for case were removed in step S1,
+and nothing replaces them.
+
+The rule, as the model reads it: `BRIEF_CUT_RULES` in `lib/studioClips/analysis.ts` (a cut from a brief) and the
+rules of `SYSTEM` in `lib/studioClips/instructModel.ts` (Tell SOCIA). The person's words arrive under "The person's
+own words:" (`partsForModel`, `lib/studioClips/briefParts.ts`) and "The person says:" respectively. Where the
+person says nothing about a property, SOCIA's defaults apply (in Tell SOCIA: the property stays as it is).
+
+What the cut model's structured output can say today, field by field. The model output is `EDL_SCHEMA` in
+`lib/studioClips/analysis.ts` (typed as `RawEdl` in `lib/studioClips/edl.ts`); `validateEdl` and `teachEdit`
+(`lib/studioClips/teach.ts`) map it to the `Edl` in `lib/studioClips/types.ts`.
+
+| Property | Model output field | EDL field | Expressible by the model today |
+|---|---|---|---|
+| Captions (spoken words on screen) | none | `captions`, `captionsOff` | No. `validateEdl` turns captions on whenever the cut has enough speech; the model cannot ask for them off, or for a caption style |
+| Headlines (the opening line) | `text[]` with `role: "opening"` | `text[]` (`EdlText`, role `opening`) | Yes: present or absent, the words, the times. Not its look or place (`presetId`, `slot` are not in the schema; SOCIA picks the preset from the role and the line) |
+| Text overlays (other lines) | `text[]` with `role: "mid"` or `"cta"` | `text[]` | Yes: present or absent, the words, the times. Not look or place, as above |
+| End card | `endCard: { location, cta }` | `endCard` (`EndCard`) | Yes: on (a place or an ask) or off (both ""), and its words. Not its look (`look` is not in the schema); the site always comes from the brand |
+| Graphics (picture cards) | none | `scenes`, `scenesBehind`, `scenesSplit`, `scenesSkin`, `scenesSound` | No. Graphic scenes come from the editor's graphics setting (`Creative.graphics`, `lib/studioClips/creative.ts`), never from the model |
+| Animations | none (`segments[].transition` is the join between shots, not an animation of text or graphics) | caption animation in `style` and `theme`; scenes always animate | No |
+| Typography (font, size, weight, box) | none (`style` is in `RawEdl` but not in the schema) | `style` (`EdlStyle`), `theme`, text `presetId` | No |
+| Capitalisation | only the letters written in `text[].text` | text `presetId` (a preset may set capitals), `style.captions.uppercase`, end-card look | Partly: the model can write a line in the person's case, but a preset or the caption style can still set it in capitals; captions and the end card it cannot set |
+| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: which spoken words are highlighted, or none (`[]`). Not the highlight's look, and a caption style that marks each spoken word as it is said still does so |
+
+"Lots of graphics but no animations" (static graphics) is not expressible. The model has no graphics field, and the
+graphics the engine can draw (`EdlScene`, `lib/studioClips/scenes.ts`) are animated cards by design; there is no
+static kind and no motion switch on them. The editor's graphics setting has only off, some and lots.
+
+The existing picture-graphics rule stays as reviewed: `graphicsFrom` in `lib/studioClips/creative.ts` reads the
+person's own words for an explicit request about picture graphics (off, a few, lots), a refusal first, under R7.
+Not changed here: `recommend` in the same file still reads a few caption words ("no captions", "bold captions",
+"word by word") from the prompt into the editor's settings.
+
+Tell SOCIA (`instructModel.ts`) can already change more of these after a cut, through its operations: `captions`
+on or off, `caption_style` (font, size, position, case, animation, highlight colour), `text_add`, `text_edit`,
+`text_remove`, `end_card` (words, off, look). It has no operation for graphics.
+
+Requirements for the later decision engine (Phase 6), from these gaps:
+
+- G1. Captions on or off, and their style, as a decision the model can return for a cut.
+- G2. The look and place of each headline and overlay (preset, slot) as model decisions, not only SOCIA's pick
+  from the role.
+- G3. The end card's look as a model decision.
+- G4. Graphics as a model decision: none, some or many, and which kind.
+- G5. Animation as its own property, separate from graphics: graphics that do not move, captions that do not
+  animate, text that appears without an entrance. Static graphics need a static kind in the engine first.
+- G6. Typography (font, weight, size, box) for captions, lines and the end card, each separately.
+- G7. Capitalisation per element (captions, lines, end card) as a decision, and a preset that keeps the person's
+  case when they asked for it.
+- G8. Key-word highlighting on or off as a decision separate from the caption style's own word marking.
+
+### Model evaluation cases
+
+Added in the next step.
