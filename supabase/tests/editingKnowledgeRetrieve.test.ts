@@ -156,11 +156,18 @@ describe("TEST Brand A and TEST Brand B", () => {
 
   it("4: competitive references and patterns are retrieved, the brand's own only, niche first", () => {
     const refsA = a.parts.competitive.filter((i) => i.provenance.library === "references").map((i) => i.text);
+    // The one that lends values (in the request's format) is listed first and kept before any data-only reference.
     expect(refsA[0]).toContain("@TEST_a_resto");
-    expect(refsA.some((t) => t.includes("@TEST_a_meta") && t.includes("SOCIA could not reach the footage"))).toBe(true);
-    // The fitness reference is not niche: after both restaurant ones, if the budget has room for it at all.
+    // The data-only ones (metadata only, another industry) are in the package or listed as left out for the budget.
+    // Which of them fits is decided by id, never by the industry (retrieveBudget.test.ts).
+    const omittedRefs = a.budget.omitted.filter((o) => o.part === "competitive" && o.source.endsWith("reference (synthetic test record)"));
+    expect(omittedRefs.every((o) => o.role === "supporting" && o.reason === "budget")).toBe(true);
+    expect(refsA.length - 1 + omittedRefs.length).toBe(2);
+    const meta = refsA.find((t) => t.includes("@TEST_a_meta"));
+    if (meta) expect(meta).toContain("SOCIA could not reach the footage");
+    // In the list, the niche one still comes before the fitness one (industry orders what is shown, never what is kept).
     const gym = refsA.findIndex((t) => t.includes("@TEST_a_gym"));
-    expect(gym === -1 || gym === 2).toBe(true);
+    expect(gym === -1 || gym === refsA.length - 1).toBe(true);
     expect(a.parts.competitive.some((i) => i.provenance.library === "patterns" && i.text.includes("TEST A finished dish first"))).toBe(true);
     expect(b.parts.competitive.some((i) => i.text.includes("@TEST_b_resto"))).toBe(true);
     // The confirmed transparent background beats A's reference black box (test E through the store).
@@ -192,7 +199,9 @@ describe("TEST Brand A and TEST Brand B", () => {
     for (const pkg of [a, b]) {
       for (const i of items(pkg)) expect(PART_KINDS[i.part]).toContain(i.kind);
       expect(pkg.parts.customer_instructions.some((i) => i.text.includes("TEST_GUIDE"))).toBe(false);
-      expect(pkg.parts.socia_guidance.map((i) => i.kind)).toEqual(["internal_guidance"]);
+      // In the package, or left out for the budget (SOCIA's guidance gives way first): internal guidance either way.
+      const guide = [...pkg.parts.socia_guidance, ...pkg.budget.omitted.filter((o) => o.part === "socia_guidance")];
+      expect(guide.map((i) => i.kind)).toEqual(["internal_guidance"]);
     }
   });
 });

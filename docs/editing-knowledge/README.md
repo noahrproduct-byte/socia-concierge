@@ -207,12 +207,28 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
    relevance score, because that order breaks ties between values of the same rank (`conflicts.ts`): the
    industry never decides which value wins. The footage description, the audience, SOCIA's guidance and fuller
    version, transcripts and reference text order nothing and select nothing. Hard caps: 8 preferences, 5
-   techniques, 5 references, 3 patterns; a character budget of 4,000 by default.
-5. **The budget** keeps the person's words and settings, the project's instruction, the objective and
-   the platform whole and always: the person's words are never shortened, and when they are long the
-   other parts are dropped first (the package can then be over the budget). Then the first item of every
-   part, so one library cannot crowd out another, then the rest in order, each only if it fits whole.
-   SOCIA's guidance gives way first.
+   techniques, 5 references, 3 patterns; a character budget of 4,000 by default. Constraints are not
+   capped.
+5. **Values are decided before the budget.** Conflicts are resolved over everything the caps kept, so
+   which value wins a style path never depends on room or on free-text words, and the budget never
+   changes a decision (Noah, 2026-11-30).
+6. **The budget removes the lowest priority first.** Kept whole and always: the person's words and
+   settings, the project's instruction, the objective and the platform; constraints (capability limits,
+   rejections, missing data) are outside the budget and never cut. If those items alone are over the
+   budget they stay whole, `budget.overBudget` is true and a `missing_data` constraint says so. Then,
+   each item whole or not at all: items whose value won a path, then items whose value lost (or only
+   agreed), each higher rank first and, within a rank, in the order conflicts break ties; once one does
+   not fit nothing after it is kept, so a lower-ranked value never stays while a higher-ranked one goes.
+   Supporting text with no value in the decisions (footage, transcript, brand fields, techniques and
+   references shown for reference, patterns, then SOCIA's guidance last) fills what room is left, by part
+   and entry id. A technique and its capability notes go together.
+7. **What was left out is recorded.** `package.budget` holds `maxChars`, `chars`, `mandatoryChars`,
+   `overBudget` and `omitted`: each item left out with its part, kind, entry id, source, rank (null for
+   supporting text), role (`winning_value`, `losing_value`, `supporting`), the paths it won, its size and
+   the reason (`budget`). A `missing_data` constraint says how many items were left out. Tests:
+   `retrieveBudget.test.ts` (the reviewer's industry probe, every pair of adjacent ranks, a budget only the
+   mandatory items fit, 400 seeded generated cases, shuffled loaders, the omission record, and the two
+   tie-breaking rules).
 
 What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
 
@@ -247,7 +263,7 @@ professional and competitive items) and `businessObjective` (passed through); `f
 `chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
 techniques plus the seed, 200 preferences, 300 references): 22 items, 3,288 characters, 3 to 5 ms on a
 laptop run alone (about 35 ms with the whole suite running). Through the store on PGlite (44 entries): 21
-items, 3,978 characters, about 5 ms.
+items, 3,982 to 3,986 characters (the generated ids decide which data-only reference fits), about 5 ms.
 
 A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
 svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`

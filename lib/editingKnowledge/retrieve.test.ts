@@ -211,7 +211,7 @@ describe("Test L: efficiency against a library much larger than the result", () 
     expect(pkg.parts.personal_dna.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.preferences);
     expect(pkg.parts.professional.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.techniques);
     expect(pkg.parts.competitive.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.references + 2 * RETRIEVAL_CAPS.patterns);
-    expect(pkg.constraints.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.constraints);
+    // Constraints are mandatory and not capped (retrieveBudget.test.ts).
     expect(s.returned).toBe(everyItem(pkg).length);
     expect(s.returned).toBeLessThan(s.considered / 20);
     expect(s.chars).toBe(everyItem(pkg).reduce((n, i) => n + i.text.length, 0));

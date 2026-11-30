@@ -409,6 +409,27 @@ export type DecisionSections = {
 export type RetrievalStats = { latencyMs: number; considered: number; returned: number; chars: number };
 
 /**
+ * One item left out of the package to fit the character budget. `rank` is the
+ * item's place on the conflict ladder when it carried a style value (null for
+ * supporting text); `wins` lists the style paths its value won, which stay
+ * decided in `decisions` because values are settled before anything is cut.
+ */
+export type BudgetOmission = {
+  part: PackagePart;
+  kind: ItemKind;
+  entryId?: string;
+  source: string;
+  rank: ConflictRank | null;
+  role: "winning_value" | "losing_value" | "supporting";
+  wins: string[];
+  chars: number;
+  reason: "budget";
+};
+
+/** How the character budget was applied. `overBudget`: the person's words and the mandatory items alone exceed it; they were kept whole. */
+export type BudgetReport = { maxChars: number; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
+
+/**
  * What retrieval returns. The plan's personal / professional / competitive
  * groups are parts.personal_dna, parts.professional and parts.competitive.
  */
@@ -421,4 +442,6 @@ export type EditingContextPackage = {
   decisions: StyleDecision[];
   assets: EditAsset[];
   stats: RetrievalStats;
+  /** What the character budget left out, and why. */
+  budget: BudgetReport;
 };

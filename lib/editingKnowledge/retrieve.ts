@@ -8,9 +8,13 @@
 //      every per-brand row, status, the content format, the platform, the
 //      categories asked for, for temporary preferences the project, and for
 //      patterns (which carry no style value) the industry.
-//   2. What is left is ordered and cut at hard caps (RETRIEVAL_CAPS) and a
-//      character budget. Values come from the entries themselves, and
-//      conflicts between them are resolved by conflicts.ts.
+//   2. What is left is ordered and cut at hard caps (RETRIEVAL_CAPS). Values
+//      come from the entries themselves, and conflicts between them are
+//      resolved by conflicts.ts over everything the caps kept.
+//   3. Only then is the character budget applied, lowest priority first:
+//      supporting text, then values that lost, then values that won, lower
+//      ranks before higher. It never changes a decision. What it leaves out is
+//      listed in package.budget.omitted with its rank and the reason.
 //
 // Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
 // section 9: nothing classifies content or picks a style from keywords, and
@@ -74,8 +78,8 @@ import { existingStylePreferences, patternForLibrary3, type ExistingPreference, 
 import { performanceLine, readPerformance } from "./performance";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
-  AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
-  type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest, type ItemKind,
+  AUDIO_OBSERVATION_KINDS, CONFLICT_PRIORITY, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
+  type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest, type ItemKind,
   type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
@@ -106,12 +110,19 @@ export type RetrieveInput = EditingContextRequest & {
 };
 
 /** Hard caps on what one package holds (plan, "Retrieval and conflicts"). */
-export const RETRIEVAL_CAPS = { preferences: 8, techniques: 5, references: 5, patterns: 3, constraints: 12, evidence: 20 } as const;
+// Constraints are not capped: a mandatory constraint (a capability limit, a rejection, missing data) is never cut.
+export const RETRIEVAL_CAPS = { preferences: 8, techniques: 5, references: 5, patterns: 3, evidence: 20 } as const;
 /** Default character budget for all item texts together. */
 export const DEFAULT_MAX_CHARS = 4000;
 const TRANSCRIPT_MAX = 600;
 const QUOTE_MAX = 300;
 const OBSERVATIONS_PER_REFERENCE = 4;
+/**
+ * Supporting text (no value in the decisions), kept first to last when there is room after every value: what the
+ * footage shows and says, the brand's fields, preferences and techniques shown for reference, references and
+ * patterns listed as data, then SOCIA's own guidance, which gives way first.
+ */
+const SUPPORT_ORDER: readonly PackagePart[] = ["footage_analysis", "dialogue", "brand", "personal_dna", "professional", "competitive", "socia_guidance"];
 
 /** The loaders retrieval reads from, injectable so tests run with or without a database. Each loader may throw; the package then says that library could not be read. */
 export type RetrievalDeps = {
@@ -357,7 +368,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     return true;
   };
   const applying = prefs.filter(prefApplies);
-  const rejected = applying.filter((p) => p.kind === "rejected");
+  const rejected = applying.filter((p) => p.kind === "rejected").sort((a, b) => a.id.localeCompare(b.id));
   // No words in this order: it breaks ties between values of the same rank, and words (the industry's among them) decide no style.
   const keptPrefs = applying.filter((p) => p.kind !== "rejected").sort((a, b) =>
     rankIndex(prefRank(a, projectId)) - rankIndex(prefRank(b, projectId))
@@ -431,7 +442,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       || (a.lends ? 0 : (b.r.relevance?.score ?? 0) - (a.r.relevance?.score ?? 0) || b.words.length - a.words.length)
       // One SOCIA could see tells the editor more than one it knows only the numbers of.
       || Number(b.r.availability.footage) - Number(a.r.availability.footage)
-      || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl))
+      || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl) || a.r.id.localeCompare(b.r.id))
     .slice(0, RETRIEVAL_CAPS.references);
 
   // ---- Library 3: patterns -------------------------------------------------
@@ -551,32 +562,68 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   if (expanded) drafts.push({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: prompt ? "SOCIA's fuller version of the person's words" : "a brief SOCIA wrote (the person typed nothing)", evidence: "inferred", confidence: "unknown" }, `${prompt ? "SOCIA's fuller version of the person's words (written by SOCIA; the person's own words win)" : "A brief SOCIA wrote for this video (the person typed nothing)"}: ${quote(expanded, 600)}`) });
   if (guide) drafts.push({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: "SOCIA's own guidance", evidence: "professional_principle", confidence: "medium" }, `SOCIA's own guidance (not a request from the person; their words and choices win): ${quote(guide, 600)}`) });
 
-  // ---- The budget: mandatory items always. Then the first item of every part, so no library is crowded out by
-  // another, then the rest in order, each only if it fits whole (an item is never cut in the middle). ----
-  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
-  let used = drafts.filter((d) => d.mandatory).reduce((n, d) => n + d.item.text.length, 0);
-  const take = new Set<Draft>(drafts.filter((d) => d.mandatory));
-  const firsts = new Set(PACKAGE_PARTS.map((part) => drafts.find((d) => !d.mandatory && d.item.part === part)).filter((d): d is Draft => !!d));
-  for (const d of [...drafts.filter((x) => firsts.has(x)), ...drafts.filter((x) => !x.mandatory && !firsts.has(x))]) {
-    if (used + d.item.text.length > maxChars) continue;
-    used += d.item.text.length;
-    take.add(d);
-  }
-  const kept = drafts.filter((d) => take.has(d));
-  // A technique left out for room takes its capability notes with it.
-  const keptTechIds = new Set(kept.filter((d) => d.item.part === "professional").map((d) => d.item.provenance.entryId));
-  const final = kept.filter((d) => !d.of || keptTechIds.has(d.of));
-  // A technique in the package that the editor cannot carry out is a constraint too (R17).
-  for (const d of drafts) if (d.constraint && d.of && keptTechIds.has(d.of)) constraints.push(d.constraint);
-
-  // ---- Conflicts, over what made it in ----------------------------------------
-  const candidates: Candidate[] = final.filter((d) => d.style && d.item.style).map((d) => ({ rank: d.style!.rank, provenance: d.item.provenance, style: d.item.style!, label: d.style!.label, order: d.style!.order }));
+  // ---- Values first: conflicts are resolved over everything retrieved, before anything is cut for size. ----
+  // The caps above order by structured fields and rank only, so which value wins never depends on free-text words,
+  // and the winner of each path is fixed here: the budget below removes text, it never changes a decision.
+  const valued = drafts.filter((d) => d.style && d.item.style);
+  const candidates: Candidate[] = valued.map((d) => ({ rank: d.style!.rank, provenance: d.item.provenance, style: d.item.style!, label: d.style!.label, order: d.style!.order }));
   const rejections: Rejection[] = rejected.filter((p) => p.value).map((p) => ({
     rank: "confirmed_preference", label: p.name, style: p.value!,
     provenance: { library: "preferences", entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence },
   }));
   const resolution = resolveConflicts(candidates, rejections);
-  const allConstraints = [...resolution.constraints, ...constraints].slice(0, RETRIEVAL_CAPS.constraints);
+  // The paths each item's value won (a decision's winner carries the item's own provenance object).
+  const wins = new Map<Draft, string[]>();
+  for (const dec of resolution.decisions) {
+    const d = valued.find((x) => x.item.provenance === dec.winner.provenance);
+    if (d) wins.set(d, [...(wins.get(d) ?? []), dec.path]);
+  }
+
+  // ---- The budget, lowest priority out first --------------------------------------
+  // Always kept, whole: the person's words and settings, this project's instruction, the objective and the platform
+  // (if they alone are over the budget they stay whole and the package says so). Then, each whole or not at all:
+  //   1. items whose value won a path, higher rank first;
+  //   2. items whose value lost (or only agreed), higher rank first;
+  //   3. supporting text with no value in the decisions, in SUPPORT_ORDER.
+  // Groups 1 and 2 are kept strictly in order: once one does not fit, nothing after it is kept, so a lower-ranked
+  // value never stays while a higher-ranked one goes. Supporting text fills what room is left only when every value
+  // fits. Ties break as conflicts break them (below), and supporting text by part and entry id, never by words. A technique and its capability notes are kept or left out together.
+  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
+  const notesOf = (d: Draft): Draft[] => d.item.part === "professional" ? drafts.filter((x) => x.of === d.item.provenance.entryId) : [];
+  const cost = (d: Draft): number => d.item.text.length + notesOf(d).reduce((n, x) => n + x.item.text.length, 0);
+  const mandatory = drafts.filter((d) => d.mandatory);
+  const mandatoryChars = mandatory.reduce((n, d) => n + d.item.text.length, 0);
+  const overBudget = mandatoryChars > maxChars;
+  const units = drafts.filter((d) => !d.mandatory && !d.of);
+  const rankOf = (d: Draft): number => (d.style ? rankIndex(d.style.rank) : CONFLICT_PRIORITY.length);
+  const byId = (a: Draft, b: Draft): number => (a.item.provenance.entryId ?? "").localeCompare(b.item.provenance.entryId ?? "") || a.item.text.localeCompare(b.item.text);
+  // The same order conflicts.ts decides by (rank, then the caller's order, then the order the candidates were made),
+  // so an item whose value beat another's on any path is never left out while the other stays.
+  const byRank = (a: Draft, b: Draft): number => rankOf(a) - rankOf(b) || a.style!.order - b.style!.order || drafts.indexOf(a) - drafts.indexOf(b);
+  const winning = units.filter((d) => wins.has(d)).sort(byRank);
+  const losing = units.filter((d) => d.style && !wins.has(d)).sort(byRank);
+  const supporting = units.filter((d) => !d.style).sort((a, b) => SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) || byId(a, b));
+  const take = new Set<Draft>(mandatory);
+  let used = mandatoryChars;
+  let full = overBudget;
+  const keep = (d: Draft) => { used += cost(d); take.add(d); for (const n of notesOf(d)) take.add(n); };
+  for (const d of [...winning, ...losing]) {
+    if (full || used + cost(d) > maxChars) { full = true; break; }
+    keep(d);
+  }
+  if (!full) for (const d of supporting) if (used + cost(d) <= maxChars) keep(d);
+  const final = drafts.filter((d) => take.has(d));
+  const omitted: BudgetOmission[] = [...winning, ...losing, ...supporting].filter((d) => !take.has(d)).flatMap((d) => [d, ...notesOf(d)]).map((d) => ({
+    part: d.item.part, kind: d.item.kind, ...(d.item.provenance.entryId ? { entryId: d.item.provenance.entryId } : {}), source: d.item.provenance.source,
+    rank: d.style?.rank ?? null, role: wins.has(d) ? "winning_value" : d.style ? "losing_value" : "supporting", wins: wins.get(d) ?? [],
+    chars: d.item.text.length, reason: "budget",
+  }));
+  if (overBudget) missing(`The person's words and the request's requirements alone are ${mandatoryChars} characters, over the context budget of ${maxChars}. They were kept whole; nothing else was added.`, "budget");
+  if (omitted.length) missing(`${omitted.length} item${omitted.length === 1 ? " was" : "s were"} left out to fit the context budget (listed in budget.omitted). Every style decision was made before anything was left out.`, "budget");
+  // A technique retrieved that the editor cannot carry out is a constraint (R17), whether or not its text fit.
+  for (const d of drafts) if (d.constraint) constraints.push(d.constraint);
+  // Constraints are mandatory: none is cut.
+  const allConstraints = [...resolution.constraints, ...constraints];
 
   // ---- The package --------------------------------------------------------------
   const parts = Object.fromEntries(PACKAGE_PARTS.map((p) => [p, [] as PackageItem[]])) as Record<PackagePart, PackageItem[]>;
@@ -612,5 +659,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     decisions: resolution.decisions,
     assets: (input.assets ?? []).map((a) => ({ id: a.id, role: a.role })),
     stats: { latencyMs: Math.round((clock() - t0) * 100) / 100, considered, returned, chars },
+    budget: { maxChars, chars, mandatoryChars, overBudget, omitted },
   };
 }
