@@ -744,6 +744,34 @@ The brief's two examples, as tests:
   project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
   (`retrieve.test.ts` test F).
 
+## The AI editor (PR 4), behind `EDITING_KNOWLEDGE`
+
+Off unless the server has `EDITING_KNOWLEDGE=1` (`lib/editingKnowledge/flag.ts`, read at the moment of
+use). Off, the editing model is sent byte for byte what it was sent before
+(`lib/studioClips/opportunityEdl.parity.test.ts`, snapshot taken from the code before the integration).
+
+- `cut.ts` `knowledgeForCut`: called by the two cut functions in `lib/studioClips/server.ts`
+  (`buildFromBrief`, `buildOpportunity`), not by `accountContext`, which every Studio route shares and
+  which does not know the request. The brand is the caller's workspace; the person's typed words order
+  retrieval only; no format is assumed (no screen sends one yet; the niche never sets it); the existing
+  style is the `brand_detail` the cut already read (profile for a default brand). Any failure is logged
+  and the cut is made without knowledge.
+- `contextBlock.ts` `editingContextBlock`: the package as a block of at most 1,500 characters, its own
+  section of the cut's text (`AccountContext.knowledge`, `analysis.ts` `knowledgeText`), after the
+  account's lines and before the editing style and the brief. Labelled sections per library, provenance
+  on every line, outside material quoted in a data section, the five decision sections named, what did
+  not fit named with its count. The person's words and SOCIA's guide for the cut are not repeated in it.
+- `personalize.ts` `personalizeEdl`: after the theme, applies only decisions the person confirmed
+  (confirmed preference or this project's instruction) through fields the capability map marks full:
+  `style.textBox`, `style.font`, `style.captions.preset`, `style.captions.position`,
+  `style.captions.box`; and key words in the highlight colour (`emphasis`, `style.captions.highlight`),
+  the supported part of the partial `caption_word_highlight`. Pace, transitions and the rest are listed
+  as skipped. A "make it again" keeps the cut's look and is not personalised again. One note on the cut
+  says what changed.
+- Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
+  the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
+  format, platform, objective, instruction). Read only, service role after the admin check.
+
 ## Open questions for Noah
 
 - **Where does a chosen reference rank, and a named technique?** (2026-11-30, PR #444 fix step 1.) Taken:
@@ -755,6 +783,5 @@ The brief's two examples, as tests:
 
 ## Future
 
-- PR 4: the context block, the editor wiring behind the flag, and the admin page.
 - Later phases: style extraction, reference analysis jobs (statuses are ready; no job runs now) and
   learning from results. Mandatory brand requirements need a place to be stored before rank 3 can win.

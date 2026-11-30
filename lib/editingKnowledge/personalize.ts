@@ -1,0 +1,192 @@
+// A brand's confirmed editing preferences applied to a real cut through the
+// editor's existing fields (brief section 17: "use actual existing editor
+// capabilities to demonstrate at least one personalized editing operation";
+// Phase 2 plan, "Integration"). Pure.
+//
+// What is applied, and only this:
+//   - A style path whose decision (conflicts.ts, in the package) was won by a
+//     source the person confirmed: a confirmed preference, or an explicit
+//     instruction for this project. Observed preferences, techniques and
+//     competitors' patterns are never applied here; the model reads them in the
+//     knowledge block, as knowledge, and nothing is set from them by rule.
+//   - Through a field the editor already has and the capability map
+//     (capabilities.ts) marks "full". One "partial" capability is used inside
+//     the part that is supported, named in INSIDE_SUPPORTED_PART: chosen key
+//     words in the highlight colour (caption_word_highlight; what is not
+//     supported is emphasis by size or by a second font, which is never set).
+//   - Every change keeps its provenance: the path, the field, the value before
+//     and after, the capability and the source that won.
+// Everything else a confirmed decision says (pace, transitions, colour) is
+// listed as skipped with the reason; it is not set by rule in Phase 2.
+//
+// Where it runs: lib/studioClips/server.ts, only with EDITING_KNOWLEDGE=1, on a
+// new cut after its theme (withDefaultTheme), because the theme replaces the
+// whole style; applied before it, every change would be overwritten. The
+// fields set here are the ones ClipComposition and lib/textRender.ts read
+// (style.textBox, style.font, style.captions.*, emphasis).
+
+import { pickEmphasis } from "@/lib/studioClips/emphasis";
+import { isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
+import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
+import { CAPABILITIES, type CapabilityId } from "./capabilities";
+import type { ConflictRank, EditingContextPackage, Provenance, StyleDecision } from "./types";
+
+/** The ranks whose winner the person confirmed. Nothing weaker is applied. */
+export const APPLIED_RANKS: readonly ConflictRank[] = ["project_instruction", "confirmed_preference"];
+
+/** Partial capabilities used only inside the part the editor supports, with that part in words. */
+export const INSIDE_SUPPORTED_PART: Partial<Record<CapabilityId, string>> = {
+  caption_word_highlight: "key words in the highlight colour, one a line (emphasis); never emphasis by size or by a second font",
+};
+
+export type PersonalizeChange = {
+  /** The style path the decision was about: "typography.background". */
+  path: string;
+  /** The editor field set: "style.textBox". */
+  field: string;
+  from: unknown;
+  to: unknown;
+  capability: CapabilityId;
+  rank: ConflictRank;
+  provenance: Provenance;
+  /** In words, for the cut's notes and the admin page. */
+  what: string;
+};
+export type PersonalizeSkip = { path: string; reason: string; provenance: Provenance };
+export type Personalized = { edl: Edl; changes: PersonalizeChange[]; skipped: PersonalizeSkip[] };
+
+type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined> };
+type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown };
+type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const confirmedAt = (c: Ctx, path: string) => {
+  const d = c.decisions.get(path);
+  return d && APPLIED_RANKS.includes(d.winner.rank) && d.winner.provenance.confidence === "confirmed" ? d.winner.value : undefined;
+};
+
+/** The editor's video-wide text background for a schema background (the reverse of existingStyle.ts textBoxStyle). */
+function textBoxFor(v: unknown, outlined: boolean): TextBox | null {
+  if (!isObj(v)) return null;
+  if (v.kind === "none") return outlined ? "outline" : "none";
+  const color = typeof v.color === "string" ? v.color.toLowerCase() : null;
+  if (color === "#000000") return "dark";
+  if (color === "#ffffff") return "light";
+  return null;
+}
+
+const MAPPINGS: Record<string, Mapping> = {
+  "typography.background": {
+    capability: "text_background_video_wide",
+    set: (v, c) => {
+      const box = textBoxFor(v, confirmedAt(c, "typography.outline") !== undefined);
+      if (!box) return { skip: "The editor's text backgrounds are none, outline, dark, light or the brand colour; this one matches none of them exactly." };
+      return { field: "style.textBox", to: box, what: `text background ${box === "none" ? "none (clean, no box)" : box}`, read: (x) => x.style.textBox, apply: (x) => { x.style.textBox = box; } };
+    },
+  },
+  "captions.background": {
+    capability: "text_background_video_wide",
+    set: (v) => {
+      if (!isObj(v) || typeof v.kind !== "string") return { skip: "No background kind given." };
+      const box = v.kind !== "none";
+      return { field: "style.captions.box", to: box, what: `captions ${box ? "on a box" : "without a box"}`, read: (x) => x.style.captions.box, apply: (x) => { x.style.captions.box = box; } };
+    },
+  },
+  "captions.style": {
+    capability: "caption_style",
+    set: (v) => {
+      if (!isCaptionStyleId(v)) return { skip: "Not one of the editor's caption styles." };
+      return { field: "style.captions.preset", to: v, what: `caption style ${v}`, read: (x) => x.style.captions.preset, apply: (x) => { x.style.captions.preset = v; } };
+    },
+  },
+  "captions.placement": {
+    capability: "caption_placement",
+    set: (v) => {
+      const slot = isObj(v) ? v.slot : null;
+      if (slot !== "top" && slot !== "middle" && slot !== "bottom") return { skip: "No slot given." };
+      return { field: "style.captions.position", to: slot, what: `captions at the ${slot}`, read: (x) => x.style.captions.position, apply: (x) => { x.style.captions.position = slot; } };
+    },
+  },
+  "typography.font": {
+    capability: "font_video_wide",
+    set: (v) => {
+      const id = isObj(v) && v.match === "exact" && typeof v.supportedFontId === "string" ? (v.supportedFontId as FontId) : null;
+      if (!id) return { skip: "The font is not an exact match for one of the editor's fonts; an approximation is not set by rule." };
+      return { field: "style.font", to: id, what: `font ${id}`, read: (x) => x.style.font, apply: (x) => { x.style.font = id; } };
+    },
+  },
+  "captions.highlight": {
+    capability: "caption_word_highlight",
+    set: (v, c) => {
+      if (!isObj(v)) return { skip: "No highlight given." };
+      if (v.mode === "none") {
+        return { field: "emphasis", to: [], what: "no key words highlighted", read: (x) => x.edl.emphasis ?? [], apply: (x) => { delete x.edl.emphasis; } };
+      }
+      if (v.mode !== "selective") return { skip: "Marking every word is what the caption style does; it is not set here." };
+      const color = typeof v.color === "string" && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color.toLowerCase() : null;
+      // The cut's own key words (the editing model's marks, checked against what was said) stay; without any, they are picked from the speech.
+      const words = c.edl.emphasis?.length ? c.edl.emphasis : pickEmphasis(c.edl, c.words);
+      if (!words.length) return { skip: "Nobody speaks in this cut, so there are no words to highlight." };
+      return {
+        field: color ? "emphasis, style.captions.highlight" : "emphasis", to: color ? { emphasis: words, highlight: color } : words,
+        what: `${words.length} key word${words.length === 1 ? "" : "s"} highlighted in the captions${color ? ` in ${color}` : ""}`,
+        read: (x) => (color ? { emphasis: x.edl.emphasis ?? [], highlight: x.style.captions.highlight } : x.edl.emphasis ?? []),
+        apply: (x) => { x.edl.emphasis = words; if (color) x.style.captions.highlight = color; },
+      };
+    },
+  },
+};
+
+/** The order fields are set in: the background before the caption style, so neither depends on the other's order in the package. */
+const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", "captions.highlight"];
+
+/**
+ * Applies the package's confirmed decisions to a copy of the cut. The cut
+ * passed in is not changed. `words` are the clips' transcripts, for picking key
+ * words when the cut has none.
+ */
+export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { words?: Record<string, TranscriptWord[] | null | undefined> } = {}): Personalized {
+  const changes: PersonalizeChange[] = [];
+  const skipped: PersonalizeSkip[] = [];
+  const base = sanitizeStyle(edl.style);
+  const out: Edl = JSON.parse(JSON.stringify(edl));
+  if (!base) {
+    for (const d of pkg.decisions) skipped.push({ path: d.path, reason: "The cut has no style to change.", provenance: d.winner.provenance });
+    return { edl: out, changes, skipped };
+  }
+  const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {} };
+  const paths = [...ORDER.filter((p) => c.decisions.has(p)), ...pkg.decisions.map((d) => d.path).filter((p) => !ORDER.includes(p))];
+
+  for (const path of paths) {
+    const d = c.decisions.get(path)!;
+    const prov = d.winner.provenance;
+    if (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed") {
+      skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
+      continue;
+    }
+    const m = MAPPINGS[path];
+    if (!m) {
+      if (path !== "typography.outline") skipped.push({ path, reason: "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block.", provenance: prov });
+      continue;
+    }
+    const cap = CAPABILITIES[m.capability];
+    if (cap.status !== "full" && !INSIDE_SUPPORTED_PART[m.capability]) {
+      skipped.push({ path, reason: `The editor supports ${m.capability} only ${cap.status === "partial" ? "in part" : "unverified"}.`, provenance: prov });
+      continue;
+    }
+    const s = m.set(d.winner.value, c);
+    if ("skip" in s) { skipped.push({ path, reason: s.skip, provenance: prov }); continue; }
+    const from = JSON.parse(JSON.stringify(s.read(c) ?? null));
+    s.apply(c);
+    const to = s.read(c);
+    if (JSON.stringify(from) === JSON.stringify(to)) continue;
+    changes.push({ path, field: s.field, from, to, capability: m.capability, rank: d.winner.rank, provenance: prov, what: s.what });
+  }
+  out.style = sanitizeStyle(c.style) ?? base;
+  return { edl: out, changes, skipped };
+}
+
+/** One sentence for the cut's notes, or "" when nothing changed. */
+export function personalizeNote(changes: PersonalizeChange[]): string {
+  return changes.length ? `SOCIA applied this brand's confirmed editing preferences: ${changes.map((c) => c.what).join("; ")}.` : "";
+}

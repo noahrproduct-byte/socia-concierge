@@ -1,0 +1,308 @@
+// The admin editing knowledge page's body (app/(app)/admin/editing-knowledge),
+// drawn from lib/editingKnowledge/admin.ts. Read only: the one form is a GET
+// form that sets the retrieval inputs in the address. Nothing here writes.
+import type { ReactNode } from "react";
+import { Button, Card, CardGrid, CardHeader, CardSource, Chip, Field, Input, Select, StatusPill, TableWrap, Unavailable } from "@/components/system";
+import { editingContextBlock } from "@/lib/editingKnowledge/contextBlock";
+import type { AdminInputs, AdminView, Read } from "@/lib/editingKnowledge/admin";
+import { FORMATS, PLATFORMS } from "@/lib/editingKnowledge/style";
+import { PACKAGE_PARTS, type EditingContextPackage, type PackagePart, type Provenance } from "@/lib/editingKnowledge/types";
+
+const PART_NAME: Record<PackagePart, string> = {
+  customer_instructions: "The person's instructions", socia_guidance: "SOCIA's guidance for this edit", footage_analysis: "Footage analysis (data)",
+  dialogue: "Dialogue and transcripts (data)", brand: "Brand information (data)", personal_dna: "Personal Editing DNA",
+  professional: "Professional Editing Mastery", competitive: "Competitive Editing Intelligence (data)",
+  business_objectives: "Business objectives", platform_requirements: "Platform requirements", capabilities: "Editor capabilities",
+};
+const STATUS_TONE: Record<string, "positive" | "warning" | "negative" | "neutral"> = { full: "positive", partial: "warning", verify: "warning", none: "negative" };
+const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : null);
+const show = (v: unknown) => JSON.stringify(v);
+const pre = { whiteSpace: "pre-wrap", margin: 0, overflowWrap: "anywhere" } as const;
+
+function Prov({ p }: { p: Provenance }) {
+  return (
+    <span className="sub">
+      {p.library}{p.entryId ? `: ${p.entryId}` : ""}{p.version ? ` v${p.version}` : ""}. {p.source}. Evidence {p.evidence.replace(/_/g, " ")}, confidence {p.confidence}.
+    </span>
+  );
+}
+
+function Failed<T>({ r, what, children }: { r: Read<T>; what: string; children: (data: T) => ReactNode }) {
+  return r.ok ? <>{children(r.data)}</> : <Unavailable reason={`${what} could not be read. ${r.reason}`} />;
+}
+
+function DebugForm({ inputs }: { inputs: AdminInputs }) {
+  return (
+    <form method="get" action="/admin/editing-knowledge">
+      <CardGrid cols={3}>
+        <Field label="Workspace id" hint="The brand to inspect.">
+          <Input name="workspace" defaultValue={inputs.workspace ?? ""} placeholder="00000000-0000-0000-0000-000000000000" />
+        </Field>
+        <Field label="Content format" optional>
+          <Select name="format" defaultValue={inputs.format ?? ""}>
+            <option value="">None named</option>
+            {FORMATS.map((f) => <option key={f} value={f}>{f.replace(/_/g, " ")}</option>)}
+          </Select>
+        </Field>
+        <Field label="Platform" optional>
+          <Select name="platform" defaultValue={inputs.platform ?? ""}>
+            <option value="">None named</option>
+            {PLATFORMS.map((p) => <option key={p} value={p}>{p}</option>)}
+          </Select>
+        </Field>
+        <Field label="Objective" optional>
+          <Input name="objective" defaultValue={inputs.objective ?? ""} />
+        </Field>
+        <Field label="The person's words" optional hint="Orders what is retrieved; never read into a style.">
+          <Input name="instruction" defaultValue={inputs.instruction ?? ""} />
+        </Field>
+      </CardGrid>
+      <p><Button type="submit" variant="primary">Show what is retrieved</Button></p>
+    </form>
+  );
+}
+
+function Retrieval({ pkg }: { pkg: EditingContextPackage }) {
+  const block = editingContextBlock(pkg);
+  const s = pkg.sections;
+  return (
+    <>
+      <p>
+        {pkg.stats.returned} items returned of {pkg.stats.considered} considered, {pkg.stats.chars.toLocaleString("en-US")} characters in the items, retrieved in {pkg.stats.latencyMs} ms.
+        The block the AI editor would read is {block ? `${block.length.toLocaleString("en-US")} characters` : "empty, so the editor would read nothing extra"}.
+      </p>
+      <TableWrap>
+        <table className="s-table">
+          <thead><tr><th>Part</th><th>Kind</th><th>Item and provenance</th><th>Why it was included</th></tr></thead>
+          <tbody>
+            {PACKAGE_PARTS.flatMap((part) => pkg.parts[part].map((i, n) => (
+              <tr key={`${part}-${n}`}>
+                <td>{PART_NAME[part]}</td>
+                <td><Chip>{i.kind.replace(/_/g, " ")}</Chip></td>
+                <td>{i.text}<Prov p={i.provenance} /></td>
+                <td>{i.why ?? "Always included for this part"}</td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {pkg.stats.returned === 0 && <p>Nothing in the libraries applies to this request.</p>}
+
+      <CardHeader as="h3" title="Decisions by style path" />
+      {pkg.decisions.length === 0 ? <p>No retrieved item carries a style value, so nothing was decided.</p> : (
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Path</th><th>Winner</th><th>Rule and why</th><th className="num">Other sources</th></tr></thead>
+            <tbody>
+              {pkg.decisions.map((d) => (
+                <tr key={d.path}>
+                  <td className="id">{d.path}</td>
+                  <td>{show(d.winner.value)}<span className="sub">{d.winner.rank.replace(/_/g, " ")}</span><Prov p={d.winner.provenance} /></td>
+                  <td>{d.rule}<span className="sub">{d.why}</span></td>
+                  <td className="num">{d.losers.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+
+      <CardGrid cols={2}>
+        <div>
+          <CardHeader as="h3" title="Constraints" />
+          {pkg.constraints.length === 0 ? <p>None for this request.</p> : (
+            <ul>{pkg.constraints.map((c, n) => <li key={n}>{c.kind.replace(/_/g, " ")}: {c.text}</li>)}</ul>
+          )}
+        </div>
+        <div>
+          <CardHeader as="h3" title="Decision sections" />
+          <ul>
+            {(Object.keys(s) as (keyof typeof s)[]).map((k) => (
+              <li key={k}>{k}: {s[k].status === "filled" ? `filled, ${s[k].items.length} items` : `empty. ${s[k].emptyReason ?? ""}`}</li>
+            ))}
+          </ul>
+        </div>
+      </CardGrid>
+
+      <CardHeader as="h3" title="The block the AI editor reads" />
+      {block ? <pre style={pre}>{block}</pre> : <p>No block: nothing to show.</p>}
+      <CardSource>The editor reads this block only while EDITING_KNOWLEDGE=1 is set on the server. Assets with roles: {pkg.assets.length ? pkg.assets.map((a) => `${a.id} (${a.role})`).join(", ") : "none given"}.</CardSource>
+    </>
+  );
+}
+
+export default function EditingKnowledgeView({ view, inputs, problems, flagOn }: { view: AdminView; inputs: AdminInputs; problems: string[]; flagOn: boolean }) {
+  const b = view.brand;
+  return (
+    <>
+      <p>
+        The AI editor reads these libraries: <b>{flagOn ? "on" : "off"}</b> on this server (EDITING_KNOWLEDGE{flagOn ? "=1" : " is not 1"}).
+      </p>
+
+      <Card>
+        <CardHeader title="Retrieval for an editing request" />
+        <DebugForm inputs={inputs} />
+        {problems.length > 0 && <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+        {b == null ? <p>Enter a workspace id to see one brand&apos;s libraries and what retrieval returns for it.</p> : (
+          <Failed r={b} what="This brand">
+            {(brand) => (
+              <>
+                <p>
+                  Brand <b>{brand.workspace.name}</b> ({brand.workspace.isDefault ? "default brand; its style is read from the owner's profile" : "its own workspace"}), owner {brand.workspace.ownerId}.
+                </p>
+                <Failed r={brand.retrieval} what="Retrieval">{(pkg) => <Retrieval pkg={pkg} />}</Failed>
+              </>
+            )}
+          </Failed>
+        )}
+      </Card>
+
+      {b?.ok && (
+        <CardGrid cols={1} style={{ marginTop: "var(--sp-5)" }}>
+          <Card flush>
+            <CardHeader title="Personal Editing DNA: stored preferences" />
+            <Failed r={b.data.preferences} what="Preferences">
+              {(prefs) => prefs.length === 0 ? <p style={{ padding: "0 var(--sp-4)" }}>No stored preferences for this brand.</p> : (
+                <TableWrap>
+                  <table className="s-table">
+                    <thead><tr><th>Preference</th><th>Kind and confidence</th><th>Value</th><th>Status</th><th className="num">Version</th></tr></thead>
+                    <tbody>
+                      {prefs.map((p) => (
+                        <tr key={p.id}>
+                          <td className="id">{p.name}<span className="sub">{p.source}{p.isSynthetic ? ". Synthetic test record" : ""}</span></td>
+                          <td>{p.kind}, {p.confidence}<span className="sub">{p.formats.length ? `For ${p.formats.join(", ")}` : "Every format"}</span></td>
+                          <td>{show(p.value)}</td>
+                          <td>{p.status}<span className="sub">Updated {date(p.updatedAt)}</span></td>
+                          <td className="num">{p.version}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </Failed>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="Personal Editing DNA: read from the brand's existing style" />
+            <Failed r={b.data.existing} what="The brand's existing style">
+              {(prefs) => prefs.length === 0 ? <p style={{ padding: "0 var(--sp-4)" }}>No approved sheet, saved brand video style or read video style.</p> : (
+                <TableWrap>
+                  <table className="s-table">
+                    <thead><tr><th>Preference</th><th>Kind and confidence</th><th>Value</th><th>Evidence</th></tr></thead>
+                    <tbody>
+                      {prefs.map((p) => (
+                        <tr key={p.id}>
+                          <td className="id">{p.name}<span className="sub">{p.source}</span></td>
+                          <td>{p.kind}, {p.confidence}</td>
+                          <td>{p.value ? show(p.value) : p.text}</td>
+                          <td>{p.evidence.map((e) => `${e.kind.replace(/_/g, " ")}: ${e.note}`).join("; ")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </Failed>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="Competitive Editing Intelligence: references" />
+            <Failed r={b.data.references} what="References">
+              {(refs) => refs.length === 0 ? <p style={{ padding: "0 var(--sp-4)" }}>No reference videos for this brand.</p> : (
+                <TableWrap>
+                  <table className="s-table">
+                    <thead><tr><th>Reference</th><th>Analysis</th><th>Performance</th><th>What SOCIA could reach</th><th className="num">Version</th></tr></thead>
+                    <tbody>
+                      {refs.map((r) => (
+                        <tr key={r.id}>
+                          <td className="id">{r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName ?? r.contentUrl}<span className="sub">{r.platform}, {r.industry ?? "no industry"}, {r.format?.replace(/_/g, " ") ?? "no format"}. {r.source}{r.isSynthetic ? ", synthetic test record" : ""}</span></td>
+                          <td>{r.analysisStatus}<span className="sub">{r.observations.length} observations{r.limitations.length ? `. ${r.limitations.join(" ")}` : ""}</span></td>
+                          <td>{r.performance}<span className="sub">{r.baseline ? `Against a median of ${r.baseline.medianViews.toLocaleString("en-US")} views over ${r.baseline.sample} posts` : "No baseline for the account"}</span></td>
+                          <td>{Object.entries(r.availability).filter(([, v]) => v).map(([k]) => k).join(", ") || "Nothing"}</td>
+                          <td className="num">{r.version}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </Failed>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="Competitive Editing Intelligence: patterns" />
+            <Failed r={b.data.patterns} what="Patterns">
+              {(pats) => pats.length === 0 ? <p style={{ padding: "0 var(--sp-4)" }}>No patterns for this brand.</p> : (
+                <TableWrap>
+                  <table className="s-table">
+                    <thead><tr><th>Pattern</th><th>Observed</th><th>Confidence</th><th>Possible reason (not measured)</th></tr></thead>
+                    <tbody>
+                      {pats.map((p) => (
+                        <tr key={p.id}>
+                          <td className="id">{p.key}<span className="sub">{p.source}, {p.platform}, {p.appliesTo.join(", ") || "any niche"}</span></td>
+                          <td>{p.facts}{p.contradictions ? <span className="sub">{p.contradictions} videos went against it</span> : null}</td>
+                          <td>{p.confidence}<span className="sub">{p.evidenceKind.replace(/_/g, " ")}</span></td>
+                          <td>{p.explanation ?? "None given"}{p.explanation ? <span className="sub">{p.explanationBasis}</span> : null}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </Failed>
+          </Card>
+        </CardGrid>
+      )}
+
+      <Card flush style={{ marginTop: "var(--sp-5)" }}>
+        <CardHeader title="Professional Editing Mastery: techniques" />
+        <Failed r={view.techniques} what="Techniques">
+          {(ts) => ts.length === 0 ? <p style={{ padding: "0 var(--sp-4)" }}>No techniques stored yet. The seed is supabase/editing-knowledge-seed.sql.</p> : (
+            <TableWrap>
+              <table className="s-table">
+                <thead><tr><th>Technique</th><th>Evidence and confidence</th><th>Needs</th><th>Status</th><th className="num">Version</th><th>History</th></tr></thead>
+                <tbody>
+                  {ts.map((t) => (
+                    <tr key={t.id}>
+                      <td className="id">{t.name}<span className="sub">{t.id}, {t.category.replace(/_/g, " ")}. {t.evidence[0]?.source ?? ""}</span></td>
+                      <td>{t.evidenceClass.replace(/_/g, " ")}, {t.confidence}</td>
+                      <td>{t.capabilities.join(", ") || "Nothing listed"}</td>
+                      <td>{t.status}<span className="sub">Updated {date(t.updatedAt)}</span></td>
+                      <td className="num">{t.version}</td>
+                      <td>
+                        {t.history.ok
+                          ? (t.history.data.length ? t.history.data.map((h) => `v${h.version} ${h.change} ${date(h.changedAt)}${h.reason ? `: ${h.reason}` : ""}`).join("; ") : "No earlier versions")
+                          : <Unavailable reason={`History could not be read. ${t.history.reason}`} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+        </Failed>
+      </Card>
+
+      <Card flush style={{ marginTop: "var(--sp-5)" }}>
+        <CardHeader title="What the editor can do (capability map)" />
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Capability</th><th>Status</th><th>Editor fields</th><th>Where in the code</th></tr></thead>
+            <tbody>
+              {view.capabilities.map((c) => (
+                <tr key={c.id}>
+                  <td className="id">{c.id}<span className="sub">{c.what}{c.limits ? ` ${c.limits}` : ""}</span></td>
+                  <td><StatusPill tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</StatusPill></td>
+                  <td>{c.editorFields.join(", ") || "None"}</td>
+                  <td>{c.ref}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+        <CardSource>From lib/editingKnowledge/capabilities.ts, checked against the editor&apos;s code (Chapter 1 audit).</CardSource>
+      </Card>
+    </>
+  );
+}

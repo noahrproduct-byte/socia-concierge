@@ -45,6 +45,8 @@ import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
+import { knowledgeForCut, type CutKnowledge } from "@/lib/editingKnowledge/cut";
+import { personalizeEdl, personalizeNote } from "@/lib/editingKnowledge/personalize";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -796,7 +798,10 @@ export async function buildFromBrief(client: Supa, args: {
   const forEdl = rows.map(toClipForEdl);
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
-  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...acct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
+  // The brand's editing knowledge, only with EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts); off, the cut is made exactly as before.
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, prompt, industry: acct.niche, brandDetail: acct.brand, projectId: project.id });
+  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
+  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
   const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
@@ -818,7 +823,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }));
+  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), knowledge, forEdl), { brief: asked }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -956,6 +961,24 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
   return { ...themed, style: keepStyle, theme: { id: theme.id, ...(kept ? { overrides: kept } : {}) } };
 }
 
+/**
+ * The brand's confirmed editing preferences applied to a new cut through the editor's own fields
+ * (lib/editingKnowledge/personalize.ts), only when the cut was made with editing knowledge
+ * (EDITING_KNOWLEDGE=1). After the theme, because the theme replaces the whole style, and before
+ * asNewCut, which stays last (lib/studioClips/newCut.ts) so the captions' look it pins follows the
+ * personalised style. One note says what changed. Without knowledge, or with nothing changed, the
+ * cut is returned as it came. A "make it again" keeps the cut's look and is not personalised again.
+ */
+function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForEdl[]): Edl {
+  if (!knowledge) return edl;
+  const p = personalizeEdl(edl, knowledge.pkg, { words: Object.fromEntries(forEdl.map((c) => [c.id, c.words])) });
+  if (!p.changes.length) return edl;
+  const out: Edl = { ...edl, ...p.edl };
+  if (!p.edl.emphasis) delete out.emphasis;
+  out.notes = [...out.notes, personalizeNote(p.changes)];
+  return out;
+}
+
 async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null): Promise<{ edl: Edl; model: string }> {
   const first = await make(null);
   let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person);
@@ -995,13 +1018,15 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const forEdl = picked.map(toClipForEdl);
   const footageSec = used.reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(used, acct, null);
-  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...acct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick);
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, prompt: null, industry: acct.niche, brandDetail: acct.brand, projectId: project.id });
+  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
+  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
-  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl)));
+  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl), knowledge, forEdl)));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
