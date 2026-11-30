@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OMIT_ROLE, OMIT_STAGE, adminPageAccess, budgetSummary, loadEditingKnowledgeAdmin, omissionRows, parseAdminInputs } from "./admin";
-import { retrieveEditingContext } from "./retrieve";
+import { DEFAULT_MAX_CHARS, retrieveEditingContext } from "./retrieve";
 import type { BudgetOmission, BudgetReport } from "./types";
 import { WS_A, deps } from "./testFixtures";
 
@@ -96,11 +96,22 @@ describe("left out", () => {
       "Budget 900 characters; the person's words and the request's requirements take 300. Every decision above was made before anything was left out.",
       "Nothing was left out.",
     ]);
-    const s = budgetSummary(report([omission({ stage: "cap" }), omission({}), omission({})], { invalidMaxChars: "NaN", maxChars: 6000, overBudget: true }));
+    const s = budgetSummary(report([omission({ stage: "cap" }), omission({}), omission({})], { invalidMaxChars: "NaN", maxChars: DEFAULT_MAX_CHARS, overBudget: true }));
+    expect(DEFAULT_MAX_CHARS).toBe(4000);
     expect(s[0]).toContain("over the budget on their own");
-    expect(s[1]).toBe("The budget given (NaN) was not a number we can use, so the default of 6,000 characters was used.");
+    expect(s[1]).toBe("The budget given (NaN) is not a usable number, so the default of 4,000 characters was used.");
     expect(s[2]).toBe("1 left out by a count cap, 2 by the character budget.");
     for (const line of s) expect(line).not.toContain("—");
+  });
+
+  it("a real retrieval given an unusable budget: the summary shows the default the code used", async () => {
+    const pkg = await retrieveEditingContext({ brandId: WS_A, format: "educational", brief: { prompt: "a video" }, maxChars: Number.NaN }, deps());
+    expect(pkg.budget.invalidMaxChars).toBe("NaN");
+    expect(pkg.budget.maxChars).toBe(DEFAULT_MAX_CHARS);
+    const s = budgetSummary(pkg.budget);
+    expect(s[0]).toMatch(/^Budget 4,000 characters;/);
+    expect(s[1]).toBe(`The budget given (NaN) is not a usable number, so the default of ${DEFAULT_MAX_CHARS.toLocaleString("en-US")} characters was used.`);
+    for (const line of s) expect(line).not.toMatch(/—|\bwe\b/i);
   });
 
   it("rows from a real retrieval with omissions: one per record, each with a stage, a reason and a role label", async () => {

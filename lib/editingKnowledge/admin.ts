@@ -134,7 +134,7 @@ export function budgetSummary(budget: BudgetReport): string[] {
   const lines = [
     `Budget ${n(budget.maxChars)} characters; the person's words and the request's requirements take ${n(budget.mandatoryChars)}${budget.overBudget ? ", over the budget on their own, so they were kept whole and nothing else was added" : ""}. Every decision above was made before anything was left out.`,
   ];
-  if (budget.invalidMaxChars !== null) lines.push(`The budget given (${budget.invalidMaxChars}) was not a number we can use, so the default of ${n(budget.maxChars)} characters was used.`);
+  if (budget.invalidMaxChars !== null) lines.push(`The budget given (${budget.invalidMaxChars}) is not a usable number, so the default of ${n(budget.maxChars)} characters was used.`);
   const capped = budget.omitted.filter((o) => o.stage === "cap").length;
   const cut = budget.omitted.length - capped;
   lines.push(budget.omitted.length === 0 ? "Nothing was left out." : `${capped} left out by a count cap, ${cut} by the character budget.`);
