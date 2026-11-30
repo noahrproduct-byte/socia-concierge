@@ -227,9 +227,16 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
   });
 
   it("Brand A's confirmed transparent background beats its competitor's black box, and the block says so", async () => {
-    const { k, block } = await forBrand(WS_A);
-    const d = k.pkg.decisions.find((x) => x.path === "typography.background")!;
+    // Not chosen for this cut, the competitor's reference lends no value, so nothing competes (PR 3's rule).
+    const { k } = await forBrand(WS_A);
+    const d0 = k.pkg.decisions.find((x) => x.path === "typography.background")!;
+    expect(d0.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "none" } });
+    expect(d0.losers).toHaveLength(0);
+    // Chosen for this project (referenceIds), it lends its black box, and the confirmed preference still wins.
+    const pkg = await retrieveEditingContext({ ...cutRequest(args(WS_A))!, referenceIds: [REF_A.id] }, both());
+    const d = pkg.decisions.find((x) => x.path === "typography.background")!;
     expect(d.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "none" } });
+    const block = editingContextBlock(pkg);
     expect(block).toMatch(/- typography\.background: \{kind:"none"\}, by confirmed preference \[TEST customer instruction\] over 1 other source\. Rule 4\./);
   });
 
