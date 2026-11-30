@@ -42,8 +42,26 @@ export function liveTypeBaseSize(lines: string[], width: number): number {
   return Math.round((lines.some((l) => l.length > 16) ? 64 : 78) * (width / 1080));
 }
 
-/** A heavy sans letter is about this many ems wide on average (Inter Tight and Montserrat at 800, with the 1 px tracking). */
-const EM_PER_CHAR = 0.66;
+/**
+ * How wide one letter of a heavy sans is, in ems (Montserrat and Inter Tight at 800, the widest faces the lines are
+ * set in): capitals and the round lowercase letters run wide, M and W widest, i, l and punctuation narrow. Until
+ * 2026-11-30 every letter counted 0.66 em, and a long word in heavy capitals had its last letters cut off by its mask.
+ * Errs wide, so a long word shrinks rather than clips.
+ */
+export function letterEm(ch: string): number {
+  if (/[MW]/.test(ch)) return 1.08;
+  if (/[mw]/.test(ch)) return 0.95;
+  if (/[IJ]/.test(ch)) return 0.42;
+  if (/[il|.,:;'!]/.test(ch)) return 0.34;
+  if (/[jtfr]/.test(ch)) return 0.48;
+  if (/\p{Lu}/u.test(ch)) return 0.82;
+  if (/[0-9]/.test(ch)) return 0.7;
+  if (/\p{Ll}/u.test(ch)) return 0.66;
+  return 0.72;
+}
+
+/** A word's width in ems, set in a heavy sans. */
+export const wordEm = (word: string): number => Array.from(word).reduce((n, ch) => n + letterEm(ch), 0);
 
 /**
  * The size for a line that wraps: the usual size, made smaller until the longest single word fits the room inside
@@ -51,9 +69,10 @@ const EM_PER_CHAR = 0.66;
  */
 export function liveTypeSize(lines: string[], width: number, padX: number): number {
   const base = liveTypeBaseSize(lines, width);
-  const longest = Math.max(1, ...lines.flatMap((l) => l.split(/\s+/)).map((w) => Array.from(w).length));
   const room = width * 0.92 - 2 * padX;
-  return Math.max(12, Math.min(base, Math.floor(room / (longest * EM_PER_CHAR))));
+  // Each word must fit: its letters at this size plus the 1 px tracking after each.
+  const fits = lines.flatMap((l) => l.split(/\s+/)).filter(Boolean).map((w) => (room - Array.from(w).length) / Math.max(0.5, wordEm(w)));
+  return Math.max(12, Math.min(base, Math.floor(Math.min(Infinity, ...fits))));
 }
 
 /**

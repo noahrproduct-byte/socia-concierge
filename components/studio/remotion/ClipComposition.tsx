@@ -250,10 +250,11 @@ function KineticLine({ text, slot, family, accent, width, height, look }: { text
               {l.split(/(\s+)/).map((word, wi) => {
                 if (!word.trim()) return " ";
                 // Each word is its own mask, so the line can wrap between words and the letters still rise out of it. The mask
-                // reaches past the letters by the edge's bleed (pulled back by a negative margin, so nothing moves) and is
-                // never wider than the line, so a word can't run off the frame.
+                // reaches past the letters by the edge's bleed (pulled back by a negative margin, so nothing moves); the type is
+                // sized (liveTypeSize) so the longest word fits the line. It clips top and bottom only, so a word that still runs
+                // a little wide shows its last letters instead of losing them.
                 return (
-                  <span key={wi} style={{ display: "inline-block", overflow: "hidden", whiteSpace: "nowrap", maxWidth: "100%", verticalAlign: "top", padding: `${bleed}px ${bleed}px ${drop}px`, margin: `${-bleed}px ${-bleed}px ${-bleed}px` }}>
+                  <span key={wi} style={{ display: "inline-block", overflowX: "visible", overflowY: "clip", whiteSpace: "nowrap", verticalAlign: "top", padding: `${bleed}px ${bleed}px ${drop}px`, margin: `${-bleed}px ${-bleed}px ${-bleed}px` }}>
                     {word.split("").map((ch, i) => {
                       const k = spring({ frame: frame - n++ * 1.2, fps, config: { damping: 14, stiffness: 190, mass: 0.7 }, durationInFrames: 16 });
                       return <span key={i} style={{ display: "inline-block", transform: `translateY(calc(${(1 - k) * 110}% + ${(1 - k) * drop}px))` }}>{ch}</span>;

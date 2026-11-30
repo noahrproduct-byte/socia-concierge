@@ -20,7 +20,7 @@ import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
 import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
 import { askedOf, settingsOf, type BriefParts } from "./briefParts";
-import { LIVE_TYPE_PILL, liveTypeBleed, liveTypeLook, liveTypeSize } from "./liveType";
+import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, wordEm } from "./liveType";
 import { endCardDraw, endCardLookOf } from "./endCardLook";
 import { cleanEndCard, teachEdit } from "./teach";
 import { applyHouseStyle } from "./houseStyle";
@@ -325,7 +325,16 @@ describe("live type on a new cut (A5)", () => {
     const width = 1080;
     const long = ["Supercalifragilisticexpialidocious"];
     const size = liveTypeSize(long, width, 36);
-    expect(Array.from(long[0]).length * 0.66 * size).toBeLessThanOrEqual(width * 0.92 - 72);
+    expect(wordEm(long[0]) * size + long[0].length).toBeLessThanOrEqual(width * 0.92 - 72);
+    // A long word in heavy capitals shrinks to fit rather than losing its last letters: measured at the widest letters.
+    for (const word of ["WWWWWWWWWWWWWWWW", "MARKETPLACEWORKSHOPS", "UNBELIEVABLE"]) {
+      const sz = liveTypeSize([word], width, 0);
+      expect(wordEm(word) * sz + word.length).toBeLessThanOrEqual(width * 0.92);
+      expect(word.length * 0.82 * sz).toBeLessThanOrEqual(width * 0.92);
+    }
+    expect(liveTypeSize(["MARKETPLACEWORKSHOPS"], width, 0)).toBeLessThan(liveTypeSize(["marketplaceworkshops"], width, 0));
+    expect(letterEm("W")).toBeGreaterThan(letterEm("A"));
+    expect(letterEm("A")).toBeGreaterThan(0.66);
     expect(liveTypeSize(["day 1 of 30"], width, 0)).toBe(78);
     expect(liveTypeBleed("shadow", 78, width)).toBeGreaterThanOrEqual(13); // the 0 3px 10px shadow
     expect(liveTypeBleed("outline", 78, width)).toBeGreaterThanOrEqual(Math.round(78 * 0.1) / 2);
