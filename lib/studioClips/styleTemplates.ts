@@ -4,7 +4,8 @@
 // (components/studio/StyleSheetDialog.tsx) comes before it. The person can also pick one of a few ready-made
 // styles instead. Whichever applies is added to the brief on the server, after the prompt's own intent is read
 // (lib/studioClips/briefIntent.ts), so "add captions" stays a finishing-only ask. Pure and browser-safe.
-import type { VideoStyle } from "../videoStyle";
+import { fontMatchOf, type VideoStyle } from "../videoStyle";
+import type { FontMatch } from "./fontMatch";
 import { DEFAULT_DIRECTION, directionText, type EditDirection } from "./editDirection";
 import { DEFAULT_STYLE, sanitizeStyle, type EdlStyle, type FontId, type StyleSheet } from "./style";
 
@@ -35,11 +36,6 @@ export const STYLE_TEMPLATES: StyleTemplate[] = [
 ];
 export const templateById = (id: unknown): StyleTemplate | null => STYLE_TEMPLATES.find((t) => t.id === id) ?? null;
 
-/**
- * The editor's face for the kind of type an account's Reels use. Handwritten is read as the account's look, not a
- * face for on-screen words: it takes the clean default's sans (until 2026-11-29 it set every line in Kaushan Script).
- */
-const FONT_OF: Record<VideoStyle["identity"]["font"], FontId> = { sans: "inter", condensed: "bebas", serif: "playfair", rounded: "nunito", mono: "spacemono", handwritten: DEFAULT_STYLE.font };
 const hex = (v: unknown): string | null => (typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : null);
 const one = (s: string | null | undefined, max: number): string => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -63,6 +59,8 @@ export function sheetFromVideoStyle(vs: VideoStyle | null | undefined): StyleShe
   const key = hex(vs.identity.key) ?? hex(vs.identity.accent);
   const notes = [
     vs.identity.type ? `Your look: ${one(vs.identity.type, 170)}` : null,
+    // The editor font the type is set in, said honestly: the font itself only when the read named one the editor has.
+    fontNote(fontMatchOf(vs)),
     // The text colour and the key-word colour only. The background read from the Reels is the page or the footage behind
     // the words, never a box to put behind them (2026-11-29: "text #F2F1EC on #07080A" came back as a dark text box).
     hex(vs.identity.text) ? `Your colours: text ${vs.identity.text}${key ? `, key words in ${key}` : ""}.` : null,
@@ -84,8 +82,14 @@ export function sheetFromVideoStyle(vs: VideoStyle | null | undefined): StyleShe
 export function edlStyleFromVideoStyle(vs: VideoStyle | null | undefined): EdlStyle | null {
   if (!vs) return null;
   const accent = hex(vs.identity.key) ?? hex(vs.identity.accent);
-  return sanitizeStyle({ ...DEFAULT_STYLE, font: FONT_OF[vs.identity.font] ?? DEFAULT_STYLE.font, ...(accent ? { accent } : {}) }) ?? null;
+  // The face comes from the font matcher (lib/studioClips/fontMatch.ts): by category, weight, width and traits, never
+  // one fixed face per category; handwriting never becomes the face of the words. Lines and captions both take it.
+  const font: FontId = fontMatchOf(vs).font;
+  return sanitizeStyle({ ...DEFAULT_STYLE, font, captions: { ...DEFAULT_STYLE.captions, font }, ...(accent ? { accent } : {}) }) ?? null;
 }
+
+/** The note that says which editor font the learned type is set in: the font, or the closest match to it. */
+export const fontNote = (m: FontMatch): string => (m.match === "exact" ? `Your font: ${m.label}.` : `Closest font match: ${m.label}.`);
 
 /** A colours note saved before 2026-11-29 ("text #F2F1EC on #07080A, ..."), without the background colour. */
 const colourNote = (n: string): string => n.replace(/^(Your colours: text #[0-9A-Fa-f]{6}) on #[0-9A-Fa-f]{6}/, "$1");

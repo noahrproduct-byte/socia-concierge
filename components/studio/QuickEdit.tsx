@@ -50,6 +50,7 @@ import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
+import { withoutAskedText } from "@/lib/studioClips/newCut";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -67,7 +68,7 @@ import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
 import {
-  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch,
+  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch, wantsPictures,
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { renderBlocker, renderBuild } from "./renderBuild";
@@ -562,7 +563,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const ask = choice.prompt.trim();
       const anyWords = Object.values(wordsById).some((w) => w?.length);
       // Pictures of what is being talked about, and of what the person asked for.
-      if (scenes && anyWords) {
+      if (wantsPictures(choice.creative, anyWords)) {
         setStep("Drawing the pictures");
         const res = await call(`/api/studio/builds/${id}/visuals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, prompt: choice.creative.graphics === "lots" ? `${ask} Animated text and graphics on the key points.`.trim() : ask, wanted: choice.fx }) });
         const j = await json(res);
@@ -596,6 +597,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
           aiNotes.push(`Your instructions couldn't be applied to the cut this time (${typeof j?.error === "string" ? j.error.replace(/\.$/, "") : "SOCIA couldn't be reached"}).`);
         }
       }
+      // A prompt that asks for no text gets none, whatever the look would add (lib/studioClips/newCut.ts).
+      made = withoutAskedText(made, ask);
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");
       try {
@@ -749,7 +752,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{!scenesOn ? "Off. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? "None. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>

@@ -2,7 +2,7 @@
 // uses, clip registration under the plan's limits, and building one
 // opportunity's EDL + guide. Everything is scoped to the workspace owner and
 // the active Brand Workspace, like the rest of SOCIA.
-import { CLEAN_STYLE, DEFAULT_STYLE, type EdlStyle } from "./style";
+import { CAPCUT_STYLE, CLEAN_STYLE, type EdlStyle } from "./style";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLimit, type Entitlements } from "@/lib/entitlements";
 import { getProfile } from "@/lib/profile";
@@ -34,8 +34,9 @@ import { settleCut } from "./cutCheck";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
 import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
 import { deepDiff, withOverrides } from "./themes/schema";
-import { DEFAULT_THEME_ID, themeById } from "./themes";
+import { DEFAULT_THEME_ID, LEGACY_THEME_ID, themeById } from "./themes";
 import { keepBriefWords } from "./briefIntent";
+import { asNewCut, keepPersonLines } from "./newCut";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -456,7 +457,7 @@ export async function manualBuild(client: Supa, args: { ownerId: string; wsId: s
   edl.captions = null;
   edl.cleanSound = true;
   if (!edl.segments.length) throw new Error("These clips are too short to edit.");
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style)));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: MANUAL_IDX, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -488,7 +489,7 @@ export async function clipBuild(client: Supa, args: { ownerId: string; wsId: str
   edl.captions = clip.transcript?.words?.length ? { source: "transcript" } : null;
   edl.cleanSound = true;
   if (!edl.segments.length) throw new Error("That clip is too short to post.");
-  Object.assign(edl, withDefaultTheme(edl, [toClipForEdl(clip)]));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, [toClipForEdl(clip)])));
   const guide = guideFromEdl(edl, [toClipForEdl(clip)]);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -550,8 +551,8 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const forEdl = rows.map(toClipForEdl);
   const edl = shaped(raw, forEdl, acct, brief ? askedOf(brief) : null, style, pick, Boolean(brief));
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
-  // A new version keeps the look the cut had; a cut with none takes the clean default (the CapCut outline until 2026-11-29).
-  edl.style = row.edl.style ?? DEFAULT_STYLE;
+  // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
+  edl.style = row.edl.style ?? CAPCUT_STYLE;
   edl.cleanSound = row.edl.cleanSound ?? true;
   // A brief's cut keeps its size, its look and the brief itself.
   if (brief) { edl.brief = brief; edl.width = row.edl.width; edl.height = row.edl.height; if (row.edl.style) edl.style = row.edl.style; if (row.edl.captions) edl.captions = row.edl.captions; }
@@ -568,8 +569,11 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // The new cut keeps the theme the old one had (or takes the default), with the person's changes on top of it
   // (their caption style, font and colours used to be dropped by every "make it again"), and stays without
   // captions when they switched them off.
-  Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id, row.edl.theme?.overrides));
+  // A stored cut with no theme takes the theme stored cuts open in (LEGACY_THEME_ID), as it did before the clean default.
+  Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id ?? (row.edl.textLook === "clean" ? null : LEGACY_THEME_ID), row.edl.theme?.overrides));
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
+  // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
+  if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: brief?.prompt }));
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -743,7 +747,7 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   edl.captions = usable.some((r) => r.transcript?.words?.length) ? { source: "transcript" } : null;
   edl.cleanSound = true;
   edl.brief = { prompt, reference: null, referenceName: null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style), { brief: prompt }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -809,7 +813,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: prompt }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -867,11 +871,14 @@ const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disa
 
 /**
  * The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick`
- * adds the note saying which style and why. Lines whose words the brief gave keep the brief's exact wording
- * (lib/studioClips/briefIntent.ts keepBriefWords). Exported for the build tests; pure.
+ * adds the note saying which style and why. Lines the person wrote in the brief stay in the cut, whole
+ * (lib/studioClips/newCut.ts keepPersonLines), and keep the brief's exact wording (lib/studioClips/briefIntent.ts
+ * keepBriefWords). Exported for the build tests; pure.
  */
 export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false): Edl {
-  const edl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+  const shapedEdl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl, { fresh: true }).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+  // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
+  const edl = keepPersonLines(shapedEdl, raw.text, asked);
   edl.text = keepBriefWords(edl.text, asked);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
@@ -987,7 +994,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
-  Object.assign(edl, withDefaultTheme(edl, forEdl));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl)));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;

@@ -65,6 +65,13 @@ export const DEFAULT_CREATIVE: Creative = {
   pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "off", durationSec: 0, aspect: "9:16", music: "pick",
 };
 
+/**
+ * Whether the one-drop video draws pictures of what is said (the /visuals step in components/studio/QuickEdit.tsx):
+ * only when graphics are on (the person, a style or the prompt asked for them; they start off) and the clips have
+ * words to draw from. Pure.
+ */
+export const wantsPictures = (c: Pick<Creative, "graphics">, anyWords: boolean): boolean => c.graphics !== "off" && anyWords;
+
 /** Colour grades, from the shipped themes (cinematic and energetic) and two plain ones. Letterbox off: it would crop a vertical video. */
 const GRADES: Record<Exclude<Colour, "style">, Record<string, number>> = {
   natural: { contrast: 1, saturation: 1, warmth: 0, vignette: 0, grain: 0, chroma: 0, scanlines: 0, letterbox: 0 },

@@ -16,11 +16,11 @@ Operations (JSON objects; "index" is a cut number, or "all"; cut numbers and lin
 - {"op":"transition","index":N|"all","kind":"cut"|"fade"|"zoom"|"whip"|"flash"|"tape"|"slide"|"leak"|"tear"|"pushin"|"motionblur"} ("no transitions" = "cut"; "dissolve" = "fade"; "paper tear" = "tear"; "push in" = "pushin")
 - {"op":"theme","id":"<theme id or name>"}
 - {"op":"captions","on":true|false}
-- {"op":"caption_style","preset":"classic"|"karaoke"|"highlight"|"pop"|"boxed"|"vox"|"subtitle"|"script","size":"s"|"m"|"l","position":"top"|"middle"|"lower"|"bottom","highlight":"#rrggbb","uppercase":bool,"animation":"none"|"pop"|"rise"|"fade"|"typewriter"|"bounce","font":"<font id>","box":bool} (only the fields asked for; "bigger" = size "l", "smaller" = "s")
+- {"op":"caption_style","preset":"classic"|"karaoke"|"highlight"|"pop"|"boxed"|"vox"|"subtitle"|"script","size":"s"|"m"|"l","position":"top"|"middle"|"lower"|"bottom","highlight":"#rrggbb","uppercase":bool,"animation":"none"|"pop"|"rise"|"fade"|"typewriter"|"bounce","font":"<font id>","fontFor":"all"|"captions"|"lines","box":bool} (only the fields asked for; "bigger" = size "l", "smaller" = "s"; a font change says what it is for: "all" when the request doesn't name the captions or the text ("change the font to Montserrat"), "captions" for "set the captions in Anton", "lines" for "make the headline Poppins" or "the text on screen in Poppins")
 - {"op":"text_add","text":"...","atSec":S,"endSec":E,"slot":"top"|"middle"|"bottom","role":"opening"|"mid"|"cta"} (a line on the video; place it over the cut the person names using that cut's play times; 2 to 6 words; never reword what they wrote)
 - {"op":"text_edit","index":N,"text":"...","atSec":S,"endSec":E,"slot":...}
 - {"op":"text_remove","index":N|"all"}
-- {"op":"end_card","cta":"...","location":"...","site":"...","off":bool}
+- {"op":"end_card","cta":"...","location":"...","site":"...","off":bool,"look":"style"|"bold"} ("look": "style" draws the ending in the video's own font and edge, "bold" in big outlined capitals; only when asked)
 - {"op":"music","on":false} to remove the music; {"op":"music","volume":0..1,"duck":bool} to change it
 - {"op":"lower_third","name":"...","line":"...","off":bool}
 - {"op":"accent","color":"#rrggbb"}

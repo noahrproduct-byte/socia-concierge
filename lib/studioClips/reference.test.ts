@@ -60,7 +60,7 @@ describe("the breakdown", () => {
   });
   it("sets the cut's text style from the reference, keeping the brand colour when none is visible", () => {
     const b = cleanBreakdown(raw, 12)!;
-    expect(referenceStyle(b, undefined)).toEqual({ font: "bebas", accent: "#ff3300", textBox: "accent", captions: { position: "top", size: "l", box: true, uppercase: true, preset: "classic", highlight: "#ffd60a" } });
+    expect(referenceStyle(b, undefined)).toEqual({ font: "bebas", accent: "#ff3300", textBox: "accent", captions: { position: "top", size: "l", box: true, uppercase: true, preset: "classic", highlight: "#ffd60a", font: "bebas", textBox: "accent" } });
     const plain = cleanBreakdown({ ...raw, text: { ...raw.text, accent: "", box: "none", position: "none" } }, 12)!;
     expect(referenceStyle(plain, { ...DEFAULT_STYLE, accent: "#00c853" })).toMatchObject({ accent: "#00c853", textBox: "none", captions: { position: DEFAULT_STYLE.captions.position, box: false } });
     // A breakdown whose box can't be read puts no box behind the words (it was a dark box until 2026-11-29).

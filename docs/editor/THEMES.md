@@ -93,21 +93,29 @@ A new font needs its face in `public/fonts/editor` (`scripts/fetch-editor-fonts.
 
 ## Clean, the default (2026-11-29)
 
-Noah's editor brief (`docs/plans/editor-control-brief.md`, section 3): decorative text is never the default. `clean.json` is the look every cut SOCIA makes starts in (brief, whole video, one clip, opportunity, regenerate, and an old cut opened with no theme), and `DEFAULT_STYLE` in `lib/studioClips/style.ts` is the same look, so every fallback lands on it too.
+Noah's editor brief (`docs/plans/editor-control-brief.md`, section 3): decorative text is never the default. `clean.json` is the look every cut SOCIA builds starts in (brief, whole video, one clip, opportunity), and `DEFAULT_STYLE` in `lib/studioClips/style.ts` is the same look.
+
+New defaults apply to newly built cuts only; a stored cut renders and saves exactly as before (the ruling on PR #439). So:
+
+- `asNewCut` (`lib/studioClips/newCut.ts`) is the last step of every build: it writes the clean look in explicitly, marks the cut `textLook: "clean"`, gives the captions their own face and edge, and draws the ending in the cut's own style (`endCard.look: "style"`).
+- Every fallback for stored data is `LEGACY_STYLE` (Inter on dark boxes, captions low in a box), never `DEFAULT_STYLE`: a cut with no style, a stored partial style (`sanitizeStyle`), a theme-less cut's effective style.
+- A stored cut with no theme opens in `LEGACY_THEME_ID` (Showroom), as it did; regenerating one keeps Showroom too.
+- A stored line with no preset keeps the one it renders with (`presetForRole`) when it is saved; only lines SOCIA just wrote get the plain look (`validateEdl(..., { fresh: true })`).
+- A stored ending with no look keeps the bold Anton capitals with the black outline; that look stays a choice in the Ending card.
 
 - Lines and captions: Montserrat, white, the soft shadow (`textBox: "none"`), no box, no pill, no outline, no italic, no underline. The opening line is a Hook Title (`titlePreset: "hook_title"`), never the Hook Pair's italic serif. Captions are the Classic style, no animation, the spoken word brightening, a marked key word in the highlight colour.
 - Motion: none, hard cuts (as Showroom). No pops, no line pulled to the front (`pacing.hook: false`).
-- Ending: the plain CTA card (`outro: "cta"`), in white.
+- Ending: the CTA card (`outro: "cta"`) in the cut's own face, case and edge, the ask in the brand colour (`lib/studioClips/endCardLook.ts`).
 - `textBox: "plain"` (the Text background control's "None") takes the soft shadow away as well.
 - A brand preset, the account's own look or a reference's text style is kept on top as overrides (`overridesForStyle`), so a later caption change restyles the captions only.
-- Captions carry their own face and edge (`captions.font`, `captions.textBox`; `typography.captionFont`, `captionTextBox` on a theme). A caption style sets those, never the lines' font or background. Without them the captions follow the video's font and text background, so older cuts draw as before.
+- Captions carry their own face and edge (`captions.font`, `captions.textBox`; `typography.captionFont`, `captionTextBox` on a theme). A caption style sets those, never the lines' font or background. On a new cut, a change to the lines' font or background writes the captions' current face and edge onto them first (`pinCaptionLook`). Without them the captions follow the video's font and text background, so older cuts draw as before.
 
 ## Showroom
 
 The owner's two rug reels cut by hand (Zein Rugs and Furniture, Nov 2026) are the reference: the footage untouched, hard cuts only, and the words doing the work. `showroom.json` is that look; it was the default from 2026-11-13 to 2026-11-29 and is one pick away on the Theme strip.
 
 - Captions: the `script` caption style (`CAPTION_STYLES`): a phrase of up to five words in a dark pill, each word slamming in as it is said (a spring from 1.55x, white Inter Tight 800), the key word of the phrase a size up in Kaushan Script with a gold gradient and glow. The key word is a marked word when the cut has them, else the last word that is not a small word (`keyWordOf`).
-- Lines: `titleAnimation: "letters"` renders a text line as live type (`KineticLine`): letters rise out of a mask one after another, a gold rule draws under them (`titleRule: true`), a short rise and fade out, in a dark pill (`titlePill: true` and the dark text background). Lines keep their slot (top, middle, bottom of the safe zone) and wrap at whole words. The pill follows the Text background choice; "None" draws the letters bare.
+- Lines: `titleAnimation: "letters"` renders a text line as live type (`KineticLine`): letters rise out of a mask one after another, a gold rule draws under them, a short rise and fade out, in a dark pill. Lines keep their slot (top, middle, bottom of the safe zone). On a stored cut that is always the look, whatever the Text background says. On a cut built since 2026-11-29 (`textLook: "clean"`) the pill follows the Text background ("None" draws the letters bare; the soft shadow gets a pill only with `titlePill`), the rule draws only with `titleRule`, and the line wraps at whole words, each word sized to fit the frame (`lib/studioClips/liveType.ts`).
 - Ending: `layout.outro: "lockup"`: the picture dims softly, the ask lands in gold script on a spring, the place in spaced capitals under it.
 - Sound: `audio.pops: true` plays a soft pop (`public/editor-sfx/pop.m4a`, a short sine) as each line and the ending land. No whoosh on cuts.
 - Motion: none (`zoom.kind: "none"`, no punch-ins, no shake, `transition: "cut"`), as the owner asked for both reels.

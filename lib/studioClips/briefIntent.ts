@@ -52,23 +52,72 @@ export function wholeAsk(a: { prompt: string | null | undefined; expanded?: stri
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A word: letters and digits, with an inner apostrophe ("don't", "Salvo's"). */
+const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
 
 /**
- * The brief's own on-screen words, exactly as written (Noah's editor brief, 2026-11-29): a line whose words appear
- * in the brief gets the brief's wording back, its case, its punctuation and on one line, whatever the steps after
- * the model did to it (a two-line hook split, a label set in lowercase). "day 1 of 30" stays "day 1 of 30"; a line
- * SOCIA wrote itself is left as it is. Pure.
+ * The case the brief asks the on-screen words to be in, when it asks for one: "in capitals", "all caps", "uppercase";
+ * "all lowercase", "in lower case". null when it doesn't say.
+ */
+export function briefCase(brief: string | null | undefined): "upper" | "lower" | null {
+  const b = (brief ?? "").toLowerCase();
+  if (/\b(all[- ]?caps|in caps|capital letters|in capitals|all capitals|upper[- ]?case)\b/.test(b)) return "upper";
+  if (/\b(lower[- ]?case|all lower|no capitals|no caps)\b/.test(b)) return "lower";
+  return null;
+}
+
+/**
+ * The brief's own on-screen words, as written (Noah's editor brief, 2026-11-29): a line whose words appear in the brief,
+ * in order, gets each word back as the brief spells it, whatever a later step did to it (its case changed, a two-line
+ * split). Only words change: the line's punctuation and quote marks stay, no word is added, removed or cut short, and
+ * a line break the brief doesn't have between two words becomes a space. When the brief asks for a case ("in
+ * capitals", "all lowercase") the words are set in that case. A line SOCIA wrote itself is left as it is. Pure.
  */
 export function keepBriefWords<T extends { text: string }>(lines: T[], brief: string | null | undefined): T[] {
   const b = (brief ?? "").trim();
   if (!b || !lines.length) return lines;
+  const asked = briefCase(b);
   return lines.map((l) => {
-    const words = l.text.replace(/[“”"]/g, "").split(/\s+/).map((w) => w.trim()).filter(Boolean);
+    const words = l.text.match(WORD) ?? [];
     if (!words.length) return l;
-    // The same words in the brief, any spacing or line break between them, as whole words.
-    const hit = b.match(new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escapeRe).join("\\s+")}(?![\\p{L}\\p{N}])`, "iu"));
+    // The same words in the brief, in order, with anything that is not a word between them, as whole words.
+    const hit = b.match(new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escapeRe).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "iu"));
     if (!hit) return l;
-    const exact = hit[0].replace(/\s+/g, " ");
-    return exact === l.text ? l : { ...l, text: exact };
+    const theirs = hit[0].match(WORD) ?? [];
+    if (theirs.length !== words.length) return l;
+    // What sits between the brief's words: a line break there is the person's own.
+    const gaps = hit[0].split(WORD).slice(1, -1);
+    let k = 0;
+    const cased = (w: string) => (asked === "upper" ? w.toUpperCase() : asked === "lower" ? w.toLowerCase() : w);
+    const parts = l.text.split(/([\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*)/u);
+    const text = parts.map((p, i) => {
+      if (i % 2 === 1) return cased(theirs[k++]);
+      // A separator between two words: the line's own, except a line break the brief doesn't have.
+      const between = i > 0 && i < parts.length - 1;
+      return between && /\n/.test(p) && !/\n/.test(gaps[(i - 2) / 2] ?? "") ? p.replace(/\s*\n\s*/g, " ") : p;
+    }).join("");
+    return text === l.text ? l : { ...l, text };
   });
+}
+
+/**
+ * What a brief says about words on screen: `text` when it asks for none ("no text", "no words on screen", "no captions
+ * or text", "without text"), `captions` when it asks for no captions too. A brief that asks for no text gets a cut
+ * with no text lines and no advice to add one (Noah, 2026-11-29: "if the customer explicitly requests no text,
+ * respect that instruction"). Pure.
+ */
+export function briefNoText(brief: string | null | undefined): { text: boolean; captions: boolean } {
+  const b = (brief ?? "").toLowerCase().replace(/[’']/g, "'");
+  const none = String.raw`(?:no|without(?: any)?|don't (?:add|put|use|want)(?: any)?|do not (?:add|put|use|want)(?: any)?|zero)`;
+  const end = String.raw`(?![\w-])`;
+  const text = new RegExp(String.raw`\b${none} (?:on[- ]screen )?(?:text|words|writing|titles?|text overlays?|overlays?|headlines?|hook text)${end}|\b${none} (?:captions|subtitles) (?:or|and|nor) (?:text|words)${end}|\btext[- ]free\b`).test(b);
+  const captions = new RegExp(String.raw`\b${none} (?:captions?|subtitles?|subs)${end}|\b${none} (?:on[- ]screen )?(?:text|words) (?:or|and|nor) (?:captions|subtitles)${end}`).test(b);
+  return { text, captions };
+}
+
+/** The lines the person wrote in the brief: the words they put in quotes, 1 to 120 characters each. Pure. */
+export function briefQuotedLines(brief: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const m of (brief ?? "").matchAll(/["“]([^"“”]{1,120})["”]/g)) { const t = m[1].trim(); if (/[\p{L}\p{N}]/u.test(t)) out.push(t); }
+  return out;
 }

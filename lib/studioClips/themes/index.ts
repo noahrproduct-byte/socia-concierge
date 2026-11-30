@@ -25,4 +25,9 @@ export const isThemeId = (v: unknown): v is string => typeof v === "string" && T
  * 2026-11-13, stays one pick away.
  */
 export const DEFAULT_THEME_ID = "clean";
+/**
+ * The theme a STORED cut saved before every cut carried a theme (2026-11-13) opens in, as it has since then: the
+ * clean default is for new cuts only, and a stored cut opens and saves exactly as it did (2026-11-29 ruling on PR #439).
+ */
+export const LEGACY_THEME_ID = "showroom";
 export type { Theme } from "./schema";

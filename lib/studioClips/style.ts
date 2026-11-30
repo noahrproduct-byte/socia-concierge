@@ -139,13 +139,54 @@ export const captionFontOf = (s: Pick<EdlStyle, "font" | "captions">): FontId =>
 export const captionBoxOf = (s: Pick<EdlStyle, "textBox" | "captions">): TextBox => s.captions.textBox ?? s.textBox;
 
 /**
- * The look every new cut starts in and every missing value falls back to (Noah's editor brief, 2026-11-29, "Fix the
- * default on-screen text styling"): a modern sans, white, a soft shadow for readability, no box behind lines or
- * captions, captions a few words at a time just under the middle. The same look as the Clean theme
- * (lib/studioClips/themes/clean.json, DEFAULT_THEME_ID). Until 2026-11-29 this was the pre-styles look: Inter on dark
- * boxes, and a stored style missing a value fell back to a box.
+ * The look every NEW cut starts in (Noah's editor brief, 2026-11-29, "Fix the default on-screen text styling"): a
+ * modern sans, white, a soft shadow for readability, no box behind lines or captions, captions a few words at a time
+ * just under the middle. The same look as the Clean theme (lib/studioClips/themes/clean.json, DEFAULT_THEME_ID). The
+ * captions carry their own face and edge, so changing the lines' font or background never restyles them (brief
+ * section 4). It is written into a new cut when the cut is built; it is never a fallback for stored data
+ * (LEGACY_STYLE is).
  */
-export const DEFAULT_STYLE: EdlStyle = { font: "montserrat", accent: "#ffffff", textBox: "none", captions: { position: "lower", size: "m", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
+export const DEFAULT_STYLE: EdlStyle = { font: "montserrat", accent: "#ffffff", textBox: "none", captions: { position: "lower", size: "m", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT, font: "montserrat", textBox: "none" } };
+
+/**
+ * What a STORED cut with no style, or a stored style missing a value, has always drawn as: the pre-styles look, Inter
+ * on dark boxes, captions low in a box, the old CTA colour. A stored cut renders and saves exactly as it did before
+ * the clean default (2026-11-29 ruling on PR #439): every fallback for stored data is this, never DEFAULT_STYLE.
+ */
+export const LEGACY_STYLE: EdlStyle = { font: "inter", accent: "#5b4bd6", textBox: "dark", captions: { position: "bottom", size: "m", box: true, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
+
+/**
+ * The edge a non-motion caption page is drawn with (components/studio/remotion/ClipComposition.tsx CaptionPage):
+ * "box" when the caption box is on (the pill; no shadow, no outline), else the outline, nothing ("plain"), or the
+ * soft shadow (every other edge value, the box looks included, draws the shadow when the box is off). Pure; the
+ * renderer and the Caption edge control both read it, so what is checked is what draws.
+ */
+export function captionEdgeDrawn(s: Pick<EdlStyle, "textBox" | "captions">): "box" | "outline" | "plain" | "shadow" {
+  if (s.captions.box) return "box";
+  const e = captionBoxOf(s);
+  return e === "outline" ? "outline" : e === "plain" ? "plain" : "shadow";
+}
+
+/**
+ * The Caption edge control's state: null when the control would do nothing (a motion caption style draws its own
+ * edge, and with the caption box on every edge draws the same pill), else the choice that matches what is drawn.
+ */
+export function captionEdgeChoice(s: Pick<EdlStyle, "textBox" | "captions">): "none" | "outline" | "plain" | null {
+  if (captionStyle(s.captions.preset).mark === "motion") return null;
+  const drawn = captionEdgeDrawn(s);
+  return drawn === "box" ? null : drawn === "shadow" ? "none" : drawn;
+}
+
+/**
+ * A change to the lines' font or text background on a cut built since 2026-11-29 (`fresh`): the captions keep the
+ * face and edge they are drawn in now, written onto them, so the change never reaches them (brief section 4). A
+ * stored cut is left to its fallback (captions follow the video's font), as it always did. Pure.
+ */
+export function pinCaptionLook(st: EdlStyle, patch: Partial<EdlStyle>, fresh: boolean): Partial<EdlStyle> {
+  if (!fresh || (!patch.font && !patch.textBox)) return patch;
+  const caps = patch.captions ?? st.captions;
+  return { ...patch, captions: { ...caps, font: caps.font ?? captionFontOf(st), textBox: caps.textBox ?? captionBoxOf(st) } };
+}
 
 /** New cuts start in CapCut's Classic look (Noah, 2026-11-02): Montserrat, outlined, no boxes. A brand preset replaces it. */
 export const CAPCUT_STYLE: EdlStyle = { font: "montserrat", accent: "#5b4bd6", textBox: "outline", captions: { position: "bottom", size: "m", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
@@ -204,19 +245,24 @@ const pick = <T extends string>(v: unknown, allowed: readonly T[], d: T): T => (
 const FACES: FontId[] = FONTS.filter((f) => f.id !== "serif").map((f) => f.id);
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 
-/** A style from anywhere (the browser, stored JSON), bounded; undefined when it isn't one. */
+/**
+ * A style from anywhere (the browser, stored JSON), bounded; undefined when it isn't one. A missing or unknown value
+ * takes the stored-data fallback (LEGACY_STYLE), as it always has, so a stored partial style (a save, a brand preset,
+ * a saved template) keeps the look it had. New cuts are written with every value set (DEFAULT_STYLE), so the
+ * fallback never reaches them.
+ */
 export function sanitizeStyle(v: unknown): EdlStyle | undefined {
   if (!v || typeof v !== "object") return undefined;
   const s = v as Record<string, unknown>;
   const c = (s.captions && typeof s.captions === "object" ? s.captions : {}) as Record<string, unknown>;
   return {
-    font: pick(s.font, FACES, DEFAULT_STYLE.font),
-    accent: isHex(s.accent) ? s.accent.toLowerCase() : DEFAULT_STYLE.accent,
-    textBox: pick<TextBox>(s.textBox, TEXT_BOXES, DEFAULT_STYLE.textBox),
+    font: pick(s.font, FACES, LEGACY_STYLE.font),
+    accent: isHex(s.accent) ? s.accent.toLowerCase() : LEGACY_STYLE.accent,
+    textBox: pick<TextBox>(s.textBox, TEXT_BOXES, LEGACY_STYLE.textBox),
     captions: {
-      position: pick<CaptionPosition>(c.position, ["top", "middle", "lower", "bottom"], DEFAULT_STYLE.captions.position),
-      size: pick<CaptionSize>(c.size, ["s", "m", "l"], DEFAULT_STYLE.captions.size),
-      box: typeof c.box === "boolean" ? c.box : DEFAULT_STYLE.captions.box,
+      position: pick<CaptionPosition>(c.position, ["top", "middle", "lower", "bottom"], LEGACY_STYLE.captions.position),
+      size: pick<CaptionSize>(c.size, ["s", "m", "l"], LEGACY_STYLE.captions.size),
+      box: typeof c.box === "boolean" ? c.box : LEGACY_STYLE.captions.box,
       uppercase: typeof c.uppercase === "boolean" ? c.uppercase : false,
       preset: pick<CaptionStyleId>(c.preset, CAPTION_STYLES.map((s) => s.id), "classic"),
       highlight: isHex(c.highlight) ? c.highlight.toLowerCase() : DEFAULT_HIGHLIGHT,

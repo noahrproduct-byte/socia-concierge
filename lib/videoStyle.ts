@@ -7,6 +7,8 @@
 // are never taken. The person sees and corrects it in Settings. Pure and
 // browser-safe; the reading is in ./videoStyleLoad.ts.
 
+import { faceFromRead, matchFont, type FontMatch } from "./studioClips/fontMatch";
+
 /** Reels read: the account's own and its competitors'. */
 export const OWN_REELS = 8;
 export const COMPETITOR_REELS = 6;
@@ -78,6 +80,14 @@ export type VideoStyle = {
     /** Every colour that matters, from the measured palette. */
     palette: string[];
     font: FontId;
+    /** The font's name when the read could tell it; absent or "" when it couldn't. */
+    fontName?: string;
+    /**
+     * The editor font the learned type is set in (lib/studioClips/fontMatch.ts): "exact" only when the read named one
+     * of the editor's fonts, otherwise the closest by category, weight, width and traits, with the reason. Absent on
+     * reads made before 2026-11-29; fontMatchOf works it out for those.
+     */
+    fontMatch?: FontMatch;
     /** How the words look: weight, case, size, where they sit, which word gets emphasis. */
     type: string;
     logo: { spot: LogoSpot; what: string };
@@ -174,9 +184,22 @@ const list = (v: unknown, n: number, each: number) => (Array.isArray(v) ? v.map(
 /**
  * The model's read kept only where it holds up: colours from the measured
  * palette (never one it made up), a known type family and logo spot, kinds of
- * video seen in at least two of the account's own Reels. Pure.
+ * video seen in at least two of the account's own Reels; the editor font its
+ * type is matched to recorded with it. Pure.
  */
-export function cleanStyleRead(raw: unknown, ctx: { sources: StyleSource[]; palette: Swatch[]; own: { seconds: number | null; cutsPer10s: number | null }; competitors: { seconds: number | null; cutsPer10s: number | null }; now: Date }): VideoStyle {
+export function cleanStyleRead(raw: unknown, ctx: Parameters<typeof readStyle>[1]): VideoStyle {
+  return withFontMatch(readStyle(raw, ctx));
+}
+
+/** The learned style with its editor font matched (lib/studioClips/fontMatch.ts) and recorded. Pure. */
+export function withFontMatch(s: VideoStyle): VideoStyle {
+  return { ...s, identity: { ...s.identity, fontMatch: matchFont(faceFromRead(s.identity)) } };
+}
+
+/** The editor font a learned style's type is set in: the recorded match, or one worked out for a read made before matches were kept. Pure. */
+export const fontMatchOf = (s: Pick<VideoStyle, "identity">): FontMatch => s.identity.fontMatch ?? matchFont(faceFromRead(s.identity));
+
+function readStyle(raw: unknown, ctx: { sources: StyleSource[]; palette: Swatch[]; own: { seconds: number | null; cutsPer10s: number | null }; competitors: { seconds: number | null; cutsPer10s: number | null }; now: Date }): VideoStyle {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const id = (r.identity && typeof r.identity === "object" ? r.identity : {}) as Record<string, unknown>;
   const st = (r.structure && typeof r.structure === "object" ? r.structure : {}) as Record<string, unknown>;
@@ -214,6 +237,7 @@ export function cleanStyleRead(raw: unknown, ctx: { sources: StyleSource[]; pale
       ...(snap(id.key, "") ? { key: snap(id.key, "") } : {}),
       palette: measured,
       font: (FONTS as readonly string[]).includes(String(id.font)) ? (id.font as FontId) : "sans",
+      ...(str(id.fontName, 60) ? { fontName: str(id.fontName, 60) } : {}),
       type: str(id.type, 300),
       logo: { spot: (LOGO_SPOTS as readonly string[]).includes(String(logo.spot)) ? (logo.spot as LogoSpot) : "none", what: str(logo.what, 120) },
       characters: str(id.characters, 300),
@@ -228,6 +252,11 @@ export function cleanStyleRead(raw: unknown, ctx: { sources: StyleSource[]; pale
 
 /** What the person may change from Settings, made safe and merged into the read. Pure. */
 export function applyStyleEdits(base: VideoStyle, edits: unknown, now: Date): VideoStyle {
+  // The person's type family or words about the type may have changed: the font match follows them.
+  return withFontMatch(applyEdits(base, edits, now));
+}
+
+function applyEdits(base: VideoStyle, edits: unknown, now: Date): VideoStyle {
   const e = (edits && typeof edits === "object" ? edits : {}) as Record<string, unknown>;
   const id = (e.identity && typeof e.identity === "object" ? e.identity : {}) as Record<string, unknown>;
   const pal = Array.isArray(id.palette) ? id.palette.filter(isHex).map((h) => h.toUpperCase()).slice(0, 8) : base.identity.palette;

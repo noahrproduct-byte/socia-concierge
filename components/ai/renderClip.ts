@@ -9,15 +9,16 @@
 import { ClipComposition } from "@/components/studio/remotion/ClipComposition";
 import { timeline } from "@/lib/studioClips/timeline";
 import { OUTPUT, type BuildSource, type Edl } from "@/lib/studioClips/types";
-import { CAPCUT_STYLE } from "@/lib/studioClips/style";
+import { CLIPPER_STYLE } from "@/lib/clipper/captionLook";
 import type { ClipRender } from "@/lib/clipper/server";
 import { rankingOverlay, rankingMs, type Ranking } from "@/lib/clipper/ranking";
 import type { CropKey } from "@/lib/clipper/reframe";
 
 const SOURCE_ID = "source";
 
-// Noah's rule for every new cut: CapCut's look. One line of a few words, around the middle of the frame below the face, where 33 studied clip Reels put them.
-const CLIP_STYLE = { ...CAPCUT_STYLE, captions: { ...CAPCUT_STYLE.captions, size: "m" as const, position: "lower" as const } };
+// The clean caption look (lib/clipper/captionLook.ts): white sans, a soft shadow, no outline, no box (Noah, 2026-11-29;
+// it was CapCut's outlined look until then). One line of a few words, below the face.
+const CLIP_STYLE = CLIPPER_STYLE;
 
 /** The most words on screen at once. */
 const CAPTION_WORDS = 4;

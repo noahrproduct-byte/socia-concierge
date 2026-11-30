@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "@/components/system";
-import { FONTS, FONT_LABEL, LOGO_SPOTS, type VideoStyle } from "@/lib/videoStyle";
+import { FONTS, FONT_LABEL, LOGO_SPOTS, fontMatchOf, withFontMatch, type VideoStyle } from "@/lib/videoStyle";
 
 const SPOT_LABEL: Record<string, string> = {
   "top-left": "Top left", "top-right": "Top right", "top-center": "Top centre", "bottom-left": "Bottom left",
@@ -119,6 +119,12 @@ export default function VideoStyleCard({ initial, canEdit, connected }: { initia
           </select>
         </Field>
       </div>
+      {(() => {
+        // The editor font your words are set in (lib/studioClips/fontMatch.ts): the font itself only when the read named one the
+        // editor has; otherwise the closest match, said as one. Worked out again as you change the type family or the words below.
+        const m = fontMatchOf(withFontMatch(draft));
+        return <small className="br-note">{m.match === "exact" ? `Font in the editor: ${m.label}.` : `Closest match in the editor: ${m.label}.`} {m.reason}</small>;
+      })()}
       <Field label="How your words look"><Textarea rows={2} maxLength={300} value={id.type} disabled={!canEdit} onChange={(e) => set({ type: e.target.value })} /></Field>
       <Field label="Characters" optional><Textarea rows={2} maxLength={300} value={id.characters} disabled={!canEdit} placeholder="None" onChange={(e) => set({ characters: e.target.value })} /></Field>
       <Field label="The stage" optional hint="The fixed frame your videos are built on."><Textarea rows={2} maxLength={300} value={id.stage} disabled={!canEdit} placeholder="None" onChange={(e) => set({ stage: e.target.value })} /></Field>

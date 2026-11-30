@@ -8,7 +8,7 @@
 // clears. Pure, unit-tested (apply.test.ts).
 import { sentences } from "../speech";
 import type { Edl, EdlSegment, SegmentMotion, TranscriptWord, TransitionKind } from "../types";
-import { DEFAULT_STYLE, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
+import { LEGACY_STYLE, captionStyle, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type EdlStyle, type FontId, type TextBox } from "../style";
 import { TEXT_PRESETS, fitLine, isTextPresetId, type TextPresetId } from "@/lib/textPresets";
 import { deepDiff, withOverrides, type Theme } from "./schema";
 import { themeById } from "./index";
@@ -59,7 +59,10 @@ export function overridesForStyle(s: EdlStyle): Record<string, unknown> {
     typography: {
       font: s.font, textBox: s.textBox, captionPosition: c.position, sizeScale: c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1, pill: c.box,
       transform: c.uppercase ? "upper" : "none", captionPreset: c.preset, highlight: c.highlight,
-      ...(c.animation ? { captionAnimation: c.animation } : {}), ...(c.font ? { captionFont: c.font } : {}), ...(c.textBox ? { captionTextBox: c.textBox } : {}),
+      // The animation the captions come in with: the style's own, else its caption style's. Leaving it out let the
+      // theme's (Clean's "none") take over at the next unrelated look change.
+      captionAnimation: c.animation ?? captionStyle(c.preset).animation,
+      ...(c.font ? { captionFont: c.font } : {}), ...(c.textBox ? { captionTextBox: c.textBox } : {}),
     },
     color: { accent: s.accent },
   };
@@ -191,5 +194,5 @@ export function resetToTheme(edl: Edl, ctx: ApplyContext = {}): Edl {
   return applyTheme(unlocked, base, ctx);
 }
 
-/** The style a cut draws with: its theme's, or its own, or the default. */
-export const effectiveStyle = (edl: Pick<Edl, "style" | "theme">): EdlStyle => edl.style ?? (resolveTheme(edl) ? styleFromTheme(resolveTheme(edl)!) : DEFAULT_STYLE);
+/** The style a cut draws with: its theme's, or its own, or what a stored cut with neither has always drawn as. */
+export const effectiveStyle = (edl: Pick<Edl, "style" | "theme">): EdlStyle => edl.style ?? (resolveTheme(edl) ? styleFromTheme(resolveTheme(edl)!) : LEGACY_STYLE);

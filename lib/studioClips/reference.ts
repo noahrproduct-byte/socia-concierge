@@ -209,7 +209,11 @@ export function referenceBrief(b: ReferenceBreakdown, durationSec: number, stats
   return lines.join("\n").slice(0, 3000);
 }
 
-/** The reference's text style applied to a cut; the brand's colour stays unless the reference shows a clear one. */
+/**
+ * The reference's text style applied to a cut; the brand's colour stays unless the reference shows a clear one. The
+ * captions take the reference's face and edge too, written onto them (as they followed the video's font before captions
+ * had their own), so a later change to the lines leaves them as the reference set them.
+ */
 export function referenceStyle(b: ReferenceBreakdown, base: EdlStyle | undefined): EdlStyle {
   const s = sanitizeStyle(base) ?? DEFAULT_STYLE;
   return {
@@ -217,7 +221,7 @@ export function referenceStyle(b: ReferenceBreakdown, base: EdlStyle | undefined
     font: b.text.font,
     accent: b.text.accent || s.accent,
     textBox: b.text.box,
-    captions: { ...s.captions, position: b.text.position === "none" ? s.captions.position : b.text.position, size: b.text.size, box: b.text.box !== "none", uppercase: b.text.uppercase },
+    captions: { ...s.captions, position: b.text.position === "none" ? s.captions.position : b.text.position, size: b.text.size, box: b.text.box !== "none", uppercase: b.text.uppercase, font: b.text.font, textBox: b.text.box },
   };
 }
 

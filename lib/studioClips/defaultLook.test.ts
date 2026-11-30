@@ -1,26 +1,34 @@
-// The clean default for on-screen text (Noah's editor brief, 2026-11-29, sections 3, 4, 9 and acceptance test 12),
-// proved on the build pipeline's pure steps with the cut from the live site that showed the problem: a new cut,
-// three clips, a prompt asking for one lowercase line "day 1 of 30" and captions, no styling asked for. It came back
-// in Showroom with the account's colours read as a dark text box, captions in a box, and a picture graphic nobody
-// asked for.
+// The clean default for on-screen text (Noah's editor brief, 2026-11-29, sections 3, 4, 9, 10 and acceptance test
+// 12), under the ruling on PR #439: new defaults apply to newly built cuts only; a stored cut renders and saves
+// exactly as before. Proved on the build pipeline's pure steps, starting from the cut on the live site that showed
+// the problem: a Showroom cut, a dark text box and boxed captions, the line "day 1 of 30" as a Caption at 8 to
+// 12.8 s, a picture graphic nobody asked for, and the account's colours given to the model as "text #F2F1EC on
+// #07080A". What a NEW cut from that brief gets, and that the STORED cut itself draws as it did.
 import { describe, expect, it } from "vitest";
 import type { VideoStyle } from "../videoStyle";
 import { shaped, withDefaultTheme } from "./server";
-import type { ClipForEdl, RawEdl } from "./edl";
+import { revalidateEdl, validateEdl, type ClipForEdl, type RawEdl } from "./edl";
 import type { AccountContext } from "./analysis";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines } from "./styleTemplates";
-import { keepBriefWords } from "./briefIntent";
-import { DEFAULT_STYLE, captionBoxOf, captionFontOf, captionStyle, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
-import { DEFAULT_THEME_ID, THEMES, themeById } from "./themes";
-import { applyTheme, setThemeOverride, styleFromTheme } from "./themes/apply";
-import { DEFAULT_CREATIVE, recommend, settingsInForce } from "./creative";
+import { briefNoText, briefQuotedLines, keepBriefWords } from "./briefIntent";
+import { DEFAULT_STYLE, LEGACY_STYLE, captionBoxOf, captionEdgeChoice, captionEdgeDrawn, captionFontOf, captionStyle, pinCaptionLook, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
+import { DEFAULT_THEME_ID, LEGACY_THEME_ID, THEMES, themeById } from "./themes";
+import { applyTheme, effectiveStyle, overridesForStyle, resolveTheme, setThemeOverride, styleFromTheme } from "./themes/apply";
+import { DEFAULT_CREATIVE, recommend, settingsInForce, wantsPictures } from "./creative";
 import { cleanBreakdown, referenceStyle } from "./reference";
 import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
-import { TEXT_PRESETS, presetForLine, presetInStyle, presetOf } from "@/lib/textPresets";
-import type { Edl } from "./types";
+import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
+import { LIVE_TYPE_PILL, liveTypeBleed, liveTypeLook, liveTypeSize } from "./liveType";
+import { endCardDraw, endCardLookOf } from "./endCardLook";
+import { cleanEndCard, teachEdit } from "./teach";
+import { applyHouseStyle } from "./houseStyle";
+import { captionPages } from "./timeline";
+import { CLIPPER_STYLE } from "@/lib/clipper/captionLook";
+import { TEXT_PRESETS, presetForLine, presetForRole, presetInStyle, presetOf } from "@/lib/textPresets";
+import type { Edl, TranscriptWord } from "./types";
 
-const clip = (id: string, position: number): ClipForEdl => ({ id, position, durationSec: 6, words: null, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: false });
+const clip = (id: string, position: number, words: TranscriptWord[] | null = null): ClipForEdl => ({ id, position, durationSec: 6, words, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: Boolean(words?.length) });
 const clips = [clip("c1", 0), clip("c2", 1), clip("c3", 2)];
 const acct: AccountContext = { niche: null, location: null, goals: null, brand: null };
 const PROMPT = 'Put one line on screen, "day 1 of 30", all lowercase, and add captions.';
@@ -32,21 +40,41 @@ const own = {
   identity: { background: "#07080A", text: "#F2F1EC", accent: "#B29377", key: "#B29377", palette: [], font: "sans", type: "Heavy, tight-set sans-serif in sentence case", logo: { spot: "none", what: "" }, characters: "", stage: "", formats: [] },
   structure: { hooks: [], pacing: "", spines: [], endings: [] }, limitations: [], confirmed_at: null,
 } as unknown as VideoStyle;
+/** The account-style block as a sheet saved before 2026-11-29 gave it to the model, background colour and all. */
+const SAVED_SHEET = { direction: {}, notes: ["Your colours: text #F2F1EC on #07080A, key words in #B29377."] };
+/** The brief the model got: the person's prompt and the account-style block (app/api/studio/projects/[id]/brief). */
+const BRIEF = `${PROMPT}\n${styleLines(SAVED_SHEET, { name: "Follow this account's style", hasDirection: true })}`;
 
-/** The model's answer for the repro: three shots and the one line it was asked for, as a middle line. */
-const raw = (text: RawEdl["text"]): RawEdl => ({
+/** The model's answer: three shots and the one line it was asked for, as a middle line. */
+const raw = (text: RawEdl["text"], more: Partial<RawEdl> = {}): RawEdl => ({
   targetSec: { min: 10, max: 20 },
   segments: [{ clipId: "c1", in: 0, out: 5, role: "opener" }, { clipId: "c2", in: 0, out: 5, role: "body" }, { clipId: "c3", in: 0, out: 5, role: "ending" }],
-  text, enhance: [], cta: null, music: null, caption: "Day 1.", notes: [],
+  text, enhance: [], cta: null, music: null, caption: "Day 1.", notes: [], ...more,
 });
 
-/** The brief path's look steps (lib/studioClips/server.ts buildFromBrief), with the account's look as its preset. */
-function briefCut(text: RawEdl["text"], prompt = PROMPT): Edl {
+/** A NEW cut from a brief, the way buildFromBrief makes it: shaped, the account's look as its preset, themed, made new. */
+function briefCut(text: RawEdl["text"], prompt = BRIEF, more: Partial<RawEdl> = {}, account = acct): Edl {
   const preset = { style: edlStyleFromVideoStyle(own)!, width: 1080, height: 1920 };
-  const edl = shaped(raw(text), clips, acct, prompt, "process", null, true);
+  const edl = shaped(raw(text, more), clips, account, prompt, "process", null, true);
   edl.style = preset.style;
   edl.captions = { source: "transcript" };
-  return withDefaultTheme(edl, clips, preset.style);
+  return asNewCut(withDefaultTheme(edl, clips, preset.style), { brief: prompt });
+}
+
+/** The repro cut as it is STORED: Showroom, dark text box, boxed captions, the line as a Caption, a picture graphic, an ending in the old look. */
+function storedRepro(): Edl {
+  const showroom = themeById("showroom")!;
+  const st = styleFromTheme(showroom);
+  return {
+    version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 10, max: 20 },
+    segments: [{ id: "s1", clipId: "c1", in: 0, out: 5, role: "opener", note: "" }, { id: "s2", clipId: "c2", in: 0, out: 5, role: "body", note: "" }, { id: "s3", clipId: "c3", in: 0, out: 5, role: "ending", note: "" }],
+    text: [{ id: "t1", at: 8, end: 12.8, text: "day 1 of 30", role: "mid", presetId: "caption_bar" }],
+    captions: { source: "transcript" }, enhance: [], audio: [], cta: null, music: null, caption: "Day 1.", notes: [],
+    style: { ...st, textBox: "dark", captions: { ...st.captions, box: true } },
+    theme: { id: "showroom" },
+    scenes: [{ id: "g1", kind: "line", key: "c2@0", dur: 2, text: "thirty days of this" }],
+    endCard: { location: "Nashville, Tennessee", cta: "ORDER NOW", site: "" },
+  };
 }
 
 /** What makes a look decorative: a box behind lines or captions, a script or italic face, a rule, a glow. */
@@ -59,17 +87,21 @@ function expectClean(style: EdlStyle) {
   expect(captionStyle(style.captions.preset).mark).not.toBe("motion");
 }
 
-describe("a new cut from the repro brief (1): the clean default look", () => {
-  it("carries the Clean theme, white sans words with a soft shadow, no box behind lines or captions", () => {
-    const edl = briefCut([{ at: 8, end: 12.8, text: "day 1 of 30", role: "mid" }]);
+describe("the repro (A12): what a NEW cut from that brief gets", () => {
+  const edl = briefCut([{ at: 8, end: 12.8, text: "day 1 of 30", role: "mid" }]);
+  it("the Clean theme, the clean text look written in, and marked as a new cut", () => {
     expect(DEFAULT_THEME_ID).toBe("clean");
-    // The account's face and brand colour are kept on top of the theme as overrides; nothing else differs from Clean.
-    expect(edl.theme).toEqual({ id: "clean", overrides: { typography: { font: "inter" }, color: { accent: "#b29377" } } });
+    expect(edl.theme?.id).toBe("clean");
+    expect(edl.textLook).toBe("clean");
     expectClean(edl.style!);
     expect(edl.style!.textBox).toBe("none");
-    expect(edl.style!.font).toBe("inter"); // the account's own sans
-    expect(edl.style!.accent).toBe("#b29377"); // its brand colour, for the ask and brand-coloured choices only
-    // Every line is drawn in a plain look: no fill, no italic, no outline, the soft shadow.
+    expect(edl.style!.accent).toBe("#b29377"); // the brand colour, for the ask and brand-coloured choices only
+    // The captions carry their own face and edge, on the style and on the theme (A9).
+    expect(edl.style!.captions).toMatchObject({ font: edl.style!.font, textBox: "none", box: false });
+    expect(resolveTheme(edl)!.typography).toMatchObject({ captionFont: edl.style!.font, captionTextBox: "none" });
+  });
+  it("its one line is the brief's, word for word, drawn plain: no box, no italic, white with the soft shadow", () => {
+    expect(edl.text.map((t) => t.text)).toEqual(["day 1 of 30"]);
     for (const t of edl.text) {
       const p = presetInStyle(presetOf(t), edl.style!.font, edl.style!.textBox, edl.style!.accent);
       expect(p.box.kind).toBe("shadow");
@@ -77,160 +109,331 @@ describe("a new cut from the repro brief (1): the clean default look", () => {
       expect(p.color).toBe("#ffffff");
     }
   });
-  it("the Clean theme asks for no decoration: no letters-in-a-pill, no rule, no script face, no pops", () => {
-    const t = themeById("clean")!;
-    expect(THEMES[0].id).toBe("clean");
-    expect(t.typography).toMatchObject({ textBox: "none", pill: false, captionPreset: "classic", captionAnimation: "none", titlePreset: "hook_title", titleAnimation: "settle", titleRule: false, titlePill: false });
-    expect(t.typography.scriptFont).toBeUndefined();
-    expect(t.layout.outro).not.toBe("lockup");
-    expect(t.audio.pops).toBe(false);
-    expect(t.pacing.hook).toBe(false); // no line pulled to the front on its own
-    // DEFAULT_STYLE is the Clean theme's style, so every fallback lands on the same look.
-    const { animation: _a, ...caps } = styleFromTheme(t).captions; void _a;
-    expect({ ...styleFromTheme(t), captions: caps }).toEqual(DEFAULT_STYLE);
+  it("its captions are drawn with the soft shadow and no box, and the Caption edge control shows exactly that", () => {
+    expect(captionEdgeDrawn(edl.style!)).toBe("shadow");
+    expect(captionEdgeChoice(edl.style!)).toBe("none");
   });
-  it("Showroom and the other themes are still there, unchanged, for whoever picks them", () => {
-    const showroom = themeById("showroom")!;
-    expect(showroom.typography).toMatchObject({ textBox: "dark", pill: true, captionPreset: "script", titleAnimation: "letters", scriptFont: "kaushan", titleRule: true, titlePill: true });
-    expect(showroom.layout.outro).toBe("lockup");
-    expect(themeById("clean-minimal")!.typography.titlePreset).toBe("hook_pair");
+  it("no picture graphic: the real gate (QuickEdit's /visuals step) says no for this brief, with words to draw from", () => {
+    expect(edl.scenes ?? []).toEqual([]);
+    expect(DEFAULT_CREATIVE.graphics).toBe("off");
+    expect(wantsPictures(settingsInForce(recommend({ prompt: BRIEF }).creative, {}), true)).toBe(false);
+    expect(wantsPictures(settingsInForce(recommend({ prompt: "add some pictures of the places I talk about" }).creative, {}), true)).toBe(true);
+    expect(wantsPictures(settingsInForce(recommend({ prompt: "lots of motion graphics" }).creative, {}), false)).toBe(false);
+    expect(recommend({ prompt: "no graphics please" }).creative.graphics).toBe("off");
+  });
+  it("the account-style block never tells the model the page colour as a text background", () => {
+    expect(BRIEF).toContain("Your colours: text #F2F1EC, key words in #B29377.");
+    expect(BRIEF).not.toContain("#07080A");
+    const colours = sheetFromVideoStyle(own)!.notes.find((n) => n.startsWith("Your colours"))!;
+    expect(colours).toBe("Your colours: text #F2F1EC, key words in #B29377.");
+    expectClean(edlStyleFromVideoStyle(own)!);
   });
 });
 
-describe("every other way a cut starts (1)", () => {
-  const base = shaped(raw([{ at: 0, end: 2, text: "fresh bread", role: "opening" }]), clips, acct, null, "process", null);
-  it("a regenerate with no look before, and an old cut opened with no theme, take the clean default", () => {
-    const again = withDefaultTheme({ ...base, style: DEFAULT_STYLE }, clips, null, undefined, undefined);
-    expect(again.theme?.id).toBe("clean");
-    expectClean(again.style!);
-    const old = { ...base, style: { ...DEFAULT_STYLE, textBox: "outline" as const } };
-    const opened = applyTheme(old, themeById(DEFAULT_THEME_ID)!);
-    expectClean(opened.style!);
+describe("the repro (A12): the STORED cut itself draws and saves as it did", () => {
+  const stored = storedRepro();
+  const saved = revalidateEdl(stored, clips).edl;
+  it("a save keeps its look: the style, the theme, the line's look and time, the graphic, the ending; it never becomes a new cut", () => {
+    expect(saved.style).toEqual(stored.style);
+    expect(saved.theme).toEqual(stored.theme);
+    expect(saved.text).toEqual(stored.text);
+    expect(saved.scenes).toHaveLength(1);
+    expect(saved.endCard).toEqual(stored.endCard);
+    expect(saved.textLook).toBeUndefined();
+  });
+  it("its live-type line (Showroom's letters) is drawn as before: the dark pill, the shadow, the rule, one line (A5)", () => {
+    const showroom = resolveTheme(saved)!;
+    expect(showroom.typography.titleAnimation).toBe("letters");
+    const look = liveTypeLook({ textBox: saved.style!.textBox, accent: saved.style!.accent, themePill: showroom.typography.titlePill, themeRule: showroom.typography.titleRule, follow: saved.textLook === "clean" });
+    expect(look).toEqual({ fill: LIVE_TYPE_PILL, ink: "#fff", edge: "shadow", rule: true, wrap: false });
+    // Whatever the text background says on a stored cut: an outline or a light box drew the same dark pill, and still does.
+    for (const textBox of ["outline", "light", "accent", "plain"] as const) expect(liveTypeLook({ textBox, accent: "#b29377", themePill: true, themeRule: true, follow: false })).toEqual(look);
+  });
+  it("its captions keep their box, its ending keeps the bold capitals", () => {
+    expect(captionEdgeDrawn(saved.style!)).toBe("box");
+    expect(endCardDraw(saved.endCard!, saved.style!)).toEqual({ look: "bold" });
+  });
+});
+
+describe("stored cuts keep their fallbacks (A2, A3, A4, A6)", () => {
+  it("an old cut with no theme opens in Showroom, as before, and its words stay (A2)", () => {
+    expect(LEGACY_THEME_ID).toBe("showroom");
+    const base = shaped(raw([{ at: 0, end: 2, text: "fresh bread", role: "opening" }]), clips, acct, null, "process", null);
+    const old = { ...base, theme: undefined, style: { ...LEGACY_STYLE, textBox: "outline" as const } };
+    const opened = applyTheme(old, themeById(LEGACY_THEME_ID)!);
+    expect(opened.theme).toEqual({ id: "showroom" });
     expect(opened.text.map((t) => t.text)).toEqual(old.text.map((t) => t.text));
+    expect(opened.textLook).toBeUndefined();
   });
-  it("a stored style missing values, and DEFAULT_STYLE, fall back to no box", () => {
-    expectClean(sanitizeStyle({})!);
-    expectClean(sanitizeStyle({ font: "anton", captions: {} })!);
-    expectClean(DEFAULT_STYLE);
-    expect(sanitizeStyle({ textBox: "glitter" })!.textBox).toBe("none");
+  it("a cut with no style draws in the look stored cuts always had (A3)", () => {
+    expect(LEGACY_STYLE).toEqual({ font: "inter", accent: "#5b4bd6", textBox: "dark", captions: { position: "bottom", size: "m", box: true, uppercase: false, preset: "classic", highlight: "#ffd60a" } });
+    expect(effectiveStyle({})).toEqual(LEGACY_STYLE);
   });
-  it("a reference with no readable box choice gets no box; one that shows a box keeps it", () => {
+  it("a stored line with no look keeps the look it renders with on save; a line SOCIA just wrote is plain (A4)", () => {
+    const lines = [{ at: 0, end: 2, text: "the cleanest\nfade", role: "opening" }, { at: 5, end: 7, text: "Book today", role: "cta" }];
+    const savedLines = validateEdl(raw(lines), clips).edl.text;
+    expect(savedLines.map((t) => t.presetId)).toEqual([presetOf({ role: "opening" }).id, presetOf({ role: "cta" }).id]);
+    expect(savedLines.map((t) => t.presetId)).toEqual([presetForRole("opening").id, "callout_box"]);
+    const fresh = validateEdl(raw(lines), clips, { fresh: true }).edl.text;
+    expect(fresh.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar"]);
+    expect(presetForLine("opening", "the cleanest\nfade").id).toBe("hook_title");
+  });
+  it("a stored partial style fills in the stored-data fallback, not the new default (A6)", () => {
+    expect(sanitizeStyle({})).toEqual(LEGACY_STYLE);
+    expect(sanitizeStyle({ font: "anton", captions: {} })).toEqual({ ...LEGACY_STYLE, font: "anton" });
+    expect(sanitizeStyle({ textBox: "glitter" })!.textBox).toBe("dark");
+    // New cuts never reach the fallback: they are written with every value, the captions' own included.
+    expect(sanitizeStyle(DEFAULT_STYLE)).toEqual(DEFAULT_STYLE);
+  });
+});
+
+describe("other ways a new cut starts", () => {
+  it("a reference with no readable box gets none; one that shows a box keeps it; the captions take its face", () => {
     const b = { summary: "s", hook: "h", pace: "p", ending: "e", beats: [{ start: 0, end: 3, shows: "dough" }], text: { position: "top", box: "??", uppercase: false, size: "m", font: "anton", accent: "" }, captions: true };
-    const unread = cleanBreakdown(b, 10)!;
-    expectClean(referenceStyle(unread, undefined));
-    const boxed = cleanBreakdown({ ...b, text: { ...b.text, box: "dark" } }, 10)!;
-    expect(referenceStyle(boxed, undefined)).toMatchObject({ textBox: "dark", captions: { box: true } });
+    expectClean(referenceStyle(cleanBreakdown(b, 10)!, undefined));
+    expect(referenceStyle(cleanBreakdown(b, 10)!, undefined).captions.font).toBe("anton");
+    expect(referenceStyle(cleanBreakdown({ ...b, text: { ...b.text, box: "dark" } }, 10)!, undefined)).toMatchObject({ textBox: "dark", captions: { box: true } });
   });
   it("text SOCIA puts on a rated video is the clean default on dark footage too", () => {
     expectClean(overlayStyle({ preset: null, brightness: "dark" }));
   });
-});
-
-describe("the account's style block (2): colours are never a box, handwriting is never the face", () => {
-  it("the learned look builds on the clean default and keeps only the face and the brand colour", () => {
-    const look = edlStyleFromVideoStyle(own)!;
-    expectClean(look);
-    expect(look.textBox).toBe("none");
-    expect(edlStyleFromVideoStyle({ ...own, identity: { ...own.identity, font: "handwritten" } } as VideoStyle)!.font).toBe(DEFAULT_STYLE.font);
-  });
-  it("tells the model the text colour, never the page behind it as 'text on' a colour", () => {
-    const sheet = sheetFromVideoStyle(own)!;
-    const colours = sheet.notes.find((n) => n.startsWith("Your colours"))!;
-    expect(colours).toBe("Your colours: text #F2F1EC, key words in #B29377.");
-    expect(colours).not.toMatch(/#07080A/);
-    // A sheet saved before the fix loses the background when it is added to a brief.
-    const saved = { direction: {}, notes: ["Your colours: text #F2F1EC on #07080A, key words in #B29377."] };
-    const lines = styleLines(saved, { name: "Follow this account's style", hasDirection: true });
-    expect(lines).toContain("Your colours: text #F2F1EC, key words in #B29377.");
-    expect(lines).not.toContain("#07080A");
+  it("the Clean theme asks for no decoration, and is the clean default's look", () => {
+    const t = themeById("clean")!;
+    expect(THEMES[0].id).toBe("clean");
+    expect(t.typography).toMatchObject({ textBox: "none", pill: false, captionPreset: "classic", captionAnimation: "none", titlePreset: "hook_title", titleAnimation: "settle", titleRule: false, titlePill: false });
+    expect(t.typography.scriptFont).toBeUndefined();
+    expect(t.pacing.hook).toBe(false);
+    const { animation: _a, ...caps } = styleFromTheme(t).captions; void _a;
+    const { font: _f, textBox: _b, ...defaultCaps } = DEFAULT_STYLE.captions; void _f; void _b;
+    expect({ ...styleFromTheme(t), captions: caps }).toEqual({ ...DEFAULT_STYLE, captions: defaultCaps });
   });
 });
 
-describe("only what the brief asked for (3)", () => {
-  it("the brief's line is the only line, word for word with its case, and there is no picture graphic", () => {
-    const edl = briefCut([{ at: 8, end: 12.8, text: "day 1 of 30", role: "mid" }]);
-    expect(edl.text.map((t) => t.text)).toEqual(["day 1 of 30"]);
-    expect(edl.scenes ?? []).toEqual([]);
-  });
-  it("the brief's words come back exactly when a later step changed their case or broke the line", () => {
-    expect(briefCut([{ at: 0, end: 3, text: "Day 1 Of 30", role: "opening" }]).text.map((t) => t.text)).toEqual(["day 1 of 30"]);
-    expect(briefCut([{ at: 0, end: 3, text: "day 1 of\n30", role: "opening" }]).text.map((t) => t.text)).toEqual(["day 1 of 30"]);
-    // "POV: You order from Salvos Pizza" (the brief's own example) keeps its capitals in a label-style edit.
-    const pov = 'Open with "POV: You order from Salvos Pizza".';
-    expect(keepBriefWords([{ text: "pov: you order from salvos pizza" }], pov)[0].text).toBe("POV: You order from Salvos Pizza");
-    // A line SOCIA wrote itself is left as written.
-    expect(keepBriefWords([{ text: "fresh dough" }], pov)[0].text).toBe("fresh dough");
-    expect(keepBriefWords([{ text: "day 1" }], null)[0].text).toBe("day 1");
-  });
-  it("a new line SOCIA writes is plain: an opening is a Hook Title, never a Hook Pair split; an ask is never a boxed label", () => {
-    expect(presetForLine("opening", "the cleanest\nfade").id).toBe("hook_title");
-    expect(presetForLine("cta", "Book today").id).toBe("caption_bar");
-    const two = shaped(raw([{ at: 0, end: 3, text: "fresh out of the oven", role: "opening" }]), clips, acct, null, "process", null);
-    expect(two.text[0]).toMatchObject({ text: "fresh out of the oven", presetId: "hook_title" });
-  });
-  it("picture graphics are off unless asked for: the repro's prompt asks for none", () => {
-    expect(DEFAULT_CREATIVE.graphics).toBe("off");
-    expect(settingsInForce(recommend({ prompt: PROMPT }).creative, {}).graphics).toBe("off");
-    expect(recommend({ prompt: "add some pictures of the places I talk about" }).creative.graphics).toBe("some");
-    expect(recommend({ prompt: "lots of motion graphics" }).creative.graphics).toBe("lots");
-    expect(recommend({ prompt: "no graphics please" }).creative.graphics).toBe("off");
-  });
-});
-
-describe("captions and on-screen text style apart (4, 6)", () => {
-  const cut = (): Edl => briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
+describe("captions and on-screen text style apart (A9, brief section 4)", () => {
   const lineLook = (e: Edl) => ({ font: e.style!.font, textBox: e.style!.textBox, words: e.text.map((t) => [t.text, t.presetId, t.slot ?? null]) });
-  it("a caption style picked without a theme changes only the captions", () => {
-    const edl = { ...cut(), theme: undefined };
-    const next = withCaptionStyle(edl.style!, "tape");
-    expect(next.font).toBe(edl.style!.font);
-    expect(next.textBox).toBe(edl.style!.textBox);
-    expect(captionFontOf(next)).toBe("kaushan");
-    expect(captionBoxOf(next)).toBe("none");
-    expect(withCaptionStyle(edl.style!, "classic").captions.textBox).toBe("outline");
-    expect(withCaptionStyle(edl.style!, "classic").textBox).toBe("none");
+  it("on a new cut, changing the lines' font or background leaves the captions' own", () => {
+    const edl = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
+    const capsBefore = { font: captionFontOf(edl.style!), edge: captionBoxOf(edl.style!) };
+    const changed = setThemeOverride(edl, { typography: { font: "poppins", textBox: "dark" } });
+    expect(changed.style!.font).toBe("poppins");
+    expect({ font: captionFontOf(changed.style!), edge: captionBoxOf(changed.style!) }).toEqual(capsBefore);
+    // The editor's own change (no theme or a theme) pins them the same way; a stored cut is left to its fallback.
+    const st = { ...LEGACY_STYLE };
+    expect(pinCaptionLook(st, { font: "poppins" }, true).captions).toMatchObject({ font: "inter", textBox: "dark" });
+    expect(pinCaptionLook(st, { font: "poppins" }, false)).toEqual({ font: "poppins" });
   });
-  it("a caption style or caption font picked on a theme changes only the captions, and never re-applies the theme", () => {
-    const edl = cut();
+  it("a caption style or caption font changes only the captions, and never re-applies the theme", () => {
+    const edl = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
     const before = lineLook(edl);
     const next = withCaptionStyle(edl.style!, "script");
     const styled = setThemeOverride(edl, { typography: { captionFont: next.captions.font, captionTextBox: next.captions.textBox, captionPreset: "script", pill: next.captions.box } });
     expect(lineLook(styled)).toEqual(before);
     expect(styled.segments).toEqual(edl.segments);
     expect(captionFontOf(styled.style!)).toBe("intertight");
-    expect(styled.style!.captions).toMatchObject({ preset: "script", box: true, textBox: "dark" });
-    // The natural-language edit "set the captions in Anton" does the same.
-    const said = applyOps(edl, [{ op: "caption_style", font: "anton" }], clips.map((c) => ({ ...c })));
-    expect(lineLook(said.edl)).toEqual(before);
-    expect(captionFontOf(said.edl.style!)).toBe("anton");
-    const plain = applyOps({ ...edl, theme: undefined }, [{ op: "caption_style", font: "poppins" }], clips.map((c) => ({ ...c })));
-    expect(plain.edl.style!.font).toBe(edl.style!.font);
-    expect(captionFontOf(plain.edl.style!)).toBe("poppins");
   });
-  it("a cut saved before captions had their own face draws its captions as it did: in the video's font and edge", () => {
+  it("a cut saved before captions had their own face draws its captions in the video's font and edge", () => {
     const old = sanitizeStyle({ font: "anton", textBox: "outline", captions: { position: "bottom", size: "m", box: false, preset: "classic" } })!;
     expect(old.captions.font).toBeUndefined();
     expect(captionFontOf(old)).toBe("anton");
-    expect(captionBoxOf(old)).toBe("outline");
-    // And the captions' own face and edge survive a save.
-    const own = sanitizeStyle({ ...old, captions: { ...old.captions, font: "poppins", textBox: "plain" } })!;
-    expect(own.captions).toMatchObject({ font: "poppins", textBox: "plain" });
-    expect(sanitizeStyle({ ...old, captions: { ...old.captions, font: "comic", textBox: "neon" } })!.captions).not.toHaveProperty("font");
+    expect(captionEdgeDrawn(old)).toBe("outline");
+  });
+  it("a kept style keeps its captions' animation when the look changes later (A10)", () => {
+    const st: EdlStyle = { ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, preset: "highlight" } };
+    expect((overridesForStyle(st).typography as Record<string, unknown>).captionAnimation).toBe("pop");
+    const kept = withDefaultTheme(shaped(raw([]), clips, acct, null, "process", null), clips, st);
+    const later = setThemeOverride(kept, { color: { accent: "#123456" } });
+    expect(later.style!.captions.animation).toBe("pop");
   });
 });
 
-describe("the None choice (7)", () => {
+describe("the Caption edge control matches what draws (A1)", () => {
+  const st = (patch: Partial<EdlStyle["captions"]>, textBox: EdlStyle["textBox"] = "none"): EdlStyle => ({ ...DEFAULT_STYLE, textBox, captions: { ...DEFAULT_STYLE.captions, ...patch } });
+  it("is hidden where it would do nothing: a motion caption style, or the caption box on", () => {
+    expect(captionEdgeChoice(st({ preset: "editorial" }))).toBeNull();
+    expect(captionEdgeChoice(st({ preset: "punch", textBox: "outline" }))).toBeNull();
+    expect(captionEdgeChoice(st({ box: true, textBox: "outline" }))).toBeNull();
+    expect(captionEdgeDrawn(st({ box: true, textBox: "outline" }))).toBe("box");
+  });
+  it("shows the edge that draws: a box look with the box off draws the soft shadow, and says so", () => {
+    for (const textBox of ["dark", "light", "accent", "none"] as const) {
+      expect(captionEdgeDrawn(st({ textBox }))).toBe("shadow");
+      expect(captionEdgeChoice(st({ textBox }))).toBe("none");
+    }
+    expect(captionEdgeChoice(st({ textBox: "outline" }))).toBe("outline");
+    expect(captionEdgeChoice(st({ textBox: "plain" }))).toBe("plain");
+    // A stored style with no caption edge of its own follows the video's text background.
+    expect(captionEdgeChoice({ ...LEGACY_STYLE, captions: { ...LEGACY_STYLE.captions, box: false } })).toBe("none");
+    expect(captionEdgeChoice({ ...LEGACY_STYLE, textBox: "outline", captions: { ...LEGACY_STYLE.captions, box: false } })).toBe("outline");
+  });
+});
+
+describe("live type on a new cut (A5)", () => {
+  it("follows the Text background: a pill only for a box or when the theme asks, the rule only when the theme asks, and wraps", () => {
+    const at = (textBox: EdlStyle["textBox"], themePill = false, themeRule = false) => liveTypeLook({ textBox, accent: "#b29377", themePill, themeRule, follow: true });
+    expect(at("none")).toEqual({ fill: null, ink: "#fff", edge: "shadow", rule: false, wrap: true });
+    expect(at("none", true, true)).toMatchObject({ fill: LIVE_TYPE_PILL, rule: true });
+    expect(at("outline")).toMatchObject({ fill: null, edge: "outline" });
+    expect(at("plain")).toMatchObject({ fill: null, edge: "none" });
+    expect(at("light")).toMatchObject({ fill: "rgba(255,255,255,0.92)", ink: "#000", edge: "none" });
+    expect(at("accent")).toMatchObject({ fill: "#b29377" });
+  });
+  it("the longest word always fits the frame, and the mask reaches past the letters' shadow or outline", () => {
+    const width = 1080;
+    const long = ["Supercalifragilisticexpialidocious"];
+    const size = liveTypeSize(long, width, 36);
+    expect(Array.from(long[0]).length * 0.66 * size).toBeLessThanOrEqual(width * 0.92 - 72);
+    expect(liveTypeSize(["day 1 of 30"], width, 0)).toBe(78);
+    expect(liveTypeBleed("shadow", 78, width)).toBeGreaterThanOrEqual(13); // the 0 3px 10px shadow
+    expect(liveTypeBleed("outline", 78, width)).toBeGreaterThanOrEqual(Math.round(78 * 0.1) / 2);
+    expect(liveTypeBleed("none", 78, width)).toBe(0);
+  });
+});
+
+describe("the brief's words (A7, B3 iii)", () => {
+  it("come back as the brief spells them; only words change, never their number", () => {
+    expect(briefCut([{ at: 0, end: 3, text: "Day 1 Of 30", role: "opening" }]).text.map((t) => t.text)).toEqual(["day 1 of 30"]);
+    expect(briefCut([{ at: 0, end: 3, text: "day 1 of\n30", role: "opening" }]).text.map((t) => t.text)).toEqual(["day 1 of 30"]);
+    const pov = 'Open with "POV: You order from Salvos Pizza".';
+    expect(keepBriefWords([{ text: "pov: you order from salvos pizza" }], pov)[0].text).toBe("POV: You order from Salvos Pizza");
+    expect(keepBriefWords([{ text: "fresh dough" }], pov)[0].text).toBe("fresh dough");
+    expect(keepBriefWords([{ text: "day 1" }], null)[0].text).toBe("day 1");
+    // Quote marks and punctuation on the line stay; the words aren't added to, removed or cut short.
+    expect(keepBriefWords([{ text: "“pov: you order”" }], pov)[0].text).toBe("“POV: You order”");
+    expect(keepBriefWords([{ text: "Day 1!" }], 'say "day 1 of 30"')[0].text).toBe("day 1!");
+  });
+  it("keep a case the brief asked for", () => {
+    expect(keepBriefWords([{ text: "day 1 of 30" }], 'Put "day 1 of 30" on screen in capitals.')[0].text).toBe("DAY 1 OF 30");
+    expect(keepBriefWords([{ text: "DAY 1 OF 30" }], 'Put "Day 1 of 30" on screen, all caps')[0].text).toBe("DAY 1 OF 30");
+    expect(keepBriefWords([{ text: "Day 1 Of 30" }], 'Put "Day 1 of 30" on screen, all lowercase')[0].text).toBe("day 1 of 30");
+  });
+  it("a line the person wrote stays in the cut, whole, even where the house style would move the ask off screen or under the ending", () => {
+    const brief = 'Show the pizza, then end with "Book a table today".';
+    expect(briefQuotedLines(brief)).toEqual(["Book a table today"]);
+    const withCard = { ...acct, location: "Nashville, Tennessee" };
+    const edl = briefCut([{ at: 11, end: 14, text: "Book a table today", role: "cta" }], brief, { genre: "food_reel", endCard: { location: "Nashville, Tennessee", cta: "Book now" } }, withCard);
+    expect(edl.endCard).toBeTruthy();
+    expect(edl.text.map((t) => t.text)).toContain("Book a table today");
+    // Without the restore, the house style and the ending would have taken it out.
+    const card = teachEdit(validateEdl(raw([{ at: 11, end: 14, text: "Book a table today", role: "cta" }]), clips).edl, { location: "Nashville", website: null }, clips, { location: "Nashville", cta: "Book now" });
+    expect(card.text).toEqual([]);
+    // A line shortened somewhere on the way gets its words back.
+    const short = { ...card, text: [{ id: "t1", at: 1, end: 3, text: "Book a table", role: "mid" as const, presetId: "caption_bar" as const, shortened: true as const }] };
+    expect(keepPersonLines(short, [{ at: 1, end: 3, text: "Book a table today", role: "mid" }], brief).text[0]).toMatchObject({ text: "Book a table today" });
+    expect(keepPersonLines(short, [{ at: 1, end: 3, text: "Book a table today", role: "mid" }], brief).text[0].shortened).toBeUndefined();
+  });
+});
+
+describe("no opening line by rule (B3)", () => {
+  it("a brief that asks for no text gets no text lines and no advice to add one", () => {
+    const brief = "Cut the best moments together. No text on screen.";
+    const edl = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }, { at: 5, end: 7, text: "the cheese pull", role: "mid" }], brief, { genre: "food_reel" });
+    expect(edl.text).toEqual([]);
+    expect(edl.notes.some((n) => /opening line|text line/i.test(n) && /add/i.test(n))).toBe(false);
+    expect(edl.notes).toContain("No text on screen, as the brief asked.");
+    const both = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }], "No captions or text, just the footage.");
+    expect(both.text).toEqual([]);
+    expect(both.captions).toBeNull();
+  });
+  it("reads a no-text request, and nothing else, as one", () => {
+    for (const b of ["no text", "No words on screen please", "no captions or text", "without any text", "don't add any text", "text-free", "no on-screen text"]) expect(briefNoText(b).text).toBe(true);
+    for (const b of ["add text", "keep the captions", "no text-heavy slides", "put the text 'day 1' on", "no music", ""]) expect(briefNoText(b).text).toBe(false);
+    expect(briefNoText("no captions").captions).toBe(true);
+    expect(briefNoText("no captions").text).toBe(false);
+    expect(withoutAskedText(storedRepro(), "make it pop")).toEqual(storedRepro());
+  });
+  it("a cut without an opening line is left without one, and no note asks for one", () => {
+    const base = validateEdl(raw([], { genre: "product_ab" }), clips).edl;
+    const house = applyHouseStyle(base, clips);
+    expect(house.edl.text).toEqual([]);
+    expect(house.edl.notes.some((n) => /opening line/i.test(n))).toBe(false);
+  });
+});
+
+describe("the font op says what it is for (A8, brief section 10)", () => {
+  const ic = clips.map((c) => ({ ...c }));
+  const cut = () => briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
+  it("'Change the font to Montserrat' (no target) changes every word on screen", () => {
+    const r = applyOps(cut(), [{ op: "caption_style", font: "anton" }], ic);
+    expect(r.edl.style!.font).toBe("anton");
+    expect(captionFontOf(r.edl.style!)).toBe("anton");
+    expect(r.done.join(" ")).toMatch(/every word on screen/);
+  });
+  it("captions only, or lines only, leave the other alone", () => {
+    const edl = cut();
+    const caps = applyOps(edl, [{ op: "caption_style", font: "anton", fontFor: "captions" }], ic).edl;
+    expect(caps.style!.font).toBe(edl.style!.font);
+    expect(captionFontOf(caps.style!)).toBe("anton");
+    const lines = applyOps(edl, [{ op: "caption_style", font: "poppins", fontFor: "lines" }], ic).edl;
+    expect(lines.style!.font).toBe("poppins");
+    expect(captionFontOf(lines.style!)).toBe(captionFontOf(edl.style!));
+    // On a stored cut with no theme and no caption face of its own, "lines" writes the captions' current face onto them.
+    const stored = { ...storedRepro(), theme: undefined, style: LEGACY_STYLE };
+    const s = applyOps(stored, [{ op: "caption_style", font: "poppins", fontFor: "lines" }], ic).edl;
+    expect(s.style!.font).toBe("poppins");
+    expect(captionFontOf(s.style!)).toBe("inter");
+    expect(captionBoxOf(s.style!)).toBe("dark");
+  });
+});
+
+describe("the ending follows the video (B1)", () => {
+  it("a new cut's ending is drawn in the cut's own style; a stored ending keeps the bold capitals", () => {
+    const withCard = { ...acct, location: "Nashville, Tennessee" };
+    const edl = briefCut([{ at: 0, end: 2, text: "day 1 of 30", role: "opening" }], BRIEF, { endCard: { location: "Nashville, Tennessee", cta: "Order now" } }, withCard);
+    expect(edl.endCard?.look).toBe("style");
+    const draw = endCardDraw(edl.endCard!, edl.style!);
+    expect(draw).toEqual({ look: "style", font: edl.style!.font, weight: 800, uppercase: false, edge: "shadow", fill: null, ink: "#ffffff", ask: "#b29377", widthRatio: 0.62 });
+    expect(endCardLookOf({})).toBe("bold");
+    expect(endCardDraw({}, edl.style!)).toEqual({ look: "bold" });
+  });
+  it("its face, case and edge come from the style: an outline, a box, a condensed face, capitals", () => {
+    const s = (patch: Partial<EdlStyle>, caps: Partial<EdlStyle["captions"]> = {}): EdlStyle => ({ ...DEFAULT_STYLE, ...patch, captions: { ...DEFAULT_STYLE.captions, ...caps } });
+    expect(endCardDraw({ look: "style" }, s({ textBox: "outline" }))).toMatchObject({ edge: "outline", fill: null });
+    expect(endCardDraw({ look: "style" }, s({ textBox: "plain" }))).toMatchObject({ edge: "none", fill: null });
+    expect(endCardDraw({ look: "style" }, s({ textBox: "dark", accent: "#b29377" }))).toMatchObject({ fill: "rgba(10,8,6,0.62)", edge: "none", ask: "#ffffff" });
+    expect(endCardDraw({ look: "style" }, s({ font: "anton" }))).toMatchObject({ font: "anton", weight: 400, widthRatio: 0.46 });
+    expect(endCardDraw({ look: "style" }, s({}, { uppercase: true }))).toMatchObject({ uppercase: true });
+  });
+  it("the bold capitals stay a choice: kept on save, set by the Ending card or by words", () => {
+    expect(cleanEndCard({ location: "", cta: "Order now", site: "", look: "bold" })).toEqual({ location: "", cta: "Order now", site: "", look: "bold" });
+    expect(cleanEndCard({ location: "", cta: "Order now", site: "", look: "sparkly" })).toEqual({ location: "", cta: "Order now", site: "" });
+    const edl = briefCut([], BRIEF);
+    const bold = applyOps(edl, [{ op: "end_card", cta: "Order now", look: "bold" }], clips.map((c) => ({ ...c }))).edl;
+    expect(bold.endCard).toMatchObject({ cta: "Order now", look: "bold" });
+    expect(revalidateEdl(bold, clips).edl.endCard?.look).toBe("bold");
+    // A card added by words to a new cut takes the video's look; to a stored cut, the look stored cuts have.
+    expect(applyOps(edl, [{ op: "end_card", cta: "Order now" }], clips.map((c) => ({ ...c }))).edl.endCard?.look).toBe("style");
+    const stored = { ...storedRepro(), endCard: undefined };
+    expect(applyOps(stored, [{ op: "end_card", cta: "Order now" }], clips.map((c) => ({ ...c }))).edl.endCard?.look).toBeUndefined();
+  });
+});
+
+describe("the AI Clipper's captions (B4)", () => {
+  const words: TranscriptWord[] = ["this", "is", "the", "best", "pizza", "in", "town", "honestly"].map((w, i) => ({ text: ` ${w}`, startMs: i * 400, endMs: i * 400 + 350, confidence: 1 }));
+  const clipCut = (style: EdlStyle): Edl => ({
+    version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 4, max: 4 },
+    segments: [{ id: "cut-1", clipId: "source", in: 0, out: 4, role: "body", note: "" }],
+    text: [], captions: { source: "transcript" }, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [], style,
+  });
+  it("default to the clean look: white sans, the soft shadow, no outline, no box", () => {
+    expect(CLIPPER_STYLE).toMatchObject({ font: "montserrat", textBox: "none", captions: { box: false, font: "montserrat", textBox: "none", position: "lower", size: "m" } });
+    expect(captionEdgeDrawn(CLIPPER_STYLE)).toBe("shadow");
+  });
+  it("a change of caption style restyles them and never touches their words or timing", () => {
+    const tokens = (style: EdlStyle) => {
+      const spec = captionStyle(style.captions.preset);
+      return captionPages(clipCut(style), { source: words }, 30, spec.pageMs, spec.maxWords).flatMap((p) => p.page.tokens.map((t) => [t.text.trim(), t.fromMs, t.toMs]));
+    };
+    const clean = tokens(CLIPPER_STYLE);
+    expect(clean.map((t) => t[0])).toEqual(words.map((w) => w.text.trim()));
+    for (const id of ["classic", "highlight", "pop", "karaoke"] as const) expect(tokens(withCaptionStyle(CLIPPER_STYLE, id))).toEqual(clean);
+    expect(tokens({ ...CLIPPER_STYLE, captions: { ...CLIPPER_STYLE.captions, textBox: "outline" } })).toEqual(clean);
+  });
+});
+
+describe("the None choice", () => {
   it("is a stored text background that draws no shadow and no outline on lines, and survives a save", () => {
     const s = sanitizeStyle({ ...DEFAULT_STYLE, textBox: "plain" })!;
     expect(s.textBox).toBe("plain");
-    const p = presetInStyle(TEXT_PRESETS.hook_title, s.font, s.textBox);
-    expect(p.box).toEqual({ kind: "shadow", padding: { x: 0, y: 10 }, radius: 0 });
-  });
-  it("works on a theme too, as an override kept on top of it", () => {
-    const edl = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
-    const none = setThemeOverride(edl, { typography: { textBox: "plain" } });
-    expect(none.style!.textBox).toBe("plain");
-    expect(none.theme).toEqual({ id: "clean", overrides: { typography: { font: "inter", textBox: "plain" }, color: { accent: "#b29377" } } });
-    expect(none.text).toEqual(edl.text);
+    expect(presetInStyle(TEXT_PRESETS.hook_title, s.font, s.textBox).box).toEqual({ kind: "shadow", padding: { x: 0, y: 10 }, radius: 0 });
   });
 });
