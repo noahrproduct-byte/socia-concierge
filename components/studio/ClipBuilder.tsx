@@ -67,6 +67,8 @@ import "@/app/(app)/studio/studio-motion.css";
 import "@/app/(app)/dashboard/dashboard.css";
 import { motion } from "framer-motion";
 import { Bar, Details, Reveal, Ring, useMotionOk } from "@/components/dashboard/motion";
+import { textBackgroundReach } from "@/lib/studioClips/liveType";
+import { endCardLookOf } from "@/lib/studioClips/endCardLook";
 import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, LEGACY_STYLE, captionEdgeChoice, captionStyle, pinCaptionLook, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
 import { ASPECTS, clipLabel, fmtClock, OUTPUT, REGENERATE_OPTIONS, MAX_REGENERATIONS, TRANSITIONS, type BuildPlayerData, type BuildSource, type Edl, type RegenerateDirective, type StudioBuild, type TransitionKind } from "@/lib/studioClips/types";
 
@@ -598,6 +600,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (Object.keys(ty).length) o.typography = ty;
     override(o);
   };
+  // What the Text background reaches on this cut: the control shows only where it changes something.
+  const bgReach = textBackgroundReach({
+    letters: theme?.typography.titleAnimation === "letters",
+    follow: edl?.textLook === "clean",
+    captionsFollow: captionsOn && !st.captions.textBox && captionEdgeChoice(st) !== null,
+    endCardStyle: Boolean(edl?.endCard) && endCardLookOf(edl?.endCard) === "style",
+  });
   const captionChange = (patch: Partial<EdlStyle["captions"]>) => styleChange({ captions: { ...st.captions, ...patch } });
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;
@@ -1572,11 +1581,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   <input type="color" value={st.accent} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveAccent(e.target.value)} onBlur={(e) => { if (edl.theme) override({ color: { accent: e.target.value } }); }} />
                 </label>
                 <small>Used for the call to action, text boxes set to Brand colour, the lower third bar and the progress bar.</small>
-                <div className="cal2-seg" role="radiogroup" aria-label="Text background">
-                  {([["none", "Soft shadow"], ["plain", "None"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
-                  ))}
-                </div>
+                {/* Only where it changes something: a stored cut's live-type lines (Showroom, Mograph) keep the dark pill they
+                    were saved with (lib/studioClips/liveType.ts textBackgroundReach, liveTypeLook). */}
+                {bgReach.any ? (
+                  <div className="cal2-seg" role="radiogroup" aria-label="Text background">
+                    {([["none", "Soft shadow"], ["plain", "None"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
+                    ))}
+                  </div>
+                ) : <small>This look draws its own text background.</small>}
+                {bgReach.any && !bgReach.lines && <small>The text lines in this look keep their own background.</small>}
               </div>
               <div className="ov-card">
                 <b>Brand style and templates</b>

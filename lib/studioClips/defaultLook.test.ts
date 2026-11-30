@@ -20,7 +20,7 @@ import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
 import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
 import { askedOf, settingsOf, type BriefParts } from "./briefParts";
-import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, wordEm } from "./liveType";
+import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, textBackgroundReach, wordEm } from "./liveType";
 import { endCardDraw, endCardLookOf } from "./endCardLook";
 import { cleanEndCard, teachEdit } from "./teach";
 import { applyHouseStyle } from "./houseStyle";
@@ -559,5 +559,19 @@ describe("the rules about words on screen read only the person's own request (P2
     const parts: BriefParts = { prompt: "Make it fun.", chosen: "About 15 seconds.", chosenStyle: "Cut every pause longer than 0.1 seconds.", guide: "Show the making." };
     expect(askedOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.");
     expect(settingsOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.\n\nCut every pause longer than 0.1 seconds.");
+  });
+});
+
+describe("the Text background control shows only where it changes something (stored live type)", () => {
+  it("is hidden on a stored Showroom or Mograph cut where nothing takes the text background", () => {
+    expect(textBackgroundReach({ letters: true, follow: false, captionsFollow: false, endCardStyle: false })).toEqual({ lines: false, any: false });
+    // The lines keep their pill, but captions or a styled ending still take it: the control stays, with a note.
+    expect(textBackgroundReach({ letters: true, follow: false, captionsFollow: true, endCardStyle: false })).toEqual({ lines: false, any: true });
+    expect(textBackgroundReach({ letters: true, follow: false, captionsFollow: false, endCardStyle: true })).toEqual({ lines: false, any: true });
+    // A new cut's live type, and every other look's lines, follow it.
+    expect(textBackgroundReach({ letters: true, follow: true, captionsFollow: false, endCardStyle: false })).toEqual({ lines: true, any: true });
+    expect(textBackgroundReach({ letters: false, follow: false, captionsFollow: false, endCardStyle: false })).toEqual({ lines: true, any: true });
+    // And the stored cut still draws exactly as before, whatever the background says.
+    for (const textBox of ["plain", "none", "outline", "light"] as const) expect(liveTypeLook({ textBox, accent: "#5b4bd6", themePill: false, themeRule: true, follow: false }).fill).toBe(LIVE_TYPE_PILL);
   });
 });

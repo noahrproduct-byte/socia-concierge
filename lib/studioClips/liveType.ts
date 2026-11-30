@@ -85,3 +85,14 @@ export function liveTypeBleed(edge: LiveTypeLook["edge"], size: number, width: n
   if (edge === "shadow") return Math.round((14 * width) / 1080);
   return 0;
 }
+
+/**
+ * What the Text background control reaches on a cut (components/studio/ClipBuilder.tsx): the text lines unless they
+ * are a stored cut's live type (which keeps its dark pill, liveTypeLook `follow` false), the captions when they take
+ * their edge from it (no edge of their own, no caption box, not a motion caption style), and an ending card drawn in
+ * the cut's style. The control shows only where it changes something, so it is never a dead control. Pure.
+ */
+export function textBackgroundReach(a: { letters: boolean; follow: boolean; captionsFollow: boolean; endCardStyle: boolean }): { lines: boolean; any: boolean } {
+  const lines = !a.letters || a.follow;
+  return { lines, any: lines || a.captionsFollow || a.endCardStyle };
+}
