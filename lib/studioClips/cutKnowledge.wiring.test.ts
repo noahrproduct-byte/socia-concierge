@@ -4,11 +4,13 @@
 // replaced). What is checked is what the model was sent and what was saved:
 //   - with EDITING_KNOWLEDGE=1 the model call holds the brand's block and the saved cut carries the brand's
 //     confirmed preferences in the editor's fields;
-//   - only what the person typed reaches retrieval as their words; SOCIA's style lines go as its guidance;
+//   - the brief's parts (lib/studioClips/briefParts.ts) reach retrieval kept apart: only `prompt` and `chosen` are the
+//     person's; SOCIA's fuller version (`expanded`) and its guidance (`guide`) go as SOCIA guidance;
 //   - a look the person chose for this cut (a reference video, a ready-made style) is not overridden;
 //   - the brand's niche scan scope reaches the pattern loader;
 //   - off, the model call and the saved cut are byte-identical to the code before the integration
-//     (__snapshots__/cutFunctions.flag-off.json, written by this test against origin/editing-knowledge-3).
+//     (__snapshots__/cutFunctions.flag-off.json, written by this test against main e2db92f6's server.ts,
+//     analysis.ts and brief route; there `h.got` is empty, as main never calls knowledgeForCut).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CutKnowledgeArgs, CutKnowledge } from "@/lib/editingKnowledge/cut";
@@ -42,10 +44,10 @@ const patternScopes: (string | null)[] = [];
 
 import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
-import { styleLines, withStyle, templateById } from "./styleTemplates";
-import { PROMPT_MAX, type ReferenceBreakdown } from "./reference";
+import { styleLines, templateById } from "./styleTemplates";
+import type { ReferenceBreakdown } from "./reference";
+import type { BriefParts } from "./briefParts";
 import { BLOCK_HEADING } from "@/lib/editingKnowledge/contextBlock";
-import { briefKnowledgeParts } from "@/lib/editingKnowledge/cut";
 import { WS_A, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
 import type { AccountContext } from "./analysis";
 import type { Edl } from "./types";
@@ -127,7 +129,7 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
 
   it("buildFromBrief: the model is sent the brand's block, and the saved cut has the brand's confirmed look", async () => {
     const { client, tables } = fakeDb();
-    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { typed: TYPED, patternScope: SCOPE } });
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
     const text = sentTexts()[0];
     expect(text).toContain(BLOCK_HEADING);
     expect(text).toContain("TEST Brand A clean white typography");
@@ -151,28 +153,41 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     expect(patternScopes).toEqual([SCOPE]);
   });
 
-  it("finding 1: SOCIA's style lines appended to the prompt are never the person's words", async () => {
-    const lines = styleLines(SHEET, { name: "Follow this account's style", hasDirection: false });
-    const styled = withStyle(TYPED, lines, PROMPT_MAX)!;
-    expect(styled).toContain("TEST sheet note");
+  it("finding 1: SOCIA's style lines (the guide) are never the person's words", async () => {
+    const lines = styleLines(SHEET, { name: "The style SOCIA read from this account's videos", hasDirection: false });
+    expect(lines).toContain("TEST sheet note");
     const { client } = fakeDb();
-    // As the brief route sends it for a style SOCIA read from the account's videos.
-    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: styled, reference: null, knowledge: { ...briefKnowledgeParts({ typed: TYPED, styled, styleChosen: false }), patternScope: SCOPE } });
-    expect(h.seen[0].brief).toEqual({ prompt: TYPED, chosen: null, guide: lines.trim() });
+    // As the brief route sends it for a style SOCIA read from the account's videos: the lines are its guide.
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, guide: lines, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(h.seen[0].brief).toEqual({ prompt: TYPED, expanded: null, chosen: null, guide: lines.trim() });
     const pkg = h.got[0]!.pkg;
     const asked = pkg.parts.customer_instructions;
     expect(asked.map((i) => i.kind)).toEqual(["customer_instruction"]);
     expect(asked.some((i) => i.text.includes("TEST sheet note"))).toBe(false);
     expect(pkg.parts.socia_guidance.some((i) => i.kind === "internal_guidance" && i.text.includes("TEST sheet note"))).toBe(true);
-    // The model's brief is unchanged by this: it still holds the whole text, as before.
-    expect(sentTexts()[0]).toContain(styled);
   });
 
-  it("finding 1: a caller that cannot tell who wrote the prompt sends none of it as the person's words", async () => {
+  it("the brief's four parts: only prompt and chosen reach retrieval as the person's; expanded and guide only as SOCIA guidance", async () => {
+    const parts: BriefParts = {
+      prompt: "TEST-PROMPT-WORDS explain the morning dish",
+      expanded: "TEST-EXPANDED-ZEBRA a fuller version SOCIA wrote",
+      chosen: "TEST-CHOSEN-SETTING pace quick",
+      guide: "TEST-GUIDE-OKAPI show the making in the order it happens",
+    };
     const { client } = fakeDb();
-    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: `${TYPED}\n\nTEST style line from SOCIA`, reference: null });
-    expect(h.seen[0].brief).toEqual({ prompt: null, chosen: null, guide: `${TYPED}\n\nTEST style line from SOCIA` });
-    expect(h.got[0]!.pkg.parts.customer_instructions).toEqual([]);
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, ...parts, reference: null, knowledge: { patternScope: SCOPE } });
+    const pkg = h.got[0]!.pkg;
+    const asked = pkg.parts.customer_instructions.map((i) => i.text).join("\n");
+    // The person's words and their choices, and nothing of SOCIA's.
+    expect(pkg.parts.customer_instructions.map((i) => i.text)).toEqual([expect.stringMatching(/^The person's own words: .*TEST-PROMPT-WORDS/), expect.stringMatching(/^Settings the person chose for this video: .*TEST-CHOSEN-SETTING/)]);
+    expect(asked).not.toMatch(/TEST-EXPANDED-ZEBRA|TEST-GUIDE-OKAPI/);
+    // SOCIA's fuller version and its guide are there, each as SOCIA guidance, the fuller version labelled as such.
+    const guidance = pkg.parts.socia_guidance.filter((i) => i.kind === "internal_guidance");
+    expect(guidance.find((i) => i.text.includes("TEST-EXPANDED-ZEBRA"))?.text).toMatch(/^SOCIA's fuller version of the person's words/);
+    expect(guidance.find((i) => i.text.includes("TEST-GUIDE-OKAPI"))?.text).toMatch(/^SOCIA's own guidance/);
+    // Nowhere else in the package: every item that holds them is SOCIA guidance.
+    const holders = Object.entries(pkg.parts).flatMap(([part, items]) => (items as { text: string }[]).filter((i) => /TEST-EXPANDED-ZEBRA|TEST-GUIDE-OKAPI/.test(i.text)).map(() => part));
+    expect(holders).toEqual(["socia_guidance", "socia_guidance"]);
   });
 
   it("finding 2: a reference video's look is kept; the brand's preferences are not applied over it", async () => {
@@ -181,7 +196,7 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
       text: { position: "top", box: "dark", uppercase: true, size: "l", font: "bebas", accent: "#ff3366" }, captions: false, transitions: "hard cuts", textPattern: "per_shot",
     };
     const { client, tables } = fakeDb();
-    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: { name: "TEST.mp4", breakdown, brief: "TEST reference brief" }, knowledge: { typed: TYPED, patternScope: SCOPE } });
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: { name: "TEST.mp4", breakdown, brief: "TEST reference brief" }, knowledge: { patternScope: SCOPE } });
     const edl = saved(tables);
     expect(edl.style).toMatchObject({ font: "bebas", textBox: "dark", captions: { box: true, position: "top" } });
     expect(edl.notes.join(" ")).not.toContain("confirmed for this brand");
@@ -194,15 +209,14 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
   it("finding 2: a ready-made style the person picked is kept; its lines go as their choice", async () => {
     const template = templateById("fast")!;
     const lines = styleLines(template, { name: `${template.label} style`, hasDirection: false });
-    const styled = withStyle(TYPED, lines, PROMPT_MAX)!;
     const { client, tables } = fakeDb();
-    const parts = briefKnowledgeParts({ typed: TYPED, styled, styleChosen: true, styleName: `The ready-made style "${template.label}"` });
-    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: styled, reference: null, knowledge: { ...parts, lookChosen: true, patternScope: SCOPE } });
+    // As the brief route sends it: a style the person picked goes with the settings they chose.
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, chosen: lines, reference: null, knowledge: { lookChosen: true, patternScope: SCOPE } });
     const edl = saved(tables);
     expect(edl.style?.textBox).not.toBe("none");
     expect(edl.style?.font).not.toBe("montserrat");
     expect(edl.notes.join(" ")).not.toContain("confirmed for this brand");
-    expect(h.seen[0].brief).toMatchObject({ prompt: TYPED, guide: null, chosen: expect.stringContaining('The ready-made style "Fast and punchy"') });
+    expect(h.seen[0].brief).toMatchObject({ prompt: TYPED, guide: null, chosen: expect.stringContaining(`${template.label} style`) });
   });
 
   it("finding 5: retrieval slower than the limit gives no block; the cut is made as with the switch off", async () => {
@@ -226,7 +240,7 @@ describe("the cut functions with EDITING_KNOWLEDGE off", () => {
   it("send the model and save exactly what the code before the integration did", async () => {
     vi.stubEnv("EDITING_KNOWLEDGE", "0");
     const a = fakeDb();
-    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { typed: TYPED, patternScope: SCOPE } });
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
     const b = fakeDb();
     await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
     expect(h.got).toEqual([null, null]);

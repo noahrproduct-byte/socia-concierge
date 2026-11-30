@@ -80,8 +80,8 @@
 //
 // What the request is made of (docs/editor/CREATIVE_DECISIONS.md, R1 to R4,
 // R6, R7, R9 to R14):
-//   - The brief arrives as four parts kept apart (BriefParts, structurally the
-//     same as lib/studioClips/briefParts.ts on PR #441): `prompt` and `chosen`
+//   - The brief arrives as four parts kept apart (BriefParts,
+//     lib/studioClips/briefParts.ts): `prompt` and `chosen`
 //     become customer instruction items (chosen labelled as settings);
 //     `expanded` and `guide` become SOCIA guidance items, never customer
 //     instructions, and their words never order retrieval.
@@ -99,6 +99,7 @@
 //     libraries) and businessObjective (passed through) are filled; the others
 //     say why they are empty. There is no classifier here.
 
+import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
@@ -116,12 +117,8 @@ import {
   type TechniqueCategory,
 } from "./types";
 
-/**
- * The brief's four parts, kept apart by who said them. Structurally identical to
- * BriefParts in lib/studioClips/briefParts.ts (PR #441, not merged); defined
- * here so this package does not depend on an unmerged branch.
- */
-export type BriefParts = { prompt: string | null; expanded?: string | null; chosen?: string | null; guide?: string | null };
+/** The brief's four parts, kept apart by who said them (lib/studioClips/briefParts.ts). */
+export type { BriefParts };
 
 export type RetrieveInput = EditingContextRequest & {
   /**

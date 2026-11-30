@@ -30,7 +30,7 @@ import { TEXT_PRESETS, presetForLine, presetInStyle } from "@/lib/textPresets";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import type { Edl } from "@/lib/studioClips/types";
 import { BLOCK_HEADING, BLOCK_MAX, SECTION, editingContextBlock } from "./contextBlock";
-import { CUT_RETRIEVAL_TIMEOUT_MS, briefKnowledgeParts, cutBrief, cutRequest, knowledgeForCut } from "./cut";
+import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, cutRequest, knowledgeForCut } from "./cut";
 import { personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext, type RetrievalDeps } from "./retrieve";
 import { WS_A, WS_B, deps, pref, ref, seen, stated } from "./testFixtures";
@@ -134,17 +134,15 @@ describe("EDITING_KNOWLEDGE", () => {
     expect(await knowledgeForCut(args(WS_A), both(), { timeoutMs: 1000 })).not.toBeNull();
   });
 
-  it("the brief's parts: only what the person typed is theirs", () => {
-    // Nothing added: the typed words alone.
-    expect(briefKnowledgeParts({ typed: " slow and clean ", styled: "slow and clean", styleChosen: false })).toEqual({ typed: "slow and clean", chosen: null, guide: null });
-    // Lines added by SOCIA, with nothing typed: all of it is SOCIA's.
-    expect(briefKnowledgeParts({ typed: null, styled: "TEST lines", styleChosen: false })).toEqual({ typed: null, chosen: null, guide: "TEST lines" });
-    // Lines of a style the person chose are their choice, named.
-    expect(briefKnowledgeParts({ typed: "hi", styled: "hi\n\nTEST lines", styleChosen: true, styleName: "TEST style" })).toEqual({ typed: "hi", chosen: "TEST style. TEST lines", guide: null });
-    // A caller that cannot tell: none of the text is the person's words.
-    expect(cutBrief("hi\n\nTEST lines", undefined, false)).toEqual({ prompt: null, chosen: null, guide: "hi\n\nTEST lines" });
-    expect(cutBrief(null, undefined, false)).toBeNull();
-    expect(cutBrief(null, undefined, true)?.chosen).toMatch(/reference video/);
+  it("the brief's parts go to retrieval as the cut holds them, with a reference added to what the person chose", () => {
+    // Each part stays where it is, trimmed; blank parts are null.
+    expect(cutBrief({ prompt: " slow and clean ", expanded: "TEST fuller", chosen: " ", guide: "TEST guide" }, false)).toEqual({ prompt: "slow and clean", expanded: "TEST fuller", chosen: null, guide: "TEST guide" });
+    // A reference video is the person's choice.
+    expect(cutBrief({ prompt: "hi", chosen: "TEST style" }, true)?.chosen).toBe("TEST style\nFollow the reference video they added: its structure, pacing and look.");
+    expect(cutBrief({ prompt: null }, true)?.chosen).toMatch(/reference video/);
+    // Nothing in any part: no brief.
+    expect(cutBrief({ prompt: null, expanded: " " }, false)).toBeNull();
+    expect(cutBrief(null, false)).toBeNull();
   });
 
   it("no brand, no knowledge; the format is never taken from the industry", () => {

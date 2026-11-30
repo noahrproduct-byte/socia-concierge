@@ -13,15 +13,14 @@
 //
 // What the request is made of (CREATIVE_DECISIONS.md R1, R7, R9):
 //   - brand: the workspace id from the caller's context; owner: its owner.
-//   - brief.prompt: only what the person typed. The cut's prompt text is not
-//     that: the brief route appends SOCIA's style lines to it before the cut
-//     (withStyle), so the route hands the parts over separately
-//     (briefKnowledgeParts below). A caller that cannot tell the person's words
-//     from SOCIA's passes nothing, and the whole text goes as SOCIA's guidance,
-//     never as the person's words.
-//   - brief.chosen: what the person chose for this cut (a ready-made style, the
-//     style sheet they approved, a reference video to follow), in words.
-//   - brief.guide: SOCIA's own additions (the style it read from the account).
+//   - the brief: the cut's own BriefParts (lib/studioClips/briefParts.ts), as
+//     the brief route kept them apart. The person's words are `prompt` and
+//     their choices `chosen` (a ready-made style, the style sheet they
+//     approved, plus a reference video to follow, added here), the two parts
+//     askedOf reads; these become customer instructions. `expanded` (SOCIA's
+//     fuller version of the prompt) and `guide` (SOCIA's own guidance, such as
+//     the style it read from the account) go as SOCIA guidance only, never as
+//     the person's words (retrieve.ts).
 //   - the content format: only when the request names one. No screen sends one
 //     yet, so today it is null and no format is assumed; the brand's niche is
 //     passed as its industry, which only orders what is listed and never sets
@@ -42,7 +41,8 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { editingContextBlock } from "./contextBlock";
 import { editingKnowledgeOn } from "./flag";
-import { retrieveEditingContext, storeDeps, type BriefParts, type RetrievalDeps, type RetrieveInput } from "./retrieve";
+import { retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
+import type { BriefParts } from "@/lib/studioClips/briefParts";
 import type { ContentFormat, Platform } from "./style";
 import type { EditingContextPackage } from "./types";
 
@@ -53,17 +53,11 @@ type Supa = any;
 export const CUT_RETRIEVAL_TIMEOUT_MS = 1500;
 
 /**
- * What a cut's caller knows about who wrote which part of the brief, and the
- * brand's pattern scope. Optional on the cut functions; absent, retrieval gets
- * no words of the person's and no scan patterns.
+ * What a cut's caller adds for the editing knowledge, beyond the brief's parts
+ * the cut function already holds. Optional on the cut functions; absent, the
+ * brand's look is applied and only the study patterns are read.
  */
 export type CutKnowledgeInputs = {
-  /** What the person typed, and nothing SOCIA added to it. */
-  typed?: string | null;
-  /** What the person chose for this cut, in words (a ready-made style, the approved sheet). */
-  chosen?: string | null;
-  /** SOCIA's own additions to the brief (the style it read from the account). */
-  guide?: string | null;
   /**
    * The person chose this cut's look (a ready-made style). The brand's
    * preferences are then not applied over it (server.ts personalized); a
@@ -99,36 +93,14 @@ export type CutKnowledge = { pkg: EditingContextPackage; block: string };
 const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
 
 /**
- * The brief route's parts for retrieval (app/api/studio/projects/[id]/brief).
- * `typed` is what the person sent; `styled` is that with the style lines the
- * route appended (withStyle). The appended lines are the person's choice when
- * they picked a ready-made style or approved the sheet (`styleChosen`), else
- * SOCIA's guidance (the style it read from the account's videos). Never are
- * they the person's words.
+ * The brief's parts for retrieval: the cut's own parts, each kept where it
+ * is, with the person's choice to follow a reference video added to what they
+ * chose. Null when no part has text.
  */
-export function briefKnowledgeParts(a: { typed: string | null; styled: string | null; styleChosen: boolean; styleName?: string | null }): Pick<CutKnowledgeInputs, "typed" | "chosen" | "guide"> {
-  const typed = text(a.typed);
-  const styled = text(a.styled);
-  // withStyle puts the lines after the typed words and a blank line; what is left after them is what was added.
-  const added = styled && styled !== typed ? text(typed && styled.startsWith(typed) ? styled.slice(typed.length) : styled) : null;
-  if (!added) return { typed, chosen: null, guide: null };
-  return a.styleChosen
-    ? { typed, chosen: a.styleName ? `${a.styleName}. ${added}` : added, guide: null }
-    : { typed, chosen: null, guide: added };
-}
-
-/**
- * The brief's parts for a cut function. With `inputs` the caller said who wrote
- * what. Without them (a caller that cannot tell), the prompt text goes whole as
- * SOCIA's guidance and nothing is the person's words. `reference` adds the
- * person's choice to follow a reference video.
- */
-export function cutBrief(prompt: string | null, inputs: CutKnowledgeInputs | undefined, reference: boolean): BriefParts | null {
-  const chosen = [inputs?.chosen, reference ? "Follow the reference video they added: its structure, pacing and look." : null].map(text).filter(Boolean).join("\n") || null;
-  const parts: BriefParts = inputs
-    ? { prompt: text(inputs.typed), chosen, guide: text(inputs.guide) }
-    : { prompt: null, chosen, guide: text(prompt) };
-  return parts.prompt || parts.chosen || parts.guide ? parts : null;
+export function cutBrief(parts: BriefParts | null | undefined, reference: boolean): BriefParts | null {
+  const chosen = [parts?.chosen, reference ? "Follow the reference video they added: its structure, pacing and look." : null].map(text).filter(Boolean).join("\n") || null;
+  const out: BriefParts = { prompt: text(parts?.prompt), expanded: text(parts?.expanded), chosen, guide: text(parts?.guide) };
+  return out.prompt || out.expanded || out.chosen || out.guide ? out : null;
 }
 
 /** Deps over the store for this brand; the brand's style comes from what the cut already read. */

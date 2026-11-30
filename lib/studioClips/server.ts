@@ -770,7 +770,7 @@ export async function buildFromBrief(client: Supa, args: {
   reference: { name: string; breakdown: ReferenceBreakdown; brief: string } | null;
   preset?: { style: EdlStyle; width: number; height: number } | null;
   voiceover?: VoiceoverAsk;
-  /** Who wrote which part of `prompt`, and the brand's pattern scope, for the editing knowledge (lib/editingKnowledge/cut.ts). Read only with EDITING_KNOWLEDGE=1. */
+  /** Whether the person chose this cut's look, and the brand's pattern scope, for the editing knowledge (lib/editingKnowledge/cut.ts). Read only with EDITING_KNOWLEDGE=1. */
   knowledge?: CutKnowledgeInputs;
 }): Promise<StudioBuild> {
   const { ownerId, wsId, project, acct, prompt, reference, preset } = args;
@@ -801,8 +801,8 @@ export async function buildFromBrief(client: Supa, args: {
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
   // The brand's editing knowledge, only with EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts); off, the cut is made exactly as before.
-  // Only what the person typed is their words; SOCIA's style lines appended to `prompt` go as its guidance (cut.ts cutBrief).
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(prompt, args.knowledge, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id });
+  // The same parts: `prompt` and `chosen` are the person's; `expanded` and `guide` go as SOCIA's guidance (cut.ts cutBrief).
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
