@@ -17,7 +17,7 @@
 //     "understand" and "brief" routes, which count on the plan as they do
 //     there), then quickLook.
 // Either way the look goes on, the music the person picked goes in with the
-// cuts on its beat, the graphics its own words support are placed
+// cuts on its beat, the graphics (when the control or a chosen style turns them on) are placed
 // (lib/studioClips/scenes.ts), and the video is rendered in this browser and
 // watched (components/studio/renderBuild.ts). ClipsStudio owns the uploads.
 // Every step shows what was really measured; a step with nothing to report
@@ -288,14 +288,12 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [customize, setCustomize] = useState(false);
   const footageCount = locals.filter((l) => l.phase !== "error" && l.phase !== "duplicate").length;
   const promptIsSocias = Boolean(sociaText({ box: prompt, helped: wrote }));
-  // What the person typed themselves: the text in the box, or what they had typed before SOCIA wrote it.
-  const ownWordsTyped = sociaText({ box: prompt, helped: wrote })?.before ?? prompt;
   const rec = useMemo(() => recommend({
-    prompt, promptBy: promptIsSocias ? "socia" : "person", asked: ownWordsTyped,
+    prompt, promptBy: promptIsSocias ? "socia" : "person",
     style: handed?.style ?? null,
     reference: ref ? { durationSec: ref.durationSec, cuts: ref.cuts, speech: Boolean(ref.words?.length) } : null,
     clips: footageCount ? { count: footageCount } : null,
-  }), [prompt, promptIsSocias, ownWordsTyped, handed?.style, ref, footageCount]);
+  }), [prompt, promptIsSocias, handed?.style, ref, footageCount]);
   const creative: Creative = settingsInForce(rec.creative, mine);
   const setSetting = <K extends CreativeKey>(k: K, v: Creative[K]) => setMine((m) => ({ ...m, [k]: v }));
   const resetSettings = () => { setMine({}); setLookPicked(false); };

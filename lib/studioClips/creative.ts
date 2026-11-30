@@ -57,9 +57,9 @@ export type Creative = {
 export type CreativeKey = keyof Creative;
 
 /**
- * Graphics start off: picture graphics go in only when the prompt, a chosen style or the person asks for them
+ * Graphics start off: picture graphics go in only from the graphics control or a style the person chose
  * (Noah's editor brief, 2026-11-29: a cut asked for one line and captions came back with a drawn picture card
- * nobody asked for). Until then the default was "A few".
+ * nobody asked for). Until then the default was "A few". Words never switch them (Noah, 2026-11-30).
  */
 export const DEFAULT_CREATIVE: Creative = {
   pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "off", durationSec: 0, aspect: "9:16", music: "pick",
@@ -67,8 +67,8 @@ export const DEFAULT_CREATIVE: Creative = {
 
 /**
  * Whether the one-drop video draws pictures of what is said (the /visuals step in components/studio/QuickEdit.tsx):
- * only when graphics are on (the person, a style or the prompt asked for them; they start off) and the clips have
- * words to draw from. Pure.
+ * only when graphics are on (the graphics control or a chosen style turned them on; they start off) and the clips
+ * have words to draw from. Pure.
  */
 export const wantsPictures = (c: Pick<Creative, "graphics">, anyWords: boolean): boolean => c.graphics !== "off" && anyWords;
 
@@ -97,12 +97,6 @@ export type RecommendInput = {
   prompt?: string;
   /** whose the text in the prompt box is: SOCIA's when it is the prompt helper's or a handed-over brief, unchanged (briefRequest.ts sociaText) */
   promptBy?: "person" | "socia";
-  /**
-   * What the person asked of this video in their own words (askedOf in lib/studioClips/briefParts.ts): the only text
-   * that turns picture graphics on or off. When not given it is the prompt while the prompt is the person's, and
-   * nothing while it is SOCIA's (promptBy "socia").
-   */
-  asked?: string | null;
   /** a creative style chosen in Ask SOCIA */
   style?: CreativeStyle | null;
   /** the reference video, as SOCIA read it: its length, its cuts, whether anyone speaks in it */
@@ -122,36 +116,11 @@ export function styleSettings(style: CreativeStyle | null | undefined): Partial<
   return { pace: d.pace, focus: d.lead, graphics: d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some" };
 }
 
-// What counts as graphics in a request. Drawn things only: "pictures", "images" and "visuals" are as often the
-// person's own footage ("a reel from these pictures", "keep the visuals clean") and count only after "add" or "draw".
-const GFX = String.raw`(?:motion graphics|graphics?|animations?|icons?|infographics?|diagrams?|charts?|graphs?|illustrations?)`;
-const PIX = String.raw`(?:pictures?|images?|visuals?)`;
-/** Up to three words between a verb and its object, never across a comma or a second instruction. */
-const GAP = String.raw`(?:\s+(?!(?:add|use|with|include|draw|but|then)\b)[\w'’-]+){0,3}`;
-const REFUSED = new RegExp(String.raw`\b(?:no|zero|without|skip|leave out|never|(?:do not|don['’]?t|doesn['’]?t)\s+(?:want|need|use|add|include|put|like))${GAP}\s+(?:${GFX}|${PIX})\b`);
-const ANIMATED = new RegExp(String.raw`\b(?:(?:add|use|include|with|want|need|put in|throw in)${GAP}\s+(?:motion graphics|animations?|animated (?:graphics|icons|charts?|numbers|infographics?|diagrams?|illustrations?))|(?:lots|plenty|loads) of (?:motion graphics|graphics|animations)|(?:some|a few) (?:motion graphics|animations)|animat(?:e|ing)\s+(?!(?:the\s+|my\s+|your\s+)?(?:captions?|subtitles?|text|words|transitions?|cuts?)\b)[\w'’-]+)`);
-const SOME = new RegExp(String.raw`\b(?:(?:add|use|include|with|want|need|put in|throw in|draw)${GAP}\s+${GFX}|(?:add|draw|insert|overlay)${GAP}\s+${PIX}|(?:some|a few) ${GFX})\b`);
-
-/**
- * Picture graphics from the person's own words: off, lots or a few, only for an explicit instruction
- * (docs/editor/CREATIVE_DECISIONS.md R1, R7, section 9: words match only to recognise one; when not certain,
- * nothing). A refusal is read first and never turns them on. Until 2026-11-30 any of "pictures", "visuals" or
- * "animated" anywhere turned them on: "keep the visuals clean" and "a reel from these pictures" drew pictures.
- */
-export function graphicsFrom(a: string, out: Partial<Creative>, said: string[]): void {
-  if (has(a, REFUSED)) { out.graphics = "off"; said.push("no graphics"); }
-  else if (has(a, ANIMATED)) { out.graphics = "lots"; said.push("animated graphics"); }
-  else if (has(a, SOME)) { out.graphics = "some"; said.push("graphics"); }
-}
-
 /** SOCIA's recommended settings, and the reason for each one it sets. Only settings with a reason are set. */
 export function recommend(input: RecommendInput): Recommendation {
   const out: Partial<Creative> = {};
   const reasons: string[] = [];
   const p = (input.prompt ?? "").toLowerCase();
-  // Picture graphics follow only the person's own words: never the text SOCIA wrote into the box.
-  const a = (input.asked !== undefined ? input.asked ?? "" : input.promptBy === "socia" ? "" : input.prompt ?? "").toLowerCase();
-  const own = a === p;
 
   // A style chosen in Ask SOCIA: its pace, its lead and how much it animates.
   if (input.style) {
@@ -179,7 +148,8 @@ export function recommend(input: RecommendInput): Recommendation {
     if (ref.speech) { out.captions = "highlight"; reasons.push("Captions on the key words, because someone speaks in the reference."); }
   }
 
-  // The prompt's own words win over both.
+  // The prompt's own words win over both. Never graphics: they come only from the graphics control or a chosen
+  // style, never from words (Noah, 2026-11-30; docs/editor/CREATIVE_DECISIONS.md section 11).
   if (p) {
     const said: string[] = [];
     if (has(p, /\b(fast|quick|energetic|hype|punchy|snappy|high[- ]energy)\b/)) { out.pace = "fast"; said.push("a fast pace"); }
@@ -193,7 +163,6 @@ export function recommend(input: RecommendInput): Recommendation {
     if (has(p, /\bsmooth transitions?\b|\bsmooth\b/)) { out.transition = "fade"; said.push("smooth transitions"); }
     else if (has(p, /\bwhip/)) { out.transition = "whip"; said.push("whip transitions"); }
     else if (has(p, /\bhard cuts?\b|\bjump cuts?\b/)) { out.transition = "cut"; said.push("hard cuts"); }
-    if (own) graphicsFrom(a, out, said);
     if (has(p, /\b(product|screen recording|demo|close[- ]ups?)\b/)) { out.focus = "screen"; said.push("the product in front"); }
     const secs = p.match(/\b(\d{1,2})\s*(?:-|to)?\s*(?:s|secs?|seconds?)\b/);
     if (secs) {
@@ -201,12 +170,6 @@ export function recommend(input: RecommendInput): Recommendation {
       if (n >= 5 && n <= 90) { out.durationSec = DURATIONS.filter((d) => d > 0).reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)); said.push(`about ${out.durationSec} seconds`); }
     }
     if (said.length) reasons.push(`${input.promptBy === "socia" ? "From the prompt SOCIA wrote" : "From your prompt"}: ${said.join(", ")}.`);
-  }
-  // The person's own words, when they are not the text in the box (it is SOCIA's): graphics only.
-  if (a && !own) {
-    const said: string[] = [];
-    graphicsFrom(a, out, said);
-    if (said.length) reasons.push(`From your own words: ${said.join(", ")}.`);
   }
 
   // One talking clip: the person leads, unless something above said otherwise.

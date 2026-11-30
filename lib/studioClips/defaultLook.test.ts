@@ -120,9 +120,11 @@ describe("the repro (A12): what a NEW cut from that brief gets", () => {
     expect(edl.scenes ?? []).toEqual([]);
     expect(DEFAULT_CREATIVE.graphics).toBe("off");
     expect(wantsPictures(settingsInForce(recommend({ prompt: BRIEF }).creative, {}), true)).toBe(false);
-    expect(wantsPictures(settingsInForce(recommend({ prompt: "add some pictures of the places I talk about" }).creative, {}), true)).toBe(true);
-    expect(wantsPictures(settingsInForce(recommend({ prompt: "lots of motion graphics" }).creative, {}), false)).toBe(false);
-    expect(recommend({ prompt: "no graphics please" }).creative.graphics).toBe("off");
+    // Words never switch graphics (2026-11-30): only the graphics control or a chosen style does.
+    expect(wantsPictures(settingsInForce(recommend({ prompt: "add some pictures of the places I talk about" }).creative, {}), true)).toBe(false);
+    expect(wantsPictures(settingsInForce(recommend({ prompt: BRIEF }).creative, { graphics: "some" }), true)).toBe(true);
+    expect(wantsPictures(settingsInForce(recommend({ prompt: BRIEF }).creative, { graphics: "lots" }), false)).toBe(false);
+    expect(recommend({ prompt: "no graphics please" }).creative.graphics).toBeUndefined();
   });
   it("the account-style block never tells the model the page colour as a text background", () => {
     expect(BRIEF).toContain("Your colours: text #F2F1EC, key words in #B29377.");
@@ -552,13 +554,12 @@ describe("the rules about words on screen read only the person's own request (P2
     expect(keepPersonLines(gone, said, askedOf({ prompt: 'Open on "Best pizza in town".' })).text.map((t) => t.text)).toEqual(["Best pizza in town"]);
   });
 
-  it("picture graphics follow the person's words, never the text SOCIA wrote into the box", () => {
+  it("picture graphics never follow words, the person's or the text SOCIA wrote into the box", () => {
     const g = (input: Parameters<typeof recommend>[0]) => settingsInForce(recommend(input).creative, {}).graphics;
-    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "socia", asked: "make it fun" })).toBe("off");
     expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "socia" })).toBe("off");
-    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "person" })).toBe("some");
-    expect(g({ prompt: "Lots of motion graphics, fast.", promptBy: "socia", asked: "add some pictures" })).toBe("some");
-    expect(recommend({ prompt: "Lots of motion graphics, fast.", promptBy: "socia", asked: "add some pictures" }).reasons).toContain("From your own words: graphics.");
+    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "person" })).toBe("off");
+    expect(g({ prompt: "Lots of motion graphics, fast.", promptBy: "socia" })).toBe("off");
+    expect(recommend({ prompt: "Lots of motion graphics, fast.", promptBy: "person" }).reasons.join(" ")).not.toMatch(/graphics/i);
     expect(recommend({ prompt: "Make it fast.", promptBy: "socia" }).creative.pace).toBe("fast");
   });
 

@@ -212,8 +212,11 @@ call is made in it.
 Noah, 2026-11-30: captions, headlines, text overlays, end cards, graphics, animations, typography, capitalisation
 and key-word highlighting are independent creative properties. The editing model interprets the person's words;
 the editing engine executes the structured decisions it returns. A request about one property says nothing about
-the others. No keyword detector decides any of them: the ones for "no text" and for case were removed in step S1,
-and nothing replaces them.
+the others. No keyword detector decides any of them in the cut: the ones for "no text" and for case were removed in
+step S1, the one for graphics (`graphicsFrom`) on 2026-11-30, and nothing replaces them. One older word rule is
+left, outside the cut: `recommend` in `lib/studioClips/creative.ts` still reads a few caption words ("no captions",
+"bold captions", "word by word") into the editor's settings, which the person sees and can change before the cut
+is made (see below).
 
 The rule, as the model reads it: `BRIEF_CUT_RULES` in `lib/studioClips/analysis.ts` (a cut from a brief) and the
 rules of `SYSTEM` in `lib/studioClips/instructModel.ts` (Tell SOCIA). The person's words arrive under "The person's
@@ -230,7 +233,7 @@ What the cut model's structured output can say today, field by field. The model 
 | Headlines (the opening line) | `text[]` with `role: "opening"` | `text[]` (`EdlText`, role `opening`) | Yes: present or absent, the words, the times. Not its look or place (`presetId`, `slot` are not in the schema; SOCIA picks the preset from the role and the line) |
 | Text overlays (other lines) | `text[]` with `role: "mid"` or `"cta"` | `text[]` | Yes: present or absent, the words, the times. Not look or place, as above |
 | End card | `endCard: { location, cta }` | `endCard` (`EndCard`) | Yes: on (a place or an ask) or off (both ""), and its words. Not its look (`look` is not in the schema); the site always comes from the brand |
-| Graphics (picture cards) | none | `scenes`, `scenesBehind`, `scenesSplit`, `scenesSkin`, `scenesSound` | No. Graphic scenes come from the editor's graphics setting (`Creative.graphics`, `lib/studioClips/creative.ts`), never from the model |
+| Graphics (picture cards) | none | `scenes`, `scenesBehind`, `scenesSplit`, `scenesSkin`, `scenesSound` | No. Graphic scenes come from the editor's graphics setting (`Creative.graphics`, `lib/studioClips/creative.ts`), never from the model and never from words. The setting is off for a new cut and comes on only from the graphics control, or from a style or direction the person chose (`styleSettings`, its `animation`: none is off, subtle is a few, lots is lots) |
 | Animations | none (`segments[].transition` is the join between shots, not an animation of text or graphics) | caption animation in `style` and `theme`; scenes always animate | No |
 | Typography (font, size, weight, box) | none (`style` is in `RawEdl` but not in the schema) | `style` (`EdlStyle`), `theme`, text `presetId` | No |
 | Capitalisation | only the letters written in `text[].text` | text `presetId` (a preset may set capitals), `style.captions.uppercase`, end-card look | Partly: the model can write a line in the person's case, but a preset or the caption style can still set it in capitals; captions and the end card it cannot set |
@@ -240,10 +243,13 @@ What the cut model's structured output can say today, field by field. The model 
 graphics the engine can draw (`EdlScene`, `lib/studioClips/scenes.ts`) are animated cards by design; there is no
 static kind and no motion switch on them. The editor's graphics setting has only off, some and lots.
 
-The existing picture-graphics rule stays as reviewed: `graphicsFrom` in `lib/studioClips/creative.ts` reads the
-person's own words for an explicit request about picture graphics (off, a few, lots), a refusal first, under R7.
-Not changed here: `recommend` in the same file still reads a few caption words ("no captions", "bold captions",
-"word by word") from the prompt into the editor's settings.
+Graphics are never switched from words (Noah, 2026-11-30). `graphicsFrom` and its patterns were removed from
+`lib/studioClips/creative.ts`: `recommend` no longer reads the prompt for graphics in either direction, and gives no
+"From your prompt" or "From your own words" reason about them. Graphics come only from structured choices: the
+graphics control in the editor (off, a few, lots), or a style or direction the person chose (`styleSettings`, from
+`directionFor` in `lib/studioClips/editDirection.ts`). A sentence about graphics, on or off, stays with the model
+cases below. Not changed here: `recommend` still reads pace, colour, caption, transition, focus and length words
+from the prompt into the editor's settings; the person sees each one with its reason and can change it.
 
 Tell SOCIA (`instructModel.ts`) can already change more of these after a cut, through its operations: `captions`
 on or off, `caption_style` (font, size, position, case, animation, highlight colour, key words on or off), `text_add`, `text_edit`,
