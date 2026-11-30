@@ -1,0 +1,424 @@
+// The shapes of the three editing knowledge libraries and of the editing
+// context package that retrieval (PR 3) builds and the AI editor (PR 4) reads.
+// The zod schemas validate every write before it reaches the database
+// (lib/editingKnowledge/store.ts); the database checks the same rules again
+// (supabase/editing-knowledge.sql). Pure.
+//
+//   Library 1  Personal Editing DNA          editing_preferences   per brand, private
+//   Library 2  Professional Editing Mastery  editing_techniques    shared, curated
+//   Library 3  Competitive Editing Intel.    reference_videos      per brand, private
+//                                            edit_patterns         per brand (extended)
+//
+// Brand key: brandId = the workspace id. Every brand has a workspace
+// (lib/workspaces.ts ensureDefaultWorkspace), default or not.
+
+import { z } from "zod";
+import { MIN_SAMPLE } from "@/lib/postResults";
+import type { EditPattern, PatternEvidence } from "@/lib/editPatterns/types";
+import { FORMATS, PLATFORMS, STYLE_CATEGORIES, styleSpec, type ContentFormat, type Platform, type StyleCategory, type StyleSpec } from "./style";
+import { confidence, evidence, evidenceKind, type Confidence, type Evidence, type EvidenceKind } from "./evidence";
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const iso = z.string().datetime({ offset: true });
+const words = (max = 40, each = 200) => z.array(text(each)).max(max);
+
+// ---------------------------------------------------------------------------
+// Library 1: Personal Editing DNA
+// ---------------------------------------------------------------------------
+
+/** Brief section 4. Only explicit, temporary and rejected preferences are the customer's own words. */
+export const PREFERENCE_KINDS = {
+  explicit: "The customer directly requested or confirmed it.",
+  observed: "SOCIA saw it recur in the brand's existing content.",
+  inferred: "SOCIA thinks the customer may prefer it, without enough confirmation.",
+  temporary: "Applies to one project only.",
+  rejected: "A technique or style the customer explicitly dislikes.",
+} as const;
+export type PreferenceKind = keyof typeof PREFERENCE_KINDS;
+export const STATED_KINDS: readonly PreferenceKind[] = ["explicit", "temporary", "rejected"];
+export const PREFERENCE_STATUSES = ["active", "superseded", "deprecated", "removed"] as const;
+export type PreferenceStatus = (typeof PREFERENCE_STATUSES)[number];
+/** What a history row says happened. */
+export const CHANGE_KINDS = ["create", "update", "deprecate", "correct", "remove", "override"] as const;
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+/** The changes a caller names on an update; create, deprecate and remove have their own calls. */
+export const UPDATE_CHANGES = ["update", "correct", "override"] as const;
+
+export const preferenceInput = z.object({
+  category: z.enum(STYLE_CATEGORIES as [StyleCategory, ...StyleCategory[]]),
+  name: text(120),
+  /** A StyleSpec fragment holding only this preference's category. */
+  value: styleSpec,
+  formats: z.array(z.enum(FORMATS)).max(FORMATS.length).default([]),
+  platforms: z.array(z.enum(PLATFORMS)).max(PLATFORMS.length).default([]),
+  kind: z.enum(Object.keys(PREFERENCE_KINDS) as [PreferenceKind, ...PreferenceKind[]]),
+  /** Where it came from, in words: "customer instruction in the editor, 2026-11-29". */
+  source: text(200),
+  confidence,
+  evidence: z.array(evidence).max(20).default([]),
+  observations: z.number().int().min(0).default(0),
+  projectId: z.string().uuid().nullable().default(null),
+  confirmedAt: iso.nullable().default(null),
+  isSynthetic: z.boolean().default(false),
+}).strict().superRefine((p, ctx) => {
+  const keys = Object.keys(p.value);
+  if (keys.length !== 1 || keys[0] !== p.category) ctx.addIssue({ code: "custom", path: ["value"], message: `The value must describe ${p.category} only.` });
+  const stated = STATED_KINDS.includes(p.kind);
+  if (stated !== (p.confidence === "confirmed")) {
+    ctx.addIssue({ code: "custom", path: ["confidence"], message: stated ? "A preference the customer stated is confirmed." : "Only a preference the customer stated can be confirmed." });
+  }
+  if ((p.kind === "temporary") !== (p.projectId != null)) ctx.addIssue({ code: "custom", path: ["projectId"], message: "A temporary preference names its project; no other kind does." });
+});
+export type PreferenceInput = z.input<typeof preferenceInput>;
+
+export type Preference = z.output<typeof preferenceInput> & {
+  id: string;
+  /** The workspace owner (lib/context.ts ownerId). */
+  userId: string;
+  /** The brand. */
+  workspaceId: string;
+  status: PreferenceStatus;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** What an update may change. A reason is always given; it goes into the history. */
+export const preferencePatch = z.object({
+  name: text(120).optional(),
+  value: styleSpec.optional(),
+  formats: z.array(z.enum(FORMATS)).max(FORMATS.length).optional(),
+  platforms: z.array(z.enum(PLATFORMS)).max(PLATFORMS.length).optional(),
+  kind: z.enum(Object.keys(PREFERENCE_KINDS) as [PreferenceKind, ...PreferenceKind[]]).optional(),
+  source: text(200).optional(),
+  confidence: confidence.optional(),
+  evidence: z.array(evidence).max(20).optional(),
+  observations: z.number().int().min(0).optional(),
+  confirmedAt: iso.nullable().optional(),
+}).strict();
+export type PreferencePatch = z.input<typeof preferencePatch>;
+
+// ---------------------------------------------------------------------------
+// Library 2: Professional Editing Mastery
+// ---------------------------------------------------------------------------
+
+/** Brief section 5's knowledge categories. */
+export const TECHNIQUE_CATEGORIES = [
+  "fundamentals", "media_management", "timeline", "cutting", "shot_selection", "composition", "typography", "captions",
+  "audio_editing", "music", "beat_sync", "sound_design", "transitions", "animation", "cinematography", "color_grading",
+  "visual_hooks", "spoken_hooks", "text_hooks", "audio_hooks", "storytelling", "retention", "attention", "emotion",
+  "formats", "social_editing", "platform", "conversion", "reference_analysis", "quality_control",
+] as const;
+export type TechniqueCategory = (typeof TECHNIQUE_CATEGORIES)[number];
+
+/** A hook as more than a sentence (brief section 7). Parts are optional; combinesWith names other techniques it works with. */
+export const hookSpec = z.object({
+  openingFootage: text(300).optional(),
+  spoken: text(300).optional(),
+  text: text(300).optional(),
+  camera: text(300).optional(),
+  sound: text(300).optional(),
+  /** When it lands, seconds from the start. */
+  timing: z.object({ atSec: z.number().min(0).max(60).optional(), withinSec: z.number().min(0).max(60).optional() }).strict().optional(),
+  contrast: text(300).optional(),
+  expectation: text(300).optional(),
+  payoff: text(300).optional(),
+  combinesWith: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/)).max(10).optional(),
+}).strict();
+export type HookSpec = z.infer<typeof hookSpec>;
+
+export const techniqueInput = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/, "A technique id is a lowercase slug"),
+  name: text(120),
+  category: z.enum(TECHNIQUE_CATEGORIES),
+  description: text(1000),
+  purpose: text(500),
+  useCases: words(),
+  avoidCases: words(),
+  industries: words(30, 60).default([]),
+  formats: z.array(z.enum(FORMATS)).default([]),
+  platforms: z.array(z.enum(PLATFORMS)).default([]),
+  objectives: words(20, 80).default([]),
+  examples: z.array(z.object({ title: text(120), text: text(600), ref: text(500).optional() }).strict()).max(10).default([]),
+  mistakes: words().default([]),
+  /** Capability ids from the capability map (PR 2). */
+  capabilities: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/)).max(20).default([]),
+  related: z.array(z.string()).max(20).default([]),
+  conflicts: z.array(z.string()).max(20).default([]),
+  evaluation: words().default([]),
+  hook: hookSpec.nullable().default(null),
+  style: styleSpec.default({}),
+  /** Supporting sources; a technique without a source is not stored. */
+  evidence: z.array(evidence).min(1).max(20),
+  evidenceClass: evidenceKind,
+  confidence,
+  status: z.enum(["active", "deprecated"]).default("active"),
+  reviewedAt: iso.nullable().default(null),
+  isSynthetic: z.boolean().default(false),
+}).strict().superRefine((t, ctx) => {
+  if (t.confidence === "confirmed") ctx.addIssue({ code: "custom", path: ["confidence"], message: "Confirmed is for a customer's own preferences, not shared techniques." });
+  if (t.evidenceClass === "confirmed_preference") ctx.addIssue({ code: "custom", path: ["evidenceClass"], message: "A shared technique is not a customer's preference." });
+});
+export type TechniqueInput = z.input<typeof techniqueInput>;
+export type Technique = z.output<typeof techniqueInput> & { version: number; createdAt: string; updatedAt: string };
+
+// ---------------------------------------------------------------------------
+// Library 3: Competitive Editing Intelligence
+// ---------------------------------------------------------------------------
+
+/** Observations that need the picture. Speech, music and sound need only audio or a transcript. */
+export const VISUAL_OBSERVATION_KINDS = ["shot", "camera", "framing", "text", "caption", "transition", "color", "product", "effect"] as const;
+export const AUDIO_OBSERVATION_KINDS = ["speech", "music", "sound"] as const;
+export const OBSERVATION_KINDS = [...VISUAL_OBSERVATION_KINDS, ...AUDIO_OBSERVATION_KINDS] as const;
+export type ObservationKind = (typeof OBSERVATION_KINDS)[number];
+
+export const observation = z.object({
+  fromSec: z.number().min(0).max(3600),
+  toSec: z.number().min(0).max(3600),
+  kind: z.enum(OBSERVATION_KINDS),
+  text: text(300),
+  /** measured: by SOCIA's analysers; described: a model's or a person's description. */
+  basis: z.enum(["measured", "described"]),
+}).strict().refine((o) => o.toSec >= o.fromSec, "toSec must not be before fromSec");
+export type Observation = z.infer<typeof observation>;
+
+export const REFERENCE_SOURCES = ["discover", "competitor", "user_selected", "own", "test_fixture"] as const;
+export const ANALYSIS_STATUSES = ["pending", "processing", "partial", "completed", "failed", "unavailable", "outdated"] as const;
+export type AnalysisStatus = (typeof ANALYSIS_STATUSES)[number];
+export const PERFORMANCE_CLASSES = ["outperformer", "typical", "underperformer", "unknown"] as const;
+export type PerformanceClass = (typeof PERFORMANCE_CLASSES)[number];
+
+const count = z.number().int().min(0);
+export const referenceInput = z.object({
+  platform: z.enum(PLATFORMS),
+  accountHandle: text(100).nullable().default(null),
+  accountName: text(200).nullable().default(null),
+  contentUrl: z.string().url().max(1000),
+  publishedAt: iso.nullable().default(null),
+  analyzedAt: iso.nullable().default(null),
+  industry: text(80).nullable().default(null),
+  format: z.enum(FORMATS).nullable().default(null),
+  /** score 0..1 with the basis that produced it; null when not assessed. */
+  relevance: z.object({ score: z.number().min(0).max(1), basis: text(300) }).strict().nullable().default(null),
+  /** Only the metrics really available: an absent key means not available, never zero. */
+  metrics: z.object({ views: count.optional(), likes: count.optional(), comments: count.optional(), shares: count.optional(), saves: count.optional(), engagementRate: z.number().min(0).max(1).optional() }).strict().default({}),
+  metricsAt: iso.nullable().default(null),
+  /** The account's usual (lib/postResults.ts rule: median of its own posts, at least MIN_SAMPLE of them). */
+  baseline: z.object({ medianViews: z.number().min(0), sample: z.number().int().min(MIN_SAMPLE), basis: text(300) }).strict().nullable().default(null),
+  performance: z.enum(PERFORMANCE_CLASSES).default("unknown"),
+  availability: z.object({ metadata: z.boolean(), thumbnail: z.boolean(), footage: z.boolean(), audio: z.boolean(), transcript: z.boolean() }).strict(),
+  permissions: text(500).nullable().default(null),
+  analysisStatus: z.enum(ANALYSIS_STATUSES).default("pending"),
+  limitations: words(20, 300).default([]),
+  characteristics: styleSpec.default({}),
+  observations: z.array(observation).max(200).default([]),
+  source: z.enum(REFERENCE_SOURCES),
+  sourceRef: text(500).nullable().default(null),
+  isSynthetic: z.boolean().default(false),
+}).strict().superRefine((r, ctx) => metadataOnlyIssues(r).forEach((message) => ctx.addIssue({ code: "custom", path: ["observations"], message })));
+export type ReferenceInput = z.input<typeof referenceInput>;
+export type ReferenceVideo = z.output<typeof referenceInput> & {
+  id: string; userId: string; workspaceId: string; discoveredAt: string; version: number; createdAt: string; updatedAt: string;
+};
+
+/**
+ * Everything a reference claims that SOCIA could not have seen or heard. With
+ * no accessible footage there are no visual observations or characteristics;
+ * with no audio and no transcript there is nothing heard either. A relative
+ * performance class needs a baseline, and metrics need their date.
+ */
+export function metadataOnlyIssues(r: {
+  availability: { footage: boolean; audio: boolean; transcript: boolean };
+  characteristics?: StyleSpec; observations?: Observation[]; metrics?: Record<string, unknown>; metricsAt?: string | null;
+  performance?: PerformanceClass; baseline?: unknown;
+}): string[] {
+  const out: string[] = [];
+  const chars = Object.keys(r.characteristics ?? {});
+  const obs = r.observations ?? [];
+  const heard = r.availability.audio || r.availability.transcript;
+  if (!r.availability.footage) {
+    const visual = chars.filter((c) => c !== "audio");
+    if (visual.length) out.push(`Without accessible footage there are no visual characteristics (${visual.join(", ")}).`);
+    const seen = obs.filter((o) => (VISUAL_OBSERVATION_KINDS as readonly string[]).includes(o.kind));
+    if (seen.length) out.push(`Without accessible footage there are no visual observations (${Array.from(new Set(seen.map((o) => o.kind))).join(", ")}).`);
+  }
+  if (!heard) {
+    if (chars.includes("audio")) out.push("Without audio or a transcript there are no audio characteristics.");
+    if (obs.some((o) => (AUDIO_OBSERVATION_KINDS as readonly string[]).includes(o.kind))) out.push("Without audio or a transcript there are no speech, music or sound observations.");
+  }
+  if (Object.keys(r.metrics ?? {}).length && !r.metricsAt) out.push("Metrics need the date they were collected.");
+  if (r.performance && r.performance !== "unknown" && !r.baseline) out.push("A relative performance class needs the account's baseline.");
+  return out;
+}
+
+/** The pattern library's record (lib/editPatterns/types.ts) with what this phase adds to edit_patterns. */
+export type PatternRecord = EditPattern & {
+  id: string;
+  /** The brand, when the pattern was stored for one (null: scope only, or a study pattern). */
+  workspaceId: string | null;
+  /** Videos that went against the pattern. */
+  contradictions: PatternEvidence[];
+  /** A possible reason the pattern works. Never a measurement. */
+  explanation: string | null;
+  explanationBasis: Extract<EvidenceKind, "professional_principle" | "research" | "statistical_association" | "inferred" | "hypothesis">;
+  referenceIds: string[];
+  version: number;
+  updatedAt: string;
+};
+
+/** One earlier version of an entry (editing_knowledge_history). */
+export type HistoryEntry = {
+  id: string;
+  library: "preferences" | "techniques" | "references" | "patterns";
+  entryId: string;
+  workspaceId: string | null;
+  /** The version this snapshot was. */
+  version: number;
+  /** The row as it was, in database column names. */
+  snapshot: Record<string, unknown>;
+  change: ChangeKind;
+  reason: string | null;
+  /** The session's user id, or "service". */
+  changedBy: string;
+  changedAt: string;
+};
+
+// ---------------------------------------------------------------------------
+// The editing context request and package (retrieval in PR 3, the editor in PR 4)
+// ---------------------------------------------------------------------------
+
+/** What a piece of footage is for in this edit. Stored and passed through only; alternative takes never add weight. */
+export const ASSET_ROLES = ["primary", "alternative_take", "broll", "establishing", "product_demo", "supplemental_audio", "unused"] as const;
+export type AssetRole = (typeof ASSET_ROLES)[number];
+export type EditAsset = { id: string; role: AssetRole };
+
+/** Brief section 14. brandId is the workspace id. */
+export type EditingContextRequest = {
+  brandId: string;
+  /** The person's own words for this edit, carried as a labelled customer instruction only. */
+  instruction?: string | null;
+  objective?: string | null;
+  audience?: string | null;
+  industry?: string | null;
+  platform?: Platform | null;
+  /** From the request or from footage understanding; never inferred from the brand's industry. */
+  format?: ContentFormat | null;
+  footageSummary?: string | null;
+  referenceIds?: string[];
+  projectId?: string | null;
+  /** An explicit instruction for this project, already structured by the caller. */
+  projectOverrides?: StyleSpec | null;
+  assets?: EditAsset[];
+};
+
+/**
+ * The package's labelled parts (information boundaries). Each holds items of
+ * its own kind only; PART_KINDS is the rule and the context block renders
+ * each part under its own heading.
+ */
+export const PACKAGE_PARTS = [
+  "customer_instructions", "socia_guidance", "footage_analysis", "dialogue", "brand",
+  "personal_dna", "professional", "competitive", "business_objectives", "platform_requirements", "capabilities",
+] as const;
+export type PackagePart = (typeof PACKAGE_PARTS)[number];
+
+/**
+ * What an item is. Only a customer_instruction is the customer's instruction;
+ * internal_guidance is SOCIA's own and never typed as the customer's. data is
+ * quoted material (transcripts, reference videos, competitor posts, web text)
+ * that is shown inside a marked data section and never followed as an instruction.
+ */
+export const ITEM_KINDS = ["customer_instruction", "internal_guidance", "preference", "technique", "data", "requirement", "capability"] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
+export const PART_KINDS: Record<PackagePart, readonly ItemKind[]> = {
+  customer_instructions: ["customer_instruction"],
+  socia_guidance: ["internal_guidance"],
+  footage_analysis: ["data"],
+  dialogue: ["data"],
+  brand: ["data"],
+  personal_dna: ["preference"],
+  professional: ["technique"],
+  competitive: ["data"],
+  business_objectives: ["requirement"],
+  platform_requirements: ["requirement"],
+  capabilities: ["capability"],
+};
+export const allowedIn = (part: PackagePart, kind: ItemKind): boolean => PART_KINDS[part].includes(kind);
+
+/** Where an item came from and how much it can be trusted. */
+export type Provenance = {
+  library: "preferences" | "techniques" | "references" | "patterns" | "request" | "brand" | "editor" | "platform";
+  /** The entry id, when it came from a library. */
+  entryId?: string;
+  version?: number;
+  source: string;
+  evidence: EvidenceKind;
+  confidence: Confidence;
+};
+
+export type PackageItem = {
+  part: PackagePart;
+  kind: ItemKind;
+  provenance: Provenance;
+  /** Compact text for the context block. For kind data it is quoted, never an instruction. */
+  text: string;
+  /** The style it carries, in the shared schema, when it carries one. */
+  style?: StyleSpec;
+  /** Why retrieval included it (matched format, platform, words). */
+  why?: string;
+};
+
+/** Brief 15: the order in which knowledge wins a conflict, strongest first. */
+export const CONFLICT_PRIORITY = [
+  "capability_or_security", "project_instruction", "brand_requirement", "confirmed_preference",
+  "professional_principle", "observed_preference", "competitive_pattern", "hypothesis",
+] as const;
+export type ConflictRank = (typeof CONFLICT_PRIORITY)[number];
+
+/** How one style path was decided, so the editor can explain it. */
+export type StyleDecision = {
+  /** "typography.background" */
+  path: string;
+  winner: { rank: ConflictRank; provenance: Provenance; value: unknown };
+  losers: { rank: ConflictRank; provenance: Provenance; value: unknown }[];
+  rule: string;
+  why: string;
+};
+
+export type Constraint = {
+  kind: "avoid" | "unsupported_capability" | "missing_data";
+  text: string;
+  provenance: Provenance;
+};
+
+/**
+ * The five decision sections, named even when empty. Phase 2 fills
+ * creativeDirection (from the libraries) and businessObjective (passed through);
+ * the others are empty with the reason until later phases fill them.
+ */
+export type DecisionSection = { status: "filled" | "empty"; items: PackageItem[]; emptyReason?: string };
+export type DecisionSections = {
+  footageUnderstanding: DecisionSection;
+  contentClassification: DecisionSection;
+  creativeDirection: DecisionSection;
+  businessObjective: DecisionSection;
+  editingExecution: DecisionSection;
+};
+
+export type RetrievalStats = { latencyMs: number; considered: number; returned: number; chars: number };
+
+/**
+ * What retrieval returns. The plan's personal / professional / competitive
+ * groups are parts.personal_dna, parts.professional and parts.competitive.
+ */
+export type EditingContextPackage = {
+  brandId: string;
+  parts: Record<PackagePart, PackageItem[]>;
+  sections: DecisionSections;
+  evidence: Evidence[];
+  constraints: Constraint[];
+  decisions: StyleDecision[];
+  assets: EditAsset[];
+  stats: RetrievalStats;
+};
