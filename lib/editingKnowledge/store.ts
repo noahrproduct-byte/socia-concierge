@@ -10,6 +10,11 @@
 // = the workspace owner, both taken from the caller's context, never from the
 // request body. A context without a workspace gets nothing (no brand, no rows).
 //
+// Who made a change: an owner's own session is recorded by the database as
+// that person; when the client is the service role (an invited Admin or
+// Member), every write names the signed-in person (ctx.viewerId) in
+// change_by so the history records them instead of "service".
+//
 // The shared techniques and the history are server only (no browser session can
 // reach them), so those functions take the service-role client explicitly
 // (lib/supabase/service.ts createServiceClient). History of a per-brand entry
@@ -28,8 +33,12 @@ import type { StyleCategory } from "./style";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
 
-/** The part of the request context (lib/context.ts Ctx) the store needs. */
-export type BrandCtx = { client: Supa; ownerId: string; workspace: { id: string } | null };
+/**
+ * The part of the request context (lib/context.ts Ctx) the store needs.
+ * viewerId is the signed-in person; without it a service-role write is
+ * recorded as "service" (a job acting on its own).
+ */
+export type BrandCtx = { client: Supa; ownerId: string; workspace: { id: string } | null; viewerId?: string };
 
 export type StoreError = { ok: false; code: "no_brand" | "invalid" | "not_found" | "downgrade" | "db"; error: string };
 export type StoreResult<T> = { ok: true; data: T } | StoreError;
@@ -40,6 +49,8 @@ const DOWNGRADE = "A confirmed editing preference cannot be replaced by an obser
 function brand(ctx: BrandCtx): { owner: string; ws: string } | null {
   return ctx.workspace?.id && ctx.ownerId ? { owner: ctx.ownerId, ws: ctx.workspace.id } : null;
 }
+
+const actor = (ctx: Pick<BrandCtx, "viewerId">): string | null => ctx.viewerId || null;
 
 function dbError(e: { message?: string; code?: string } | null | undefined): StoreError {
   const message = e?.message ?? "unknown error";
@@ -138,7 +149,7 @@ export async function createPreference(ctx: BrandCtx, input: PreferenceInput, re
   const parsed = preferenceInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   const { data, error } = await ctx.client.from("editing_preferences")
-    .insert({ ...preferenceRow(parsed.data), user_id: b.owner, workspace_id: b.ws, change_reason: reason ?? null })
+    .insert({ ...preferenceRow(parsed.data), user_id: b.owner, workspace_id: b.ws, change_reason: reason ?? null, change_by: actor(ctx) })
     .select(PREF_COLS).single();
   if (error || !data) return dbError(error);
   return { ok: true, data: toPreference(data) };
@@ -181,7 +192,9 @@ export async function updatePreference(
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
   const now = cur.data;
-  // The database's rule (socia_ek_no_downgrade), checked first for a clear answer.
+  // The database's rule (socia_ek_no_downgrade), checked first for a clear
+  // answer. The database also refuses when an EARLIER version was stated (a
+  // step down through temporary first); that refusal maps to "downgrade" too.
   const stated = now.kind === "explicit" || now.kind === "rejected" || now.confidence === "confirmed";
   if (stated && (p.data.kind === "observed" || p.data.kind === "inferred")) {
     return fail("downgrade", DOWNGRADE);
@@ -206,7 +219,7 @@ async function writePreference(ctx: BrandCtx, id: string, row: Record<string, un
   if (!b) return fail("no_brand", "No brand is active.");
   if (!reason?.trim()) return fail("invalid", "Say why the preference changed; the history keeps the reason.");
   const { data, error } = await ctx.client.from("editing_preferences")
-    .update({ ...row, change_reason: reason.trim(), ...(change ? { change_kind: change } : {}) })
+    .update({ ...row, change_reason: reason.trim(), change_by: actor(ctx), ...(change ? { change_kind: change } : {}) })
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(PREF_COLS).maybeSingle();
   if (error) return dbError(error);
   if (!data) return fail("not_found", "That preference is not part of this brand.");
@@ -232,7 +245,7 @@ export async function saveReference(ctx: BrandCtx, input: ReferenceInput, reason
   if (existing.error) return dbError(existing.error);
   if (existing.data) return { ok: true, data: { ...toReference(existing.data), created: false } };
   const { data, error } = await ctx.client.from("reference_videos")
-    .insert({ ...referenceRow(parsed.data), user_id: b.owner, workspace_id: b.ws, change_reason: reason ?? null })
+    .insert({ ...referenceRow(parsed.data), user_id: b.owner, workspace_id: b.ws, change_reason: reason ?? null, change_by: actor(ctx) })
     .select(REF_COLS).single();
   if (error || !data) return dbError(error);
   return { ok: true, data: { ...toReference(data), created: true } };
@@ -286,6 +299,15 @@ export async function deprecateReference(ctx: BrandCtx, id: string, reason: stri
 export async function removeReference(ctx: BrandCtx, id: string): Promise<StoreResult<{ id: string }>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", "No brand is active.");
+  // A delete carries no values, so name the person first (the database records
+  // this as no change) for the removal's history to say who removed it.
+  const by = actor(ctx);
+  if (by) {
+    const stamp = await ctx.client.from("reference_videos").update({ change_by: by })
+      .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select("id").maybeSingle();
+    if (stamp.error) return dbError(stamp.error);
+    if (!stamp.data) return fail("not_found", "That reference is not part of this brand.");
+  }
   const { data, error } = await ctx.client.from("reference_videos").delete()
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select("id").maybeSingle();
   if (error) return dbError(error);
@@ -298,7 +320,7 @@ async function writeReference(ctx: BrandCtx, id: string, row: Record<string, unk
   if (!b) return fail("no_brand", "No brand is active.");
   if (!reason?.trim()) return fail("invalid", "Say why the reference changed; the history keeps the reason.");
   const { data, error } = await ctx.client.from("reference_videos")
-    .update({ ...row, change_reason: reason.trim(), change_kind: change })
+    .update({ ...row, change_reason: reason.trim(), change_kind: change, change_by: actor(ctx) })
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(REF_COLS).maybeSingle();
   if (error) return dbError(error);
   if (!data) return fail("not_found", "That reference is not part of this brand.");
@@ -330,7 +352,7 @@ export async function listTechniques(svc: Supa, filter: { category?: string; inc
  * the old one in the history with the reason.
  */
 export async function upsertTechnique(
-  svc: Supa, input: TechniqueInput, opts: { reason: string; change?: Extract<ChangeKind, "update" | "correct" | "override"> },
+  svc: Supa, input: TechniqueInput, opts: { reason: string; change?: Extract<ChangeKind, "update" | "correct" | "override">; by?: string },
 ): Promise<StoreResult<Technique & { created: boolean }>> {
   const parsed = techniqueInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
@@ -340,8 +362,8 @@ export async function upsertTechnique(
   if (cur.error) return dbError(cur.error);
   const { id, ...rest } = row;
   const res = cur.data
-    ? await svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update" }).eq("id", id).select(TECH_COLS).single()
-    : await svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim() }).select(TECH_COLS).single();
+    ? await svc.from("editing_techniques").update({ ...rest, change_reason: opts.reason.trim(), change_kind: opts.change ?? "update", change_by: opts.by || null }).eq("id", id).select(TECH_COLS).single()
+    : await svc.from("editing_techniques").insert({ ...row, change_reason: opts.reason.trim(), change_by: opts.by || null }).select(TECH_COLS).single();
   if (res.error || !res.data) return dbError(res.error);
   return { ok: true, data: { ...toTechnique(res.data), created: !cur.data } };
 }
@@ -360,14 +382,16 @@ const toHistory = (r: any): HistoryEntry => ({
 
 /**
  * The earlier versions of one entry, oldest first. For a brand's own entries
- * (preferences, references) `brandCtx` is required and only that brand's
- * history is returned; techniques have no brand.
+ * (preferences, references, patterns) `brandCtx` is required and only that
+ * brand's history is returned; techniques have no brand. A pattern's history
+ * row carries the brand from its workspace_id or its scope (the database
+ * fills it in, editing-knowledge.sql socia_ek_pattern_workspace).
  */
 export async function listHistory(
   svc: Supa, library: HistoryEntry["library"], entryId: string, brandCtx?: Pick<BrandCtx, "ownerId" | "workspace">,
 ): Promise<StoreResult<HistoryEntry[]>> {
   let q = svc.from("editing_knowledge_history").select(HIST_COLS).eq("library", library).eq("entry_id", entryId);
-  if (library === "preferences" || library === "references") {
+  if (library !== "techniques") {
     const ws = brandCtx?.workspace?.id;
     if (!ws || !brandCtx?.ownerId) return fail("no_brand", "A brand's history is read for that brand only.");
     q = q.eq("workspace_id", ws);

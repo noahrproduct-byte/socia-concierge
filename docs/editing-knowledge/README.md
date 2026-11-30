@@ -77,10 +77,23 @@ Every update bumps `version` in the database (trigger `ek_b_version`) and writes
 references are recorded too; `edit_patterns` records its updates only, because the niche scan replaces a
 brand's scan patterns wholesale on every run. The store asks for a reason on every change.
 
+Who made it: an owner's own session is recorded as `auth.uid()`, always (a session cannot name someone
+else). An invited Admin or Member acts through the service role, so the store names the signed-in person
+(`viewerId` from the request context) in the row's `change_by` column on every write, and the history
+records them; the column is cleared as the row is stored. Before deleting a reference the store first
+writes only `change_by` (the database treats that as no change: no version, no history) so the removal
+records the person too. A service-role write that names nobody (a job) is recorded as `service`.
+
+A pattern's history row carries its brand: `workspace_id`, or else the workspace its `scope` names
+(`owner:workspace`, or the owner's id for the default brand; `socia_ek_pattern_workspace`). History of
+preferences, references and patterns is read for one brand only.
+
 No silent downgrade: a trigger (`ek_a_no_downgrade`) refuses any update that turns an explicit,
 rejected or confirmed preference into an observed or inferred one, for every role including SOCIA's
-server. The store returns the same refusal with a clear message. An observation is stored beside a
-confirmed preference, never over it.
+server. It judges the row and its history, so stepping down first (explicit, then temporary for a
+project, then a lower confidence, then observed) is refused at the last step: once any version was
+stated, no later version is observed or inferred. The store returns the same refusal with a clear
+message. An observation is stored beside a confirmed preference, never over it.
 
 An entry never moves to another owner or brand: the version trigger refuses a change of `id`,
 `user_id` or `workspace_id`.
@@ -96,10 +109,25 @@ An entry never moves to another owner or brand: the version trigger refuses a ch
   client, as every per-brand helper does: the owner's own session (so row policies apply as a second
   wall) or, for an invited Admin or Member, the service-role client acting as the owner. Techniques
   and history take the service-role client; a brand's history is read for that brand only.
+- Two brands of the same owner: the store's `workspace_id` filter is the only wall between them, and
+  it is tested (below). The database does not add a second wall here, on purpose:
+  - The owner owns both workspaces, so a row policy cannot tell "W2's row" from "a row this person may
+    reach"; the only thing that separates them is which brand is active, and that is request state
+    (`profiles.active_workspace_id`, read per request in `lib/workspaces.ts` getActiveWorkspace), not a
+    property of the session. A policy tied to it would break two tabs on two brands, and jobs that work
+    across brands.
+  - Invited Admins and Members, and jobs, use the service role, which bypasses row policies, so any
+    policy would protect only the owner's own session, the case where both brands are theirs anyway.
+  - Every per-brand table in SOCIA follows the same convention (owner-only policies plus the workspace
+    guard, for example `supabase/intelligence.sql`); changing it for these two tables alone would make
+    them the exception.
 - Tests: `supabase/tests/editing-knowledge.test.ts` (PGlite with every migration): TEST Brand A and
   TEST Brand B each read only their own rows, through row policies and through the store; another
   customer cannot read, insert, update or delete them; anon and signed-in sessions cannot reach
-  techniques or history.
+  techniques or history. One owner with two brands (W1, W2): the owner's session, an invited Member and
+  Admin of W1 (service client, as the app does) and a W1 job never list, read, change, deprecate,
+  remove or read the history of W2's preferences, references or patterns. Each of the store's
+  workspace filters was removed in turn and the tests failed every time.
 
 ## Order to run the SQL
 

@@ -53,13 +53,17 @@ create table if not exists public.editing_preferences (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   is_synthetic boolean not null default false,
-  -- Write-through: the kind and reason of the change being made. The history
-  -- trigger records them; change_kind is cleared after every update.
+  -- Write-through: the kind and reason of the change being made, and the
+  -- person making it when SOCIA's server acts for them (an invited Admin or
+  -- Member). The history triggers record them; change_kind and change_by are
+  -- cleared after every write.
   change_kind text,
-  change_reason text
+  change_reason text,
+  change_by uuid
 );
 alter table public.editing_preferences add column if not exists change_kind text;
 alter table public.editing_preferences add column if not exists change_reason text;
+alter table public.editing_preferences add column if not exists change_by uuid;
 alter table public.editing_preferences add column if not exists is_synthetic boolean not null default false;
 create index if not exists editing_preferences_brand_idx on public.editing_preferences (user_id, workspace_id, status, category);
 
@@ -99,10 +103,12 @@ create table if not exists public.editing_techniques (
   updated_at timestamptz not null default now(),
   is_synthetic boolean not null default false,
   change_kind text,
-  change_reason text
+  change_reason text,
+  change_by uuid
 );
 alter table public.editing_techniques add column if not exists change_kind text;
 alter table public.editing_techniques add column if not exists change_reason text;
+alter table public.editing_techniques add column if not exists change_by uuid;
 alter table public.editing_techniques add column if not exists is_synthetic boolean not null default false;
 create index if not exists editing_techniques_category_idx on public.editing_techniques (category, status);
 
@@ -147,10 +153,12 @@ create table if not exists public.reference_videos (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   change_kind text,
-  change_reason text
+  change_reason text,
+  change_by uuid
 );
 alter table public.reference_videos add column if not exists change_kind text;
 alter table public.reference_videos add column if not exists change_reason text;
+alter table public.reference_videos add column if not exists change_by uuid;
 alter table public.reference_videos add column if not exists is_synthetic boolean not null default false;
 create unique index if not exists reference_videos_brand_url_idx on public.reference_videos (workspace_id, platform, content_url);
 create index if not exists reference_videos_brand_idx on public.reference_videos (user_id, workspace_id, analysis_status);
@@ -176,7 +184,8 @@ create table if not exists public.editing_knowledge_history (
   -- preferences | techniques | references | patterns
   library text not null,
   entry_id text not null,
-  -- The brand, for per-brand entries (null for techniques and scope-only patterns).
+  -- The brand, for per-brand entries (null for techniques). A pattern's brand
+  -- comes from its workspace_id, or else from its scope (owner, or owner:workspace).
   workspace_id uuid references public.workspaces (id) on delete cascade,
   -- The version this snapshot was (for a create: the first version).
   version integer not null,
@@ -184,7 +193,8 @@ create table if not exists public.editing_knowledge_history (
   -- create | update | deprecate | correct | remove | override
   change text not null,
   reason text,
-  -- auth.uid() of the session, or "service" for SOCIA's server.
+  -- auth.uid() of the session; for SOCIA's server, the person it acted for
+  -- (change_by), or "service" when it acted on its own (a job).
   changed_by text not null,
   changed_at timestamptz not null default now()
 );
@@ -312,16 +322,24 @@ end $$;
 -- 7. No silent downgrade: an observation or an inference never replaces what
 --    the customer stated or confirmed. To change a confirmed preference the
 --    customer changes it (kind explicit), or it is removed and recorded.
+--    Judged from the row AND its history, so stepping down through temporary
+--    or a lower confidence first does not get round it: once any version of a
+--    preference was explicit, rejected or confirmed, no later version can be
+--    observed or inferred. Runs as the function owner to read the history.
 -- ---------------------------------------------------------------------------
 create or replace function public.socia_ek_no_downgrade()
 returns trigger
 language plpgsql
-security invoker
+security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if (old.kind in ('explicit', 'rejected') or old.confidence = 'confirmed')
-     and new.kind in ('observed', 'inferred') then
+  if new.kind in ('observed', 'inferred') and (
+       old.kind in ('explicit', 'rejected') or old.confidence = 'confirmed'
+       or exists (
+         select 1 from public.editing_knowledge_history h
+         where h.library = 'preferences' and h.entry_id = old.id::text
+           and ((h.snapshot ->> 'kind') in ('explicit', 'rejected') or (h.snapshot ->> 'confidence') = 'confirmed'))) then
     raise exception 'A confirmed editing preference cannot be replaced by an observed or inferred one.' using errcode = '23514';
   end if;
   return new;
@@ -333,18 +351,48 @@ revoke execute on function public.socia_ek_no_downgrade() from public, anon, aut
 -- 8. Versions and history. Runs as the function owner so a person's own session
 --    records history in a table it cannot read or write itself. An entry never
 --    moves to another owner or brand.
+--
+--    Who made a change: a person's own session is always recorded as
+--    auth.uid() (a session cannot name someone else). SOCIA's server acts for
+--    invited Admins and Members through the service role, so it names the
+--    person in change_by on the write; without it the change is "service".
 -- ---------------------------------------------------------------------------
-create or replace function public.socia_ek_history_write(p_library text, p_row jsonb, p_change text, p_reason text)
+
+-- A pattern's brand: its workspace_id, or the workspace its scope names
+-- (lib/context.ts nicheScopeId: "owner:workspace", or "owner" for the
+-- owner's default brand). Null when the scope names no workspace of its owner.
+create or replace function public.socia_ek_pattern_workspace(p_scope text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select w.id from public.workspaces w
+  where (p_scope ~ '^[0-9a-f-]{36}:[0-9a-f-]{36}$'
+         and w.id::text = split_part(p_scope, ':', 2) and w.owner_id::text = split_part(p_scope, ':', 1))
+     or (p_scope ~ '^[0-9a-f-]{36}$' and w.owner_id::text = p_scope and w.is_default)
+  limit 1;
+$$;
+revoke execute on function public.socia_ek_pattern_workspace(text) from public, anon, authenticated;
+
+-- The earlier four-argument version did not take the person.
+drop function if exists public.socia_ek_history_write(text, jsonb, text, text);
+create or replace function public.socia_ek_history_write(p_library text, p_row jsonb, p_change text, p_reason text, p_by text)
 returns void
 language sql
 security definer
 set search_path = public, pg_temp
 as $$
   insert into public.editing_knowledge_history (library, entry_id, workspace_id, version, snapshot, change, reason, changed_by)
-  values (p_library, p_row ->> 'id', nullif(p_row ->> 'workspace_id', '')::uuid, coalesce((p_row ->> 'version')::integer, 1),
-          p_row - 'change_kind' - 'change_reason', p_change, p_reason, coalesce(auth.uid()::text, 'service'));
+  values (p_library, p_row ->> 'id',
+          coalesce(nullif(p_row ->> 'workspace_id', '')::uuid,
+                   case when p_library = 'patterns' then public.socia_ek_pattern_workspace(p_row ->> 'scope') end),
+          coalesce((p_row ->> 'version')::integer, 1),
+          p_row - 'change_kind' - 'change_reason' - 'change_by', p_change, p_reason,
+          coalesce(auth.uid()::text, nullif(p_by, ''), 'service'));
 $$;
-revoke execute on function public.socia_ek_history_write(text, jsonb, text, text) from public, anon, authenticated;
+revoke execute on function public.socia_ek_history_write(text, jsonb, text, text, text) from public, anon, authenticated;
 
 create or replace function public.socia_ek_before_update()
 returns trigger
@@ -363,6 +411,12 @@ begin
       raise exception 'An editing knowledge entry cannot move to another owner or brand.' using errcode = '42501';
     end if;
   end loop;
+  -- Naming the person only (the store does this just before a delete, so the
+  -- removal records who made it): not a change, no version, no history.
+  if (n ->> 'change_by') is not null and (n ->> 'change_by') is distinct from (o ->> 'change_by')
+     and (n - 'change_by') = (o - 'change_by') then
+    return new;
+  end if;
   change := case
     when (n ->> 'status') = 'removed' and (o ->> 'status') is distinct from 'removed' then 'remove'
     when (n ->> 'status') = 'deprecated' and (o ->> 'status') is distinct from 'deprecated' then 'deprecate'
@@ -370,15 +424,34 @@ begin
     else 'update'
   end;
   perform public.socia_ek_history_write(tg_argv[0], o, change,
-    case when (n ->> 'change_reason') is distinct from (o ->> 'change_reason') then n ->> 'change_reason' end);
+    case when (n ->> 'change_reason') is distinct from (o ->> 'change_reason') then n ->> 'change_reason' end,
+    n ->> 'change_by');
   new := jsonb_populate_record(new, jsonb_build_object(
     'version', coalesce((o ->> 'version')::integer, 1) + 1,
     'updated_at', now(),
-    'change_kind', null));
+    'change_kind', null,
+    'change_by', null));
   return new;
 end;
 $$;
 revoke execute on function public.socia_ek_before_update() from public, anon, authenticated;
+
+-- A create: the person is carried from the before trigger to the after trigger
+-- in a transaction-local setting, and the column is cleared before the row is
+-- stored. (One request inserts one row, so one statement has one person.)
+create or replace function public.socia_ek_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform set_config('socia.ek_change_by', coalesce(to_jsonb(new) ->> 'change_by', ''), true);
+  new := jsonb_populate_record(new, jsonb_build_object('change_by', null, 'change_kind', null));
+  return new;
+end;
+$$;
+revoke execute on function public.socia_ek_before_insert() from public, anon, authenticated;
 
 create or replace function public.socia_ek_after_insert()
 returns trigger
@@ -387,7 +460,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(new), 'create', to_jsonb(new) ->> 'change_reason');
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(new), 'create', to_jsonb(new) ->> 'change_reason',
+    current_setting('socia.ek_change_by', true));
   return null;
 end;
 $$;
@@ -400,7 +474,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(old), 'remove', null);
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(old), 'remove', null, to_jsonb(old) ->> 'change_by');
   return null;
 end;
 $$;
@@ -428,6 +502,8 @@ begin
   for t, lib in select * from (values
     ('editing_preferences', 'preferences'), ('editing_techniques', 'techniques'), ('reference_videos', 'references')
   ) as v(t, lib) loop
+    execute format('drop trigger if exists ek_0_actor on public.%I', t);
+    execute format('create trigger ek_0_actor before insert on public.%I for each row execute function public.socia_ek_before_insert()', t);
     execute format('drop trigger if exists ek_c_created on public.%I', t);
     execute format('create trigger ek_c_created after insert on public.%I for each row execute function public.socia_ek_after_insert(%L)', t, lib);
     execute format('drop trigger if exists ek_d_deleted on public.%I', t);

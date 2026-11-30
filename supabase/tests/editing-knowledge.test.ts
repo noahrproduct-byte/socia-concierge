@@ -134,6 +134,9 @@ describe("Test K: cross-customer access is refused", () => {
     const r = await saveReference(A, metaOnly("https://www.instagram.com/reel/TEST-k-a/"), "TEST");
     if (!r.ok) throw new Error(r.error);
     aRef = r.data.id;
+    // B owns a reference too, so B's attempt to move it is a real attempt.
+    const rb = await saveReference(B, metaOnly("https://www.instagram.com/reel/TEST-k-b/"), "TEST");
+    if (!rb.ok) throw new Error(rb.error);
   });
 
   it("B cannot read, insert into, update or delete A's rows (RLS)", async () => {
@@ -152,14 +155,39 @@ describe("Test K: cross-customer access is refused", () => {
     expect(guard.error).toMatch(/not yours/);
     const insRef = `insert into public.reference_videos (user_id, workspace_id, platform, content_url, source, is_synthetic) values ($1, $2, 'instagram', 'https://x.test/TEST', 'test_fixture', true)`;
     expect((await refused(db, as(U.B), insRef, [U.A, W.WA])).refused).toBe(true);
-    expect((await refused(db, as(U.B), insRef, [U.B, W.WA])).refused).toBe(true);
-    // B moving its own row into A's workspace: refused.
-    expect((await refused(db, as(U.B), `update public.editing_preferences set workspace_id = $1 where user_id = $2`, [W.WA, U.B])).refused).toBe(true);
+    const guardRef = await refused(db, as(U.B), insRef, [U.B, W.WA]);
+    expect(guardRef.refused).toBe(true);
+    expect(guardRef.error).toMatch(/not yours/);
+    // B moving its own row into A's workspace: refused, first by the version
+    // trigger (no entry moves brand); the workspace guard's own refusal of the
+    // same update is proven separately below.
+    for (const t of ["editing_preferences", "reference_videos"]) {
+      const move = await refused(db, as(U.B), `update public.${t} set workspace_id = $1 where user_id = $2`, [W.WA, U.B]);
+      expect(move.refused).toBe(true);
+      expect(move.error).toMatch(/cannot move to another owner or brand/);
+    }
     // And B's own write into B's brand works, so the refusals are about A.
     expect((await refused(db, as(U.B), insRef, [U.B, W.WB])).refused).toBe(false);
     // A's rows are untouched.
     expect((await rowsAs(db, as(U.A), `select id from public.editing_preferences`)).length).toBe(BRAND_A.length);
     expect((await rowsAs(db, as(U.A), `select id from public.reference_videos where id = $1`, [aRef])).length).toBe(1);
+  });
+
+  it("the workspace guard alone refuses moving a row into another customer's workspace", async () => {
+    // With the version trigger switched off (test database only, restored
+    // below), the update reaches the workspace guard, which must refuse it on
+    // its own: two walls, each proven.
+    const tables = ["editing_preferences", "reference_videos"];
+    try {
+      for (const t of tables) await db.exec(`alter table public.${t} disable trigger ek_b_version`);
+      for (const t of tables) {
+        const r = await refused(db, as(U.B), `update public.${t} set workspace_id = $1 where user_id = $2`, [W.WA, U.B]);
+        expect(r.refused).toBe(true);
+        expect(r.error).toMatch(/That workspace is not yours/);
+      }
+    } finally {
+      for (const t of tables) await db.exec(`alter table public.${t} enable trigger ek_b_version`);
+    }
   });
 
   it("the store given B's context never returns or changes A's rows", async () => {
@@ -193,7 +221,7 @@ describe("Test K: cross-customer access is refused", () => {
       }
     }
     expect((await refused(db, as(U.A), `insert into public.editing_knowledge_history (library, entry_id, version, snapshot, change, changed_by) values ('preferences', 'x', 1, '{}', 'create', 'TEST')`)).refused).toBe(true);
-    expect((await refused(db, as(U.A), `select public.socia_ek_history_write('preferences', '{}'::jsonb, 'create', null)`)).refused).toBe(true);
+    expect((await refused(db, as(U.A), `select public.socia_ek_history_write('preferences', '{}'::jsonb, 'create', null, null)`)).refused).toBe(true);
   });
 });
 
@@ -251,6 +279,35 @@ describe("versioning and history", () => {
     if (!obs.ok) throw new Error(obs.error);
     expect(await updatePreference(A, obs.data.id, { observations: 3, confidence: "medium" }, { reason: "TEST seen again" })).toMatchObject({ ok: true, data: { version: 2, observations: 3 } });
     expect(await updatePreference(A, obs.data.id, { kind: "explicit", confidence: "confirmed" }, { reason: "TEST customer confirmed", change: "override" })).toMatchObject({ ok: true, data: { kind: "explicit" } });
+  });
+
+  it("a stated preference cannot be stepped down to observed through temporary and a lower confidence", async () => {
+    const made = await createPreference(A, { ...stated, category: "color", name: "TEST A warm grade", value: { color: { grade: "TEST warm" } } }, "TEST customer said");
+    if (!made.ok) throw new Error(made.error);
+    const id = made.data.id;
+    // The store cannot make a preference temporary (a patch has no project),
+    // so the steps are direct writes, each committed and each allowed on its own:
+    // explicit -> temporary for one project -> confidence low.
+    for (const step of [{ kind: "temporary", project_id: "aaaaaaaa-9999-4000-8000-000000000001", change_reason: "TEST one project only" }, { confidence: "low", change_reason: "TEST less sure" }]) {
+      const r = await svc.from("editing_preferences").update(step).eq("id", id).select("kind, confidence, version").single();
+      expect(r.error).toBeNull();
+    }
+    expect(await getPreference(A, id)).toMatchObject({ ok: true, data: { kind: "temporary", confidence: "low", version: 3 } });
+    // The row alone no longer looks stated, but its history does: the last step
+    // is refused for the owner's session and for SOCIA's server.
+    for (const who of [as(U.A), service]) {
+      for (const kind of ["observed", "inferred"]) {
+        const r = await refused(db, who, `update public.editing_preferences set kind = $2, project_id = null where id = $1`, [id, kind]);
+        expect(r.refused).toBe(true);
+        expect(r.error).toMatch(/cannot be replaced by an observed or inferred/);
+      }
+    }
+    const still = await getPreference(A, id);
+    expect(still.ok && still.data.kind).toBe("temporary");
+    // A preference that was only ever observed can still be re-observed or inferred.
+    const obs = await createPreference(A, { kind: "observed", confidence: "low", category: "color", name: "TEST A cool shadows", value: { color: { grade: "TEST cool shadows" } }, source: "TEST scan", observations: 1, isSynthetic: true });
+    if (!obs.ok) throw new Error(obs.error);
+    expect(await updatePreference(A, obs.data.id, { kind: "inferred" }, { reason: "TEST" })).toMatchObject({ ok: true, data: { kind: "inferred" } });
   });
 
   it("an entry cannot be moved to another owner or brand, even by the server", async () => {
@@ -339,3 +396,173 @@ describe("reference videos: no visual facts without footage, never analysed twic
     expect(h.ok && h.data.map((e) => e.change)).toEqual(["create", "update", "deprecate", "remove"]);
   });
 });
+
+// One owner (O) with two brands (W1, W2): the database lets O's session reach
+// both, so the store's workspace filter is the wall between them, and for an
+// invited Admin (AD) or Member (M) of W1 the service-role client bypasses row
+// policies entirely. These tests fail if any store query loses its workspace
+// filter.
+describe("one owner, two brands: W1 never sees or changes W2", () => {
+  let O1: BrandCtx;
+  let O2: BrandCtx;
+  let M1: BrandCtx;
+  let AD1: BrandCtx;
+  let J1: BrandCtx;
+  const SAME_URL = "https://www.instagram.com/reel/TEST-o-both/";
+  const ids = { w1Pref: "", w2Pref: "", w1Ref: "", w2Ref: "", w2Pattern: "", w1Pattern: "" };
+  const prefW1: PreferenceInput[] = [
+    { ...stated, category: "captions", name: "TEST W1 captions bottom", value: { captions: { placement: { slot: "bottom" } } } },
+    { ...stated, category: "pacing", name: "TEST W1 slow", value: { pacing: { rhythm: "slow" } } },
+  ];
+  const prefW2: PreferenceInput[] = [
+    { ...stated, category: "captions", name: "TEST W2 confidential captions top", value: { captions: { placement: { slot: "top" } } } },
+    { ...stated, category: "pacing", name: "TEST W2 confidential fast", value: { pacing: { rhythm: "fast" } } },
+  ];
+
+  beforeAll(async () => {
+    O1 = { client: pgClient(db, as(U.O)), ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.O };
+    O2 = { client: pgClient(db, as(U.O)), ownerId: U.O, workspace: { id: W.W2 }, viewerId: U.O };
+    // lib/context.ts: a guest acts through the service client, as the owner, in the active workspace.
+    M1 = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.M };
+    AD1 = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.AD };
+    // A job for W1: the service client with no signed-in person.
+    J1 = { client: svc, ownerId: U.O, workspace: { id: W.W1 } };
+    // W2 first, so a lookup that ignored the brand would find W2's rows.
+    for (const p of prefW2) {
+      const r = await createPreference(O2, p, "TEST seed W2");
+      if (!r.ok) throw new Error(r.error);
+      ids.w2Pref ||= r.data.id;
+    }
+    for (const p of prefW1) {
+      const r = await createPreference(O1, p, "TEST seed W1");
+      if (!r.ok) throw new Error(r.error);
+      ids.w1Pref ||= r.data.id;
+    }
+    const r2 = await saveReference(O2, metaOnly(SAME_URL), "TEST W2 reference");
+    if (!r2.ok) throw new Error(r2.error);
+    ids.w2Ref = r2.data.id;
+    // The same public video saved for W1 is W1's own row, not W2's.
+    const r1 = await saveReference(O1, metaOnly(SAME_URL), "TEST W1 reference");
+    if (!r1.ok) throw new Error(r1.error);
+    expect(r1.data).toMatchObject({ created: true, workspaceId: W.W1 });
+    ids.w1Ref = r1.data.id;
+    // Scan patterns as the niche scan keys them (lib/context.ts nicheScopeId):
+    // the default brand W1 by the owner's id, W2 by owner:workspace. Each updated once so it has history.
+    const pat = await db.query<{ id: string; scope: string }>(`insert into public.edit_patterns (scope, key, source, category, technique, summary, confidence) values
+      ('${U.O}', 'scan:test-o', 'scan', 'process', 'TEST W1 pattern', 'TEST', 'low'),
+      ('${U.O}:${W.W2}', 'scan:test-o', 'scan', 'process', 'TEST W2 confidential pattern', 'TEST', 'low') returning id, scope`);
+    ids.w1Pattern = pat.rows.find((r) => r.scope === U.O)!.id;
+    ids.w2Pattern = pat.rows.find((r) => r.scope !== U.O)!.id;
+    await db.exec(`update public.edit_patterns set confidence = 'medium' where key = 'scan:test-o'`);
+  });
+
+  const w2Untouched = async () => {
+    const p = await getPreference(O2, ids.w2Pref);
+    expect(p).toMatchObject({ ok: true, data: { version: 1, status: "active", workspaceId: W.W2 } });
+    expect(p.ok && p.data.name.startsWith("TEST W2")).toBe(true);
+    expect(await getReference(O2, ids.w2Ref)).toMatchObject({ ok: true, data: { version: 1, analysisStatus: "pending", workspaceId: W.W2 } });
+    const h = await listHistory(svc, "preferences", ids.w2Pref, O2);
+    expect(h.ok && h.data.map((e) => e.change)).toEqual(["create"]);
+    // Not even the person's name was written onto W2's rows.
+    for (const [t, id] of [["editing_preferences", ids.w2Pref], ["reference_videos", ids.w2Ref]]) {
+      expect((await db.query<{ change_by: string | null }>(`select change_by from public.${t} where id = $1`, [id])).rows[0].change_by).toBeNull();
+    }
+  };
+
+  for (const [who, ctx] of [["the owner's own session", () => O1], ["an invited Member, through the server", () => M1], ["an invited Admin, through the server", () => AD1], ["a job for W1, through the server", () => J1]] as const) {
+    it(`${who} in W1 lists, reads and finds only W1`, async () => {
+      const c = ctx();
+      const prefs = await listPreferences(c, { includeInactive: true });
+      if (!prefs.ok) throw new Error(prefs.error);
+      expect(prefs.data.map((p) => p.name).sort()).toEqual(prefW1.map((p) => p.name).sort());
+      expect(prefs.data.every((p) => p.workspaceId === W.W1)).toBe(true);
+      const caps = await listPreferences(c, { category: "captions" });
+      expect(caps.ok && caps.data.map((p) => p.name)).toEqual(["TEST W1 captions bottom"]);
+      expect(await getPreference(c, ids.w2Pref)).toMatchObject({ ok: false, code: "not_found" });
+      const refs = await listReferences(c, { includeOutdated: true });
+      expect(refs.ok && refs.data.map((r) => r.id)).toEqual([ids.w1Ref]);
+      expect(await getReference(c, ids.w2Ref)).toMatchObject({ ok: false, code: "not_found" });
+      // Saving the shared link again finds W1's row, never W2's.
+      const again = await saveReference(c, metaOnly(SAME_URL));
+      expect(again).toMatchObject({ ok: true, data: { created: false, id: ids.w1Ref } });
+    });
+
+    it(`${who} in W1 cannot change or remove W2's entries`, async () => {
+      const c = ctx();
+      expect(await updatePreference(c, ids.w2Pref, { name: "TEST hijack" }, { reason: "TEST" })).toMatchObject({ ok: false, code: "not_found" });
+      expect(await deprecatePreference(c, ids.w2Pref, "TEST")).toMatchObject({ ok: false, code: "not_found" });
+      expect(await removePreference(c, ids.w2Pref, "TEST")).toMatchObject({ ok: false, code: "not_found" });
+      expect(await updateReference(c, ids.w2Ref, { industry: "TEST hijack" }, { reason: "TEST" })).toMatchObject({ ok: false, code: "not_found" });
+      expect(await deprecateReference(c, ids.w2Ref, "TEST")).toMatchObject({ ok: false, code: "not_found" });
+      expect(await removeReference(c, ids.w2Ref)).toMatchObject({ ok: false, code: "not_found" });
+      await w2Untouched();
+    });
+
+    it(`${who} in W1 reads no history of W2's entries`, async () => {
+      const c = ctx();
+      for (const [lib, id] of [["preferences", ids.w2Pref], ["references", ids.w2Ref], ["patterns", ids.w2Pattern]] as const) {
+        const h = await listHistory(svc, lib, id, c);
+        expect(h).toEqual({ ok: true, data: [] });
+      }
+      const own = await listHistory(svc, "patterns", ids.w1Pattern, c);
+      expect(own.ok && own.data.map((e) => [e.change, e.workspaceId, e.snapshot.technique])).toEqual([["update", W.W1, "TEST W1 pattern"]]);
+    });
+  }
+
+  it("W2's owner context sees W2 only, and pattern history is brand-filtered both ways", async () => {
+    const prefs = await listPreferences(O2);
+    expect(prefs.ok && prefs.data.map((p) => p.name).sort()).toEqual(prefW2.map((p) => p.name).sort());
+    expect(await getPreference(O2, ids.w1Pref)).toMatchObject({ ok: false, code: "not_found" });
+    const h = await listHistory(svc, "patterns", ids.w2Pattern, O2);
+    expect(h.ok && h.data.map((e) => [e.workspaceId, e.snapshot.technique])).toEqual([[W.W2, "TEST W2 confidential pattern"]]);
+    expect(await listHistory(svc, "patterns", ids.w1Pattern, O2)).toEqual({ ok: true, data: [] });
+    // A brand's pattern history needs a brand.
+    expect(await listHistory(svc, "patterns", ids.w2Pattern)).toMatchObject({ ok: false, code: "no_brand" });
+  });
+});
+
+describe("history records who made the change", () => {
+  it("a Member's and an Admin's changes through the server name them, not \"service\"", async () => {
+    const M1: BrandCtx = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.M };
+    const AD1: BrandCtx = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.AD };
+    const made = await createPreference(M1, { ...stated, category: "cta", name: "TEST W1 member CTA", value: { cta: { kind: "follow" } } }, "TEST member added");
+    if (!made.ok) throw new Error(made.error);
+    expect(await updatePreference(M1, made.data.id, { name: "TEST W1 member CTA, renamed" }, { reason: "TEST member renamed" })).toMatchObject({ ok: true, data: { version: 2 } });
+    expect(await deprecatePreference(AD1, made.data.id, "TEST admin retired it")).toMatchObject({ ok: true, data: { version: 3 } });
+    const h = await listHistory(svc, "preferences", made.data.id, M1);
+    expect(h.ok && h.data.map((e) => [e.change, e.changedBy])).toEqual([["create", U.M], ["update", U.M], ["deprecate", U.AD]]);
+
+    const ref = await saveReference(M1, metaOnly("https://www.instagram.com/reel/TEST-member-ref/"), "TEST member saved");
+    if (!ref.ok) throw new Error(ref.error);
+    expect(await removeReference(AD1, ref.data.id)).toMatchObject({ ok: true });
+    const rh = await listHistory(svc, "references", ref.data.id, M1);
+    // Naming the person before the delete is not a change: create, then remove.
+    expect(rh.ok && rh.data.map((e) => [e.change, e.version, e.changedBy])).toEqual([["create", 1, U.M], ["remove", 1, U.AD]]);
+
+    // The column is cleared after every write, so a later change is not misattributed.
+    const row = await db.query<{ change_by: string | null }>(`select change_by from public.editing_preferences where id = $1`, [made.data.id]);
+    expect(row.rows[0].change_by).toBeNull();
+    const job: BrandCtx = { client: svc, ownerId: U.O, workspace: { id: W.W1 } };
+    expect(await updatePreference(job, made.data.id, { name: "TEST W1 job rename" }, { reason: "TEST job" })).toMatchObject({ ok: true });
+    const after = await listHistory(svc, "preferences", made.data.id, M1);
+    expect(after.ok && after.data.at(-1)?.changedBy).toBe("service");
+    // A direct service write that names nobody is "service" too.
+    await asRequestDirect(`update public.editing_preferences set name = 'TEST W1 direct' where id = '${made.data.id}'`);
+    const direct = await listHistory(svc, "preferences", made.data.id, M1);
+    expect(direct.ok && direct.data.at(-1)?.changedBy).toBe("service");
+  });
+
+  it("a person's own session is always recorded as that person; it cannot name someone else", async () => {
+    const forged: BrandCtx = { client: pgClient(db, as(U.O)), ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.M };
+    const made = await createPreference(forged, { ...stated, category: "hooks", name: "TEST W1 owner hook", value: { hooks: { styles: ["direct"] } } }, "TEST");
+    if (!made.ok) throw new Error(made.error);
+    expect(await updatePreference(forged, made.data.id, { name: "TEST W1 owner hook 2" }, { reason: "TEST" })).toMatchObject({ ok: true });
+    const h = await listHistory(svc, "preferences", made.data.id, forged);
+    expect(h.ok && h.data.map((e) => e.changedBy)).toEqual([U.O, U.O]);
+  });
+});
+
+async function asRequestDirect(sql: string) {
+  const r = await refused(db, service, sql);
+  if (r.refused) throw new Error(r.error ?? "refused");
+}
