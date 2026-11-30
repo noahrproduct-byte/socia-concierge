@@ -41,6 +41,8 @@ export const themeSchema = z.object({
     /** The captions' own face and edge, when they differ from the lines' (a caption style picked on top); absent = the font and textBox above. */
     captionFont: z.enum(fontIds).optional(),
     captionTextBox: z.enum(["outline", "none", "dark", "light", "accent", "plain"]).optional(),
+    /** The person set the captions to follow the lines' font ("Same as the text"); only with no captionFont. */
+    captionFollow: z.boolean().optional(),
     /** A pill behind the captions. */
     pill: z.boolean(),
     highlight: hex,

@@ -128,6 +128,11 @@ export type EdlStyle = {
     animation?: CaptionAnimation;
     /** The captions' own face; absent = the video's font (cuts saved before captions and text were styled apart). */
     font?: FontId;
+    /**
+     * The person picked "Same as the text": the captions follow the video's font, through later changes of it (on a new
+     * cut a font change otherwise pins the captions' face, pinCaptionLook). Set only with no `font`.
+     */
+    followFont?: true;
     /** The captions' own edge (outline, soft shadow or nothing); absent = the video's text background. */
     textBox?: TextBox;
   };
@@ -185,7 +190,10 @@ export function captionEdgeChoice(s: Pick<EdlStyle, "textBox" | "captions">): "n
 export function pinCaptionLook(st: EdlStyle, patch: Partial<EdlStyle>, fresh: boolean): Partial<EdlStyle> {
   if (!fresh || (!patch.font && !patch.textBox)) return patch;
   const caps = patch.captions ?? st.captions;
-  return { ...patch, captions: { ...caps, font: caps.font ?? captionFontOf(st), textBox: caps.textBox ?? captionBoxOf(st) } };
+  // Captions the person set to follow the text ("Same as the text") keep following: no face is written onto them.
+  const { font: _f, ...rest } = caps; void _f;
+  const face = caps.followFont && !caps.font ? rest : { ...rest, font: caps.font ?? captionFontOf(st) };
+  return { ...patch, captions: { ...face, textBox: caps.textBox ?? captionBoxOf(st) } };
 }
 
 /** New cuts start in CapCut's Classic look (Noah, 2026-11-02): Montserrat, outlined, no boxes. A brand preset replaces it. */
@@ -200,7 +208,8 @@ export function withCaptionStyle(style: EdlStyle, id: CaptionStyleId): EdlStyle 
   const d = CAPTION_STYLE_DEFAULTS[id];
   // Every style comes in with its own motion: a page animation set for the style before would otherwise ride along
   // (picking Karaoke kept the last style's bounce). A motion preset also brings its own colour. The person changes both after.
-  const { animation: _a, ...rest } = style.captions; void _a;
+  // Every caption style brings its own face, which ends "Same as the text".
+  const { animation: _a, followFont: _ff, ...rest } = style.captions; void _a; void _ff;
   const own = { font: d.font, textBox: d.textBox };
   const captions = d.highlight ? { ...rest, ...d.captions, ...own, preset: id, highlight: d.highlight } : { ...rest, ...d.captions, ...own, preset: id };
   return { ...style, captions };
@@ -267,7 +276,7 @@ export function sanitizeStyle(v: unknown): EdlStyle | undefined {
       preset: pick<CaptionStyleId>(c.preset, CAPTION_STYLES.map((s) => s.id), "classic"),
       highlight: isHex(c.highlight) ? c.highlight.toLowerCase() : DEFAULT_HIGHLIGHT,
       ...(isCaptionAnimation(c.animation) ? { animation: c.animation } : {}),
-      ...(FACES.includes(c.font as FontId) ? { font: c.font as FontId } : {}),
+      ...(FACES.includes(c.font as FontId) ? { font: c.font as FontId } : c.followFont === true ? { followFont: true as const } : {}),
       ...(TEXT_BOXES.includes(c.textBox as TextBox) ? { textBox: c.textBox as TextBox } : {}),
     },
   };

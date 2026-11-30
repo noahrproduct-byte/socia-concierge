@@ -585,6 +585,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (c) {
       // The captions' own face and edge: the lines keep the theme's (an absent field clears an earlier override).
       if ("font" in c) ty.captionFont = c.font;
+      if ("font" in c || "followFont" in c) ty.captionFollow = c.followFont;
       if ("textBox" in c) ty.captionTextBox = c.textBox;
       if (c.position) ty.captionPosition = c.position;
       if (c.size) ty.sizeScale = c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1;
@@ -1427,7 +1428,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 </div>
                 <small>{captionStyle(st.captions.preset).hint} Picking a style sets the captions&apos; font, case and position; change any of them below. Text on screen keeps its own look.{theme ? " With a theme, every change here is kept on top of it; Reset to theme (Themes tab) takes it back." : ""}</small>
                 <label className="cbb-field">Caption font
-                  <select value={st.captions.font ?? ""} disabled={!data.canEdit || busy} onChange={(e) => captionChange({ font: (e.target.value || undefined) as EdlStyle["font"] | undefined })}>
+                  <select value={st.captions.font ?? ""} disabled={!data.canEdit || busy} onChange={(e) => captionChange({ font: (e.target.value || undefined) as EdlStyle["font"] | undefined, followFont: e.target.value ? undefined : true })}>
                     <option value="">Same as the text</option>
                     {FONTS.filter((f) => f.id === st.captions.font || CAPCUT_FONTS.some((c) => c.id === f.id) || THEME_FONTS.includes(f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                   </select>

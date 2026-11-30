@@ -223,6 +223,25 @@ describe("captions and on-screen text style apart (A9, brief section 4)", () => 
     expect(pinCaptionLook(st, { font: "poppins" }, true).captions).toMatchObject({ font: "inter", textBox: "dark" });
     expect(pinCaptionLook(st, { font: "poppins" }, false)).toEqual({ font: "poppins" });
   });
+  it("captions set to \"Same as the text\" keep following the text through later font changes", () => {
+    const edl = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
+    // No theme: the editor's own change.
+    const st = { ...edl.style!, captions: { ...edl.style!.captions, font: undefined, followFont: true as const } };
+    const p = pinCaptionLook(st, { font: "poppins" }, true);
+    expect(p.captions?.font).toBeUndefined();
+    expect(captionFontOf({ ...st, ...p } as EdlStyle)).toBe("poppins");
+    // It survives a save.
+    expect(sanitizeStyle({ ...st, ...p })!.captions.followFont).toBe(true);
+    // On a theme: "Same as the text" is recorded on the theme, and a later font change reaches the captions.
+    const follow = setThemeOverride(edl, { typography: { captionFont: undefined, captionFollow: true } });
+    expect(follow.style!.captions.followFont).toBe(true);
+    const pinned = pinCaptionLook(follow.style!, { font: "anton" }, true);
+    const after = setThemeOverride(follow, { typography: { font: "anton", ...(pinned.captions?.font ? { captionFont: pinned.captions.font } : {}) } });
+    expect(captionFontOf(after.style!)).toBe("anton");
+    // Picking a face again ends it.
+    expect(pinCaptionLook({ ...st, captions: { ...st.captions, font: "inter" } }, { font: "poppins" }, true).captions?.font).toBe("inter");
+    expect(withCaptionStyle(st, "script").captions.followFont).toBeUndefined();
+  });
   it("a caption style or caption font changes only the captions, and never re-applies the theme", () => {
     const edl = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
     const before = lineLook(edl);

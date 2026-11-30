@@ -41,7 +41,7 @@ export function styleFromTheme(t: Theme): EdlStyle {
       highlight: ty.highlight,
       animation: ty.captionAnimation as CaptionAnimation,
       // The captions' own face and edge, when a caption style was picked on top of the theme; the lines keep the theme's.
-      ...(ty.captionFont ? { font: ty.captionFont as FontId } : {}),
+      ...(ty.captionFont ? { font: ty.captionFont as FontId } : ty.captionFollow ? { followFont: true as const } : {}),
       ...(ty.captionTextBox ? { textBox: ty.captionTextBox as TextBox } : {}),
     },
   };
@@ -62,7 +62,7 @@ export function overridesForStyle(s: EdlStyle): Record<string, unknown> {
       // The animation the captions come in with: the style's own, else its caption style's. Leaving it out let the
       // theme's (Clean's "none") take over at the next unrelated look change.
       captionAnimation: c.animation ?? captionStyle(c.preset).animation,
-      ...(c.font ? { captionFont: c.font } : {}), ...(c.textBox ? { captionTextBox: c.textBox } : {}),
+      ...(c.font ? { captionFont: c.font } : c.followFont ? { captionFollow: true } : {}), ...(c.textBox ? { captionTextBox: c.textBox } : {}),
     },
     color: { accent: s.accent },
   };
