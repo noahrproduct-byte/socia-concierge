@@ -6,13 +6,17 @@ import { Button, Card, CardGrid, CardHeader, CardSource, Chip, Field, Input, Sel
 import { editingContextBlock } from "@/lib/editingKnowledge/contextBlock";
 import type { AdminInputs, AdminView, Read } from "@/lib/editingKnowledge/admin";
 import { FORMATS, PLATFORMS } from "@/lib/editingKnowledge/style";
-import { PACKAGE_PARTS, type EditingContextPackage, type PackagePart, type Provenance } from "@/lib/editingKnowledge/types";
+import { PACKAGE_PARTS, type BudgetOmission, type EditingContextPackage, type PackagePart, type Provenance } from "@/lib/editingKnowledge/types";
 
 const PART_NAME: Record<PackagePart, string> = {
   customer_instructions: "The person's instructions", socia_guidance: "SOCIA's guidance for this edit", footage_analysis: "Footage analysis (data)",
   dialogue: "Dialogue and transcripts (data)", brand: "Brand information (data)", personal_dna: "Personal Editing DNA",
   professional: "Professional Editing Mastery", competitive: "Competitive Editing Intelligence (data)",
   business_objectives: "Business objectives", platform_requirements: "Platform requirements", capabilities: "Editor capabilities",
+};
+const OMIT_REASON: Record<BudgetOmission["reason"], string> = { budget: "Did not fit the character budget" };
+const OMIT_ROLE: Record<BudgetOmission["role"], string> = {
+  winning_value: "Its value won, and the decision stands", losing_value: "Its value lost or only agreed", supporting: "Supporting text with no style value",
 };
 const STATUS_TONE: Record<string, "positive" | "warning" | "negative" | "neutral"> = { full: "positive", partial: "warning", verify: "warning", none: "negative" };
 const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : null);
@@ -102,6 +106,30 @@ function Retrieval({ pkg }: { pkg: EditingContextPackage }) {
                   <td>{show(d.winner.value)}<span className="sub">{d.winner.rank.replace(/_/g, " ")}</span><Prov p={d.winner.provenance} /></td>
                   <td>{d.rule}<span className="sub">{d.why}</span></td>
                   <td className="num">{d.losers.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+
+      <CardHeader as="h3" title="Left out for length" />
+      <p>
+        Budget {pkg.budget.maxChars.toLocaleString("en-US")} characters; the person&apos;s words and the request&apos;s requirements take {pkg.budget.mandatoryChars.toLocaleString("en-US")}
+        {pkg.budget.overBudget ? ", over the budget on their own, so they were kept whole and nothing else was added" : ""}. Every decision above was made before anything was left out.
+      </p>
+      {pkg.budget.omitted.length === 0 ? <p>Nothing was left out.</p> : (
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Part</th><th>Item</th><th>Rank</th><th>Reason</th><th className="num">Characters</th></tr></thead>
+            <tbody>
+              {pkg.budget.omitted.map((o, n) => (
+                <tr key={`${o.part}-${o.entryId ?? n}-${n}`}>
+                  <td>{PART_NAME[o.part]}</td>
+                  <td className="id">{o.kind.replace(/_/g, " ")}<span className="sub">{o.entryId ? `${o.entryId}. ` : ""}{o.source}</span></td>
+                  <td>{o.rank ? o.rank.replace(/_/g, " ") : "No style value"}</td>
+                  <td>{OMIT_REASON[o.reason]}<span className="sub">{OMIT_ROLE[o.role]}{o.wins.length ? `: ${o.wins.join(", ")}` : ""}</span></td>
+                  <td className="num">{o.chars.toLocaleString("en-US")}</td>
                 </tr>
               ))}
             </tbody>

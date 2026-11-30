@@ -41,6 +41,18 @@ describe("who may open the page", () => {
   });
 });
 
+describe("left out for length", () => {
+  it("the admin view lists budget.omitted with part, rank and reason, and only the admin page draws it", () => {
+    const src = readFileSync(join(process.cwd(), "components/admin/EditingKnowledgeView.tsx"), "utf8");
+    expect(src).toContain(`title="Left out for length"`);
+    expect(src).toContain("pkg.budget.omitted.map(");
+    for (const field of ["PART_NAME[o.part]", "o.rank", "OMIT_REASON[o.reason]"]) expect(src).toContain(field);
+    expect(src).not.toContain("—");
+    const page = readFileSync(join(process.cwd(), "app/(app)/admin/editing-knowledge/page.tsx"), "utf8");
+    expect(page).toContain("EditingKnowledgeView");
+  });
+});
+
 describe("the query string", () => {
   it("is bounded and checked: a bad id, format or platform is named and not used", () => {
     const { inputs, problems } = parseAdminInputs({ workspace: "not-an-id", format: "vlog", platform: "myspace", objective: "x".repeat(900) });
