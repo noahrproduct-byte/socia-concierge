@@ -240,6 +240,8 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "typography.font": "font_video_wide",
   "captions.highlight": "caption_word_highlight",
   "captions.style": "caption_style",
+  "captions.placement": "caption_placement",
+  "captions.wordsPerPage": "caption_words_per_page",
   "captions.background": "text_background_video_wide",
   "pacing.avgShotSec": "cut_trim_reorder",
   "pacing.openingShotSec": "cut_trim_reorder",
