@@ -33,14 +33,15 @@ export function sociaText(a: { box: string; helped?: { before: string; after: st
 export const typedBefore = (a: { box: string; helped?: { before: string; after: string } | null; handed?: string | null }): string => sociaText(a)?.before ?? a.box;
 
 /**
- * Which settings of the prompt panel's direction are the person's choice, one by one. A setting is theirs when they
- * changed it by hand (`touched`), or when its value is the one a choice of theirs stands for (`sources`: the
- * ready-made style they picked, the style sheet the owner approved, a style chosen in Ask SOCIA). Every other
- * setting is SOCIA's: the value the panel starts with, one SOCIA read from the account's videos, one SOCIA set
- * from a reference video (unless it happens to be what they chose anyway).
+ * Which settings of the prompt panel's direction are the person's choice, one by one. A setting is theirs when it
+ * still has the value they set by hand (`touched`: the value they last set for each setting), or when its value is
+ * the one a choice of theirs stands for (`sources`: the ready-made style they picked, the style sheet approved for
+ * the account, a style chosen in Ask SOCIA). Every other setting is SOCIA's: the value the panel starts with, one
+ * SOCIA read from the account's videos, one SOCIA set from a reference video. A setting they once changed by hand
+ * and that something else has since overwritten is no longer theirs.
  */
-export function directionOwners(a: { direction: EditDirection; touched: DirectionKey[]; sources: (Partial<Record<DirectionKey, string>> | null | undefined)[] }): DirectionKey[] {
-  return (Object.keys(a.direction) as DirectionKey[]).filter((k) => a.touched.includes(k) || a.sources.some((s) => s?.[k] !== undefined && s[k] === a.direction[k]));
+export function directionOwners(a: { direction: EditDirection; touched: Partial<Record<DirectionKey, string>>; sources: (Partial<Record<DirectionKey, string>> | null | undefined)[] }): DirectionKey[] {
+  return (Object.keys(a.direction) as DirectionKey[]).filter((k) => a.touched[k] === a.direction[k] || a.sources.some((s) => s?.[k] !== undefined && s[k] === a.direction[k]));
 }
 
 /**

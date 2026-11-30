@@ -146,11 +146,11 @@ describe("whose each setting of the direction is", () => {
   const simple = templateById("simple")!;
 
   it("is SOCIA's when nobody chose it: the values the panel starts with", () => {
-    expect(directionOwners({ direction: D, touched: [], sources: [null, undefined, {}] })).toEqual([]);
+    expect(directionOwners({ direction: D, touched: {}, sources: [null, undefined, {}] })).toEqual([]);
   });
 
   it("is the person's for every setting of a ready-made style they picked", () => {
-    const owners = directionOwners({ direction: simple.direction, touched: [], sources: [simple.direction] });
+    const owners = directionOwners({ direction: simple.direction, touched: {}, sources: [simple.direction] });
     expect(owners).toEqual(Object.keys(D));
     const p = panelBrief({ typed: "Make a reel from my clips", direction: simple.direction, theirs: owners });
     expect(p.guide).toBeNull();
@@ -161,19 +161,28 @@ describe("whose each setting of the direction is", () => {
   it("is the person's only for the settings an approved sheet or an Ask SOCIA style really sets", () => {
     const sheet = { pace: "fast", transitions: "punchy" };
     const direction = { ...D, ...sheet } as EditDirection;
-    expect(directionOwners({ direction, touched: [], sources: [null, sheet, {}] })).toEqual(["pace", "transitions"]);
+    expect(directionOwners({ direction, touched: {}, sources: [null, sheet, {}] })).toEqual(["pace", "transitions"]);
     const ask = styleDirection("talking_head_story");
     expect(Object.keys(ask).length).toBeGreaterThan(0);
-    expect(directionOwners({ direction: { ...D, ...ask } as EditDirection, touched: [], sources: [ask] }).sort()).toEqual(Object.keys(ask).sort());
+    expect(directionOwners({ direction: { ...D, ...ask } as EditDirection, touched: {}, sources: [ask] }).sort()).toEqual(Object.keys(ask).sort());
   });
 
   it("a setting SOCIA changed from a reference is SOCIA's, and the sheet's other settings stay the person's", () => {
     const sheet = { pace: "calm", transitions: "smooth" };
     // The reference made the pace fast; the sheet's transitions were left alone.
     const direction = { ...D, ...sheet, pace: "fast" } as EditDirection;
-    expect(directionOwners({ direction, touched: [], sources: [sheet] })).toEqual(["transitions"]);
-    // Set back by hand, it is theirs whatever its value.
-    expect(directionOwners({ direction, touched: ["pace"], sources: [sheet] })).toEqual(["pace", "transitions"]);
+    expect(directionOwners({ direction, touched: {}, sources: [sheet] })).toEqual(["transitions"]);
+    // Set by hand to that value, it is theirs.
+    expect(directionOwners({ direction, touched: { pace: "fast" }, sources: [sheet] })).toEqual(["pace", "transitions"]);
+  });
+
+  it("a setting they changed by hand and that was since overwritten is no longer theirs", () => {
+    // Pace set to fast by hand; a ready-made style picked; then "My style", whose pace SOCIA read from the account's videos.
+    const autoRead = { ...D, pace: "calm" } as EditDirection;
+    expect(directionOwners({ direction: autoRead, touched: { pace: "fast" }, sources: [null, null, {}] })).toEqual([]);
+    const p = panelBrief({ typed: "Make a reel from my clips", direction: autoRead, theirs: [] });
+    expect(p.chosen).toBeNull();
+    expect(p.guide).toMatch(/Calm pace/);
   });
 });
 
@@ -213,10 +222,9 @@ describe("a finishing-only request", () => {
     expect(wholeAsk(quick).keepWhole).toBe(false);
     const panel = panelBrief({ typed: "add captions", direction: DEFAULT_DIRECTION, theirs: [] });
     expect(wholeAsk(panel).keepWhole).toBe(false);
-    // With the prompt helper's text, a length set by hand, a picked style: a cut each time.
+    // With the prompt helper's text or a length set by hand: a cut each time.
     expect(wholeAsk({ prompt: "add captions", expanded: "Add clean captions and open on the oven." }).keepWhole).toBe(false);
     expect(wholeAsk({ prompt: "add captions", chosen: "Make it about 15 seconds long." }).keepWhole).toBe(false);
-    expect(wholeAsk({ prompt: "add captions", pickedStyle: true }).keepWhole).toBe(false);
     // What the two screens send always carries a guide or a direction, whatever is set on them.
     expect(Boolean(quick.guide) && Boolean(panel.guide ?? panel.chosen)).toBe(true);
   });

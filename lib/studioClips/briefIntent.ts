@@ -35,17 +35,18 @@ export function briefIntent(prompt: string | null | undefined, hasReference = fa
 
 /**
  * Whether a request is answered by the whole video, finished (wholeFromBrief): a finishing-only prompt that came
- * with nothing else. A request that also carries SOCIA's version of the prompt, settings the person chose, SOCIA's
- * guidance or a picked style is a cut, with all of those followed.
+ * with no other text. A request that also carries SOCIA's version of the prompt, settings the person chose or
+ * SOCIA's guidance is a cut, with all of those followed.
  *
- * This keeps the reach the whole-video path had before the brief was split into parts (2026-11-29). The two screens
- * that make a cut always send a guide or a direction; joined onto the prompt, that text made every request from
- * them a cut. Read apart, a finishing-only prompt from a screen would have kept the whole video and dropped,
- * without a word, the improved prompt, the length, the direction or the style that came with it. Whether "add
- * captions" typed on those screens should keep the whole video is a product decision, not made here. Pure.
+ * This keeps the reach the whole-video path had before the brief was split into parts (2026-11-29), when the intent
+ * was read over one joined text. The two screens that make a cut always send a guide or a direction; joined onto
+ * the prompt, that text made every request from them a cut. Read apart, a finishing-only prompt from a screen would
+ * have kept the whole video and dropped, without a word, the improved prompt, the length or the direction that came
+ * with it. Whether "add captions" typed on those screens should keep the whole video is a product decision, not
+ * made here. Pure.
  */
-export function wholeAsk(a: { prompt: string | null | undefined; expanded?: string | null; chosen?: string | null; guide?: string | null; hasReference?: boolean; pickedStyle?: boolean }): BriefIntent {
+export function wholeAsk(a: { prompt: string | null | undefined; expanded?: string | null; chosen?: string | null; guide?: string | null; hasReference?: boolean }): BriefIntent {
   const intent = briefIntent(a.prompt, a.hasReference);
-  const alone = !a.expanded?.trim() && !a.chosen?.trim() && !a.guide?.trim() && !a.pickedStyle;
+  const alone = !a.expanded?.trim() && !a.chosen?.trim() && !a.guide?.trim();
   return alone ? intent : { ...intent, keepWhole: false };
 }

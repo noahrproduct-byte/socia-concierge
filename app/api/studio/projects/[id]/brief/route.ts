@@ -76,10 +76,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!project) return projectMissing(ctx, id);
     // "add captions" and other finishing-only prompts keep the whole video and
     // only do that: no model call, nothing counted (lib/studioClips/briefIntent.ts).
-    // Only when the prompt came with nothing else: a request that carries SOCIA's version of the prompt, settings
-    // the person chose, guidance or a picked style is a cut, with those followed (wholeAsk).
-    const template = templateById(body?.styleTemplate);
-    const intent = wholeAsk({ prompt, expanded, chosen: chosenSent, guide: guideSent, hasReference: Boolean(reference), pickedStyle: Boolean(template) });
+    // Only when the prompt came with no other text: a request that carries SOCIA's version of the prompt, settings
+    // the person chose or guidance is a cut, with those followed (wholeAsk). The same reach as before the split.
+    const intent = wholeAsk({ prompt, expanded, chosen: chosenSent, guide: guideSent, hasReference: Boolean(reference) });
     if (intent.keepWhole && prompt) {
       const preset = (await readPresets(ctx).catch(() => null))?.brand ?? null;
       const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null).catch(() => undefined);
@@ -107,6 +106,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // prompt's intent was read above. A reference video is its own style, so nothing is added to it.
     const presets = await readPresets(ctx).catch(() => null);
     const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
+    const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
     // Whose the style is decides where its lines go. A ready-made style the person picked and the sheet the owner
     // approved are their choices: they go with the settings they chose, and stay in force (a "cut every pause" line

@@ -130,22 +130,38 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
     expect(askedSeconds("keep it under 30 seconds")).toBe(30);
     expect(askedSeconds("less than 30 seconds please")).toBe(30);
     expect(askedSeconds("a 1.5 minute video")).toBe(90);
-    expect(askedSeconds("1.25 minutes")).toBe(75);
-    expect(askedSeconds("1 min 30 sec")).toBe(90);
-    expect(askedSeconds("2-3 minutes")).toBe(180);
+    expect(askedSeconds("about 1.25 minutes")).toBe(75);
+    expect(askedSeconds("make it 1 min 30 sec")).toBe(90);
+    expect(askedSeconds("a 2-3 minute video")).toBe(180);
+    expect(askedSeconds("30 seconds in total")).toBe(30);
     expect(askedSeconds("Cut every pause longer than 0.1 seconds.")).toBeNull();
     expect(askedSeconds("no shot longer than 3 seconds")).toBeNull();
     expect(askedSeconds("Make a reel.\n\nCut every pause longer than 0.1 seconds.\n\nMake it about 15 seconds long.")).toBe(15);
-    // A hold or a named part is not the video's length; of several lengths, the longest is.
+    // A time with no sign that it is the video's length is a moment or a part, and is left alone.
     expect(askedSeconds("hold 3 seconds on the logo")).toBeNull();
     expect(askedSeconds("hold for 5 seconds on the logo")).toBeNull();
-    expect(askedSeconds("10s intro then 30s total")).toBe(30);
-    expect(askedSeconds("show the 5 seconds before the reveal and keep it 20 seconds")).toBe(20);
-    expect(askedSeconds("a pause over 2 seconds then a 20 second video")).toBe(20);
+    expect(askedSeconds("show the logo for 10 seconds")).toBeNull();
+    expect(askedSeconds("show clip 2 for 12 seconds")).toBeNull();
+    expect(askedSeconds("ends with 10 seconds of b-roll")).toBeNull();
+    expect(askedSeconds("5 second clips")).toBeNull();
     expect(askedSeconds("0:30")).toBeNull();
     expect(askedSeconds("vertical 9:16")).toBeNull();
-    // A stated limit of reading words: this is 30, not 90.
-    expect(askedSeconds("3 30 second clips")).toBe(30);
+    // Of several, the longest length is the video's; the parts are not lengths at all.
+    expect(askedSeconds("10s intro then 30s total")).toBe(30);
+    expect(askedSeconds("a 30 second hook and a 60 second video")).toBe(60);
+    expect(askedSeconds("show the 5 seconds before the reveal and keep it 20 seconds")).toBe(20);
+    expect(askedSeconds("a pause over 2 seconds then a 20 second video")).toBe(20);
+    expect(askedSeconds("use the 2 minute interview, keep it 20 seconds")).toBe(20);
+    expect(askedSeconds("my footage is 3 minutes, make a 30 second reel")).toBe(30);
+    expect(askedSeconds("trim the 5 minute talk to a 45 second reel")).toBe(45);
+    // The voiceover's own length line, as the one-screen editor sends it.
+    expect(askedSeconds("A voiceover of about 30 words is read over this video, which takes about 11 seconds aloud: make the video at least 11 seconds long so every line is heard.")).toBe(11);
+    // A short part named in the prompt does not make mostly silent footage a talking video.
+    const quiet = [{ id: "a", position: 0, durationSec: 60, words: [w("so", 0, 2), w("good", 2, 4)] }];
+    const logo = "show the logo for 10 seconds";
+    expect(styleForFootage({ typed: logo, videoSec: askedSeconds(logo), niche: null, clips: quiet }).id).not.toBe("talking");
+    // A stated limit of reading words: the footage's length is taken for the video's.
+    expect(askedSeconds("the video is 2 min long but I want 30 seconds")).toBe(120);
   });
 });
 

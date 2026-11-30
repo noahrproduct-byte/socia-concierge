@@ -179,31 +179,33 @@ export function speechShare(clips: { durationSec: number; words: { startMs: numb
 const USUAL_VIDEO_SEC = 20;
 
 /**
- * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute", "1 min 30 sec",
- * "1.5 minutes", "under 30 seconds"), or null. A time that points at a moment or a part rather than the length
- * ("at 5 seconds", "from 0:07", "the first 3 seconds", "hold 3 seconds on the logo", "a pause longer than 0.1
- * seconds", "a 10s intro") is not the length; when several lengths are named, the longest is the video's.
- * Limits, kept on purpose: it reads words, not meaning, so "three 30 second clips" reads as 30. A wrong reading
- * only changes what the speech is measured against (styleForFootage), never the cut's length.
+ * The length the person asked for the video, or null. A number of seconds counts only with a sign that it is the
+ * video's length: what follows it ("a 14 second video", "a 30s reel", "20 seconds long", "30 seconds in total") or
+ * what leads to it ("make it 30s", "keep it under 30 seconds", "about 15 seconds", "I want 1 min 30 sec"). A time
+ * without one is left alone, because it is usually a moment or a part ("at 5 seconds", "hold 3 seconds on the
+ * logo", "show the logo for 10 seconds", "5 second clips", "a 10s intro", "a pause longer than 0.1 seconds"). Of
+ * several lengths, the longest is the video's.
+ * Limits, kept on purpose: it reads words, not meaning. "The video is 2 min long, make it 30 seconds" reads as 120.
+ * A reading that is too long only loses the gain of measuring speech against the video (styleForFootage falls back
+ * to the footage); it never changes the cut's length.
  * (lib/studioClips/creative.ts reads a length too, to light a chip on the screen: it snaps to the chips' values.)
  */
 export function askedSeconds(brief: string | null | undefined): number | null {
   const src = brief ?? "";
   let best: number | null = null;
   const take = (sec: number) => { if (sec >= 5 && sec <= 600 && (best == null || sec > best)) best = Math.round(sec); };
-  // "1 min 30 sec", "1 minute and 30 seconds": one length.
-  const both = /(?<![\d.:])(\d{1,2})[\s-]*(?:min|mins|minutes?)\s*(?:and\s*)?(\d{1,2})[\s-]*(?:s|sec|secs|seconds?)\b/gi;
-  const rest = src.replace(both, (_m, min: string, sec: string) => { take(Number(min) * 60 + Number(sec)); return " "; });
-  const re = /(?<![\d.:])(\d{1,3}(?:\.\d{1,2})?)(?:\s*(?:to|-|–)\s*(\d{1,3}(?:\.\d{1,2})?))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
-  for (let m = re.exec(rest); m; m = re.exec(rest)) {
-    const lead = rest.slice(Math.max(0, m.index - 24), m.index);
-    const tail = rest.slice(m.index + m[0].length, m.index + m[0].length + 20);
-    // A moment in the footage, a hold, or a rule about pauses and shots, not the length of the video.
-    if (/\b(at|from|after|until|by|first|last|every|within|hold|holds|held|wait|waits|linger|lingers|freeze|stay|stays)\s+(for\s+)?(the\s+|a\s+|about\s+)?$/i.test(lead)) continue;
-    if (/\b(pauses?|gaps?|silences?|shots?|clips?|cuts?)\b[^.,;]{0,12}\b(than|over|under)\s+$/i.test(lead)) continue;
-    // A named part of the video ("a 10s intro", "5 seconds before the reveal").
-    if (/^\s*(?:long\s+)?(?:intro|outro|hook|opening|ending|pause|hold|gap|before|after)\b/i.test(tail)) continue;
-    take(Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1));
+  const LEADS = /\b(make it|keep it|cut it to|trim it to|down to|about|around|roughly|under|less than|no longer than|no more than|at most|up to|max|maximum|maximum of|max of|length of|i want|should be|should run|runs|lasts)\s+(?:a\s+|an\s+|about\s+|around\s+|just\s+|only\s+)?$/i;
+  const TAILS = /^\s*(?:long\b|in total\b|total\b|max\b|tops\b|or (?:less|under|shorter)\b|(?:vertical\s+|short\s+|quick\s+)?(?:video|reel|short|tiktok|clip|cut|edit|ad|version|montage|recap|teaser|trailer|story)\b)/i;
+  // A moment in the footage, a hold, or a rule about pauses and shots: never the length, whatever follows.
+  const MOMENT = /\b(at|from|after|until|by|first|last|every|within|hold|holds|held|wait|waits|linger|lingers|freeze|stay|stays)\s+(for\s+)?(the\s+|a\s+|about\s+)?$/i;
+  const RULE = /\b(pauses?|gaps?|silences?|shots?|clips?|cuts?)\b[^.,;]{0,12}\b(than|over|under)\s+$/i;
+  const re = /(?<![\d.:])(?:(\d{1,2})[\s-]*(?:min|mins|minutes?)\s*(?:and\s*)?(\d{1,2})[\s-]*(?:s|sec|secs|seconds?)\b|(\d{1,3}(?:\.\d{1,2})?)(?:\s*(?:to|-|–)\s*(\d{1,3}(?:\.\d{1,2})?))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b)/gi;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    const lead = src.slice(Math.max(0, m.index - 28), m.index);
+    const tail = src.slice(m.index + m[0].length, m.index + m[0].length + 24);
+    if (MOMENT.test(lead) || RULE.test(lead)) continue;
+    if (!LEADS.test(lead) && !TAILS.test(tail)) continue;
+    take(m[1] ? Number(m[1]) * 60 + Number(m[2]) : Number(m[4] ?? m[3]) * (/^min/i.test(m[5]) ? 60 : 1));
   }
   return best;
 }

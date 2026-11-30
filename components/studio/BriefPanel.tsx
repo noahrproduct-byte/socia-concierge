@@ -104,8 +104,8 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   useEffect(() => { if (initialStyle) setDirection(directionFor(initialStyle)); }, [initialStyle]);
   // Once the person picks a direction themselves, a reference doesn't change it again.
   const directionTouched = useRef(false);
-  // The settings the person changed by hand: theirs whatever else sets the direction (briefRequest.ts directionOwners).
-  const touchedKeys = useRef(new Set<DirectionKey>());
+  // The value the person last set by hand for each setting: theirs while the setting still has it (briefRequest.ts directionOwners).
+  const touchedKeys = useRef<Partial<Record<DirectionKey, string>>>({});
   const [directionNote, setDirectionNote] = useState<string | null>(null);
   // Where the reference came from when it's a Reel (Discover or a pasted link), and whether its video was studied.
   const [source, setSource] = useState<ReelSource | null>(null);
@@ -344,7 +344,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs: directionOwners({ direction, touched: [...touchedKeys.current], sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs: directionOwners({ direction, touched: touchedKeys.current, sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();
@@ -433,7 +433,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
                     <div>
                       {(DIRECTION_OPTIONS[k].options as readonly (readonly [string, string])[]).map(([id, label]) => (
                         <button key={id} type="button" role="radio" aria-checked={direction[k] === id} className={`cbr-dir-chip${direction[k] === id ? " on" : ""}`} disabled={busy}
-                          onClick={() => { directionTouched.current = true; touchedKeys.current.add(k); setDirectionNote(null); setDirection((d) => ({ ...d, [k]: id }) as EditDirection); }}>{label}</button>
+                          onClick={() => { directionTouched.current = true; touchedKeys.current[k] = id; setDirectionNote(null); setDirection((d) => ({ ...d, [k]: id }) as EditDirection); }}>{label}</button>
                       ))}
                     </div>
                   </div>
