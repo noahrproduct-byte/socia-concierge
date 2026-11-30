@@ -1,0 +1,478 @@
+-- The three editing knowledge libraries (Phase 2, PR 1; lib/editingKnowledge,
+-- docs/editing-knowledge/README.md):
+--   editing_preferences        Library 1, Personal Editing DNA: one row per
+--                              preference of one brand, private to its owner
+--   editing_techniques         Library 2, Professional Editing Mastery: SOCIA's
+--                              shared, curated techniques; server only
+--   reference_videos           Library 3, Competitive Editing Intelligence: one
+--                              row per reference video a brand studies
+--   edit_patterns (extended)   Library 3's patterns across many videos
+--                              (supabase/edit-patterns.sql), gains a workspace,
+--                              contradictions, a hypothesis kept apart from the
+--                              facts, its reference videos and a version
+--   editing_knowledge_history  every earlier version of every entry, with the
+--                              kind of change and the reason; server only
+--
+-- Brand key: workspace_id (not null) on every per-brand row, plus user_id =
+-- the workspace OWNER (lib/context.ts ownerId). Per-brand tables use the
+-- owner-only row policies and the workspace guard trigger, like
+-- intelligence.sql; team members act through the server's service role.
+--
+-- Run AFTER edit-patterns.sql and the workspace and team files (workspaces.sql,
+-- team.sql, security-hardening.sql, which defines socia_guard_workspace_fk):
+-- Dashboard -> SQL Editor -> New query -> paste -> Run. Safe to re-run. Nothing
+-- existing changes, except that edit_patterns gains columns with defaults and a
+-- version that counts its updates.
+
+-- ---------------------------------------------------------------------------
+-- 1. Library 1: editing_preferences (per brand, private)
+-- ---------------------------------------------------------------------------
+create table if not exists public.editing_preferences (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  -- One of the twelve StyleSpec sections (lib/editingKnowledge/style.ts).
+  category text not null,
+  name text not null,
+  -- A StyleSpec fragment holding only this category's section.
+  value jsonb not null default '{}'::jsonb,
+  -- Empty = every format / every platform.
+  formats text[] not null default '{}',
+  platforms text[] not null default '{}',
+  -- explicit | observed | inferred | temporary | rejected (brief section 4)
+  kind text not null,
+  source text not null,
+  confidence text not null default 'unknown',
+  evidence jsonb not null default '[]'::jsonb,
+  observations integer not null default 0,
+  -- Set only for a temporary (one-project) preference.
+  project_id uuid,
+  status text not null default 'active',
+  version integer not null default 1,
+  confirmed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  is_synthetic boolean not null default false,
+  -- Write-through: the kind and reason of the change being made. The history
+  -- trigger records them; change_kind is cleared after every update.
+  change_kind text,
+  change_reason text
+);
+alter table public.editing_preferences add column if not exists change_kind text;
+alter table public.editing_preferences add column if not exists change_reason text;
+alter table public.editing_preferences add column if not exists is_synthetic boolean not null default false;
+create index if not exists editing_preferences_brand_idx on public.editing_preferences (user_id, workspace_id, status, category);
+
+-- ---------------------------------------------------------------------------
+-- 2. Library 2: editing_techniques (shared, curated, server only)
+-- ---------------------------------------------------------------------------
+create table if not exists public.editing_techniques (
+  -- A stable slug: "product-reveal".
+  id text primary key,
+  name text not null,
+  category text not null,
+  description text not null,
+  purpose text not null,
+  use_cases text[] not null default '{}',
+  avoid_cases text[] not null default '{}',
+  industries text[] not null default '{}',
+  formats text[] not null default '{}',
+  platforms text[] not null default '{}',
+  objectives text[] not null default '{}',
+  examples jsonb not null default '[]'::jsonb,
+  mistakes text[] not null default '{}',
+  -- Capability ids it needs (lib/editingKnowledge/capabilities.ts, PR 2).
+  capabilities text[] not null default '{}',
+  related text[] not null default '{}',
+  conflicts text[] not null default '{}',
+  evaluation text[] not null default '{}',
+  -- A hook as more than a sentence: {openingFootage, spoken, text, camera, sound, timing, contrast, expectation, payoff, combinesWith}.
+  hook jsonb,
+  style jsonb not null default '{}'::jsonb,
+  evidence jsonb not null default '[]'::jsonb,
+  evidence_class text not null,
+  confidence text not null default 'unknown',
+  status text not null default 'active',
+  version integer not null default 1,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  is_synthetic boolean not null default false,
+  change_kind text,
+  change_reason text
+);
+alter table public.editing_techniques add column if not exists change_kind text;
+alter table public.editing_techniques add column if not exists change_reason text;
+alter table public.editing_techniques add column if not exists is_synthetic boolean not null default false;
+create index if not exists editing_techniques_category_idx on public.editing_techniques (category, status);
+
+-- ---------------------------------------------------------------------------
+-- 3. Library 3: reference_videos (per brand, private)
+-- ---------------------------------------------------------------------------
+create table if not exists public.reference_videos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  platform text not null,
+  account_handle text,
+  account_name text,
+  -- The post's own link; with the brand and platform it identifies the reference, so it is never analysed twice.
+  content_url text not null,
+  published_at timestamptz,
+  discovered_at timestamptz not null default now(),
+  analyzed_at timestamptz,
+  industry text,
+  format text,
+  -- {score 0..1, basis}: how the score was reached, in words.
+  relevance jsonb,
+  -- Only the metrics that were really available: {views, likes, comments, shares, saves, engagementRate}.
+  metrics jsonb not null default '{}'::jsonb,
+  metrics_at timestamptz,
+  -- {median_views, sample, basis}, or null when the account has no usable baseline.
+  baseline jsonb,
+  performance text not null default 'unknown',
+  -- What SOCIA can reach: {metadata, thumbnail, footage, audio, transcript}.
+  availability jsonb not null default '{"metadata": true, "thumbnail": false, "footage": false, "audio": false, "transcript": false}'::jsonb,
+  permissions text,
+  analysis_status text not null default 'pending',
+  limitations text[] not null default '{}',
+  -- A StyleSpec of what was measured or described.
+  characteristics jsonb not null default '{}'::jsonb,
+  -- Timestamped: [{fromSec, toSec, kind, text, basis: measured|described}].
+  observations jsonb not null default '[]'::jsonb,
+  source text not null,
+  source_ref text,
+  is_synthetic boolean not null default false,
+  version integer not null default 1,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  change_kind text,
+  change_reason text
+);
+alter table public.reference_videos add column if not exists change_kind text;
+alter table public.reference_videos add column if not exists change_reason text;
+alter table public.reference_videos add column if not exists is_synthetic boolean not null default false;
+create unique index if not exists reference_videos_brand_url_idx on public.reference_videos (workspace_id, platform, content_url);
+create index if not exists reference_videos_brand_idx on public.reference_videos (user_id, workspace_id, analysis_status);
+
+-- ---------------------------------------------------------------------------
+-- 4. Library 3: edit_patterns gains what the brief's pattern record needs.
+--    observed / evidence stay the facts; explanation is the hypothesis.
+-- ---------------------------------------------------------------------------
+alter table public.edit_patterns add column if not exists workspace_id uuid references public.workspaces (id) on delete cascade;
+alter table public.edit_patterns add column if not exists contradictions jsonb not null default '[]'::jsonb;
+alter table public.edit_patterns add column if not exists explanation text;
+alter table public.edit_patterns add column if not exists explanation_basis text not null default 'hypothesis';
+alter table public.edit_patterns add column if not exists reference_ids uuid[] not null default '{}';
+alter table public.edit_patterns add column if not exists version integer not null default 1;
+alter table public.edit_patterns add column if not exists updated_at timestamptz not null default now();
+create index if not exists edit_patterns_workspace_idx on public.edit_patterns (workspace_id) where workspace_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- 5. History: every earlier version, server only
+-- ---------------------------------------------------------------------------
+create table if not exists public.editing_knowledge_history (
+  id uuid primary key default gen_random_uuid(),
+  -- preferences | techniques | references | patterns
+  library text not null,
+  entry_id text not null,
+  -- The brand, for per-brand entries (null for techniques and scope-only patterns).
+  workspace_id uuid references public.workspaces (id) on delete cascade,
+  -- The version this snapshot was (for a create: the first version).
+  version integer not null,
+  snapshot jsonb not null,
+  -- create | update | deprecate | correct | remove | override
+  change text not null,
+  reason text,
+  -- auth.uid() of the session, or "service" for SOCIA's server.
+  changed_by text not null,
+  changed_at timestamptz not null default now()
+);
+create index if not exists editing_knowledge_history_entry_idx on public.editing_knowledge_history (library, entry_id, version);
+create index if not exists editing_knowledge_history_brand_idx on public.editing_knowledge_history (workspace_id, changed_at desc) where workspace_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- 6. Allowed values (lib/editingKnowledge/style.ts and evidence.ts hold the same lists)
+-- ---------------------------------------------------------------------------
+do $$ begin
+  -- editing_preferences
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_category_check') then
+    alter table public.editing_preferences add constraint editing_preferences_category_check check (category in
+      ('typography', 'captions', 'pacing', 'shots', 'composition', 'transitions', 'audio', 'color', 'animation', 'storytelling', 'hooks', 'cta'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_kind_check') then
+    alter table public.editing_preferences add constraint editing_preferences_kind_check check (kind in ('explicit', 'observed', 'inferred', 'temporary', 'rejected'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_confidence_check') then
+    alter table public.editing_preferences add constraint editing_preferences_confidence_check check (confidence in ('confirmed', 'high', 'medium', 'low', 'unknown'));
+  end if;
+  -- Confirmed means the customer stated or confirmed it: never an observation or an inference.
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_confirmed_check') then
+    alter table public.editing_preferences add constraint editing_preferences_confirmed_check check (confidence <> 'confirmed' or kind in ('explicit', 'temporary', 'rejected'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_status_check') then
+    alter table public.editing_preferences add constraint editing_preferences_status_check check (status in ('active', 'superseded', 'deprecated', 'removed'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_project_check') then
+    alter table public.editing_preferences add constraint editing_preferences_project_check check ((kind = 'temporary') = (project_id is not null));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_formats_check') then
+    alter table public.editing_preferences add constraint editing_preferences_formats_check check (formats <@ array
+      ['talking_head', 'cinematic', 'educational', 'product_demo', 'restaurant', 'behind_the_scenes', 'pov', 'ugc', 'documentary', 'promotional']::text[]);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_platforms_check') then
+    alter table public.editing_preferences add constraint editing_preferences_platforms_check check (platforms <@ array['instagram', 'tiktok', 'youtube', 'facebook']::text[]);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_observations_check') then
+    alter table public.editing_preferences add constraint editing_preferences_observations_check check (observations >= 0);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_value_check') then
+    alter table public.editing_preferences add constraint editing_preferences_value_check check (jsonb_typeof(value) = 'object' and jsonb_typeof(evidence) = 'array');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_preferences_change_check') then
+    alter table public.editing_preferences add constraint editing_preferences_change_check check (change_kind is null or change_kind in ('update', 'correct', 'override', 'deprecate'));
+  end if;
+
+  -- editing_techniques
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_category_check') then
+    alter table public.editing_techniques add constraint editing_techniques_category_check check (category in
+      ('fundamentals', 'media_management', 'timeline', 'cutting', 'shot_selection', 'composition', 'typography', 'captions',
+       'audio_editing', 'music', 'beat_sync', 'sound_design', 'transitions', 'animation', 'cinematography', 'color_grading',
+       'visual_hooks', 'spoken_hooks', 'text_hooks', 'audio_hooks', 'storytelling', 'retention', 'attention', 'emotion',
+       'formats', 'social_editing', 'platform', 'conversion', 'reference_analysis', 'quality_control'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_evidence_class_check') then
+    alter table public.editing_techniques add constraint editing_techniques_evidence_class_check check (evidence_class in
+      ('confirmed_preference', 'measured', 'technical_fact', 'professional_principle', 'research', 'statistical_association', 'inferred', 'hypothesis', 'missing'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_confidence_check') then
+    alter table public.editing_techniques add constraint editing_techniques_confidence_check check (confidence in ('confirmed', 'high', 'medium', 'low', 'unknown'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_status_check') then
+    alter table public.editing_techniques add constraint editing_techniques_status_check check (status in ('active', 'deprecated'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_id_check') then
+    alter table public.editing_techniques add constraint editing_techniques_id_check check (id ~ '^[a-z0-9][a-z0-9-]{1,63}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_techniques_change_check') then
+    alter table public.editing_techniques add constraint editing_techniques_change_check check (change_kind is null or change_kind in ('update', 'correct', 'override', 'deprecate'));
+  end if;
+
+  -- reference_videos
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_platform_check') then
+    alter table public.reference_videos add constraint reference_videos_platform_check check (platform in ('instagram', 'tiktok', 'youtube', 'facebook'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_format_check') then
+    alter table public.reference_videos add constraint reference_videos_format_check check (format is null or format in
+      ('talking_head', 'cinematic', 'educational', 'product_demo', 'restaurant', 'behind_the_scenes', 'pov', 'ugc', 'documentary', 'promotional'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_performance_check') then
+    alter table public.reference_videos add constraint reference_videos_performance_check check (performance in ('outperformer', 'typical', 'underperformer', 'unknown'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_status_check') then
+    alter table public.reference_videos add constraint reference_videos_status_check check (analysis_status in
+      ('pending', 'processing', 'partial', 'completed', 'failed', 'unavailable', 'outdated'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_source_check') then
+    alter table public.reference_videos add constraint reference_videos_source_check check (source in ('discover', 'competitor', 'user_selected', 'own', 'test_fixture'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_shape_check') then
+    alter table public.reference_videos add constraint reference_videos_shape_check check (
+      jsonb_typeof(metrics) = 'object' and jsonb_typeof(availability) = 'object'
+      and jsonb_typeof(characteristics) = 'object' and jsonb_typeof(observations) = 'array');
+  end if;
+  -- No footage, no visual facts: without accessible footage a reference may hold
+  -- only audio characteristics and speech, music or sound observations.
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_metadata_only_check') then
+    alter table public.reference_videos add constraint reference_videos_metadata_only_check check (
+      coalesce(availability ->> 'footage', 'false') = 'true'
+      or ((characteristics - 'audio') = '{}'::jsonb
+          and not jsonb_path_exists(observations, '$[*] ? (!(@.kind == "speech" || @.kind == "music" || @.kind == "sound"))')));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'reference_videos_change_check') then
+    alter table public.reference_videos add constraint reference_videos_change_check check (change_kind is null or change_kind in ('update', 'correct', 'override', 'deprecate'));
+  end if;
+
+  -- edit_patterns: the explanation is never a measurement.
+  if not exists (select 1 from pg_constraint where conname = 'edit_patterns_explanation_basis_check') then
+    alter table public.edit_patterns add constraint edit_patterns_explanation_basis_check check (explanation_basis in
+      ('professional_principle', 'research', 'statistical_association', 'inferred', 'hypothesis'));
+  end if;
+
+  -- history
+  if not exists (select 1 from pg_constraint where conname = 'editing_knowledge_history_library_check') then
+    alter table public.editing_knowledge_history add constraint editing_knowledge_history_library_check check (library in ('preferences', 'techniques', 'references', 'patterns'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_knowledge_history_change_check') then
+    alter table public.editing_knowledge_history add constraint editing_knowledge_history_change_check check (change in ('create', 'update', 'deprecate', 'correct', 'remove', 'override'));
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 7. No silent downgrade: an observation or an inference never replaces what
+--    the customer stated or confirmed. To change a confirmed preference the
+--    customer changes it (kind explicit), or it is removed and recorded.
+-- ---------------------------------------------------------------------------
+create or replace function public.socia_ek_no_downgrade()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  if (old.kind in ('explicit', 'rejected') or old.confidence = 'confirmed')
+     and new.kind in ('observed', 'inferred') then
+    raise exception 'A confirmed editing preference cannot be replaced by an observed or inferred one.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.socia_ek_no_downgrade() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8. Versions and history. Runs as the function owner so a person's own session
+--    records history in a table it cannot read or write itself. An entry never
+--    moves to another owner or brand.
+-- ---------------------------------------------------------------------------
+create or replace function public.socia_ek_history_write(p_library text, p_row jsonb, p_change text, p_reason text)
+returns void
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  insert into public.editing_knowledge_history (library, entry_id, workspace_id, version, snapshot, change, reason, changed_by)
+  values (p_library, p_row ->> 'id', nullif(p_row ->> 'workspace_id', '')::uuid, coalesce((p_row ->> 'version')::integer, 1),
+          p_row - 'change_kind' - 'change_reason', p_change, p_reason, coalesce(auth.uid()::text, 'service'));
+$$;
+revoke execute on function public.socia_ek_history_write(text, jsonb, text, text) from public, anon, authenticated;
+
+create or replace function public.socia_ek_before_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  o jsonb := to_jsonb(old);
+  n jsonb := to_jsonb(new);
+  k text;
+  change text;
+begin
+  foreach k in array array['id', 'user_id', 'workspace_id'] loop
+    if (o ->> k) is not null and (n ->> k) is distinct from (o ->> k) then
+      raise exception 'An editing knowledge entry cannot move to another owner or brand.' using errcode = '42501';
+    end if;
+  end loop;
+  change := case
+    when (n ->> 'status') = 'removed' and (o ->> 'status') is distinct from 'removed' then 'remove'
+    when (n ->> 'status') = 'deprecated' and (o ->> 'status') is distinct from 'deprecated' then 'deprecate'
+    when (n ->> 'change_kind') is not null and (n ->> 'change_kind') is distinct from (o ->> 'change_kind') then n ->> 'change_kind'
+    else 'update'
+  end;
+  perform public.socia_ek_history_write(tg_argv[0], o, change,
+    case when (n ->> 'change_reason') is distinct from (o ->> 'change_reason') then n ->> 'change_reason' end);
+  new := jsonb_populate_record(new, jsonb_build_object(
+    'version', coalesce((o ->> 'version')::integer, 1) + 1,
+    'updated_at', now(),
+    'change_kind', null));
+  return new;
+end;
+$$;
+revoke execute on function public.socia_ek_before_update() from public, anon, authenticated;
+
+create or replace function public.socia_ek_after_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(new), 'create', to_jsonb(new) ->> 'change_reason');
+  return null;
+end;
+$$;
+revoke execute on function public.socia_ek_after_insert() from public, anon, authenticated;
+
+create or replace function public.socia_ek_after_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(old), 'remove', null);
+  return null;
+end;
+$$;
+revoke execute on function public.socia_ek_after_delete() from public, anon, authenticated;
+
+-- Triggers fire in name order: the downgrade check (ek_a) before the version (ek_b).
+drop trigger if exists ek_a_no_downgrade on public.editing_preferences;
+create trigger ek_a_no_downgrade before update on public.editing_preferences
+  for each row execute function public.socia_ek_no_downgrade();
+
+do $blk$
+declare
+  t text;
+  lib text;
+begin
+  for t, lib in select * from (values
+    ('editing_preferences', 'preferences'), ('editing_techniques', 'techniques'), ('reference_videos', 'references'), ('edit_patterns', 'patterns')
+  ) as v(t, lib) loop
+    execute format('drop trigger if exists ek_b_version on public.%I', t);
+    execute format('create trigger ek_b_version before update on public.%I for each row execute function public.socia_ek_before_update(%L)', t, lib);
+  end loop;
+  -- Creates and deletes are recorded for the three new tables. The niche scan
+  -- replaces a brand's scan patterns wholesale on every run (lib/editPatterns/store.ts),
+  -- so edit_patterns records only its updates.
+  for t, lib in select * from (values
+    ('editing_preferences', 'preferences'), ('editing_techniques', 'techniques'), ('reference_videos', 'references')
+  ) as v(t, lib) loop
+    execute format('drop trigger if exists ek_c_created on public.%I', t);
+    execute format('create trigger ek_c_created after insert on public.%I for each row execute function public.socia_ek_after_insert(%L)', t, lib);
+    execute format('drop trigger if exists ek_d_deleted on public.%I', t);
+    execute format('create trigger ek_d_deleted after delete on public.%I for each row execute function public.socia_ek_after_delete(%L)', t, lib);
+  end loop;
+end $blk$;
+
+-- ---------------------------------------------------------------------------
+-- 9. Row-level security
+-- ---------------------------------------------------------------------------
+alter table public.editing_preferences enable row level security;
+alter table public.reference_videos enable row level security;
+alter table public.editing_techniques enable row level security;
+alter table public.editing_knowledge_history enable row level security;
+
+-- Per brand: the owner's own session reads and writes their rows.
+do $$
+declare t text;
+begin
+  foreach t in array array['editing_preferences', 'reference_videos'] loop
+    execute format('drop policy if exists %I on public.%I', t || ' owner select', t);
+    execute format('create policy %I on public.%I for select using (auth.uid() = user_id)', t || ' owner select', t);
+    execute format('drop policy if exists %I on public.%I', t || ' owner insert', t);
+    execute format('create policy %I on public.%I for insert with check (auth.uid() = user_id)', t || ' owner insert', t);
+    execute format('drop policy if exists %I on public.%I', t || ' owner update', t);
+    execute format('create policy %I on public.%I for update using (auth.uid() = user_id) with check (auth.uid() = user_id)', t || ' owner update', t);
+    execute format('drop policy if exists %I on public.%I', t || ' owner delete', t);
+    execute format('create policy %I on public.%I for delete using (auth.uid() = user_id)', t || ' owner delete', t);
+  end loop;
+end $$;
+revoke all on public.editing_preferences from anon;
+revoke all on public.reference_videos from anon;
+
+-- A row may only name a workspace its owner owns.
+do $blk$
+declare t text;
+begin
+  foreach t in array array['editing_preferences', 'reference_videos'] loop
+    execute format('drop trigger if exists socia_guard_workspace_fk on public.%I', t);
+    execute format('create trigger socia_guard_workspace_fk before insert or update on public.%I for each row execute function public.socia_guard_workspace_fk()', t);
+  end loop;
+end $blk$;
+
+-- Shared techniques and the history: only SOCIA's server.
+revoke all on public.editing_techniques from anon, authenticated;
+revoke all on public.editing_knowledge_history from anon, authenticated;
+grant all on public.editing_techniques to service_role;
+grant all on public.editing_knowledge_history to service_role;

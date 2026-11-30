@@ -33,7 +33,8 @@ const top = <T,>(xs: T[], n: number) => Array.from(new Set(xs)).slice(0, n);
 
 const technique = (f: ReelFormat) => FORMAT_LABEL[f].charAt(0).toUpperCase() + FORMAT_LABEL[f].slice(1);
 
-function confidenceOf(reels: number, accounts: number, measured: number): Confidence {
+/** How sure a pattern is from its evidence: high needs 5 Reels from 3 accounts with 4 measured; medium 3 Reels with 2 measured; else low. */
+export function confidenceOf(reels: number, accounts: number, measured: number): Confidence {
   if (reels >= 5 && accounts >= 3 && measured >= 4) return "high";
   if (reels >= 3 && measured >= 2) return "medium";
   return "low";
