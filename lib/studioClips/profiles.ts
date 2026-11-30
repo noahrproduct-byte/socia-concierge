@@ -185,7 +185,7 @@ const USUAL_VIDEO_SEC = 20;
  * longest is taken.
  *
  * This reads words, not meaning, and it will take the length of a part for the length of the video ("a 7 second
- * clip of the pour", "about 5 seconds per clip"). That is why its only reader, styleForFootage, never measures
+ * clip of the pour", "about 5 seconds per clip"). That is why styleForFootage, the only place its result is used, never measures
  * speech against less than the usual video length: a reading that is too short changes nothing, and one that is
  * too long only moves the measure back towards the whole footage, which is what it was before. It never sets the
  * cut's length. (lib/studioClips/creative.ts reads a length too, to light a chip on the screen.)
