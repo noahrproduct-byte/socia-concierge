@@ -106,8 +106,14 @@ describe("keepBriefWords: only the lines the person quoted", () => {
     expect(one("DAY 1 OF 30", 'Put "Day 1 of 30" on screen, no uppercase please')).toBe("Day 1 of 30");
     expect(one("Day 1 of 30", 'Put "Day 1 of 30" on screen, no uppercase please')).toBe("Day 1 of 30");
     expect(one("DAY 1 OF 30", 'Put "DAY 1 OF 30" on screen, all lowercase, no uppercase')).toBe("day 1 of 30");
-    expect(one("day 1 of 30", 'Put "DAY 1 OF 30. LET\'S GO" on screen in sentence case')).toBe("Day 1 of 30");
-    expect(one("day 1 of 30. let's go", 'Put "DAY 1 OF 30. LET\'S GO" on screen in sentence case')).toBe("Day 1 of 30. Let's go");
+    // Sentence case puts a capital at each sentence start and keeps every other letter as the person typed it.
+    expect(one("day 1 of 30", 'Put "day 1 of 30. let\'s go" on screen in sentence case')).toBe("Day 1 of 30");
+    expect(one("day 1 of 30. let's go", 'Put "day 1 of 30. let\'s go" on screen in sentence case')).toBe("Day 1 of 30. Let's go");
+    expect(one("day 1 of 30. let's go", 'Put "DAY 1 OF 30. LET\'S GO" on screen in sentence case')).toBe("DAY 1 OF 30. LET'S GO");
+    // A name is never lowered: SOCIA can't tell it from a word.
+    expect(one("best pizza in nashville", 'Put "BEST PIZZA IN NASHVILLE" on screen in sentence case')).toBe("BEST PIZZA IN NASHVILLE");
+    expect(one("best pizza in Nashville", 'Put "best pizza in Nashville" on screen in sentence case')).toBe("Best pizza in Nashville");
+    expect(one("we love iPhone. so do you", 'Put "we love iPhone. so do you" on screen, sentence case')).toBe("We love iPhone. So do you");
   });
   it("reads only the person's request: the same words from SOCIA's version, guidance or a chosen style do nothing", () => {
     const prompt = 'Put "Day 1 of 30" on screen';

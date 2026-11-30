@@ -96,11 +96,15 @@ export function briefCase(brief: string | null | undefined): BriefCase | null {
   return refused.has(only) ? null : only;
 }
 
-/** A word in the case asked for. Sentence case: lower case, with a capital at the start of each sentence; "I" stays. */
+/**
+ * A word in the case asked for. Sentence case only puts a capital at the start of each sentence and otherwise keeps
+ * the person's letters as they typed them: lowering the rest turned names into common words ("BEST PIZZA IN
+ * NASHVILLE" came out "Best pizza in nashville"), and SOCIA can't tell a name from a word.
+ */
 const inCase = (w: string, c: BriefCase | null, starts: boolean): string => {
   if (c === "upper") return w.toUpperCase();
   if (c === "lower") return w.toLowerCase();
-  if (c === "sentence") return w === "I" ? w : starts ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase();
+  if (c === "sentence") return starts ? w.charAt(0).toUpperCase() + w.slice(1) : w;
   return w;
 };
 
