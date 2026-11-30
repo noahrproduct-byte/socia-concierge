@@ -27,7 +27,7 @@ export function resolveTheme(edl: Pick<Edl, "theme">): Theme | null {
 /** The edit style a theme sets: font, accent, text background and the caption look. */
 export function styleFromTheme(t: Theme): EdlStyle {
   const ty = t.typography;
-  const size: CaptionSize = ty.sizeScale >= 1.15 ? "l" : ty.sizeScale <= 0.92 ? "s" : "m";
+  const size: CaptionSize = (ty.captionSize as CaptionSize | undefined) ?? (ty.sizeScale >= 1.15 ? "l" : ty.sizeScale <= 0.92 ? "s" : "m");
   return {
     font: ty.font as FontId,
     accent: t.color.accent,
@@ -57,7 +57,9 @@ export function overridesForStyle(s: EdlStyle): Record<string, unknown> {
   const c = s.captions;
   return {
     typography: {
-      font: s.font, textBox: s.textBox, captionPosition: c.position, sizeScale: c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1, pill: c.box,
+      // The size as a caption size, the theme's own scale untouched: the renderer lays captions out at this size and
+      // multiplies by sizeScale, so writing the size into sizeScale too drew an "s" or "l" style twice over.
+      font: s.font, textBox: s.textBox, captionPosition: c.position, captionSize: c.size, pill: c.box,
       transform: c.uppercase ? "upper" : "none", captionPreset: c.preset, highlight: c.highlight,
       // The animation the captions come in with: the style's own, else its caption style's. Leaving it out let the
       // theme's (Clean's "none") take over at the next unrelated look change.
@@ -66,6 +68,15 @@ export function overridesForStyle(s: EdlStyle): Record<string, unknown> {
     },
     color: { accent: s.accent },
   };
+}
+
+/**
+ * A caption size change on a themed cut, as a theme override: the caption size itself when the cut records one (a new
+ * cut from a kept style, overridesForStyle), else the type scale as it always was (`scale`), so a stored cut changes
+ * exactly as before. Pure.
+ */
+export function captionSizeOverride(t: Theme | null | undefined, size: CaptionSize, scale: number): Record<string, unknown> {
+  return t?.typography.captionSize ? { captionSize: size } : { sizeScale: scale };
 }
 
 export type ApplyContext = {

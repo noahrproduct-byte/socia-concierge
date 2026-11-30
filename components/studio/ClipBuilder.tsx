@@ -56,7 +56,7 @@ import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
-import { applyTheme, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
+import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { exportProps, previewProps } from "@/lib/studioClips/renderProps";
@@ -588,7 +588,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if ("font" in c || "followFont" in c) ty.captionFollow = c.followFont;
       if ("textBox" in c) ty.captionTextBox = c.textBox;
       if (c.position) ty.captionPosition = c.position;
-      if (c.size) ty.sizeScale = c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1;
+      if (c.size) Object.assign(ty, captionSizeOverride(theme, c.size, c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1));
       if (typeof c.box === "boolean") ty.pill = c.box;
       if (typeof c.uppercase === "boolean") ty.transform = c.uppercase ? "upper" : "none";
       if (c.preset) ty.captionPreset = c.preset;
@@ -859,7 +859,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const base: Edl = Object.keys(all).length ? { ...rest, captionOverrides: all } : rest;
     // Only the captions change: their own face and edge come with the style, the lines keep theirs.
     if (!base.theme) commit({ ...base, style: { ...st, captions: next.captions } });
-    else commit(setThemeOverride(base, { typography: { captionFont: next.captions.font, captionTextBox: next.captions.textBox, captionPreset: id, captionPosition: next.captions.position, sizeScale: next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1, pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight, captionAnimation: captionStyle(id).animation } }, applyCtx));
+    else commit(setThemeOverride(base, { typography: { captionFont: next.captions.font, captionTextBox: next.captions.textBox, captionPreset: id, captionPosition: next.captions.position, ...captionSizeOverride(theme, next.captions.size, next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1), pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight, captionAnimation: captionStyle(id).animation } }, applyCtx));
     setStyleNote(`${captionStyle(id).label} captions: ${captionStyle(id).hint}`);
   };
   /** Play the picked caption in the preview (or the captions from the first one). */

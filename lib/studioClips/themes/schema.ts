@@ -27,6 +27,11 @@ export const themeSchema = z.object({
     weight: z.union([z.literal(400), z.literal(600), z.literal(700), z.literal(800)]),
     /** Caption and title type size against the house size (1 = as the caption style sets it). */
     sizeScale: z.number().min(0.7).max(1.5),
+    /**
+     * The caption size a kept style set (a brand preset or a reference, on a new cut): the size the captions are laid
+     * out at, with sizeScale left the theme's own, so the size is applied once (overridesForStyle). Absent = from sizeScale.
+     */
+    captionSize: z.enum(["s", "m", "l"]).optional(),
     /** As a share of the type size (-0.05 to 0.2). */
     letterSpacing: z.number().min(-0.05).max(0.2),
     transform: z.enum(["none", "upper", "lower"]),

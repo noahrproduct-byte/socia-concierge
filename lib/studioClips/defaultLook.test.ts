@@ -257,6 +257,30 @@ describe("captions and on-screen text style apart (A9, brief section 4)", () => 
     expect(captionFontOf(old)).toBe("anton");
     expect(captionEdgeDrawn(old)).toBe("outline");
   });
+  it("a new cut from a preset or reference sized s or l draws its captions that size once, as before the PR", () => {
+    // The renderer (ClipComposition CaptionPage) lays captions out at captions.size and multiplies by the theme's sizeScale.
+    for (const size of ["s", "l"] as const) {
+      const st: EdlStyle = { ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, size } };
+      const kept = withDefaultTheme(shaped(raw([]), clips, acct, null, "process", null), clips, st);
+      const t = resolveTheme(kept)!;
+      // Before this PR: the kept style on the cut alone, the default theme's own scale.
+      expect(kept.style!.captions.size).toBe(size);
+      expect(t.typography.sizeScale).toBe(themeById(DEFAULT_THEME_ID)!.typography.sizeScale);
+      // A later unrelated look change keeps the size.
+      const later = setThemeOverride(kept, { color: { accent: "#123456" } });
+      expect(later.style!.captions.size).toBe(size);
+      expect(resolveTheme(later)!.typography.sizeScale).toBe(t.typography.sizeScale);
+      // Changing the size later records the size, not a second scale.
+      const big = applyOps(later, [{ op: "caption_style", size: size === "s" ? "l" : "s" }], []).edl;
+      expect(big.style!.captions.size).toBe(size === "s" ? "l" : "s");
+      expect(resolveTheme(big)!.typography.sizeScale).toBe(t.typography.sizeScale);
+    }
+    // A stored theme cut with no caption size changes size the way it always did.
+    const stored = applyTheme(shaped(raw([]), clips, acct, null, "process", null), themeById("showroom")!);
+    const changed = applyOps(stored, [{ op: "caption_style", size: "l" }], []).edl;
+    expect(resolveTheme(changed)!.typography.sizeScale).toBe(1.2);
+    expect(resolveTheme(changed)!.typography.captionSize).toBeUndefined();
+  });
   it("a kept style keeps its captions' animation when the look changes later (A10)", () => {
     const st: EdlStyle = { ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, preset: "highlight" } };
     expect((overridesForStyle(st).typography as Record<string, unknown>).captionAnimation).toBe("pop");

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
 import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
-import { applyTheme, setThemeOverride } from "./themes/apply";
+import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from "./themes/apply";
 import { THEMES, isThemeId } from "./themes";
 import { SPEED_MAX, SPEED_MIN } from "./motion";
 import { settleCut } from "./cutCheck";
@@ -249,7 +249,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         const patch: Record<string, unknown> = {};
         const caps = { ...cur.captions };
         if (op.preset) { caps.preset = op.preset as CaptionStyleId; patch.captionPreset = op.preset; }
-        if (op.size) { caps.size = op.size; patch.sizeScale = op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1; }
+        if (op.size) { caps.size = op.size; Object.assign(patch, captionSizeOverride(resolveTheme(out), op.size, op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1)); }
         if (op.position) { caps.position = op.position as CaptionPosition; patch.captionPosition = op.position; }
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }
