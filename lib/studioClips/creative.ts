@@ -83,6 +83,8 @@ export const durationLabel = (s: number) => (s ? `About ${s} seconds` : "SOCIA d
 /** What the recommendation is made from. Every field is optional: only what is really known is passed. */
 export type RecommendInput = {
   prompt?: string;
+  /** whose the text in the prompt box is: SOCIA's when it is the prompt helper's or a handed-over brief, unchanged (briefRequest.ts sociaText) */
+  promptBy?: "person" | "socia";
   /** a creative style chosen in Ask SOCIA */
   style?: CreativeStyle | null;
   /** the reference video, as SOCIA read it: its length, its cuts, whether anyone speaks in it */
@@ -95,6 +97,13 @@ export type Recommendation = { creative: Partial<Creative>; reasons: string[] };
 
 const has = (text: string, re: RegExp) => re.test(text);
 
+/** The settings a style chosen in Ask SOCIA stands for: its pace, its lead and how much it animates. The person chose the style, so these are their choice. */
+export function styleSettings(style: CreativeStyle | null | undefined): Partial<Creative> {
+  if (!style) return {};
+  const d = directionFor(style);
+  return { pace: d.pace, focus: d.lead, graphics: d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some" };
+}
+
 /** SOCIA's recommended settings, and the reason for each one it sets. Only settings with a reason are set. */
 export function recommend(input: RecommendInput): Recommendation {
   const out: Partial<Creative> = {};
@@ -103,10 +112,7 @@ export function recommend(input: RecommendInput): Recommendation {
 
   // A style chosen in Ask SOCIA: its pace, its lead and how much it animates.
   if (input.style) {
-    const d = directionFor(input.style);
-    out.pace = d.pace;
-    out.focus = d.lead;
-    out.graphics = d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some";
+    Object.assign(out, styleSettings(input.style));
     reasons.push("Pace, focus and graphics from the style you chose in Ask SOCIA.");
   }
 
@@ -152,7 +158,7 @@ export function recommend(input: RecommendInput): Recommendation {
       const n = Number(secs[1]);
       if (n >= 5 && n <= 90) { out.durationSec = DURATIONS.filter((d) => d > 0).reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)); said.push(`about ${out.durationSec} seconds`); }
     }
-    if (said.length) reasons.push(`From your prompt: ${said.join(", ")}.`);
+    if (said.length) reasons.push(`${input.promptBy === "socia" ? "From the prompt SOCIA wrote" : "From your prompt"}: ${said.join(", ")}.`);
   }
 
   // One talking clip: the person leads, unless something above said otherwise.

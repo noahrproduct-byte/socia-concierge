@@ -60,7 +60,7 @@ export async function writeScript(edl: Edl, acct: AccountContext, ownerId: strin
     messages: [{ role: "user", content: `The video runs ${total.toFixed(1)} seconds.${speakEnd < total ? ` The ending card comes in at ${speakEnd.toFixed(1)}s: every line is finished by then, and the last one is a whole sentence.` : ""} Room for at most ${wordBudget(speakEnd)} words in all, at most ${MAX_LINES} lines.
 ${acct.niche ? `The account's niche: ${acct.niche}.` : ""}
 ${brand ? `Brand facts:\n${brand}` : "No brand facts are set: name no place, product or offer the shots don't show."}
-${edl.brief?.prompt ? `The person's prompt: ${edl.brief.prompt}` : ""}
+${edl.brief?.prompt ? `The person's prompt: ${edl.brief.prompt}` : edl.brief?.expanded ? `The brief SOCIA wrote for this video (the person typed nothing of their own): ${edl.brief.expanded}` : ""}
 ${said && approved ? `The owner read and approved this script. Use its words exactly and in order: only split it into lines and time each line to the shots. Change no word. Only if it can't fit, leave out whole sentences from the end, never the first one:\n${said}` : said ? `What the owner wants the voiceover to say (their own words and facts about their business; build the script on these, keep their facts exactly, and add no fact beyond these, the brand facts and the shots):\n${said}` : ""}
 ${onScreen.length ? `On-screen text: ${onScreen.join("; ")}` : ""}
 ${edl.endCard ? `The ending card (from ${speakEnd.toFixed(1)}s) shows: ${[edl.endCard.location, edl.endCard.cta, edl.endCard.site].filter(Boolean).join(" / ")}.` : ""}

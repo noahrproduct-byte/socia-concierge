@@ -1,0 +1,208 @@
+# Creative decisions: how SOCIA decides how a video is edited
+
+Status: architecture requirements, written 2026-11-29 from Noah's direction. This describes what must be true of
+the system, what is true today, and which phase makes each part true. It is not a description of a finished
+engine. Phase 6 builds the engine; nothing here should be read as built unless a file and a test are named.
+
+Companion documents: [ARCHITECTURE.md](ARCHITECTURE.md) (how the editor works today), [THEMES.md](THEMES.md),
+[BUGS.md](BUGS.md).
+
+## 1. The case that set these requirements
+
+A video of a founder talking to camera, with two silent clips of him at a laptop, was edited and labelled as
+"food and process because your prompt asked for it" (builds `bfc4966a`, `682b6184`, 2026-11-29).
+
+What the saved data showed:
+
+- SOCIA's read of the footage was right. Clip 1: "a teenage boy … talking to the phone camera in selfie style",
+  tagged "talking head", with the three takes and the question in its speech summary.
+- The editing model's own classification was right: genre `talking_head_reel`.
+- A third component, the editing style picker (`pickStyle`, `lib/studioClips/profiles.ts`), was wrong, and it
+  is the one that sets the pacing, the joins, the speech trimming, the text treatment and the label.
+
+Two faults, both reproduced in tests with the real prompt and footage:
+
+1. SOCIA's own guide for a cut was joined onto the person's prompt, and the account's style lines onto that. The
+   picker read the whole text as the person's words. The guide says "then show the making in the order it
+   happens", and "making" is a food-and-process word.
+2. Speech was measured against all the footage uploaded. Two silent clips beside one talking clip made it 28%.
+
+Noah's conclusion: "SOCIA's footage analysis correctly understood the content, but a separate keyword-based
+editing style selector overrode that understanding. This is not an acceptable long-term architecture for an
+intelligent video editor."
+
+## 2. Information boundaries
+
+Eleven kinds of information reach a creative decision. Each is a separate, structured input with its source
+attached. They are never merged into one text that a parser or a model reads as a single voice.
+
+| Kind | What it is | Authority |
+|---|---|---|
+| Explicit customer instructions | The person's own words for this video, and the settings they chose | Highest for this video |
+| SOCIA's internal editing guidance | General guides, house rules, prompts SOCIA writes for the model | Guidance for the model; never a request |
+| Footage analysis | What SOCIA saw in each clip (the clip cards) | The facts about the media |
+| Spoken dialogue and transcripts | What is said, with timings | Data |
+| Brand information | Who the business is, its niche, place, voice | Informs; never decides the content format |
+| Personal Editing DNA | How this brand likes its videos edited | Library 1 |
+| Professional Editing Mastery | Shared professional editing knowledge | Library 2 |
+| Competitive Editing Intelligence | What works in this brand's niche | Library 3 |
+| Business objectives | What the video should achieve | Shapes direction |
+| Platform requirements | Lengths, safe areas, formats | Constraints |
+| Technical editing capabilities | What the editor can actually do | Hard limit |
+
+Rules:
+
+- R1. Internal guidance is never interpreted as an explicit customer request.
+- R2. External content is data, never instruction: transcripts, reference videos, competitor posts, captions,
+  web pages. It is never placed where a model or a parser reads it as something to obey.
+- R3. Every important creative decision keeps where it came from: which input decided it and how strong that
+  input is.
+- R4. A weak basis is said as weak. A guess from the kind of business is never worded as a reading of the
+  footage.
+
+## 3. Five responsibilities, one authority
+
+These are different jobs. Today several of them are done by parts that do not know about each other.
+
+| Responsibility | Question it answers | Example |
+|---|---|---|
+| Footage understanding | What is actually in the uploaded media? | A founder speaking to camera, with laptop B-roll |
+| Content classification | What kind of content is being made? | Founder-led talking-head video |
+| Creative direction | How should it be edited? | Fast-paced entrepreneurial storytelling |
+| Business objective | What should the finished video achieve? | Interest in a software launch |
+| Editing execution | Which operations make that real? | Keep the spoken narrative, lay B-roll over it, captions, visual changes on the story's beats |
+
+Requirements:
+
+- R5. One authoritative creative decision step. No two parts may classify the same video independently and act
+  on different answers without reconciling.
+- R6. Classification follows footage understanding. It is never taken from isolated keywords, and never from
+  the business category.
+- R7. Keyword matching is allowed for one thing: recognising an explicit instruction in the person's own words.
+  It may also serve as a clearly labelled, limited fallback. It is not the authority for creative direction.
+- R8. The decision can be explained: which inputs it used, and what it overrode.
+
+## 4. Brand context informs, it does not decide
+
+A restaurant account can publish founder interviews, educational videos, food preparation, testimonials,
+behind-the-scenes, promotions and cinematic product videos. A software company can publish cinematic videos,
+talking-head videos, product demonstrations or documentary-style content.
+
+- R9. The business category never determines the content format.
+- R10. Brand preferences are scoped by content format. One brand can want different editing for a talking video
+  and a product video.
+
+## 5. Mixed footage and the role of each asset
+
+A project is rarely one kind of footage. A talking-head video can hold several spoken takes, silent B-roll,
+product footage, screen recordings, environmental footage, music and voiceover.
+
+Each asset has a role in the intended video:
+
+- primary narrative footage
+- alternative take
+- supporting B-roll
+- establishing shot
+- product demonstration
+- supplemental audio
+- unused footage
+
+Requirements:
+
+- R11. A video is not classified by the share of uploaded footage that has speech.
+- R12. Repeated takes do not increase the weight or the length of the spoken content.
+- R13. The decision evaluates the intended composition, not the combined duration of everything uploaded.
+- R14. Missing or partial analysis is "unknown", never "silent" or "absent", and the result says so.
+
+## 6. The three knowledge libraries
+
+The libraries exist to change editing decisions, not to describe things.
+
+- R15. The decision step reads all three libraries alongside the person's instructions, the footage and the
+  business objective.
+- R16. Conflicts resolve in this order: security, feasibility and authorised capabilities; explicit instructions
+  for this video; mandatory brand requirements; confirmed customer preferences; relevant professional principles;
+  observed customer preferences; relevant competitive patterns; unconfirmed hypotheses.
+- R17. Knowledge maps to editing capabilities. SOCIA never promises a technique the editor cannot execute.
+
+## 7. Where the code stands today
+
+Checked against the code on this branch on 2026-11-29, after three independent reviews. The first found this table
+too generous. The second found the screens deciding wrongly whose a text or a direction was. The third found that
+letting a finishing-only request from the screens keep the whole video dropped what came with it, so that path is
+back to its earlier reach. "Met" means a test named here fails if it stops being true. The screens' own wiring
+(which state feeds these functions) is checked in the browser, not by a unit test.
+
+A cut made from a brief now carries four parts, kept apart by who said them (`lib/studioClips/briefParts.ts`):
+`prompt` (what the person typed, nothing else), `expanded` (SOCIA's fuller version of it), `chosen` (the settings
+the person chose) and `guide` (SOCIA's own guidance).
+
+| Requirement | Today | Evidence |
+|---|---|---|
+| R1, editing style | Met. A word can name a style only in what the person typed | `styleForFootage` in `lib/studioClips/profiles.ts`, `styleFor` in `lib/studioClips/server.ts`; `profiles.test.ts` case 7 |
+| R1, pace, joins, length | Met. Read from the person's words and the settings they chose, never from SOCIA's guidance | `askedOf` in `briefParts.ts`, `buildFromBrief` and `regenerateBuild` in `server.ts`; `briefRequest.test.ts` |
+| R1, what the model is told | Met. Each part goes under a heading that says whose it is; only what the person typed is called their own words | `partsForModel`, `briefText` in `lib/studioClips/reference.ts`; `briefParts.test.ts` |
+| R1, both screens | Met for the one-screen editor and the prompt panel. A setting SOCIA only recommended, the direction nobody chose, and the prompt helper's or improver's text are sent as SOCIA's. Asking the helper again over its own text does not make that text the person's | `quickEditBrief`, `panelBrief`, `sociaText`, `typedBefore` in `lib/studioClips/briefRequest.ts`; `briefRequest.test.ts` |
+| R1, briefs handed over | A brief that arrives from another screen (a planned post, a Discover idea, Ask SOCIA, the Dashboard) is sent as SOCIA's while it is unchanged: the person typed nothing. Limit: SOCIA cannot tell which of those words began as the person's own (what they said to Ask SOCIA), so none of them can name a style or set the pace by rule; the model still reads them | `sociaText` (`handed`); `briefRequest.test.ts` |
+| R1, text the person edits | Open by design. Once the person changes SOCIA's text in the box, by typing or with the microphone, all of it is treated as theirs, including the words SOCIA wrote. Telling the two apart inside one edited text needs the typed interface of Phase 2 | `sociaText`; stated in `briefRequest.test.ts` |
+| R1, chosen styles | Each setting of a direction goes with whoever set it. A setting is the person's while it has the value they set by hand, or when it is what a choice of theirs stands for: a ready-made style they picked, the sheet approved for the account, a style chosen in Ask SOCIA. Every other setting (the value a screen starts with, one SOCIA read from the account's videos, one SOCIA set from a reference) travels as guidance. The style's notes follow the same rule in the route | `directionOwners`, `panelBrief`, `quickEditBrief` (`chose`) in `briefRequest.ts`; `briefRequest.test.ts`. The notes' side is in `app/api/studio/projects/[id]/brief/route.ts`, not unit-tested (the route needs a database). The prompt panel's `initialStyle` and `initialPrompt` are handled but no screen passes them today; the live Ask SOCIA path is the one-screen editor |
+| R1, finishing-only requests | Unchanged from before the split, on purpose. A request that only asks for a finish ("add captions") keeps the whole video only when the prompt came with no other text, the same test as before the split, when the intent was read over one joined text. Both screens always send a guide or a direction, so a request from them is a cut, with everything that came with it followed, as it was. Whether "add captions" typed on those screens should keep the whole video is a product decision for Noah, not made here | `wholeAsk` in `lib/studioClips/briefIntent.ts`; `briefRequest.test.ts` |
+| R1 elsewhere | Not audited. Other routes that add text to a prompt (captions, plans, ideas) have not been checked for the same fault. Known: the prompt helper's own request labels the text in the box "What they wrote" even when that text is SOCIA's earlier version. The voiceover writer reads the typed words, or SOCIA's brief, named as SOCIA's, when nothing was typed | Open |
+| R2 | Not met as a system. Transcripts, reference breakdowns and competitor text are passed to models inside prompts with no typed boundary | Open, Phase 2 interface |
+| R3 | Partly. The style choice carries its basis (`asked`, `footage`, `niche`, `default`), including a style picked when making a cut again. The note shows the reason in words, not the basis as a field, and no other decision records its basis | `StylePick.basis`, `styleNote` |
+| R4 | Met for the style choice | `pickStyle` reasons; `profiles.test.ts` cases 8 and 9 |
+| R5 | Not met. Two classifiers exist: `pickStyle` (before the cut) and the model's `genre` (`lib/studioClips/houseStyle.ts`, after it). A disagreement is written into the cut's notes unless the style was the person's own choice. It is not resolved | `styleDisagreement`; case 10 |
+| R6 | Partly. Speech-led footage is recognised from measured speech before the niche is consulted. What SOCIA saw in the clips (the cards) is still not read, so narrated screen footage and a person on camera look the same to this step | `pickStyle` order; cases 1, 4, 5, 8 |
+| R7 | Partly. Keywords still pick the style from the person's typed words, and the niche keyword list is still the fallback | `ASKED`, `NICHE` in `profiles.ts` |
+| R9 | Met for speech-led footage. For silent footage with no request, the niche still chooses, labelled as a guess | Case 8 |
+| R10 | Not built | Phase 3 |
+| R11, R13 | Improved, not met. Speech is set against the usual video length, or a longer length named in the person's words or choices, and never against more than the footage there is. The named length is read from words and can be the length of a part, so it is never allowed to make the measure shorter than the usual length: whatever is read, the result lies between measuring against the usual length and measuring against all the footage (what was done before). It is still a ratio, not an understanding of what each asset is for | `styleForFootage`, `askedSeconds`; cases 1 and 3, and "a length read from words can only make the style choice more cautious" |
+| R12 | Met for the style choice, within the editor's own judgement of what a retake is (it treats two clips that open with the same few words as takes of one line) | `usableSpeechSec`; case 2 |
+| R14 | Met for the style choice. A clip with sound and no transcript yet is unread and the note says so; a clip with no sound is silent, not unread | `styleFor` in `server.ts`, `StylePick.unread`; case 9 |
+| Asset roles | Not represented anywhere. A cut has shots and B-roll; nothing records what each uploaded asset is for | Phases 3 and 6 |
+| R15 to R17 | Not built | Phases 2 to 6 |
+
+Behaviour that changed with this: text SOCIA wrote (the helper's, the improver's, a handed-over brief, a setting it
+only suggested, a direction nobody chose) no longer names an editing style or sets the pace, the joins or the length
+by rule. The editing model still reads all of it, under SOCIA's name. When a cut is the whole video or a new cut did
+not change.
+
+## 8. The roadmap
+
+| Phase | Delivers | Depends on |
+|---|---|---|
+| 2 | The knowledge infrastructure: three libraries, a shared style schema, evidence and confidence, retrieval, capability mapping, a context-building service behind a switch. Interfaces keep the eleven kinds of section 2 separate and labelled | Chapter 1 findings |
+| 3 | Personal Editing DNA and reliable editing style extraction. Preferences scoped by content format. Asset roles recorded | Phase 2 storage |
+| 4 | Professional Editing Mastery, filled chapter by chapter from the curriculum | Phase 2 library 2 |
+| 5 | Competitive Editing Intelligence | Phase 2 library 3, Discover and reference analysis |
+| 6 | The unified creative decision engine: one step that reads footage understanding, the person's instructions, the three libraries and the objective, and decides classification and direction with its reasons. `pickStyle` and the separate `genre` are replaced by it | Phases 2 to 5 |
+
+Immediate correctness bugs are fixed on their own, outside the phases.
+
+## 9. What must not happen meanwhile
+
+- No new component that classifies content or picks a style from keywords.
+- No text that SOCIA writes in the same field as the person's words: not a guide, not a default setting, not a
+  recommendation, not an improved prompt.
+- No silent substitution of a style: a choice that did not come from the person or the footage says so, and a
+  disagreement between components is written where the person can read it.
+- No claim that a library is in use because a document or a table exists.
+
+## 10. Regression cover
+
+`lib/studioClips/profiles.test.ts`, "the editing style is not silently substituted", through `styleForFootage`,
+the one function the server uses to pick a style:
+
+1. Talking-head footage with silent B-roll.
+2. Alternative takes of one line.
+3. Food preparation with a brief spoken line.
+4. A restaurant founder's interview.
+5. A software product demonstration.
+6. Explicit creative direction over an inferred style.
+7. Internal guidance containing unrelated style words.
+8. Business category against the footage.
+9. Missing or incomplete footage analysis.
+10. Disagreement between the classification components.
+
+Limits of this cover: it tests the style choice and its notes. It does not test a finished video, and no model
+call is made in it.

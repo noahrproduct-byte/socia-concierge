@@ -5,6 +5,7 @@
 // A model breaks the reference down into beats and a text style; this file
 // bounds what comes in, turns the breakdown into the brief the editor follows,
 // and maps its text style onto the cut. Pure and tested.
+import { partsForModel } from "./briefParts";
 import { CAPCUT_FONTS, CAPCUT_STYLE, DEFAULT_STYLE, sanitizeStyle, type EdlStyle, type FontId } from "./style";
 import type { ClipCard, ClipMoment, Edl, EdlBrief, EdlSegment, MomentRef, Opportunity } from "./types";
 import { cleanLayout, type GridLayout } from "./grid";
@@ -333,8 +334,12 @@ export function nextBriefIdx(existing: number[]): number {
   return next;
 }
 
-/** The brief as the cut's instructions: the person's words first, then the reference breakdown. */
+/**
+ * The brief as the cut's instructions: each part under a heading that says whose it is (the person's words, the
+ * settings they chose, SOCIA's fuller version, SOCIA's own guidance: lib/studioClips/briefParts.ts), then the
+ * reference breakdown. Only what the person typed is ever called their own words.
+ */
 export function briefText(b: EdlBrief): string {
-  return [b.prompt ? `The person's own words:\n"""\n${b.prompt}\n"""` : null, b.reference].filter(Boolean).join("\n\n");
+  return [partsForModel(b), b.reference].filter(Boolean).join("\n\n");
 }
 export const withBrief = (edl: Edl, brief: EdlBrief | null | undefined): Edl => (brief ? { ...edl, brief } : edl);
