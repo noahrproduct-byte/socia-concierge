@@ -294,6 +294,50 @@ how many records each stage left out. A `maxChars` that is not a finite number o
 negative, infinite) falls back to the default, and the package says so: `budget.invalidMaxChars` holds
 what was given and a `missing_data` constraint names it.
 
+**Nothing ranked is shortened (2026-11-30, step 2 of the PR #444 fix).** Removal is the only way a ranked
+item loses text, and it takes the whole item, on the record. Until d8bcd721 the text of a ranked item was
+cut silently (a confirmed style sheet's notes to 300 characters, the objective to 300). Now kept whole:
+
+- the objective (the person's own text for this request), however long;
+- every preference's text, the style sheet's notes too, and this project's temporary preferences;
+- a selected or named technique's description, every reason to avoid it (not only the first), its
+  capability notes and its `unsupported_capability` constraint text;
+- a chosen reference, or one that lends its values: every observation SOCIA could see or hear (not only
+  four), each quoted whole, and every limitation whole.
+
+The person's words, their settings and `projectOverrides` were already whole. Quoting collapses runs of
+white space and turns `"` into `'` (so a quote cannot be closed early); that changes no word.
+
+Text may still be shortened only inside supporting items, which have no rank (all in `retrieve.ts`):
+
+- the audience, quoted to 200 characters (brand fields item);
+- the footage summary, to 500; the transcript, to 600 (`TRANSCRIPT_MAX`);
+- SOCIA's fuller version (`brief.expanded`) and SOCIA's guidance (`brief.guide`), to 600 each;
+- a technique listed for reference only: description to 180, only its first reason to avoid it, to 100,
+  capability notes to 220 and its constraint text to 200;
+- a reference listed as data only: at most four observations (`OBSERVATIONS_PER_REFERENCE`), each to
+  160, limitations to 160 each;
+- a pattern: facts to 360, first limitation to 160, explanation to 240.
+
+Text is also bounded before retrieval sees it, by what stores it (the style sheet keeps notes of up to 200
+characters each, `lib/studioClips/style.ts`); retrieval keeps what is stored.
+
+**A chosen reference never vanishes.** A `referenceIds` entry that retrieval cannot use (its analysis is
+outdated, no row with that id belongs to this brand, or the references could not be read) becomes a
+`missing_data` constraint naming the choice and why it could not be used (`provenance.library`
+`references`, `entryId` the id). Constraints are never cut. Another brand's row is not read: it is named
+by the id the person sent, like an unknown one.
+
+**The evidence list follows rank.** `package.evidence` is capped at `RETRIEVAL_CAPS.evidence` (20)
+distinct sources of kept preferences and techniques, taken in the same total order removal uses, so a
+higher-ranked item's sources are never capped while a lower-ranked item's are listed.
+
+Tests: `retrieveRemoval.test.ts` regressions 12 (a 461-character confirmed sheet note, a long objective,
+a long selected technique and chosen reference, kept whole; a data-only reference still shortened), 13
+(an outdated chosen reference, an unknown id, another brand's id, an unreadable library) and 14 (a named
+technique's evidence ahead of 25 inferred preferences'); the 600-case property also checks that every
+kept ranked item holds its source texts whole and the objective is whole.
+
 **Deterministic.** The same input gives the same package whatever order the loaders return rows in: every
 order ends with an id. No free-text word (industry, objective, audience, footage summary, guide, fuller
 version) changes which ranked item is kept or which value wins.
@@ -342,10 +386,10 @@ professional and competitive items) and `businessObjective` (passed through); `f
 
 `stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
 `chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
-techniques plus the seed, 200 preferences, 300 references): 33 items, 3,618 characters, about 10 ms on a
-laptop run alone (2026-11-30, after the single removal pipeline; the confirmed preferences are no longer
-capped at 8, so more of them reach the budget). Through the store on PGlite (44 entries): 20 items, 3,971
-characters, about 19 ms.
+techniques plus the seed, 200 preferences, 300 references): 32 items, 3,815 characters, about 3 ms on a
+laptop run alone (2026-11-30, after step 2 of the PR #444 fix: ranked items are no longer shortened, so
+fewer fit the default budget; it was 33 items, 3,618 characters). Through the store on PGlite (44
+entries): 19 items, 3,616 characters, about 4 ms (was 20 items, 3,971).
 
 A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
 svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`

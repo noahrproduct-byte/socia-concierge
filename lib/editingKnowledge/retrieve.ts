@@ -35,6 +35,10 @@
 // the person chose or named it is recorded and puts it ahead of every unchosen
 // item of its rank (the pinned tie term); it is never supporting text and never
 // removed by a count cap; only the budget can remove it, after everything below it.
+// Nothing ranked is shortened (step 2 of the PR #444 fix): the objective and every ranked item's text are kept
+// whole, so only removal takes text from them, whole and on the record. Only supporting text is shortened
+// (docs/editing-knowledge/README.md lists where). A chosen reference retrieval cannot use is named in a constraint,
+// and the evidence list is capped in the same total order as removal.
 //
 // Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
 // section 9: nothing classifies content or picks a style from keywords, and
@@ -275,6 +279,7 @@ const short = (s: string, max: number): string => (s.length > max ? `${s.slice(0
 const pathsText = (style: StyleSpec): string =>
   Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => `${sec}.${leaf} ${JSON.stringify(x)}`)).join("; ");
 
+const REFERENCES_LIBRARY = "Competitive references (reference_videos)";
 const PLATFORM_NAME: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook" };
 
 // ---------------------------------------------------------------------------
@@ -364,8 +369,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Each text apart (" | " never appears in a phrase), so a name cannot run from one into the other.
   const personText = [prompt, chosen].filter((x): x is string => !!x).map(phraseText).join(" | ");
 
+  const unread = new Set<string>();
   const load = async <T>(what: string, f: () => Promise<T[]>): Promise<T[]> => {
     try { return await f(); } catch (e) {
+      unread.add(what);
       missing(`${what} could not be read (${(e as Error)?.message ?? "unknown error"}); nothing from it is in this package.`, what);
       return [];
     }
@@ -373,7 +380,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const loaders = [
     () => load("Personal Editing DNA (editing_preferences)", deps.loadPreferences),
     () => load("Professional Editing Mastery (editing_techniques)", deps.loadTechniques),
-    () => load("Competitive references (reference_videos)", deps.loadReferences),
+    () => load(REFERENCES_LIBRARY, deps.loadReferences),
     () => load("Competitive patterns (edit_patterns)", deps.loadPatterns),
     () => load("The brand's existing style (brand_detail)", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
   ] as const;
@@ -482,6 +489,23 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       || Number(b.r.availability.footage) - Number(a.r.availability.footage)
       || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl) || a.r.id.localeCompare(b.r.id));
 
+  // A reference the person chose never vanishes: one the filters left out (outdated, or not this brand's) or with no row
+  // is named in a constraint (constraints are never cut), with why it could not be used.
+  const usable = new Set(refs.map((x) => x.r.id));
+  for (const id of Array.from(selected).sort()) {
+    if (usable.has(id)) continue;
+    const row = references.find((r) => r.id === id && r.workspaceId === brandId);
+    const why = unread.has(REFERENCES_LIBRARY) ? "the references could not be read"
+      : !row ? "no reference with this id is in this brand's references"
+      : row.analysisStatus === "outdated" ? "its analysis is outdated, so what SOCIA read from it may no longer hold; analyse it again to use it"
+      : "it did not pass the filters for this request";
+    constraints.push({
+      kind: "missing_data",
+      text: `A reference the person chose for this edit (${row?.accountHandle ? `@${row.accountHandle.replace(/^@/, "")}` : id}) could not be used: ${why}. Nothing from it is in this package.`,
+      provenance: { library: "references", entryId: id, ...(row ? { version: row.version } : {}), source: "a reference the person chose for this edit", evidence: "missing", confidence: "unknown" },
+    });
+  }
+
   // ---- Library 3: patterns -------------------------------------------------
   // The brand and the platform filter; the industry only orders (patterns are supporting text).
   const patterns = rawPatterns.map(patternForLibrary3)
@@ -535,7 +559,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     } else missing(`This project's settings were not in the shared style schema and were not used: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}.`, "projectOverrides");
   }
   if (input.objective?.trim()) {
-    mandatoryUnit(item("business_objectives", "requirement", requestProv("business objective as given in the request", "inferred", "unknown"), `Objective: ${short(input.objective.trim(), 300)}`), 3);
+    // A request's requirement, mandatory: kept whole, as the person's words are (never shortened, never removed).
+    mandatoryUnit(item("business_objectives", "requirement", requestProv("business objective as given in the request", "inferred", "unknown"), `Objective: ${input.objective.trim()}`), 3);
   }
   if (platform) {
     mandatoryUnit(item("platform_requirements", "requirement", { library: "platform", source: "the platform this edit is for, as given in the request", evidence: "technical_fact", confidence: "high" }, `Made for ${PLATFORM_NAME[platform]}.`), 4);
@@ -551,7 +576,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const prov: Provenance = { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, ...(p.version ? { version: p.version } : {}), source: p.source, evidence: p.confidence === "confirmed" ? "confirmed_preference" : p.evidence[0]?.kind ?? (p.kind === "inferred" ? "inferred" : "measured"), confidence: p.confidence };
     const scope = p.formats.length ? ` (for ${p.formats.join(", ")})` : "";
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
-    const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${short(p.text, 300)}` : ""}`;
+    // Every preference ranks, so its text (a style sheet's notes too) is kept whole: only removal may take it, on the record.
+    const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${p.text}` : ""}`;
     // This project's temporary preferences are this video's instructions: mandatory, like projectOverrides.
     const isProject = rank === "project_instruction";
     unit({
@@ -568,7 +594,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       ? ` Not executable in SOCIA's editor: needs ${s.exec.missing.map((g) => g.id).join(", ")}.`
       : s.exec.fully ? "" : ` Executable with limits: ${[...s.exec.partial, ...s.exec.verify].map((g) => g.id).join(", ")}.`;
     const isSelected = s.fit > 0;
-    const text = `${t.name}: ${short(t.description, 180)}${t.avoidCases[0] ? ` Avoid when: ${short(t.avoidCases[0], 100)}.` : ""}${note}${isSelected ? "" : " Reference only."}`;
+    // A selected or named technique ranks: its text and its capability notes are whole. Only one listed for reference
+    // (supporting text) is shortened: its description, its first reason to avoid it, its capability notes.
+    const fit = (x: string, max: number) => (isSelected ? x : short(x, max));
+    const avoid = isSelected ? t.avoidCases : t.avoidCases.slice(0, 1);
+    const text = `${t.name}: ${fit(t.description, 180)}${avoid.map((a) => ` Avoid when: ${fit(a, 100)}.`).join("")}${note}${isSelected ? "" : " Reference only."}`;
     const prov: Provenance = { library: "techniques", entryId: t.id, version: t.version, source: t.evidence[0]?.source ?? "SOCIA editing knowledge", evidence: t.evidenceClass, confidence: t.confidence };
     // Only a selected technique carries its values (see the header); one listed for reference carries none.
     const hasStyle = isSelected && Object.keys(t.style ?? {}).length > 0;
@@ -576,8 +606,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const own: Constraint[] = [];
     for (const g of gaps) {
       const capProv: Provenance = { library: "editor", entryId: g.id, source: `capability map: ${g.id}${g.ref ? ` (${g.ref})` : ""}`, evidence: "technical_fact", confidence: "high" };
-      attached.push(item("capabilities", "capability", capProv, `${t.id} needs ${g.id}: ${short(g.reason, 220)}`, { why: `needed by ${g.neededBy.join(", ")}` }));
-      if (g.status === "none" || g.status === "unknown") own.push({ kind: "unsupported_capability", text: `Technique "${t.id}" is not executable: ${short(g.reason, 200)}`, provenance: capProv });
+      attached.push(item("capabilities", "capability", capProv, `${t.id} needs ${g.id}: ${fit(g.reason, 220)}`, { why: `needed by ${g.neededBy.join(", ")}` }));
+      if (g.status === "none" || g.status === "unknown") own.push({ kind: "unsupported_capability", text: `Technique "${t.id}" is not executable: ${fit(g.reason, 200)}`, provenance: capProv });
     }
     unit({
       item: item("professional", "technique", prov, text, { ...(hasStyle ? { style: t.style } : {}), why: s.why.join("; ") }),
@@ -596,14 +626,16 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const { characteristics, observations, struck } = reachable(r);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
     const who = [r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
-    // Text inside the item, not items: at most four observations are quoted.
-    const obs = observations.slice(0, OBSERVATIONS_PER_REFERENCE).map((o) => `${o.fromSec}-${o.toSec}s ${o.kind} (${o.basis}): ${quote(o.text, 160)}`);
+    const hasChars = x.lends === 1 && Object.keys(characteristics).length > 0;
+    // Chosen, or lending its values: it ranks, so every observation and limitation is quoted whole. Listed as data only
+    // (supporting text): at most four observations, each observation and limitation shortened.
+    const ranked = x.sel === 1 || hasChars;
+    const obs = (ranked ? observations : observations.slice(0, OBSERVATIONS_PER_REFERENCE)).map((o) => `${o.fromSec}-${o.toSec}s ${o.kind} (${o.basis}): ${quote(o.text, ranked ? Infinity : 160)}`);
     const limits = [...r.limitations];
     if (!r.availability.footage) limits.push("SOCIA could not reach the footage: no shots, captions or other visual observations are known for it.");
     if (!r.availability.audio && !r.availability.transcript) limits.push("No audio or transcript: nothing heard is known for it.");
-    const text = [`Reference video (${who})${selected.has(r.id) ? ", chosen for this edit" : ""}.`, `Performance: ${perf}`, obs.length ? `Observed: ${obs.join("; ")}.` : null, limits.length ? `Limitations: ${limits.map((l) => short(l, 160)).join(" ")}` : null].filter(Boolean).join(" ");
+    const text = [`Reference video (${who})${selected.has(r.id) ? ", chosen for this edit" : ""}.`, `Performance: ${perf}`, obs.length ? `Observed: ${obs.join("; ")}.` : null, limits.length ? `Limitations: ${limits.map((l) => (ranked ? l : short(l, 160))).join(" ")}` : null].filter(Boolean).join(" ");
     const prov: Provenance = { library: "references", entryId: r.id, version: r.version, source: `${r.source} reference${r.isSynthetic ? " (synthetic test record)" : ""}`, evidence: observations.some((o) => o.basis === "measured") ? "measured" : r.availability.footage ? "inferred" : "missing", confidence: r.analysisStatus === "completed" ? "medium" : r.analysisStatus === "partial" ? "low" : "unknown" };
-    const hasChars = x.lends === 1 && Object.keys(characteristics).length > 0;
     const dataOnly = !x.lends && Object.keys(characteristics).length > 0
       ? (format ? "listed as data only: not chosen for this edit and not known to be in this format, so its values are not applied" : "listed as data only: not chosen for this edit and the content format is unknown, so its values are not applied")
       : null;
@@ -617,8 +649,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       // Chosen for this video, with or without usable characteristics, or in the request's format with them: a
       // competitive pattern, as its values are (they are SOCIA's reading of it, not the person's words). Chosen puts it
       // ahead of every unchosen item of that rank (the tie term). Otherwise data (supporting).
-      rank: x.sel || hasChars ? "competitive_pattern" : null,
-      capKey: x.sel || hasChars ? null : "references",
+      rank: ranked ? "competitive_pattern" : null,
+      capKey: ranked ? null : "references",
       ...(hasChars ? { candidate: { rank: "competitive_pattern" as const, label: `Reference ${handle}` } } : {}),
     });
   });
@@ -712,13 +744,15 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
 
   const evidence: Evidence[] = [];
   const seen = new Set<string>();
-  // The evidence list is capped (sources, not items): the first RETRIEVAL_CAPS.evidence distinct sources of kept items.
+  // The evidence list is capped (sources, not items): the first RETRIEVAL_CAPS.evidence distinct sources of kept items,
+  // taken in the one total order (the order removal uses), so a higher-ranked item's sources are never capped while a
+  // lower-ranked item's are listed.
   const addEvidence = (e: Evidence) => {
     const k = `${e.kind}|${e.source}|${e.ref ?? ""}|${e.note}`;
     if (seen.has(k) || evidence.length >= RETRIEVAL_CAPS.evidence) return;
     seen.add(k); evidence.push(e);
   };
-  for (const u of final) if (u.item.part === "personal_dna" || u.item.part === "professional") u.evidence?.forEach(addEvidence);
+  for (const u of order) if (keptSet.has(u) && (u.item.part === "personal_dna" || u.item.part === "professional")) u.evidence?.forEach(addEvidence);
 
   const creative = [...parts.personal_dna, ...parts.professional, ...parts.competitive];
   const sections: DecisionSections = {

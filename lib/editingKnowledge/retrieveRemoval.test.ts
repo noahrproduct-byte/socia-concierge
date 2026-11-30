@@ -332,6 +332,123 @@ describe("regression 11: a chosen reference or a named technique comes before ev
 });
 
 // ---------------------------------------------------------------------------
+// Regression 12: no ranked item's text is shortened (step 2 of the PR #444 fix)
+// ---------------------------------------------------------------------------
+
+/** Whitespace collapsed and double quotes softened, as the package quotes outside text. */
+const norm = (s: string) => s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+
+describe("regression 12: a ranked item's text and the objective are kept whole, never cut silently", () => {
+  // Three notes the person kept when approving the style sheet, 461 characters once joined (each under the sheet's 200).
+  const notes = [`TEST ${"keep the warm window light ".repeat(5)}`.trim(), `TEST ${"close shots of hands at work ".repeat(5)}`.trim(), `TEST ${"no music under the talking parts ".repeat(5)}`.trim()];
+  const detail = { video: { sheet: { direction: {}, notes, at: AT } } };
+  const sheetNote = existingStylePreferences(detail, WS_A).find((p) => p.id === "brand_detail.video.sheet.notes")!;
+  const objective = `TEST ${"more table bookings on weekday evenings from people who live nearby ".repeat(7)}`.trim();
+  const selected = tech("test-long-selected", { pacing: { rhythm: "slow" } }, {
+    description: `TEST ${"hold each shot until the action inside it has finished ".repeat(6)}`.trim(),
+    avoidCases: [`TEST ${"when the footage is already fast and the person asked for energy ".repeat(2)}`.trim(), "TEST when the speaker is mid sentence"],
+  });
+  const longObs = Array.from({ length: 6 }, (_, k) => ({ fromSec: k, toSec: k + 1, kind: "shot" as const, text: `TEST observation ${k} ${"of a slow push in on the plate ".repeat(7)}`.trim(), basis: "described" as const }));
+  const chosen = refOf("long_chosen", { characteristics: { pacing: { rhythm: "fast" } }, observations: longObs, limitations: [`TEST ${"the account hides its view counts so performance is unknown ".repeat(4)}`.trim()] });
+  const dataOnly = refOf("long_data", { format: null, characteristics: { pacing: { rhythm: "fast" } }, observations: longObs });
+  const input: RetrieveInput = { brandId: WS_A, format: "educational", objective, referenceIds: [chosen.id], brief: { prompt: "a video" } };
+  const d = deps({ detail, techniques: [selected], refs: [chosen, dataOnly] });
+
+  it("the fixture is long enough to have been cut", () => {
+    expect(sheetNote.text!.length).toBe(461);
+    expect(objective.length).toBeGreaterThan(300);
+    expect(selected.description.length).toBeGreaterThan(180);
+    expect(selected.avoidCases[0].length).toBeGreaterThan(100);
+    expect(longObs[0].text.length).toBeGreaterThan(160);
+    expect(chosen.limitations[0].length).toBeGreaterThan(160);
+  });
+
+  for (const maxChars of [1e9, undefined]) {
+    it(`at ${maxChars ?? "the default"} budget every kept ranked item holds its source text whole`, async () => {
+      const pkg = await retrieveEditingContext({ ...input, maxChars }, d);
+      const sources: [string, string[]][] = [
+        [sheetNote.id, [sheetNote.text!]],
+        [selected.id, [selected.description, ...selected.avoidCases]],
+        [chosen.id, [...longObs.map((o) => o.text), ...chosen.limitations]],
+      ];
+      for (const [id, texts] of sources) {
+        const kept = everyItem(pkg).find((i) => i.provenance.entryId === id);
+        // Kept whole, or removed whole and on the record: never in the package shortened.
+        if (!kept) { expect(pkg.budget.omitted.map((o) => o.entryId), id).toContain(id); continue; }
+        for (const t of texts) expect(norm(kept.text), id).toContain(norm(t));
+      }
+      expect(everyItem(pkg).some((i) => i.provenance.entryId === sheetNote.id)).toBe(true);
+    });
+  }
+
+  it("the objective (the person's own text) is never cut, at any budget", async () => {
+    for (const maxChars of [0, 100, undefined, 1e9]) {
+      const pkg = await retrieveEditingContext({ ...input, maxChars }, d);
+      expect(pkg.parts.business_objectives.map((i) => i.text), String(maxChars)).toEqual([`Objective: ${objective}`]);
+    }
+  });
+
+  it("supporting text may still be shortened: a reference listed as data quotes four observations, each cut to 160", async () => {
+    const pkg = await retrieveEditingContext({ ...input, maxChars: 1e9 }, d);
+    const item = pkg.parts.competitive.find((i) => i.provenance.entryId === dataOnly.id)!;
+    expect(item.style).toBeUndefined();
+    expect(item.text).not.toContain(norm(longObs[0].text));
+    expect(item.text).not.toContain("TEST observation 4");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression 13: a reference the person chose never vanishes
+// ---------------------------------------------------------------------------
+
+describe("regression 13: a chosen reference that cannot be used is named in a constraint", () => {
+  it("an outdated one, an unknown id and another brand's id each say they were chosen and why they could not be used", async () => {
+    const outdated = refOf("chosen_old", { characteristics: { pacing: { rhythm: "fast" } }, analysisStatus: "outdated" });
+    const theirs = refOf("chosen_other_brand", { characteristics: { pacing: { rhythm: "fast" } } }, WS_B);
+    const unknown = "99999999-0000-4000-8000-000000000999";
+    const fine = refOf("chosen_fine", { characteristics: { pacing: { rhythm: "slow" } } });
+    const input: RetrieveInput = { brandId: WS_A, format: "educational", referenceIds: [unknown, outdated.id, theirs.id, fine.id], brief: { prompt: "a video" } };
+    for (const maxChars of [1e9, 0]) {
+      const pkg = await retrieveEditingContext({ ...input, maxChars }, deps({ refs: [outdated, theirs, fine], techniques: [] }));
+      const named = (id: string) => pkg.constraints.filter((c) => c.provenance.entryId === id && c.provenance.library === "references");
+      expect(named(outdated.id), String(maxChars)).toEqual([expect.objectContaining({ kind: "missing_data", text: expect.stringMatching(/^A reference the person chose for this edit \(@TEST_chosen_old\) could not be used: its analysis is outdated/) })]);
+      expect(named(unknown), String(maxChars)).toEqual([expect.objectContaining({ kind: "missing_data", text: `A reference the person chose for this edit (${unknown}) could not be used: no reference with this id is in this brand's references. Nothing from it is in this package.` })]);
+      // Another brand's row is not read: it is named by the id the person sent, as an unknown one.
+      expect(named(theirs.id), String(maxChars)).toEqual([expect.objectContaining({ text: `A reference the person chose for this edit (${theirs.id}) could not be used: no reference with this id is in this brand's references. Nothing from it is in this package.` })]);
+      expect(pkg.constraints.map((c) => c.text).join(" ")).not.toContain("TEST_chosen_other_brand");
+      // The usable one is not named as unusable, and nothing of the others is an item.
+      expect(named(fine.id).filter((c) => c.text.includes("could not be used"))).toEqual([]);
+      expect(everyItem(pkg).map((i) => i.provenance.entryId)).not.toEqual(expect.arrayContaining([expect.toSatisfy((x: unknown) => x === outdated.id || x === theirs.id || x === unknown)]));
+    }
+  });
+
+  it("when the references cannot be read, a chosen one says so", async () => {
+    const id = "99999999-0000-4000-8000-000000000998";
+    const pkg = await retrieveEditingContext({ brandId: WS_A, format: "educational", referenceIds: [id], brief: { prompt: "a video" } }, { ...deps({ techniques: [] }), loadReferences: async () => { throw new Error("TEST down"); } });
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ text: `A reference the person chose for this edit (${id}) could not be used: the references could not be read. Nothing from it is in this package.` }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression 14: the evidence cap follows rank
+// ---------------------------------------------------------------------------
+
+describe("regression 14: the evidence list is capped in rank order, not build order", () => {
+  it("a named technique's evidence is listed while inferred preferences (lower rank) fill the rest", async () => {
+    const ev = (i: number) => [{ kind: "inferred" as const, source: `TEST inferred source ${i}`, note: `TEST inferred note ${i}` }];
+    const inferred = Array.from({ length: 25 }, (_, i) => prefOf("inferred", `TEST inferred ${i}`, NINE_PATHS[i % NINE_PATHS.length], { evidence: ev(i) }));
+    const namedEv = { kind: "professional_principle" as const, source: "TEST named technique source", note: "TEST why the named technique works" };
+    const named = tech("test-evidence-first", {}, { name: "TEST evidence first", evidence: [namedEv] });
+    const pkg = await retrieveEditingContext({ brandId: WS_A, format: "educational", brief: { prompt: "use the test evidence first" }, maxChars: 1e9 }, deps({ prefs: inferred, techniques: [named] }));
+    // Everything is kept, so only the evidence cap decides.
+    expect(pkg.budget.omitted).toEqual([]);
+    expect(pkg.evidence).toHaveLength(20);
+    expect(pkg.evidence[0]).toEqual(namedEv);
+    expect(pkg.evidence.slice(1).every((e) => e.source.startsWith("TEST inferred source"))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Regression 8: a budget that is not a budget
 // ---------------------------------------------------------------------------
 
@@ -396,8 +513,8 @@ const PARTIAL_CAP = capIds("partial")[0];
 const NAME_WORDS = ["apple", "pear", "plum"];
 const INDUSTRIES = [null, "real estate", "restaurant", "fitness", "luxury real estate"];
 /** Objectives of one length: the objective is a mandatory item, so only its words may vary between free-text variants. */
-const OBJECTIVES = ["TEST grow real estate leads", "TEST grow restaurant visits", "TEST fast slow steady calm!"];
-const OBS = (count: number) => Array.from({ length: count }, (_, k) => ({ fromSec: k, toSec: k + 1, kind: "shot" as const, text: `TEST observation ${k} ${"of a careful shot ".repeat(1 + (k % 3))}`, basis: "described" as const }));
+const OBJECTIVES = ["TEST grow real estate leads", "TEST grow restaurant visits", "TEST fast slow steady calm!"].map((o) => `${o} ${"over the whole season ".repeat(16)}`.trim());
+const OBS = (count: number) => Array.from({ length: count }, (_, k) => ({ fromSec: k, toSec: k + 1, kind: "shot" as const, text: `TEST observation ${k} ${"of a careful shot ".repeat((1 + (k % 3)) * 4)}`, basis: "described" as const }));
 
 /** What the item is, from how the generator made it: an oracle that does not read retrieve.ts. */
 type Expected = { rank: ConflictRank | null; mandatory: boolean; protected: boolean; chosen: boolean; value: { rank: ConflictRank; style: StyleSpec } | null };
@@ -405,6 +522,8 @@ type Expected = { rank: ConflictRank | null; mandatory: boolean; protected: bool
 type Case = {
   input: RetrieveInput; prefs: Preference[]; techniques: Technique[]; refs: ReferenceVideo[]; patterns: BrandPattern[]; detail: unknown;
   oracle: Map<string, Expected>; excluded: Set<string>; rejections: StyleSpec[]; decoys: string[];
+  /** For every ranked item, the source texts its package text must hold whole (nothing ranked is shortened). */
+  sources: Map<string, string[]>;
 };
 
 const pattern = (id: string, ws: string, r: Rng): BrandPattern => ({
@@ -435,6 +554,7 @@ const withFree = (input: RetrieveInput, f: ReturnType<typeof freeText>): Retriev
 function generate(seed: number): Case {
   const r = rng(seed);
   const oracle = new Map<string, Expected>();
+  const sources = new Map<string, string[]>();
   const excluded = new Set<string>();
   const rejections: StyleSpec[] = [];
   const name = (base: string) => `${base}${" and a longer name".repeat(r.int(4))}`;
@@ -448,7 +568,7 @@ function generate(seed: number): Case {
       const p = prefOf(kind, name(`TEST gen ${seed} ${kind} ${i}`), v, over, ws);
       prefs.push(p);
       if (!keep) excluded.add(p.id);
-      else put(p.id, rank, { mandatory: rank === "project_instruction", protected: kind === "explicit" || kind === "temporary", value: { rank, style: v } });
+      else { put(p.id, rank, { mandatory: rank === "project_instruction", protected: kind === "explicit" || kind === "temporary", value: { rank, style: v } }); sources.set(p.id, [p.name]); }
     }
   };
   addPref("explicit", "confirmed_preference", r.int(12));
@@ -472,7 +592,7 @@ function generate(seed: number): Case {
     if (r.chance(0.5)) direction.animation = r.pick(["none", "subtle", "lots"]);
     if (r.chance(0.5)) direction.transitions = r.pick(["cuts", "smooth", "punchy"]);
     if (r.chance(0.4)) direction.music = r.pick(["calm", "upbeat"]);
-    const notes = Array.from({ length: r.int(4) }, (_, k) => `TEST sheet note ${seed}.${k}${" kept when approving".repeat(r.int(6))}`);
+    const notes = Array.from({ length: r.int(4) }, (_, k) => `TEST sheet note ${seed}.${k}${" kept when approving".repeat(r.int(6) * 2)}`);
     video.sheet = { direction, notes, at: AT };
   }
   if (r.chance(0.5)) video.brand = { style: { font: r.pick(["anton", "inter"]), accent: "#5b4bd6", textBox: r.pick(["dark", "none", "light"]), captions: { position: "bottom", size: "m", box: r.chance(0.5), uppercase: r.chance(0.5), preset: "classic", highlight: "#ffd60a" } }, width: 1080, height: 1920 };
@@ -481,6 +601,7 @@ function generate(seed: number): Case {
   for (const p of existingStylePreferences(detail, WS_A)) {
     const rank: ConflictRank = p.confidence === "confirmed" ? "confirmed_preference" : "observed_preference";
     put(p.id, rank, { protected: p.confidence === "confirmed", value: p.value ? { rank, style: p.value } : null });
+    sources.set(p.id, [p.name, ...(p.text ? [p.text] : [])]);
   }
 
   // Library 2: selected by format, named in the person's words (with or without a value, any format), listed for reference, and decoys.
@@ -491,14 +612,16 @@ function generate(seed: number): Case {
     const t = tech(`test-sel-${seed}-${i}`, styleOf(r, 2), { evidenceClass: r.pick(["professional_principle", "hypothesis"] as const), capabilities: r.pick([[], [], [PARTIAL_CAP], [NONE_CAP]]) });
     techniques.push(t);
     put(t.id, techRank(t), { value: lends(t) ? { rank: techRank(t), style: t.style } : null });
+    sources.set(t.id, [t.description, ...t.avoidCases]);
   }
   const namedNames: string[] = [];
   for (let i = r.int(4); i > 0; i--) {
     const nm = `TEST named ${NAME_WORDS[i - 1]} ${seed}`;
-    const t = tech(`test-named-${seed}-${i}`, r.chance(0.5) ? {} : styleOf(r, 1), { name: nm, formats: r.pick([["pov"], ["educational"], []]), evidenceClass: r.pick(["professional_principle", "hypothesis"] as const), description: `TEST named ${"technique ".repeat(1 + r.int(8))}` });
+    const t = tech(`test-named-${seed}-${i}`, r.chance(0.5) ? {} : styleOf(r, 1), { name: nm, formats: r.pick([["pov"], ["educational"], []]), evidenceClass: r.pick(["professional_principle", "hypothesis"] as const), description: `TEST named ${"technique ".repeat((1 + r.int(8)) * 3)}` });
     techniques.push(t); namedNames.push(nm);
     // One rank per item: a named technique ranks as a technique (its evidence), value or not; naming it is the tie term.
     put(t.id, techRank(t), { protected: true, chosen: true, value: lends(t) ? { rank: techRank(t), style: t.style } : null });
+    sources.set(t.id, [t.description, ...t.avoidCases]);
   }
   const refOnly: string[] = [];
   for (let i = r.int(13); i > 0; i--) {
@@ -520,17 +643,19 @@ function generate(seed: number): Case {
     const kind = r.pick(["none", "chars", "other_format"] as const);
     const style = kind === "none" ? {} : styleOf(r, 2);
     const x = refOf(`chosen_${seed}_${i}`, kind === "none"
-      ? { availability: metadataOnly, industry: industry(), limitations: [`TEST private account ${"only the title could be read ".repeat(1 + r.int(3))}`] }
-      : { characteristics: style, format: kind === "other_format" ? "pov" : "educational", industry: industry(), observations: OBS(r.int(4)) });
+      ? { availability: metadataOnly, industry: industry(), limitations: [`TEST private account ${"only the title could be read ".repeat((1 + r.int(3)) * 3)}`] }
+      : { characteristics: style, format: kind === "other_format" ? "pov" : "educational", industry: industry(), observations: OBS(r.int(4) * 2) });
     refs.push(x); chosenIds.push(x.id);
     // One rank per item: a chosen reference ranks as a reference (competitive_pattern), value or not; choosing it is the tie term.
     put(x.id, "competitive_pattern", { protected: true, chosen: true, value: Object.keys(style).length ? { rank: "competitive_pattern", style } : null });
+    sources.set(x.id, [...x.limitations, ...x.observations.map((o) => o.text)]);
   }
   for (let i = r.int(5); i > 0; i--) {
     const style = styleOf(r, 2);
     const x = refOf(`lend_${seed}_${i}`, { characteristics: style, industry: industry(), observations: OBS(r.int(4)) });
     refs.push(x);
     put(x.id, Object.keys(style).length ? "competitive_pattern" : null, { value: Object.keys(style).length ? { rank: "competitive_pattern", style } : null });
+    if (Object.keys(style).length) sources.set(x.id, [...x.limitations, ...x.observations.map((o) => o.text)]);
   }
   for (let i = r.int(11); i > 0; i--) {
     const x = refOf(`data_${seed}_${i}`, { format: null, characteristics: styleOf(r, 1), industry: industry(), observations: OBS(r.int(3)), relevance: r.chance(0.5) ? { score: r.next(), basis: "TEST" } : null });
@@ -551,7 +676,7 @@ function generate(seed: number): Case {
     brief: { prompt }, ...(overrides ? { projectOverrides: overrides } : {}), ...(r.chance(0.3) ? { transcript: `TEST said ${"words ".repeat(r.int(40))}` } : {}),
   };
   const input = withFree(input0, freeText(r, { decoys, refOnly }, r.chance(0.5)));
-  return { input, prefs, techniques, refs, patterns, detail: Object.keys(detail).length ? detail : undefined, oracle, excluded, rejections, decoys };
+  return { input, prefs, techniques, refs, patterns, detail: Object.keys(detail).length ? detail : undefined, oracle, excluded, rejections, decoys, sources };
 }
 
 const depsOf = (c: Case, r?: Rng, sequential = false): RetrievalDeps => ({
@@ -587,6 +712,18 @@ function checkPackage(c: Case, full: EditingContextPackage, cut: EditingContextP
   expect(full.budget.omitted.filter((o) => o.stage === "budget"), `${label}: full`).toEqual([]);
   const retrieved = new Set([...everyItem(full).filter((i) => !isAttached(i)).map((i) => i.provenance.entryId), ...full.budget.omitted.filter((o) => o.role !== "attached").map((o) => o.entryId)].filter((x): x is string => !!x));
   expect(sortedCount([...retrieved]), `${label}: retrieved`).toEqual(sortedCount([...c.oracle.keys()]));
+
+  // No ranked item's text is shorter than its source (there is no record of a cut, so none may happen): each kept ranked
+  // item holds every source text whole, and the objective is whole. Supporting text may be shortened.
+  for (const pkg of [full, cut]) {
+    for (const i of everyItem(pkg)) {
+      if (isAttached(i) || !i.provenance.entryId || !c.oracle.get(i.provenance.entryId)?.rank) continue;
+      const src = c.sources.get(i.provenance.entryId);
+      expect(src, `${label}: sources of ${i.provenance.entryId}`).toBeDefined();
+      for (const t of src!) expect(norm(i.text), `${label}: ${i.provenance.entryId} shortened`).toContain(norm(t));
+    }
+    for (const i of pkg.parts.business_objectives) expect(OBJECTIVES.map((o) => `Objective: ${o}`), `${label}: objective shortened`).toContain(i.text);
+  }
 
   // Values are decided over everything retrieved before anything is removed.
   expect(cut.decisions, `${label}: decisions`).toEqual(full.decisions);
