@@ -11,9 +11,9 @@
 //
 // New cuts colour no key word by themselves (Noah, 2026-11-30: "Clean. Modern.
 // White. Transparent background. Without automatic yellow keyword
-// highlighting."). A cut SOCIA builds keeps no emphasis unless the person's
-// own words asked for it (the editing model returns [] otherwise; see
-// lib/studioClips/server.ts shaped). Highlighting stays one request away: the
+// highlighting."). The editing model's marks are only a suggestion: a new cut
+// keeps no emphasis unless the person chose key words (lib/studioClips/server.ts
+// withBriefKeyWords). Highlighting stays one request away: the
 // "Highlight the key words" switch, a caption style whose look is a coloured
 // word, the highlight colour, or Tell SOCIA (commitKeyWords). Once the person
 // chooses, on or off, the cut records it (Edl.keyWords) and every later change

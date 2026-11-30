@@ -355,8 +355,10 @@ describe("the brief's words (A7, B3 iii)", () => {
     expect(keepBriefWords([{ text: "fresh dough" }], pov)[0].text).toBe("fresh dough");
     expect(keepBriefWords([{ text: "day 1" }], null)[0].text).toBe("day 1");
     // Quote marks and punctuation on the line stay; the words aren't added to, removed or cut short.
-    expect(keepBriefWords([{ text: "“pov: you order”" }], pov)[0].text).toBe("“POV: You order”");
-    expect(keepBriefWords([{ text: "Day 1!" }], 'say "day 1 of 30"')[0].text).toBe("day 1!");
+    expect(keepBriefWords([{ text: "“pov: you order from salvos pizza”" }], pov)[0].text).toBe("“POV: You order from Salvos Pizza”");
+    expect(keepBriefWords([{ text: "Day 1 of 30!" }], 'say "day 1 of 30"')[0].text).toBe("day 1 of 30!");
+    // Only a whole quoted line: a part of one is SOCIA's line and keeps its letters.
+    expect(keepBriefWords([{ text: "“pov: you order”" }], pov)[0].text).toBe("“pov: you order”");
   });
   it("keep the person's own letters; no case is read from the brief", () => {
     expect(keepBriefWords([{ text: "DAY 1 OF 30" }], 'Put "day 1 of 30" on screen in capitals.')[0].text).toBe("day 1 of 30");

@@ -121,9 +121,11 @@ export default function VideoStyleCard({ initial, canEdit, connected }: { initia
         </Field>
       </div>
       {(() => {
-        // The editor face your words are set in (lib/studioClips/fontMatch.ts): "Font in the editor" when the read named
-        // one the editor has, "Closest font in the editor" otherwise, with why. New cuts draw the face only, so a weight
-        // is reported as read, never as drawn. Worked out again as you change the type family or the words below.
+        // The editor face your words are set in (lib/studioClips/fontMatch.ts fontMatchLine), and where it is used: new
+        // videos from a brief when no brand style is set (no brand preset, no approved style sheet), not every new cut.
+        // "Font" when the read named one the editor has, "Closest editor font" otherwise, with why. Those cuts draw the
+        // face only, so a weight is reported as read, never as drawn. Worked out again as you change the type family or
+        // the words below.
         const m = fontMatchOf(withFontMatch(draft));
         return <small className="br-note">{fontMatchLine(m)} {m.reason}</small>;
       })()}

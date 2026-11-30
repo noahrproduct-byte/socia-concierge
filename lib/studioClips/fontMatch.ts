@@ -222,12 +222,15 @@ function sameFace(hit: Supported, w: ReturnType<typeof weightOf>): FontMatch {
 }
 
 /**
- * The Settings line for a match. It names only the face, because that is all new cuts draw (EdlStyle has no weight;
- * captions keep their own weight): "Font in the editor" when the face is the editor's by name, "Closest font in the
- * editor" otherwise. A weight that was picked or read is reported as such, and said not to be drawn yet. Pure.
+ * The Settings line for a match. It says where the face is used: only in a new video made from a brief when the account
+ * has no brand preset and no approved style sheet (app/api/studio/projects/[id]/brief/route.ts, ownLook), never in every
+ * new cut. It names only the face, because that is all those cuts draw (EdlStyle has no weight; captions keep their own
+ * weight): "Font" when the face is the editor's by name, "Closest editor font" otherwise. A weight that was picked or
+ * read is reported as such, and said not to be drawn yet. Pure.
  */
+const FONT_WHERE = "for new videos from a brief, when no brand style is set";
 export function fontMatchLine(m: FontMatch): string {
-  const face = m.face === "exact" ? `Font in the editor: ${m.label}.` : `Closest font in the editor: ${m.label}.`;
+  const face = m.face === "exact" ? `Font ${FONT_WHERE}: ${m.label}.` : `Closest editor font ${FONT_WHERE}: ${m.label}.`;
   if (!m.wanted) return face;
   const who = m.wanted.from === "picked" ? "Weight you picked" : "Weight read";
   return `${face} ${who}: ${weightName(m.wanted.weight)}, not used in new cuts yet.`;

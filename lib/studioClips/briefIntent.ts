@@ -51,14 +51,15 @@ export function wholeAsk(a: { prompt: string | null | undefined; expanded?: stri
   return alone ? intent : { ...intent, keepWhole: false };
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A word: letters and digits, with an inner apostrophe ("don't", "Salvo's"). */
 const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
 
 /**
- * The person's own on-screen lines, as they wrote them (Noah's editor brief, 2026-11-29). A line whose words appear,
- * in order, inside a line the person put in quotes in their request ("Put "day 1 of 30" on screen") gets each word
- * back as they spelled it, whatever a later step did to it (its case changed, a two-line split): their own letters.
+ * The person's own on-screen lines, as they wrote them (Noah's editor brief, 2026-11-29). A line whose words are the
+ * words of a line the person put in quotes in their request ("Put "day 1 of 30" on screen"), all of them in order and
+ * no others, gets each word back as they spelled it, whatever a later step did to it (its case changed, a two-line
+ * split): their own letters. A line that shares only some words with a quoted line is SOCIA's and is never re-cased
+ * ("fresh" stays "fresh" when they quoted "Fresh pizza daily").
  * No case is read from the request (Noah, 2026-11-30: no rule changes case from words in a brief). Only words change:
  * the line's punctuation and quote marks stay, no word is added, removed or cut short, and a line break the person's
  * line doesn't have between two words becomes a space.
@@ -76,14 +77,14 @@ export function keepBriefWords<T extends { text: string }>(lines: T[], brief: st
   return lines.map((l) => {
     const words = l.text.match(WORD) ?? [];
     if (!words.length) return l;
-    // The same words in one of the person's quoted lines, in order, with anything that is not a word between them, as whole words.
-    const find = new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escapeRe).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "iu");
-    const hit = quoted.map((q) => q.match(find)).find(Boolean);
+    // One of the person's quoted lines, whole: the same words, in order, and no others. A line that only shares some
+    // words with a quoted line (a word of it, a part of it) is SOCIA's and stays as it is.
+    const key = (w: string) => w.toLocaleLowerCase();
+    const hit = quoted.find((q) => { const qw = q.match(WORD) ?? []; return qw.length === words.length && qw.every((w, i) => key(w) === key(words[i])); });
     if (!hit) return l;
-    const theirs = hit[0].match(WORD) ?? [];
-    if (theirs.length !== words.length) return l;
+    const theirs = hit.match(WORD) ?? [];
     // What sits between the person's words: a line break there is their own.
-    const gaps = hit[0].split(WORD).slice(1, -1);
+    const gaps = hit.split(WORD).slice(1, -1);
     let k = 0;
     const parts = l.text.split(/([\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*)/u);
     const text = parts.map((p, i) => {

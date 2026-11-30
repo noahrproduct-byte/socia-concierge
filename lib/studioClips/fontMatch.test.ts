@@ -174,22 +174,24 @@ describe("font weights: the person's pick, then what was seen, then a read name"
     // No name: the closest face by how it looks, always approximate.
     expect(matchFont({ category: "sans", weight: 700, width: "wide" }).match).toBe("approximate");
   });
-  it("the Settings line names only the face cuts draw, and reports a weight only as picked or read, never as drawn", () => {
-    // New cuts draw the face, not the weight (EdlStyle has no weight), so no line states a weight as the editor's.
-    expect(fontMatchLine(matchFont({ name: "Montserrat ExtraBold" }))).toBe("Font in the editor: Montserrat. Weight read: ExtraBold, not used in new cuts yet.");
+  it("the Settings line names only the face cuts draw, says where it applies, and reports a weight only as picked or read", () => {
+    // Only a new video from a brief with no brand preset and no approved style sheet draws the learned face
+    // (brief/route.ts ownLook), so the line says so rather than implying every new cut. Those cuts draw the face, not
+    // the weight (EdlStyle has no weight), so no line states a weight as the editor's.
+    expect(fontMatchLine(matchFont({ name: "Montserrat ExtraBold" }))).toBe("Font for new videos from a brief, when no brand style is set: Montserrat. Weight read: ExtraBold, not used in new cuts yet.");
     // The right face at a weight it lacks: the face is still the editor's, and the line says so; the whole match stays approximate.
     const inter = matchFont({ name: "Inter", weight: 400 });
     expect(inter).toMatchObject({ face: "exact", match: "approximate" });
-    expect(fontMatchLine(inter)).toBe("Font in the editor: Inter. Weight read: Regular, not used in new cuts yet.");
+    expect(fontMatchLine(inter)).toBe("Font for new videos from a brief, when no brand style is set: Inter. Weight read: Regular, not used in new cuts yet.");
     // No name: the closest face by how it looks.
     const serif = matchFont({ category: "serif", weight: 300 });
     expect(serif).toMatchObject({ face: "approximate", match: "approximate" });
-    expect(fontMatchLine(serif)).toBe("Closest font in the editor: Playfair Display. Weight read: Light, not used in new cuts yet.");
+    expect(fontMatchLine(serif)).toBe("Closest editor font for new videos from a brief, when no brand style is set: Playfair Display. Weight read: Light, not used in new cuts yet.");
     // No weight known: the face only.
-    expect(fontMatchLine(matchFont({ name: "Montserrat" }))).toBe("Font in the editor: Montserrat.");
-    expect(fontMatchLine(matchFont({}))).toBe("Closest font in the editor: Montserrat.");
+    expect(fontMatchLine(matchFont({ name: "Montserrat" }))).toBe("Font for new videos from a brief, when no brand style is set: Montserrat.");
+    expect(fontMatchLine(matchFont({}))).toBe("Closest editor font for new videos from a brief, when no brand style is set: Montserrat.");
     // A weight the person picked is said as theirs.
-    expect(fontMatchLine(matchFont({ name: "Inter", picked: { weight: 700 } }))).toBe("Font in the editor: Inter. Weight you picked: Bold, not used in new cuts yet.");
+    expect(fontMatchLine(matchFont({ name: "Inter", picked: { weight: 700 } }))).toBe("Font for new videos from a brief, when no brand style is set: Inter. Weight you picked: Bold, not used in new cuts yet.");
     for (const m of [matchFont({ name: "Montserrat ExtraBold" }), inter, serif]) expect(fontMatchLine(m)).not.toMatch(/ExtraBold\.$|SemiBold\.$|Bold\.$/);
   });
   it("a match recorded with an older rule is worked out again from the read", () => {

@@ -189,6 +189,31 @@ describe("R3: key words chosen with the brief reach the new cut as data", () => 
     expect(briefKeyWords({ sent: "on", template: null })).toBe("on");
     expect(briefKeyWords({ sent: null, template: templateById("explainer") })).toBe("on");
   });
+  it("a new cut whose model output marks key words, with no explicit choice: no key words", () => {
+    // The model suggests "woven", "rugs" and "Nashville" though nobody asked for highlighting.
+    const marks = ["woven", "rugs", "Nashville"];
+    const made = shaped(raw({ emphasis: marks }), clips, acct, null, "process", null, true);
+    expect(made.emphasis?.length).toBeGreaterThan(0);
+    made.brief = { prompt: "A short video about the rugs, highlight the key words", reference: null, referenceName: null };
+    const e = withBriefKeyWords(asNewCut(withDefaultTheme(made, clips)), clips);
+    expect(e.keyWords).toBeUndefined();
+    expect(e.emphasis).toBeUndefined();
+    expect(colouredWords(e)).toEqual([]);
+    // A cut from a Content Yield post (no brief) the same.
+    const post = withBriefKeyWords(asNewCut(withDefaultTheme(shaped(raw({ emphasis: marks }), clips, acct, null, "process", null), clips)), clips);
+    expect(post.emphasis).toBeUndefined();
+    expect(colouredWords(post)).toEqual([]);
+  });
+  it("the same model marks with Bold key words chosen: key words on, the model's marks first", () => {
+    const made = shaped(raw({ emphasis: ["woven"] }), clips, acct, null, "process", null, true);
+    made.brief = { prompt: "A short video about the rugs", reference: null, referenceName: null, keyWords: briefKeyWords({ sent: panel({ ...DEFAULT_DIRECTION, captions: "bold" }, ["captions"]).keyWords, template: null }) };
+    const e = withBriefKeyWords(asNewCut(withDefaultTheme(made, clips)), clips);
+    expect(e.keyWords).toBe("on");
+    expect(e.emphasis?.[0]).toBe("woven");
+    expect(colouredWords(e)).toContain("woven");
+    // Without the model's mark, the picker alone does not choose "woven".
+    expect(fromBrief(panel({ ...DEFAULT_DIRECTION, captions: "bold" }, ["captions"])).emphasis).not.toContain("woven");
+  });
   it("a brief stored before the field (no keyWords) builds as before: the same object, no key words", () => {
     const made = asNewCut(withDefaultTheme({ ...shaped(raw({ emphasis: [] }), clips, acct, null, "process", null, true), brief: { prompt: "x", reference: null, referenceName: null } }, clips));
     expect(withBriefKeyWords(made, clips)).toBe(made);
@@ -248,5 +273,19 @@ describe("Tell SOCIA's reply says nothing about key words the returned cut does 
     const r = applyOps(e, ops, TC);
     expect(r.edl.emphasis).toEqual(e.emphasis);
     expect(shownReply({ reply: "Muted the first cut.", ops, before: e, after: r.edl, done: r.done })).toBe("Muted the first cut.");
+  });
+  it("no operations, or a cut that came back the same: Nothing changed., whatever the model said", () => {
+    const e = switchOn(fresh());
+    expect(shownReply({ reply: "I made the captions bigger.", ops: [], before: e, after: e, done: [] })).toBe("Nothing changed.");
+    // An operation that changes nothing (the volume it already has): the cut is the same, so the sentence is too.
+    const half: Edl = { ...e, segments: e.segments.map((sg, i) => (i ? sg : { ...sg, volume: 0.5 })) };
+    const ops: EditOp[] = [{ op: "volume", index: 1, level: 0.5 }];
+    const r = applyOps(half, ops, TC);
+    expect(r.done.length).toBeGreaterThan(0);
+    expect(shownReply({ reply: "Turned the first cut up.", ops, before: half, after: r.edl, done: r.done })).toBe("Nothing changed.");
+    // Make it again leaves the cut as it is here and is still a change: the model's sentence or Done.
+    const again: EditOp[] = [{ op: "regenerate", directive: "different_clips" }];
+    const g = applyOps(e, again, TC);
+    expect(shownReply({ reply: "Making it again with other clips.", ops: again, before: e, after: g.edl, done: g.done, regenerate: g.regenerate })).toBe("Making it again with other clips.");
   });
 });

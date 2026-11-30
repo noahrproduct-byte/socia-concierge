@@ -790,7 +790,8 @@ export async function buildFromBrief(client: Supa, args: {
   // every part under its own heading. SOCIA's own guidance is never read as a request.
   const parts: BriefParts = { prompt, expanded: args.expanded ?? null, chosen: args.chosen ?? null, guide: args.guide ?? null };
   const said = settingsOf(parts);
-  // The person's own request, the only text the rules about words on screen read (no text, their lines, their case).
+  // The person's own request: the only text keepPersonLines and keepBriefWords read (their quoted lines, word for word
+  // and in their letters), and the words the model is told decide each property.
   const asked = askedOf(parts);
   const rows = await clipRows(client, project.id);
   const all = rows.filter((r) => r.card && !r.purged_at && r.status !== "expired");
@@ -832,9 +833,10 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, withBriefKeyWords(asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }), forEdl));
-  const guide = guideFromEdl(edl, forEdl);
-  const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
+  // A new object, not assigned onto edl: dropping the model's suggested key words removes a field.
+  const cut = withBriefKeyWords(asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }), forEdl);
+  const guide = guideFromEdl(cut, forEdl);
+  const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl: cut, guide, caption: cut.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
   const { data, error } = await client.from("studio_builds").insert(row).select(BUILD_COLS).single();
   if (error) throw error;
@@ -842,14 +844,17 @@ export async function buildFromBrief(client: Supa, args: {
 }
 
 /**
- * A new cut made from a brief, with the key-word choice the brief carries as data (`brief.keyWords`, see
- * briefRequest.ts briefKeyWords): "on" sets it the way the editor's "Highlight the key words" switch does
- * (emphasis.ts commitKeyWords), the model's marks first, then the picker. Without it the cut comes back as it was
- * (the same object). Exported for the tests; pure.
+ * The key words of a new cut (from a brief or a Content Yield post), from an explicit choice only. The choice the brief
+ * carries as data (`brief.keyWords`, see briefRequest.ts briefKeyWords) "on" sets it the way the editor's "Highlight
+ * the key words" switch does (emphasis.ts commitKeyWords): the model's marks first, then the picker. Without that
+ * choice the model's marks are only a suggestion and the cut keeps no key words; a cut with nothing to drop comes back
+ * as it was (the same object). Stored cuts and "Make it again" never pass through here. Exported for the tests; pure.
  */
 export function withBriefKeyWords(edl: Edl, forEdl: ClipForEdl[]): Edl {
-  if (edl.brief?.keyWords !== "on") return edl;
-  return commitKeyWords(edl, { ...edl, keyWords: "on" }, Object.fromEntries(forEdl.map((c) => [c.id, c.words])));
+  if (edl.brief?.keyWords === "on") return commitKeyWords(edl, { ...edl, keyWords: "on" }, Object.fromEntries(forEdl.map((c) => [c.id, c.words])));
+  if (edl.keyWords || edl.emphasis === undefined) return edl;
+  const { emphasis: _e, ...rest } = edl; void _e;
+  return rest as Edl;
 }
 
 /** The takes among a project's clips, from their transcripts. */
@@ -912,10 +917,9 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
   const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
-  // The words the captions highlight, only when the model marked some: it marks words when the person's own words ask
-  // for highlighting and returns [] otherwise (analysis.ts). A new cut colours no key word by itself (Noah,
-  // 2026-11-30); the person turns highlighting on in the editor (lib/studioClips/emphasis.ts commitKeyWords).
-  // Asked for: the model's marks that were really said, then numbers and names.
+  // The model's suggested key words that were really said, then numbers and names, kept for the next step to decide:
+  // a new cut keeps them only when the person chose key words (withBriefKeyWords), "Make it again" keeps the old cut's
+  // choice (nextVersion, emphasis.ts carryKeyWords). The model's marks never turn highlighting on by themselves.
   const emphasis = readEmphasis(raw.emphasis).length ? pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis) : [];
   if (emphasis.length) edl.emphasis = emphasis;
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
@@ -1029,9 +1033,11 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
-  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl)));
-  const guide = guideFromEdl(edl, forEdl);
-  const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
+  // A new cut with no key-word choice keeps none of the model's suggested key words.
+  // A new object, not assigned onto edl: dropping the model's suggested key words removes a field.
+  const cut = withBriefKeyWords(asNewCut(withDefaultTheme(edl, forEdl)), forEdl);
+  const guide = guideFromEdl(cut, forEdl);
+  const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl: cut, guide, caption: cut.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
   const { data, error } = await client.from("studio_builds").upsert(row, { onConflict: "project_id,opportunity_idx" }).select(BUILD_COLS).single();
   if (error) throw error;

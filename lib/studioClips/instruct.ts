@@ -385,15 +385,28 @@ const touchesKeyWords = (op: EditOp): boolean =>
   op.op === "theme" || op.op === "captions" || (op.op === "caption_style" && (op.keyWords != null || op.preset != null || op.highlight != null));
 const keyWordState = (e: Edl): string => `${e.keyWords ?? ""}|${(e.emphasis ?? []).join(",")}`;
 
+/** The same value, field by field; a field set to undefined counts as absent. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((v, i) => sameValue(v, (b as unknown[])[i]));
+  const ra = a as Record<string, unknown>, rb = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
+  for (const k of keys) if (!sameValue(ra[k], rb[k])) return false;
+  return true;
+}
+
 /**
- * The sentence Tell SOCIA shows above the list of what was done. The model's own reply is free text and could say key
- * words were added or removed when the returned cut does not show it, so it is not shown when the request was able to
- * change the key words (an operation that touches them) or the key words of the returned cut differ from the cut sent:
- * the sentence is then "Done." (or "Nothing changed."), and what happened to the key words is said only by the `done`
- * lines, written from the returned cut (applyOps). Decided by the operations and the two cuts, never by reading
- * anyone's words. Pure.
+ * The sentence Tell SOCIA shows above the list of what was done. The model's own reply is free text and could say
+ * something changed when it did not, or that key words were added or removed when the returned cut does not show it:
+ *  - no operations, or a returned cut the same as the cut sent (and nothing to make again): "Nothing changed.";
+ *  - an operation that can change the key words, or key words that differ between the two cuts: "Done.", and what
+ *    happened to the key words is said only by the `done` lines, written from the returned cut (applyOps);
+ *  - otherwise the model's sentence.
+ * Decided by the operations and the two cuts, never by reading anyone's words. Pure.
  */
-export function shownReply(a: { reply: string; ops: EditOp[]; before: Edl; after: Edl; done: string[] }): string {
+export function shownReply(a: { reply: string; ops: EditOp[]; before: Edl; after: Edl; done: string[]; regenerate?: RegenerateDirective | null }): string {
+  if (!a.ops.length || (!a.regenerate && sameValue(a.before, a.after))) return "Nothing changed.";
   const fallback = a.done.length ? "Done." : "Nothing changed.";
   if (a.ops.some(touchesKeyWords) || keyWordState(a.before) !== keyWordState(a.after)) return fallback;
   return a.reply || fallback;
