@@ -54,3 +54,12 @@ export function endCardDraw(card: Pick<EndCard, "look">, style: Pick<EdlStyle, "
     widthRatio: condensed ? 0.46 : 0.62,
   };
 }
+
+/**
+ * The face an ending is set in, for drawing it and for loading it before it is due: the cut's own font for a card in
+ * the "style" look, Anton for the "bold" look and for the Showroom lockup (`lockup`). Pure.
+ */
+export function endCardFace(card: Pick<EndCard, "look">, style: Pick<EdlStyle, "font" | "accent" | "textBox" | "captions">, lockup = false): FontId {
+  const draw = lockup ? ({ look: "bold" } as const) : endCardDraw(card, style);
+  return draw.look === "style" ? draw.font : "anton";
+}

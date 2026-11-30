@@ -31,7 +31,7 @@ import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion"
 import type { Beat } from "@/lib/studioClips/beats";
 import { presetOf, safeZoneFor } from "@/lib/textPresets";
 import { liveTypeBaseSize, liveTypeBleed, liveTypeLook, liveTypeSize, type LiveTypeLook } from "@/lib/studioClips/liveType";
-import { endCardDraw } from "@/lib/studioClips/endCardLook";
+import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
 import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
@@ -290,8 +290,6 @@ function SafeZoneLayer({ width, height }: { width: number; height: number }) {
   );
 }
 
-// The ending's face. Drawn only once it has loaded, or the first play shows a fallback serif running off the frame.
-const endFont = () => ({ fontFamily: familyOf("anton"), waitUntilDone: () => loadEditorFont("anton") });
 
 /**
  * The place, the ask and the website over the last shot, no box. Set to leave
@@ -303,7 +301,7 @@ function EndCardLayer({ card, width, accent, variant, scriptFamily, style }: { c
   const { fps } = useVideoConfig();
   // The card's look (lib/studioClips/endCardLook.ts): the cut's own style, or the bold capitals every ending had before.
   const draw = variant === "lockup" ? ({ look: "bold" } as const) : endCardDraw(card, style);
-  const face: FontId = draw.look === "style" ? draw.font : "anton";
+  const face: FontId = endCardFace(card, style, variant === "lockup");
   const family = familyFor(face);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -873,8 +871,10 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const finish = finishOn === false ? undefined : edl.finish;
   // The ending card shows when the theme has an outro (or the cut has no theme).
   const card = edl.endCard && (!theme || theme.layout.outro !== "none") ? edl.endCard : null;
-  // The ending's font starts loading with the video, not when the card is due (a first play hitched at the card).
-  useEffect(() => { if (card) void endFont().waitUntilDone().catch(() => null); }, [card]);
+  // The ending's font (the one it is drawn in, lib/studioClips/endCardLook.ts endCardFace) starts loading with the
+  // video, not when the card is due (a first play hitched at the card).
+  const endFace = card ? endCardFace(card, style, theme?.layout.outro === "lockup") : null;
+  useEffect(() => { if (endFace) void loadEditorFont(endFace).catch(() => null); }, [endFace]);
   // One effect instance per graded clip, so the WebGL program isn't rebuilt every frame.
   const effects = useMemo(() => {
     if (!finish || finish.look === "off") return {} as Record<string, ReturnType<typeof colorCorrection>[]>;

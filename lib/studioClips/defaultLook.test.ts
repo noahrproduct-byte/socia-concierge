@@ -21,7 +21,7 @@ import { applyOps } from "./instruct";
 import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
 import { askedOf, settingsOf, type BriefParts } from "./briefParts";
 import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, textBackgroundReach, wordEm } from "./liveType";
-import { endCardDraw, endCardLookOf } from "./endCardLook";
+import { endCardDraw, endCardFace, endCardLookOf } from "./endCardLook";
 import { cleanEndCard, teachEdit } from "./teach";
 import { applyHouseStyle } from "./houseStyle";
 import { captionPages } from "./timeline";
@@ -437,6 +437,14 @@ describe("the ending follows the video (B1)", () => {
     expect(draw).toEqual({ look: "style", font: edl.style!.font, weight: 800, uppercase: false, edge: "shadow", fill: null, ink: "#ffffff", ask: "#b29377", widthRatio: 0.62 });
     expect(endCardLookOf({})).toBe("bold");
     expect(endCardDraw({}, edl.style!)).toEqual({ look: "bold" });
+  });
+  it("the face loaded ahead of the ending is the one it is drawn in", () => {
+    const st: EdlStyle = { ...DEFAULT_STYLE, font: "poppins" };
+    expect(endCardFace({ look: "style" }, st)).toBe("poppins");
+    expect(endCardFace({ look: "bold" }, st)).toBe("anton");
+    expect(endCardFace({}, st)).toBe("anton");
+    // The Showroom lockup is drawn bold whatever the card's look.
+    expect(endCardFace({ look: "style" }, st, true)).toBe("anton");
   });
   it("its face, case and edge come from the style: an outline, a box, a condensed face, capitals", () => {
     const s = (patch: Partial<EdlStyle>, caps: Partial<EdlStyle["captions"]> = {}): EdlStyle => ({ ...DEFAULT_STYLE, ...patch, captions: { ...DEFAULT_STYLE.captions, ...caps } });
