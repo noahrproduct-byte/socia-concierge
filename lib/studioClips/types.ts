@@ -493,6 +493,12 @@ export type EdlBrief = {
   guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
+  /**
+   * Key words chosen with the brief, as data: the panel's "Bold key words" captions as the person's choice, or a
+   * ready-made style whose own definition highlights them (lib/studioClips/briefRequest.ts briefKeyWords). The new cut
+   * starts with `Edl.keyWords` "on" (server.ts withBriefKeyWords). Absent on every brief stored before 2026-11-30.
+   */
+  keyWords?: "on";
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */

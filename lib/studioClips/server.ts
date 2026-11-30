@@ -17,7 +17,7 @@ import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
-import { carryKeyWords, pickEmphasis } from "./emphasis";
+import { carryKeyWords, commitKeyWords, pickEmphasis } from "./emphasis";
 import { readEmphasis } from "@/lib/clipper/emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
@@ -781,6 +781,8 @@ export async function buildFromBrief(client: Supa, args: {
   reference: { name: string; breakdown: ReferenceBreakdown; brief: string } | null;
   preset?: { style: EdlStyle; width: number; height: number } | null;
   voiceover?: VoiceoverAsk;
+  /** Key words chosen with the brief, as data (briefRequest.ts briefKeyWords); kept on the brief and set on the new cut. */
+  keyWords?: "on";
 }): Promise<StudioBuild> {
   const { ownerId, wsId, project, acct, prompt, reference, preset } = args;
   // Who said what stays apart (lib/studioClips/briefParts.ts): a word names a style only in what the person typed;
@@ -802,7 +804,7 @@ export async function buildFromBrief(client: Supa, args: {
   const title = titleFor(prompt ?? args.expanded ?? null, reference?.breakdown ?? null);
   const opp = opportunityFromBrief(title, prompt ?? args.expanded ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
   if (!opp.clipIds.length) throw new Error("None of the clips has a usable moment to cut from.");
-  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
+  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}), ...(args.keyWords === "on" ? { keyWords: "on" as const } : {}) };
   const urls = await frameUrls(client, usable);
   const audio = acct.audio ?? (await audioLine(client, ownerId, wsId));
   const forEdl = rows.map(toClipForEdl);
@@ -830,13 +832,24 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }));
+  Object.assign(edl, withBriefKeyWords(asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }), forEdl));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
   const { data, error } = await client.from("studio_builds").insert(row).select(BUILD_COLS).single();
   if (error) throw error;
   return rowToBuild(data as BuildRow, rows);
+}
+
+/**
+ * A new cut made from a brief, with the key-word choice the brief carries as data (`brief.keyWords`, see
+ * briefRequest.ts briefKeyWords): "on" sets it the way the editor's "Highlight the key words" switch does
+ * (emphasis.ts commitKeyWords), the model's marks first, then the picker. Without it the cut comes back as it was
+ * (the same object). Exported for the tests; pure.
+ */
+export function withBriefKeyWords(edl: Edl, forEdl: ClipForEdl[]): Edl {
+  if (edl.brief?.keyWords !== "on") return edl;
+  return commitKeyWords(edl, { ...edl, keyWords: "on" }, Object.fromEntries(forEdl.map((c) => [c.id, c.words])));
 }
 
 /** The takes among a project's clips, from their transcripts. */

@@ -380,6 +380,25 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   return { edl: out, done, skipped, regenerate };
 }
 
+/** Whether an operation can change the key words (emphasis.ts commitKeyWords): the switch, a caption style or colour, a theme, captions on or off. */
+const touchesKeyWords = (op: EditOp): boolean =>
+  op.op === "theme" || op.op === "captions" || (op.op === "caption_style" && (op.keyWords != null || op.preset != null || op.highlight != null));
+const keyWordState = (e: Edl): string => `${e.keyWords ?? ""}|${(e.emphasis ?? []).join(",")}`;
+
+/**
+ * The sentence Tell SOCIA shows above the list of what was done. The model's own reply is free text and could say key
+ * words were added or removed when the returned cut does not show it, so it is not shown when the request was able to
+ * change the key words (an operation that touches them) or the key words of the returned cut differ from the cut sent:
+ * the sentence is then "Done." (or "Nothing changed."), and what happened to the key words is said only by the `done`
+ * lines, written from the returned cut (applyOps). Decided by the operations and the two cuts, never by reading
+ * anyone's words. Pure.
+ */
+export function shownReply(a: { reply: string; ops: EditOp[]; before: Edl; after: Edl; done: string[] }): string {
+  const fallback = a.done.length ? "Done." : "Nothing changed.";
+  if (a.ops.some(touchesKeyWords) || keyWordState(a.before) !== keyWordState(a.after)) return fallback;
+  return a.reply || fallback;
+}
+
 /** Read a model's answer: every operation that fits the schema, in order; the rest are named. */
 export function parseOps(raw: unknown): { ops: EditOp[]; rejected: number } {
   const list = Array.isArray(raw) ? raw : [];

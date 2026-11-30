@@ -15,7 +15,8 @@ import { alignToBeats, alignToMoments, type Beat } from "./beats";
 import { clipsForEdl } from "./clientClips";
 import { findScenes, type EdlScene } from "./scenes";
 import { editSpeech, speechNote } from "./speech";
-import { applyTheme } from "./themes/apply";
+import { applyTheme, setThemeOverride } from "./themes/apply";
+import { commitKeyWords } from "./emphasis";
 import { autoEdit, captionsForSpeech } from "./themes/autoEdit";
 import type { Theme } from "./themes/schema";
 import { timeline } from "./timeline";
@@ -145,6 +146,19 @@ export function quickLook(base: Edl, theme: Theme, sources: BuildSource[], opts:
   const words: WordsById = Object.fromEntries(sources.map((s) => [s.clipId, s.words]));
   if (base.theme?.id === theme.id) return finish(base, [], sources, words, opts);
   return finish(captionsForSpeech(applyTheme(base, theme, { words }), theme, words), [], sources, words, opts);
+}
+
+/**
+ * The one-screen editor's look settings put on the made cut (creative.ts themePatch, through setThemeOverride, the
+ * way the editor's own tabs change it), with the key words decided exactly as the editor decides them for the same
+ * change made after (emphasis.ts commitKeyWords): a caption style whose look is a coloured word turns them on, and
+ * the choice is recorded on the cut. Only when the captions setting is the person's pick (`captionsPicked`); a
+ * caption style SOCIA only recommended asks for none. No theme or no patch: the cut as it was. Pure.
+ */
+export function withLookSettings(edl: Edl, patch: Record<string, unknown> | null, captionsPicked: boolean, words: WordsById): Edl {
+  if (!patch || !edl.theme) return edl;
+  const after = setThemeOverride(edl, patch, { words });
+  return captionsPicked ? commitKeyWords(edl, after, words) : after;
 }
 
 /** Words closer together than this are one stretch of talking. */
