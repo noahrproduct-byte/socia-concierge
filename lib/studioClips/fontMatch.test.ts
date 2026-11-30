@@ -2,7 +2,7 @@
 // category, weight, width and traits, and an exact match is said only when the name is one of those fonts (Noah,
 // 2026-11-29: "Do not automatically map every learned serif font to Playfair Display").
 import { describe, expect, it } from "vitest";
-import { faceFromRead, matchFont, shippedWeights, weightFromName } from "./fontMatch";
+import { faceFromRead, fontMatchLine, matchFont, shippedWeights, weightFromName, weightOf } from "./fontMatch";
 import { edlStyleFromVideoStyle, fontNote, sheetFromVideoStyle } from "./styleTemplates";
 import { applyStyleEdits, cleanStyleRead, fontMatchOf, type VideoStyle } from "../videoStyle";
 import { DEFAULT_STYLE, sanitizeStyle } from "./style";
@@ -21,13 +21,13 @@ describe("the supported set is the editor's real fonts and weights", () => {
 });
 
 describe("exact and approximate", () => {
-  it("a name that is one of the editor's fonts is exact, whatever weight or style words come with it", () => {
-    // The weight in the name is the font's own (until 2026-11-30 it was dropped and every name came back 700).
+  it("a name that is one of the editor's fonts is that face; exact only at a weight the editor has for it", () => {
+    // With nothing else read, a weight in the name is the best evidence there is (until 2026-11-30 it was dropped).
     expect(matchFont({ name: "Montserrat ExtraBold" })).toMatchObject({ font: "montserrat", match: "exact", weight: 800 });
-    expect(matchFont({ name: "Montserrat SemiBold", weight: 800 })).toMatchObject({ font: "montserrat", weight: 600 });
-    expect(matchFont({ name: "Montserrat" })).toMatchObject({ font: "montserrat", weight: 700 });
     expect(matchFont({ name: "playfair display", weight: 600 })).toMatchObject({ font: "playfair", match: "exact", weight: 600 });
+    // A family that comes in one weight only is exact by its name.
     expect(matchFont({ name: "Bebas Neue" })).toMatchObject({ font: "bebas", match: "exact" });
+    expect(matchFont({ name: "Anton", weight: 700 })).toMatchObject({ font: "anton", match: "exact", weight: 400 });
   });
   it("anything else is the closest by how it looks, said as an approximation with a reason", () => {
     const m = matchFont({ name: "Helvetica Neue", category: "sans", weight: 700 });
@@ -104,16 +104,18 @@ describe("the learned style uses it, records it and shows it", () => {
   it("is recorded with the read and follows the person's edits", () => {
     const read = cleanStyleRead({ identity: { font: "sans", fontName: "Poppins", type: "Bold geometric sans" } }, { sources: [], palette: [], own: { seconds: null, cutsPer10s: null }, competitors: { seconds: null, cutsPer10s: null }, now: new Date("2026-11-29T00:00:00Z") });
     expect(read.identity.fontName).toBe("Poppins");
-    expect(read.identity.fontMatch).toMatchObject({ font: "poppins", match: "exact" });
+    expect(read.identity.fontMatch).toMatchObject({ font: "poppins", match: "exact", weight: 700 });
     const edited = applyStyleEdits(read, { identity: { font: "serif", type: "Light serif" } }, new Date("2026-11-29T00:00:00Z"));
-    expect(edited.identity.fontMatch).toMatchObject({ font: "poppins", match: "exact" }); // the name still says Poppins
+    // The name still says Poppins; the words now say light, which the editor doesn't have for it: the closest weight, approximate.
+    expect(edited.identity.fontMatch).toMatchObject({ font: "poppins", match: "approximate", weight: 600 });
     const noName = applyStyleEdits({ ...read, identity: { ...read.identity, fontName: undefined } }, { identity: { font: "serif", type: "Light serif" } }, new Date("2026-11-29T00:00:00Z"));
     expect(noName.identity.fontMatch).toMatchObject({ font: "playfair", match: "approximate" });
     // A read saved before matches were kept gets one worked out.
     expect(fontMatchOf(base)).toMatchObject({ font: "playfair", match: "approximate" });
   });
   it("is shown as the font or as the closest match, in plain words", () => {
-    expect(fontNote(matchFont({ name: "Montserrat" }))).toBe("Your font: Montserrat.");
+    expect(fontNote(matchFont({ name: "Montserrat Bold" }))).toBe("Your font: Montserrat.");
+    expect(fontNote(matchFont({ name: "Montserrat" }))).toBe("Closest font match: Montserrat.");
     expect(fontNote(fontMatchOf(base))).toBe("Closest font match: Playfair Display.");
     expect(sheetFromVideoStyle(base)!.notes).toContain("Closest font match: Playfair Display.");
   });
@@ -135,5 +137,54 @@ describe("a weight in the font's name", () => {
   });
   it("an unknown name's weight steers the approximation", () => {
     expect(matchFont({ name: "Futura ExtraBold", category: "sans" }).reason).toContain("heavy");
+  });
+});
+
+// Noah, 2026-11-30: "For font weights, explicit customer selections take priority. Otherwise, reproduce the analyzed or
+// learned visual style using the closest supported font and weight. Do not claim an exact match when only an
+// approximation is possible."
+describe("font weights: the person's pick, then what was seen, then a read name", () => {
+  it("the person's own pick wins over the weight seen and the name read", () => {
+    expect(weightOf({ name: "Montserrat Bold", weight: 600, picked: { weight: 800 } })).toMatchObject({ weight: 800, from: "picked" });
+    // A name they typed themselves: its weight words are their choice, and its face is the face.
+    expect(matchFont({ name: "Inter", category: "sans", weight: 600, picked: { name: "Montserrat ExtraBold" } })).toMatchObject({ font: "montserrat", weight: 800, match: "exact" });
+    expect(matchFont({ name: "Montserrat", weight: 600, picked: { weight: 800 } }).reason).toMatch(/^You picked it/);
+  });
+  it("a weight in a name SOCIA read is evidence: the weight seen in the video wins over it", () => {
+    expect(weightOf({ name: "Montserrat ExtraBold", weight: 600 })).toMatchObject({ weight: 600, from: "seen", nameWeight: 800 });
+    const m = matchFont({ name: "Montserrat ExtraBold", weight: 600 });
+    expect(m).toMatchObject({ font: "montserrat", weight: 600, match: "approximate" });
+    expect(m.reason).toMatch(/says ExtraBold, but the type in the videos looks semibold, so SOCIA follows what it sees: SemiBold \(600\)/);
+    expect(matchFont({ name: "Montserrat SemiBold", weight: 800 })).toMatchObject({ font: "montserrat", weight: 800, match: "approximate" });
+  });
+  it("with nothing seen, the read name's weight is used", () => {
+    expect(weightOf({ name: "Montserrat ExtraBold" })).toMatchObject({ weight: 800, from: "name" });
+    expect(matchFont(faceFromRead({ font: "sans", fontName: "Montserrat ExtraBold", type: "" }))).toMatchObject({ weight: 800, match: "exact" });
+    // The words about the type are what was seen: "bold" (700) wins over the name's ExtraBold.
+    expect(matchFont(faceFromRead({ font: "sans", fontName: "Montserrat ExtraBold", type: "Bold sans in sentence case" }))).toMatchObject({ weight: 700, match: "approximate" });
+  });
+  it("exact only when the face and the weight are both the editor's: the right face at a weight it lacks is approximate", () => {
+    expect(matchFont({ name: "Inter", weight: 400 })).toMatchObject({ font: "inter", weight: 600, match: "approximate" });
+    expect(matchFont({ name: "Inter", weight: 400 }).reason).toBe("Inter is one of the editor's fonts, but not at Regular (400); the closest weight it has is SemiBold (600).");
+    expect(matchFont({ name: "Inter", weight: 700 })).toMatchObject({ font: "inter", weight: 700, match: "exact" });
+    expect(matchFont({ name: "Montserrat" })).toMatchObject({ font: "montserrat", weight: 700, match: "approximate" });
+    expect(matchFont({ name: "Montserrat" }).reason).toMatch(/the weight couldn't be read/);
+    // A weight read only roughly ("heavy" is 850) is never exact.
+    expect(matchFont(faceFromRead({ font: "sans", fontName: "Montserrat", type: "Heavy sans" }))).toMatchObject({ weight: 800, match: "approximate" });
+    // No name: the closest face by how it looks, always approximate.
+    expect(matchFont({ category: "sans", weight: 700, width: "wide" }).match).toBe("approximate");
+  });
+  it("the Settings line names the face and weight, and says approximate whenever it is", () => {
+    expect(fontMatchLine(matchFont({ name: "Montserrat ExtraBold" }))).toBe("Font in the editor: Montserrat ExtraBold.");
+    expect(fontMatchLine(matchFont({ name: "Inter", weight: 400 }))).toBe("Approximate match in the editor: Inter SemiBold.");
+    expect(fontMatchLine(matchFont({ category: "serif", weight: 300 }))).toMatch(/^Approximate match in the editor: Playfair Display SemiBold\.$/);
+  });
+  it("a match recorded with an older rule is worked out again from the read", () => {
+    const stale = {
+      version: 1, read_at: "2026-11-29T00:00:00Z", sources: [], measured: { own: { seconds: null, cutsPer10s: null, palette: [] }, competitors: { seconds: null, cutsPer10s: null } },
+      identity: { background: "#000000", text: "#FFFFFF", accent: "#B29377", palette: [], font: "sans", fontName: "Inter", type: "Regular sans", fontMatch: { font: "inter", label: "Inter", weight: 600, match: "exact", reason: "" }, logo: { spot: "none", what: "" }, characters: "", stage: "", formats: [] },
+      structure: { hooks: [], pacing: "", spines: [], endings: [] }, limitations: [], confirmed_at: null,
+    } as unknown as VideoStyle;
+    expect(fontMatchOf(stale)).toMatchObject({ font: "inter", match: "approximate" });
   });
 });

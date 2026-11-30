@@ -5,9 +5,19 @@
 // approximation from a confirmed font match."). The supported set is the
 // editor's own faces (lib/studioClips/style.ts FONTS, served from
 // public/fonts/editor, manifest.json) with the weights actually shipped. A face
-// is scored on category, width, weight and traits; a name that is one of the
-// supported fonts is an exact match, anything else is the closest
-// approximation, said as such. Pure, unit-tested (fontMatch.test.ts).
+// is scored on category, width, weight and traits; anything but a supported
+// font at a weight it really has is the closest approximation, said as such.
+//
+// Weights (Noah, 2026-11-30): "For font weights, explicit customer selections
+// take priority. Otherwise, reproduce the analyzed or learned visual style
+// using the closest supported font and weight. Do not claim an exact match
+// when only an approximation is possible." So, in order: what the person
+// picked or typed themselves (LearnedFace.picked), then the weight seen in the
+// video, then a weight in a font name SOCIA read (evidence, never a choice).
+// Today nothing records a person's own font or weight for the learned style:
+// Settings has no font-name or weight control, and fontName comes only from
+// SOCIA's read (lib/videoStyleLoad.ts), so every name it gets is evidence.
+// Pure, unit-tested (fontMatch.test.ts).
 import manifest from "@/public/fonts/editor/manifest.json";
 import { DEFAULT_STYLE, type FontId } from "./style";
 
@@ -22,8 +32,13 @@ export type LearnedFace = {
   width?: FontWidth | null;
   /** other visual traits read: "geometric", "humanist", "high-contrast", "rounded", "tight", "caps", "brush" */
   traits?: readonly string[] | null;
-  /** the font's name when it was read or given ("Playfair Display", "Montserrat Bold") */
+  /** the font's name as SOCIA read it ("Playfair Display", "Montserrat Bold"): evidence, never the person's choice */
   name?: string | null;
+  /**
+   * What the person picked or typed themselves: a font name (its weight words count as their weight) and a weight.
+   * Wins over everything read. Nothing stores one for the learned style yet (see the note at the top).
+   */
+  picked?: { name?: string | null; weight?: number | null } | null;
 };
 
 export type FontMatch = {
@@ -32,13 +47,17 @@ export type FontMatch = {
   label: string;
   /** the shipped weight closest to the one learned */
   weight: number;
-  /** "exact": the learned name is this font. "approximate": the closest supported face, by how it looks. */
+  /**
+   * "exact": the face is this font AND the weight wanted is one the editor ships for it (a family that comes in one
+   * weight only, like Anton, is exact by name). "approximate": anything else: the closest supported face by how it
+   * looks, the right face at the nearest weight it has, or the right face with the weight unknown or in dispute.
+   */
   match: "exact" | "approximate";
   /** why this face, in a sentence for the person */
   reason: string;
 };
 
-type Supported = { id: FontId; family: string; category: FontCategory; width: FontWidth; /** how heavy it looks, when the file's weight says otherwise (Anton's 400 reads as black) */ looks?: number; traits: readonly string[] };
+type Supported = { id: FontId; family: string; category: FontCategory; width: FontWidth; /** how heavy it looks, when the file's weight says otherwise (Anton's 400 reads as black) */ looks?: number; /** the family itself comes in one weight only: the name alone is the face and its weight */ single?: true; traits: readonly string[] };
 
 /**
  * The editor's faces, described the way a designer would sort them. Instrument Serif ("serif") is left out: it is the
@@ -52,11 +71,11 @@ const SUPPORTED: readonly Supported[] = [
   { id: "instrument", family: "Instrument Sans", category: "sans", width: "normal", traits: ["grotesque", "humanist"] },
   { id: "intertight", family: "Inter Tight", category: "sans", width: "condensed", traits: ["grotesque", "tight"] },
   { id: "nunito", family: "Nunito", category: "rounded", width: "normal", traits: ["rounded", "friendly"] },
-  { id: "anton", family: "Anton", category: "condensed", width: "condensed", looks: 900, traits: ["caps", "display", "impact"] },
-  { id: "bebas", family: "Bebas Neue", category: "condensed", width: "condensed", looks: 700, traits: ["caps", "display"] },
+  { id: "anton", family: "Anton", category: "condensed", width: "condensed", looks: 900, single: true, traits: ["caps", "display", "impact"] },
+  { id: "bebas", family: "Bebas Neue", category: "condensed", width: "condensed", looks: 700, single: true, traits: ["caps", "display"] },
   { id: "playfair", family: "Playfair Display", category: "serif", width: "normal", traits: ["high-contrast", "display", "elegant"] },
   { id: "spacemono", family: "Space Mono", category: "mono", width: "normal", traits: ["slab", "geometric"] },
-  { id: "kaushan", family: "Kaushan Script", category: "script", width: "normal", traits: ["brush", "handwritten"] },
+  { id: "kaushan", family: "Kaushan Script", category: "script", width: "normal", single: true, traits: ["brush", "handwritten"] },
 ];
 
 const SHIPPED: Record<string, number[]> = (manifest as { id: string; weight: number; style: string }[])
@@ -85,8 +104,8 @@ const STYLE_WORDS = /\b(thin|hairline|extra ?light|ultra ?light|light|regular|bo
 const bare = (s: string) => norm(s).replace(STYLE_WORDS, " ").replace(/\s+/g, " ").trim();
 
 /**
- * The weight a font's name gives ("Montserrat ExtraBold" is 800, "Inter Light" 300), or null when it names none. A
- * weight in the name is the font's own, so it wins over a weight read from the picture. Pure.
+ * The weight a font's name gives ("Montserrat ExtraBold" is 800, "Inter Light" 300), or null when it names none. In a
+ * name the person typed it is their choice; in a name SOCIA read it is evidence, below the weight seen (matchFont). Pure.
  */
 export function weightFromName(name: string | null | undefined): number | null {
   const n = ` ${norm(name ?? "")} `;
@@ -116,12 +135,13 @@ const nearest = (id: FontId, w: number) => shippedWeights(id).reduce((best, x) =
  */
 export function matchFont(face: LearnedFace | null | undefined, opts: { allowScript?: boolean } = {}): FontMatch {
   const given = face ?? {};
-  const f = { ...given, weight: weightFromName(given.name) ?? given.weight };
+  const w = weightOf(given);
+  const f = { ...given, name: w.name, weight: w.weight };
   const pool = SUPPORTED.filter((s) => opts.allowScript || s.category !== "script");
-  // 1. A name that is one of the supported fonts: exact.
+  // 1. A name that is one of the supported fonts: that face, exact only when the weight wanted is one it has.
   if (f.name && bare(f.name)) {
     const hit = SUPPORTED.find((s) => bare(s.family) === bare(f.name!));
-    if (hit && pool.includes(hit)) return { font: hit.id, label: hit.family, weight: nearest(hit.id, f.weight ?? 700), match: "exact", reason: `${hit.family} is one of the editor's fonts.` };
+    if (hit && pool.includes(hit)) return sameFace(hit, w);
   }
   const category = f.category ?? null;
   if (!category && !f.weight && !f.width && !f.traits?.length) {
@@ -154,6 +174,45 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
   const same = category && best.category !== category ? `; the editor has no ${CATEGORY_WORD[category]} face` : "";
   return { font: best.id, label: best.family, weight, match: "approximate", reason: `${named}${best.family} is the closest to ${what}${same}.` };
 }
+
+/**
+ * The weight to reproduce and where it came from, in priority order: the person's own pick (a weight, or one in a
+ * name they typed), the weight seen in the video, a weight in the name SOCIA read. `nameWeight` is kept to say when
+ * the read name and the picture disagree. Pure.
+ */
+export function weightOf(face: LearnedFace): { weight: number | null; from: "picked" | "seen" | "name" | null; name: string | null; nameWeight: number | null } {
+  const pickedName = face.picked?.name?.trim() || null;
+  const picked = face.picked?.weight ?? weightFromName(pickedName);
+  const name = pickedName ?? (face.name?.trim() || null);
+  const nameWeight = pickedName ? null : weightFromName(face.name);
+  if (picked) return { weight: picked, from: "picked", name, nameWeight };
+  if (face.weight) return { weight: face.weight, from: "seen", name, nameWeight };
+  if (nameWeight) return { weight: nameWeight, from: "name", name, nameWeight };
+  return { weight: null, from: null, name, nameWeight };
+}
+
+/** A weight the way type designers name it. */
+export const weightName = (w: number): string => (w <= 150 ? "Thin" : w <= 250 ? "ExtraLight" : w <= 350 ? "Light" : w <= 450 ? "Regular" : w <= 550 ? "Medium" : w <= 650 ? "SemiBold" : w <= 750 ? "Bold" : w <= 850 ? "ExtraBold" : "Black");
+
+/** The face a name named: exact only at a weight it ships (or a family with one weight), otherwise said as approximate and why. */
+function sameFace(hit: Supported, w: ReturnType<typeof weightOf>): FontMatch {
+  const weight = nearest(hit.id, w.weight ?? 700);
+  const base = { font: hit.id, label: hit.family, weight };
+  const yours = w.from === "picked" ? "You picked it; " : "";
+  if (hit.single) return { ...base, match: "exact", reason: `${yours}${hit.family} is one of the editor's fonts, and it comes in one weight.` };
+  if (w.weight == null) return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts, but the weight couldn't be read, so SOCIA uses ${weightName(weight)} (${weight}).` };
+  // The read name says one weight and the picture shows another: SOCIA follows what it sees, and can't call it exact.
+  if (w.from === "seen" && w.nameWeight != null && w.nameWeight !== w.weight) {
+    return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts. Its name as read says ${weightName(w.nameWeight)}, but the type in the videos looks ${weightWord(w.weight)}, so SOCIA follows what it sees: ${weightName(weight)} (${weight}).` };
+  }
+  if (!shippedWeights(hit.id).includes(w.weight)) {
+    return { ...base, match: "approximate", reason: `${yours}${hit.family} is one of the editor's fonts, but not at ${weightName(w.weight)} (${w.weight}); the closest weight it has is ${weightName(weight)} (${weight}).` };
+  }
+  return { ...base, match: "exact", reason: `${yours}${hit.family} ${weightName(weight)} is one of the editor's fonts.` };
+}
+
+/** The Settings line for a match: the face and weight, and "approximate" whenever it is one. Pure. */
+export const fontMatchLine = (m: FontMatch): string => (m.match === "exact" ? `Font in the editor: ${m.label} ${weightName(m.weight)}.` : `Approximate match in the editor: ${m.label} ${weightName(m.weight)}.`);
 
 const CATEGORY_WORD: Record<FontCategory, string> = { sans: "sans-serif", serif: "serif", slab: "slab serif", script: "script", mono: "monospace", display: "display", condensed: "condensed", rounded: "rounded sans" };
 const weightWord = (w: number) => (w <= 300 ? "light" : w <= 450 ? "regular" : w <= 650 ? "semibold" : w <= 750 ? "bold" : "heavy");

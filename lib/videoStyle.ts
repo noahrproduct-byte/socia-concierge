@@ -84,8 +84,8 @@ export type VideoStyle = {
     fontName?: string;
     /**
      * The editor font the learned type is set in (lib/studioClips/fontMatch.ts): "exact" only when the read named one
-     * of the editor's fonts, otherwise the closest by category, weight, width and traits, with the reason. Absent on
-     * reads made before 2026-11-29; fontMatchOf works it out for those.
+     * of the editor's fonts at a weight the editor has for it, otherwise the closest by category, weight, width and
+     * traits, with the reason. A record only: fontMatchOf works it out again from the read.
      */
     fontMatch?: FontMatch;
     /** How the words look: weight, case, size, where they sit, which word gets emphasis. */
@@ -196,8 +196,11 @@ export function withFontMatch(s: VideoStyle): VideoStyle {
   return { ...s, identity: { ...s.identity, fontMatch: matchFont(faceFromRead(s.identity)) } };
 }
 
-/** The editor font a learned style's type is set in: the recorded match, or one worked out for a read made before matches were kept. Pure. */
-export const fontMatchOf = (s: Pick<VideoStyle, "identity">): FontMatch => s.identity.fontMatch ?? matchFont(faceFromRead(s.identity));
+/**
+ * The editor font a learned style's type is set in, worked out from the read each time (a match recorded before the
+ * weight rules of 2026-11-30 could call a face exact at a weight the editor doesn't have). Pure.
+ */
+export const fontMatchOf = (s: Pick<VideoStyle, "identity">): FontMatch => matchFont(faceFromRead(s.identity));
 
 function readStyle(raw: unknown, ctx: { sources: StyleSource[]; palette: Swatch[]; own: { seconds: number | null; cutsPer10s: number | null }; competitors: { seconds: number | null; cutsPer10s: number | null }; now: Date }): VideoStyle {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
