@@ -16,7 +16,7 @@ const PART_NAME: Record<PackagePart, string> = {
 };
 const OMIT_REASON: Record<BudgetOmission["reason"], string> = { budget: "Did not fit the character budget" };
 const OMIT_ROLE: Record<BudgetOmission["role"], string> = {
-  winning_value: "Its value won, and the decision stands", losing_value: "Its value lost or only agreed", supporting: "Supporting text with no style value",
+  winning_value: "Its value won, and the decision stands", losing_value: "Its value lost or only agreed", ranked_note: "A stated preference with no style value, kept at its rank", supporting: "Supporting text with no style value",
 };
 const STATUS_TONE: Record<string, "positive" | "warning" | "negative" | "neutral"> = { full: "positive", partial: "warning", verify: "warning", none: "negative" };
 const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : null);
