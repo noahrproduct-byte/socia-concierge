@@ -161,14 +161,20 @@ describe("TEST Brand A and TEST Brand B", () => {
     // The data-only ones (metadata only, another industry) are in the package or listed as left out for the budget.
     // Which of them fits is decided by id, never by the industry (retrieveBudget.test.ts).
     const omittedRefs = a.budget.omitted.filter((o) => o.part === "competitive" && o.source.endsWith("reference (synthetic test record)"));
-    expect(omittedRefs.every((o) => o.role === "supporting" && o.reason === "budget")).toBe(true);
+    expect(omittedRefs.every((o) => o.role === "supporting" && o.stage === "budget")).toBe(true);
     expect(refsA.length - 1 + omittedRefs.length).toBe(2);
     const meta = refsA.find((t) => t.includes("@TEST_a_meta"));
     if (meta) expect(meta).toContain("SOCIA could not reach the footage");
     // In the list, the niche one still comes before the fitness one (industry orders what is shown, never what is kept).
     const gym = refsA.findIndex((t) => t.includes("@TEST_a_gym"));
     expect(gym === -1 || gym === refsA.length - 1).toBe(true);
-    expect(a.parts.competitive.some((i) => i.provenance.library === "patterns" && i.text.includes("TEST A finished dish first"))).toBe(true);
+    // The brand's own scan pattern is retrieved and comes first among patterns (study patterns after it). It is supporting
+    // text, so it is in the package or recorded as left out from the bottom of the order for the budget, never dropped silently.
+    const scanA = (o: { source: string }) => o.source === "scan pattern scan:test-A";
+    const patternIn = a.parts.competitive.some((i) => i.provenance.library === "patterns" && i.text.includes("TEST A finished dish first"));
+    expect(patternIn || a.budget.omitted.some((o) => scanA(o) && o.stage === "budget" && o.role === "supporting")).toBe(true);
+    expect(a.budget.omitted.some((o) => o.source.startsWith("study pattern") && o.stage === "cap")).toBe(true);
+    expect(a.budget.omitted.some((o) => scanA(o) && o.stage === "cap")).toBe(false);
     expect(b.parts.competitive.some((i) => i.text.includes("@TEST_b_resto"))).toBe(true);
     // The confirmed transparent background beats A's reference black box (test E through the store).
     const bg = a.decisions.find((d) => d.path === "typography.background")!;

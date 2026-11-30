@@ -185,7 +185,8 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
    no format in the request, everything made for particular formats is left out and a `missing_data`
    constraint says the format is unknown); techniques in the asked categories; temporary preferences only
    for their own project. References: not outdated, not made in another format (a reference the person
-   chose is always kept).
+   chose is always kept). Patterns: the brand's own or SOCIA's study, for the request's platform or any;
+   the industry orders them and filters none.
 2. **Only a selected technique lends style values.** A technique is selected by structured fit: made
    for the format the request (or footage understanding) names, made for the request's platform, in a
    technique category the caller asked for. Or the person's
@@ -199,49 +200,93 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
    only when the person chose it for this project (`referenceIds`), or when its format is known and is
    the request's known format. Every other reference, and every unchosen one when the format is unknown,
    is listed as data without values, and its `why` says so.
-4. **Industry and words only order, and only what lends nothing.** The brand's industry and the words a
-   technique shares with the person's words, objective, industry and format order what is listed for
-   reference, after the selected ones. A technique listed for those reasons alone is shown "Reference
-   only", without its style values, and never reaches the decisions. The selected techniques, the
-   preferences and the references that lend values are ordered without industry, words or a reference's
-   relevance score, because that order breaks ties between values of the same rank (`conflicts.ts`): the
-   industry never decides which value wins. The footage description, the audience, SOCIA's guidance and fuller
-   version, transcripts and reference text order nothing and select nothing. Hard caps: 8 preferences, 5
-   techniques, 5 references, 3 patterns; a character budget of 4,000 by default. Constraints are not
-   capped.
-5. **Values are decided before the budget.** Conflicts are resolved over everything the caps kept, so
-   which value wins a style path never depends on room or on free-text words, and the budget never
-   changes a decision (Noah, 2026-11-30).
-6. **The budget removes the lowest priority first.** Kept whole and always: the person's words and
-   settings, the project's instruction and this project's temporary preferences (rank
-   `project_instruction`), the objective and the platform; constraints (capability limits,
-   rejections, missing data) are outside the budget and never cut. If those items alone are over the
-   budget they stay whole, `budget.overBudget` is true and a `missing_data` constraint says so. Then,
-   each item whole or not at all: items whose value won a path together with ranked notes (a preference
-   the person stated or confirmed that carries no style value, such as the style sheet's notes, placed at
-   the rank its kind and confidence give it), then items whose value lost (or only agreed), each higher
-   rank first and, within a rank, in the order conflicts break ties; once one does not fit nothing after
-   it is kept, so a lower-ranked item never stays while a higher-ranked one goes.
-   Supporting text with no value in the decisions (footage, transcript, brand fields, techniques and
-   references shown for reference, patterns, then SOCIA's guidance last) fills what room is left, by part
-   and entry id. A technique and its capability notes go together.
-7. **What was left out is recorded.** `package.budget` holds `maxChars`, `chars`, `mandatoryChars`,
-   `overBudget` and `omitted`: each item left out with its part, kind, entry id, source, rank (null for
-   supporting text), role (`winning_value`, `losing_value`, `ranked_note`, `supporting`), the paths it
-   won, its size and the reason (`budget`). A `maxChars` that is not a finite number of zero or more
-   (NaN, negative, infinite) falls back to the default budget. A `missing_data` constraint says how many items were left out. Tests:
-   `retrieveBudget.test.ts` (the reviewer's industry probe, every pair of adjacent ranks, a budget only the
-   mandatory items fit, 400 seeded generated cases with style sheet notes and temporary preferences,
-   shuffled loaders, the omission record, the two tie-breaking rules, ranked notes over supporting text,
-   a temporary preference under a mandatory-only budget, and the budget guard).
+4. **Industry and words only order, and only supporting text.** The brand's industry and the words a
+   technique, reference or pattern shares with the person's words, objective, industry and format order
+   supporting text: techniques listed for reference only (shown "Reference only", without their style
+   values, never in the decisions), references listed as data, patterns. They filter nothing: every
+   technique and pattern the structured filters let in is retrieved. The footage description, the
+   audience, SOCIA's guidance and fuller version, transcripts and reference text order nothing and select
+   nothing.
 
-   Known limit: words in free text still choose which supporting items fill the count caps (5 techniques
-   listed for reference only, 5 references listed as data only, 3 patterns), because industry and shared
-   words order those lists. That choice never sets a value and never touches a ranked item: the
-   references and techniques that lend values, the preferences and the ranked notes are ordered without
-   words.
+### One pipeline: retrieve, resolve, then remove (Noah, 2026-11-30)
 
-What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
+`retrieveEditingContext` runs three stages in this order, and nothing is removed before the last one.
+
+1. **Retrieve everything relevant.** Structured filters only (above): brand, status, format, platform,
+   what the person chose or named, category, project. No caps, no cuts.
+2. **Resolve conflicts over the full retrieved set** (`conflicts.ts`). Which value wins a style path never
+   depends on room, caps or free-text words, and removal never changes a decision.
+3. **Remove, in one place.** `lib/editingKnowledge/removal.ts` `removeFromBottom` is the only code that
+   removes a retrieved item. It receives every unit (an item with what travels with it: a technique's
+   capability notes, a pattern's explanation) in one total order, strongest first, and removes strictly
+   from the bottom.
+
+The total order:
+
+- **Rank first, by what the item is** (its source and confirmation, never its words), on the ladder
+  below. This video's instructions (the person's words and settings, `projectOverrides`, temporary
+  preferences for this project) and the request's requirements (objective, platform) are mandatory and
+  sit at the top (`project_instruction`). A reference the person chose for this video and a technique the
+  person named in their own words also rank `project_instruction`, with or without a usable value; their
+  values still take part in the conflicts at their own rung (`competitive_pattern`, the technique's rank).
+  Every preference ranks by kind and confidence, with or without a value (a confirmed preference and its
+  notes rank `confirmed_preference`). A selected technique ranks by its evidence; a reference in the
+  request's format with characteristics ranks `competitive_pattern`. Everything else is supporting text,
+  below every rank.
+- **Then a pinned tie term:** mandatory first, then the library (request, preferences, references,
+  techniques, patterns), then a structured order inside the library (preferences: made for this format
+  first, newer first; techniques: named, then format, platform, category fit, then confidence; references:
+  chosen, same format, same platform, footage reachable, performance, address). The same place in the
+  order is each value's tie-break in the conflicts, so removal and conflicts break ties the same way.
+- **Then the id.**
+- **Supporting text** comes last, by part (footage, transcript, brand fields, techniques for reference,
+  references and patterns as data, SOCIA's guidance last). Only here may free text order things: industry
+  and shared words order the reference-only techniques, data-only references and patterns among
+  themselves. That decides which supporting items fill the room that is left; it never touches a ranked
+  item or a value.
+
+Removal, in two stages:
+
+- **Count caps** (`RETRIEVAL_CAPS`), on supporting text only: 5 techniques listed for reference only, 5
+  references listed as data only, 3 patterns, the lowest in the order going first. Nothing with a rank is
+  capped: preferences, selected or named techniques, chosen or lending references give way only to the
+  budget.
+- **The character budget** (4,000 by default): units go one at a time from the bottom of the order until
+  the rest fits. Mandatory units are never removed; if they alone are over the budget they stay whole,
+  `budget.overBudget` is true and a `missing_data` constraint says so. Constraints (capability limits,
+  rejections, missing data) are outside the budget and never cut.
+
+The function then checks, and throws if broken: no kept item ranks below a removed item (any kind, value
+or not, winner or loser); no mandatory item was removed; no path is won by a kept value that ranks below
+a removed item's value for that path.
+
+**What was left out is recorded.** `package.budget` holds `maxChars`, `invalidMaxChars`, `chars`,
+`mandatoryChars`, `overBudget` and `omitted`: each item removed, with its part, kind, entry id, source,
+its real rank (null for supporting text), role (`winning_value`, `losing_value`, `ranked_note` for a
+ranked item with no value in the decisions, `supporting`, `attached` for notes that travel with an item),
+the paths it won, its size, the `stage` (`cap` or `budget`) and the `reason` in words. Constraints say
+how many records each stage left out. A `maxChars` that is not a finite number of zero or more (NaN,
+negative, infinite) falls back to the default, and the package says so: `budget.invalidMaxChars` holds
+what was given and a `missing_data` constraint names it.
+
+**Deterministic.** The same input gives the same package whatever order the loaders return rows in: every
+order ends with an id. No free-text word (industry, objective, audience, footage summary, guide, fuller
+version) changes which ranked item is kept or which value wins.
+
+Known effect: because removal takes strictly from the bottom, a large supporting item low in the order
+does not let smaller ones below it stay; the budget removes everything below it first. And the order is
+fixed before the conflicts, so at one rank an entry whose value the customer rejected can come before the
+entry that won that path and stay while the winner goes; the decision and the `avoid` constraint still
+say it lost.
+
+Tests: `retrieveBudget.test.ts` (the reviewer's industry probe, every pair of adjacent ranks, a budget
+only the mandatory items fit, 400 seeded generated cases with style sheet notes and temporary
+preferences, shuffled loaders, the omission record, the two tie-breaking rules, ranked notes over
+supporting text, a temporary preference under a mandatory-only budget, and the budget guard).
+
+### What goes where
+
+From docs/editor/CREATIVE_DECISIONS.md section 2:
 
 | Input | Package part | Kind |
 | --- | --- | --- |
@@ -272,9 +317,10 @@ professional and competitive items) and `businessObjective` (passed through); `f
 
 `stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
 `chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
-techniques plus the seed, 200 preferences, 300 references): 22 items, 3,288 characters, 3 to 5 ms on a
-laptop run alone (about 35 ms with the whole suite running). Through the store on PGlite (44 entries): 21
-items, 3,982 to 3,986 characters (the generated ids decide which data-only reference fits), about 5 ms.
+techniques plus the seed, 200 preferences, 300 references): 33 items, 3,618 characters, about 10 ms on a
+laptop run alone (2026-11-30, after the single removal pipeline; the confirmed preferences are no longer
+capped at 8, so more of them reach the budget). Through the store on PGlite (44 entries): 20 items, 3,971
+characters, about 19 ms.
 
 A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
 svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`

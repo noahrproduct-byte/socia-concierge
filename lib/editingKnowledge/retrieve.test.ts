@@ -39,16 +39,27 @@ describe("Test C: professional knowledge for a cinematic restaurant video", () =
     for (const id of ["matched-before-after", "burst-then-hold", "strongest-line-first", "caption-pages-mid-frame", "selective-word-emphasis", "question-hook", "sentence-whole-picture-over-voice", "pov-premise-line", "hero-shot-first", "process-bookends"]) {
       expect(got, id).not.toContain(id);
     }
-    expect(got.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.techniques);
+    // Techniques listed for reference only are supporting text, capped after conflicts; the selected ones are not capped.
+    expect(pkg.parts.professional.filter((i) => / Reference only\.$/.test(i.text)).length).toBeLessThanOrEqual(RETRIEVAL_CAPS.techniques);
     // The one made for this format and industry comes first, and says why.
     expect(got[0]).toBe("sound-of-the-action");
     expect(pkg.parts.professional[0].why).toMatch(/cinematic format.*restaurant/);
     expectBoundaries(pkg);
   });
 
-  it("does not hand over every technique: what shares nothing with the request stays out", async () => {
+  it("does not hand over every technique: the reference-only rest is capped, and what the cap left out is recorded", async () => {
     const pkg = await retrieveEditingContext({ brandId: WS_A, format: "cinematic", brief: { prompt: "zzz qqq" } }, deps());
-    expect(ids(pkg)).toEqual(["sound-of-the-action"]);
+    // The one selected (made for the format) comes first and is the only one whose values apply.
+    expect(ids(pkg)[0]).toBe("sound-of-the-action");
+    expect(pkg.parts.professional.filter((i) => i.style).map((i) => i.provenance.entryId)).toEqual(["sound-of-the-action"]);
+    // Everything else the structured filters let in is listed for reference only, at most the cap; the rest is recorded as capped.
+    const rest = pkg.parts.professional.slice(1);
+    expect(rest.every((i) => / Reference only\.$/.test(i.text) && !i.style)).toBe(true);
+    expect(rest.length).toBe(RETRIEVAL_CAPS.techniques);
+    const capped = pkg.budget.omitted.filter((o) => o.part === "professional");
+    expect(capped.length).toBeGreaterThan(0);
+    expect(capped.every((o) => o.stage === "cap" && o.rank === null && o.role === "supporting")).toBe(true);
+    expect(ids(pkg).length + capped.length).toBeLessThan(seedTechniques().length);
     expect(pkg.stats.considered).toBe(seedTechniques().length);
   });
 });
@@ -208,9 +219,10 @@ describe("Test L: efficiency against a library much larger than the result", () 
     const s = pkg.stats;
     console.log(`[test L] considered ${s.considered}, returned ${s.returned}, context ${s.chars} chars, ${s.latencyMs} ms`);
     expect(s.considered).toBe(bigTechniques.length + bigPrefs.length + bigRefs.length);
-    expect(pkg.parts.personal_dna.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.preferences);
-    expect(pkg.parts.professional.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.techniques);
-    expect(pkg.parts.competitive.length).toBeLessThanOrEqual(RETRIEVAL_CAPS.references + 2 * RETRIEVAL_CAPS.patterns);
+    // Supporting text is capped; ranked items (here the brand's confirmed preferences) give way only to the budget.
+    expect(pkg.parts.professional.filter((i) => / Reference only\.$/.test(i.text)).length).toBeLessThanOrEqual(RETRIEVAL_CAPS.techniques);
+    expect(pkg.parts.competitive.filter((i) => !i.style).length).toBeLessThanOrEqual(RETRIEVAL_CAPS.references + 2 * RETRIEVAL_CAPS.patterns);
+    expect(pkg.budget.omitted.filter((o) => o.stage === "cap").every((o) => o.rank === null)).toBe(true);
     // Constraints are mandatory and not capped (retrieveBudget.test.ts).
     expect(s.returned).toBe(everyItem(pkg).length);
     expect(s.returned).toBeLessThan(s.considered / 20);
@@ -370,7 +382,11 @@ describe("information boundaries", () => {
       const plain = await retrieveEditingContext(base, deps());
       const withFootage = await retrieveEditingContext({ ...base, footageSummary }, deps());
       expect(withFootage.decisions, String(format)).toEqual(plain.decisions);
-      expect(ids(withFootage), String(format)).toEqual(ids(plain));
+      // The techniques that lend values are the same. The footage description is supporting text that takes room
+      // ahead of techniques listed for reference only, so fewer of those may fit; that is the budget, not selection.
+      const lending = (p: EditingContextPackage) => p.parts.professional.filter((i) => i.style).map((i) => i.provenance.entryId);
+      expect(lending(withFootage), String(format)).toEqual(lending(plain));
+      expect(ids(plain).slice(0, ids(withFootage).length), String(format)).toEqual(ids(withFootage));
     }
     // With no format and nothing selected, no technique decides anything, whatever the footage words.
     const none = await retrieveEditingContext({ brandId: WS_A, footageSummary, audience: "TEST hard cuts burst then hold fans" }, deps());

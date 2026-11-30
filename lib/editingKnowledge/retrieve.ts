@@ -3,20 +3,31 @@
 // labelled package. Deterministic, no AI call, no vector store: the libraries
 // are small, so structured filters in TypeScript are enough.
 //
-// How an entry gets in:
-//   1. Structured filters decide what CAN apply: the brand (workspace id) on
-//      every per-brand row, status, the content format, the platform, the
-//      categories asked for, for temporary preferences the project, and for
-//      patterns (which carry no style value) the industry.
-//   2. What is left is ordered and cut at hard caps (RETRIEVAL_CAPS). Values
-//      come from the entries themselves, and conflicts between them are
-//      resolved by conflicts.ts over everything the caps kept.
-//   3. Only then is the character budget applied, lowest priority first:
-//      supporting text, then values that lost, then values that won and
-//      preferences the person stated with no value, lower ranks before higher.
-//      This project's instruction and temporary preferences are never cut.
-//      It never changes a decision. What it leaves out is
-//      listed in package.budget.omitted with its rank and the reason.
+// One pipeline, in this order (Noah, 2026-11-30):
+//   1. Retrieve. Structured filters alone decide what is retrieved: the brand
+//      (workspace id) on every per-brand row, status, the content format, the
+//      platform, the categories asked for, what the person chose or named, and
+//      for temporary preferences the project. Nothing is capped or cut here,
+//      and no free-text word lets anything in or keeps anything out.
+//   2. Resolve conflicts (conflicts.ts) over everything retrieved.
+//   3. Order every unit (an item with the notes that travel with it) in one
+//      total order, strongest first: its rank (what it is: its source and
+//      confirmation, never its words), then a pinned tie term (mandatory
+//      first, then the library, then a structured order within the library),
+//      then its id. Supporting text (no rank) is last; only there may free
+//      text order things, for the room that is left.
+//   4. Remove, only in removal.ts removeFromBottom, strictly from the bottom:
+//      the count caps on supporting text (RETRIEVAL_CAPS), then the character
+//      budget. It checks that no kept item ranks below a removed one and
+//      throws if it does. Every removal is listed in package.budget.omitted
+//      with its rank, stage, reason and the paths it won. Removal never
+//      changes a decision.
+// This video's instructions (the person's words and settings, projectOverrides,
+// temporary preferences for this project) and the request's requirements are
+// mandatory: never removed. A reference the person chose and a technique they
+// named rank as explicit instructions for this video (project_instruction),
+// with or without a value, and are never removed by a count cap; only the
+// budget can remove them, after everything below them.
 //
 // Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
 // section 9: nothing classifies content or picks a style from keywords, and
@@ -33,19 +44,19 @@
 //   - With no format in the request, a technique made for particular formats
 //     is left out, as a preference is (R10), and the package says the format
 //     is unknown. The same holds for platforms.
-//   - The brand's industry, the objective (free text, not the person's words)
-//     and the words a technique shares with the person's words only ORDER
-//     what is listed for reference, after the selected ones. A technique
-//     listed for those reasons alone is shown for reference, without its
-//     style values, and never reaches the decisions. They never order the
-//     selected techniques or preferences among themselves either, because
-//     that order breaks ties between values of the same rank (conflicts.ts).
+//   - Every other technique the filters let in is listed for reference only,
+//     without its style values, as supporting text. The brand's industry, the
+//     objective (free text, not the person's words) and the words a technique
+//     shares with the request only ORDER those, for the room that is left.
+//     They never order the selected techniques or preferences, because the
+//     total order breaks ties between values of the same rank (conflicts.ts).
 //   - A reference lends its characteristics only when the person chose it for
 //     this project (referenceIds), or when its format is known and is the
 //     request's known format. Any other reference, including every unchosen
 //     one when the format is unknown, is listed as data without values.
 //     Industry orders the data list only; the references that lend values
-//     are ordered without it.
+//     are ordered without it. The same holds for patterns: industry orders
+//     them, it does not filter them.
 //   - The footage description, the audience, SOCIA's guidance and fuller
 //     version, transcripts and reference text order nothing and select
 //     nothing.
@@ -74,13 +85,14 @@
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
+import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
-import { existingStylePreferences, patternForLibrary3, type ExistingPreference, type Library3Pattern } from "./existingStyle";
+import { existingStylePreferences, patternForLibrary3, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
+import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
-  AUDIO_OBSERVATION_KINDS, CONFLICT_PRIORITY, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
+  AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
   type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest, type ItemKind,
   type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
@@ -111,20 +123,27 @@ export type RetrieveInput = EditingContextRequest & {
   maxChars?: number;
 };
 
-/** Hard caps on what one package holds (plan, "Retrieval and conflicts"). */
-// Constraints are not capped: a mandatory constraint (a capability limit, a rejection, missing data) is never cut.
-export const RETRIEVAL_CAPS = { preferences: 8, techniques: 5, references: 5, patterns: 3, evidence: 20 } as const;
+/**
+ * Count caps, applied after conflicts and only to supporting text (removal.ts): techniques listed for reference only,
+ * references listed as data only, patterns. Nothing with a rank is capped: preferences, selected and named techniques,
+ * chosen references and references that lend values give way only to the character budget, lowest rank first.
+ * `evidence` caps the evidence list of the package (sources of kept items), not items.
+ * Constraints are not capped: a mandatory constraint (a capability limit, a rejection, missing data) is never cut.
+ */
+export const RETRIEVAL_CAPS = { techniques: 5, references: 5, patterns: 3, evidence: 20 } as const;
 /** Default character budget for all item texts together. */
 export const DEFAULT_MAX_CHARS = 4000;
 const TRANSCRIPT_MAX = 600;
 const QUOTE_MAX = 300;
 const OBSERVATIONS_PER_REFERENCE = 4;
 /**
- * Supporting text (no value in the decisions), kept first to last when there is room after every value: what the
- * footage shows and says, the brand's fields, preferences and techniques shown for reference, references and
- * patterns listed as data, then SOCIA's own guidance, which gives way first.
+ * Supporting text (no rank), kept first to last when there is room after everything ranked: what the footage shows
+ * and says, the brand's fields, techniques shown for reference, references and patterns listed as data, then SOCIA's
+ * own guidance, which gives way first.
  */
-const SUPPORT_ORDER: readonly PackagePart[] = ["footage_analysis", "dialogue", "brand", "personal_dna", "professional", "competitive", "socia_guidance"];
+const SUPPORT_ORDER: readonly PackagePart[] = ["footage_analysis", "dialogue", "brand", "professional", "competitive", "socia_guidance"];
+/** The pinned tie term between units of one rank, after the mandatory ones: the library each comes from. */
+const TIER = { request: 0, preference: 1, reference: 2, technique: 3, pattern: 4, other: 5 } as const;
 
 /** The loaders retrieval reads from, injectable so tests run with or without a database. Each loader may throw; the package then says that library could not be read. */
 export type RetrievalDeps = {
@@ -262,13 +281,16 @@ type Pref = {
 };
 
 /**
- * An item before the budget. `of` ties a capability note or a constraint to the technique it belongs to. `note`
- * places an item that carries no style value but stands on the ladder (a confirmed or explicit preference with
- * text only) at its own rank, so the budget keeps it ahead of everything ranked below it.
+ * A retrieved item with what travels with it (`attached`: a technique's capability notes, a pattern's explanation),
+ * before removal. `rank` is where it stands when something must go (RemovalUnit); `candidate` is the rank its style
+ * value has in the conflicts, when it lends one (a chosen reference ranks project_instruction but its value is a
+ * competitive_pattern). `tier` and `sub` are the pinned tie term: the library, then a structured order inside it
+ * (for supporting text, free text may take part in `sub`). `constraints` are added when the unit is ranked or kept.
  */
-type Draft = {
-  item: PackageItem; mandatory?: boolean; style?: { rank: ConflictRank; label: string; order: number }; note?: { rank: ConflictRank; order: number };
-  of?: string; constraint?: Constraint;
+type Unit = RemovalUnit & {
+  item: PackageItem; attached: PackageItem[]; tier: number; sub: number;
+  candidate?: { rank: ConflictRank; label: string };
+  constraints?: Constraint[]; evidence?: Evidence[];
 };
 
 const item = (part: PackagePart, kind: ItemKind, provenance: Provenance, text: string, extra: Partial<PackageItem> = {}): PackageItem => {
@@ -356,6 +378,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const existing: ExistingPreference[] = detail[0] ? existingStylePreferences(detail[0].detail, detail[0].workspaceId) : [];
   const considered = libPrefs.length + existing.length + techniques.length + references.length + rawPatterns.length;
 
+  // =====================================================================================
+  // Stage 1: retrieve. Structured filters only; nothing is capped or cut in this stage.
+  // =====================================================================================
+
   // ---- Library 1: preferences --------------------------------------------
   const prefs: Pref[] = [
     // Rows of another brand are never used, whatever a loader returned.
@@ -378,18 +404,18 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   };
   const applying = prefs.filter(prefApplies);
   const rejected = applying.filter((p) => p.kind === "rejected").sort((a, b) => a.id.localeCompare(b.id));
-  // No words in this order: it breaks ties between values of the same rank, and words (the industry's among them) decide no style.
-  const keptPrefs = applying.filter((p) => p.kind !== "rejected").sort((a, b) =>
+  // The structured order inside the library (no words: it breaks ties between values of the same rank).
+  const retrievedPrefs = applying.filter((p) => p.kind !== "rejected").sort((a, b) =>
     rankIndex(prefRank(a, projectId)) - rankIndex(prefRank(b, projectId))
     || (b.formats.length ? 1 : 0) - (a.formats.length ? 1 : 0)
     || (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0)
     || a.id.localeCompare(b.id),
-  ).slice(0, RETRIEVAL_CAPS.preferences);
+  );
 
   // ---- Library 2: techniques ---------------------------------------------
   // `fit` is structured fit or the person naming it: only then are its style values decision candidates.
   // `industry` and `words` (which hold the objective's words) order the reference-only list and nothing else.
-  type Scored = { t: Technique; fit: number; industry: boolean; words: string[]; why: string[]; exec: Executability };
+  type Scored = { t: Technique; fit: number; named: boolean; industry: boolean; words: string[]; why: string[]; exec: Executability };
   const scored: Scored[] = [];
   let leftOutForFormat = 0;
   for (const t of techniques) {
@@ -412,17 +438,13 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (ind) why.push(`made for ${industry} (this orders the list; it selects nothing)`);
     const words = overlap(reqWords, contentWords(t.name, t.description, t.purpose, t.useCases, t.objectives, t.industries, t.category.replace(/_/g, " "), t.examples.map((e) => `${e.title} ${e.text}`).join(" ")));
     if (words.length) why.push(`shares the words ${words.slice(0, 6).join(", ")}`);
-    // Neither selected nor related by industry or words: not relevant to this request.
-    if (!fit && !ind && !words.length) continue;
     if (!fit) why.push("listed for reference only: not selected by format, platform, a category asked for, or the person's words, so its values are not applied");
-    scored.push({ t, fit, industry: ind, words, why, exec: canExecute(t) });
+    scored.push({ t, fit, named: !!named, industry: ind, words, why, exec: canExecute(t) });
   }
-  // Selected first. Among the selected, industry and words play no part: their order breaks ties between values of one rank.
-  // They order only the reference-only rest.
+  // Selected first, by structured fit. Industry and words order only the reference-only rest (supporting text).
   scored.sort((a, b) => b.fit - a.fit
     || (a.fit ? 0 : Number(b.industry) - Number(a.industry) || b.words.length - a.words.length)
     || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
-  const keptTechniques = scored.slice(0, RETRIEVAL_CAPS.techniques);
   if (!format && leftOutForFormat) {
     missing(`The content format is unknown: the request named none and none is assumed (the brand's industry does not set it). ${leftOutForFormat} technique${leftOutForFormat === 1 ? "" : "s"} made for particular formats ${leftOutForFormat === 1 ? "was" : "were"} left out.`, "format");
   }
@@ -451,101 +473,122 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       || (a.lends ? 0 : (b.r.relevance?.score ?? 0) - (a.r.relevance?.score ?? 0) || b.words.length - a.words.length)
       // One SOCIA could see tells the editor more than one it knows only the numbers of.
       || Number(b.r.availability.footage) - Number(a.r.availability.footage)
-      || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl) || a.r.id.localeCompare(b.r.id))
-    .slice(0, RETRIEVAL_CAPS.references);
+      || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl) || a.r.id.localeCompare(b.r.id));
 
   // ---- Library 3: patterns -------------------------------------------------
-  const patterns: Library3Pattern[] = rawPatterns.map(patternForLibrary3)
+  // The brand and the platform filter; the industry only orders (patterns are supporting text).
+  const patterns = rawPatterns.map(patternForLibrary3)
     .filter((p) => !p.workspaceId || p.workspaceId === brandId)
     .filter((p) => !platform || p.platform === "any" || p.platform === platform)
-    .filter((p) => !industry || p.appliesTo.includes("any") || industryMatches([...p.appliesTo, ...(p.niche ? [p.niche] : [])], industry));
-  const patWords = new Map(patterns.map((p) => [p.id, overlap(reqWords, contentWords(p.facts, p.appliesTo, p.category.replace(/_/g, " ")))]));
-  const keptPatterns = patterns.sort((a, b) =>
-    (a.source === "study" ? 1 : 0) - (b.source === "study" ? 1 : 0)
-    || patWords.get(b.id)!.length - patWords.get(a.id)!.length
-    || CONFIDENCE_ORDER[a.confidence] - CONFIDENCE_ORDER[b.confidence]
-    || a.id.localeCompare(b.id),
-  ).slice(0, RETRIEVAL_CAPS.patterns);
+    .map((p) => ({
+      p, ind: !!industry && (p.appliesTo.includes("any") || industryMatches([...p.appliesTo, ...(p.niche ? [p.niche] : [])], industry)),
+      words: overlap(reqWords, contentWords(p.facts, p.appliesTo, p.category.replace(/_/g, " "))),
+    }))
+    .sort((a, b) => (a.p.source === "study" ? 1 : 0) - (b.p.source === "study" ? 1 : 0)
+      || Number(b.ind) - Number(a.ind)
+      || b.words.length - a.words.length
+      || CONFIDENCE_ORDER[a.p.confidence] - CONFIDENCE_ORDER[b.p.confidence]
+      || a.p.id.localeCompare(b.p.id));
 
-  // ---- Items, in the order they are kept within the budget ----------------
-  const drafts: Draft[] = [];
+  const rejections: Rejection[] = rejected.filter((p) => p.value).map((p) => ({
+    rank: "confirmed_preference", label: p.name, style: p.value!,
+    provenance: { library: "preferences", entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence },
+  }));
+  /** The paths a value speaks to that no rejection strikes (the rule of conflicts.ts). */
+  const livePaths = (style: StyleSpec, rank: ConflictRank): string[] => Array.from(leaves(style)).filter(([path, value]) =>
+    !rejections.some((r) => rankIndex(r.rank) <= rankIndex(rank) && leaves(r.style).has(path) && hasRejected(value, leaves(r.style).get(path)))).map(([path]) => path);
+
+  // =====================================================================================
+  // Units: every retrieved item, ranked by what it is.
+  // =====================================================================================
+  const units: Unit[] = [];
   const requestProv = (source: string, evidence: Provenance["evidence"], confidence: Confidence): Provenance => ({ library: "request", source, evidence, confidence });
+  const unit = (u: Omit<Unit, "chars" | "value" | "attached" | "capKey" | "mandatory" | "label"> & Partial<Pick<Unit, "attached" | "capKey" | "mandatory">>): Unit => {
+    const attached = u.attached ?? [];
+    const label = `${u.item.part} ${u.item.provenance.entryId ?? u.item.provenance.source}`;
+    const value = u.candidate && u.item.style ? { rank: u.candidate.rank, paths: livePaths(u.item.style, u.candidate.rank) } : null;
+    const out: Unit = { mandatory: false, capKey: null, ...u, attached, label, value, chars: u.item.text.length + attached.reduce((n, a) => n + a.text.length, 0) };
+    units.push(out);
+    return out;
+  };
+  // This video's instructions and the request's requirements: mandatory, at the top.
+  const mandatoryUnit = (item: PackageItem, sub: number, candidate?: Unit["candidate"]) => unit({ item, rank: "project_instruction", mandatory: true, tier: TIER.request, sub, candidate });
 
-  // The person's words and choices are never shortened. They are mandatory, so when they are long the budget drops other parts first.
-  if (prompt) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quote(prompt, Infinity)}`) });
-  if (chosen) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quote(chosen, Infinity)}`) });
-  let overrides: StyleSpec | null = null;
+  // The person's words and choices are never shortened.
+  if (prompt) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quote(prompt, Infinity)}`), 0);
+  if (chosen) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quote(chosen, Infinity)}`), 1);
   if (input.projectOverrides && Object.keys(input.projectOverrides).length) {
     const parsed = styleSpec.safeParse(input.projectOverrides);
     if (parsed.success) {
-      overrides = parsed.data;
-      drafts.push({
-        mandatory: true, style: { rank: "project_instruction", label: "This project's instruction", order: 0 },
-        item: item("customer_instructions", "customer_instruction", requestProv("explicit instruction for this project, structured by the caller", "confirmed_preference", "confirmed"), `For this project only: ${pathsText(overrides)}`, { style: overrides, why: "explicit instruction for this project" }),
-      });
+      const overrides = parsed.data;
+      mandatoryUnit(
+        item("customer_instructions", "customer_instruction", requestProv("explicit instruction for this project, structured by the caller", "confirmed_preference", "confirmed"), `For this project only: ${pathsText(overrides)}`, { style: overrides, why: "explicit instruction for this project" }),
+        2, { rank: "project_instruction", label: "This project's instruction" },
+      );
     } else missing(`This project's settings were not in the shared style schema and were not used: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}.`, "projectOverrides");
   }
   if (input.objective?.trim()) {
-    drafts.push({ mandatory: true, item: item("business_objectives", "requirement", requestProv("business objective as given in the request", "inferred", "unknown"), `Objective: ${short(input.objective.trim(), 300)}`) });
+    mandatoryUnit(item("business_objectives", "requirement", requestProv("business objective as given in the request", "inferred", "unknown"), `Objective: ${short(input.objective.trim(), 300)}`), 3);
   }
   if (platform) {
-    drafts.push({ mandatory: true, item: item("platform_requirements", "requirement", { library: "platform", source: "the platform this edit is for, as given in the request", evidence: "technical_fact", confidence: "high" }, `Made for ${PLATFORM_NAME[platform]}.`) });
+    mandatoryUnit(item("platform_requirements", "requirement", { library: "platform", source: "the platform this edit is for, as given in the request", evidence: "technical_fact", confidence: "high" }, `Made for ${PLATFORM_NAME[platform]}.`), 4);
   }
   if (industry || input.audience?.trim()) {
     const bits = [industry ? `Industry: ${industry}. It informs which knowledge is relevant; it does not set the content format.` : null, input.audience?.trim() ? `Audience: ${quote(input.audience.trim(), 200)}` : null].filter(Boolean);
-    drafts.push({ item: item("brand", "data", { library: "brand", source: "the request's brand fields", evidence: "inferred", confidence: "unknown" }, bits.join(" ")) });
+    unit({ item: item("brand", "data", { library: "brand", source: "the request's brand fields", evidence: "inferred", confidence: "unknown" }, bits.join(" ")), rank: null, tier: TIER.other, sub: 0 });
   }
 
-  keptPrefs.forEach((p, i) => {
+  // Every preference ranks by what it is (kind, confidence, project), with or without a style value.
+  retrievedPrefs.forEach((p, i) => {
     const rank = prefRank(p, projectId);
     const prov: Provenance = { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, ...(p.version ? { version: p.version } : {}), source: p.source, evidence: p.confidence === "confirmed" ? "confirmed_preference" : p.evidence[0]?.kind ?? (p.kind === "inferred" ? "inferred" : "measured"), confidence: p.confidence };
     const scope = p.formats.length ? ` (for ${p.formats.join(", ")})` : "";
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
     const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${short(p.text, 300)}` : ""}`;
-    // This project's temporary preferences are kept whole and always, like projectOverrides (rank project_instruction).
-    // A preference the person stated or confirmed that carries no style value still stands at its own rank: it is
-    // ranked text, not supporting text, decided by what it is (kind, confidence, project), never by its name or words.
-    const ranked = !p.value && (p.kind === "explicit" || p.kind === "temporary" || p.confidence === "confirmed");
-    drafts.push({
-      ...(rank === "project_instruction" ? { mandatory: true } : {}),
-      ...(p.value ? { style: { rank, label, order: i } } : ranked ? { note: { rank, order: i } } : {}),
-      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: p.formats.length ? `scoped to the ${format} format` : rank === "project_instruction" ? "temporary for this project" : "applies to every format" }),
+    // This project's temporary preferences are this video's instructions: mandatory, like projectOverrides.
+    const isProject = rank === "project_instruction";
+    unit({
+      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
+      rank, mandatory: isProject, tier: isProject ? TIER.request : TIER.preference, sub: isProject ? 100 + i : i,
+      ...(p.value ? { candidate: { rank, label } } : {}), evidence: p.evidence,
     });
   });
 
-  const capabilityDrafts: Draft[] = [];
-  keptTechniques.forEach((s, i) => {
+  scored.forEach((s, i) => {
     const t = s.t;
     const gaps = [...s.exec.missing, ...s.exec.partial, ...s.exec.verify];
     const note = !s.exec.executable
       ? ` Not executable in SOCIA's editor: needs ${s.exec.missing.map((g) => g.id).join(", ")}.`
       : s.exec.fully ? "" : ` Executable with limits: ${[...s.exec.partial, ...s.exec.verify].map((g) => g.id).join(", ")}.`;
-    const selected = s.fit > 0;
-    const text = `${t.name}: ${short(t.description, 180)}${t.avoidCases[0] ? ` Avoid when: ${short(t.avoidCases[0], 100)}.` : ""}${note}${selected ? "" : " Reference only."}`;
+    const isSelected = s.fit > 0;
+    const text = `${t.name}: ${short(t.description, 180)}${t.avoidCases[0] ? ` Avoid when: ${short(t.avoidCases[0], 100)}.` : ""}${note}${isSelected ? "" : " Reference only."}`;
     const prov: Provenance = { library: "techniques", entryId: t.id, version: t.version, source: t.evidence[0]?.source ?? "SOCIA editing knowledge", evidence: t.evidenceClass, confidence: t.confidence };
     // Only a selected technique carries its values (see the header); one listed for reference carries none.
-    const hasStyle = selected && Object.keys(t.style ?? {}).length > 0;
-    drafts.push({
-      // A technique the editor cannot carry out lends no style value: it is shown, marked, and never promised.
-      ...(hasStyle && s.exec.executable ? { style: { rank: techniqueRank(t), label: `Technique "${t.id}"`, order: i } } : {}),
-      item: item("professional", "technique", prov, text, { ...(hasStyle ? { style: t.style } : {}), why: s.why.join("; ") }),
-    });
+    const hasStyle = isSelected && Object.keys(t.style ?? {}).length > 0;
+    const attached: PackageItem[] = [];
+    const own: Constraint[] = [];
     for (const g of gaps) {
       const capProv: Provenance = { library: "editor", entryId: g.id, source: `capability map: ${g.id}${g.ref ? ` (${g.ref})` : ""}`, evidence: "technical_fact", confidence: "high" };
-      capabilityDrafts.push({
-        of: t.id,
-        item: item("capabilities", "capability", capProv, `${t.id} needs ${g.id}: ${short(g.reason, 220)}`, { why: `needed by ${g.neededBy.join(", ")}` }),
-        ...(g.status === "none" || g.status === "unknown" ? { constraint: { kind: "unsupported_capability" as const, text: `Technique "${t.id}" is not executable: ${short(g.reason, 200)}`, provenance: capProv } } : {}),
-      });
+      attached.push(item("capabilities", "capability", capProv, `${t.id} needs ${g.id}: ${short(g.reason, 220)}`, { why: `needed by ${g.neededBy.join(", ")}` }));
+      if (g.status === "none" || g.status === "unknown") own.push({ kind: "unsupported_capability", text: `Technique "${t.id}" is not executable: ${short(g.reason, 200)}`, provenance: capProv });
     }
+    unit({
+      item: item("professional", "technique", prov, text, { ...(hasStyle ? { style: t.style } : {}), why: s.why.join("; ") }),
+      attached, constraints: own, evidence: t.evidence, tier: TIER.technique, sub: i,
+      // Named by the person: an explicit instruction for this video, value or not. Selected: by what it is. Otherwise supporting.
+      rank: s.named ? "project_instruction" : isSelected ? techniqueRank(t) : null,
+      capKey: isSelected ? null : "techniques",
+      // A technique the editor cannot carry out lends no style value: it is shown, marked, and never promised.
+      ...(hasStyle && s.exec.executable ? { candidate: { rank: techniqueRank(t), label: `Technique "${t.id}"` } } : {}),
+    });
   });
-  drafts.push(...capabilityDrafts);
 
   refs.forEach((x, i) => {
     const r = x.r;
     const { characteristics, observations, struck } = reachable(r);
     const perf = performanceLine(readPerformance(r, deps.today?.() ?? new Date()));
     const who = [r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName ?? "an account", PLATFORM_NAME[r.platform], r.industry, r.format?.replace(/_/g, " ")].filter(Boolean).join(", ");
+    // Text inside the item, not items: at most four observations are quoted.
     const obs = observations.slice(0, OBSERVATIONS_PER_REFERENCE).map((o) => `${o.fromSec}-${o.toSec}s ${o.kind} (${o.basis}): ${quote(o.text, 160)}`);
     const limits = [...r.limitations];
     if (!r.availability.footage) limits.push("SOCIA could not reach the footage: no shots, captions or other visual observations are known for it.");
@@ -556,106 +599,116 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const dataOnly = !x.lends && Object.keys(characteristics).length > 0
       ? (format ? "listed as data only: not chosen for this edit and not known to be in this format, so its values are not applied" : "listed as data only: not chosen for this edit and the content format is unknown, so its values are not applied")
       : null;
-    drafts.push({
-      ...(hasChars ? { style: { rank: "competitive_pattern" as const, label: `Reference ${r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id}`, order: i } } : {}),
+    const own: Constraint[] = [];
+    if (!r.availability.footage) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
+    if (struck.length) own.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
+    const handle = r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id;
+    unit({
       item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
+      constraints: own, tier: TIER.reference, sub: i,
+      // Chosen for this video: an explicit instruction for it, with or without usable characteristics. In the request's
+      // format with characteristics: a competitive pattern. Otherwise data (supporting).
+      rank: x.sel ? "project_instruction" : hasChars ? "competitive_pattern" : null,
+      capKey: x.sel || hasChars ? null : "references",
+      ...(hasChars ? { candidate: { rank: "competitive_pattern" as const, label: `Reference ${handle}` } } : {}),
     });
-    if (!r.availability.footage) constraints.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
-    if (struck.length) constraints.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });
   });
 
-  for (const p of keptPatterns) {
-    drafts.push({ item: item("competitive", "data", { library: "patterns", entryId: p.id, source: `${p.source} pattern ${p.key}`, evidence: p.evidenceKind, confidence: p.confidence }, `Pattern (observed): ${short(p.facts, 360)}${p.contradictions ? ` ${p.contradictions} videos went against it.` : ""}${p.limitations[0] ? ` Limitation: ${short(p.limitations[0], 160)}` : ""}`, { why: [p.source !== "study" ? "from this brand's niche" : "SOCIA's study", patWords.get(p.id)!.length ? `shares ${patWords.get(p.id)!.join(", ")}` : null].filter(Boolean).join("; ") }) });
-    if (p.explanation) {
-      drafts.push({ item: item("competitive", "data", { library: "patterns", entryId: p.id, source: `${p.source} pattern ${p.key}, explanation`, evidence: p.explanationBasis, confidence: "unknown" }, `Possible reason for ${p.key} (${p.explanationBasis}, not measured; it does not show cause): ${quote(p.explanation, 240)}`) });
-    }
-  }
+  patterns.forEach(({ p, words }, i) => {
+    const attached = p.explanation
+      ? [item("competitive", "data", { library: "patterns", entryId: p.id, source: `${p.source} pattern ${p.key}, explanation`, evidence: p.explanationBasis, confidence: "unknown" }, `Possible reason for ${p.key} (${p.explanationBasis}, not measured; it does not show cause): ${quote(p.explanation, 240)}`)]
+      : [];
+    unit({
+      item: item("competitive", "data", { library: "patterns", entryId: p.id, source: `${p.source} pattern ${p.key}`, evidence: p.evidenceKind, confidence: p.confidence }, `Pattern (observed): ${short(p.facts, 360)}${p.contradictions ? ` ${p.contradictions} videos went against it.` : ""}${p.limitations[0] ? ` Limitation: ${short(p.limitations[0], 160)}` : ""}`, { why: [p.source !== "study" ? "from this brand's niche" : "SOCIA's study", words.length ? `shares ${words.join(", ")}` : null].filter(Boolean).join("; ") }),
+      attached, rank: null, capKey: "patterns", tier: TIER.pattern, sub: i,
+    });
+  });
 
-  if (clean(input.footageSummary)) drafts.push({ item: item("footage_analysis", "data", requestProv("footage understanding as given in the request", "inferred", "unknown"), `Footage, as described: ${quote(input.footageSummary!, 500)}`) });
-  if (clean(input.transcript)) drafts.push({ item: item("dialogue", "data", requestProv("transcript of the footage", "measured", "medium"), `Spoken in the footage (transcript, data): ${quote(input.transcript!, TRANSCRIPT_MAX)}`) });
-  if (expanded) drafts.push({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: prompt ? "SOCIA's fuller version of the person's words" : "a brief SOCIA wrote (the person typed nothing)", evidence: "inferred", confidence: "unknown" }, `${prompt ? "SOCIA's fuller version of the person's words (written by SOCIA; the person's own words win)" : "A brief SOCIA wrote for this video (the person typed nothing)"}: ${quote(expanded, 600)}`) });
-  if (guide) drafts.push({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: "SOCIA's own guidance", evidence: "professional_principle", confidence: "medium" }, `SOCIA's own guidance (not a request from the person; their words and choices win): ${quote(guide, 600)}`) });
+  if (clean(input.footageSummary)) unit({ item: item("footage_analysis", "data", requestProv("footage understanding as given in the request", "inferred", "unknown"), `Footage, as described: ${quote(input.footageSummary!, 500)}`), rank: null, tier: TIER.other, sub: 0 });
+  if (clean(input.transcript)) unit({ item: item("dialogue", "data", requestProv("transcript of the footage", "measured", "medium"), `Spoken in the footage (transcript, data): ${quote(input.transcript!, TRANSCRIPT_MAX)}`), rank: null, tier: TIER.other, sub: 0 });
+  if (expanded) unit({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: prompt ? "SOCIA's fuller version of the person's words" : "a brief SOCIA wrote (the person typed nothing)", evidence: "inferred", confidence: "unknown" }, `${prompt ? "SOCIA's fuller version of the person's words (written by SOCIA; the person's own words win)" : "A brief SOCIA wrote for this video (the person typed nothing)"}: ${quote(expanded, 600)}`), rank: null, tier: TIER.other, sub: 0 });
+  if (guide) unit({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: "SOCIA's own guidance", evidence: "professional_principle", confidence: "medium" }, `SOCIA's own guidance (not a request from the person; their words and choices win): ${quote(guide, 600)}`), rank: null, tier: TIER.other, sub: 1 });
 
-  // ---- Values first: conflicts are resolved over everything retrieved, before anything is cut for size. ----
-  // The caps above order by structured fields and rank only, so which value wins never depends on free-text words,
-  // and the winner of each path is fixed here: the budget below removes text, it never changes a decision.
-  const valued = drafts.filter((d) => d.style && d.item.style);
-  const candidates: Candidate[] = valued.map((d) => ({ rank: d.style!.rank, provenance: d.item.provenance, style: d.item.style!, label: d.style!.label, order: d.style!.order }));
-  const rejections: Rejection[] = rejected.filter((p) => p.value).map((p) => ({
-    rank: "confirmed_preference", label: p.name, style: p.value!,
-    provenance: { library: "preferences", entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence },
-  }));
+  // =====================================================================================
+  // The one total order, strongest first: rank; then the pinned tie term (mandatory first, the library, a structured
+  // order inside it; for supporting text the part first); then the id.
+  // =====================================================================================
+  const order = [...units].sort((a, b) => levelOf(a) - levelOf(b)
+    || Number(b.mandatory) - Number(a.mandatory)
+    || (levelOf(a) === SUPPORT_LEVEL ? SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) : 0)
+    || a.tier - b.tier || a.sub - b.sub
+    || (a.item.provenance.entryId ?? "").localeCompare(b.item.provenance.entryId ?? "") || a.item.text.localeCompare(b.item.text));
+
+  // =====================================================================================
+  // Stage 2: resolve conflicts over everything retrieved. A candidate's tie term is its place in the total order, so
+  // conflicts and removal break ties the same way: a value that beats another is never removed while the other stays.
+  // =====================================================================================
+  const valued = order.filter((u) => u.candidate && u.item.style);
+  const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u) }));
   const resolution = resolveConflicts(candidates, rejections);
-  // The paths each item's value won (a decision's winner carries the item's own provenance object).
-  const wins = new Map<Draft, string[]>();
+  // The paths each unit's value won (a decision's winner carries the item's own provenance object).
+  const wins = new Map<Unit, string[]>();
+  const winners = new Map<string, Unit | null>();
   for (const dec of resolution.decisions) {
-    const d = valued.find((x) => x.item.provenance === dec.winner.provenance);
-    if (d) wins.set(d, [...(wins.get(d) ?? []), dec.path]);
+    const u = valued.find((x) => x.item.provenance === dec.winner.provenance) ?? null;
+    winners.set(dec.path, u);
+    if (u) wins.set(u, [...(wins.get(u) ?? []), dec.path]);
   }
 
-  // ---- The budget, lowest priority out first --------------------------------------
-  // Always kept, whole: the person's words and settings, this project's instruction and temporary preferences, the
-  // objective and the platform (if they alone are over the budget they stay whole and the package says so). Then,
-  // each whole or not at all:
-  //   1. items whose value won a path, and ranked notes (a stated or confirmed preference with no value), higher rank first;
-  //   2. items whose value lost (or only agreed), higher rank first;
-  //   3. supporting text with no value in the decisions, in SUPPORT_ORDER.
-  // Groups 1 and 2 are kept strictly in order: once one does not fit, nothing after it is kept, so a lower-ranked
-  // item never stays while a higher-ranked one goes. Supporting text fills what room is left only when every ranked
-  // item fits. Ties break as conflicts break them (below), and supporting text by part and entry id, never by words. A technique and its capability notes are kept or left out together.
-  // A budget that is not a finite number of zero or more is not a budget: the default applies.
-  const maxChars = typeof input.maxChars === "number" && Number.isFinite(input.maxChars) && input.maxChars >= 0 ? input.maxChars : DEFAULT_MAX_CHARS;
-  const notesOf = (d: Draft): Draft[] => d.item.part === "professional" ? drafts.filter((x) => x.of === d.item.provenance.entryId) : [];
-  const cost = (d: Draft): number => d.item.text.length + notesOf(d).reduce((n, x) => n + x.item.text.length, 0);
-  const mandatory = drafts.filter((d) => d.mandatory);
-  const mandatoryChars = mandatory.reduce((n, d) => n + d.item.text.length, 0);
-  const overBudget = mandatoryChars > maxChars;
-  const units = drafts.filter((d) => !d.mandatory && !d.of);
-  const ladder = (d: Draft) => d.style ?? d.note;
-  const rankOf = (d: Draft): number => { const l = ladder(d); return l ? rankIndex(l.rank) : CONFLICT_PRIORITY.length; };
-  const byId = (a: Draft, b: Draft): number => (a.item.provenance.entryId ?? "").localeCompare(b.item.provenance.entryId ?? "") || a.item.text.localeCompare(b.item.text);
-  // The same order conflicts.ts decides by (rank, then the caller's order, then the order the candidates were made),
-  // so an item whose value beat another's on any path is never left out while the other stays.
-  const byRank = (a: Draft, b: Draft): number => rankOf(a) - rankOf(b) || ladder(a)!.order - ladder(b)!.order || drafts.indexOf(a) - drafts.indexOf(b);
-  // A ranked note decides nothing and nothing beat it, so it stands with the winners at its own rank.
-  const winning = units.filter((d) => wins.has(d) || d.note).sort(byRank);
-  const losing = units.filter((d) => d.style && !wins.has(d)).sort(byRank);
-  const supporting = units.filter((d) => !d.style && !d.note).sort((a, b) => SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) || byId(a, b));
-  const take = new Set<Draft>(mandatory);
-  let used = mandatoryChars;
-  let full = overBudget;
-  const keep = (d: Draft) => { used += cost(d); take.add(d); for (const n of notesOf(d)) take.add(n); };
-  for (const d of [...winning, ...losing]) {
-    if (full || used + cost(d) > maxChars) { full = true; break; }
-    keep(d);
-  }
-  if (!full) for (const d of supporting) if (used + cost(d) <= maxChars) keep(d);
-  const final = drafts.filter((d) => take.has(d));
-  const omitted: BudgetOmission[] = [...winning, ...losing, ...supporting].filter((d) => !take.has(d)).flatMap((d) => [d, ...notesOf(d)]).map((d) => ({
-    part: d.item.part, kind: d.item.kind, ...(d.item.provenance.entryId ? { entryId: d.item.provenance.entryId } : {}), source: d.item.provenance.source,
-    rank: ladder(d)?.rank ?? null, role: wins.has(d) ? "winning_value" : d.style ? "losing_value" : d.note ? "ranked_note" : "supporting", wins: wins.get(d) ?? [],
-    chars: d.item.text.length, reason: "budget",
-  }));
+  // =====================================================================================
+  // Stage 3: remove, only through removeFromBottom (count caps on supporting text, then the character budget).
+  // =====================================================================================
+  // A budget that is not a finite number of zero or more is not a budget: the default applies, and the package says so.
+  const given = input.maxChars;
+  const validMax = typeof given === "number" && Number.isFinite(given) && given >= 0;
+  const invalidMaxChars = given === undefined || validMax ? null : String(given);
+  const maxChars = validMax ? given : DEFAULT_MAX_CHARS;
+  if (invalidMaxChars !== null) missing(`The context budget given (${invalidMaxChars}) is not a finite number of zero or more, so the default of ${DEFAULT_MAX_CHARS} characters was used.`, "maxChars");
+  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(order, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners);
+
+  const roleOf = (u: Unit): BudgetOmission["role"] => wins.has(u) ? "winning_value" : u.candidate ? "losing_value" : u.rank ? "ranked_note" : "supporting";
+  const CAP_WHAT: Record<string, string> = { techniques: "techniques listed for reference only", references: "references listed as data only", patterns: "patterns" };
+  const omitted: BudgetOmission[] = removed.flatMap(({ unit: u, stage }) => {
+    const reason = stage === "cap"
+      ? `count cap: at most ${RETRIEVAL_CAPS[u.capKey as keyof typeof RETRIEVAL_CAPS]} ${CAP_WHAT[u.capKey!]}; it came lowest in the order`
+      : `character budget of ${maxChars}: removed from the bottom of the order until the rest fit`;
+    const rec = (i: PackageItem, role: BudgetOmission["role"], w: string[]): BudgetOmission => ({
+      part: i.part, kind: i.kind, ...(i.provenance.entryId ? { entryId: i.provenance.entryId } : {}), source: i.provenance.source,
+      rank: u.rank, role, wins: w, chars: i.text.length, stage, reason,
+    });
+    return [rec(u.item, roleOf(u), wins.get(u) ?? []), ...u.attached.map((a) => rec(a, "attached", []))];
+  });
+  // Counted as records (an item's notes and explanation are records of their own), so the numbers match budget.omitted.
+  const capped = omitted.filter((o) => o.stage === "cap").length;
+  const cut = omitted.length - capped;
   if (overBudget) missing(`The person's words and the request's requirements alone are ${mandatoryChars} characters, over the context budget of ${maxChars}. They were kept whole; nothing else was added.`, "budget");
-  if (omitted.length) missing(`${omitted.length} item${omitted.length === 1 ? " was" : "s were"} left out to fit the context budget (listed in budget.omitted). Every style decision was made before anything was left out.`, "budget");
-  // A technique retrieved that the editor cannot carry out is a constraint (R17), whether or not its text fit.
-  for (const d of drafts) if (d.constraint) constraints.push(d.constraint);
+  if (capped) missing(`${capped} supporting item${capped === 1 ? " was" : "s were"} left out by the count caps (listed in budget.omitted). Nothing with a rank is capped.`, "caps");
+  if (cut) missing(`${cut} item${cut === 1 ? " was" : "s were"} left out to fit the context budget (listed in budget.omitted), lowest in the order first. Every style decision was made before anything was left out.`, "budget");
+  // A ranked unit's constraints stand whether or not its text fit (a selected technique the editor cannot carry out,
+  // R17; a chosen or lending reference SOCIA could not see). A supporting unit's, only when it is in the package.
+  const keptSet = new Set(kept);
+  for (const u of order) if (u.constraints && (u.rank || keptSet.has(u))) constraints.push(...u.constraints);
   // Constraints are mandatory: none is cut.
   const allConstraints = [...resolution.constraints, ...constraints];
 
   // ---- The package --------------------------------------------------------------
+  // Items in the order they were built (by library), each with what travels with it.
+  const final = units.filter((u) => keptSet.has(u));
   const parts = Object.fromEntries(PACKAGE_PARTS.map((p) => [p, [] as PackageItem[]])) as Record<PackagePart, PackageItem[]>;
-  for (const d of final) parts[d.item.part].push(d.item);
+  for (const u of final) {
+    parts[u.item.part].push(u.item);
+    for (const a of u.attached) parts[a.part].push(a);
+  }
 
   const evidence: Evidence[] = [];
   const seen = new Set<string>();
+  // The evidence list is capped (sources, not items): the first RETRIEVAL_CAPS.evidence distinct sources of kept items.
   const addEvidence = (e: Evidence) => {
     const k = `${e.kind}|${e.source}|${e.ref ?? ""}|${e.note}`;
     if (seen.has(k) || evidence.length >= RETRIEVAL_CAPS.evidence) return;
     seen.add(k); evidence.push(e);
   };
-  for (const p of keptPrefs) if (parts.personal_dna.some((i) => i.provenance.entryId === p.id)) p.evidence.forEach(addEvidence);
-  for (const s of keptTechniques) if (parts.professional.some((i) => i.provenance.entryId === s.t.id)) s.t.evidence.forEach(addEvidence);
+  for (const u of final) if (u.item.part === "personal_dna" || u.item.part === "professional") u.evidence?.forEach(addEvidence);
 
   const creative = [...parts.personal_dna, ...parts.professional, ...parts.competitive];
   const sections: DecisionSections = {
@@ -666,8 +719,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     editingExecution: { status: "empty", items: [], emptyReason: "Phase 2 chooses no editing operations. The decisions say which value wins for each style path; applying them is the editor's step (PR 4)." },
   };
 
-  const returned = final.length;
-  const chars = final.reduce((n, d) => n + d.item.text.length, 0);
+  const returned = final.reduce((n, u) => n + 1 + u.attached.length, 0);
+  const chars = final.reduce((n, u) => n + u.chars, 0);
   return {
     brandId,
     parts,
@@ -677,6 +730,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     decisions: resolution.decisions,
     assets: (input.assets ?? []).map((a) => ({ id: a.id, role: a.role })),
     stats: { latencyMs: Math.round((clock() - t0) * 100) / 100, considered, returned, chars },
-    budget: { maxChars, chars, mandatoryChars, overBudget, omitted },
+    budget: { maxChars, invalidMaxChars, chars, mandatoryChars, overBudget, omitted },
   };
 }

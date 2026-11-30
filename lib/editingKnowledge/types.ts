@@ -409,15 +409,19 @@ export type DecisionSections = {
 export type RetrievalStats = { latencyMs: number; considered: number; returned: number; chars: number };
 
 /**
- * One item left out of the package to fit the character budget. `rank` is the
- * item's place on the conflict ladder when it carried a style value or is a
- * ranked note (null for supporting text); `wins` lists the style paths its
- * value won, which stay decided in `decisions` because values are settled
- * before anything is cut. `role`: `winning_value` and `losing_value` carried a
- * value that won or lost a path; `ranked_note` is a preference the person
- * stated or confirmed that carries no style value (text only, such as style
- * sheet notes), kept with the winners at its own rank; `supporting` is text
- * with no place on the ladder.
+ * One item retrieved and then left out of the package (removal.ts is the only
+ * place that removes one). `rank` is the item's real place in the removal
+ * order (null for supporting text, which ranks below every rank); `wins` lists
+ * the style paths its value won, which stay decided in `decisions` because
+ * values are settled over everything retrieved before anything is removed.
+ * `role`: `winning_value` and `losing_value` carried a value that won or lost a
+ * path; `ranked_note` stands at a rank but carries no style value (a stated or
+ * confirmed preference with text only, a technique the person named that lends
+ * nothing, a chosen reference with no usable characteristics); `supporting` is
+ * text with no place on the ladder; `attached` travels with the item before it
+ * (a technique's capability notes, a pattern's explanation) and carries its
+ * rank. `stage`: `cap` (a count cap on supporting text) or `budget` (the
+ * character budget); `reason` says which, in words.
  */
 export type BudgetOmission = {
   part: PackagePart;
@@ -425,14 +429,20 @@ export type BudgetOmission = {
   entryId?: string;
   source: string;
   rank: ConflictRank | null;
-  role: "winning_value" | "losing_value" | "ranked_note" | "supporting";
+  role: "winning_value" | "losing_value" | "ranked_note" | "supporting" | "attached";
   wins: string[];
   chars: number;
-  reason: "budget";
+  stage: "cap" | "budget";
+  reason: string;
 };
 
-/** How the character budget was applied. `overBudget`: the person's words and the mandatory items (with this project's instruction and temporary preferences) alone exceed it; they were kept whole. */
-export type BudgetReport = { maxChars: number; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
+/**
+ * How removal was applied. `overBudget`: the person's words and the mandatory items (with this project's
+ * instruction and temporary preferences) alone exceed the budget; they were kept whole. `invalidMaxChars`: the
+ * maxChars the request gave when it was not a finite number of zero or more (as text, "NaN", "-1"), so the default
+ * was used; null otherwise.
+ */
+export type BudgetReport = { maxChars: number; invalidMaxChars: string | null; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
 
 /**
  * What retrieval returns. The plan's personal / professional / competitive
