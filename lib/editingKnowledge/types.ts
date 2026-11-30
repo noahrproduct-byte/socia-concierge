@@ -410,9 +410,14 @@ export type RetrievalStats = { latencyMs: number; considered: number; returned: 
 
 /**
  * One item left out of the package to fit the character budget. `rank` is the
- * item's place on the conflict ladder when it carried a style value (null for
- * supporting text); `wins` lists the style paths its value won, which stay
- * decided in `decisions` because values are settled before anything is cut.
+ * item's place on the conflict ladder when it carried a style value or is a
+ * ranked note (null for supporting text); `wins` lists the style paths its
+ * value won, which stay decided in `decisions` because values are settled
+ * before anything is cut. `role`: `winning_value` and `losing_value` carried a
+ * value that won or lost a path; `ranked_note` is a preference the person
+ * stated or confirmed that carries no style value (text only, such as style
+ * sheet notes), kept with the winners at its own rank; `supporting` is text
+ * with no place on the ladder.
  */
 export type BudgetOmission = {
   part: PackagePart;
@@ -420,13 +425,13 @@ export type BudgetOmission = {
   entryId?: string;
   source: string;
   rank: ConflictRank | null;
-  role: "winning_value" | "losing_value" | "supporting";
+  role: "winning_value" | "losing_value" | "ranked_note" | "supporting";
   wins: string[];
   chars: number;
   reason: "budget";
 };
 
-/** How the character budget was applied. `overBudget`: the person's words and the mandatory items alone exceed it; they were kept whole. */
+/** How the character budget was applied. `overBudget`: the person's words and the mandatory items (with this project's instruction and temporary preferences) alone exceed it; they were kept whole. */
 export type BudgetReport = { maxChars: number; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
 
 /**

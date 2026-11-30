@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES } from "./capabilities";
 import { leaves, rankIndex } from "./conflicts";
-import { retrieveEditingContext, type RetrievalDeps, type RetrieveInput } from "./retrieve";
+import { DEFAULT_MAX_CHARS, retrieveEditingContext, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import { PACKAGE_PARTS, type ConflictRank, type EditingContextPackage, type Preference, type PreferenceInput, type ReferenceInput, type ReferenceVideo, type Technique } from "./types";
 import type { StyleSpec } from "./style";
 import { P1, WS_A, deps, pref, ref, seedTechniques, seen } from "./testFixtures";
@@ -49,11 +49,17 @@ async function bounds(input: RetrieveInput, d: RetrievalDeps) {
   return { full: await retrieveEditingContext({ ...input, maxChars: 1e9 }, d), none: await retrieveEditingContext({ ...input, maxChars: 0 }, d) };
 }
 
+/** Never cut: the parts that are mandatory whole, and this project's temporary preferences (rank project_instruction). */
+const isMandatory = (i: { part: string; text: string }) => MANDATORY_PARTS.includes(i.part) || (i.part === "personal_dna" && i.text.startsWith("For this project only: "));
+/** Kept with the winners, each at its own rank: values that won a path and preferences stated or confirmed with no value. */
+const FIRST = ["winning_value", "ranked_note"];
+
 /**
  * The invariants every truncated package must keep against the same request with no budget (`full`), using the
  * record of a zero budget (`none`) for each item's rank and role: the same decisions; the omission record is exactly
- * what is missing; a winning value never goes while a losing one stays; within each, no lower rank stays while a
- * higher one went; supporting text never stays while a value went; mandatory items are whole.
+ * what is missing; a winning value or ranked note never goes while a losing value or supporting text stays; within
+ * the winners and ranked notes, and within the losers, no lower rank stays while a higher one went; supporting text
+ * never stays while a value went; mandatory items (with this project's temporary preferences) are whole.
  */
 function expectHierarchyKept(full: EditingContextPackage, none: EditingContextPackage, cut: EditingContextPackage, label: string) {
   // Values are decided before the budget: no winner is replaced.
@@ -69,9 +75,11 @@ function expectHierarchyKept(full: EditingContextPackage, none: EditingContextPa
   }
   expect(cut.budget.omitted.map((o) => key(o, o.chars)).sort(), `${label}: omitted`).toEqual(missingKeys);
   expect(cut.budget.omitted.every((o) => o.reason === "budget")).toBe(true);
-  // Mandatory items are never left out.
-  expect(cut.budget.omitted.some((o) => MANDATORY_PARTS.includes(o.part)), `${label}: mandatory omitted`).toBe(false);
+  // Mandatory items are never left out, this project's temporary preferences among them.
+  expect(cut.budget.omitted.some((o) => MANDATORY_PARTS.includes(o.part) || o.rank === "project_instruction"), `${label}: mandatory omitted`).toBe(false);
+  expect(none.budget.omitted.some((o) => o.rank === "project_instruction"), `${label}: project_instruction omitted at a zero budget`).toBe(false);
   for (const p of MANDATORY_PARTS as (keyof EditingContextPackage["parts"])[]) expect(cut.parts[p], `${label}: ${p}`).toEqual(full.parts[p]);
+  expect(cut.parts.personal_dna.filter(isMandatory), `${label}: temporary preferences`).toEqual(full.parts.personal_dna.filter(isMandatory));
   // Within the budget unless the mandatory items alone are over it.
   expect(cut.budget.overBudget).toBe(cut.budget.mandatoryChars > cut.budget.maxChars);
   if (!cut.budget.overBudget) expect(cut.stats.chars, `${label}: chars`).toBeLessThanOrEqual(cut.budget.maxChars);
@@ -79,26 +87,29 @@ function expectHierarchyKept(full: EditingContextPackage, none: EditingContextPa
   // Each item's rank and role, from the zero-budget record; the winners there are exactly the decisions' winners.
   const roleOf = new Map(none.budget.omitted.map((o) => [key(o, o.chars), o]));
   const winnerIds = new Set(full.decisions.filter((d) => d.winner.provenance.entryId).map((d) => `${d.winner.provenance.library}|${d.winner.provenance.entryId}`));
-  for (const i of everyItem(full).filter((x) => !MANDATORY_PARTS.includes(x.part))) {
+  for (const i of everyItem(full).filter((x) => !isMandatory(x))) {
     const o = roleOf.get(key(i, i.text.length));
     expect(o, `${label}: no role for ${key(i, i.text.length)}`).toBeDefined();
     expect(o!.role === "winning_value", `${label}: winner role of ${o!.entryId}`).toBe(winnerIds.has(`${i.provenance.library}|${i.provenance.entryId}`));
+    // A ranked note is a preference with no value; every preference with no value the person stated or confirmed is one.
+    if (o!.role === "ranked_note") expect(!i.style && i.part === "personal_dna" && o!.rank !== null, `${label}: ranked note ${o!.entryId}`).toBe(true);
+    if (i.part === "personal_dna" && !i.style && i.provenance.confidence === "confirmed") expect(o!.role, `${label}: confirmed preference without a value`).toBe("ranked_note");
   }
-  const keptNonMandatory = everyItem(cut).filter((i) => !MANDATORY_PARTS.includes(i.part)).map((i) => roleOf.get(key(i, i.text.length))!);
+  const keptNonMandatory = everyItem(cut).filter((i) => !isMandatory(i)).map((i) => roleOf.get(key(i, i.text.length))!);
   const omitted = cut.budget.omitted;
   const r = (o: { rank: ConflictRank | null }) => rankIndex(o.rank!);
-  // A winner never goes while a loser, or any supporting text other than a kept technique's notes, stays.
-  if (omitted.some((o) => o.role === "winning_value")) {
-    expect(keptNonMandatory.filter((o) => o.role !== "winning_value" && o.part !== "capabilities").map((o) => o.entryId ?? o.part), `${label}: kept while a winner went`).toEqual([]);
+  // A winner or ranked note never goes while a loser, or any supporting text other than a kept technique's notes, stays.
+  if (omitted.some((o) => FIRST.includes(o.role))) {
+    expect(keptNonMandatory.filter((o) => !FIRST.includes(o.role) && o.part !== "capabilities").map((o) => o.entryId ?? o.part), `${label}: kept while a winner or ranked note went`).toEqual([]);
   }
   if (omitted.some((o) => o.role === "losing_value")) {
     expect(keptNonMandatory.filter((o) => o.role === "supporting" && o.part !== "capabilities").map((o) => o.entryId ?? o.part), `${label}: supporting kept while a value went`).toEqual([]);
   }
-  // Within winners and within losers, no lower rank stays while a higher one went.
-  for (const role of ["winning_value", "losing_value"] as const) {
-    const went = omitted.filter((o) => o.role === role);
-    const stayed = keptNonMandatory.filter((o) => o.role === role);
-    if (went.length && stayed.length) expect(Math.max(...stayed.map(r)), `${label}: ${role} lower rank stayed`).toBeLessThanOrEqual(Math.min(...went.map(r)));
+  // Within winners and ranked notes, and within losers: no item is kept while a higher-ranked item went.
+  for (const roles of [FIRST, ["losing_value"]]) {
+    const went = omitted.filter((o) => roles.includes(o.role));
+    const stayed = keptNonMandatory.filter((o) => roles.includes(o.role));
+    if (went.length && stayed.length) expect(Math.max(...stayed.map(r)), `${label}: ${roles.join("/")} lower rank stayed`).toBeLessThanOrEqual(Math.min(...went.map(r)));
   }
   // No path shows another source's value of the winner's rank or lower without the winner's.
   for (const d of cut.decisions) {
@@ -293,7 +304,7 @@ const PATHS: { value: (r: ReturnType<typeof rng>) => StyleSpec }[] = [
   { value: (r) => ({ shots: { cameraMovement: r.pick(["static", "handheld", "smooth"] as const) } }) },
 ];
 
-type Case = { input: RetrieveInput; prefs: Preference[]; techniques: Technique[]; refs: ReferenceVideo[] };
+type Case = { input: RetrieveInput; prefs: Preference[]; techniques: Technique[]; refs: ReferenceVideo[]; detail?: unknown };
 function generate(seed: number): Case {
   const r = rng(seed);
   const prefs: Preference[] = [];
@@ -301,6 +312,12 @@ function generate(seed: number): Case {
     const kind = r.pick(["explicit", "observed", "inferred", "temporary", "rejected"] as const);
     prefs.push(prefOf(kind, `TEST gen ${seed}.${i} ${kind}${" with a longer name".repeat(r.int(3))}`, r.pick(PATHS).value(r)));
   }
+  // An approved style sheet: its notes are a confirmed preference with no style value (a ranked note), and a pace
+  // choice sometimes adds a confirmed value. Temporary preferences for this project come from the kinds above.
+  const detail = r.chance(0.5) ? { video: { sheet: {
+    direction: r.chance(0.5) ? { pace: r.pick(["calm", "steady", "fast"]) } : {},
+    notes: Array.from({ length: 1 + r.int(3) }, (_, k) => `TEST sheet note ${seed}.${k}${" kept when approving".repeat(r.int(6))}`), at: "2026-11-28T10:00:00.000Z",
+  } } } : undefined;
   const techniques: Technique[] = [];
   for (let i = r.int(5); i > 0; i--) {
     const style = Object.assign({}, r.pick(PATHS).value(r), r.chance(0.4) ? r.pick(PATHS).value(r) : {});
@@ -326,15 +343,15 @@ function generate(seed: number): Case {
     ...(r.chance(0.3) ? { objective: "TEST more bookings" } : {}),
     ...(r.chance(0.3) ? { projectOverrides: r.pick(PATHS).value(r) } : {}),
   };
-  return { input, prefs, techniques, refs };
+  return { input, prefs, techniques, refs, detail };
 }
 const depsOf = (c: Case, r?: ReturnType<typeof rng>): RetrievalDeps => deps({
-  prefs: r ? shuffled(c.prefs, r) : c.prefs, techniques: r ? shuffled(c.techniques, r) : c.techniques, refs: r ? shuffled(c.refs, r) : c.refs,
+  prefs: r ? shuffled(c.prefs, r) : c.prefs, techniques: r ? shuffled(c.techniques, r) : c.techniques, refs: r ? shuffled(c.refs, r) : c.refs, detail: c.detail,
 });
 
 describe("(d) property: over generated packages and budgets, truncation never lowers a path's rank", () => {
   it("400 seeded cases keep the hierarchy, the decisions and an exact omission record", async () => {
-    let omittedSome = 0, overBudget = 0, winnerOmitted = 0;
+    let omittedSome = 0, overBudget = 0, winnerOmitted = 0, noteOmitted = 0, noteKeptOverSupport = 0, temporaryKept = 0;
     for (let seed = 1; seed <= 400; seed++) {
       const c = generate(seed);
       const { full, none } = await bounds(c.input, depsOf(c));
@@ -346,11 +363,18 @@ describe("(d) property: over generated packages and budgets, truncation never lo
       if (cut.budget.omitted.length) omittedSome++;
       if (cut.budget.overBudget) overBudget++;
       if (cut.budget.omitted.some((o) => o.role === "winning_value")) winnerOmitted++;
+      if (cut.budget.omitted.some((o) => o.role === "ranked_note")) noteOmitted++;
+      if (cut.parts.personal_dna.some((i) => i.provenance.entryId === "brand_detail.video.sheet.notes") && cut.budget.omitted.some((o) => o.role === "supporting")) noteKeptOverSupport++;
+      if (cut.parts.personal_dna.some(isMandatory) && cut.budget.omitted.length) temporaryKept++;
     }
     // The generator reaches every regime.
     expect(omittedSome).toBeGreaterThan(100);
     expect(overBudget).toBeGreaterThan(0);
     expect(winnerOmitted).toBeGreaterThan(0);
+    // ... including a ranked note cut at its rank, a ranked note kept while supporting text went, and a temporary preference kept while other items went.
+    expect(noteOmitted).toBeGreaterThan(0);
+    expect(noteKeptOverSupport).toBeGreaterThan(0);
+    expect(temporaryKept).toBeGreaterThan(0);
   });
 });
 
@@ -449,5 +473,81 @@ describe("(g) ties between values of one rank are never broken by words", () => 
       const pkg = await retrieveEditingContext({ brandId: WS_A, industry, objective: "fast real estate tours", brief: { prompt } }, deps({ prefs: [fast, steady] }));
       expect(decision(pkg, "pacing.rhythm")!.winner, `${industry} / ${prompt}`).toMatchObject({ rank: "confirmed_preference", value: "steady", provenance: { entryId: steady.id } });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// (h) Ranked items with no style value, this project's temporary preferences, and the budget guard
+// ---------------------------------------------------------------------------
+
+describe("(h) a stated preference with no value keeps its rank; this project's temporary preferences are never cut", () => {
+  const AT = "2026-11-28T10:00:00.000Z";
+  // An approved style sheet with notes only: kind explicit, confidence confirmed, no style value.
+  const sheet = { video: { sheet: { direction: {}, notes: [`TEST keep the warm light and the close shots of hands ${"and the steam off the cup ".repeat(4)}`], at: AT } } };
+  const NOTES = "brand_detail.video.sheet.notes";
+  const input: RetrieveInput = {
+    brandId: WS_A, format: "educational", projectId: P1, industry: "cafe", audience: "TEST audience of people who like coffee",
+    brief: { prompt: "a video" }, footageSummary: "TEST_FOOTAGE a cafe at dawn", transcript: "TEST we open at seven",
+  };
+
+  it("style sheet notes survive while the footage summary, transcript and audience text are dropped", async () => {
+    const d = deps({ detail: sheet });
+    const { full, none } = await bounds(input, d);
+    const notes = full.parts.personal_dna.find((i) => i.provenance.entryId === NOTES)!;
+    expect(notes.style).toBeUndefined();
+    for (const p of ["footage_analysis", "dialogue", "brand"] as const) expect(full.parts[p][0].text.length).toBeLessThan(notes.text.length);
+    const pkg = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + notes.text.length }, d);
+    expect(pkg.parts.personal_dna.map((i) => i.provenance.entryId)).toEqual([NOTES]);
+    for (const p of ["footage_analysis", "dialogue", "brand"] as const) {
+      expect(pkg.parts[p], p).toEqual([]);
+      expect(pkg.budget.omitted).toContainEqual(expect.objectContaining({ part: p, rank: null, role: "supporting", reason: "budget" }));
+    }
+    expectHierarchyKept(full, none, pkg, "sheet notes over supporting text");
+  });
+
+  it("when the notes must be cut, the record gives their real rank, and they stay ahead of a lower-ranked value", async () => {
+    const observed = prefOf("observed", "TEST observed fast", { pacing: { rhythm: "fast" } });
+    const d = deps({ detail: sheet, prefs: [observed] });
+    const { full, none } = await bounds(input, d);
+    const notes = full.parts.personal_dna.find((i) => i.provenance.entryId === NOTES)!;
+    // Only the mandatory items fit: the notes go, recorded at their rank.
+    const tight = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars }, d);
+    expect(tight.budget.omitted).toContainEqual({ part: "personal_dna", kind: "preference", entryId: NOTES, source: "brand_detail.video.sheet.notes (approved 2026-11-28)", rank: "confirmed_preference", role: "ranked_note", wins: [], chars: notes.text.length, reason: "budget" });
+    expectHierarchyKept(full, none, tight, "notes cut");
+    // Room for the notes only: they stay and the observed value (lower rank, it won its path) goes, recorded as such.
+    const room = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + notes.text.length }, d);
+    expect(room.parts.personal_dna.map((i) => i.provenance.entryId)).toEqual([NOTES]);
+    expect(room.budget.omitted).toContainEqual(expect.objectContaining({ entryId: observed.id, rank: "observed_preference", role: "winning_value", wins: ["pacing.rhythm"] }));
+    expect(decision(room, "pacing.rhythm")!.winner).toMatchObject({ rank: "observed_preference", value: "fast" });
+    expectHierarchyKept(full, none, room, "notes over a lower value");
+  });
+
+  it("a temporary preference for this project survives a budget that fits only the other mandatory items", async () => {
+    const temporary = prefOf("temporary", "TEST this project slow", { pacing: { rhythm: "slow" } });
+    const stated = prefOf("explicit", "TEST stated fast", { pacing: { rhythm: "fast" } });
+    const d = deps({ prefs: [temporary, stated], detail: sheet });
+    const { full, none } = await bounds(input, d);
+    const others = everyItem(full).filter((i) => MANDATORY_PARTS.includes(i.part)).reduce((n, i) => n + i.text.length, 0);
+    const pkg = await retrieveEditingContext({ ...input, maxChars: others }, d);
+    expect(pkg.parts.personal_dna.map((i) => i.provenance.entryId)).toEqual([temporary.id]);
+    expect(pkg.budget.omitted.map((o) => o.entryId)).not.toContain(temporary.id);
+    expect(decision(pkg, "pacing.rhythm")!.winner).toMatchObject({ rank: "project_instruction", value: "slow", provenance: { entryId: temporary.id } });
+    // Mandatory items alone are now over the budget: kept whole, and said.
+    expect(pkg.budget).toMatchObject({ overBudget: true, mandatoryChars: others + pkg.parts.personal_dna[0].text.length });
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringContaining(`over the context budget of ${others}`) }));
+    expectHierarchyKept(full, none, pkg, "temporary preference");
+  });
+
+  it("a budget that is NaN, negative or not finite falls back to the default", async () => {
+    const d = deps({ detail: sheet });
+    const base = await retrieveEditingContext(input, d);
+    expect(base.budget.maxChars).toBe(DEFAULT_MAX_CHARS);
+    for (const maxChars of [Number.NaN, -1, -0.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const pkg = await retrieveEditingContext({ ...input, maxChars }, d);
+      expect(pkg.budget.maxChars, String(maxChars)).toBe(DEFAULT_MAX_CHARS);
+      expect(strip(pkg), String(maxChars)).toEqual(strip(base));
+    }
+    // Zero is a budget: only the mandatory items.
+    expect((await retrieveEditingContext({ ...input, maxChars: 0 }, d)).budget.maxChars).toBe(0);
   });
 });

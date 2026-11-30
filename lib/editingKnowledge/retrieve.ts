@@ -12,8 +12,10 @@
 //      come from the entries themselves, and conflicts between them are
 //      resolved by conflicts.ts over everything the caps kept.
 //   3. Only then is the character budget applied, lowest priority first:
-//      supporting text, then values that lost, then values that won, lower
-//      ranks before higher. It never changes a decision. What it leaves out is
+//      supporting text, then values that lost, then values that won and
+//      preferences the person stated with no value, lower ranks before higher.
+//      This project's instruction and temporary preferences are never cut.
+//      It never changes a decision. What it leaves out is
 //      listed in package.budget.omitted with its rank and the reason.
 //
 // Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
@@ -259,8 +261,15 @@ type Pref = {
   evidence: Evidence[]; projectId: string | null; updatedAt: string; version?: number;
 };
 
-/** An item before the budget. `of` ties a capability note or a constraint to the technique it belongs to. */
-type Draft = { item: PackageItem; mandatory?: boolean; style?: { rank: ConflictRank; label: string; order: number }; of?: string; constraint?: Constraint };
+/**
+ * An item before the budget. `of` ties a capability note or a constraint to the technique it belongs to. `note`
+ * places an item that carries no style value but stands on the ladder (a confirmed or explicit preference with
+ * text only) at its own rank, so the budget keeps it ahead of everything ranked below it.
+ */
+type Draft = {
+  item: PackageItem; mandatory?: boolean; style?: { rank: ConflictRank; label: string; order: number }; note?: { rank: ConflictRank; order: number };
+  of?: string; constraint?: Constraint;
+};
 
 const item = (part: PackagePart, kind: ItemKind, provenance: Provenance, text: string, extra: Partial<PackageItem> = {}): PackageItem => {
   if (!allowedIn(part, kind)) throw new Error(`An item of kind ${kind} cannot go in ${part}.`);
@@ -493,8 +502,13 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const scope = p.formats.length ? ` (for ${p.formats.join(", ")})` : "";
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
     const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${short(p.text, 300)}` : ""}`;
+    // This project's temporary preferences are kept whole and always, like projectOverrides (rank project_instruction).
+    // A preference the person stated or confirmed that carries no style value still stands at its own rank: it is
+    // ranked text, not supporting text, decided by what it is (kind, confidence, project), never by its name or words.
+    const ranked = !p.value && (p.kind === "explicit" || p.kind === "temporary" || p.confidence === "confirmed");
     drafts.push({
-      ...(p.value ? { style: { rank, label, order: i } } : {}),
+      ...(rank === "project_instruction" ? { mandatory: true } : {}),
+      ...(p.value ? { style: { rank, label, order: i } } : ranked ? { note: { rank, order: i } } : {}),
       item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: p.formats.length ? `scoped to the ${format} format` : rank === "project_instruction" ? "temporary for this project" : "applies to every format" }),
     });
   });
@@ -580,29 +594,33 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   }
 
   // ---- The budget, lowest priority out first --------------------------------------
-  // Always kept, whole: the person's words and settings, this project's instruction, the objective and the platform
-  // (if they alone are over the budget they stay whole and the package says so). Then, each whole or not at all:
-  //   1. items whose value won a path, higher rank first;
+  // Always kept, whole: the person's words and settings, this project's instruction and temporary preferences, the
+  // objective and the platform (if they alone are over the budget they stay whole and the package says so). Then,
+  // each whole or not at all:
+  //   1. items whose value won a path, and ranked notes (a stated or confirmed preference with no value), higher rank first;
   //   2. items whose value lost (or only agreed), higher rank first;
   //   3. supporting text with no value in the decisions, in SUPPORT_ORDER.
   // Groups 1 and 2 are kept strictly in order: once one does not fit, nothing after it is kept, so a lower-ranked
-  // value never stays while a higher-ranked one goes. Supporting text fills what room is left only when every value
-  // fits. Ties break as conflicts break them (below), and supporting text by part and entry id, never by words. A technique and its capability notes are kept or left out together.
-  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
+  // item never stays while a higher-ranked one goes. Supporting text fills what room is left only when every ranked
+  // item fits. Ties break as conflicts break them (below), and supporting text by part and entry id, never by words. A technique and its capability notes are kept or left out together.
+  // A budget that is not a finite number of zero or more is not a budget: the default applies.
+  const maxChars = typeof input.maxChars === "number" && Number.isFinite(input.maxChars) && input.maxChars >= 0 ? input.maxChars : DEFAULT_MAX_CHARS;
   const notesOf = (d: Draft): Draft[] => d.item.part === "professional" ? drafts.filter((x) => x.of === d.item.provenance.entryId) : [];
   const cost = (d: Draft): number => d.item.text.length + notesOf(d).reduce((n, x) => n + x.item.text.length, 0);
   const mandatory = drafts.filter((d) => d.mandatory);
   const mandatoryChars = mandatory.reduce((n, d) => n + d.item.text.length, 0);
   const overBudget = mandatoryChars > maxChars;
   const units = drafts.filter((d) => !d.mandatory && !d.of);
-  const rankOf = (d: Draft): number => (d.style ? rankIndex(d.style.rank) : CONFLICT_PRIORITY.length);
+  const ladder = (d: Draft) => d.style ?? d.note;
+  const rankOf = (d: Draft): number => { const l = ladder(d); return l ? rankIndex(l.rank) : CONFLICT_PRIORITY.length; };
   const byId = (a: Draft, b: Draft): number => (a.item.provenance.entryId ?? "").localeCompare(b.item.provenance.entryId ?? "") || a.item.text.localeCompare(b.item.text);
   // The same order conflicts.ts decides by (rank, then the caller's order, then the order the candidates were made),
   // so an item whose value beat another's on any path is never left out while the other stays.
-  const byRank = (a: Draft, b: Draft): number => rankOf(a) - rankOf(b) || a.style!.order - b.style!.order || drafts.indexOf(a) - drafts.indexOf(b);
-  const winning = units.filter((d) => wins.has(d)).sort(byRank);
+  const byRank = (a: Draft, b: Draft): number => rankOf(a) - rankOf(b) || ladder(a)!.order - ladder(b)!.order || drafts.indexOf(a) - drafts.indexOf(b);
+  // A ranked note decides nothing and nothing beat it, so it stands with the winners at its own rank.
+  const winning = units.filter((d) => wins.has(d) || d.note).sort(byRank);
   const losing = units.filter((d) => d.style && !wins.has(d)).sort(byRank);
-  const supporting = units.filter((d) => !d.style).sort((a, b) => SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) || byId(a, b));
+  const supporting = units.filter((d) => !d.style && !d.note).sort((a, b) => SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) || byId(a, b));
   const take = new Set<Draft>(mandatory);
   let used = mandatoryChars;
   let full = overBudget;
@@ -615,7 +633,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const final = drafts.filter((d) => take.has(d));
   const omitted: BudgetOmission[] = [...winning, ...losing, ...supporting].filter((d) => !take.has(d)).flatMap((d) => [d, ...notesOf(d)]).map((d) => ({
     part: d.item.part, kind: d.item.kind, ...(d.item.provenance.entryId ? { entryId: d.item.provenance.entryId } : {}), source: d.item.provenance.source,
-    rank: d.style?.rank ?? null, role: wins.has(d) ? "winning_value" : d.style ? "losing_value" : "supporting", wins: wins.get(d) ?? [],
+    rank: ladder(d)?.rank ?? null, role: wins.has(d) ? "winning_value" : d.style ? "losing_value" : d.note ? "ranked_note" : "supporting", wins: wins.get(d) ?? [],
     chars: d.item.text.length, reason: "budget",
   }));
   if (overBudget) missing(`The person's words and the request's requirements alone are ${mandatoryChars} characters, over the context budget of ${maxChars}. They were kept whole; nothing else was added.`, "budget");

@@ -213,22 +213,33 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
    which value wins a style path never depends on room or on free-text words, and the budget never
    changes a decision (Noah, 2026-11-30).
 6. **The budget removes the lowest priority first.** Kept whole and always: the person's words and
-   settings, the project's instruction, the objective and the platform; constraints (capability limits,
+   settings, the project's instruction and this project's temporary preferences (rank
+   `project_instruction`), the objective and the platform; constraints (capability limits,
    rejections, missing data) are outside the budget and never cut. If those items alone are over the
    budget they stay whole, `budget.overBudget` is true and a `missing_data` constraint says so. Then,
-   each item whole or not at all: items whose value won a path, then items whose value lost (or only
-   agreed), each higher rank first and, within a rank, in the order conflicts break ties; once one does
-   not fit nothing after it is kept, so a lower-ranked value never stays while a higher-ranked one goes.
+   each item whole or not at all: items whose value won a path together with ranked notes (a preference
+   the person stated or confirmed that carries no style value, such as the style sheet's notes, placed at
+   the rank its kind and confidence give it), then items whose value lost (or only agreed), each higher
+   rank first and, within a rank, in the order conflicts break ties; once one does not fit nothing after
+   it is kept, so a lower-ranked item never stays while a higher-ranked one goes.
    Supporting text with no value in the decisions (footage, transcript, brand fields, techniques and
    references shown for reference, patterns, then SOCIA's guidance last) fills what room is left, by part
    and entry id. A technique and its capability notes go together.
 7. **What was left out is recorded.** `package.budget` holds `maxChars`, `chars`, `mandatoryChars`,
    `overBudget` and `omitted`: each item left out with its part, kind, entry id, source, rank (null for
-   supporting text), role (`winning_value`, `losing_value`, `supporting`), the paths it won, its size and
-   the reason (`budget`). A `missing_data` constraint says how many items were left out. Tests:
+   supporting text), role (`winning_value`, `losing_value`, `ranked_note`, `supporting`), the paths it
+   won, its size and the reason (`budget`). A `maxChars` that is not a finite number of zero or more
+   (NaN, negative, infinite) falls back to the default budget. A `missing_data` constraint says how many items were left out. Tests:
    `retrieveBudget.test.ts` (the reviewer's industry probe, every pair of adjacent ranks, a budget only the
-   mandatory items fit, 400 seeded generated cases, shuffled loaders, the omission record, and the two
-   tie-breaking rules).
+   mandatory items fit, 400 seeded generated cases with style sheet notes and temporary preferences,
+   shuffled loaders, the omission record, the two tie-breaking rules, ranked notes over supporting text,
+   a temporary preference under a mandatory-only budget, and the budget guard).
+
+   Known limit: words in free text still choose which supporting items fill the count caps (5 techniques
+   listed for reference only, 5 references listed as data only, 3 patterns), because industry and shared
+   words order those lists. That choice never sets a value and never touches a ranked item: the
+   references and techniques that lend values, the preferences and the ranked notes are ordered without
+   words.
 
 What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
 
