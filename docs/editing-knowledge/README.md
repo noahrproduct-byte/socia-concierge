@@ -224,21 +224,46 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
 The total order:
 
 - **Rank first, by what the item is** (its source and confirmation, never its words), on the ladder
-  below. This video's instructions (the person's words and settings, `projectOverrides`, temporary
-  preferences for this project) and the request's requirements (objective, platform) are mandatory and
-  sit at the top (`project_instruction`). A reference the person chose for this video and a technique the
-  person named in their own words also rank `project_instruction`, with or without a usable value; their
-  values still take part in the conflicts at their own rung (`competitive_pattern`, the technique's rank).
+  below. **One rank per item:** the rank an item has for removal is the rank its value competes at in
+  the conflicts, and `removeFromBottom` refuses a unit where the two differ. This video's instructions
+  (the person's words and settings, `projectOverrides`, temporary preferences for this project) and the
+  request's requirements (objective, platform) are mandatory and sit at the top (`project_instruction`).
   Every preference ranks by kind and confidence, with or without a value (a confirmed preference and its
   notes rank `confirmed_preference`). A selected technique ranks by its evidence; a reference in the
-  request's format with characteristics ranks `competitive_pattern`. Everything else is supporting text,
-  below every rank.
-- **Then a pinned tie term:** mandatory first, then the library (request, preferences, references,
-  techniques, patterns), then a structured order inside the library (preferences: made for this format
+  request's format with characteristics ranks `competitive_pattern`. A chosen reference and a named
+  technique: see below. Everything else is supporting text, below every rank.
+- **Then a pinned tie term:** mandatory first, then what the person chose or named, then the library
+  (request, preferences, references, techniques, patterns), then a structured order inside the library (preferences: made for this format
   first, newer first; techniques: named, then format, platform, category fit, then confidence; references:
   chosen, same format, same platform, footage reachable, performance, address). The same place in the
   order is each value's tie-break in the conflicts, so removal and conflicts break ties the same way.
 - **Then the id.**
+
+**A chosen reference and a named technique (2026-11-30, step 1 of the PR #444 fix).** Until d8bcd721 they
+ranked `project_instruction` for removal while their values competed lower, and a winner was lifted to
+the level of what it beat before removal. That let an observed preference or a professional principle
+that beat a chosen reference stay while a confirmed preference and a named technique went. Now each has
+one rank, the rank the conflict rules already give its kind's values:
+
+- A reference the person chose ranks `competitive_pattern`, with or without usable characteristics. Its
+  values are SOCIA's reading of someone else's video, not the person's words (PR #441's rule: what the
+  person chose is theirs; what SOCIA reads out of it is SOCIA's reading). With no characteristics it
+  takes the rank a reference carries, not a lower one, because it is still a reference they chose.
+- A technique the person named ranks by its evidence, as any selected technique: `professional_principle`,
+  or `hypothesis` when its evidence is only a hypothesis or inferred. With no value, the same rank.
+- That they chose or named it is recorded (the item's `why`, the reference's text) and is the first part
+  of the tie term after mandatory: it comes before every unchosen item of its rank, in the conflicts and
+  for removal (a named hypothesis technique comes before an inferred preference; a chosen reference before
+  an unchosen one). It is never supporting text and never removed by a count cap; only the budget removes
+  it, after everything below it.
+- Both are the more cautious reading. Ranking them higher than their values would put the item and its
+  value on two rungs, which is what broke the hierarchy; ranking the person's choice as
+  `project_instruction` would treat SOCIA's reading of a video as the person's instruction.
+
+Because a value competes at its item's rank and the conflicts break ties by the same order, a winner
+always stands before every item whose value it beat. Removing from the bottom then never keeps a losing
+value while its winner goes, and nothing has to be lifted or moved.
+
 - **Supporting text** comes last, by part (footage, transcript, brand fields, techniques for reference,
   references and patterns as data, SOCIA's guidance last). Only here may free text order things: industry
   and shared words order the reference-only techniques, data-only references and patterns among
@@ -256,9 +281,9 @@ Removal, in two stages:
   `budget.overBudget` is true and a `missing_data` constraint says so. Constraints (capability limits,
   rejections, missing data) are outside the budget and never cut.
 
-The function then checks, and throws if broken: no kept item ranks below a removed item (any kind, value
-or not, winner or loser); no mandatory item was removed; no path is won by a kept value that ranks below
-a removed item's value for that path.
+The function then checks, and throws if broken: no kept item has a real rank below a removed item's (any
+kind, value or not, winner or loser, chosen or not); no mandatory item was removed; no path is won by a
+kept value that ranks below a removed item's value for that path.
 
 **What was left out is recorded.** `package.budget` holds `maxChars`, `invalidMaxChars`, `chars`,
 `mandatoryChars`, `overBudget` and `omitted`: each item removed, with its part, kind, entry id, source,
@@ -399,6 +424,15 @@ The brief's two examples, as tests:
 - The customer usually prefers slow cinematic editing but asks for a fast promotional video for this
   project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
   (`retrieve.test.ts` test F).
+
+## Open questions for Noah
+
+- **Where does a chosen reference rank, and a named technique?** (2026-11-30, PR #444 fix step 1.) Taken:
+  the rank of their kind (`competitive_pattern`; the technique's evidence rank), chosen or named first
+  within it. This is the cautious choice. The alternative is a higher rung for the person's choice
+  itself (for example `confirmed_preference` for a chosen reference with its values competing there too),
+  which would let a competitor's look beat an observed preference or a professional principle because
+  the person picked the video. Decide whether choosing or naming should lift the item, and to which rung.
 
 ## Future
 

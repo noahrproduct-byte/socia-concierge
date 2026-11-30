@@ -13,24 +13,28 @@
 //   3. Order every unit (an item with the notes that travel with it) in one
 //      total order, strongest first: its rank (what it is: its source and
 //      confirmation, never its words), then a pinned tie term (mandatory
-//      first, then the library, then a structured order within the library),
-//      then its id. Supporting text (no rank) is last; only there may free
-//      text order things, for the room that is left.
-//   4. Move each winning unit up to the place of the highest unit whose value
-//      it beat (removal.ts liftWinners), so a value never stays while the
-//      value that beat it goes. Then remove, only in removal.ts
-//      removeFromBottom, strictly from the bottom:
-//      the count caps on supporting text (RETRIEVAL_CAPS), then the character
-//      budget. It checks that no kept item ranks below a removed one and
-//      throws if it does. Every removal is listed in package.budget.omitted
-//      with its rank, stage, reason and the paths it won. Removal never
-//      changes a decision.
+//      first, then what the person chose or named, then the library, then a
+//      structured order within the library), then its id. Supporting text (no
+//      rank) is last; only there may free text order things, for the room
+//      that is left. The conflicts (stage 2) break ties by this same order.
+//   4. Remove, only in removal.ts removeFromBottom, strictly from the bottom
+//      of that order: the count caps on supporting text (RETRIEVAL_CAPS), then
+//      the character budget. It checks that no kept item has a real rank
+//      below a removed one and throws if it does. Every removal is listed in
+//      package.budget.omitted with its rank, stage, reason and the paths it
+//      won. Removal never changes a decision.
+// One rank per item: an item's value competes in the conflicts at the item's
+// own rank, so a winner always stands before what it beat and the budget
+// reaches the loser first.
 // This video's instructions (the person's words and settings, projectOverrides,
 // temporary preferences for this project) and the request's requirements are
-// mandatory: never removed. A reference the person chose and a technique they
-// named rank as explicit instructions for this video (project_instruction),
-// with or without a value, and are never removed by a count cap; only the
-// budget can remove them, after everything below them.
+// mandatory: never removed. A reference the person chose ranks as a reference
+// (competitive_pattern: what SOCIA reads out of it is SOCIA's reading, not the
+// person's words, PR #441) and a technique they named ranks as a technique (its
+// evidence: professional_principle or hypothesis), with or without a value. That
+// the person chose or named it is recorded and puts it ahead of every unchosen
+// item of its rank (the pinned tie term); it is never supporting text and never
+// removed by a count cap; only the budget can remove it, after everything below it.
 //
 // Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
 // section 9: nothing classifies content or picks a style from keywords, and
@@ -92,7 +96,7 @@ import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type 
 import type { Confidence, Evidence } from "./evidence";
 import { existingStylePreferences, patternForLibrary3, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
-import { levelOf, liftWinners, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
+import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
@@ -285,13 +289,13 @@ type Pref = {
 
 /**
  * A retrieved item with what travels with it (`attached`: a technique's capability notes, a pattern's explanation),
- * before removal. `rank` is where it stands when something must go (RemovalUnit); `candidate` is the rank its style
- * value has in the conflicts, when it lends one (a chosen reference ranks project_instruction but its value is a
- * competitive_pattern). `tier` and `sub` are the pinned tie term: the library, then a structured order inside it
- * (for supporting text, free text may take part in `sub`). `constraints` are added when the unit is ranked or kept.
+ * before removal. `rank` is where it stands, in the conflicts and when something must go (RemovalUnit); `candidate`
+ * is present when it lends a style value, always at the unit's own rank. `chosen` (the person chose or named it),
+ * `tier` and `sub` are the pinned tie term: chosen first, then the library, then a structured order inside it (for
+ * supporting text, free text may take part in `sub`). `constraints` are added when the unit is ranked or kept.
  */
 type Unit = RemovalUnit & {
-  item: PackageItem; attached: PackageItem[]; tier: number; sub: number;
+  item: PackageItem; attached: PackageItem[]; chosen?: boolean; tier: number; sub: number;
   candidate?: { rank: ConflictRank; label: string };
   constraints?: Constraint[]; evidence?: Evidence[];
 };
@@ -577,9 +581,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     }
     unit({
       item: item("professional", "technique", prov, text, { ...(hasStyle ? { style: t.style } : {}), why: s.why.join("; ") }),
-      attached, constraints: own, evidence: t.evidence, tier: TIER.technique, sub: i,
-      // Named by the person: an explicit instruction for this video, value or not. Selected: by what it is. Otherwise supporting.
-      rank: s.named ? "project_instruction" : isSelected ? techniqueRank(t) : null,
+      attached, constraints: own, evidence: t.evidence, chosen: s.named, tier: TIER.technique, sub: i,
+      // Selected (named by the person, or by structured fit), value or not: ranks by its evidence, as its value does.
+      // Named puts it ahead of every unnamed item of that rank (the tie term). Otherwise supporting.
+      rank: isSelected ? techniqueRank(t) : null,
       capKey: isSelected ? null : "techniques",
       // A technique the editor cannot carry out lends no style value: it is shown, marked, and never promised.
       ...(hasStyle && s.exec.executable ? { candidate: { rank: techniqueRank(t), label: `Technique "${t.id}"` } } : {}),
@@ -608,10 +613,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const handle = r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id;
     unit({
       item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
-      constraints: own, tier: TIER.reference, sub: i,
-      // Chosen for this video: an explicit instruction for it, with or without usable characteristics. In the request's
-      // format with characteristics: a competitive pattern. Otherwise data (supporting).
-      rank: x.sel ? "project_instruction" : hasChars ? "competitive_pattern" : null,
+      constraints: own, chosen: x.sel === 1, tier: TIER.reference, sub: i,
+      // Chosen for this video, with or without usable characteristics, or in the request's format with them: a
+      // competitive pattern, as its values are (they are SOCIA's reading of it, not the person's words). Chosen puts it
+      // ahead of every unchosen item of that rank (the tie term). Otherwise data (supporting).
+      rank: x.sel || hasChars ? "competitive_pattern" : null,
       capKey: x.sel || hasChars ? null : "references",
       ...(hasChars ? { candidate: { rank: "competitive_pattern" as const, label: `Reference ${handle}` } } : {}),
     });
@@ -633,18 +639,19 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   if (guide) unit({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: "SOCIA's own guidance", evidence: "professional_principle", confidence: "medium" }, `SOCIA's own guidance (not a request from the person; their words and choices win): ${quote(guide, 600)}`), rank: null, tier: TIER.other, sub: 1 });
 
   // =====================================================================================
-  // The one total order, strongest first: rank; then the pinned tie term (mandatory first, the library, a structured
-  // order inside it; for supporting text the part first); then the id.
+  // The one total order, strongest first: rank; then the pinned tie term (mandatory first, then what the person chose
+  // or named, the library, a structured order inside it; for supporting text the part first); then the id.
   // =====================================================================================
   const order = [...units].sort((a, b) => levelOf(a) - levelOf(b)
     || Number(b.mandatory) - Number(a.mandatory)
+    || Number(!!b.chosen) - Number(!!a.chosen)
     || (levelOf(a) === SUPPORT_LEVEL ? SUPPORT_ORDER.indexOf(a.item.part) - SUPPORT_ORDER.indexOf(b.item.part) : 0)
     || a.tier - b.tier || a.sub - b.sub
     || (a.item.provenance.entryId ?? "").localeCompare(b.item.provenance.entryId ?? "") || a.item.text.localeCompare(b.item.text));
 
   // =====================================================================================
-  // Stage 2: resolve conflicts over everything retrieved. A candidate's tie term is its place in the total order, so
-  // conflicts and removal break ties the same way. Across levels, liftWinners (stage 3) keeps a winner above what it beat.
+  // Stage 2: resolve conflicts over everything retrieved. A candidate's rank is its unit's rank and its tie term is its
+  // place in the total order, so conflicts and removal rank and break ties the same way: a winner comes before what it beat.
   // =====================================================================================
   const valued = order.filter((u) => u.candidate && u.item.style);
   const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u) }));
@@ -652,13 +659,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // The paths each unit's value won (a decision's winner carries the item's own provenance object).
   const wins = new Map<Unit, string[]>();
   const winners = new Map<string, Unit | null>();
-  // The units whose values lost each path (a value a rejection struck included): never kept while that path's winner goes.
-  const losers = new Map<string, Unit[]>();
   for (const dec of resolution.decisions) {
     const u = valued.find((x) => x.item.provenance === dec.winner.provenance) ?? null;
     winners.set(dec.path, u);
     if (u) wins.set(u, [...(wins.get(u) ?? []), dec.path]);
-    losers.set(dec.path, dec.losers.map((l) => valued.find((x) => x.item.provenance === l.provenance)).filter((x): x is Unit => !!x));
   }
 
   // =====================================================================================
@@ -670,11 +674,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const invalidMaxChars = given === undefined || validMax ? null : String(given);
   const maxChars = validMax ? given : DEFAULT_MAX_CHARS;
   if (invalidMaxChars !== null) missing(`The context budget given (${invalidMaxChars}) is not a finite number of zero or more, so the default of ${DEFAULT_MAX_CHARS} characters was used.`, "maxChars");
-  // A unit's rank for removal can be above its value's rank (a chosen reference), so a value can lose to a unit that
-  // ranks lower for removal. Each winner moves up to the place of the highest unit it beat (liftWinners), so the budget
-  // never keeps a losing value while its winner goes. The conflicts above used the order before this move.
-  const removalOrder = liftWinners(order, winners, losers);
-  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(removalOrder, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners, losers);
+  const { kept, removed, mandatoryChars, overBudget } = removeFromBottom(order, { caps: { techniques: RETRIEVAL_CAPS.techniques, references: RETRIEVAL_CAPS.references, patterns: RETRIEVAL_CAPS.patterns }, maxChars }, winners);
 
   const roleOf = (u: Unit): BudgetOmission["role"] => wins.has(u) ? "winning_value" : u.candidate ? "losing_value" : u.rank ? "ranked_note" : "supporting";
   const CAP_WHAT: Record<string, string> = { techniques: "techniques listed for reference only", references: "references listed as data only", patterns: "patterns" };

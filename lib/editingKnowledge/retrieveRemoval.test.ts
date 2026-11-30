@@ -169,9 +169,9 @@ describe("regression 4: a chosen reference without usable characteristics outran
     expect(pkg.budget.omitted).toContainEqual(expect.objectContaining({ entryId: matched.id, rank: "competitive_pattern", role: "winning_value", wins: ["pacing.rhythm"], stage: "budget", reason: expect.stringMatching(/^character budget/) }));
     expect(pkg.budget.omitted).toContainEqual(expect.objectContaining({ entryId: dataOnly.id, rank: null, role: "supporting", stage: "budget" }));
     expect(pkg.budget.omitted.map((o) => o.entryId)).not.toContain(chosen.id);
-    // With no room at all it goes, recorded at its real rank (an instruction for this video), after everything below it.
+    // With no room at all it goes, recorded at its real rank (a reference: competitive_pattern, as the unchosen one), after everything below it.
     const none = await retrieveEditingContext({ ...input, maxChars: 0 }, d);
-    expect(none.budget.omitted).toContainEqual(expect.objectContaining({ entryId: chosen.id, rank: "project_instruction", role: "ranked_note", stage: "budget" }));
+    expect(none.budget.omitted).toContainEqual(expect.objectContaining({ entryId: chosen.id, rank: "competitive_pattern", role: "ranked_note", stage: "budget" }));
   });
 });
 
@@ -199,8 +199,9 @@ describe("regression 5: a technique the person named, with no value, outranks su
     expect(ids(pkg.parts.professional)).toEqual([named.id]);
     expect(pkg.budget.omitted.map((o) => [o.part, o.rank, o.role, o.stage])).toEqual(expect.arrayContaining(supporting.map((s) => [s.part, null, "supporting", "budget"])));
     expect(pkg.budget.omitted.map((o) => o.entryId)).not.toContain(named.id);
+    // With no room at all it goes, recorded at its real rank (a technique: its evidence, professional_principle).
     const none = await retrieveEditingContext({ ...input, maxChars: 0 }, d);
-    expect(none.budget.omitted).toContainEqual(expect.objectContaining({ entryId: named.id, rank: "project_instruction", role: "ranked_note", stage: "budget" }));
+    expect(none.budget.omitted).toContainEqual(expect.objectContaining({ entryId: named.id, rank: "professional_principle", role: "ranked_note", stage: "budget" }));
   });
 });
 
@@ -208,21 +209,21 @@ describe("regression 5: a technique the person named, with no value, outranks su
 // Regression 9: a chosen reference (or a named technique) whose value lost to a confirmed preference
 // ---------------------------------------------------------------------------
 
-describe("regression 9: an item that ranks as an instruction for this video but whose value lost never stays while the winner goes", () => {
-  // The chosen reference and the named technique rank project_instruction for removal; their values are a
-  // competitive pattern and a professional principle in the conflicts, so a confirmed preference beats them.
+describe("regression 9: a chosen reference or a named technique whose value lost never stays while the winner goes", () => {
+  // The chosen reference ranks competitive_pattern and the named technique professional_principle, in the conflicts and
+  // for removal alike, so the confirmed preference that beats them ranks above them and outlives them.
   const stated = prefOf("explicit", "TEST stated slow", { pacing: { rhythm: "slow" } });
   const chosen = refOf("chosen_fast", {
     characteristics: { pacing: { rhythm: "fast" } },
     observations: [{ fromSec: 0, toSec: 2, kind: "shot", text: "TEST a quick run of close shots of the counter", basis: "described" }],
   });
   const named = tech("test-quick-cut-opener", { pacing: { rhythm: "fast" } }, { name: "TEST quick cut opener", description: `TEST open on quick cuts, ${"one after another ".repeat(3)}` });
-  const cases: { label: string; loser: string; part: "competitive" | "professional"; input: RetrieveInput; d: RetrievalDeps }[] = [
-    { label: "chosen reference", loser: chosen.id, part: "competitive", input: { brandId: WS_A, format: "educational", referenceIds: [chosen.id], brief: { prompt: "a video" } }, d: deps({ prefs: [stated], refs: [chosen], techniques: [] }) },
-    { label: "named technique", loser: named.id, part: "professional", input: { brandId: WS_A, format: "educational", brief: { prompt: "use the test quick cut opener" } }, d: deps({ prefs: [stated], techniques: [named] }) },
+  const cases: { label: string; loser: string; lostAt: ConflictRank; part: "competitive" | "professional"; input: RetrieveInput; d: RetrievalDeps }[] = [
+    { label: "chosen reference", loser: chosen.id, lostAt: "competitive_pattern", part: "competitive", input: { brandId: WS_A, format: "educational", referenceIds: [chosen.id], brief: { prompt: "a video" } }, d: deps({ prefs: [stated], refs: [chosen], techniques: [] }) },
+    { label: "named technique", loser: named.id, lostAt: "professional_principle", part: "professional", input: { brandId: WS_A, format: "educational", brief: { prompt: "use the test quick cut opener" } }, d: deps({ prefs: [stated], techniques: [named] }) },
   ];
 
-  for (const { label, loser, part, input, d } of cases) {
+  for (const { label, loser, lostAt, part, input, d } of cases) {
     it(`${label}: the budget removes the losing value first, never the confirmed winner alone`, async () => {
       const full = await retrieveEditingContext({ ...input, maxChars: 1e9 }, d);
       const dec = decision(full, "pacing.rhythm")!;
@@ -237,7 +238,7 @@ describe("regression 9: an item that ranks as an instruction for this video but 
         const pkg = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + room }, d);
         expect(ids(pkg.parts.personal_dna), `${room}`).toEqual([stated.id]);
         expect(ids(pkg.parts[part]), `${room}`).toEqual([]);
-        expect(pkg.budget.omitted, `${room}`).toEqual([expect.objectContaining({ entryId: loser, rank: "project_instruction", role: "losing_value", wins: [], stage: "budget" })]);
+        expect(pkg.budget.omitted, `${room}`).toEqual([expect.objectContaining({ entryId: loser, rank: lostAt, role: "losing_value", wins: [], stage: "budget" })]);
         expect(pkg.decisions).toEqual(full.decisions);
       }
       // Room for both: both stay. No room: both go, the winner last.
@@ -245,6 +246,87 @@ describe("regression 9: an item that ranks as an instruction for this video but 
       expect([...ids(both.parts.personal_dna), ...ids(both.parts[part])]).toEqual([stated.id, loser]);
       const none = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars }, d);
       expect(none.budget.omitted.map((o) => o.entryId)).toEqual([stated.id, loser]);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Regression 10: the reviewer's case. A value that beat a chosen reference never lifts its item above a confirmed
+// preference or a named technique: removal is by real rank.
+// ---------------------------------------------------------------------------
+
+describe("regression 10: a winner over a chosen reference is removed by its real rank, not the reference's", () => {
+  const stated = prefOf("explicit", `TEST stated low energy ${"kept when approving ".repeat(3)}`, { audio: { energy: "low" } });
+  const named = tech("test-quick-cut-opener", { transitions: { frequency: "minimal" } }, { name: "TEST quick cut opener", description: `TEST open on quick cuts, ${"one after another ".repeat(4)}` });
+  const chosen = refOf("chosen_fast", {
+    characteristics: { pacing: { rhythm: "fast" } },
+    observations: [{ fromSec: 0, toSec: 2, kind: "shot", text: "TEST a quick run of close shots of the counter", basis: "described" }],
+  });
+  const winners: { label: string; id: string; rank: ConflictRank; d: RetrievalDeps }[] = [];
+  {
+    const observed = prefOf("observed", "TEST slow", { pacing: { rhythm: "slow" } });
+    winners.push({ label: "observed preference", id: observed.id, rank: "observed_preference", d: deps({ prefs: [stated, observed], refs: [chosen], techniques: [named] }) });
+    const principle = tech("test-slow", { pacing: { rhythm: "slow" } }, { name: "TEST slow", description: "TEST slow." });
+    winners.push({ label: "professional principle", id: principle.id, rank: "professional_principle", d: deps({ prefs: [stated], refs: [chosen], techniques: [named, principle] }) });
+  }
+  const input: RetrieveInput = { brandId: WS_A, format: "educational", referenceIds: [chosen.id], brief: { prompt: "use the test quick cut opener" } };
+
+  for (const w of winners) {
+    it(`${w.label}: never kept while the confirmed preference or the named technique goes, at any budget`, async () => {
+      // The ranks, from what each item is (not from retrieve.ts).
+      const RANK = new Map<string, ConflictRank>([[stated.id, "confirmed_preference"], [named.id, "professional_principle"], [chosen.id, "competitive_pattern"], [w.id, w.rank]]);
+      const full = await retrieveEditingContext({ ...input, maxChars: 1e9 }, w.d);
+      expect(decision(full, "pacing.rhythm")!.winner).toMatchObject({ rank: w.rank, value: "slow", provenance: { entryId: w.id } });
+      expect(decision(full, "pacing.rhythm")!.losers).toEqual([expect.objectContaining({ rank: "competitive_pattern", provenance: expect.objectContaining({ entryId: chosen.id }) })]);
+      const winnerItem = everyItem(full).find((i) => i.provenance.entryId === w.id)!;
+      const span = full.stats.chars - full.budget.mandatoryChars;
+      const rooms = [winnerItem.text.length, ...Array.from({ length: Math.ceil(span / 5) + 1 }, (_, k) => k * 5)];
+      let winnerAlone = 0;
+      for (const room of rooms) {
+        const pkg = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + room }, w.d);
+        const kept = everyItem(pkg).map((i) => i.provenance.entryId).filter((x): x is string => !!x && RANK.has(x));
+        const gone = pkg.budget.omitted.map((o) => o.entryId).filter((x): x is string => !!x && RANK.has(x));
+        const top = Math.min(...gone.map((x) => rankIndex(RANK.get(x)!)));
+        expect(kept.filter((x) => rankIndex(RANK.get(x)!) > top).map((x) => `${x} (${RANK.get(x)})`), `room ${room}`).toEqual([]);
+        if (kept.includes(w.id)) expect(kept, `room ${room}`).toEqual(expect.arrayContaining([stated.id, named.id]));
+        if (kept.includes(w.id) && gone.includes(chosen.id)) winnerAlone++;
+        expect(pkg.decisions).toEqual(full.decisions);
+      }
+      // The regime the reviewer named is reached: the winner kept, the chosen reference it beat removed.
+      expect(winnerAlone).toBeGreaterThan(0);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Regression 11: what the person chose or named comes first within its own rank
+// ---------------------------------------------------------------------------
+
+describe("regression 11: a chosen reference or a named technique comes before every unchosen item of its rank, in the conflicts and for removal", () => {
+  const cases: { label: string; first: string; second: string; rank: ConflictRank; input: RetrieveInput; d: RetrievalDeps }[] = [];
+  {
+    // A named technique whose evidence is a hypothesis, made for another format, against an inferred preference (also a hypothesis).
+    const namedGuess = tech("test-guess-fast", { pacing: { rhythm: "fast" } }, { name: "TEST guess fast", formats: ["pov"], evidenceClass: "hypothesis", description: "TEST guess." });
+    const inferred = prefOf("inferred", "TEST inferred slow", { pacing: { rhythm: "slow" } });
+    cases.push({ label: "named technique over an inferred preference", first: namedGuess.id, second: inferred.id, rank: "hypothesis", input: { brandId: WS_A, format: "educational", brief: { prompt: "try the test guess fast" } }, d: deps({ prefs: [inferred], techniques: [namedGuess] }) });
+  }
+  {
+    // A chosen reference against an unchosen one in the request's format with a shorter address (the address alone would put it second).
+    const picked = refOf("z_picked", { characteristics: { pacing: { rhythm: "fast" } } });
+    const other = refOf("a_other", { characteristics: { pacing: { rhythm: "slow" } } });
+    cases.push({ label: "chosen reference over an unchosen one", first: picked.id, second: other.id, rank: "competitive_pattern", input: { brandId: WS_A, format: "educational", referenceIds: [picked.id], brief: { prompt: "a video" } }, d: deps({ refs: [other, picked], techniques: [] }) });
+  }
+  for (const { label, first, second, rank, input, d } of cases) {
+    it(label, async () => {
+      const full = await retrieveEditingContext({ ...input, maxChars: 1e9 }, d);
+      expect(decision(full, "pacing.rhythm")!.winner, label).toMatchObject({ rank, provenance: { entryId: first } });
+      expect(decision(full, "pacing.rhythm")!.losers, label).toEqual([expect.objectContaining({ rank, provenance: expect.objectContaining({ entryId: second }) })]);
+      const len = (id: string) => everyItem(full).find((i) => i.provenance.entryId === id)!.text.length;
+      const pkg = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars + Math.max(len(first), len(second)) }, d);
+      expect(everyItem(pkg).map((i) => i.provenance.entryId).filter((x) => x === first || x === second), label).toEqual([first]);
+      // Both go at no room, each recorded at the one rank it has, the chosen one strongest.
+      const none = await retrieveEditingContext({ ...input, maxChars: full.budget.mandatoryChars }, d);
+      expect(none.budget.omitted.filter((o) => o.entryId === first || o.entryId === second).map((o) => [o.entryId, o.rank]), label).toEqual([[first, rank], [second, rank]]);
     });
   }
 });
@@ -318,7 +400,7 @@ const OBJECTIVES = ["TEST grow real estate leads", "TEST grow restaurant visits"
 const OBS = (count: number) => Array.from({ length: count }, (_, k) => ({ fromSec: k, toSec: k + 1, kind: "shot" as const, text: `TEST observation ${k} ${"of a careful shot ".repeat(1 + (k % 3))}`, basis: "described" as const }));
 
 /** What the item is, from how the generator made it: an oracle that does not read retrieve.ts. */
-type Expected = { rank: ConflictRank | null; mandatory: boolean; protected: boolean; value: { rank: ConflictRank; style: StyleSpec } | null };
+type Expected = { rank: ConflictRank | null; mandatory: boolean; protected: boolean; chosen: boolean; value: { rank: ConflictRank; style: StyleSpec } | null };
 
 type Case = {
   input: RetrieveInput; prefs: Preference[]; techniques: Technique[]; refs: ReferenceVideo[]; patterns: BrandPattern[]; detail: unknown;
@@ -356,7 +438,7 @@ function generate(seed: number): Case {
   const excluded = new Set<string>();
   const rejections: StyleSpec[] = [];
   const name = (base: string) => `${base}${" and a longer name".repeat(r.int(4))}`;
-  const put = (id: string, rank: ConflictRank | null, o: Partial<Expected> = {}) => oracle.set(id, { rank, mandatory: false, protected: false, value: null, ...o });
+  const put = (id: string, rank: ConflictRank | null, o: Partial<Expected> = {}) => oracle.set(id, { rank, mandatory: false, protected: false, chosen: false, value: null, ...o });
 
   // Library 1: every kind, with the ones that must not be retrieved.
   const prefs: Preference[] = [];
@@ -415,7 +497,8 @@ function generate(seed: number): Case {
     const nm = `TEST named ${NAME_WORDS[i - 1]} ${seed}`;
     const t = tech(`test-named-${seed}-${i}`, r.chance(0.5) ? {} : styleOf(r, 1), { name: nm, formats: r.pick([["pov"], ["educational"], []]), evidenceClass: r.pick(["professional_principle", "hypothesis"] as const), description: `TEST named ${"technique ".repeat(1 + r.int(8))}` });
     techniques.push(t); namedNames.push(nm);
-    put(t.id, "project_instruction", { protected: true, value: lends(t) ? { rank: techRank(t), style: t.style } : null });
+    // One rank per item: a named technique ranks as a technique (its evidence), value or not; naming it is the tie term.
+    put(t.id, techRank(t), { protected: true, chosen: true, value: lends(t) ? { rank: techRank(t), style: t.style } : null });
   }
   const refOnly: string[] = [];
   for (let i = r.int(13); i > 0; i--) {
@@ -440,7 +523,8 @@ function generate(seed: number): Case {
       ? { availability: metadataOnly, industry: industry(), limitations: [`TEST private account ${"only the title could be read ".repeat(1 + r.int(3))}`] }
       : { characteristics: style, format: kind === "other_format" ? "pov" : "educational", industry: industry(), observations: OBS(r.int(4)) });
     refs.push(x); chosenIds.push(x.id);
-    put(x.id, "project_instruction", { protected: true, value: Object.keys(style).length ? { rank: "competitive_pattern", style } : null });
+    // One rank per item: a chosen reference ranks as a reference (competitive_pattern), value or not; choosing it is the tie term.
+    put(x.id, "competitive_pattern", { protected: true, chosen: true, value: Object.keys(style).length ? { rank: "competitive_pattern", style } : null });
   }
   for (let i = r.int(5); i > 0; i--) {
     const style = styleOf(r, 2);
@@ -484,9 +568,9 @@ const sortedCount = (xs: string[]) => [...xs].sort();
 
 /** Everything the rules say, checked together for one package (`cut`) against the same request with no budget (`full`). */
 function checkPackage(c: Case, full: EditingContextPackage, cut: EditingContextPackage, label: string) {
-  const SUPPORT: Expected = { rank: null, mandatory: false, protected: false, value: null };
+  const SUPPORT: Expected = { rank: null, mandatory: false, protected: false, chosen: false, value: null };
   const expOf = (i: PackageItem): Expected => {
-    if (MANDATORY_PARTS.includes(i.part)) return { rank: "project_instruction", mandatory: true, protected: true, value: null };
+    if (MANDATORY_PARTS.includes(i.part)) return { rank: "project_instruction", mandatory: true, protected: true, chosen: false, value: null };
     if (!i.provenance.entryId) return SUPPORT;
     const e = c.oracle.get(i.provenance.entryId);
     if (!e) throw new Error(`${label}: retrieved something the generator did not make or must be left out: ${i.provenance.entryId}`);
@@ -554,30 +638,36 @@ function checkPackage(c: Case, full: EditingContextPackage, cut: EditingContextP
     if (!w || !c.oracle.has(w)) continue;
     for (const l of d.losers) if (l.provenance.entryId && l.provenance.entryId !== w && !struckBy(l.rank, d.path, l.value)) beat.push({ path: d.path, winner: w, loser: l.provenance.entryId });
   }
-  // Where an item stands for removal: its rank, lifted to the level of any item whose value it beat (until nothing moves).
-  const lifted = new Map<string, number>();
-  const levelFor = (id: string | undefined, rank: ConflictRank | null) => (id && lifted.has(id) ? Math.min(lifted.get(id)!, level(rank)) : level(rank));
-  for (let moved = true; moved;) {
-    moved = false;
-    for (const b of beat) {
-      const lw = levelFor(b.winner, c.oracle.get(b.winner)!.rank), ll = levelFor(b.loser, c.oracle.get(b.loser)?.rank ?? null);
-      if (ll < lw) { lifted.set(b.winner, ll); moved = true; }
-    }
-  }
-
-  // The invariant: no kept item stands below a removed item, across kinds, value or not, winner or loser. Where an item
-  // stands is its rank, or the level of an item whose value it beat when that is higher (a winner is never removed
-  // before what it beat).
+  // The invariant, by real rank only: no kept item has a rank below a removed item's, across every kind, value or not,
+  // winner or loser, chosen or not. Nothing is lifted.
   const removed = cut.budget.omitted.filter((o) => o.role !== "attached");
   const kept = everyItem(cut).filter((i) => !isAttached(i) && !expOf(i).mandatory);
   if (removed.length && kept.length) {
-    const top = Math.min(...removed.map((o) => levelFor(o.entryId, o.rank)));
-    expect(kept.filter((i) => levelFor(i.provenance.entryId, expOf(i).rank) > top).map((i) => `${i.provenance.entryId ?? i.part} (${expOf(i).rank ?? "supporting"})`), `${label}: kept below a removed item`).toEqual([]);
+    const top = Math.min(...removed.map((o) => level(expOm(o).rank)));
+    expect(kept.filter((i) => level(expOf(i).rank) > top).map((i) => `${i.provenance.entryId ?? i.part} (${expOf(i).rank ?? "supporting"})`), `${label}: kept below a removed item`).toEqual([]);
+  }
+  // At one rank, what the person chose or named comes first: it is never removed while an unchosen item of its rank stays.
+  for (const o of removed) {
+    if (!o.entryId || !expOm(o).chosen) continue;
+    expect(kept.filter((i) => !expOf(i).chosen && expOf(i).rank === expOm(o).rank).map((i) => i.provenance.entryId), `${label}: unchosen kept over chosen ${o.entryId}`).toEqual([]);
+  }
+  // One rank per item: every value in the decisions competed at its item's own rank.
+  for (const d of cut.decisions) for (const x of [d.winner, ...d.losers]) {
+    const e = x.provenance.entryId ? c.oracle.get(x.provenance.entryId) : undefined;
+    if (e) expect(x.rank, `${label}: ${x.provenance.entryId} competes at its own rank`).toBe(e.rank);
+  }
+
+  const removedIds = new Set(removed.map((o) => o.entryId).filter(Boolean));
+  const keptIds = new Set(everyItem(cut).filter((i) => !isAttached(i)).map((i) => i.provenance.entryId).filter(Boolean));
+  // A kept winner never outlives a removed item of a higher rank; and when the winner, or anything ranked above it, is
+  // removed, what it beat is removed too.
+  const higherRemoved = (id: string) => removed.some((o) => level(expOm(o).rank) < level(c.oracle.get(id)!.rank));
+  for (const b of beat) {
+    expect(keptIds.has(b.winner) && higherRemoved(b.winner), `${label}: winner ${b.winner} of ${b.path} kept while a higher-ranked item was removed`).toBe(false);
+    if (removedIds.has(b.winner) || higherRemoved(b.winner)) expect(keptIds.has(b.loser), `${label}: ${b.loser} kept with the value that lost ${b.path} to ${b.winner}`).toBe(false);
   }
 
   // No kept item carries a value that lost a path whose winning item was removed.
-  const removedIds = new Set(removed.map((o) => o.entryId).filter(Boolean));
-  const keptIds = new Set(everyItem(cut).filter((i) => !isAttached(i)).map((i) => i.provenance.entryId).filter(Boolean));
   expect(beat.filter((b) => removedIds.has(b.winner) && keptIds.has(b.loser)).map((b) => `${b.loser} kept with the value that lost ${b.path} to removed ${b.winner}`), `${label}: losing value kept`).toEqual([]);
 
   // No path is won by a value ranking below a removed item's value for that path (a value a rejection struck lost to the rejection).
@@ -601,7 +691,7 @@ const rankedContent = (c: Case, pkg: EditingContextPackage) => ({
 
 describe("6. property: generated packages keep every removal rule together", () => {
   it("600 seeded cases, every kind of item, budgets from 0 to very large, shuffled loaders, varied free text", async () => {
-    const seen = { lifted: 0, winnerOverLoserRemoved: 0, capped: 0, rankedRemoved: 0, protectedRemoved: 0, overBudget: 0, winnerRemoved: 0, noteRemoved: 0, manyConfirmed: 0, manyTemporary: 0, chosenNone: 0, namedNoValue: 0, zero: 0, huge: 0, rankedKeptOverSupport: 0 };
+    const seen = { chosenLost: 0, chosenLoserRemovedWinnerKept: 0, winnerAndLoserRemoved: 0, capped: 0, rankedRemoved: 0, protectedRemoved: 0, overBudget: 0, winnerRemoved: 0, noteRemoved: 0, manyConfirmed: 0, manyTemporary: 0, chosenNone: 0, namedNoValue: 0, zero: 0, huge: 0, rankedKeptOverSupport: 0 };
     for (let seed = 1; seed <= 600; seed++) {
       const c = generate(seed);
       const r = rng(seed * 7919);
@@ -625,11 +715,13 @@ describe("6. property: generated packages keep every removal rule together", () 
       expect(rankedContent(c, vFull), `seed ${seed} free text, full`).toEqual(rankedContent(c, full));
 
       const om = cut.budget.omitted.filter((o) => o.role !== "attached");
-      // A winner that ranks below, for removal, an item it beat (a chosen reference or a named technique that lost).
-      const lostAbove = cut.decisions.filter((d) => d.winner.provenance.entryId && c.oracle.get(d.winner.provenance.entryId)).some((d) =>
-        d.losers.some((l) => l.provenance.entryId && level(c.oracle.get(l.provenance.entryId)?.rank ?? null) < level(c.oracle.get(d.winner.provenance.entryId!)!.rank)));
-      if (lostAbove) seen.lifted++;
-      if (lostAbove && om.some((o) => o.role === "losing_value" && o.rank === "project_instruction")) seen.winnerOverLoserRemoved++;
+      // A chosen reference or a named technique whose value lost (the case d8bcd721 lifted the winner for), and how removal met it.
+      const pairs = cut.decisions.filter((d) => d.winner.provenance.entryId && c.oracle.get(d.winner.provenance.entryId))
+        .flatMap((d) => d.losers.filter((l) => l.provenance.entryId && c.oracle.get(l.provenance.entryId)).map((l) => ({ w: d.winner.provenance.entryId!, l: l.provenance.entryId! })));
+      const omIds = new Set(om.map((o) => o.entryId));
+      if (pairs.some((p) => c.oracle.get(p.l)!.chosen)) seen.chosenLost++;
+      if (pairs.some((p) => c.oracle.get(p.l)!.chosen && omIds.has(p.l) && !omIds.has(p.w))) seen.chosenLoserRemovedWinnerKept++;
+      if (pairs.some((p) => omIds.has(p.l) && omIds.has(p.w))) seen.winnerAndLoserRemoved++;
       if (om.some((o) => o.stage === "cap")) seen.capped++;
       if (om.some((o) => o.rank)) seen.rankedRemoved++;
       if (om.some((o) => o.entryId && c.oracle.get(o.entryId)?.protected)) seen.protectedRemoved++;
