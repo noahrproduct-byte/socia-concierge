@@ -2,6 +2,7 @@
 
 Phase 2 of the personalized editor (plan: `docs/plans/personalized-editor/phase-02-plan.md`).
 This folder describes what is built. PR 1 builds the storage, the shared shapes and the data access.
+PR 2 adds the seed and the capability map; PR 3 retrieval and conflict resolution.
 Nothing here is read by the AI editor yet (PR 4 wires it in behind `EDITING_KNOWLEDGE=1`).
 
 ## The three libraries
@@ -170,12 +171,132 @@ capabilities a technique lists plus those its style needs (`STYLE_CAPABILITY`) a
 missing (the technique must not be promised), partial and verify (promised only with the limit
 said). An id the map does not know counts as missing.
 
+## Retrieval
+
+`lib/editingKnowledge/retrieve.ts`, `retrieveEditingContext(input, deps)`. One call gathers what the
+three libraries know for one edit, for one brand, as a labelled package (`EditingContextPackage` in
+`types.ts`). Deterministic: no AI call, no vector store, no new service. The libraries are small, so
+structured filters plus word overlap in TypeScript are enough.
+
+1. **Filters decide what can apply.** Every per-brand row must belong to the requested brand (the
+   store filters by workspace and owner; retrieval drops any row of another brand again). Techniques:
+   active, made for the request's format, platform and industry when they name any (an empty list means
+   all), in the asked categories. Preferences: active; scoped to formats or platforms only when the
+   request names one of them; temporary ones only for their own project. References: not outdated, not
+   made in another format (a reference the person chose is always kept).
+2. **Ordering decides what fits.** Structured matches first (made for this format, industry, platform,
+   objective), then the number of words shared with the request, under hard caps (8 preferences, 5
+   techniques, 5 references, 3 patterns) and a character budget (4,000 by default). An entry that
+   matches nothing and shares no word is left out. Word overlap only decides inclusion; it never sets a
+   style value.
+3. **The budget** keeps the person's words and settings, the project's instruction, the objective and
+   the platform whole and always. Then the first item of every part, so one library cannot crowd out
+   another, then the rest in order, each only if it fits whole. SOCIA's guidance gives way first.
+
+What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
+
+| Input | Package part | Kind |
+| --- | --- | --- |
+| `brief.prompt` (the person's words) | `customer_instructions` | `customer_instruction` |
+| `brief.chosen` (settings the person chose) | `customer_instructions`, labelled as settings | `customer_instruction` |
+| `projectOverrides` (structured by the caller) | `customer_instructions`, "For this project only" | `customer_instruction` |
+| `brief.expanded`, `brief.guide` (SOCIA's) | `socia_guidance` | `internal_guidance` |
+| footage summary, transcript | `footage_analysis`, `dialogue`, quoted | `data` |
+| industry, audience | `brand` | `data` |
+| preferences, incl. the existing style | `personal_dna` | `preference` |
+| techniques | `professional` | `technique` |
+| references, patterns, explanations | `competitive`, quoted | `data` |
+| objective, platform | `business_objectives`, `platform_requirements` | `requirement` |
+| what a technique needs that the editor lacks | `capabilities` | `capability` |
+
+`BriefParts` is defined locally with the same shape as `lib/studioClips/briefParts.ts` (PR #441, not
+merged). Words from SOCIA's guidance never order retrieval. Nothing reads words into a style: an explicit
+instruction for this project arrives already structured as `projectOverrides`. The content format comes
+from the request (or footage understanding, passed in by the caller); the brand's industry informs
+relevance and never sets the format. Asset roles are passed through and counted nowhere, so alternative
+takes add no weight.
+
+The five decision sections are always present. Phase 2 fills `creativeDirection` (personal,
+professional and competitive items) and `businessObjective` (passed through); `footageUnderstanding`,
+`contentClassification` and `editingExecution` are empty with the reason.
+
+`stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
+`chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
+techniques plus the seed, 200 preferences, 300 references): 22 items, 3,280 characters, 2 to 9 ms on a
+laptop. Through the store on PGlite (44 entries): 21 items, 3,879 characters, about 7 ms.
+
+A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
+svc, { patternScope })` builds the loaders over the store; tests pass their own.
+
+### Existing style, read not copied
+
+`lib/editingKnowledge/existingStyle.ts` reads the brand's existing style from `brand_detail` at
+retrieval time, without writing it to `editing_preferences`:
+
+- `video.sheet`: the style sheet the person approved (a sheet is only saved on approval). Its direction
+  choices are translated field to field (pace calm = rhythm slow, transitions cuts = hard cuts, minimal);
+  choices with no place in the schema (music mood, what leads) and the notes are carried as words.
+- `video.brand.style`: the brand's video style, saved by an owner or Admin (text box, font, caption style).
+- `videoStyle`: the look read from the account's own Reels. Its identity (font, text colour, palette,
+  logo) is confirmed only once `confirmed_at` is set; its measured pacing stays an observation.
+
+Every such item is kind `observed`; confidence is `confirmed` only where the person approved or
+confirmed it. The provenance names the field (`brand_detail.video.sheet.direction.pace`).
+
+Patterns come from `lib/editPatterns/store.ts` `loadPatterns` (the brand's scan patterns and the study
+patterns). Each becomes an observed-facts item and, when there is one, a separate explanation item
+labelled as a hypothesis that does not show cause. An explanation stored as "measured" is read as a
+hypothesis.
+
+### Relative performance
+
+`lib/editingKnowledge/performance.ts`. Absolute numbers, relative performance, engagement and recency are
+separate fields. The baseline is the `lib/postResults.ts` rule: the median of the account's own posts,
+at least `MIN_SAMPLE` (5). Above the usual from 1.3 times, below it under 0.7 (the thresholds of
+`lib/postVerdicts.ts`). Without a baseline the class is `unknown` and the limitation is stated. Every
+performance line ends with "How a video performed does not show that any editing choice in it caused the
+result."
+
+## Conflicts
+
+`lib/editingKnowledge/conflicts.ts`. Every source that carries a style value is a candidate with a rank
+on the ladder (`CONFLICT_PRIORITY` in `types.ts`, brief section 15), strongest first:
+
+1. Security, technical feasibility and authorised capabilities (the capability map).
+2. Explicit instructions for this project: `projectOverrides` and temporary preferences for this project.
+3. Mandatory brand requirements (none are stored yet in Phase 2; the rank is kept).
+4. Confirmed preferences: stated by the customer, or approved (the style sheet, a confirmed video style).
+5. Professional principles: Library 2 techniques (a technique whose evidence is only a hypothesis ranks 8).
+6. Observed preferences.
+7. Competitive patterns: the characteristics of reference videos.
+8. Unconfirmed hypotheses, including inferred preferences.
+
+Conflicts are resolved one style path at a time (`pacing.rhythm`, `typography.background`), so a
+project can change the pace and keep the brand's text look. Each path records the winner, the losers
+that said something else, the rule and why (`StyleDecision`), so the editor can explain the choice.
+At the same rank the entry scoped to this format comes first, then the newer one.
+
+- A path whose editor capability is `none` (for example `typography.position`, no free text position)
+  has no winner: the decision names the capability and a constraint says it cannot be set.
+- A technique the editor cannot carry out (`canExecute` finds a missing capability) is shown, marked
+  "Not executable", lends no style value, and adds an `unsupported_capability` constraint.
+- A rejected preference is not a candidate. It becomes an `avoid` constraint, and every weaker
+  candidate with the rejected value loses to it. An explicit instruction for this project still wins.
+- A reference SOCIA could not see contributes no visual value, whatever its record claims; a
+  `missing_data` constraint says so.
+
+The brief's two examples, as tests:
+
+- The customer asked for clean white text with no background (a confirmed preference); a competitor's
+  reference uses black caption boxes. `typography.background` goes to the customer's `{kind: "none"}`
+  by rule 4, the reference's box is listed as the loser (`retrieve.test.ts` test E, and through the
+  store in `supabase/tests/editingKnowledgeRetrieve.test.ts`).
+- The customer usually prefers slow cinematic editing but asks for a fast promotional video for this
+  project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
+  (`retrieve.test.ts` test F).
+
 ## Future
 
-- PR 2 (this): the seed and the capability map, above.
-- PR 3: retrieval (`retrieve.ts`), conflict resolution (`conflicts.ts`), relative performance
-  (`performance.ts`), reading the existing style sheet and `videoStyle` as preferences. The conflict
-  order is fixed in `types.ts` (`CONFLICT_PRIORITY`); the conflicts section of this file comes with it.
 - PR 4: the context block, the editor wiring behind the flag, and the admin page.
 - Later phases: style extraction, reference analysis jobs (statuses are ready; no job runs now) and
-  learning from results.
+  learning from results. Mandatory brand requirements need a place to be stored before rank 3 can win.
