@@ -140,9 +140,36 @@ After deploy, in the Supabase SQL editor: `edit-patterns.sql` (if it was never r
 `editing-knowledge.sql`. Both are safe to re-run. They need the workspace and team files
 (`workspaces.sql`, `team.sql`, `security-hardening.sql`), which production already has.
 
-## Future (not built in PR 1)
+Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing-knowledge.sql`.
 
-- PR 2: the seed of curated techniques and the capability map (`capabilities.ts`).
+## Library 2 seed
+
+`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's first 25 techniques, each citing where it
+comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
+2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
+food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
+Product Reveal example. Nothing in it is new knowledge.
+
+`supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
+`seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
+the file and the seed differ. The SQL overwrites a stored technique only when its seed version is
+higher than the one it last took (`editing_techniques.seed_version`), so re-running changes
+nothing, an admin's correction stays until the seed itself is revised, and a technique an admin
+made outside the seed is never touched. Every overwrite is a new version with the old one in the
+history.
+
+## Capability map
+
+`lib/editingKnowledge/capabilities.ts` says what the editor can really do, from the Chapter 1
+audit and the code at `ce233cce` (each entry has a `path:line`): `full`, `partial` (with its
+limit), `none`, or `verify` (code exists, not checked). `canExecute(technique)` gathers the
+capabilities a technique lists plus those its style needs (`STYLE_CAPABILITY`) and sorts them into
+missing (the technique must not be promised), partial and verify (promised only with the limit
+said). An id the map does not know counts as missing.
+
+## Future
+
+- PR 2 (this): the seed and the capability map, above.
 - PR 3: retrieval (`retrieve.ts`), conflict resolution (`conflicts.ts`), relative performance
   (`performance.ts`), reading the existing style sheet and `videoStyle` as preferences. The conflict
   order is fixed in `types.ts` (`CONFLICT_PRIORITY`); the conflicts section of this file comes with it.

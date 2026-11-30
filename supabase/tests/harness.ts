@@ -67,6 +67,7 @@ export const MIGRATIONS = [
   "perks.sql",
   "edit-patterns.sql",
   "editing-knowledge.sql",
+  "editing-knowledge-seed.sql",
 ];
 
 const SUPABASE_STANDIN = `
