@@ -1,7 +1,9 @@
 // Retrieval through the store on the real migrations (PGlite): the libraries
 // are read with each brand's own context (store.ts filters plus row-level
 // security), the seed techniques from editing-knowledge-seed.sql, the existing
-// style from workspaces.brand_detail and the patterns from edit_patterns.
+// style from brand_detail where the brandWorkspace seam keeps it (the owner's
+// profiles row for a default brand, the workspace row for a second brand) and
+// the patterns from edit_patterns (patternStore.ts).
 //
 // Covers test B's isolation through retrieval, test C through the store, and
 // the TEST Brand A / TEST Brand B demonstration items 2 to 6:
@@ -18,6 +20,7 @@ import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { createPreference, saveReference, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { retrieveEditingContext, storeDeps, type RetrieveInput } from "@/lib/editingKnowledge/retrieve";
+import { loadBrandPatterns } from "@/lib/editingKnowledge/patternStore";
 import { PACKAGE_PARTS, PART_KINDS, type EditingContextPackage, type PreferenceInput, type ReferenceInput } from "@/lib/editingKnowledge/types";
 
 let db: Db;
@@ -27,6 +30,7 @@ let B: BrandCtx;
 let svc: any;
 const SCOPE_A = `${U.A}:TEST`;
 const SCOPE_B = `${U.B}:TEST`;
+const SCOPE_O = `${U.O}:TEST`;
 const P1 = "11111111-5555-4000-8000-000000000001";
 
 const stated = { kind: "explicit", confidence: "confirmed", source: "TEST customer instruction", isSynthetic: true } as const;
@@ -58,14 +62,21 @@ const CINEMATIC_RESTAURANT: Omit<RetrieveInput, "brandId"> = {
 };
 
 // The PGlite test client runs one statement at a time, so the loaders run in turn here; the app's HTTP client runs them together.
+const sheet = (look: string, note: string) => ({ video: { sheet: { direction: { look }, notes: [note], cutPauses: false, sources: ["TEST"], at: "2026-11-28T10:00:00.000Z" } } });
 const depsFor = (ctx: BrandCtx, scope: string) => ({ ...storeDeps(ctx, svc, { patternScope: scope }), sequential: true });
 const items = (pkg: EditingContextPackage) => PACKAGE_PARTS.flatMap((p) => pkg.parts[p]);
 
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
+  // WA and WB are default brands, so their brand fields are on the owners' profiles rows (lib/context.ts brandWorkspace).
+  // A stale copy on WA's workspace row must never be read.
   await db.exec(`
-    update public.workspaces set name = 'TEST Brand A', brand_detail = '${JSON.stringify({ video: { sheet: { direction: { look: "cinematic" }, notes: ["TEST A: warm light"], cutPauses: false, sources: ["TEST"], at: "2026-11-28T10:00:00.000Z" } } })}'::jsonb where id = '${W.WA}';
-    update public.workspaces set name = 'TEST Brand B', brand_detail = '${JSON.stringify({ video: { sheet: { direction: { look: "bright" }, notes: ["TEST B: punchy colour"], cutPauses: true, sources: ["TEST"], at: "2026-11-28T10:00:00.000Z" } } })}'::jsonb where id = '${W.WB}';`);
+    update public.workspaces set name = 'TEST Brand A', brand_detail = '${JSON.stringify(sheet("bright", "TEST A stale workspace copy"))}'::jsonb where id = '${W.WA}';
+    update public.workspaces set name = 'TEST Brand B' where id = '${W.WB}';
+    update public.profiles set brand_detail = '${JSON.stringify(sheet("cinematic", "TEST A: warm light"))}'::jsonb where user_id = '${U.A}';
+    update public.profiles set brand_detail = '${JSON.stringify(sheet("bright", "TEST B: punchy colour"))}'::jsonb where user_id = '${U.B}';
+    update public.profiles set brand_detail = '${JSON.stringify(sheet("cinematic", "TEST O default brand sheet"))}'::jsonb where user_id = '${U.O}';
+    update public.workspaces set brand_detail = '${JSON.stringify(sheet("bright", "TEST O second brand sheet"))}'::jsonb where id = '${W.W2}';`);
   A = { client: pgClient(db, { role: "authenticated", uid: U.A }), ownerId: U.A, workspace: { id: W.WA } };
   B = { client: pgClient(db, { role: "authenticated", uid: U.B }), ownerId: U.B, workspace: { id: W.WB } };
   svc = pgClient(db, { role: "service_role" });
@@ -78,6 +89,17 @@ beforeAll(async () => {
       `insert into public.edit_patterns (scope, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations)
        values ($1, $2, $3, 'scan', 'food', 'food_reel', 'instagram', $4, 'TEST pattern', '{}'::jsonb, array['restaurant'], '[]'::jsonb, '{"reels":4,"accounts":3,"measured":3,"medianMultiplier":2.1}'::jsonb, 'medium', array['TEST record'])`,
       [scope, ws, `scan:test-${who}`, `TEST ${who} finished dish first`],
+    );
+  }
+  // A's pattern carries the Phase 2 columns, so they can be seen to load.
+  await db.query(`update public.edit_patterns set explanation = 'TEST A: the dish is the reason people stop', explanation_basis = 'hypothesis', contradictions = $1::jsonb where key = 'scan:test-A'`,
+    [JSON.stringify([{ url: "https://www.instagram.com/reel/TEST_against/", account: "TEST_against", platform: "instagram", multiplier: 0.4, views: 900 }])]);
+  // One owner, two brands, one scope: a row stored for W2 sits in the same scope as W1's.
+  for (const [ws, who] of [[W.W1, "W1"], [W.W2, "W2"]]) {
+    await db.query(
+      `insert into public.edit_patterns (scope, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations)
+       values ($1, $2, $3, 'scan', 'food', 'food_reel', 'instagram', $4, 'TEST pattern', '{}'::jsonb, array['any'], '[]'::jsonb, '{"reels":4,"accounts":3,"measured":3,"medianMultiplier":2.1}'::jsonb, 'medium', array['TEST record'])`,
+      [SCOPE_O, ws, `scan:test-${who}`, `TEST ${who} pattern`],
     );
   }
 }, 180_000);
@@ -109,6 +131,8 @@ describe("TEST Brand A and TEST Brand B", () => {
     expect(namesA.some((t) => t.includes("TEST A: warm light"))).toBe(true);
     expect(namesB.some((t) => t.startsWith("TEST B selective word highlight"))).toBe(true);
     expect(namesB.some((t) => t.includes("TEST B: punchy colour"))).toBe(true);
+    // A default brand's style is read from the profile, never the workspace row's stale copy.
+    expect(JSON.stringify(a)).not.toContain("TEST A stale workspace copy");
     expect(JSON.stringify(a)).not.toMatch(/TEST B|TEST_b_/);
     expect(JSON.stringify(b)).not.toMatch(/TEST A|TEST_a_/);
     // The sheet item names its source field and is confirmed (the person approved it); it is not copied into a table.
@@ -190,5 +214,61 @@ describe("test B through retrieval: the store's brand filter is a wall", () => {
     const pkg = await retrieveEditingContext({ brandId: W.WA, ...CINEMATIC_RESTAURANT }, depsFor(A, SCOPE_A));
     console.log(`[retrieval, PGlite] considered ${pkg.stats.considered}, returned ${pkg.stats.returned}, context ${pkg.stats.chars} chars, ${pkg.stats.latencyMs} ms`);
     expect(pkg.stats.returned).toBeLessThan(pkg.stats.considered);
+  });
+});
+
+describe("the default brand's style follows the brandWorkspace seam", () => {
+  const O = (ws: string): BrandCtx => ({ client: pgClient(db, { role: "authenticated", uid: U.O }), ownerId: U.O, workspace: { id: ws } });
+
+  it("a default brand reads brand_detail from the owner's profile; a second brand from its workspace row", async () => {
+    const def = await storeDeps(O(W.W1), svc, { patternScope: null }).loadBrandDetail();
+    expect(def!.workspaceId).toBe(W.W1);
+    expect(JSON.stringify(def!.detail)).toContain("TEST O default brand sheet");
+    const second = await storeDeps(O(W.W2), svc, { patternScope: null }).loadBrandDetail();
+    expect(second!.workspaceId).toBe(W.W2);
+    expect(JSON.stringify(second!.detail)).toContain("TEST O second brand sheet");
+    expect(JSON.stringify(second!.detail)).not.toContain("TEST O default brand sheet");
+  });
+
+  it("the default brand's profile style reaches the package as its preference, and decides", async () => {
+    const pkg = await retrieveEditingContext({ brandId: W.W1 }, depsFor(O(W.W1), SCOPE_O));
+    expect(pkg.parts.personal_dna.some((i) => i.text.includes("TEST O default brand sheet"))).toBe(true);
+    expect(pkg.decisions.find((d) => d.path === "color.grade")!.winner.value).toMatch(/^Cinematic/);
+    expect(JSON.stringify(pkg)).not.toContain("TEST O second brand sheet");
+  });
+});
+
+describe("Library 3's pattern loader (patternStore.ts)", () => {
+  it("another brand's workspace-scoped pattern in the same scope never reaches this brand", async () => {
+    const w1 = await loadBrandPatterns(svc, SCOPE_O, W.W1);
+    const scanned = w1.filter((p) => p.source === "scan");
+    expect(scanned.map((p) => p.technique)).toEqual(["TEST W1 pattern"]);
+    expect(scanned[0]).toMatchObject({ workspaceId: W.W1, explanationBasis: "hypothesis", contradictions: [] });
+    expect(typeof scanned[0].id).toBe("string");
+    expect(w1.some((p) => p.source === "study")).toBe(true);
+    const w2 = await loadBrandPatterns(svc, SCOPE_O, W.W2);
+    expect(w2.filter((p) => p.source === "scan").map((p) => p.technique)).toEqual(["TEST W2 pattern"]);
+    // Through retrieval too.
+    const pkg = await retrieveEditingContext({ brandId: W.W1 }, depsFor({ client: pgClient(db, { role: "authenticated", uid: U.O }), ownerId: U.O, workspace: { id: W.W1 } }, SCOPE_O));
+    expect(pkg.parts.competitive.some((i) => i.text.includes("TEST W1 pattern"))).toBe(true);
+    expect(JSON.stringify(pkg)).not.toContain("TEST W2 pattern");
+  });
+
+  it("the Phase 2 columns load: the contradictions count and the explanation, labelled as a possible reason", async () => {
+    const pkg = await retrieveEditingContext({ brandId: W.WA, industry: "restaurant" }, depsFor(A, SCOPE_A));
+    const pat = pkg.parts.competitive.find((i) => i.provenance.library === "patterns" && i.text.includes("TEST A finished dish first"))!;
+    expect(pat.text).toContain("1 videos went against it");
+    expect(pat.provenance.entryId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(pkg.parts.competitive.some((i) => i.text.startsWith("Possible reason for scan:test-A (hypothesis, not measured") && i.text.includes("TEST A: the dish is the reason people stop"))).toBe(true);
+  });
+
+  it("a read error is surfaced, so the package says the library could not be read", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const broken: any = { select: () => broken, eq: () => broken, order: () => broken, then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "TEST edit_patterns outage" } }).then(ok) };
+    const svcBroken = { from: (t: string) => (t === "edit_patterns" ? broken : svc.from(t)) };
+    await expect(loadBrandPatterns(svcBroken, SCOPE_A, W.WA)).rejects.toThrow("TEST edit_patterns outage");
+    const pkg = await retrieveEditingContext({ brandId: W.WA, ...CINEMATIC_RESTAURANT }, { ...storeDeps(A, svcBroken, { patternScope: SCOPE_A }), sequential: true });
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringContaining("Competitive patterns (edit_patterns) could not be read (TEST edit_patterns outage)") }));
+    expect(pkg.parts.competitive.some((i) => i.provenance.library === "patterns")).toBe(false);
   });
 });

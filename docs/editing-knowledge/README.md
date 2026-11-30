@@ -176,22 +176,35 @@ said). An id the map does not know counts as missing.
 `lib/editingKnowledge/retrieve.ts`, `retrieveEditingContext(input, deps)`. One call gathers what the
 three libraries know for one edit, for one brand, as a labelled package (`EditingContextPackage` in
 `types.ts`). Deterministic: no AI call, no vector store, no new service. The libraries are small, so
-structured filters plus word overlap in TypeScript are enough.
+structured filters in TypeScript are enough. Nothing classifies content or picks a style from keywords
+(docs/editor/CREATIVE_DECISIONS.md R7, R9 and section 9).
 
 1. **Filters decide what can apply.** Every per-brand row must belong to the requested brand (the
-   store filters by workspace and owner; retrieval drops any row of another brand again). Techniques:
-   active, made for the request's format, platform and industry when they name any (an empty list means
-   all), in the asked categories. Preferences: active; scoped to formats or platforms only when the
-   request names one of them; temporary ones only for their own project. References: not outdated, not
-   made in another format (a reference the person chose is always kept).
-2. **Ordering decides what fits.** Structured matches first (made for this format, industry, platform,
-   objective), then the number of words shared with the request, under hard caps (8 preferences, 5
-   techniques, 5 references, 3 patterns) and a character budget (4,000 by default). An entry that
-   matches nothing and shares no word is left out. Word overlap only decides inclusion; it never sets a
-   style value.
-3. **The budget** keeps the person's words and settings, the project's instruction, the objective and
-   the platform whole and always. Then the first item of every part, so one library cannot crowd out
-   another, then the rest in order, each only if it fits whole. SOCIA's guidance gives way first.
+   store filters by workspace and owner; retrieval drops any row of another brand again). Preferences
+   and techniques: active; scoped to formats or platforms only when the request names one of them (with
+   no format in the request, everything made for particular formats is left out and a `missing_data`
+   constraint says the format is unknown); techniques in the asked categories; temporary preferences only
+   for their own project. References: not outdated, not made in another format (a reference the person
+   chose is always kept).
+2. **Only a selected technique lends style values.** A technique is selected by structured fit: made
+   for the format the request (or footage understanding) names, made for the request's platform, in a
+   technique category the caller asked for, or made for the objective the caller gave. Or the person's
+   own words (`brief.prompt`, `brief.chosen`) name it: its whole name or its id as words ("product
+   reveal", "hero shot first"), two words at least, as a phrase. That is the narrow R7 case of
+   recognising an explicit instruction; near words ("reveal the product") are not naming it, and a
+   named technique applies whatever its format scope because the person asked for it. Only a selected
+   technique's style values become decision candidates.
+3. **Industry and words only order.** The brand's industry and the words a technique shares with the
+   person's words, objective, industry and format order what is listed, after the selected ones. A
+   technique listed for those reasons alone is shown "Reference only", without its style values, and
+   never reaches the decisions. The footage description, the audience, SOCIA's guidance and fuller
+   version, transcripts and reference text order nothing and select nothing. Hard caps: 8 preferences, 5
+   techniques, 5 references, 3 patterns; a character budget of 4,000 by default.
+4. **The budget** keeps the person's words and settings, the project's instruction, the objective and
+   the platform whole and always: the person's words are never shortened, and when they are long the
+   other parts are dropped first (the package can then be over the budget). Then the first item of every
+   part, so one library cannot crowd out another, then the rest in order, each only if it fits whole.
+   SOCIA's guidance gives way first.
 
 What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
 
@@ -201,6 +214,7 @@ What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
 | `brief.chosen` (settings the person chose) | `customer_instructions`, labelled as settings | `customer_instruction` |
 | `projectOverrides` (structured by the caller) | `customer_instructions`, "For this project only" | `customer_instruction` |
 | `brief.expanded`, `brief.guide` (SOCIA's) | `socia_guidance` | `internal_guidance` |
+| `instruction` without `brief` (author unknown) | not used; a `missing_data` constraint says so | |
 | footage summary, transcript | `footage_analysis`, `dialogue`, quoted | `data` |
 | industry, audience | `brand` | `data` |
 | preferences, incl. the existing style | `personal_dna` | `preference` |
@@ -210,7 +224,8 @@ What goes where (docs/editor/CREATIVE_DECISIONS.md section 2):
 | what a technique needs that the editor lacks | `capabilities` | `capability` |
 
 `BriefParts` is defined locally with the same shape as `lib/studioClips/briefParts.ts` (PR #441, not
-merged). Words from SOCIA's guidance never order retrieval. Nothing reads words into a style: an explicit
+merged). Words from SOCIA's guidance never order retrieval. `brief.prompt` is the only way in for the
+person's words: a bare `instruction` has no author, so it is never carried as theirs. Nothing reads words into a style: an explicit
 instruction for this project arrives already structured as `projectOverrides`. The content format comes
 from the request (or footage understanding, passed in by the caller); the brand's industry informs
 relevance and never sets the format. Asset roles are passed through and counted nowhere, so alternative
@@ -222,11 +237,13 @@ professional and competitive items) and `businessObjective` (passed through); `f
 
 `stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
 `chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
-techniques plus the seed, 200 preferences, 300 references): 22 items, 3,280 characters, 2 to 9 ms on a
-laptop. Through the store on PGlite (44 entries): 21 items, 3,879 characters, about 7 ms.
+techniques plus the seed, 200 preferences, 300 references): 22 items, 3,275 characters, about 10 ms on a
+laptop. Through the store on PGlite (44 entries): 21 items, 3,967 characters, about 20 ms.
 
 A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
-svc, { patternScope })` builds the loaders over the store; tests pass their own.
+svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`
+loader follows the `brandWorkspace` seam of `lib/context.ts`: a default brand's style is the owner's
+`profiles.brand_detail`, a second brand's is its workspace row's.
 
 ### Existing style, read not copied
 
@@ -240,11 +257,17 @@ retrieval time, without writing it to `editing_preferences`:
 - `videoStyle`: the look read from the account's own Reels. Its identity (font, text colour, palette,
   logo) is confirmed only once `confirmed_at` is set; its measured pacing stays an observation.
 
-Every such item is kind `observed`; confidence is `confirmed` only where the person approved or
-confirmed it. The provenance names the field (`brand_detail.video.sheet.direction.pace`).
+A style the person approved (the sheet, the brand video style) or confirmed (`videoStyle` with
+`confirmed_at`) is kind `explicit`, confidence `confirmed` (brief section 4: "directly requested or
+confirmed it"). What SOCIA only read (an unconfirmed `videoStyle`, the measured pacing) is kind `observed`
+with the observation rule's lower confidence. The provenance names the field
+(`brand_detail.video.sheet.direction.pace`).
 
-Patterns come from `lib/editPatterns/store.ts` `loadPatterns` (the brand's scan patterns and the study
-patterns). Each becomes an observed-facts item and, when there is one, a separate explanation item
+Patterns come from `lib/editingKnowledge/patternStore.ts` `loadBrandPatterns` (the brand's scan
+patterns and the study patterns). It reads the Phase 2 columns (`id`, `workspace_id`, `contradictions`,
+`explanation`, `explanation_basis`), keeps only rows stored for no brand or for this brand (a scope can
+hold another of the owner's brands' rows), and throws on a read error so the package says so.
+`lib/editPatterns/store.ts` `loadPatterns` is unchanged for its own callers. Each becomes an observed-facts item and, when there is one, a separate explanation item
 labelled as a hypothesis that does not show cause. An explanation stored as "measured" is read as a
 hypothesis.
 

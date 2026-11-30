@@ -1,19 +1,40 @@
 // The retrieval engine (brief section 14): one call that gathers what the three
 // libraries know for one edit, for one brand, and hands back a compact,
 // labelled package. Deterministic, no AI call, no vector store: the libraries
-// are small, so structured filters plus word overlap in TypeScript are enough.
+// are small, so structured filters in TypeScript are enough.
 //
 // How an entry gets in:
 //   1. Structured filters decide what CAN apply: the brand (workspace id) on
 //      every per-brand row, status, the content format, the platform, the
-//      industry, the categories asked for, and for temporary preferences the
-//      project.
-//   2. What is left is ordered by structured matches first (an entry made for
-//      this format, industry, platform or objective), then by how many words it
-//      shares with the request, and cut at hard caps (RETRIEVAL_CAPS) and a
-//      character budget. Word overlap only decides what is INCLUDED. It never
-//      sets a style value: values come from the entries themselves, and
+//      categories asked for, for temporary preferences the project, and for
+//      patterns (which carry no style value) the industry.
+//   2. What is left is ordered and cut at hard caps (RETRIEVAL_CAPS) and a
+//      character budget. Values come from the entries themselves, and
 //      conflicts between them are resolved by conflicts.ts.
+//
+// Which techniques may lend a style value (CREATIVE_DECISIONS.md R7, R9 and
+// section 9: nothing classifies content or picks a style from keywords, and
+// the business category never sets the format):
+//   - A technique's style values become decision candidates only when the
+//     technique is SELECTED: by structured fit (made for the format the
+//     request or footage understanding names, made for the request's platform,
+//     in a technique category the caller asked for, or made for an objective
+//     the caller gave), or because the person's own words (brief.prompt,
+//     brief.chosen) name it explicitly. Naming means the technique's whole
+//     name or its id as words ("product reveal", "hero shot first") appears in
+//     their words, two words at least: the narrow R7 case of recognising an
+//     explicit instruction. A technique the person names applies whatever its
+//     format scope, because they asked for it.
+//   - With no format in the request, a technique made for particular formats
+//     is left out, as a preference is (R10), and the package says the format
+//     is unknown. The same holds for platforms.
+//   - The brand's industry and the words a technique shares with the person's
+//     words only ORDER what is listed. A technique listed for those reasons
+//     alone is shown for reference, without its style values, and never
+//     reaches the decisions.
+//   - The footage description, the audience, SOCIA's guidance and fuller
+//     version, transcripts and reference text order nothing and select
+//     nothing.
 //
 // What the request is made of (docs/editor/CREATIVE_DECISIONS.md, R1 to R4,
 // R6, R7, R9 to R14):
@@ -23,7 +44,8 @@
 //     `expanded` and `guide` become SOCIA guidance items, never customer
 //     instructions, and their words never order retrieval.
 //   - An explicit instruction for this project arrives already structured, as
-//     projectOverrides. Nothing here reads words into a style.
+//     projectOverrides. Apart from a technique the person names (above),
+//     nothing here reads words into a style.
 //   - The content format comes from the request (or footage understanding,
 //     passed in by the caller as `format`). The brand's industry informs which
 //     knowledge is relevant; it never sets the format.
@@ -36,8 +58,7 @@
 //     say why they are empty. There is no classifier here.
 
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
-import { loadPatterns as loadEditPatterns } from "@/lib/editPatterns/store";
-import type { EditPattern } from "@/lib/editPatterns/types";
+import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
 import { rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
@@ -47,7 +68,7 @@ import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "
 import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
   type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest, type ItemKind,
-  type PackageItem, type PackagePart, type PatternRecord, type Preference, type Provenance, type ReferenceVideo, type Technique,
+  type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
 
@@ -59,7 +80,12 @@ import {
 export type BriefParts = { prompt: string | null; expanded?: string | null; chosen?: string | null; guide?: string | null };
 
 export type RetrieveInput = EditingContextRequest & {
-  /** The brief's parts. When given, `prompt` is the person's words and `instruction` is not read. */
+  /**
+   * The brief's parts. `prompt` is the only way to pass the person's own
+   * words. A bare `instruction` (no brief) is not used: nothing says who wrote
+   * it, so it cannot be carried as the person's words, and the package says it
+   * was left out.
+   */
   brief?: BriefParts | null;
   /** What is said in the footage, with or without timings. Data only. */
   transcript?: string | null;
@@ -84,11 +110,12 @@ export type RetrievalDeps = {
   loadPreferences: () => Promise<Preference[]>;
   loadTechniques: () => Promise<Technique[]>;
   loadReferences: () => Promise<ReferenceVideo[]>;
-  loadPatterns: () => Promise<(EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis">>)[]>;
+  loadPatterns: () => Promise<BrandPattern[]>;
   /**
    * The brand's brand_detail (the style sheet, the brand's video style and
    * videoStyle) with the workspace it was read from, so its preferences carry
-   * the brand they belong to, not the one the request names.
+   * the brand they belong to, not the one the request names. For the default
+   * brand it is the owner's profile row's (lib/context.ts brandWorkspace).
    */
   loadBrandDetail: () => Promise<{ workspaceId: string; detail: unknown } | null>;
   /** Run the loaders one after another instead of together (a client that runs one statement at a time, like the PGlite test client). Default false. */
@@ -103,7 +130,11 @@ export type RetrievalDeps = {
  * Loaders over the store for one brand. Per-brand reads use the brand context
  * (every query filtered by workspace and owner, store.ts); techniques and the
  * pattern library use the service-role client. patternScope is the brand's
- * niche scan scope (lib/context.ts nicheScopeId).
+ * niche scan scope (lib/context.ts nicheScopeId); patterns are read with
+ * patternStore.ts, which keeps only this brand's rows and throws on errors.
+ * brand_detail follows the brandWorkspace seam of lib/context.ts: a default
+ * brand's brand fields live on the owner's profiles row, a second brand's on
+ * its workspace row.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string | null }): RetrievalDeps {
@@ -116,21 +147,43 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
     loadPreferences: () => unwrap(listPreferences(ctx)),
     loadTechniques: () => unwrap(listTechniques(svc)),
     loadReferences: () => unwrap(listReferences(ctx)),
-    loadPatterns: () => loadEditPatterns(svc, opts.patternScope),
+    loadPatterns: () => loadBrandPatterns(svc, opts.patternScope, ctx.workspace?.id ?? null),
     loadBrandDetail: async () => {
       const ws = ctx.workspace?.id;
       if (!ws || !ctx.ownerId) return null;
-      const { data, error } = await ctx.client.from("workspaces").select("id, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
+      const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
       if (error) throw new Error(error.message);
-      const row = data as { id: string; brand_detail?: unknown } | null;
-      return row ? { workspaceId: row.id, detail: row.brand_detail ?? null } : null;
+      const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
+      if (!row) return null;
+      if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
+      // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
+      const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
+      if (prof.error) throw new Error(prof.error.message);
+      return { workspaceId: row.id, detail: (prof.data as { brand_detail?: unknown } | null)?.brand_detail ?? null };
     },
   };
 }
 
 // ---------------------------------------------------------------------------
-// Words (ordering only)
+// Words (ordering only) and the person's naming of a technique (R7)
 // ---------------------------------------------------------------------------
+
+/** Lowercase words separated by single spaces, for phrase matching. */
+const phraseText = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * The narrow R7 case: does the person's own text name this technique? Only the
+ * technique's whole name or its id as words counts, two words at least, as a
+ * phrase in their words. Returns the phrase named, or null.
+ */
+export function namedBy(personText: string, t: Pick<Technique, "id" | "name">): string | null {
+  if (!personText) return null;
+  const hay = ` ${personText} `;
+  for (const phrase of [phraseText(t.name), phraseText(t.id)]) {
+    if (phrase.split(" ").length >= 2 && hay.includes(` ${phrase} `)) return phrase;
+  }
+  return null;
+}
 
 const STOP = new Set(("the and for with this that from into our your their you they them have has was were are its it's not but all any can " +
   "will just than then there here what when where which who why how make made making edit edits editing video videos reel reels clip clips " +
@@ -238,14 +291,22 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const missing = (text: string, source: string) => constraints.push({ kind: "missing_data", text, provenance: { library: "request", source, evidence: "missing", confidence: "unknown" } });
 
   // The person's words and what SOCIA wrote, apart.
-  const prompt = clean(input.brief ? input.brief.prompt : input.instruction);
+  // Only brief.prompt is the person's words. A bare instruction has no author, so it is left out and said (N4).
+  const prompt = clean(input.brief?.prompt);
   const chosen = clean(input.brief?.chosen);
   const expanded = clean(input.brief?.expanded);
   const guide = clean(input.brief?.guide);
+  if (!input.brief && clean(input.instruction)) {
+    missing("An instruction came without the brief's parts, so who wrote it is unknown. It was not used as the person's words or for anything else; pass the person's words as brief.prompt.", "instruction");
+  }
 
-  // Words that may order retrieval: the person's, the settings they chose, and the request's own fields. Never SOCIA's guidance.
-  const reqWords = contentWords(prompt, chosen, input.objective, input.audience, input.footageSummary, industry, format?.replace(/_/g, " "));
+  // Words that may ORDER what is listed: the person's, the settings they chose, and the request's objective, industry and format.
+  // Never SOCIA's guidance, the footage description, the audience, transcripts or reference text. Words select nothing.
+  const reqWords = contentWords(prompt, chosen, input.objective, industry, format?.replace(/_/g, " "));
   const objectiveWords = contentWords(input.objective);
+  // The person's own text, for recognising a technique they name (R7).
+  // Each text apart (" | " never appears in a phrase), so a name cannot run from one into the other.
+  const personText = [prompt, chosen].filter((x): x is string => !!x).map(phraseText).join(" | ");
 
   const load = async <T>(what: string, f: () => Promise<T[]>): Promise<T[]> => {
     try { return await f(); } catch (e) {
@@ -300,29 +361,43 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   ).slice(0, RETRIEVAL_CAPS.preferences);
 
   // ---- Library 2: techniques ---------------------------------------------
-  type Scored = { t: Technique; structured: number; words: string[]; why: string[]; exec: Executability };
+  // `fit` is structured fit or the person naming it: only then are its style values decision candidates.
+  // `industry` and `words` order the list and nothing else.
+  type Scored = { t: Technique; fit: number; industry: boolean; words: string[]; why: string[]; exec: Executability };
   const scored: Scored[] = [];
+  let leftOutForFormat = 0;
   for (const t of techniques) {
     if (t.status !== "active") continue;
-    if (format && t.formats.length && !t.formats.includes(format)) continue;
-    if (platform && t.platforms.length && !t.platforms.includes(platform)) continue;
-    if (industry && t.industries.length && !industryMatches(t.industries, industry)) continue;
     if (input.techniqueCategories?.length && !input.techniqueCategories.includes(t.category)) continue;
+    const named = namedBy(personText, t);
+    if (!named) {
+      // Scoped to formats or platforms: applies only when the request names one of them, as for preferences (R10).
+      if (t.formats.length && (!format || !t.formats.includes(format))) { if (!format) leftOutForFormat++; continue; }
+      if (t.platforms.length && (!platform || !t.platforms.includes(platform))) continue;
+    }
     const why: string[] = [];
-    let structured = 0;
-    if (format && t.formats.includes(format)) { structured += 3; why.push(`made for the ${format.replace(/_/g, " ")} format`); }
-    if (industry && t.industries.length && industryMatches(t.industries, industry)) { structured += 2; why.push(`made for ${industry}`); }
-    if (platform && t.platforms.includes(platform)) { structured += 1; why.push(`made for ${PLATFORM_NAME[platform]}`); }
+    let fit = 0;
+    if (named) { fit += 4; why.push(`named by the person ("${named}")`); }
+    if (format && t.formats.includes(format)) { fit += 3; why.push(`made for the ${format.replace(/_/g, " ")} format`); }
+    if (platform && t.platforms.includes(platform)) { fit += 1; why.push(`made for ${PLATFORM_NAME[platform]}`); }
+    if (input.techniqueCategories?.length) { fit += 1; why.push(`in a category asked for (${t.category.replace(/_/g, " ")})`); }
     const obj = overlap(objectiveWords, contentWords(t.objectives));
-    if (obj.length) { structured += 1; why.push(`objective: ${obj.join(", ")}`); }
+    if (obj.length) { fit += 1; why.push(`made for the objective asked for: ${obj.join(", ")}`); }
+    const ind = !!industry && t.industries.length > 0 && industryMatches(t.industries, industry);
+    if (ind) why.push(`made for ${industry} (this orders the list; it selects nothing)`);
     const words = overlap(reqWords, contentWords(t.name, t.description, t.purpose, t.useCases, t.objectives, t.industries, t.category.replace(/_/g, " "), t.examples.map((e) => `${e.title} ${e.text}`).join(" ")));
     if (words.length) why.push(`shares the words ${words.slice(0, 6).join(", ")}`);
-    // Nothing structured and no shared word: not relevant to this request.
-    if (!structured && !words.length) continue;
-    scored.push({ t, structured, words, why, exec: canExecute(t) });
+    // Neither selected nor related by industry or words: not relevant to this request.
+    if (!fit && !ind && !words.length) continue;
+    if (!fit) why.push("listed for reference only: not selected by format, platform, a category or objective asked for, or the person's words, so its values are not applied");
+    scored.push({ t, fit, industry: ind, words, why, exec: canExecute(t) });
   }
-  scored.sort((a, b) => b.structured - a.structured || b.words.length - a.words.length || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
+  scored.sort((a, b) => b.fit - a.fit || Number(b.industry) - Number(a.industry) || b.words.length - a.words.length
+    || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
   const keptTechniques = scored.slice(0, RETRIEVAL_CAPS.techniques);
+  if (!format && leftOutForFormat) {
+    missing(`The content format is unknown: the request named none and none is assumed (the brand's industry does not set it). ${leftOutForFormat} technique${leftOutForFormat === 1 ? "" : "s"} made for particular formats ${leftOutForFormat === 1 ? "was" : "were"} left out.`, "format");
+  }
 
   // ---- Library 3: references ---------------------------------------------
   const selected = new Set(input.referenceIds ?? []);
@@ -359,8 +434,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const drafts: Draft[] = [];
   const requestProv = (source: string, evidence: Provenance["evidence"], confidence: Confidence): Provenance => ({ library: "request", source, evidence, confidence });
 
-  if (prompt) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quote(prompt, 4000)}`) });
-  if (chosen) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quote(chosen, 4000)}`) });
+  // The person's words and choices are never shortened. They are mandatory, so when they are long the budget drops other parts first.
+  if (prompt) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quote(prompt, Infinity)}`) });
+  if (chosen) drafts.push({ mandatory: true, item: item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quote(chosen, Infinity)}`) });
   let overrides: StyleSpec | null = null;
   if (input.projectOverrides && Object.keys(input.projectOverrides).length) {
     const parsed = styleSpec.safeParse(input.projectOverrides);
@@ -402,9 +478,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     const note = !s.exec.executable
       ? ` Not executable in SOCIA's editor: needs ${s.exec.missing.map((g) => g.id).join(", ")}.`
       : s.exec.fully ? "" : ` Executable with limits: ${[...s.exec.partial, ...s.exec.verify].map((g) => g.id).join(", ")}.`;
-    const text = `${t.name}: ${short(t.description, 180)}${t.avoidCases[0] ? ` Avoid when: ${short(t.avoidCases[0], 100)}.` : ""}${note}`;
+    const selected = s.fit > 0;
+    const text = `${t.name}: ${short(t.description, 180)}${t.avoidCases[0] ? ` Avoid when: ${short(t.avoidCases[0], 100)}.` : ""}${note}${selected ? "" : " Reference only."}`;
     const prov: Provenance = { library: "techniques", entryId: t.id, version: t.version, source: t.evidence[0]?.source ?? "SOCIA editing knowledge", evidence: t.evidenceClass, confidence: t.confidence };
-    const hasStyle = Object.keys(t.style ?? {}).length > 0;
+    // Only a selected technique carries its values (see the header); one listed for reference carries none.
+    const hasStyle = selected && Object.keys(t.style ?? {}).length > 0;
     drafts.push({
       // A technique the editor cannot carry out lends no style value: it is shown, marked, and never promised.
       ...(hasStyle && s.exec.executable ? { style: { rank: techniqueRank(t), label: `Technique "${t.id}"`, order: i } } : {}),

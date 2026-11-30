@@ -87,8 +87,12 @@ export function readPerformance(
   let rate: number | null = m.engagementRate ?? null;
   let basis: string | null = rate != null ? "engagement rate as the platform reported it" : null;
   if (rate == null && views != null && views > 0 && (m.likes != null || m.comments != null)) {
-    rate = ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saves ?? 0)) / views;
-    basis = "the reported likes, comments, shares and saves divided by views";
+    // Only the interactions the platform reported are added, and the basis names only those: one not reported is unknown, not zero.
+    const reported = (["likes", "comments", "shares", "saves"] as const).filter((k) => typeof m[k] === "number");
+    rate = reported.reduce((n, k) => n + (m[k] as number), 0) / views;
+    const names = reported.length === 1 ? reported[0] : `${reported.slice(0, -1).join(", ")} and ${reported[reported.length - 1]}`;
+    const notReported = (["shares", "saves"] as const).filter((k) => !reported.includes(k));
+    basis = `the reported ${names} divided by views${notReported.length ? ` (${notReported.join(" and ")} not reported, so not counted)` : ""}`;
   }
   const engagement = { rate, basis, limitation: rate == null ? "No engagement rate: the platform did not report one, nor the interactions and views to work it out." : null };
 
@@ -116,5 +120,5 @@ export function performanceLine(p: PerformanceRead): string {
   if (p.engagement.rate != null) parts.push(`engagement ${(p.engagement.rate * 100).toFixed(1)}%`);
   if (p.recency.limitation) parts.push(p.recency.limitation);
   if (!parts.length) return "No performance numbers are available.";
-  return `${parts.join("; ")}. ${NO_CAUSATION}`;
+  return `${parts.join("; ").replace(/\.$/, "")}. ${NO_CAUSATION}`;
 }

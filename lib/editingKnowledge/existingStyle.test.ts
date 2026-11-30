@@ -19,34 +19,36 @@ const videoStyle = (confirmed_at: string | null) => ({
 });
 
 describe("existing personal style as preferences", () => {
-  it("an approved style sheet: kind observed, confidence confirmed, provenance naming the field", () => {
+  it("an approved style sheet: kind explicit, confidence confirmed, provenance naming the field", () => {
     const prefs = existingStylePreferences({ video: { sheet: { direction: { pace: "calm", transitions: "cuts", music: "upbeat" }, notes: ["Warm light, close shots"], cutPauses: true, sources: ["TEST"], at: AT } } }, WS);
     const pace = prefs.find((p) => p.id === "brand_detail.video.sheet.direction.pace")!;
-    expect(pace).toMatchObject({ kind: "observed", confidence: "confirmed", category: "pacing", value: { pacing: { rhythm: "slow" } }, confirmedAt: AT, workspaceId: WS });
+    expect(pace).toMatchObject({ kind: "explicit", confidence: "confirmed", category: "pacing", value: { pacing: { rhythm: "slow" } }, confirmedAt: AT, workspaceId: WS });
     expect(pace.source).toBe("brand_detail.video.sheet.direction.pace (approved 2026-11-28)");
     expect(prefs.find((p) => p.id === "brand_detail.video.sheet.direction.transitions")!.value).toEqual({ transitions: { preferred: ["cut"], frequency: "minimal" } });
     // Music mood has no place in the schema: carried as words with the notes, not invented as a value.
     const notes = prefs.find((p) => p.id === "brand_detail.video.sheet.notes")!;
-    expect(notes).toMatchObject({ value: null, confidence: "confirmed" });
+    expect(notes).toMatchObject({ value: null, kind: "explicit", confidence: "confirmed" });
     expect(notes.text).toBe("Music mood: Upbeat; Warm light, close shots; Cut every pause");
     for (const p of prefs) if (p.value) expect(styleSpec.safeParse(p.value).success).toBe(true);
   });
 
-  it("a video style read but not confirmed is never confirmed", () => {
+  it("a video style read but not confirmed is never confirmed: observed, with a lower confidence", () => {
     const prefs = existingStylePreferences({ videoStyle: videoStyle(null) }, WS);
     expect(prefs.length).toBeGreaterThan(0);
     expect(prefs.every((p) => p.confidence !== "confirmed" && p.kind === "observed")).toBe(true);
+    // Three of the account's own Reels: the observation rule's confidence, below confirmed.
+    expect(new Set(prefs.map((p) => p.confidence))).toEqual(new Set(["medium"]));
     expect(prefs.find((p) => p.category === "typography")!.evidence[0].kind).toBe("inferred");
   });
 
   it("a confirmed video style: what the person confirmed is confirmed; what SOCIA measured stays an observation", () => {
     const prefs = existingStylePreferences({ videoStyle: videoStyle(AT) }, WS);
     const typo = prefs.find((p) => p.id === "brand_detail.videoStyle.identity.type")!;
-    expect(typo).toMatchObject({ confidence: "confirmed", value: { typography: { font: { category: "sans", proportions: "condensed", match: "approximation" }, color: "#ffffff" } } });
+    expect(typo).toMatchObject({ kind: "explicit", confidence: "confirmed", value: { typography: { font: { category: "sans", proportions: "condensed", match: "approximation" }, color: "#ffffff" } } });
     expect(prefs.find((p) => p.id === "brand_detail.videoStyle.identity.palette")!.value).toEqual({ color: { brandColors: ["#111111", "#ffffff", "#ffd400"] } });
     expect(prefs.find((p) => p.id === "brand_detail.videoStyle.identity.logo")!.value).toEqual({ composition: { logo: { use: true, slot: "top" } } });
     const pace = prefs.find((p) => p.id === "brand_detail.videoStyle.measured.own")!;
-    expect(pace).toMatchObject({ confidence: "medium", value: { pacing: { cutsPerMin: { min: 15, max: 15 }, durationSec: { min: 22, max: 22 } } } });
+    expect(pace).toMatchObject({ kind: "observed", confidence: "medium", value: { pacing: { cutsPerMin: { min: 15, max: 15 }, durationSec: { min: 22, max: 22 } } } });
     expect(pace.evidence[0].kind).toBe("measured");
     // Competitors' structure is not the brand's own style.
     expect(JSON.stringify(prefs)).not.toContain("TEST competitor hook");
@@ -56,7 +58,7 @@ describe("existing personal style as preferences", () => {
     const prefs = existingStylePreferences({ video: { brand: { style: { font: "anton", accent: "#5b4bd6", textBox: "dark", captions: { position: "middle", size: "l", box: true, uppercase: true, preset: "boxed", highlight: "#ffd60a" } }, width: 1080, height: 1920 } } }, WS);
     expect(prefs.find((p) => p.category === "typography")!.value).toEqual({ typography: { background: { kind: "box", color: "#000000", opacity: 0.72 }, font: { category: "display", match: "exact", supportedFontId: "anton" } } });
     expect(prefs.find((p) => p.category === "captions")!.value).toEqual({ captions: { style: "boxed", background: { kind: "box" }, case: "upper", placement: { slot: "middle" } } });
-    expect(prefs.every((p) => p.confidence === "confirmed")).toBe(true);
+    expect(prefs.every((p) => p.kind === "explicit" && p.confidence === "confirmed")).toBe(true);
   });
 
   it("nothing stored, or something malformed, gives nothing", () => {

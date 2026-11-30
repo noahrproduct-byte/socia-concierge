@@ -12,6 +12,9 @@ import { P1, P2, WS_A, WS_B, deps, metadataOnly, pref, ref, seedTechniques, seen
 const ids = (pkg: EditingContextPackage) => pkg.parts.professional.map((i) => i.provenance.entryId);
 const decision = (pkg: EditingContextPackage, path: string) => pkg.decisions.find((d) => d.path === path);
 const everyItem = (pkg: EditingContextPackage) => PACKAGE_PARTS.flatMap((p) => pkg.parts[p]);
+/** Decisions any technique took part in, as winner or loser. */
+const techniqueDecisions = (pkg: EditingContextPackage) => pkg.decisions.filter((d) => [d.winner, ...d.losers].some((x) => x.provenance.library === "techniques"));
+const FOOD_AND_POV = ["hero-shot-first", "process-bookends", "pov-premise-line", "sound-of-the-action", "product-reveal", "one-action-shown-whole"];
 
 /** Every item sits in a part that allows its kind (rule 1 of Noah's scope). */
 function expectBoundaries(pkg: EditingContextPackage) {
@@ -275,12 +278,18 @@ describe("information boundaries", () => {
     expectBoundaries(pkg);
   });
 
-  it("the brand's industry does not set the content format (R9)", async () => {
+  it("the brand's industry does not set the content format, and decides no style (R9)", async () => {
+    // The founder probe: a restaurant brand, the person's words about the founder, no format.
     const forRestaurantFormat = pref(WS_A, { ...stated, category: "pacing", name: "TEST food prep pace", value: { pacing: { rhythm: "steady" } }, formats: ["restaurant"] });
     const pkg = await retrieveEditingContext({ brandId: WS_A, industry: "restaurant", brief: { prompt: "our founder talks about why we opened" } }, deps({ prefs: [forRestaurantFormat] }));
     expect(pkg.parts.personal_dna).toEqual([]);
+    // No food or POV technique decides anything: not the structure, the opening shot, its length or the text slot.
+    for (const id of FOOD_AND_POV) expect(ids(pkg), id).not.toContain(id);
+    expect(techniqueDecisions(pkg)).toEqual([]);
+    for (const path of ["storytelling.structure", "storytelling.opening", "shots.opening", "pacing.openingShotSec", "typography.slot", "hooks.kinds"]) expect(decision(pkg, path), path).toBeUndefined();
+    // The package says the format is unknown.
     expect(pkg.sections.contentClassification).toMatchObject({ status: "empty", emptyReason: expect.stringContaining("the brand's industry does not set it") });
-    expect(pkg.parts.professional.every((i) => !/format/.test(i.why ?? ""))).toBe(true);
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringMatching(/^The content format is unknown: .* techniques made for particular formats were left out\./) }));
     expect(pkg.parts.brand[0].text).toContain("it does not set the content format");
     // A talking-head video for a restaurant brand gets no food-preparation format techniques.
     const talking = await retrieveEditingContext({ brandId: WS_A, industry: "restaurant", format: "talking_head", brief: { prompt: "our founder talks about the pasta" } }, deps());
@@ -337,16 +346,83 @@ describe("information boundaries", () => {
     expect(d.losers[0].rank).toBe("competitive_pattern");
   });
 
-  it("word overlap orders entries but never sets a value: the same entries give the same values whatever the words", async () => {
-    const a = await retrieveEditingContext({ brandId: WS_A, format: "cinematic", brief: { prompt: "slow slow slow calm" } }, deps());
-    const b = await retrieveEditingContext({ brandId: WS_A, format: "cinematic", brief: { prompt: "fast fast punchy energetic" } }, deps());
-    // sound-of-the-action is in both; its values are its own, not the words'.
-    const va = a.decisions.find((d) => d.path === "audio.musicVolume")!.winner.value;
-    const vb = b.decisions.find((d) => d.path === "audio.musicVolume")!.winner.value;
-    expect(va).toBe(0.3);
-    expect(vb).toBe(0.3);
-    expect(a.decisions.some((d) => d.path === "pacing.rhythm")).toBe(false);
-    expect(b.decisions.some((d) => d.path === "pacing.rhythm")).toBe(false);
+  it("words the person shares with a technique do not bring in its values: \"hard cuts\" and matched-before-after", async () => {
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "hard cuts" } }, deps());
+    expect(ids(pkg)).not.toContain("matched-before-after");
+    expect(pkg.decisions.some((d) => [d.winner, ...d.losers].some((x) => x.provenance.entryId === "matched-before-after"))).toBe(false);
+    for (const path of ["hooks.kinds", "storytelling.structure", "storytelling.opening"]) expect(decision(pkg, path), path).toBeUndefined();
+    // A technique listed because it shares words is shown for reference, without values.
+    for (const i of pkg.parts.professional) {
+      expect(i.style, i.provenance.entryId).toBeUndefined();
+      expect(i.why).toMatch(/listed for reference only/);
+      expect(i.text).toMatch(/ Reference only\.$/);
+    }
+    expect(techniqueDecisions(pkg)).toEqual([]);
     expect(contentWords("Videos of the plates").has("plate")).toBe(true);
+  });
+
+  it("the footage description never selects a technique whose values win", async () => {
+    const footageSummary = "TEST_FOOTAGE a matched before and after transformation, the hero shot first, a POV premise line, process bookends, hard cuts, clean default text, burst then hold";
+    for (const format of [null, "cinematic", "promotional"] as const) {
+      const base: RetrieveInput = { brandId: WS_A, format, industry: "restaurant", brief: { prompt: "a short video for the weekend" } };
+      const plain = await retrieveEditingContext(base, deps());
+      const withFootage = await retrieveEditingContext({ ...base, footageSummary }, deps());
+      expect(withFootage.decisions, String(format)).toEqual(plain.decisions);
+      expect(ids(withFootage), String(format)).toEqual(ids(plain));
+    }
+    // With no format and nothing selected, no technique decides anything, whatever the footage words.
+    const none = await retrieveEditingContext({ brandId: WS_A, footageSummary, audience: "TEST hard cuts burst then hold fans" }, deps());
+    expect(techniqueDecisions(none)).toEqual([]);
+  });
+
+  it("a technique selected by structured fit lends its values; one listed for reference does not", async () => {
+    const pkg = await retrieveEditingContext(CINEMATIC_RESTAURANT, deps());
+    // Made for the cinematic format: selected, its values are candidates.
+    expect(decision(pkg, "hooks.kinds")!.winner.provenance.entryId).toBe("sound-of-the-action");
+    // Shares the words "clean", "white", "text", "hard", "cuts" with the person's words, but they did not name it: reference only.
+    const clean = pkg.parts.professional.find((i) => i.provenance.entryId === "clean-default-text")!;
+    expect(clean.style).toBeUndefined();
+    expect(clean.why).toMatch(/listed for reference only/);
+    expect(pkg.decisions.some((d) => d.winner.provenance.entryId === "clean-default-text" || d.winner.provenance.entryId === "hard-cuts-by-default")).toBe(false);
+    // A category the caller asked for is structured fit.
+    const typo = await retrieveEditingContext({ brandId: WS_A, techniqueCategories: ["typography"] }, deps());
+    expect(decision(typo, "typography.background")!.winner.provenance.entryId).toBe("clean-default-text");
+  });
+
+  it("the person naming a technique in their own words selects it (R7), whatever its format scope; near words do not", async () => {
+    const named = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "End it with a Product Reveal of the new box." } }, deps());
+    const d = decision(named, "storytelling.structure")!;
+    expect(d.winner).toMatchObject({ rank: "professional_principle", provenance: { entryId: "product-reveal" } });
+    expect(named.parts.professional.find((i) => i.provenance.entryId === "product-reveal")!.why).toContain('named by the person ("product reveal")');
+    // The settings the person chose count as their words too; the id as words counts as the name.
+    const chosen = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: null, chosen: "Opening: hero shot first" } }, deps());
+    expect(decision(chosen, "shots.opening")!.winner.provenance.entryId).toBe("hero-shot-first");
+    // Words near the name, or a name split across their prompt and their settings, are not naming it.
+    for (const brief of [{ prompt: "reveal the product at the end" }, { prompt: "a product", chosen: "reveal" }]) {
+      const near = await retrieveEditingContext({ brandId: WS_A, brief }, deps());
+      expect(techniqueDecisions(near), JSON.stringify(brief)).toEqual([]);
+    }
+    // SOCIA's guidance and fuller version name nothing.
+    const guided = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "a video", expanded: "a product reveal", guide: "hero shot first" } }, deps());
+    expect(techniqueDecisions(guided)).toEqual([]);
+  });
+
+  it("a bare instruction without the brief is not taken as the person's words (unknown author)", async () => {
+    const pkg = await retrieveEditingContext({ brandId: WS_A, format: "cinematic", instruction: "TEST_BARE a product reveal with hard cuts" }, deps());
+    expect(pkg.parts.customer_instructions).toEqual([]);
+    expect(JSON.stringify(pkg.parts)).not.toContain("TEST_BARE");
+    expect(pkg.decisions.some((d) => d.winner.provenance.entryId === "product-reveal")).toBe(false);
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringContaining("An instruction came without the brief's parts, so who wrote it is unknown") }));
+  });
+
+  it("never cuts the person's words: a 5,000-character prompt is kept whole and other parts make room", async () => {
+    const long = `${"Our signature pasta, plated slowly, with the steam rising off it. ".repeat(76)}End.`.slice(0, 5000);
+    expect(long.length).toBe(5000);
+    const pkg = await retrieveEditingContext({ ...CINEMATIC_RESTAURANT, brief: { prompt: long, chosen: "Pace: fast" } }, deps({ refs: [blackBoxRef(WS_A)] }));
+    expect(pkg.parts.customer_instructions[0].text).toBe(`The person's own words: "${long.trim()}"`);
+    expect(pkg.parts.customer_instructions[1].text).toBe('Settings the person chose for this video: "Pace: fast"');
+    // Over the budget on its own: everything that is not mandatory is dropped first.
+    const optional = everyItem(pkg).filter((i) => !["customer_instructions", "business_objectives", "platform_requirements"].includes(i.part));
+    expect(optional).toEqual([]);
   });
 });

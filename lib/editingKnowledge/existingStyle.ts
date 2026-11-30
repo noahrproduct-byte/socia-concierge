@@ -10,11 +10,13 @@
 //                      (the same route, action "brand", or with the sheet)
 //   - videoStyle       the look SOCIA read from the account's own Reels
 //                      (lib/videoStyle.ts); confirmed only once confirmed_at is set
-// Every item is kind "observed" (it began as something SOCIA saw or the
-// editor stored, not a sentence the customer typed) and its confidence is
-// "confirmed" only where the person approved or confirmed it; otherwise the
-// observation rule of lib/editingKnowledge/evidence.ts. The provenance names
-// the source field.
+// A style the person approved (the sheet, the brand video style an owner or
+// Admin saved) or confirmed (videoStyle with confirmed_at) is kind "explicit",
+// confidence "confirmed": brief section 4, "the customer directly requested or
+// confirmed it" (decision by Jarvis, P23.6). Everything else SOCIA only read
+// (an unconfirmed videoStyle, the pacing measured in the account's own Reels)
+// is kind "observed" with the observation rule's lower confidence
+// (lib/editingKnowledge/evidence.ts). The provenance names the source field.
 //
 // Library 3, from the pattern library (lib/editPatterns/store.ts loadPatterns):
 // each pattern's observed facts (counts, measured ranges, evidence) are kept
@@ -44,7 +46,8 @@ export type ExistingPreference = {
   text: string | null;
   formats: [];
   platforms: [];
-  kind: "observed";
+  /** explicit: the person approved or confirmed it; observed: SOCIA only read it. */
+  kind: "explicit" | "observed";
   confidence: Confidence;
   /** The source field, in words. */
   source: string;
@@ -96,7 +99,7 @@ function fromSheet(raw: unknown, workspaceId: string): ExistingPreference[] {
     if (!v) { words.push(label); continue; }
     out.push({
       id: `brand_detail.video.sheet.direction.${key}`, workspaceId, category: Object.keys(v)[0] as StyleCategory, name: `Style sheet: ${label}`,
-      value: v, text: null, formats: [], platforms: [], kind: "observed", confidence: "confirmed",
+      value: v, text: null, formats: [], platforms: [], kind: "explicit", confidence: "confirmed",
       source: `brand_detail.video.sheet.direction.${key} (approved ${at.slice(0, 10)})`, evidence: ev(`direction.${key}`, label), confirmedAt: at,
     });
   }
@@ -104,7 +107,7 @@ function fromSheet(raw: unknown, workspaceId: string): ExistingPreference[] {
   if (notes.length) {
     out.push({
       id: "brand_detail.video.sheet.notes", workspaceId, category: null, name: "Style sheet notes", value: null, text: notes.join("; "),
-      formats: [], platforms: [], kind: "observed", confidence: "confirmed",
+      formats: [], platforms: [], kind: "explicit", confidence: "confirmed",
       source: `brand_detail.video.sheet.notes (approved ${at.slice(0, 10)})`, evidence: ev("notes", "Notes the person kept when approving the sheet"), confirmedAt: at,
     });
   }
@@ -147,7 +150,7 @@ function fromBrandPreset(raw: unknown, workspaceId: string): ExistingPreference[
     },
   });
   const out: ExistingPreference[] = [];
-  const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: "observed" as const, confidence: "confirmed" as const, confirmedAt: null, text: null };
+  const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: "explicit" as const, confidence: "confirmed" as const, confirmedAt: null, text: null };
   if (typo) out.push({ ...base, id: "brand_detail.video.brand.style.text", category: "typography", name: `Brand video style: text box ${s.textBox}, font ${s.font}`, value: typo, source: "brand_detail.video.brand.style (textBox, font)", evidence: ev("textBox", `Text box ${s.textBox}, font ${s.font}`) });
   if (caps) out.push({ ...base, id: "brand_detail.video.brand.style.captions", category: "captions", name: `Brand video style: ${s.captions.preset} captions`, value: caps, source: "brand_detail.video.brand.style.captions", evidence: ev("captions", `Caption style ${s.captions.preset}, box ${s.captions.box ? "on" : "off"}`) });
   return out;
@@ -179,7 +182,9 @@ function fromVideoStyle(raw: unknown, workspaceId: string): ExistingPreference[]
   const identityEvidence = (field: string, note: string): Evidence[] => [confirmedAt
     ? { kind: "confirmed_preference", source: "video style confirmed by the person", ref: `brand_detail.videoStyle.${field}`, note, observedAt: confirmedAt }
     : { kind: "inferred" as EvidenceKind, source: "video style read from the account's own Reels, not confirmed", ref: `brand_detail.videoStyle.${field}`, note }];
-  const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: "observed" as const, confirmedAt, text: null };
+  // Confirmed in Settings: the person's own (explicit). Read only: an observation.
+  const identityKind = confirmedAt ? "explicit" as const : "observed" as const;
+  const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: identityKind, confirmedAt, text: null };
   const id = vs.identity;
   const out: ExistingPreference[] = [];
 
@@ -201,7 +206,7 @@ function fromVideoStyle(raw: unknown, workspaceId: string): ExistingPreference[]
   if (typeof m?.seconds === "number" && m.seconds > 0) pacing.durationSec = { min: Math.round(m.seconds * 10) / 10, max: Math.round(m.seconds * 10) / 10 };
   const pv = Object.keys(pacing).length ? valid({ pacing }) : null;
   if (pv) out.push({
-    ...base, id: "brand_detail.videoStyle.measured.own", category: "pacing", name: "Pacing measured in the account's own Reels", value: pv,
+    ...base, kind: "observed", id: "brand_detail.videoStyle.measured.own", category: "pacing", name: "Pacing measured in the account's own Reels", value: pv,
     confidence: observedConfidence(own, 1, own), source: "brand_detail.videoStyle.measured.own (averages over the account's own Reels)",
     evidence: [{ kind: "measured", source: "ffmpeg scene cuts and lengths of the account's own Reels", ref: "brand_detail.videoStyle.measured.own", note: `Averaged over ${own} of the account's own Reels`, observedAt: vs.read_at }],
   });

@@ -31,6 +31,8 @@ describe("relative performance", () => {
     expect(p.absolute).toEqual({ views: 1000, likes: 80, comments: 20, shares: null, saves: null, at: "2026-10-01T00:00:00.000Z" });
     expect(p.relative).toMatchObject({ class: "outperformer", multiplier: 2 });
     expect(p.engagement).toMatchObject({ rate: 0.1, limitation: null });
+    // Shares and saves were not reported: the basis does not claim them, and they are not counted as zero.
+    expect(p.engagement.basis).toBe("the reported likes and comments divided by views (shares and saves not reported, so not counted)");
     expect(p.recency).toMatchObject({ ageDays: 61, metricsAgeDays: 59 });
     expect(p.recency.limitation).toContain("59 days old");
   });
@@ -42,7 +44,15 @@ describe("relative performance", () => {
     expect(performanceLine(p)).not.toMatch(/\b(because|caused by|thanks to)\b/i);
   });
 
-  it("no numbers: says so", () => {
+  it("the engagement basis names every interaction it counted, and only those", () => {
+    const all = readPerformance({ metrics: { views: 1000, likes: 50, comments: 10, shares: 5, saves: 15 }, metricsAt: null, baseline: null, publishedAt: null }, now);
+    expect(all.engagement).toMatchObject({ rate: 0.08, basis: "the reported likes, comments, shares and saves divided by views" });
+    const likesOnly = readPerformance({ metrics: { views: 1000, likes: 50 }, metricsAt: null, baseline: null, publishedAt: null }, now);
+    expect(likesOnly.engagement).toMatchObject({ rate: 0.05, basis: "the reported likes divided by views (shares and saves not reported, so not counted)" });
+  });
+
+  it("no numbers: says so, in one sentence each", () => {
+    expect(performanceLine(readPerformance({ metrics: {}, metricsAt: null, baseline: null, publishedAt: null }, now))).not.toContain("..");
     expect(performanceLine(readPerformance({ metrics: {}, metricsAt: null, baseline: null, publishedAt: null }, now))).toContain("did not report views");
   });
 });

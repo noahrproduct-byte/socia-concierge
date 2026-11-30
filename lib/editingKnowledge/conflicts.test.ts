@@ -10,8 +10,16 @@ const prov = (source: string): Provenance => ({ library: "request", source, evid
 const cand = (rank: ConflictRank, style: StyleSpec, label: string, order = 0): Candidate => ({ rank, style, label, order, provenance: prov(label) });
 
 describe("the priority ladder", () => {
+  it("is in the order of brief 15, written out here so a reorder of CONFLICT_PRIORITY fails", () => {
+    expect([...CONFLICT_PRIORITY]).toEqual([
+      "capability_or_security", "project_instruction", "brand_requirement", "confirmed_preference",
+      "professional_principle", "observed_preference", "competitive_pattern", "hypothesis",
+    ]);
+  });
+
   it("each rank beats every rank below it, on the same path", () => {
-    const ranks = CONFLICT_PRIORITY.filter((r) => r !== "capability_or_security");
+    // The literal ladder, not CONFLICT_PRIORITY, so the resolver is checked against the brief's order itself.
+    const ranks: ConflictRank[] = ["project_instruction", "brand_requirement", "confirmed_preference", "professional_principle", "observed_preference", "competitive_pattern", "hypothesis"];
     for (let i = 0; i < ranks.length; i++) {
       for (let j = i + 1; j < ranks.length; j++) {
         const { decisions } = resolveConflicts([cand(ranks[j], { pacing: { rhythm: "slow" } }, "weaker"), cand(ranks[i], { pacing: { rhythm: "fast" } }, "stronger")]);
