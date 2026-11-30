@@ -51,6 +51,7 @@ import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
 import { withoutAskedText } from "@/lib/studioClips/newCut";
+import { askedOf } from "@/lib/studioClips/briefParts";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
 import { DEFAULT_THEME_ID, THEMES, themeById } from "@/lib/studioClips/themes";
@@ -290,12 +291,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [customize, setCustomize] = useState(false);
   const footageCount = locals.filter((l) => l.phase !== "error" && l.phase !== "duplicate").length;
   const promptIsSocias = Boolean(sociaText({ box: prompt, helped: wrote }));
+  // What the person typed themselves: the text in the box, or what they had typed before SOCIA wrote it.
+  const ownWordsTyped = sociaText({ box: prompt, helped: wrote })?.before ?? prompt;
   const rec = useMemo(() => recommend({
-    prompt, promptBy: promptIsSocias ? "socia" : "person",
+    prompt, promptBy: promptIsSocias ? "socia" : "person", asked: ownWordsTyped,
     style: handed?.style ?? null,
     reference: ref ? { durationSec: ref.durationSec, cuts: ref.cuts, speech: Boolean(ref.words?.length) } : null,
     clips: footageCount ? { count: footageCount } : null,
-  }), [prompt, promptIsSocias, handed?.style, ref, footageCount]);
+  }), [prompt, promptIsSocias, ownWordsTyped, handed?.style, ref, footageCount]);
   const creative: Creative = settingsInForce(rec.creative, mine);
   const setSetting = <K extends CreativeKey>(k: K, v: Creative[K]) => setMine((m) => ({ ...m, [k]: v }));
   const resetSettings = () => { setMine({}); setLookPicked(false); };
@@ -597,8 +600,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
           aiNotes.push(`Your instructions couldn't be applied to the cut this time (${typeof j?.error === "string" ? j.error.replace(/\.$/, "") : "SOCIA couldn't be reached"}).`);
         }
       }
-      // A prompt that asks for no text gets none, whatever the look would add (lib/studioClips/newCut.ts).
-      made = withoutAskedText(made, ask);
+      // A request that asks for no text gets none, whatever the look would add (lib/studioClips/newCut.ts). Read from
+      // the person's own request only (askedOf): what they typed and the settings they chose, never SOCIA's text in the box.
+      made = withoutAskedText(made, askedOf(quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, chose: choice.chose, voiceLength: choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "", guide: "" })));
       // A look at the footage itself, so nothing sits on a face.
       setStep("Looking at the video");
       try {

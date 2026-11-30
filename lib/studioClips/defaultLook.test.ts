@@ -19,6 +19,7 @@ import { cleanBreakdown, referenceStyle } from "./reference";
 import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
 import { asNewCut, keepPersonLines, withoutAskedText } from "./newCut";
+import { askedOf, settingsOf, type BriefParts } from "./briefParts";
 import { LIVE_TYPE_PILL, liveTypeBleed, liveTypeLook, liveTypeSize } from "./liveType";
 import { endCardDraw, endCardLookOf } from "./endCardLook";
 import { cleanEndCard, teachEdit } from "./teach";
@@ -55,7 +56,7 @@ const raw = (text: RawEdl["text"], more: Partial<RawEdl> = {}): RawEdl => ({
 /** A NEW cut from a brief, the way buildFromBrief makes it: shaped, the account's look as its preset, themed, made new. */
 function briefCut(text: RawEdl["text"], prompt = BRIEF, more: Partial<RawEdl> = {}, account = acct): Edl {
   const preset = { style: edlStyleFromVideoStyle(own)!, width: 1080, height: 1920 };
-  const edl = shaped(raw(text, more), clips, account, prompt, "process", null, true);
+  const edl = shaped(raw(text, more), clips, account, prompt, "process", null, true, prompt);
   edl.style = preset.style;
   edl.captions = { source: "transcript" };
   return asNewCut(withDefaultTheme(edl, clips, preset.style), { brief: prompt });
@@ -329,7 +330,7 @@ describe("no opening line by rule (B3)", () => {
     const edl = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }, { at: 5, end: 7, text: "the cheese pull", role: "mid" }], brief, { genre: "food_reel" });
     expect(edl.text).toEqual([]);
     expect(edl.notes.some((n) => /opening line|text line/i.test(n) && /add/i.test(n))).toBe(false);
-    expect(edl.notes).toContain("No text on screen, as the brief asked.");
+    expect(edl.notes).toContain("No text lines, as the brief asked.");
     const both = briefCut([{ at: 0, end: 2, text: "fresh pizza", role: "opening" }], "No captions or text, just the footage.");
     expect(both.text).toEqual([]);
     expect(both.captions).toBeNull();
@@ -435,5 +436,76 @@ describe("the None choice", () => {
     const s = sanitizeStyle({ ...DEFAULT_STYLE, textBox: "plain" })!;
     expect(s.textBox).toBe("plain");
     expect(presetInStyle(TEXT_PRESETS.hook_title, s.font, s.textBox).box).toEqual({ kind: "shadow", padding: { x: 0, y: 10 }, radius: 0 });
+  });
+});
+
+describe("the rules about words on screen read only the person's own request (P21.7 step A)", () => {
+  /** A new cut from a brief in parts, the way buildFromBrief makes it: the pace from settingsOf, every text rule from askedOf. */
+  function partsCut(text: RawEdl["text"], parts: BriefParts): Edl {
+    const preset = { style: edlStyleFromVideoStyle(own)!, width: 1080, height: 1920 };
+    const edl = shaped(raw(text), clips, acct, settingsOf(parts), "process", null, true, askedOf(parts));
+    edl.style = preset.style;
+    edl.captions = { source: "transcript" };
+    return asNewCut(withDefaultTheme(edl, clips, preset.style), { brief: askedOf(parts) });
+  }
+  const lines = [{ at: 0, end: 2.5, text: "Day 1 of 30", role: "opening" }];
+
+  it("the repro: a quoted line with 'no text box' after it keeps the line, through the real pipeline", () => {
+    const prompt = 'Put "Day 1 of 30" on screen, white, no text box.';
+    const edl = partsCut(lines, { prompt });
+    expect(edl.text.map((t) => t.text)).toEqual(["Day 1 of 30"]);
+    expect(edl.notes.some((n) => /as the brief asked/.test(n))).toBe(false);
+    expect(edl.captions).not.toBeNull();
+    // QuickEdit's last step says the same.
+    expect(withoutAskedText(edl, prompt)).toEqual(edl);
+    // And through the old one-text helper too.
+    expect(briefCut(lines, prompt).text.map((t) => t.text)).toEqual(["Day 1 of 30"]);
+  });
+
+  it("'no text' from the person removes the lines; the same words from SOCIA or a style do nothing", () => {
+    expect(partsCut(lines, { prompt: "No text." }).text).toEqual([]);
+    expect(partsCut(lines, { prompt: "Cut it fast.", chosen: "No text." }).text).toEqual([]);
+    for (const parts of [
+      { prompt: "Cut it fast.", expanded: "Cut it fast. No text. No captions." },
+      { prompt: "Cut it fast.", guide: "No text. No captions." },
+      { prompt: "Cut it fast.", chosenStyle: "Your look: no text, no captions, all caps." },
+      { prompt: null, expanded: "No text on screen.", guide: "No captions.", chosenStyle: "The style approved for this account: no text." },
+    ] as BriefParts[]) {
+      const edl = partsCut(lines, parts);
+      expect(edl.text.map((t) => t.text), JSON.stringify(parts)).toEqual(["Day 1 of 30"]);
+      expect(edl.captions, JSON.stringify(parts)).not.toBeNull();
+      expect(edl.notes.some((n) => /as the brief asked/.test(n))).toBe(false);
+    }
+  });
+
+  it("the person's quoted lines and their case come only from their own request", () => {
+    const short = [{ at: 0, end: 2.5, text: "day 1 of 30", role: "opening" }];
+    // In capitals only when the person asked; a style or SOCIA's version asking for capitals changes nothing.
+    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen in capitals.' }).text[0].text).toBe("DAY 1 OF 30");
+    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', chosenStyle: "Your look: all caps." }).text[0].text).toBe("Day 1 of 30");
+    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', expanded: 'Open on "Day 1 of 30" in capitals.', guide: "All caps." }).text[0].text).toBe("Day 1 of 30");
+    // A line in quotes in SOCIA's version, its guidance or a style is not the person's: a step that took it out is not undone.
+    const gone = validateEdl(raw([]), clips).edl;
+    const said = [{ at: 1, end: 3, text: "Best pizza in town", role: "mid" }];
+    for (const parts of [{ prompt: "Make it fun.", expanded: 'Open on "Best pizza in town".' }, { prompt: "Make it fun.", guide: 'End on "Best pizza in town".' }, { prompt: "Make it fun.", chosenStyle: 'Your look: "Best pizza in town" as the sign-off.' }] as BriefParts[]) {
+      expect(keepPersonLines(gone, said, askedOf(parts)).text, JSON.stringify(parts)).toEqual([]);
+    }
+    expect(keepPersonLines(gone, said, askedOf({ prompt: 'Open on "Best pizza in town".' })).text.map((t) => t.text)).toEqual(["Best pizza in town"]);
+  });
+
+  it("picture graphics follow the person's words, never the text SOCIA wrote into the box", () => {
+    const g = (input: Parameters<typeof recommend>[0]) => settingsInForce(recommend(input).creative, {}).graphics;
+    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "socia", asked: "make it fun" })).toBe("off");
+    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "socia" })).toBe("off");
+    expect(g({ prompt: "Add pictures of the places I mention.", promptBy: "person" })).toBe("some");
+    expect(g({ prompt: "Lots of motion graphics, fast.", promptBy: "socia", asked: "add some pictures" })).toBe("some");
+    expect(recommend({ prompt: "Lots of motion graphics, fast.", promptBy: "socia", asked: "add some pictures" }).reasons).toContain("From your own words: graphics.");
+    expect(recommend({ prompt: "Make it fast.", promptBy: "socia" }).creative.pace).toBe("fast");
+  });
+
+  it("the style the person chose is still followed and still sets the pace", () => {
+    const parts: BriefParts = { prompt: "Make it fun.", chosen: "About 15 seconds.", chosenStyle: "Cut every pause longer than 0.1 seconds.", guide: "Show the making." };
+    expect(askedOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.");
+    expect(settingsOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.\n\nCut every pause longer than 0.1 seconds.");
   });
 });

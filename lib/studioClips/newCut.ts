@@ -17,7 +17,8 @@ import { END_CARD_SEC } from "./teach";
 
 /** Notes that tell the person to add an opening line: never on a cut whose brief asked for no text. */
 const ADD_LINE_NOTE = /\b(add|put) (an|a) (opening|text) line\b/i;
-const NO_TEXT_NOTE = "No text on screen, as the brief asked.";
+// "Text lines": the captions of what is said and any picture graphic may still be on screen, so the note says only what was done.
+const NO_TEXT_NOTE = "No text lines, as the brief asked.";
 const NO_CAPTIONS_NOTE = "No captions, as the brief asked.";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -26,12 +27,14 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * The brief's own lines that the model put on screen, whole and in the cut, whatever a later step did (the ask moved to
  * the post caption, a line under the ending card dropped, a line shortened to fit a look or a step label): a line the
- * person wrote is always kept, word for word (Noah, 2026-11-29). A person's line is one the brief has in quotes. `raw`
+ * person wrote is always kept, word for word (Noah, 2026-11-29). A person's line is one the brief has in quotes. `asked`
+ * is the person's own request only (askedOf in lib/studioClips/briefParts.ts): a line in quotes in SOCIA's version of
+ * the prompt, its guidance or the account's style is not theirs. `raw`
  * is the model's lines before the cut was shaped. A line that is gone comes back at its time, inside the cut, ending
  * before the ending card when it can; a line that was shortened gets its words back. Pure.
  */
-export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text: string; role?: string }[] | null | undefined, brief: string | null | undefined): Edl {
-  const quoted = briefQuotedLines(brief).map(norm).filter(Boolean);
+export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text: string; role?: string }[] | null | undefined, asked: string | null | undefined): Edl {
+  const quoted = briefQuotedLines(asked).map(norm).filter(Boolean);
   if (!quoted.length || !raw?.length) return edl;
   const total = timeline(edl).durationSec;
   const cardAt = edl.endCard ? total - END_CARD_SEC : total;
@@ -57,10 +60,12 @@ export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text
 
 /**
  * A cut with what the brief said about words on screen done: no text lines (and no note telling the person to add one)
- * when it asked for no text, captions off when it asked for no captions. Anything else is left as it is. Pure.
+ * when it asked for no text, captions off when it asked for no captions. Anything else is left as it is. `asked` is
+ * the person's own request and nothing else (askedOf in lib/studioClips/briefParts.ts): never SOCIA's version of the
+ * prompt, its guidance or the account's style lines. Pure.
  */
-export function withoutAskedText(edl: Edl, brief: string | null | undefined): Edl {
-  const no = briefNoText(brief);
+export function withoutAskedText(edl: Edl, asked: string | null | undefined): Edl {
+  const no = briefNoText(asked);
   if (!no.text && !no.captions) return edl;
   let out: Edl = edl;
   if (no.text) {
@@ -72,8 +77,10 @@ export function withoutAskedText(edl: Edl, brief: string | null | undefined): Ed
 }
 
 /**
- * A cut SOCIA has just built, made a new cut: the clean text look written in explicitly. `brief` is the person's prompt
- * when the cut came from one (their own lines were kept when the cut was shaped: keepPersonLines). Pure.
+ * A cut SOCIA has just built, made a new cut: the clean text look written in explicitly. `brief` is the person's own
+ * request when the cut came from one, and nothing else: what they typed and the settings they chose (askedOf in
+ * lib/studioClips/briefParts.ts), never SOCIA's version of the prompt, its guidance or the account's style lines.
+ * Their own lines were kept when the cut was shaped (keepPersonLines). Pure.
  *  - textLook "clean": live-type lines follow the Text background and wrap; a later change to the lines' font or
  *    background leaves the captions' own (lib/studioClips/style.ts pinCaptionLook).
  *  - The captions carry their own face and edge, on the style and on the theme, so the two are styled apart.

@@ -477,6 +477,12 @@ export type EdlBrief = {
   expanded?: string;
   /** The settings the person chose for this video, as text: a length, a pace, a direction, the ready-made style they picked, the style sheet they approved. */
   chosen?: string;
+  /**
+   * The lines of a style the person chose (a ready-made style, the approved style sheet), kept apart from `chosen`
+   * since 2026-11-30: the model follows them and they set the pace, but the editor's rules about words on screen
+   * never read them as this video's request (lib/studioClips/briefParts.ts). Joined into `chosen` before then.
+   */
+  chosenStyle?: string;
   /** SOCIA's own guidance that went to the model with it: its general guide, the settings it suggested, the style read from the account's videos. Never a request. */
   guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */

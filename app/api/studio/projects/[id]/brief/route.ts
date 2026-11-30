@@ -113,11 +113,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // still sets the pace). A style SOCIA read from the account's videos by itself is SOCIA's guidance.
     const theirs = Boolean(template ?? presets?.sheet);
     const lines = reference ? "" : styleLines(inForce, { name: template ? `${template.label} style` : theirs ? "The style approved for this account" : "The style SOCIA read from this account's videos", hasDirection: body?.hasDirection === true || /Creative direction:/.test([prompt, expanded, chosenSent, guideSent].filter(Boolean).join("\n")) }).slice(0, PROMPT_MAX);
-    const chosen = joinText(chosenSent, theirs ? lines : null);
+    // Their style's lines go apart from the settings they chose for this video: the model follows them and they set
+    // the pace, but the rules about words on screen read only this video's request (lib/studioClips/briefParts.ts askedOf).
+    const chosen = chosenSent;
+    const chosenStyle = theirs ? joinText(lines) : null;
     const guide = joinText(guideSent, theirs ? null : lines);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover });
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, chosenStyle, guide, reference: ref, preset, voiceover });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);

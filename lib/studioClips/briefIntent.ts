@@ -57,7 +57,8 @@ const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
 
 /**
  * The case the brief asks the on-screen words to be in, when it asks for one: "in capitals", "all caps", "uppercase";
- * "all lowercase", "in lower case". null when it doesn't say.
+ * "all lowercase", "in lower case". null when it doesn't say. Given the person's own request only (askedOf in
+ * lib/studioClips/briefParts.ts).
  */
 export function briefCase(brief: string | null | undefined): "upper" | "lower" | null {
   const b = (brief ?? "").toLowerCase();
@@ -71,7 +72,9 @@ export function briefCase(brief: string | null | undefined): "upper" | "lower" |
  * in order, gets each word back as the brief spells it, whatever a later step did to it (its case changed, a two-line
  * split). Only words change: the line's punctuation and quote marks stay, no word is added, removed or cut short, and
  * a line break the brief doesn't have between two words becomes a space. When the brief asks for a case ("in
- * capitals", "all lowercase") the words are set in that case. A line SOCIA wrote itself is left as it is. Pure.
+ * capitals", "all lowercase") the words are set in that case. A line SOCIA wrote itself is left as it is. `brief` is
+ * the person's own request only (askedOf in lib/studioClips/briefParts.ts), never SOCIA's version of the prompt, its
+ * guidance or the account's style lines. Pure.
  */
 export function keepBriefWords<T extends { text: string }>(lines: T[], brief: string | null | undefined): T[] {
   const b = (brief ?? "").trim();
@@ -100,19 +103,41 @@ export function keepBriefWords<T extends { text: string }>(lines: T[], brief: st
   });
 }
 
+// briefNoText's phrases (docs/editor/CREATIVE_DECISIONS.md section 9: words matched only to recognise an explicit
+// instruction in the person's own words). What negates, the things it can name, what may follow and still be the
+// whole video ("please", "at all"), and where the request must end (a stop, a comma, "and", "but", "just").
+const NO_NEG = String.raw`(?<![\w-])(?:no|without(?: any)?|(?:don't|do not) (?:add|put|use|want|include)(?: any)?)`;
+const NO_ITEM = String.raw`(?:on[- ]screen text|text|words on(?: the)? screen|captions|subtitles)`;
+const NO_LIST = String.raw`${NO_ITEM}(?:(?:,? (?:or|and|nor) |, )(?:no |any )?${NO_ITEM})*`;
+const NO_TAIL = String.raw`(?: (?:please|at all|whatsoever|anywhere|on(?: the)? screen|in (?:the|this) (?:video|cut|reel)|thanks|thank you))*`;
+const NO_END = String.raw`(?=\s*(?:[.,;:!?)\n]|$|(?:and|but|or|just|only|so)(?![\w-])))`;
+const NO_ASK = new RegExp(String.raw`${NO_NEG} (${NO_LIST})${NO_TAIL}${NO_END}|(?<![\w-])(text[- ]free)${NO_TAIL}${NO_END}`, "g");
+
 /**
- * What a brief says about words on screen: `text` when it asks for none ("no text", "no words on screen", "no captions
- * or text", "without text"), `captions` when it asks for no captions too. A brief that asks for no text gets a cut
- * with no text lines and no advice to add one (Noah, 2026-11-29: "if the customer explicitly requests no text,
- * respect that instruction"). Pure.
+ * What a brief says about words on screen, read only from the person's own request (askedOf in
+ * lib/studioClips/briefParts.ts: what they typed and the settings they chose). `text` when it asks for no text over the
+ * whole video ("no text", "no on-screen text", "without any text", "no words on screen"), `captions` when it asks for
+ * no captions ("no captions", "no subtitles"). A brief that asks for no text gets a cut with no text lines and no
+ * advice to add one (Noah, 2026-11-29: "if the customer explicitly requests no text, respect that instruction").
+ *
+ * Only an explicit, unqualified, whole-video request counts. Anything that names a part or a thing after it does
+ * nothing and leaves the call to the editing model: "no text box", "no text on the first clip", "no captions in the
+ * intro", "no titles at the end", "no words wasted". A brief with a line in quotes never asks for no text: that line is
+ * the person's and stays. Pure.
  */
 export function briefNoText(brief: string | null | undefined): { text: boolean; captions: boolean } {
-  const b = (brief ?? "").toLowerCase().replace(/[’']/g, "'");
-  const none = String.raw`(?:no|without(?: any)?|don't (?:add|put|use|want)(?: any)?|do not (?:add|put|use|want)(?: any)?|zero)`;
-  const end = String.raw`(?![\w-])`;
-  const text = new RegExp(String.raw`\b${none} (?:on[- ]screen )?(?:text|words|writing|titles?|text overlays?|overlays?|headlines?|hook text)${end}|\b${none} (?:captions|subtitles) (?:or|and|nor) (?:text|words)${end}|\btext[- ]free\b`).test(b);
-  const captions = new RegExp(String.raw`\b${none} (?:captions?|subtitles?|subs)${end}|\b${none} (?:on[- ]screen )?(?:text|words) (?:or|and|nor) (?:captions|subtitles)${end}`).test(b);
-  return { text, captions };
+  const raw = (brief ?? "").replace(/[’']/g, "'");
+  const quoted = briefQuotedLines(raw).length > 0;
+  // What is in quotes is the person's line, not an instruction about lines.
+  const b = raw.replace(/["“][^"“”]{1,120}["”]/g, " ").toLowerCase();
+  let text = false;
+  let captions = false;
+  for (const m of b.matchAll(NO_ASK)) {
+    const said = m[1] ?? m[2] ?? "";
+    if (/\b(text|words)\b|text[- ]free/.test(said)) text = true;
+    if (/\b(captions|subtitles)\b/.test(said)) captions = true;
+  }
+  return { text: text && !quoted, captions };
 }
 
 /** The lines the person wrote in the brief: the words they put in quotes, 1 to 120 characters each. Pure. */

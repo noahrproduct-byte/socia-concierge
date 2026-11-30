@@ -7,6 +7,9 @@ import { directionText, type DirectionKey, type EditDirection } from "./editDire
 
 const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
 
+/** What a screen sends: every part but a style's lines, which the brief route adds from the account (chosenStyle). */
+type ScreenBrief = Required<Omit<BriefParts, "chosenStyle">>;
+
 /** The settings of `c` whose keys are in `keys`, as the asks text; "" when none of them says anything. */
 const asksFor = (c: Creative, keys: CreativeKey[]): string => asksText({ ...DEFAULT_CREATIVE, ...Object.fromEntries(keys.map((k) => [k, c[k]])) } as Creative);
 
@@ -51,7 +54,7 @@ export function directionOwners(a: { direction: EditDirection; touched: Partial<
  * `helper`: the text in the box is SOCIA's (see sociaText) and was not changed since; `before` is what the person
  * had typed before it.
  */
-export function quickEditBrief(a: { typed: string; helper?: { before: string } | null; creative: Creative; mine: Partial<Creative>; chose?: Partial<Creative> | null; voiceLength?: string | null; guide: string }): Required<BriefParts> {
+export function quickEditBrief(a: { typed: string; helper?: { before: string } | null; creative: Creative; mine: Partial<Creative>; chose?: Partial<Creative> | null; voiceLength?: string | null; guide: string }): ScreenBrief {
   const keys = Object.keys(a.creative) as CreativeKey[];
   const theirs = (k: CreativeKey) => k in a.mine || (a.chose?.[k] !== undefined && a.chose[k] === a.creative[k]);
   const recommended = asksFor(a.creative, keys.filter((k) => !theirs(k)));
@@ -68,7 +71,7 @@ export function quickEditBrief(a: { typed: string; helper?: { before: string } |
  * changed since. `theirs`: the direction's settings that are the person's choice (see directionOwners); they go
  * with what they chose, and the rest of the direction goes as SOCIA's guidance.
  */
-export function panelBrief(a: { typed: string; improved?: { before: string } | null; direction: EditDirection; theirs: DirectionKey[]; cutPausesLine?: string | null }): Required<BriefParts> {
+export function panelBrief(a: { typed: string; improved?: { before: string } | null; direction: EditDirection; theirs: DirectionKey[]; cutPausesLine?: string | null }): ScreenBrief {
   const all = Object.keys(a.direction) as DirectionKey[];
   return {
     prompt: a.improved ? text(a.improved.before) : text(a.typed),

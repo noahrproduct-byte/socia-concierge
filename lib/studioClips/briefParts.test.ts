@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedOf, joinText, partsForModel } from "./briefParts";
+import { askedOf, joinText, partsForModel, settingsOf } from "./briefParts";
 import { briefText } from "./reference";
 import { PICTURE_BRIEF } from "./quickEdit";
 import type { EdlBrief } from "./types";
@@ -63,5 +63,15 @@ describe("who said what stays apart in the brief", () => {
     const old: EdlBrief = { prompt: `${typed}\n\n${PICTURE_BRIEF}`, reference: null, referenceName: null };
     expect(briefText(old)).toBe(`The person's own words:\n"""\n${typed}\n\n${PICTURE_BRIEF}\n"""`);
     expect(askedOf(old)).toBe(old.prompt);
+  });
+});
+
+describe("a style the person chose", () => {
+  it("is given to the model with the settings they chose, sets the pace, and is never read as this video's request", () => {
+    const parts = { prompt: typed, chosen, chosenStyle: "The style approved for this account: all caps, no text box.", guide: PICTURE_BRIEF };
+    const out = partsForModel(parts)!;
+    expect(/Settings the person chose for this video \(follow them\):\n"""\n([\s\S]*?)\n"""/.exec(out)![1]).toBe(`${chosen}\n\nThe style approved for this account: all caps, no text box.`);
+    expect(settingsOf(parts)).toContain("all caps");
+    expect(askedOf(parts)).toBe(`${typed}\n\n${chosen}`);
   });
 });
