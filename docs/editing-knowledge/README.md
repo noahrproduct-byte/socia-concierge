@@ -80,13 +80,18 @@ brand's scan patterns wholesale on every run. The store asks for a reason on eve
 Who made it: an owner's own session is recorded as `auth.uid()`, always (a session cannot name someone
 else). An invited Admin or Member acts through the service role, so the store names the signed-in person
 (`viewerId` from the request context) in the row's `change_by` column on every write, and the history
-records them; the column is cleared as the row is stored. Before deleting a reference the store first
-writes only `change_by` (the database treats that as no change: no version, no history) so the removal
-records the person too. A service-role write that names nobody (a job) is recorded as `service`.
+records them. The column only describes the statement that wrote it: a BEFORE trigger clears it on every
+insert and update, so no value is ever stored for a later write or delete to pick up, and in a
+multi-row insert each row records its own person. A delete never reads `change_by`: the store removes a
+reference through `socia_ek_remove_reference`, which sets the person for that one delete; a session is
+recorded as itself whatever it passes. A service-role write or delete that names nobody (a job) is
+recorded as `service`.
 
 A pattern's history row carries its brand: `workspace_id`, or else the workspace its `scope` names
 (`owner:workspace`, or the owner's id for the default brand; `socia_ek_pattern_workspace`). History of
-preferences, references and patterns is read for one brand only.
+preferences, references and patterns is read for one brand only. A pattern whose scope names no
+workspace of its owner has no brand: its history keeps a null `workspace_id` and `listHistory` does not
+return it (no reader needs it yet; a server-only path can be added when one does).
 
 No silent downgrade: a trigger (`ek_a_no_downgrade`) refuses any update that turns an explicit,
 rejected or confirmed preference into an observed or inferred one, for every role including SOCIA's

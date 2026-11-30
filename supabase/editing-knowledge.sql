@@ -334,6 +334,10 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
+  -- Writing only change_by changes nothing (socia_ek_before_update).
+  if (to_jsonb(new) - 'change_by') = (to_jsonb(old) - 'change_by') then
+    return new;
+  end if;
   if new.kind in ('observed', 'inferred') and (
        old.kind in ('explicit', 'rejected') or old.confidence = 'confirmed'
        or exists (
@@ -356,11 +360,22 @@ revoke execute on function public.socia_ek_no_downgrade() from public, anon, aut
 --    auth.uid() (a session cannot name someone else). SOCIA's server acts for
 --    invited Admins and Members through the service role, so it names the
 --    person in change_by on the write; without it the change is "service".
+--
+--    change_by only ever describes the statement that wrote it: it is cleared
+--    in a BEFORE trigger on every insert and update, so it is never stored and
+--    nothing can plant a value for a later write or delete to pick up. A create
+--    carries each row's person to its after-insert trigger keyed by that row's
+--    id (one statement may insert many rows, each with its own person). A
+--    delete carries no values, so it never reads change_by: a session is
+--    recorded as itself, and SOCIA's server names the person only through
+--    socia_ek_remove_reference, which sets the person for that one delete.
 -- ---------------------------------------------------------------------------
 
 -- A pattern's brand: its workspace_id, or the workspace its scope names
 -- (lib/context.ts nicheScopeId: "owner:workspace", or "owner" for the
--- owner's default brand). Null when the scope names no workspace of its owner.
+-- owner's default brand). Null when the scope names no workspace of its owner:
+-- such a pattern's history keeps a null workspace_id, and the store's
+-- listHistory (read for one brand only) does not return it.
 create or replace function public.socia_ek_pattern_workspace(p_scope text)
 returns uuid
 language sql
@@ -411,10 +426,10 @@ begin
       raise exception 'An editing knowledge entry cannot move to another owner or brand.' using errcode = '42501';
     end if;
   end loop;
-  -- Naming the person only (the store does this just before a delete, so the
-  -- removal records who made it): not a change, no version, no history.
-  if (n ->> 'change_by') is not null and (n ->> 'change_by') is distinct from (o ->> 'change_by')
-     and (n - 'change_by') = (o - 'change_by') then
+  -- Writing only change_by changes nothing: no version, no history, and the
+  -- value is not kept (it is cleared on every write, below too).
+  if (n - 'change_by') = (o - 'change_by') then
+    new := jsonb_populate_record(new, jsonb_build_object('change_by', null));
     return new;
   end if;
   change := case
@@ -425,7 +440,9 @@ begin
   end;
   perform public.socia_ek_history_write(tg_argv[0], o, change,
     case when (n ->> 'change_reason') is distinct from (o ->> 'change_reason') then n ->> 'change_reason' end,
-    n ->> 'change_by');
+    -- Only a person named by this statement (a row stored before this fix may
+    -- still hold one; it is cleared below and never counted).
+    case when (n ->> 'change_by') is distinct from (o ->> 'change_by') then n ->> 'change_by' end);
   new := jsonb_populate_record(new, jsonb_build_object(
     'version', coalesce((o ->> 'version')::integer, 1) + 1,
     'updated_at', now(),
@@ -436,17 +453,24 @@ end;
 $$;
 revoke execute on function public.socia_ek_before_update() from public, anon, authenticated;
 
--- A create: the person is carried from the before trigger to the after trigger
--- in a transaction-local setting, and the column is cleared before the row is
--- stored. (One request inserts one row, so one statement has one person.)
+-- A create: the before trigger clears the column and keeps the row's person in
+-- a transaction-local map keyed by table and row id; the row's own after
+-- trigger takes its entry out of the map. The after-insert row triggers of a
+-- statement run at its end, so a single value would give every row the last
+-- row's person; the key keeps each row's own. The history is written after the
+-- insert, so a row skipped by ON CONFLICT DO NOTHING records nothing.
 create or replace function public.socia_ek_before_insert()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  m jsonb := coalesce(nullif(current_setting('socia.ek_actors', true), ''), '{}')::jsonb;
 begin
-  perform set_config('socia.ek_change_by', coalesce(to_jsonb(new) ->> 'change_by', ''), true);
+  m := m || jsonb_build_object(tg_table_name || ':' || (to_jsonb(new) ->> 'id'),
+                               coalesce(to_jsonb(new) ->> 'change_by', ''));
+  perform set_config('socia.ek_actors', m::text, true);
   new := jsonb_populate_record(new, jsonb_build_object('change_by', null, 'change_kind', null));
   return new;
 end;
@@ -459,14 +483,20 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  m jsonb := coalesce(nullif(current_setting('socia.ek_actors', true), ''), '{}')::jsonb;
+  k text := tg_table_name || ':' || (to_jsonb(new) ->> 'id');
 begin
-  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(new), 'create', to_jsonb(new) ->> 'change_reason',
-    current_setting('socia.ek_change_by', true));
+  perform set_config('socia.ek_actors', (m - k)::text, true);
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(new), 'create', to_jsonb(new) ->> 'change_reason', m ->> k);
   return null;
 end;
 $$;
 revoke execute on function public.socia_ek_after_insert() from public, anon, authenticated;
 
+-- A delete: a session is recorded as itself (socia_ek_history_write prefers
+-- auth.uid()); otherwise the person socia_ek_remove_reference set for this
+-- delete, or "service". Never the row's change_by.
 create or replace function public.socia_ek_after_delete()
 returns trigger
 language plpgsql
@@ -474,11 +504,38 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(old), 'remove', null, to_jsonb(old) ->> 'change_by');
+  perform public.socia_ek_history_write(tg_argv[0], to_jsonb(old), 'remove', null,
+    current_setting('socia.ek_delete_by', true));
   return null;
 end;
 $$;
 revoke execute on function public.socia_ek_after_delete() from public, anon, authenticated;
+
+-- Removes one reference of one brand and records who removed it. For SOCIA's
+-- server acting for an invited Admin or Member (p_by = that person); a
+-- session may call it too, and is recorded as itself. Runs as the caller, so
+-- the owner-only row policies apply to a session. The person is set for this
+-- one delete and cleared straight after; a failed delete rolls it back.
+create or replace function public.socia_ek_remove_reference(p_id uuid, p_owner uuid, p_workspace uuid, p_by uuid default null)
+returns uuid
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  removed uuid;
+begin
+  perform set_config('socia.ek_delete_by', coalesce(p_by::text, ''), true);
+  delete from public.reference_videos
+  where id = p_id and user_id = p_owner and workspace_id = p_workspace
+  returning id into removed;
+  perform set_config('socia.ek_delete_by', '', true);
+  return removed;
+end;
+$$;
+revoke execute on function public.socia_ek_remove_reference(uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function public.socia_ek_remove_reference(uuid, uuid, uuid, uuid) to authenticated, service_role;
+
 
 -- Triggers fire in name order: the downgrade check (ek_a) before the version (ek_b).
 drop trigger if exists ek_a_no_downgrade on public.editing_preferences;
@@ -508,6 +565,16 @@ begin
     execute format('create trigger ek_c_created after insert on public.%I for each row execute function public.socia_ek_after_insert(%L)', t, lib);
     execute format('drop trigger if exists ek_d_deleted on public.%I', t);
     execute format('create trigger ek_d_deleted after delete on public.%I for each row execute function public.socia_ek_after_delete(%L)', t, lib);
+  end loop;
+end $blk$;
+
+-- No row keeps a person from before this fix (the update trigger treats
+-- writing only change_by as no change, so this adds no version or history).
+do $blk$
+declare t text;
+begin
+  foreach t in array array['editing_preferences', 'editing_techniques', 'reference_videos'] loop
+    execute format('update public.%I set change_by = null where change_by is not null', t);
   end loop;
 end $blk$;
 

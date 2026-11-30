@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { freshDatabase, openDatabase, refused, rowsAs, type Db } from "./harness";
+import { asRequest, freshDatabase, openDatabase, refused, rowsAs, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import {
@@ -546,10 +546,14 @@ describe("history records who made the change", () => {
     expect(await updatePreference(job, made.data.id, { name: "TEST W1 job rename" }, { reason: "TEST job" })).toMatchObject({ ok: true });
     const after = await listHistory(svc, "preferences", made.data.id, M1);
     expect(after.ok && after.data.at(-1)?.changedBy).toBe("service");
-    // A direct service write that names nobody is "service" too.
+    // A direct service write that names nobody is "service" too. It is
+    // committed, so the entry checked is the one this write made.
+    const before = after.ok ? after.data.length : -1;
     await asRequestDirect(`update public.editing_preferences set name = 'TEST W1 direct' where id = '${made.data.id}'`);
     const direct = await listHistory(svc, "preferences", made.data.id, M1);
-    expect(direct.ok && direct.data.at(-1)?.changedBy).toBe("service");
+    expect(direct.ok && direct.data.length).toBe(before + 1);
+    expect(direct.ok && direct.data.at(-1)).toMatchObject({ change: "update", changedBy: "service", snapshot: { name: "TEST W1 job rename" } });
+    expect(await getPreference(M1, made.data.id)).toMatchObject({ ok: true, data: { name: "TEST W1 direct" } });
   });
 
   it("a person's own session is always recorded as that person; it cannot name someone else", async () => {
@@ -562,7 +566,107 @@ describe("history records who made the change", () => {
   });
 });
 
+
+describe("who made a change cannot be planted or carried to another row", () => {
+  const O1 = () => ({ client: pgClient(db, as(U.O)), ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.O }) as BrandCtx;
+  const J1 = () => ({ client: svc, ownerId: U.O, workspace: { id: W.W1 } }) as BrandCtx;
+  const changeBy = async (t: string, id: string) =>
+    (await db.query<{ change_by: string | null }>(`select change_by from public.${t} where id = $1`, [id])).rows[0]?.change_by;
+  const refHistory = async (id: string) => {
+    const h = await listHistory(svc, "references", id, O1());
+    if (!h.ok) throw new Error(h.error);
+    return h.data.map((e) => [e.change, e.changedBy]);
+  };
+  const saved = async (url: string) => {
+    const r = await saveReference(O1(), metaOnly(url), "TEST");
+    if (!r.ok) throw new Error(r.error);
+    return r.data.id;
+  };
+
+  it("a Member's id planted by the owner's session is not kept, and a later job delete is recorded as the job", async () => {
+    // The owner-update policy allows this write; it must leave nothing behind.
+    for (const url of ["https://www.instagram.com/reel/TEST-plant-sql/", "https://www.instagram.com/reel/TEST-plant-store/"]) {
+      const id = await saved(url);
+      await commitAs(as(U.O), `update public.reference_videos set change_by = $1 where id = $2`, [U.M, id]);
+      expect(await changeBy("reference_videos", id)).toBeNull();
+      // Writing only change_by is no change: no version, no history.
+      expect(await getReference(O1(), id)).toMatchObject({ ok: true, data: { version: 1 } });
+      if (url.endsWith("sql/")) {
+        // A job deleting with plain SQL, naming nobody.
+        await commitAs(service, `delete from public.reference_videos where id = $1`, [id]);
+      } else {
+        // A job deleting through the store (no viewerId).
+        expect(await removeReference(J1(), id)).toMatchObject({ ok: true, data: { id } });
+      }
+      expect(await refHistory(id)).toEqual([["create", U.O], ["remove", "service"]]);
+    }
+    // The same for a preference: a planted id is not kept, and a later job update is "service".
+    const p = await createPreference(O1(), { ...stated, category: "storytelling", name: "TEST W1 plant", value: { storytelling: {} } }, "TEST");
+    if (!p.ok) throw new Error(p.error);
+    await commitAs(as(U.O), `update public.editing_preferences set change_by = $1 where id = $2`, [U.AD, p.data.id]);
+    expect(await changeBy("editing_preferences", p.data.id)).toBeNull();
+    expect(await updatePreference(J1(), p.data.id, { name: "TEST W1 plant, job" }, { reason: "TEST job" })).toMatchObject({ ok: true, data: { version: 2 } });
+    const ph = await listHistory(svc, "preferences", p.data.id, O1());
+    expect(ph.ok && ph.data.map((e) => [e.change, e.changedBy])).toEqual([["create", U.O], ["update", "service"]]);
+  });
+
+  it("a person named by the server without a change (a stamp whose delete then failed) is not left for the next delete", async () => {
+    const id = await saved("https://www.instagram.com/reel/TEST-stamp-left/");
+    await commitAs(service, `update public.reference_videos set change_by = $1 where id = $2`, [U.AD, id]);
+    expect(await changeBy("reference_videos", id)).toBeNull();
+    await commitAs(service, `delete from public.reference_videos where id = $1`, [id]);
+    expect(await refHistory(id)).toEqual([["create", U.O], ["remove", "service"]]);
+  });
+
+  it("one insert of two rows records each row's own person", async () => {
+    const ins = await commitAs(service, `insert into public.reference_videos (user_id, workspace_id, platform, content_url, source, is_synthetic, change_by) values
+      ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-m/', 'test_fixture', true, $3),
+      ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-ad/', 'test_fixture', true, $4),
+      ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-none/', 'test_fixture', true, null)
+      returning id, content_url, change_by`, [U.O, W.W1, U.M, U.AD]);
+    expect(ins.rows.every((r) => r.change_by === null)).toBe(true);
+    const by = Object.fromEntries(await Promise.all(ins.rows.map(async (r) => [String(r.content_url).split("TEST-multi-")[1], await refHistory(String(r.id))])));
+    expect(by).toEqual({ "m/": [["create", U.M]], "ad/": [["create", U.AD]], "none/": [["create", "service"]] });
+    // A session's multi-row insert is that session for every row, whatever it names.
+    const own = await commitAs(as(U.O), `insert into public.reference_videos (user_id, workspace_id, platform, content_url, source, is_synthetic, change_by) values
+      ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-own-1/', 'test_fixture', true, $3),
+      ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-own-2/', 'test_fixture', true, $4) returning id`, [U.O, W.W1, U.M, U.AD]);
+    for (const r of own.rows) expect(await refHistory(String(r.id))).toEqual([["create", U.O]]);
+    // A row skipped by ON CONFLICT records nothing.
+    const skipped = await commitAs(service, `insert into public.reference_videos (user_id, workspace_id, platform, content_url, source, is_synthetic, change_by)
+      values ($1, $2, 'instagram', 'https://www.instagram.com/reel/TEST-multi-m/', 'test_fixture', true, $3) on conflict do nothing returning id`, [U.O, W.W1, U.AD]);
+    expect(skipped.rows.length).toBe(0);
+    const creates = await db.query(`select 1 from public.editing_knowledge_history h where library = 'references' and change = 'create' and snapshot ->> 'content_url' = 'https://www.instagram.com/reel/TEST-multi-m/'`);
+    expect(creates.rows.length).toBe(1);
+    for (const r of [...ins.rows, ...own.rows]) await commitAs(service, `delete from public.reference_videos where id = $1`, [r.id]);
+  });
+
+  it("a session's delete is always that session, whatever it names", async () => {
+    const viaSetting = await saved("https://www.instagram.com/reel/TEST-del-setting/");
+    await asRequest(db, as(U.O), async (tx) => {
+      await tx.query(`select set_config('socia.ek_delete_by', $1, true)`, [U.M]);
+      await tx.query(`delete from public.reference_videos where id = $1`, [viaSetting]);
+    }, true);
+    expect(await refHistory(viaSetting)).toEqual([["create", U.O], ["remove", U.O]]);
+    const viaFn = await saved("https://www.instagram.com/reel/TEST-del-fn/");
+    const forged: BrandCtx = { ...O1(), viewerId: U.M };
+    expect(await removeReference(forged, viaFn)).toMatchObject({ ok: true });
+    expect(await refHistory(viaFn)).toEqual([["create", U.O], ["remove", U.O]]);
+    // Signed-out visitors cannot call the delete function at all.
+    expect((await refused(db, anon, `select public.socia_ek_remove_reference($1, $2, $3, null)`, [viaFn, U.O, W.W1])).refused).toBe(true);
+    // And it never reaches another brand: W1's owner session naming W2.
+    const other = await saveReference({ ...O1(), workspace: { id: W.W2 } }, metaOnly("https://www.instagram.com/reel/TEST-del-w2/"), "TEST");
+    if (!other.ok) throw new Error(other.error);
+    expect(await removeReference(J1(), other.data.id)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await removeReference({ ...O1(), workspace: { id: W.W2 } }, other.data.id)).toMatchObject({ ok: true });
+  });
+});
+
+/** One statement as its own committed request, as an API call would. */
+async function commitAs(who: Parameters<typeof refused>[1], sql: string, params: unknown[] = []) {
+  return asRequest(db, who, (tx) => tx.query<Record<string, unknown>>(sql, params), true);
+}
+
 async function asRequestDirect(sql: string) {
-  const r = await refused(db, service, sql);
-  if (r.refused) throw new Error(r.error ?? "refused");
+  await commitAs(service, sql);
 }

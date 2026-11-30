@@ -30,6 +30,18 @@ export function pgClient(db: Db, who: As) {
   }
 
   return {
+    /** A call to a public function with named arguments that returns one value (PostgREST rpc). */
+    async rpc(fn: string, args: Record<string, unknown> = {}): Promise<Result> {
+      const keys = Object.keys(args).map(ident);
+      const sql = `select public.${ident(fn)}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as v`;
+      try {
+        const r = await asRequest(db, who, (tx) => tx.query<{ v: unknown }>(sql, keys.map((k) => args[k] ?? null)), true);
+        return { data: r.rows[0]?.v ?? null, error: null };
+      } catch (e) {
+        const err = e as { message: string; code?: string };
+        return { data: null, error: { message: err.message, code: err.code } };
+      }
+    },
     from(table: string) {
       ident(table);
       let op: "select" | "insert" | "update" | "delete" = "select";

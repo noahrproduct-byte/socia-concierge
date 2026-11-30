@@ -13,7 +13,9 @@
 // Who made a change: an owner's own session is recorded by the database as
 // that person; when the client is the service role (an invited Admin or
 // Member), every write names the signed-in person (ctx.viewerId) in
-// change_by so the history records them instead of "service".
+// change_by so the history records them instead of "service" (the database
+// clears the column on every write, so it never outlives the statement), and
+// a removal passes them to the database's delete function.
 //
 // The shared techniques and the history are server only (no browser session can
 // reach them), so those functions take the service-role client explicitly
@@ -299,20 +301,16 @@ export async function deprecateReference(ctx: BrandCtx, id: string, reason: stri
 export async function removeReference(ctx: BrandCtx, id: string): Promise<StoreResult<{ id: string }>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", "No brand is active.");
-  // A delete carries no values, so name the person first (the database records
-  // this as no change) for the removal's history to say who removed it.
-  const by = actor(ctx);
-  if (by) {
-    const stamp = await ctx.client.from("reference_videos").update({ change_by: by })
-      .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select("id").maybeSingle();
-    if (stamp.error) return dbError(stamp.error);
-    if (!stamp.data) return fail("not_found", "That reference is not part of this brand.");
-  }
-  const { data, error } = await ctx.client.from("reference_videos").delete()
-    .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select("id").maybeSingle();
+  // A delete carries no values, so the database function takes the person and
+  // sets them for this one delete (editing-knowledge.sql
+  // socia_ek_remove_reference); nothing is written onto the row first. A
+  // session is recorded as itself whatever it passes.
+  const { data, error } = await ctx.client.rpc("socia_ek_remove_reference", {
+    p_id: id, p_owner: b.owner, p_workspace: b.ws, p_by: actor(ctx),
+  });
   if (error) return dbError(error);
   if (!data) return fail("not_found", "That reference is not part of this brand.");
-  return { ok: true, data: { id: data.id } };
+  return { ok: true, data: { id: String(data) } };
 }
 
 async function writeReference(ctx: BrandCtx, id: string, row: Record<string, unknown>, reason: string, change: ChangeKind): Promise<StoreResult<ReferenceVideo>> {
@@ -386,6 +384,12 @@ const toHistory = (r: any): HistoryEntry => ({
  * brand's history is returned; techniques have no brand. A pattern's history
  * row carries the brand from its workspace_id or its scope (the database
  * fills it in, editing-knowledge.sql socia_ek_pattern_workspace).
+ *
+ * A pattern whose scope names no workspace of its owner (a shared pattern, or
+ * a scope that is not "owner" or "owner:workspace") has no brand: its history
+ * rows keep a null workspace_id and this function does not return them. That
+ * is deliberate for now (no brand may read them, and nothing in SOCIA shows
+ * them yet); reading them needs a separate server-only path when it is built.
  */
 export async function listHistory(
   svc: Supa, library: HistoryEntry["library"], entryId: string, brandCtx?: Pick<BrandCtx, "ownerId" | "workspace">,
