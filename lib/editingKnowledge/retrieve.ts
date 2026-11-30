@@ -18,8 +18,7 @@
 //   - A technique's style values become decision candidates only when the
 //     technique is SELECTED: by structured fit (made for the format the
 //     request or footage understanding names, made for the request's platform,
-//     in a technique category the caller asked for, or made for an objective
-//     the caller gave), or because the person's own words (brief.prompt,
+//     or in a technique category the caller asked for), or because the person's own words (brief.prompt,
 //     brief.chosen) name it explicitly. Naming means the technique's whole
 //     name or its id as words ("product reveal", "hero shot first") appears in
 //     their words, two words at least: the narrow R7 case of recognising an
@@ -28,10 +27,19 @@
 //   - With no format in the request, a technique made for particular formats
 //     is left out, as a preference is (R10), and the package says the format
 //     is unknown. The same holds for platforms.
-//   - The brand's industry and the words a technique shares with the person's
-//     words only ORDER what is listed. A technique listed for those reasons
-//     alone is shown for reference, without its style values, and never
-//     reaches the decisions.
+//   - The brand's industry, the objective (free text, not the person's words)
+//     and the words a technique shares with the person's words only ORDER
+//     what is listed for reference, after the selected ones. A technique
+//     listed for those reasons alone is shown for reference, without its
+//     style values, and never reaches the decisions. They never order the
+//     selected techniques or preferences among themselves either, because
+//     that order breaks ties between values of the same rank (conflicts.ts).
+//   - A reference lends its characteristics only when the person chose it for
+//     this project (referenceIds), or when its format is known and is the
+//     request's known format. Any other reference, including every unchosen
+//     one when the format is unknown, is listed as data without values.
+//     Industry orders the data list only; the references that lend values
+//     are ordered without it.
 //   - The footage description, the audience, SOCIA's guidance and fuller
 //     version, transcripts and reference text order nothing and select
 //     nothing.
@@ -303,7 +311,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Words that may ORDER what is listed: the person's, the settings they chose, and the request's objective, industry and format.
   // Never SOCIA's guidance, the footage description, the audience, transcripts or reference text. Words select nothing.
   const reqWords = contentWords(prompt, chosen, input.objective, industry, format?.replace(/_/g, " "));
-  const objectiveWords = contentWords(input.objective);
   // The person's own text, for recognising a technique they name (R7).
   // Each text apart (" | " never appears in a phrase), so a name cannot run from one into the other.
   const personText = [prompt, chosen].filter((x): x is string => !!x).map(phraseText).join(" | ");
@@ -351,18 +358,17 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   };
   const applying = prefs.filter(prefApplies);
   const rejected = applying.filter((p) => p.kind === "rejected");
-  const prefWords = new Map(applying.map((p) => [p.id, contentWords(p.name, p.text, p.category)]));
+  // No words in this order: it breaks ties between values of the same rank, and words (the industry's among them) decide no style.
   const keptPrefs = applying.filter((p) => p.kind !== "rejected").sort((a, b) =>
     rankIndex(prefRank(a, projectId)) - rankIndex(prefRank(b, projectId))
     || (b.formats.length ? 1 : 0) - (a.formats.length ? 1 : 0)
-    || overlap(reqWords, prefWords.get(b.id)!).length - overlap(reqWords, prefWords.get(a.id)!).length
     || (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0)
     || a.id.localeCompare(b.id),
   ).slice(0, RETRIEVAL_CAPS.preferences);
 
   // ---- Library 2: techniques ---------------------------------------------
   // `fit` is structured fit or the person naming it: only then are its style values decision candidates.
-  // `industry` and `words` order the list and nothing else.
+  // `industry` and `words` (which hold the objective's words) order the reference-only list and nothing else.
   type Scored = { t: Technique; fit: number; industry: boolean; words: string[]; why: string[]; exec: Executability };
   const scored: Scored[] = [];
   let leftOutForFormat = 0;
@@ -381,18 +387,20 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (format && t.formats.includes(format)) { fit += 3; why.push(`made for the ${format.replace(/_/g, " ")} format`); }
     if (platform && t.platforms.includes(platform)) { fit += 1; why.push(`made for ${PLATFORM_NAME[platform]}`); }
     if (input.techniqueCategories?.length) { fit += 1; why.push(`in a category asked for (${t.category.replace(/_/g, " ")})`); }
-    const obj = overlap(objectiveWords, contentWords(t.objectives));
-    if (obj.length) { fit += 1; why.push(`made for the objective asked for: ${obj.join(", ")}`); }
+    // The objective is free text, not the person's words: it shares words (below) and orders, it never selects (R7).
     const ind = !!industry && t.industries.length > 0 && industryMatches(t.industries, industry);
     if (ind) why.push(`made for ${industry} (this orders the list; it selects nothing)`);
     const words = overlap(reqWords, contentWords(t.name, t.description, t.purpose, t.useCases, t.objectives, t.industries, t.category.replace(/_/g, " "), t.examples.map((e) => `${e.title} ${e.text}`).join(" ")));
     if (words.length) why.push(`shares the words ${words.slice(0, 6).join(", ")}`);
     // Neither selected nor related by industry or words: not relevant to this request.
     if (!fit && !ind && !words.length) continue;
-    if (!fit) why.push("listed for reference only: not selected by format, platform, a category or objective asked for, or the person's words, so its values are not applied");
+    if (!fit) why.push("listed for reference only: not selected by format, platform, a category asked for, or the person's words, so its values are not applied");
     scored.push({ t, fit, industry: ind, words, why, exec: canExecute(t) });
   }
-  scored.sort((a, b) => b.fit - a.fit || Number(b.industry) - Number(a.industry) || b.words.length - a.words.length
+  // Selected first. Among the selected, industry and words play no part: their order breaks ties between values of one rank.
+  // They order only the reference-only rest.
+  scored.sort((a, b) => b.fit - a.fit
+    || (a.fit ? 0 : Number(b.industry) - Number(a.industry) || b.words.length - a.words.length)
     || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
   const keptTechniques = scored.slice(0, RETRIEVAL_CAPS.techniques);
   if (!format && leftOutForFormat) {
@@ -405,13 +413,22 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const refs = references
     .filter((r) => r.workspaceId === brandId && r.analysisStatus !== "outdated")
     .filter((r) => selected.has(r.id) || !(format && r.format && r.format !== format))
-    .map((r) => ({
-      r, sel: selected.has(r.id) ? 1 : 0, niche: industry && r.industry && industryMatches([r.industry], industry) ? 1 : 0,
-      fmt: format && r.format === format ? 1 : 0, plat: platform && r.platform === platform ? 1 : 0,
-      words: overlap(reqWords, contentWords(r.industry, r.accountName, r.format?.replace(/_/g, " "), r.observations.map((o) => o.text).join(" "))),
-    }))
-    .sort((a, b) => b.sel - a.sel || b.niche - a.niche || b.fmt - a.fmt || b.plat - a.plat
-      || (b.r.relevance?.score ?? 0) - (a.r.relevance?.score ?? 0) || b.words.length - a.words.length
+    .map((r) => {
+      const sel = selected.has(r.id) ? 1 : 0;
+      const fmt = format && r.format === format ? 1 : 0;
+      return {
+        // Lends its characteristics only when the person chose it, or its known format is the request's known format (see the header).
+        r, sel, fmt, lends: sel || fmt ? 1 : 0,
+        niche: industry && r.industry && industryMatches([r.industry], industry) ? 1 : 0,
+        plat: platform && r.platform === platform ? 1 : 0,
+        words: overlap(reqWords, contentWords(r.industry, r.accountName, r.format?.replace(/_/g, " "), r.observations.map((o) => o.text).join(" "))),
+      };
+    })
+    // The ones that lend values first, ordered without industry, words or the relevance score (which may come from the
+    // industry): their order breaks ties between their values. Industry, score and words order only the data-only rest.
+    .sort((a, b) => b.sel - a.sel || b.lends - a.lends
+      || (a.lends ? b.fmt - a.fmt : b.niche - a.niche || b.fmt - a.fmt) || b.plat - a.plat
+      || (a.lends ? 0 : (b.r.relevance?.score ?? 0) - (a.r.relevance?.score ?? 0) || b.words.length - a.words.length)
       // One SOCIA could see tells the editor more than one it knows only the numbers of.
       || Number(b.r.availability.footage) - Number(a.r.availability.footage)
       || PERF_ORDER[a.r.performance] - PERF_ORDER[b.r.performance] || a.r.contentUrl.localeCompare(b.r.contentUrl))
@@ -510,10 +527,13 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     if (!r.availability.audio && !r.availability.transcript) limits.push("No audio or transcript: nothing heard is known for it.");
     const text = [`Reference video (${who})${selected.has(r.id) ? ", chosen for this edit" : ""}.`, `Performance: ${perf}`, obs.length ? `Observed: ${obs.join("; ")}.` : null, limits.length ? `Limitations: ${limits.map((l) => short(l, 160)).join(" ")}` : null].filter(Boolean).join(" ");
     const prov: Provenance = { library: "references", entryId: r.id, version: r.version, source: `${r.source} reference${r.isSynthetic ? " (synthetic test record)" : ""}`, evidence: observations.some((o) => o.basis === "measured") ? "measured" : r.availability.footage ? "inferred" : "missing", confidence: r.analysisStatus === "completed" ? "medium" : r.analysisStatus === "partial" ? "low" : "unknown" };
-    const hasChars = Object.keys(characteristics).length > 0;
+    const hasChars = x.lends === 1 && Object.keys(characteristics).length > 0;
+    const dataOnly = !x.lends && Object.keys(characteristics).length > 0
+      ? (format ? "listed as data only: not chosen for this edit and not known to be in this format, so its values are not applied" : "listed as data only: not chosen for this edit and the content format is unknown, so its values are not applied")
+      : null;
     drafts.push({
       ...(hasChars ? { style: { rank: "competitive_pattern" as const, label: `Reference ${r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.id}`, order: i } } : {}),
-      item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
+      item: item("competitive", "data", prov, text, { ...(hasChars ? { style: characteristics } : {}), why: [x.sel ? "chosen for this edit" : null, x.niche ? `same industry (${r.industry})` : null, x.fmt ? "same format" : null, x.plat ? "same platform" : null, dataOnly].filter(Boolean).join("; ") || "most relevant of the brand's other references" }),
     });
     if (!r.availability.footage) constraints.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id}: metadata only. No shot sequence, caption style or visual observation is known.`, provenance: prov });
     if (struck.length) constraints.push({ kind: "missing_data", text: `Reference ${r.accountHandle ?? r.id} claimed what SOCIA could not see or hear (${struck.join(", ")}); those claims were left out.`, provenance: prov });

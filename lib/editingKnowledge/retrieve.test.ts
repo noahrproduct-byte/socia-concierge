@@ -98,7 +98,9 @@ const blackBoxRef = (ws: string) => ref(ws, BLACK_BOX);
 describe("Test E: a confirmed transparent text background beats a reference's black box", () => {
   it("from Library 1 (an explicit preference)", async () => {
     const transparent = pref(WS_A, { ...stated, category: "typography", name: "TEST transparent text background", value: { typography: { color: "#ffffff", background: { kind: "none" } } } });
-    const pkg = await retrieveEditingContext({ brandId: WS_A, industry: "restaurant", brief: { prompt: "white text over the dish" } }, deps({ prefs: [transparent], refs: [blackBoxRef(WS_A)] }));
+    // The person chose the reference for this edit, so its values are candidates (an unchosen one with no known format lends none).
+    const black = blackBoxRef(WS_A);
+    const pkg = await retrieveEditingContext({ brandId: WS_A, industry: "restaurant", referenceIds: [black.id], brief: { prompt: "white text over the dish" } }, deps({ prefs: [transparent], refs: [black] }));
     const d = decision(pkg, "typography.background")!;
     expect(d.winner.rank).toBe("confirmed_preference");
     expect(d.winner.value).toEqual({ kind: "none" });
@@ -338,7 +340,7 @@ describe("information boundaries", () => {
   it("a rejected preference is a constraint and strikes a weaker source with that value", async () => {
     const noWhip = pref(WS_A, { kind: "rejected", confidence: "confirmed", source: "TEST customer said no", isSynthetic: true, category: "pacing", name: "TEST no fast pace", value: { pacing: { rhythm: "fast" } } });
     const fastRef = ref(WS_A, { ...BLACK_BOX, contentUrl: "https://www.instagram.com/reel/TEST_fast/", characteristics: { pacing: { rhythm: "fast" } } });
-    const pkg = await retrieveEditingContext({ brandId: WS_A }, deps({ prefs: [noWhip], refs: [fastRef] }));
+    const pkg = await retrieveEditingContext({ brandId: WS_A, referenceIds: [fastRef.id] }, deps({ prefs: [noWhip], refs: [fastRef] }));
     expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "avoid", text: 'The customer rejected: TEST no fast pace (pacing.rhythm "fast")' }));
     expect(pkg.parts.personal_dna).toEqual([]);
     const d = decision(pkg, "pacing.rhythm")!;
@@ -424,5 +426,81 @@ describe("information boundaries", () => {
     // Over the budget on its own: everything that is not mandatory is dropped first.
     const optional = everyItem(pkg).filter((i) => !["customer_instructions", "business_objectives", "platform_requirements"].includes(i.part));
     expect(optional).toEqual([]);
+  });
+});
+
+describe("selection: objective words, industry and unchosen references decide no style (R7, R9, section 9)", () => {
+  const FOUNDER: RetrieveInput = { brandId: WS_A, industry: "restaurant", brief: { prompt: "our founder talks about why we opened" } };
+  /** A TEST technique built on an executable, format-agnostic seed entry (clean-default-text), in the test's own library. */
+  const testTechnique = (over: Partial<Technique>): Technique => ({ ...seedTechniques().find((t) => t.id === "clean-default-text")!, isSynthetic: true, ...over });
+
+  it("words in the free-text objective never select a technique that lends values", async () => {
+    for (const objective of ["grow brand awareness and look professional", "clarity about our menu, more conversions"]) {
+      const pkg = await retrieveEditingContext({ ...FOUNDER, objective }, deps());
+      expect(techniqueDecisions(pkg), objective).toEqual([]);
+      for (const path of ["typography.background", "captions.background", "storytelling.ending", "transitions.preferred"]) expect(decision(pkg, path), `${objective}: ${path}`).toBeUndefined();
+      // The objective is still carried, as the request's, and may order what is listed for reference.
+      expect(pkg.parts.business_objectives[0].text).toBe(`Objective: ${objective}`);
+      for (const i of pkg.parts.professional) expect(i.style, i.provenance.entryId).toBeUndefined();
+    }
+  });
+
+  it("the brand's industry never selects a format-agnostic technique made for that industry", async () => {
+    const forRestaurants = testTechnique({ id: "test-restaurant-text", name: "TEST restaurant text look", industries: ["restaurant"] });
+    const pkg = await retrieveEditingContext(FOUNDER, deps({ techniques: [forRestaurants] }));
+    const it = pkg.parts.professional.find((i) => i.provenance.entryId === forRestaurants.id)!;
+    expect(it.why).toContain("made for restaurant (this orders the list; it selects nothing)");
+    expect(it.style).toBeUndefined();
+    expect(techniqueDecisions(pkg)).toEqual([]);
+    // Control: the same technique selected by structured fit does lend its values, so the check above is not vacuous.
+    const asked = await retrieveEditingContext({ ...FOUNDER, techniqueCategories: [forRestaurants.category] }, deps({ techniques: [forRestaurants] }));
+    expect(decision(asked, "typography.background")!.winner.provenance.entryId).toBe(forRestaurants.id);
+  });
+
+  it("a one-word technique name in the person's words is not naming it", async () => {
+    const one = testTechnique({ id: "smashcut", name: "Smashcut", industries: [] });
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "use a smashcut here" } }, deps({ techniques: [one] }));
+    expect(ids(pkg)).toEqual(["smashcut"]);
+    expect(pkg.parts.professional[0].style).toBeUndefined();
+    expect(techniqueDecisions(pkg)).toEqual([]);
+  });
+
+  const discovered = (handle: string, industry: string, characteristics: ReferenceInput["characteristics"], format: ContentFormat | null = null) => ref(WS_A, {
+    platform: "instagram", contentUrl: `https://www.instagram.com/reel/${handle}/`, accountHandle: handle, industry, format,
+    source: "test_fixture", isSynthetic: true, availability: seen, analysisStatus: "completed", characteristics,
+  });
+
+  it("with the format unknown, a reference nobody chose is data only and lends no style", async () => {
+    const resto = discovered("TEST_resto_fast", "restaurant", { pacing: { rhythm: "fast" }, storytelling: { structure: "process" } }, "restaurant");
+    const pkg = await retrieveEditingContext(FOUNDER, deps({ refs: [resto] }));
+    const it = pkg.parts.competitive.find((i) => i.provenance.entryId === resto.id)!;
+    expect(it.kind).toBe("data");
+    expect(it.style).toBeUndefined();
+    expect(it.why).toContain("the content format is unknown, so its values are not applied");
+    expect(pkg.decisions).toEqual([]);
+    // Chosen by the person for this edit, it lends its values.
+    const chosen = await retrieveEditingContext({ ...FOUNDER, referenceIds: [resto.id] }, deps({ refs: [resto] }));
+    expect(decision(chosen, "pacing.rhythm")!.winner).toMatchObject({ rank: "competitive_pattern", value: "fast" });
+    // Unchosen, but its known format is the request's known format: it lends its values.
+    const same = await retrieveEditingContext({ ...FOUNDER, format: "restaurant" }, deps({ refs: [resto] }));
+    expect(decision(same, "pacing.rhythm")!.winner).toMatchObject({ rank: "competitive_pattern", value: "fast", provenance: { entryId: resto.id } });
+  });
+
+  it("the brand's industry never decides which reference's values win", async () => {
+    // Unformatted and unchosen: data only, whatever the industry.
+    const loose = [discovered("TEST_resto_loose", "restaurant", { pacing: { rhythm: "fast" } }), discovered("TEST_gym_loose", "fitness", { pacing: { rhythm: "slow" } })];
+    for (const industry of ["restaurant", "fitness"]) {
+      const pkg = await retrieveEditingContext({ ...FOUNDER, industry, format: "talking_head" }, deps({ refs: loose }));
+      expect(decision(pkg, "pacing.rhythm"), industry).toBeUndefined();
+      expect(pkg.parts.competitive.every((i) => i.style === undefined)).toBe(true);
+    }
+    // Both in the request's format, so both lend: the same value wins for a restaurant brand and a fitness brand.
+    const inFormat = [discovered("TEST_resto_talk", "restaurant", { pacing: { rhythm: "fast" } }, "talking_head"), discovered("TEST_gym_talk", "fitness", { pacing: { rhythm: "slow" } }, "talking_head")];
+    const winners = [];
+    for (const industry of ["restaurant", "fitness"]) {
+      const pkg = await retrieveEditingContext({ ...FOUNDER, industry, format: "talking_head" }, deps({ refs: inFormat }));
+      winners.push(decision(pkg, "pacing.rhythm")!.winner.value);
+    }
+    expect(winners[0]).toBe(winners[1]);
   });
 });

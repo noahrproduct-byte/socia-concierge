@@ -188,19 +188,27 @@ structured filters in TypeScript are enough. Nothing classifies content or picks
    chose is always kept).
 2. **Only a selected technique lends style values.** A technique is selected by structured fit: made
    for the format the request (or footage understanding) names, made for the request's platform, in a
-   technique category the caller asked for, or made for the objective the caller gave. Or the person's
+   technique category the caller asked for. Or the person's
    own words (`brief.prompt`, `brief.chosen`) name it: its whole name or its id as words ("product
    reveal", "hero shot first"), two words at least, as a phrase. That is the narrow R7 case of
    recognising an explicit instruction; near words ("reveal the product") are not naming it, and a
    named technique applies whatever its format scope because the person asked for it. Only a selected
-   technique's style values become decision candidates.
-3. **Industry and words only order.** The brand's industry and the words a technique shares with the
-   person's words, objective, industry and format order what is listed, after the selected ones. A
-   technique listed for those reasons alone is shown "Reference only", without its style values, and
-   never reaches the decisions. The footage description, the audience, SOCIA's guidance and fuller
+   technique's style values become decision candidates. The objective is free text the request carries
+   (labelled inferred, confidence unknown), not the person's words, so its words never select a technique.
+3. **Only a chosen or same-format reference lends style values.** A reference lends its characteristics
+   only when the person chose it for this project (`referenceIds`), or when its format is known and is
+   the request's known format. Every other reference, and every unchosen one when the format is unknown,
+   is listed as data without values, and its `why` says so.
+4. **Industry and words only order, and only what lends nothing.** The brand's industry and the words a
+   technique shares with the person's words, objective, industry and format order what is listed for
+   reference, after the selected ones. A technique listed for those reasons alone is shown "Reference
+   only", without its style values, and never reaches the decisions. The selected techniques, the
+   preferences and the references that lend values are ordered without industry, words or a reference's
+   relevance score, because that order breaks ties between values of the same rank (`conflicts.ts`): the
+   industry never decides which value wins. The footage description, the audience, SOCIA's guidance and fuller
    version, transcripts and reference text order nothing and select nothing. Hard caps: 8 preferences, 5
    techniques, 5 references, 3 patterns; a character budget of 4,000 by default.
-4. **The budget** keeps the person's words and settings, the project's instruction, the objective and
+5. **The budget** keeps the person's words and settings, the project's instruction, the objective and
    the platform whole and always: the person's words are never shortened, and when they are long the
    other parts are dropped first (the package can then be over the budget). Then the first item of every
    part, so one library cannot crowd out another, then the rest in order, each only if it fits whole.
@@ -237,8 +245,9 @@ professional and competitive items) and `businessObjective` (passed through); `f
 
 `stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
 `chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
-techniques plus the seed, 200 preferences, 300 references): 22 items, 3,275 characters, about 10 ms on a
-laptop. Through the store on PGlite (44 entries): 21 items, 3,967 characters, about 20 ms.
+techniques plus the seed, 200 preferences, 300 references): 22 items, 3,288 characters, 3 to 5 ms on a
+laptop run alone (about 35 ms with the whole suite running). Through the store on PGlite (44 entries): 21
+items, 3,978 characters, about 5 ms.
 
 A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
 svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`

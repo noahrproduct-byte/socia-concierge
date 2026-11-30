@@ -51,6 +51,8 @@ const reference = (handle: string, industry: string, footage: boolean): Referenc
   availability: { metadata: true, thumbnail: true, footage, audio: footage, transcript: false },
   limitations: ["TEST record"],
   ...(footage ? {
+    // In the request's format (cinematic), so its values are candidates; an unchosen reference of no known format lends none.
+    format: "cinematic" as const,
     characteristics: { typography: { background: { kind: "box" as const, color: "#000000" } } },
     observations: [{ fromSec: 0, toSec: 2, kind: "shot" as const, text: "TEST finished plate, close", basis: "described" as const }],
   } : {}),
