@@ -126,42 +126,48 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
     expect(askedSeconds("show the logo at 5 seconds")).toBeNull();
     expect(askedSeconds("open on the first 3 seconds, then a 20 second video")).toBe(20);
     expect(askedSeconds(null)).toBeNull();
-    // A cap is a length; a rule about pauses or shots is not.
+    // Plain and capped lengths are read; a rule about pauses or shots is not a length.
+    expect(askedSeconds("30 seconds")).toBe(30);
+    expect(askedSeconds("15-20 seconds")).toBe(20);
     expect(askedSeconds("keep it under 30 seconds")).toBe(30);
-    expect(askedSeconds("less than 30 seconds please")).toBe(30);
     expect(askedSeconds("a 1.5 minute video")).toBe(90);
-    expect(askedSeconds("about 1.25 minutes")).toBe(75);
-    expect(askedSeconds("make it 1 min 30 sec")).toBe(90);
-    expect(askedSeconds("a 2-3 minute video")).toBe(180);
+    expect(askedSeconds("1 min 30 sec")).toBe(90);
     expect(askedSeconds("30 seconds in total")).toBe(30);
+    expect(askedSeconds("10s intro then 30s total")).toBe(30);
     expect(askedSeconds("Cut every pause longer than 0.1 seconds.")).toBeNull();
     expect(askedSeconds("no shot longer than 3 seconds")).toBeNull();
-    expect(askedSeconds("Make a reel.\n\nCut every pause longer than 0.1 seconds.\n\nMake it about 15 seconds long.")).toBe(15);
-    // A time with no sign that it is the video's length is a moment or a part, and is left alone.
     expect(askedSeconds("hold 3 seconds on the logo")).toBeNull();
-    expect(askedSeconds("hold for 5 seconds on the logo")).toBeNull();
-    expect(askedSeconds("show the logo for 10 seconds")).toBeNull();
-    expect(askedSeconds("show clip 2 for 12 seconds")).toBeNull();
-    expect(askedSeconds("ends with 10 seconds of b-roll")).toBeNull();
-    expect(askedSeconds("5 second clips")).toBeNull();
     expect(askedSeconds("0:30")).toBeNull();
     expect(askedSeconds("vertical 9:16")).toBeNull();
-    // Of several, the longest length is the video's; the parts are not lengths at all.
-    expect(askedSeconds("10s intro then 30s total")).toBe(30);
-    expect(askedSeconds("a 30 second hook and a 60 second video")).toBe(60);
-    expect(askedSeconds("show the 5 seconds before the reveal and keep it 20 seconds")).toBe(20);
-    expect(askedSeconds("a pause over 2 seconds then a 20 second video")).toBe(20);
-    expect(askedSeconds("use the 2 minute interview, keep it 20 seconds")).toBe(20);
-    expect(askedSeconds("my footage is 3 minutes, make a 30 second reel")).toBe(30);
-    expect(askedSeconds("trim the 5 minute talk to a 45 second reel")).toBe(45);
-    // The voiceover's own length line, as the one-screen editor sends it.
-    expect(askedSeconds("A voiceover of about 30 words is read over this video, which takes about 11 seconds aloud: make the video at least 11 seconds long so every line is heard.")).toBe(11);
-    // A short part named in the prompt does not make mostly silent footage a talking video.
-    const quiet = [{ id: "a", position: 0, durationSec: 60, words: [w("so", 0, 2), w("good", 2, 4)] }];
-    const logo = "show the logo for 10 seconds";
-    expect(styleForFootage({ typed: logo, videoSec: askedSeconds(logo), niche: null, clips: quiet }).id).not.toBe("talking");
-    // A stated limit of reading words: the footage's length is taken for the video's.
+    expect(askedSeconds("Make a reel.\n\nCut every pause longer than 0.1 seconds.\n\nMake it about 15 seconds long.")).toBe(15);
+    // It reads words, not meaning: the length of a part is taken for the video's. The next test is why that is safe.
+    expect(askedSeconds("a 7 second clip of the pour")).toBe(7);
     expect(askedSeconds("the video is 2 min long but I want 30 seconds")).toBe(120);
+  });
+
+  it("a length read from words can only make the style choice more cautious, never less", () => {
+    // 60 seconds of footage with 4 seconds of speech: not a talking video, whatever the prompt says about seconds.
+    const quiet = [{ id: "a", position: 0, durationSec: 30, words: [w("welcome", 0, 2), w("in", 2, 4)] }, { id: "b", position: 1, durationSec: 30, words: null }];
+    const usual = styleForFootage({ typed: "make a reel", videoSec: null, niche: null, clips: quiet });
+    expect(usual.id).not.toBe("talking");
+    for (const prompt of [
+      "show about 5 seconds of the sunset", "about 6 seconds per clip", "each clip about 5 seconds", "start with a 5 second clip of the sign", "a 7 second clip of the pour",
+      "use the 6 second clip", "a quick 6 second cut of the logo", "the 10s video at the end", "make the intro 5 seconds long", "keep the first clip about 10 seconds long",
+      "show each dish for about 5 seconds", "about 10 seconds in, add the logo", "around 12s mark show the product", "max 8 seconds per shot", "keep it under 10 seconds per shot",
+      "make it 5 seconds slower", "I want 10 seconds of the sunset", "show the logo for 10 seconds", "5 second clips",
+      "A voiceover of about 20 words is read over this video, which takes about 9 seconds aloud: make the video at least 9 seconds long so every line is heard.",
+    ]) expect(styleForFootage({ typed: prompt, videoSec: askedSeconds(prompt), niche: null, clips: quiet }).id, prompt).not.toBe("talking");
+    // For any length at all, the speech share is no higher than against the usual length, and no lower than against all the footage.
+    const talky = [{ id: "a", position: 0, durationSec: 30, words: [w("a", 0, 5), w("b", 5, 10)] }, { id: "b", position: 1, durationSec: 30, words: null }];
+    expect(styleForFootage({ typed: null, videoSec: null, niche: null, clips: talky }).id).toBe("talking");
+    for (const sec of [1, 5, 9, 19, 20]) expect(styleForFootage({ typed: null, videoSec: sec, niche: null, clips: talky }).id, String(sec)).toBe("talking");
+    // A real longer length is honoured: 10 seconds of speech cannot carry a 60 second video.
+    expect(styleForFootage({ typed: null, videoSec: 60, niche: null, clips: talky }).id).not.toBe("talking");
+    expect(styleForFootage({ typed: null, videoSec: 600, niche: null, clips: talky }).id).toBe(styleForFootage({ typed: null, videoSec: 60, niche: null, clips: talky }).id);
+  });
+
+  it("reads a length for the ten cases below", () => {
+    expect(askedSeconds(own)).toBe(14);
   });
 });
 

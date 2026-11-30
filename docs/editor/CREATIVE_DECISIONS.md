@@ -156,7 +156,7 @@ the person chose) and `guide` (SOCIA's own guidance).
 | R7 | Partly. Keywords still pick the style from the person's typed words, and the niche keyword list is still the fallback | `ASKED`, `NICHE` in `profiles.ts` |
 | R9 | Met for speech-led footage. For silent footage with no request, the niche still chooses, labelled as a guess | Case 8 |
 | R10 | Not built | Phase 3 |
-| R11, R13 | Improved, not met. Speech is set against the length of the video being made, not all the footage. It is still a ratio, not an understanding of what each asset is for | `styleForFootage`; cases 1 and 3 |
+| R11, R13 | Improved, not met. Speech is set against the usual video length, or a longer length named in the person's words or choices, not against all the footage. The named length is read from words and can be the length of a part, so it is never allowed to make the measure shorter than the usual length: a misreading leaves the choice as cautious as the usual length, or as measuring against all the footage (what was done before). It is still a ratio, not an understanding of what each asset is for | `styleForFootage`, `askedSeconds`; cases 1 and 3, and "a length read from words can only make the style choice more cautious" |
 | R12 | Met for the style choice, within the editor's own judgement of what a retake is (it treats two clips that open with the same few words as takes of one line) | `usableSpeechSec`; case 2 |
 | R14 | Met for the style choice. A clip with sound and no transcript yet is unread and the note says so; a clip with no sound is silent, not unread | `styleFor` in `server.ts`, `StylePick.unread`; case 9 |
 | Asset roles | Not represented anywhere. A cut has shots and B-roll; nothing records what each uploaded asset is for | Phases 3 and 6 |
