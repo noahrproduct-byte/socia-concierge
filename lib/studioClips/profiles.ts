@@ -179,23 +179,33 @@ export function speechShare(clips: { durationSec: number; words: { startMs: numb
 const USUAL_VIDEO_SEC = 20;
 
 /**
- * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute", "1.5 minutes",
- * "under 30 seconds"), or null. A time that points at a moment rather than a length ("at 5 seconds", "from 0:07",
- * "the first 3 seconds", "a pause longer than 0.1 seconds") is not a length.
+ * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute", "1 min 30 sec",
+ * "1.5 minutes", "under 30 seconds"), or null. A time that points at a moment or a part rather than the length
+ * ("at 5 seconds", "from 0:07", "the first 3 seconds", "hold 3 seconds on the logo", "a pause longer than 0.1
+ * seconds", "a 10s intro") is not the length; when several lengths are named, the longest is the video's.
+ * Limits, kept on purpose: it reads words, not meaning, so "three 30 second clips" reads as 30. A wrong reading
+ * only changes what the speech is measured against (styleForFootage), never the cut's length.
  * (lib/studioClips/creative.ts reads a length too, to light a chip on the screen: it snaps to the chips' values.)
  */
 export function askedSeconds(brief: string | null | undefined): number | null {
-  const re = /(?<![\d.:])(\d{1,3}(?:\.\d)?)(?:\s*(?:to|-|–)\s*(\d{1,3}(?:\.\d)?))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
   const src = brief ?? "";
-  for (let m = re.exec(src); m; m = re.exec(src)) {
-    const lead = src.slice(Math.max(0, m.index - 24), m.index);
-    // A moment in the footage, or a rule about pauses and shots, not the length of the video.
-    if (/\b(at|from|after|until|by|first|last|every|within)\s+(the\s+)?$/i.test(lead)) continue;
+  let best: number | null = null;
+  const take = (sec: number) => { if (sec >= 5 && sec <= 600 && (best == null || sec > best)) best = Math.round(sec); };
+  // "1 min 30 sec", "1 minute and 30 seconds": one length.
+  const both = /(?<![\d.:])(\d{1,2})[\s-]*(?:min|mins|minutes?)\s*(?:and\s*)?(\d{1,2})[\s-]*(?:s|sec|secs|seconds?)\b/gi;
+  const rest = src.replace(both, (_m, min: string, sec: string) => { take(Number(min) * 60 + Number(sec)); return " "; });
+  const re = /(?<![\d.:])(\d{1,3}(?:\.\d{1,2})?)(?:\s*(?:to|-|–)\s*(\d{1,3}(?:\.\d{1,2})?))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
+  for (let m = re.exec(rest); m; m = re.exec(rest)) {
+    const lead = rest.slice(Math.max(0, m.index - 24), m.index);
+    const tail = rest.slice(m.index + m[0].length, m.index + m[0].length + 20);
+    // A moment in the footage, a hold, or a rule about pauses and shots, not the length of the video.
+    if (/\b(at|from|after|until|by|first|last|every|within|hold|holds|held|wait|waits|linger|lingers|freeze|stay|stays)\s+(for\s+)?(the\s+|a\s+|about\s+)?$/i.test(lead)) continue;
     if (/\b(pauses?|gaps?|silences?|shots?|clips?|cuts?)\b[^.,;]{0,12}\b(than|over|under)\s+$/i.test(lead)) continue;
-    const sec = Math.round(Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1));
-    if (sec >= 3 && sec <= 600) return sec;
+    // A named part of the video ("a 10s intro", "5 seconds before the reveal").
+    if (/^\s*(?:long\s+)?(?:intro|outro|hook|opening|ending|pause|hold|gap|before|after)\b/i.test(tail)) continue;
+    take(Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1));
   }
-  return null;
+  return best;
 }
 
 type FootageClip = {

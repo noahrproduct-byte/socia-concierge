@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { directionIsTheirs, panelBrief, quickEditBrief, sociaText, typedBefore } from "./briefRequest";
+import { directionOwners, panelBrief, quickEditBrief, sociaText, typedBefore } from "./briefRequest";
 import { askedOf } from "./briefParts";
 import { briefIntent, wholeAsk } from "./briefIntent";
-import { DEFAULT_CREATIVE, recommend } from "./creative";
+import { DEFAULT_CREATIVE, recommend, settingsInForce, styleSettings } from "./creative";
 import { templateById } from "./styleTemplates";
-import { DEFAULT_DIRECTION, directionText } from "./editDirection";
+import { DEFAULT_DIRECTION, directionText, styleDirection, type DirectionKey, type EditDirection } from "./editDirection";
 import { decideJoins } from "./joins";
 import { pickStyle } from "./profiles";
 import { PICTURE_BRIEF } from "./quickEdit";
@@ -48,46 +48,48 @@ describe("what the one-screen editor sends", () => {
     expect(quickEditBrief({ typed: helped, helper: { before: " " }, creative: DEFAULT_CREATIVE, mine: {}, guide: PICTURE_BRIEF }).prompt).toBeNull();
   });
 
-  it("a finishing-only request is read from the person's words (a change: SOCIA's guide used to hide it)", () => {
-    const p = quickEditBrief({ typed: "add captions", creative: DEFAULT_CREATIVE, mine: {}, guide: PICTURE_BRIEF });
-    expect(briefIntent(p.prompt).keepWhole).toBe(true);
-    expect(briefIntent(`add captions\n\n${PICTURE_BRIEF}`).keepWhole).toBe(false);
-  });
 });
 
 describe("what the prompt panel (Build from clips) sends", () => {
   const typed = "Make a reel from my clips";
-  const direction = directionText(DEFAULT_DIRECTION);
+  const D = DEFAULT_DIRECTION;
+  const all = Object.keys(D) as DirectionKey[];
+  const direction = directionText(D);
 
-  it("the direction nobody touched is SOCIA's: its \"slow push-in\" no longer makes every cut calm", () => {
+  it("the direction nobody chose is SOCIA's: its \"slow push-in\" no longer makes every cut calm", () => {
     expect(direction).toMatch(/slow push-in/);
-    const p = panelBrief({ typed, directionText: direction, directionTheirs: false });
+    const p = panelBrief({ typed, direction: D, theirs: [] });
     expect(p).toEqual({ prompt: typed, expanded: null, chosen: null, guide: direction });
     expect(pickStyle({ brief: p.prompt, niche: null, speechShare: 0.9 })).toMatchObject({ id: "talking", basis: "footage" });
     // As it was sent before: the default direction joined to the prompt chose "calm because your prompt asked for it".
     expect(pickStyle({ brief: `${typed}\n\n${direction}`, niche: null, speechShare: 0.9 })).toMatchObject({ id: "calm", why: "your prompt asked for it" });
   });
 
-  it("the default direction's \"hard cuts\" is not the person asking for hard cuts", () => {
-    const untouched = panelBrief({ typed, directionText: direction, directionTheirs: false });
-    const touched = panelBrief({ typed, directionText: direction, directionTheirs: true });
+  it("the default direction's \"hard cuts\" is not the person asking for hard cuts; the same setting chosen by them is", () => {
+    const untouched = panelBrief({ typed, direction: D, theirs: [] });
+    const chose = panelBrief({ typed, direction: D, theirs: ["transitions"] });
     const segs = [{ id: "a", clipId: "c1", in: 0, out: 3, role: "opener" as const, note: "" }, { id: "b", clipId: "c2", in: 0, out: 3, role: "body" as const, note: "" }];
     const clips = [{ id: "c1", position: 0, durationSec: 5, card: null, facts: null, words: [] }, { id: "c2", position: 1, durationSec: 5, card: null, facts: null, words: [] }];
     expect(decideJoins(segs, clips as never, askedOf(untouched), "dissolve").joins.some((j) => j.why === "asked")).toBe(false);
-    expect(decideJoins(segs, clips as never, askedOf(touched), "dissolve").joins.some((j) => j.why === "asked")).toBe(true);
+    expect(decideJoins(segs, clips as never, askedOf(chose), "dissolve").joins.some((j) => j.why === "asked")).toBe(true);
   });
 
-  it("a direction the person changed, and the pause setting they ticked, are theirs and stay in force", () => {
-    const p = panelBrief({ typed, directionText: direction, directionTheirs: true, cutPausesLine: "Cut every pause longer than 0.1 seconds." });
-    expect(p.guide).toBeNull();
-    expect(p.chosen).toBe(`Cut every pause longer than 0.1 seconds.\n\n${direction}`);
+  it("each setting goes with whoever set it: one changed by hand is theirs, the rest stay SOCIA's", () => {
+    const p = panelBrief({ typed, direction: { ...D, pace: "fast" }, theirs: ["pace"], cutPausesLine: "Cut every pause longer than 0.1 seconds." });
+    expect(p.chosen).toBe("Cut every pause longer than 0.1 seconds.\n\nCreative direction: Fast pace: a cut every one to two seconds, no dead air.");
+    // The untouched defaults, the slow push-in among them, are not said to be the person's.
+    expect(p.guide).toMatch(/^Creative direction: Captions with the key word bold/);
+    expect(p.guide).toMatch(/slow push-in/);
+    expect(p.chosen).not.toMatch(/push-in|Hard cuts/);
     expect(paceAsked(askedOf(p), "natural")).toBe("jump");
+    // Every setting theirs: nothing is left as guidance.
+    expect(panelBrief({ typed, direction: D, theirs: all })).toMatchObject({ chosen: direction, guide: null });
     // A style word in the direction still does not name the editing style: only typed words do.
     expect(pickStyle({ brief: p.prompt, niche: null, speechShare: 0.9 }).id).toBe("talking");
   });
 
   it("the improver's text is SOCIA's version; the words the person typed are theirs", () => {
-    const p = panelBrief({ typed: "A 20 second video showing the making of the crust, slow and close.", improved: { before: "crust video" }, directionText: direction, directionTheirs: false });
+    const p = panelBrief({ typed: "A 20 second video showing the making of the crust, slow and close.", improved: { before: "crust video" }, direction: D, theirs: [] });
     expect(p.prompt).toBe("crust video");
     expect(p.expanded).toBe("A 20 second video showing the making of the crust, slow and close.");
   });
@@ -124,7 +126,7 @@ describe("whose the text in the prompt box is", () => {
   it("a brief handed over from another screen is SOCIA's, and the person typed nothing", () => {
     const handed = "Behind the scenes of the Friday dough: slow, calm, close on the hands.";
     expect(sociaText({ box: handed, handed })).toEqual({ before: "" });
-    const p = panelBrief({ typed: handed, improved: sociaText({ box: handed, handed }), directionText: null, directionTheirs: false });
+    const p = panelBrief({ typed: handed, improved: sociaText({ box: handed, handed }), direction: DEFAULT_DIRECTION, theirs: [] });
     expect(p.prompt).toBeNull();
     expect(p.expanded).toBe(handed);
     // Improved from there, what the person typed is still nothing.
@@ -139,63 +141,83 @@ describe("whose the text in the prompt box is", () => {
   });
 });
 
-describe("whose the direction on the prompt panel is", () => {
-  const none = { touched: false, template: false, sheet: false, askStyle: false, setFromReference: false };
+describe("whose each setting of the direction is", () => {
+  const D = DEFAULT_DIRECTION;
+  const simple = templateById("simple")!;
 
-  it("is SOCIA's when nobody chose it: the one the panel starts with, and one set from a reference", () => {
-    expect(directionIsTheirs(none)).toBe(false);
-    expect(directionIsTheirs({ ...none, template: true, setFromReference: true })).toBe(false);
+  it("is SOCIA's when nobody chose it: the values the panel starts with", () => {
+    expect(directionOwners({ direction: D, touched: [], sources: [null, undefined, {}] })).toEqual([]);
   });
 
-  it("is the person's when they picked a ready-made style, approved a sheet, chose a style in Ask SOCIA, or changed a setting", () => {
-    expect(directionIsTheirs({ ...none, template: true })).toBe(true);
-    expect(directionIsTheirs({ ...none, sheet: true })).toBe(true);
-    expect(directionIsTheirs({ ...none, askStyle: true })).toBe(true);
-    expect(directionIsTheirs({ ...none, touched: true, setFromReference: true })).toBe(true);
+  it("is the person's for every setting of a ready-made style they picked", () => {
+    const owners = directionOwners({ direction: simple.direction, touched: [], sources: [simple.direction] });
+    expect(owners).toEqual(Object.keys(D));
+    const p = panelBrief({ typed: "Make a reel from my clips", direction: simple.direction, theirs: owners });
+    expect(p.guide).toBeNull();
+    // Its hard cuts count as asked for again, as they did before the parts were split.
+    expect(askedOf(p)).toContain("Hard cuts between shots.");
   });
 
-  it("a ready-made style's hard cuts count as asked for again, as they did before the parts were split", () => {
-    const simple = templateById("simple")!;
-    const text = directionText({ ...DEFAULT_DIRECTION, ...simple.direction } as typeof DEFAULT_DIRECTION);
-    const theirs = panelBrief({ typed: "Make a reel from my clips", directionText: text, directionTheirs: directionIsTheirs({ ...none, template: true }) });
-    expect(theirs.guide).toBeNull();
-    expect(theirs.chosen).toBe(text);
-    expect(askedOf(theirs)).toContain(text);
+  it("is the person's only for the settings an approved sheet or an Ask SOCIA style really sets", () => {
+    const sheet = { pace: "fast", transitions: "punchy" };
+    const direction = { ...D, ...sheet } as EditDirection;
+    expect(directionOwners({ direction, touched: [], sources: [null, sheet, {}] })).toEqual(["pace", "transitions"]);
+    const ask = styleDirection("talking_head_story");
+    expect(Object.keys(ask).length).toBeGreaterThan(0);
+    expect(directionOwners({ direction: { ...D, ...ask } as EditDirection, touched: [], sources: [ask] }).sort()).toEqual(Object.keys(ask).sort());
+  });
+
+  it("a setting SOCIA changed from a reference is SOCIA's, and the sheet's other settings stay the person's", () => {
+    const sheet = { pace: "calm", transitions: "smooth" };
+    // The reference made the pace fast; the sheet's transitions were left alone.
+    const direction = { ...D, ...sheet, pace: "fast" } as EditDirection;
+    expect(directionOwners({ direction, touched: [], sources: [sheet] })).toEqual(["transitions"]);
+    // Set back by hand, it is theirs whatever its value.
+    expect(directionOwners({ direction, touched: ["pace"], sources: [sheet] })).toEqual(["pace", "transitions"]);
   });
 });
 
-describe("a finishing-only request and what the person chose", () => {
-  const pauses = "Cut every pause longer than 0.1 seconds.";
-
-  it("keeps the whole video when nothing they chose needs a cut", () => {
-    expect(wholeAsk({ prompt: "add captions" })).toMatchObject({ keepWhole: true, tighten: false });
-    expect(wholeAsk({ prompt: "add captions", chosen: "  " }).keepWhole).toBe(true);
+describe("a style chosen in Ask SOCIA, on the one-screen editor", () => {
+  it("its settings are the person's choice, not SOCIA's suggestion", () => {
+    const chose = styleSettings("talking_head_story");
+    const creative = settingsInForce(recommend({ prompt: "Make a reel", style: "talking_head_story" }).creative, {});
+    const p = quickEditBrief({ typed: "Make a reel", creative, mine: {}, chose, guide: PICTURE_BRIEF });
+    expect(p.chosen).toBeTruthy();
+    expect(p.guide).not.toMatch(/Settings SOCIA suggests/);
+    // Without the style, the same settings are only SOCIA's suggestion.
+    const without = quickEditBrief({ typed: "Make a reel", creative, mine: {}, guide: PICTURE_BRIEF });
+    expect(without.chosen).toBeNull();
+    expect(without.guide).toMatch(/Settings SOCIA suggests/);
   });
 
-  it("is a cut, with their settings followed, when they set a length, a pace or a direction", () => {
-    const quick = quickEditBrief({ typed: "add captions", creative: { ...DEFAULT_CREATIVE, durationSec: 15 }, mine: { durationSec: 15 }, guide: PICTURE_BRIEF });
-    expect(briefIntent(quick.prompt).keepWhole).toBe(true);
-    expect(wholeAsk({ prompt: quick.prompt, chosen: quick.chosen }).keepWhole).toBe(false);
-    const panel = panelBrief({ typed: "add captions", directionText: directionText(DEFAULT_DIRECTION), directionTheirs: true, cutPausesLine: pauses });
-    expect(wholeAsk({ prompt: panel.prompt, chosen: panel.chosen }).keepWhole).toBe(false);
+  it("a setting the prompt moved away from the style is no longer the style's", () => {
+    const chose = styleSettings("talking_head_story");
+    const creative = { ...settingsInForce(recommend({ prompt: "Make a reel", style: "talking_head_story" }).creative, {}), pace: "fast" as const };
+    expect(chose.pace).not.toBe("fast");
+    const p = quickEditBrief({ typed: "Make a reel", creative, mine: {}, chose, guide: PICTURE_BRIEF });
+    expect(p.chosen).not.toMatch(/Fast pace/);
+    expect(p.guide).toMatch(/Fast pace/);
   });
+});
 
-  it("is a cut when they picked a ready-made style", () => {
-    expect(wholeAsk({ prompt: "add captions", pickedStyle: true }).keepWhole).toBe(false);
-  });
-
-  it("keeps the whole video with the pauses out when cutting every pause is all they chose", () => {
-    const panel = panelBrief({ typed: "add captions", directionText: directionText(DEFAULT_DIRECTION), directionTheirs: false, cutPausesLine: pauses });
-    expect(panel.chosen).toBe(pauses);
-    expect(wholeAsk({ prompt: panel.prompt, chosen: panel.chosen })).toMatchObject({ keepWhole: true, tighten: true });
-    // The whole-video path reads the pace from their words and that choice together.
-    expect(paceAsked(askedOf({ prompt: panel.prompt, chosen: panel.chosen }), "natural")).toBe("jump");
-    // The approved style sheet's own "cut every pause" is followed too.
-    expect(wholeAsk({ prompt: "add captions", sheetCutsPauses: true })).toMatchObject({ keepWhole: true, tighten: true });
-  });
-
-  it("a prompt that asks for more than a finish is a cut whatever was chosen", () => {
-    expect(wholeAsk({ prompt: "a 20 second highlight with captions", chosen: pauses }).keepWhole).toBe(false);
+describe("a finishing-only request", () => {
+  it("keeps the whole video when the prompt came with nothing else", () => {
+    expect(wholeAsk({ prompt: "add captions" })).toMatchObject({ keepWhole: true });
+    expect(wholeAsk({ prompt: "add captions", chosen: "  ", guide: null }).keepWhole).toBe(true);
     expect(wholeAsk({ prompt: "add captions", hasReference: true }).keepWhole).toBe(false);
+  });
+
+  it("is a cut from either screen, as before the parts were split: nothing that came with it is dropped", () => {
+    const quick = quickEditBrief({ typed: "add captions", creative: DEFAULT_CREATIVE, mine: {}, guide: PICTURE_BRIEF });
+    expect(briefIntent(quick.prompt).keepWhole).toBe(true);
+    expect(wholeAsk(quick).keepWhole).toBe(false);
+    const panel = panelBrief({ typed: "add captions", direction: DEFAULT_DIRECTION, theirs: [] });
+    expect(wholeAsk(panel).keepWhole).toBe(false);
+    // With the prompt helper's text, a length set by hand, a picked style: a cut each time.
+    expect(wholeAsk({ prompt: "add captions", expanded: "Add clean captions and open on the oven." }).keepWhole).toBe(false);
+    expect(wholeAsk({ prompt: "add captions", chosen: "Make it about 15 seconds long." }).keepWhole).toBe(false);
+    expect(wholeAsk({ prompt: "add captions", pickedStyle: true }).keepWhole).toBe(false);
+    // What the two screens send always carries a guide or a direction, whatever is set on them.
+    expect(Boolean(quick.guide) && Boolean(panel.guide ?? panel.chosen)).toBe(true);
   });
 });

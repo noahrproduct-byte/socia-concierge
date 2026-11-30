@@ -3,6 +3,7 @@
 // person's words: QuickEdit (the one-screen editor) and BriefPanel (Build from clips) both call these.
 import { DEFAULT_CREATIVE, asksText, type Creative, type CreativeKey } from "./creative";
 import { joinText, type BriefParts } from "./briefParts";
+import { directionText, type DirectionKey, type EditDirection } from "./editDirection";
 
 const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
 
@@ -32,44 +33,46 @@ export function sociaText(a: { box: string; helped?: { before: string; after: st
 export const typedBefore = (a: { box: string; helped?: { before: string; after: string } | null; handed?: string | null }): string => sociaText(a)?.before ?? a.box;
 
 /**
- * Whether the direction on the prompt panel is the person's choice. It is when they changed a setting by hand, and
- * when it came from something they chose: a ready-made style they picked, the style sheet the owner approved, a
- * style chosen in Ask SOCIA. The direction the panel starts with, the one SOCIA read from the account's videos and
- * one SOCIA set from a reference video are SOCIA's.
+ * Which settings of the prompt panel's direction are the person's choice, one by one. A setting is theirs when they
+ * changed it by hand (`touched`), or when its value is the one a choice of theirs stands for (`sources`: the
+ * ready-made style they picked, the style sheet the owner approved, a style chosen in Ask SOCIA). Every other
+ * setting is SOCIA's: the value the panel starts with, one SOCIA read from the account's videos, one SOCIA set
+ * from a reference video (unless it happens to be what they chose anyway).
  */
-export function directionIsTheirs(a: { touched: boolean; template: boolean; sheet: boolean; askStyle: boolean; setFromReference: boolean }): boolean {
-  if (a.touched) return true;
-  if (a.setFromReference) return false;
-  return a.template || a.sheet || a.askStyle;
+export function directionOwners(a: { direction: EditDirection; touched: DirectionKey[]; sources: (Partial<Record<DirectionKey, string>> | null | undefined)[] }): DirectionKey[] {
+  return (Object.keys(a.direction) as DirectionKey[]).filter((k) => a.touched.includes(k) || a.sources.some((s) => s?.[k] !== undefined && s[k] === a.direction[k]));
 }
 
 /**
  * What the one-screen editor sends for a cut made from the picture.
- * `mine` holds the settings the person set themselves; every other setting in force was SOCIA's recommendation.
+ * `mine` holds the settings the person set themselves; `chose` the settings a choice of theirs stands for (a style
+ * chosen in Ask SOCIA), theirs while still in force. Every other setting in force was SOCIA's recommendation.
  * `helper`: the text in the box is SOCIA's (see sociaText) and was not changed since; `before` is what the person
  * had typed before it.
  */
-export function quickEditBrief(a: { typed: string; helper?: { before: string } | null; creative: Creative; mine: Partial<Creative>; voiceLength?: string | null; guide: string }): Required<BriefParts> {
+export function quickEditBrief(a: { typed: string; helper?: { before: string } | null; creative: Creative; mine: Partial<Creative>; chose?: Partial<Creative> | null; voiceLength?: string | null; guide: string }): Required<BriefParts> {
   const keys = Object.keys(a.creative) as CreativeKey[];
-  const own = keys.filter((k) => k in a.mine);
-  const recommended = asksFor(a.creative, keys.filter((k) => !(k in a.mine)));
+  const theirs = (k: CreativeKey) => k in a.mine || (a.chose?.[k] !== undefined && a.chose[k] === a.creative[k]);
+  const recommended = asksFor(a.creative, keys.filter((k) => !theirs(k)));
   return {
     prompt: a.helper ? text(a.helper.before) : text(a.typed),
     expanded: a.helper ? text(a.typed) : null,
-    chosen: joinText(asksFor(a.creative, own), a.voiceLength),
+    chosen: joinText(asksFor(a.creative, keys.filter(theirs)), a.voiceLength),
     guide: joinText(a.guide, recommended ? `Settings SOCIA suggests for this footage: ${recommended}` : null),
   };
 }
 
 /**
  * What the prompt panel (Build from clips) sends. `improved`: the text is SOCIA's (see sociaText) and was not
- * changed since. `directionTheirs`: see directionIsTheirs.
+ * changed since. `theirs`: the direction's settings that are the person's choice (see directionOwners); they go
+ * with what they chose, and the rest of the direction goes as SOCIA's guidance.
  */
-export function panelBrief(a: { typed: string; improved?: { before: string } | null; directionText: string | null; directionTheirs: boolean; cutPausesLine?: string | null }): Required<BriefParts> {
+export function panelBrief(a: { typed: string; improved?: { before: string } | null; direction: EditDirection; theirs: DirectionKey[]; cutPausesLine?: string | null }): Required<BriefParts> {
+  const all = Object.keys(a.direction) as DirectionKey[];
   return {
     prompt: a.improved ? text(a.improved.before) : text(a.typed),
     expanded: a.improved ? text(a.typed) : null,
-    chosen: joinText(a.cutPausesLine, a.directionTheirs ? a.directionText : null),
-    guide: a.directionTheirs ? null : text(a.directionText),
+    chosen: joinText(a.cutPausesLine, directionText(a.direction, all.filter((k) => a.theirs.includes(k)))),
+    guide: text(directionText(a.direction, all.filter((k) => !a.theirs.includes(k)))),
   };
 }

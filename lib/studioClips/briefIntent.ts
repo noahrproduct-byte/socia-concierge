@@ -33,23 +33,19 @@ export function briefIntent(prompt: string | null | undefined, hasReference = fa
   return { keepWhole: words.every((w) => FINISH_WORDS.has(w)), music, captions, tighten };
 }
 
-/** A line that only asks for the pauses to come out ("Cut every pause longer than 0.1 seconds."). */
-const PAUSE_LINE = /^cut every pause\b[^\n]*$/i;
-
 /**
- * Whether a brief is answered by the whole video, finished (wholeFromBrief), given everything the person chose for
- * it. A finishing-only prompt keeps the whole video only when nothing they chose needs a cut: a length, a pace or a
- * direction they set, or a ready-made style they picked, makes it a cut, with those settings followed. The one
- * choice the whole video can follow is "cut every pause" (ticked on the screen, or on the approved style sheet):
- * it is kept, with the pauses out. Until 2026-11-29 the screens joined their settings onto the prompt, so a
- * finishing-only prompt from them was never read as one; read apart, "add captions" with a 15 second length set
- * would have dropped the length without a word. Pure.
+ * Whether a request is answered by the whole video, finished (wholeFromBrief): a finishing-only prompt that came
+ * with nothing else. A request that also carries SOCIA's version of the prompt, settings the person chose, SOCIA's
+ * guidance or a picked style is a cut, with all of those followed.
+ *
+ * This keeps the reach the whole-video path had before the brief was split into parts (2026-11-29). The two screens
+ * that make a cut always send a guide or a direction; joined onto the prompt, that text made every request from
+ * them a cut. Read apart, a finishing-only prompt from a screen would have kept the whole video and dropped,
+ * without a word, the improved prompt, the length, the direction or the style that came with it. Whether "add
+ * captions" typed on those screens should keep the whole video is a product decision, not made here. Pure.
  */
-export function wholeAsk(a: { prompt: string | null | undefined; chosen?: string | null; hasReference?: boolean; pickedStyle?: boolean; sheetCutsPauses?: boolean }): BriefIntent {
+export function wholeAsk(a: { prompt: string | null | undefined; expanded?: string | null; chosen?: string | null; guide?: string | null; hasReference?: boolean; pickedStyle?: boolean }): BriefIntent {
   const intent = briefIntent(a.prompt, a.hasReference);
-  if (!intent.keepWhole) return intent;
-  const lines = (a.chosen ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  const pauses = lines.filter((l) => PAUSE_LINE.test(l));
-  if (a.pickedStyle || pauses.length !== lines.length) return { ...intent, keepWhole: false };
-  return { ...intent, tighten: intent.tighten || pauses.length > 0 || a.sheetCutsPauses === true };
+  const alone = !a.expanded?.trim() && !a.chosen?.trim() && !a.guide?.trim() && !a.pickedStyle;
+  return alone ? intent : { ...intent, keepWhole: false };
 }

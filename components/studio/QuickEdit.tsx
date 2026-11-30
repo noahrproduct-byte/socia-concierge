@@ -67,7 +67,7 @@ import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
 import {
-  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, themePatch,
+  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch,
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { renderBlocker, renderBuild } from "./renderBuild";
@@ -83,6 +83,7 @@ type Choice = {
   /** the creative settings (lib/studioClips/creative.ts) */ creative: Creative;
   /** the settings the person set themselves; the rest of `creative` is SOCIA's recommendation */ mine: Partial<Creative>;
   /** the prompt is SOCIA's own text ("Help me write a prompt"), unchanged since: what the person had typed before it */ helper: { before: string } | null;
+  /** the settings a style chosen in Ask SOCIA stands for: the person's choice while still in force */ chose: Partial<Creative>;
   /** the reference video, as read in this browser */ ref: Reference | null;
   /** a voiceover with an approved script */ voice: { notes: string; voiceId: string | null } | null;
 };
@@ -394,7 +395,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // when the text in the box is the prompt helper's; the settings they set themselves; and SOCIA's guidance (its
       // general guide and the settings it only recommended). Joined into one text, SOCIA's guide was read as the
       // person's request and made every video here a "food and process" edit.
-      const parts = quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, voiceLength: voiceLen, guide });
+      const parts = quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, chose: choice.chose, voiceLength: voiceLen, guide });
       const { from: _from, ...refFacts } = choice.ref ?? ({} as Reference); void _from;
       const res = await call(`/api/studio/projects/${projectId}/brief`, post({
         ...parts,
@@ -666,7 +667,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
 
   const choiceNow = (): Choice => ({
-    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, helper: sociaText({ box: prompt, helped: wrote }),
+    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, chose: styleSettings(handed?.style), helper: sociaText({ box: prompt, helped: wrote }),
     ref, voice: voiceOn && voiceApproved && voiceNotes.trim() ? { notes: voiceNotes.trim(), voiceId } : null,
   });
 
@@ -907,6 +908,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
                 {canPicture === false ? "SOCIA writing the prompt for you is included from Starter."
                   : !projectId ? "Add your footage first, so SOCIA writes it from what is in your clips."
                   : ownWords ? `Written by SOCIA${helped.added.length ? `: added ${helped.added.join(", ")}` : ""}.${helped.unseen ? ` SOCIA hasn't watched your ${helped.unseen === 1 ? "clip" : "clips"} yet, so it names no shots.` : ""} Change anything before you make it.`
+                  : promptIsSocias ? "Written by SOCIA. Change anything before you make it."
                   : understood ? "From your clips, your business, the reference and what this video is for. Free; nothing is made."
                   : `SOCIA watches your clips first, then writes from what is in them. Watching is the footage analysis: ${actionCredits("content_build")} credits, counted once and not again when you make the video.`}
               </small>

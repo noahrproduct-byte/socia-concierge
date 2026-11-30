@@ -54,10 +54,14 @@ const INSTR: { [K in DirectionKey]: Record<EditDirection[K], string> } = {
   look: { natural: "Natural colour.", cinematic: "Cinematic look: richer contrast, a soft grade.", bright: "Bright, punchy colour." },
 };
 
-/** The direction as plain instructions for the cut. */
-export function directionText(d: EditDirection): string {
-  return `Creative direction: ${(Object.keys(INSTR) as DirectionKey[]).map((k) => (INSTR[k] as Record<string, string>)[d[k]]).join(" ")}`;
+/** The direction as plain instructions for the cut: all of it, or only the settings in `keys` ("" when none of them). */
+export function directionText(d: EditDirection, keys?: DirectionKey[]): string {
+  const lines = (Object.keys(INSTR) as DirectionKey[]).filter((k) => !keys || keys.includes(k)).map((k) => (INSTR[k] as Record<string, string>)[d[k]]);
+  return lines.length ? `Creative direction: ${lines.join(" ")}` : "";
 }
+
+/** The settings a creative style sets by itself (the rest are the plain defaults). */
+export const styleDirection = (style: CreativeStyle | null | undefined): Partial<EditDirection> => (style ? BY_STYLE[style] ?? {} : {});
 
 /** A short summary line for the panel. */
 export function directionSummary(d: EditDirection): string {

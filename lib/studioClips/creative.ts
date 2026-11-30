@@ -97,6 +97,13 @@ export type Recommendation = { creative: Partial<Creative>; reasons: string[] };
 
 const has = (text: string, re: RegExp) => re.test(text);
 
+/** The settings a style chosen in Ask SOCIA stands for: its pace, its lead and how much it animates. The person chose the style, so these are their choice. */
+export function styleSettings(style: CreativeStyle | null | undefined): Partial<Creative> {
+  if (!style) return {};
+  const d = directionFor(style);
+  return { pace: d.pace, focus: d.lead, graphics: d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some" };
+}
+
 /** SOCIA's recommended settings, and the reason for each one it sets. Only settings with a reason are set. */
 export function recommend(input: RecommendInput): Recommendation {
   const out: Partial<Creative> = {};
@@ -105,10 +112,7 @@ export function recommend(input: RecommendInput): Recommendation {
 
   // A style chosen in Ask SOCIA: its pace, its lead and how much it animates.
   if (input.style) {
-    const d = directionFor(input.style);
-    out.pace = d.pace;
-    out.focus = d.lead;
-    out.graphics = d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some";
+    Object.assign(out, styleSettings(input.style));
     reasons.push("Pace, focus and graphics from the style you chose in Ask SOCIA.");
   }
 
