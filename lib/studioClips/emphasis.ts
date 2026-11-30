@@ -158,5 +158,7 @@ export function carryKeyWords(previous: Edl, next: Edl, words: Words): Edl {
     const picked = pickEmphasis(next, words, kept);
     return withKeyWords(next, "on", [...kept, ...picked.filter((w) => !kept.includes(w))].slice(0, Math.max(kept.length, picked.length)));
   }
-  return kept.length ? withKeyWords(next, undefined, kept) : next;
+  if (kept.length) return withKeyWords(next, undefined, kept);
+  // A clean cut nobody chose key words for stays without them: the model's new marks are only a suggestion.
+  return previous.textLook === "clean" ? withKeyWords(next, undefined, undefined) : next;
 }

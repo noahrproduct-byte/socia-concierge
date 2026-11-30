@@ -187,10 +187,11 @@ describe("the key-word choice is stored on the cut and holds", () => {
     expect(again.emphasis).not.toContain("gone");
     expect(again.emphasis!.length).toBeGreaterThan(1);
   });
-  it("a new cut with no choice keeps today's Make it again: no key words unless the model marked them", () => {
+  it("a new cut with no choice stays without key words through Make it again, whatever the model marks", () => {
     expect(regenerate(fresh, { emphasis: [] }).emphasis).toBeUndefined();
     expect(regenerate(fresh, { emphasis: [] }).keyWords).toBeUndefined();
-    expect(regenerate(fresh, { emphasis: ["rugs"] }).emphasis?.[0]).toBe("rugs");
+    expect(regenerate(fresh, { emphasis: ["rugs"] }).emphasis).toBeUndefined();
+    expect(regenerate(fresh, { emphasis: ["rugs"] }).keyWords).toBeUndefined();
   });
   it("switch off, then an unrelated change (caption size): still off", () => {
     const off = switchOff(switchOn(fresh));

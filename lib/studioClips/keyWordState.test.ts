@@ -204,6 +204,15 @@ describe("R3: key words chosen with the brief reach the new cut as data", () => 
     expect(post.emphasis).toBeUndefined();
     expect(colouredWords(post)).toEqual([]);
   });
+  it("Make it again on a new cut nobody chose key words for: the model's new marks stay a suggestion", () => {
+    const e = fresh();
+    expect(e.textLook).toBe("clean");
+    expect(e.keyWords).toBeUndefined();
+    const again = nextVersion(e, shaped(raw({ emphasis: ["rugs", "woven", "month"] }), clips, acct, null, "process", null), clips, e.brief ?? null, null);
+    expect(again.keyWords).toBeUndefined();
+    expect(again.emphasis).toBeUndefined();
+    expect(colouredWords(again)).toEqual([]);
+  });
   it("the same model marks with Bold key words chosen: key words on, the model's marks first", () => {
     const made = shaped(raw({ emphasis: ["woven"] }), clips, acct, null, "process", null, true);
     made.brief = { prompt: "A short video about the rugs", reference: null, referenceName: null, keyWords: briefKeyWords({ sent: panel({ ...DEFAULT_DIRECTION, captions: "bold" }, ["captions"]).keyWords, template: null }) };
