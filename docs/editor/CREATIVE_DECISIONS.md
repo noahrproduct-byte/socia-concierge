@@ -234,7 +234,7 @@ What the cut model's structured output can say today, field by field. The model 
 | Animations | none (`segments[].transition` is the join between shots, not an animation of text or graphics) | caption animation in `style` and `theme`; scenes always animate | No |
 | Typography (font, size, weight, box) | none (`style` is in `RawEdl` but not in the schema) | `style` (`EdlStyle`), `theme`, text `presetId` | No |
 | Capitalisation | only the letters written in `text[].text` | text `presetId` (a preset may set capitals), `style.captions.uppercase`, end-card look | Partly: the model can write a line in the person's case, but a preset or the caption style can still set it in capitals; captions and the end card it cannot set |
-| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: which spoken words are highlighted, or none (`[]`). Not the highlight's look, and a caption style that marks each spoken word as it is said still does so |
+| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: which spoken words are highlighted, or none (`[]`). Not the highlight's look, and a caption style that marks each spoken word as it is said still does so. Since S5 the default is none: the model marks words only when the person's own words ask for highlighting, and `shaped` keeps no emphasis (and adds no numbers or names) when it marked none |
 
 "Lots of graphics but no animations" (static graphics) is not expressible. The model has no graphics field, and the
 graphics the engine can draw (`EdlScene`, `lib/studioClips/scenes.ts`) are animated cards by design; there is no
@@ -246,7 +246,7 @@ Not changed here: `recommend` in the same file still reads a few caption words (
 "word by word") from the prompt into the editor's settings.
 
 Tell SOCIA (`instructModel.ts`) can already change more of these after a cut, through its operations: `captions`
-on or off, `caption_style` (font, size, position, case, animation, highlight colour), `text_add`, `text_edit`,
+on or off, `caption_style` (font, size, position, case, animation, highlight colour, key words on or off), `text_add`, `text_edit`,
 `text_remove`, `end_card` (words, off, look). It has no operation for graphics.
 
 Requirements for the later decision engine (Phase 6), from these gaps:
@@ -261,7 +261,11 @@ Requirements for the later decision engine (Phase 6), from these gaps:
 - G6. Typography (font, weight, size, box) for captions, lines and the end card, each separately.
 - G7. Capitalisation per element (captions, lines, end card) as a decision, and a preset that keeps the person's
   case when they asked for it.
-- G8. Key-word highlighting on or off as a decision separate from the caption style's own word marking.
+- G8. Key-word highlighting on or off as a decision separate from the caption style's own word marking. Partly
+  met in S5: a new cut has no key words unless asked for; in the editor the "Highlight the key words" switch, a
+  caption style or theme whose look is a coloured word, a new highlight colour (`withAskedKeyWords`,
+  `lib/studioClips/emphasis.ts`) and Tell SOCIA's `caption_style` `keyWords` turn them on. Editing DNA (the
+  customer's confirmed style) does not turn them on yet: it is not wired into the editor.
 
 ### Model evaluation cases
 

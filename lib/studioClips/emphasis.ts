@@ -8,8 +8,19 @@
 //   3. names: a capitalised word in the middle of a sentence ("Nashville").
 // The caption renderer colours the first listed word of each line
 // (lib/clipper/emphasis.ts emphasisIndex). Pure, unit-tested.
-import { checkEmphasis } from "@/lib/clipper/emphasis";
+//
+// New cuts colour no key word by themselves (Noah, 2026-11-30: "Clean. Modern.
+// White. Transparent background. Without automatic yellow keyword
+// highlighting."). A cut SOCIA builds keeps no emphasis unless the person's
+// own words asked for it (the editing model returns [] otherwise; see
+// lib/studioClips/server.ts shaped). Highlighting stays one request away: the
+// "Highlight the key words" switch, a caption style or theme whose look is a
+// coloured word, the highlight colour, or Tell SOCIA (withAskedKeyWords).
+// A stored cut keeps the emphasis it was saved with and draws as before.
+import { checkEmphasis, emphasisIndex } from "@/lib/clipper/emphasis";
 import { captionsForEdl } from "./timeline";
+import { captionStyle, type CaptionMark, type CaptionStyleId } from "./style";
+import { effectiveStyle } from "./themes/apply";
 import type { Edl, TranscriptWord } from "./types";
 
 /** One highlight for about this many spoken words. */
@@ -49,4 +60,46 @@ export function pickEmphasis(edl: Edl, words: Record<string, TranscriptWord[] | 
 export function emphasisLabels(edl: Edl, words: Record<string, TranscriptWord[] | null | undefined>, list: string[]): string[] {
   const said = captionsForEdl({ ...edl, captions: edl.captions ?? { source: "transcript" } }, words).map((c) => c.text.trim().replace(/[.,!?;:…"')\]]+$/, ""));
   return list.map((n) => said.find((t) => norm(t) === n) ?? n);
+}
+
+/** Words that never carry a line: the key word of a "script" caption page is the last word that is not one of these. */
+const SMALL_WORDS = new Set(["the", "a", "an", "and", "or", "but", "so", "to", "of", "in", "on", "at", "for", "with", "by", "from", "is", "are", "was", "were", "be", "been", "it", "its", "it's", "this", "that", "these", "those", "i", "you", "we", "they", "he", "she", "me", "my", "your", "our", "us", "them", "his", "her", "if", "as", "than", "then", "just", "very", "really", "here", "there", "do", "does", "did", "have", "has", "had", "can", "could", "would", "should", "will", "not", "no", "yes", "up", "out", "how", "what", "huh", "um", "uh", "like"]);
+/** The key word of a "script" caption page: the last word that carries the line. */
+export function keyWordOf(words: string[]): number {
+  const clean = words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}'$%]/gu, ""));
+  for (let i = clean.length - 1; i >= 0; i--) if (clean[i].length >= 3 && !SMALL_WORDS.has(clean[i])) return i;
+  return clean.length ? clean.length - 1 : -1;
+}
+
+/**
+ * The word of a caption page the renderer draws in the highlight colour the whole time the page is up, or -1 (every
+ * word white): a marked word (else a number) when the cut has emphasis; with none, only the "script" style, whose
+ * look is a key word, picks one. Read by components/studio/remotion/ClipComposition.tsx CaptionPage. Pure.
+ */
+export function captionKeyWord(tokens: string[], emphasis: string[] | null | undefined, mark: CaptionMark): number {
+  if (emphasis?.length) return emphasisIndex(tokens, emphasis);
+  return mark === "script" ? keyWordOf(tokens) : -1;
+}
+
+/** A caption style whose look is a word in the highlight colour (everything but Classic, Word pop and Subtitle). */
+export function marksKeyWords(preset: CaptionStyleId): boolean {
+  const m = captionStyle(preset).mark;
+  return m !== "bright" && m !== "none";
+}
+
+/**
+ * A change that asks for coloured key words, on a cut built with the clean default (textLook "clean") that has
+ * none: the key words are picked (pickEmphasis) and the cut comes back with them. A request is a caption style or
+ * theme whose look is a coloured word, or a new highlight colour on the same theme (a theme change brings its own
+ * colour, which is not a request). Anything else, and every stored cut, comes back as it was (the same object).
+ * `before` is the cut before the change. Pure.
+ */
+export function withAskedKeyWords(before: Edl, after: Edl, words: Record<string, TranscriptWord[] | null | undefined>): Edl {
+  if (after.textLook !== "clean" || after.emphasis?.length) return after;
+  const a = effectiveStyle(before).captions, b = effectiveStyle(after).captions;
+  const style = b.preset !== a.preset && marksKeyWords(b.preset);
+  const colour = b.highlight !== a.highlight && before.theme?.id === after.theme?.id;
+  if (!style && !colour) return after;
+  const list = pickEmphasis(after, words);
+  return list.length ? { ...after, emphasis: list } : after;
 }

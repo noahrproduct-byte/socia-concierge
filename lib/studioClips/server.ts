@@ -18,6 +18,7 @@ import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
+import { readEmphasis } from "@/lib/clipper/emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
@@ -886,8 +887,11 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
   const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
-  // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
-  const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
+  // The words the captions highlight, only when the model marked some: it marks words when the person's own words ask
+  // for highlighting and returns [] otherwise (analysis.ts). A new cut colours no key word by itself (Noah,
+  // 2026-11-30); the person turns highlighting on in the editor (lib/studioClips/emphasis.ts withAskedKeyWords).
+  // Asked for: the model's marks that were really said, then numbers and names.
+  const emphasis = readEmphasis(raw.emphasis).length ? pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis) : [];
   if (emphasis.length) edl.emphasis = emphasis;
   if (pick) edl.notes = [...edl.notes.filter((n) => !STYLE_NOTE.test(n) && !STYLE_DISAGREES.test(n)), styleNote(pick), ...[styleDisagreement(pick, edl.genre)].filter((n): n is string => Boolean(n))];
   return edl;

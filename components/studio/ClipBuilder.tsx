@@ -47,7 +47,7 @@ import { EDIT_STYLES, EDIT_STYLE_IDS, isEditStyle, type EditStyleId } from "@/li
 import { checkCut, CHECK_LABEL } from "@/lib/studioClips/cutCheck";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { isGraphicsLost, renderErrorCopy } from "@/lib/studioClips/renderErrors";
-import { emphasisLabels, pickEmphasis } from "@/lib/studioClips/emphasis";
+import { emphasisLabels, pickEmphasis, withAskedKeyWords } from "@/lib/studioClips/emphasis";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
 import { bestMomentFor } from "@/lib/studioClips/rank";
 import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
@@ -461,8 +461,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The history is a stack of whole cuts. edlRef is set here as well as in the effect above, so two
   // commits in one event (a swap, then a note) each push the cut as it was.
   const HISTORY = 40;
-  const commit = useCallback((next: Edl) => {
+  // The clips' spoken words, for the key words a change asks for (lib/studioClips/emphasis.ts withAskedKeyWords).
+  const sourcesRef = useRef(sources);
+  useEffect(() => { sourcesRef.current = sources; }, [sources]);
+  const commit = useCallback((asked: Edl) => {
     const cur = edlRef.current;
+    // A new cut colours no key word until a change asks for it: a caption style or theme whose look is a coloured
+    // word, or a new highlight colour. Stored cuts are never touched here.
+    const next = cur ? withAskedKeyWords(cur, asked, Object.fromEntries(Object.values(sourcesRef.current).map((x) => [x.clipId, x.words]))) : asked;
     if (cur) setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
     edlRef.current = next;
     setEdl(next);
@@ -540,6 +546,18 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
   const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
   const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
+  /**
+   * The colour picker let go: on a theme the colour is kept on top of it (one undo step, as before). On a new cut with
+   * no key words, a new colour asks for them (withAskedKeyWords against the cut from before the drag), so the
+   * control is never a colour nothing is drawn in.
+   */
+  const endHighlight = (highlight: string) => {
+    if (!edl) return;
+    const before = past[past.length - 1] ?? edl;
+    if (edl.theme) { commit(withAskedKeyWords(before, setThemeOverride(edl, { typography: { highlight } }, applyCtx), spokenWords)); return; }
+    const next = withAskedKeyWords(before, edl, spokenWords);
+    if (next !== edl) { edlRef.current = next; setEdl(next); setDirty(true); }
+  };
   const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
   const savePreset = async (body: Record<string, unknown>, ok: string) => {
     if (!edl) return;
@@ -1456,7 +1474,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   </div>
                 )}
                 <label className="cbb-field">Highlight colour
-                  <input type="color" value={st.captions.highlight} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveHighlight(e.target.value)} onBlur={(e) => { if (edl.theme) override({ typography: { highlight: e.target.value } }); }} />
+                  <input type="color" value={st.captions.highlight} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveHighlight(e.target.value)} onBlur={(e) => endHighlight(e.target.value)} />
                 </label>
                 <label className="cbb-field">Animation
                   <select value={st.captions.animation ?? captionStyle(st.captions.preset).animation} disabled={!data.canEdit || busy} onChange={(e) => captionChange({ animation: e.target.value as CaptionAnimation })}>

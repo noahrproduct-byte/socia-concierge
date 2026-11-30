@@ -37,7 +37,7 @@ import { familyOf, loadEditorFont } from "@/lib/editorFonts";
 import type { TikTokPage } from "@remotion/captions";
 import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
-import { emphasisIndex } from "@/lib/clipper/emphasis";
+import { captionKeyWord } from "@/lib/studioClips/emphasis";
 import { RankingLayer } from "./RankingLayer";
 import { SceneLayer, splitShare } from "./SceneLayer";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
@@ -370,13 +370,6 @@ function EndCardLayer({ card, width, accent, variant, scriptFamily, style }: { c
 /** A caption word settles in this many frames: from a little big and soft to sharp (measured on Noah's picks, 2026-11-12). */
 const WORD_SETTLE_FRAMES = 5;
 
-/** Words that never carry a line: the key word of a "script" caption page is the last word that is not one of these. */
-const SMALL_WORDS = new Set(["the", "a", "an", "and", "or", "but", "so", "to", "of", "in", "on", "at", "for", "with", "by", "from", "is", "are", "was", "were", "be", "been", "it", "its", "it's", "this", "that", "these", "those", "i", "you", "we", "they", "he", "she", "me", "my", "your", "our", "us", "them", "his", "her", "if", "as", "than", "then", "just", "very", "really", "here", "there", "do", "does", "did", "have", "has", "had", "can", "could", "would", "should", "will", "not", "no", "yes", "up", "out", "how", "what", "huh", "um", "uh", "like"]);
-export function keyWordOf(words: string[]): number {
-  const clean = words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}'$%]/gu, ""));
-  for (let i = clean.length - 1; i >= 0; i--) if (clean[i].length >= 3 && !SMALL_WORDS.has(clean[i])) return i;
-  return clean.length ? clean.length - 1 : -1;
-}
 const hexRgb = (hex: string): [number, number, number] => { const h = hex.replace("#", ""); const v = h.length === 3 ? h.split("").map((c) => c + c).join("") : h; return [parseInt(v.slice(0, 2), 16) || 0, parseInt(v.slice(2, 4), 16) || 0, parseInt(v.slice(4, 6), 16) || 0]; };
 const mix = (hex: string, to: number, k: number): string => { const [r, g, b] = hexRgb(hex); const m = (c: number) => Math.round(c + (to - c) * k).toString(16).padStart(2, "0"); return `#${m(r)}${m(g)}${m(b)}`; };
 /** A lighter and a darker step of the highlight colour, for the gold's top light and bottom shade. */
@@ -438,7 +431,8 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   let seen = 0;
   const pill = style.captions.box ? (theme ? `${theme.color.captionBg}b8` : "rgba(0,0,0,0.42)") : "transparent";
   // The key word of the line (a marked word, else a number) keeps the highlight colour the whole time the page is up.
-  const keyWord = emphasis?.length ? emphasisIndex(tokens.map((t) => t.text), emphasis) : spec.mark === "script" ? keyWordOf(tokens.map((t) => t.text)) : -1;
+  // No emphasis, no coloured word (a new cut's default), except the "script" style, whose look is a key word.
+  const keyWord = captionKeyWord(tokens.map((t) => t.text), emphasis, spec.mark);
   const wordColor = (i: number, fallback: string) => (i === keyWord ? hi : fallback);
   return (
     <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center" }}>
