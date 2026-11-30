@@ -473,16 +473,15 @@ export type EdlBrief = {
    * may also carry SOCIA's guide and the account's style lines, which were joined on then.
    */
   prompt: string | null; reference: string | null; referenceName: string | null;
+  /**
+   * The person's own words, on cuts made on 2026-11-29, before the four parts, whose `prompt` also carried SOCIA's guide and the style's
+   * lines. Never written now; "Make it again" reads it on those cuts (briefParts.ts storedAskedOf).
+   */
+  asked?: string;
   /** SOCIA's fuller version of what they typed (the prompt improver), when the cut was made from it. Written by SOCIA. */
   expanded?: string;
   /** The settings the person chose for this video, as text: a length, a pace, a direction, the ready-made style they picked, the style sheet they approved. */
   chosen?: string;
-  /**
-   * The lines of a style the person chose (a ready-made style, the approved style sheet), kept apart from `chosen`
-   * since 2026-11-30: the model follows them and they set the pace, but the editor's rules about words on screen
-   * never read them as this video's request (lib/studioClips/briefParts.ts). Joined into `chosen` before then.
-   */
-  chosenStyle?: string;
   /** SOCIA's own guidance that went to the model with it: its general guide, the settings it suggested, the style read from the account's videos. Never a request. */
   guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */

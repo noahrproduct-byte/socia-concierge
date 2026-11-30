@@ -9,7 +9,7 @@ import type { VideoStyle } from "../videoStyle";
 import { shaped, withDefaultTheme } from "./server";
 import { revalidateEdl, validateEdl, type ClipForEdl, type RawEdl } from "./edl";
 import type { AccountContext } from "./analysis";
-import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines } from "./styleTemplates";
+import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, withStyle } from "./styleTemplates";
 import { briefQuotedLines, keepBriefWords } from "./briefIntent";
 import { CAPCUT_STYLE, DEFAULT_STYLE, LEGACY_STYLE, captionBoxOf, captionEdgeChoice, captionEdgeDrawn, captionFontOf, captionStyle, pinCaptionLook, sanitizeStyle, withCaptionStyle, type EdlStyle } from "./style";
 import { DEFAULT_THEME_ID, LEGACY_THEME_ID, THEMES, themeById } from "./themes";
@@ -19,7 +19,7 @@ import { cleanBreakdown, referenceStyle } from "./reference";
 import { overlayStyle } from "./overlay";
 import { applyOps } from "./instruct";
 import { asNewCut, keepPersonLines } from "./newCut";
-import { askedOf, settingsOf, type BriefParts } from "./briefParts";
+import { askedOf, joinText, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { LIVE_TYPE_PILL, letterEm, liveTypeBleed, liveTypeLook, liveTypeSize, textBackgroundReach, wordEm } from "./liveType";
 import { endCardDraw, endCardFace, endCardLookOf } from "./endCardLook";
 import { cleanEndCard, teachEdit } from "./teach";
@@ -27,10 +27,12 @@ import { applyHouseStyle } from "./houseStyle";
 import { captionPages } from "./timeline";
 import { CLIPPER_STYLE } from "@/lib/clipper/captionLook";
 import { TEXT_PRESETS, presetForLine, presetForRole, presetInStyle, presetOf } from "@/lib/textPresets";
-import type { Edl, TranscriptWord } from "./types";
+import type { Edl, EdlBrief, TranscriptWord } from "./types";
 
 const clip = (id: string, position: number, words: TranscriptWord[] | null = null): ClipForEdl => ({ id, position, durationSec: 6, words, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: Boolean(words?.length) });
 const clips = [clip("c1", 0), clip("c2", 1), clip("c3", 2)];
+/** A style whose captions were set to "Same as the text". */
+const CLEAN_FOLLOW: EdlStyle = { ...DEFAULT_STYLE, font: "inter", captions: { ...DEFAULT_STYLE.captions, font: undefined, followFont: true } };
 const acct: AccountContext = { niche: null, location: null, goals: null, brand: null };
 const PROMPT = 'Put one line on screen, "day 1 of 30", all lowercase, and add captions.';
 
@@ -497,6 +499,8 @@ describe("the None choice", () => {
 });
 
 describe("the rules about words on screen read only the person's own request (P21.7 step A)", () => {
+  /** What the person chose with the approved sheet's lines after it, as the brief route writes it (app/api/studio/projects/[id]/brief). */
+  const withSheet = (sent: string | null, notes: string[], cutPauses = false) => joinText(sent, styleLines({ direction: {}, notes, cutPauses }, { name: styleName(null, true), hasDirection: true }));
   /** A new cut from a brief in parts, the way buildFromBrief makes it: the pace from settingsOf, every text rule from askedOf. */
   function partsCut(text: RawEdl["text"], parts: BriefParts): Edl {
     const preset = { style: edlStyleFromVideoStyle(own)!, width: 1080, height: 1920 };
@@ -523,8 +527,8 @@ describe("the rules about words on screen read only the person's own request (P2
       { prompt: "Cut it fast.", chosen: "No text. No captions." },
       { prompt: "Cut it fast.", expanded: "Cut it fast. No text. No captions." },
       { prompt: "Cut it fast.", guide: "No text. No captions." },
-      { prompt: "Cut it fast.", chosenStyle: "Your look: no text, no captions, all caps." },
-      { prompt: null, expanded: "No text on screen.", guide: "No captions.", chosenStyle: "The style approved for this account: no text." },
+      { prompt: "Cut it fast.", chosen: withSheet(null, ["Your look: no text, no captions, all caps."]) },
+      { prompt: null, expanded: "No text on screen.", guide: "No captions.", chosen: withSheet(null, ["No text."]) },
     ] as BriefParts[]) {
       const edl = partsCut(lines, parts);
       expect(edl.text.map((t) => t.text), JSON.stringify(parts)).toEqual(["Day 1 of 30"]);
@@ -537,12 +541,12 @@ describe("the rules about words on screen read only the person's own request (P2
     const short = [{ at: 0, end: 2.5, text: "day 1 of 30", role: "opening" }];
     // No case is read from any part of the brief: the quoted line comes back as the person typed it.
     expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen in capitals.' }).text[0].text).toBe("Day 1 of 30");
-    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', chosenStyle: "Your look: all caps." }).text[0].text).toBe("Day 1 of 30");
+    expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', chosen: withSheet(null, ['Your look: all caps, "DAY 1 OF 30".']) }).text[0].text).toBe("Day 1 of 30");
     expect(partsCut(short, { prompt: 'Put "Day 1 of 30" on screen.', expanded: 'Open on "Day 1 of 30" in capitals.', guide: "All caps." }).text[0].text).toBe("Day 1 of 30");
     // A line in quotes in SOCIA's version, its guidance or a style is not the person's: a step that took it out is not undone.
     const gone = validateEdl(raw([]), clips).edl;
     const said = [{ at: 1, end: 3, text: "Best pizza in town", role: "mid" }];
-    for (const parts of [{ prompt: "Make it fun.", expanded: 'Open on "Best pizza in town".' }, { prompt: "Make it fun.", guide: 'End on "Best pizza in town".' }, { prompt: "Make it fun.", chosenStyle: 'Your look: "Best pizza in town" as the sign-off.' }] as BriefParts[]) {
+    for (const parts of [{ prompt: "Make it fun.", expanded: 'Open on "Best pizza in town".' }, { prompt: "Make it fun.", guide: 'End on "Best pizza in town".' }, { prompt: "Make it fun.", chosen: withSheet("About 15 seconds.", ['Your look: "Best pizza in town" as the sign-off.']) }] as BriefParts[]) {
       expect(keepPersonLines(gone, said, askedOf(parts)).text, JSON.stringify(parts)).toEqual([]);
     }
     expect(keepPersonLines(gone, said, askedOf({ prompt: 'Open on "Best pizza in town".' })).text.map((t) => t.text)).toEqual(["Best pizza in town"]);
@@ -559,9 +563,79 @@ describe("the rules about words on screen read only the person's own request (P2
   });
 
   it("the style the person chose is still followed and still sets the pace", () => {
-    const parts: BriefParts = { prompt: "Make it fun.", chosen: "About 15 seconds.", chosenStyle: "Cut every pause longer than 0.1 seconds.", guide: "Show the making." };
-    expect(askedOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.");
+    const parts: BriefParts = { prompt: "Make it fun.", chosen: withSheet("About 15 seconds.", [], true), guide: "Show the making." };
+    expect(askedOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.\n\nCut every pause longer than 0.1 seconds.");
     expect(settingsOf(parts)).toBe("Make it fun.\n\nAbout 15 seconds.\n\nCut every pause longer than 0.1 seconds.");
+    const named: BriefParts = { prompt: "Make it fun.", chosen: withSheet("About 15 seconds.", ["Your look: heavy sans."], true) };
+    expect(askedOf(named)).toBe("Make it fun.\n\nAbout 15 seconds.");
+    expect(settingsOf(named)).toContain("Cut every pause longer than 0.1 seconds.");
+  });
+});
+
+describe("\"Make it again\" on a brief stored before this change (third review #4)", () => {
+  /** A cut made again from a stored brief, the way regenerateBuild makes it: the pace from settingsOf, the person's lines from storedAskedOf. */
+  function remake(text: RawEdl["text"], brief: EdlBrief): Edl {
+    const person = storedAskedOf(brief);
+    const edl = shaped(raw(text), clips, acct, settingsOf(brief), "process", null, true, person);
+    edl.style = edlStyleFromVideoStyle(own)!;
+    edl.captions = { source: "transcript" };
+    return asNewCut(withDefaultTheme(edl, clips), { brief: person });
+  }
+  const SHEET = { direction: {}, notes: ['Openings that work in your niche: "BEST PIZZA IN TOWN"; "Wait for it"'] };
+  const said = [{ at: 0, end: 2.5, text: "Day 1 of 30", role: "opening" }, { at: 3, end: 5, text: "best pizza in town", role: "mid" }];
+  const gone = validateEdl(raw([]), clips).edl;
+  const lost = [{ at: 1, end: 3, text: "Wait for it", role: "mid" }];
+  const own1 = 'Put "Day 1 of 30" on screen.';
+  const shapes: [string, EdlBrief][] = [
+    ["one joined prompt (before the brief had parts)", { prompt: withStyle(own1, styleLines(SHEET, { name: "Follow this account's style", hasDirection: false }), 6000), reference: null, referenceName: null }],
+    ["one joined prompt with the person's words kept apart", { prompt: withStyle(`${own1}\n\nShow the making.`, styleLines(SHEET, { name: "Follow this account's style", hasDirection: true }), 6000), asked: own1, reference: null, referenceName: null }],
+    ["four parts, the style inside what they chose", { prompt: own1, chosen: joinText("About 15 seconds.", styleLines(SHEET, { name: "The style approved for this account", hasDirection: false }))!, guide: "Show the making.", reference: null, referenceName: null }],
+    ["four parts, a ready-made style", { prompt: own1, chosen: joinText(null, styleLines(SHEET, { name: "Fast and punchy style", hasDirection: true }))!, reference: null, referenceName: null }],
+  ];
+  for (const [name, brief] of shapes) {
+    it(`${name}: the style's quoted lines are not the person's, their own still are`, () => {
+      const edl = remake(said, brief);
+      // The style's quoted line does not give a line SOCIA wrote its letters.
+      expect(edl.text.map((t) => t.text)).toEqual(["Day 1 of 30", "best pizza in town"]);
+      // A line in quotes only in the style is not brought back.
+      expect(keepPersonLines(gone, lost, storedAskedOf(brief)).text).toEqual([]);
+      // The person's own quoted line is.
+      expect(keepPersonLines(gone, [{ at: 1, end: 3, text: "Day 1 of 30", role: "mid" }], storedAskedOf(brief)).text.map((t) => t.text)).toEqual(["Day 1 of 30"]);
+      // The style still reaches the settings, as it does on main.
+      expect(settingsOf(brief)).toContain("Wait for it");
+    });
+  }
+});
+
+describe("\"Same as the text\" through \"Make it again\" (third review #5)", () => {
+  it("a new cut's captions that follow the text keep following after asNewCut, on a theme", () => {
+    const first = briefCut([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]);
+    const follow = setThemeOverride(first, { typography: { captionFont: undefined, captionFollow: true } });
+    expect(follow.style!.captions.followFont).toBe(true);
+    // Make it again: the stored style and the theme with the person's changes, then made a new cut (regenerateBuild).
+    const again = validateEdl(raw([{ at: 0, end: 3, text: "day 1 of 30", role: "opening" }]), clips).edl;
+    again.style = follow.style;
+    const remade = asNewCut(withDefaultTheme(again, clips, null, follow.theme!.id, follow.theme!.overrides));
+    expect(remade.style!.captions.followFont).toBe(true);
+    expect(remade.style!.captions.font).toBeUndefined();
+    // A later change of the text font reaches the captions.
+    const pinned = pinCaptionLook(remade.style!, { font: "anton" }, true);
+    const after = setThemeOverride(remade, { typography: { font: "anton", ...(pinned.captions?.font ? { captionFont: pinned.captions.font } : {}) } });
+    expect(captionFontOf(after.style!)).toBe("anton");
+  });
+  it("and without a theme", () => {
+    const st = { ...CLEAN_FOLLOW };
+    const remade = asNewCut({ ...validateEdl(raw([]), clips).edl, style: st, theme: undefined });
+    expect(remade.style!.captions).toMatchObject({ followFont: true });
+    expect(remade.style!.captions.font).toBeUndefined();
+    const p = pinCaptionLook(remade.style!, { font: "poppins" }, true);
+    expect(captionFontOf({ ...remade.style!, ...p } as EdlStyle)).toBe("poppins");
+  });
+  it("captions with their own face keep that face, as before", () => {
+    const st = { ...DEFAULT_STYLE, font: "inter" as const, captions: { ...DEFAULT_STYLE.captions, font: undefined } };
+    const remade = asNewCut({ ...validateEdl(raw([]), clips).edl, style: st, theme: undefined });
+    expect(remade.style!.captions.font).toBe("inter");
+    expect(pinCaptionLook(remade.style!, { font: "poppins" }, true).captions?.font).toBe("inter");
   });
 });
 

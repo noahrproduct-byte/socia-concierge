@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { briefIntent, keepBriefWords } from "./briefIntent";
-import { askedOf } from "./briefParts";
+import { askedOf, joinText } from "./briefParts";
+import { styleLines, styleName } from "./styleTemplates";
 
 describe("briefIntent", () => {
   it("keeps the whole video when the prompt only asks to finish it", () => {
@@ -50,7 +51,7 @@ describe("keepBriefWords: only the lines the person quoted", () => {
   });
   it("reads only the person's request: the same words from SOCIA's version, guidance or a chosen style do nothing", () => {
     const prompt = 'Put "Day 1 of 30" on screen';
-    for (const more of [{ expanded: "Set the line in capitals." }, { guide: "All caps for every line." }, { chosenStyle: "Type: uppercase, all caps." }]) {
+    for (const more of [{ expanded: "Set the line in capitals." }, { guide: "All caps for every line." }, { chosen: joinText("About 15 seconds.", styleLines({ direction: {}, notes: ['Type: uppercase, all caps, "FRESH PIZZA".'] }, { name: styleName(null, true), hasDirection: true })) }]) {
       const brief = askedOf({ prompt, ...more });
       expect(one("Day 1 of 30", brief), JSON.stringify(more)).toBe("Day 1 of 30");
       expect(one("fresh pizza", askedOf({ prompt: "about fresh pizza", ...more }))).toBe("fresh pizza");

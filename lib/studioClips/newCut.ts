@@ -61,7 +61,8 @@ export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text
  * Their own lines were kept when the cut was shaped (keepPersonLines). Pure.
  *  - textLook "clean": live-type lines follow the Text background and wrap; a later change to the lines' font or
  *    background leaves the captions' own (lib/studioClips/style.ts pinCaptionLook).
- *  - The captions carry their own face and edge, on the style and on the theme, so the two are styled apart.
+ *  - The captions carry their own face and edge, on the style and on the theme, so the two are styled apart; captions
+ *    set to "Same as the text" (followFont) keep following the lines' face and only get their edge.
  *  - The ending is drawn in the cut's own style ("style"), not the old capitals in a black outline.
  *  - A line the person quoted comes back word for word, in their own letters (keepBriefWords).
  */
@@ -69,11 +70,15 @@ export function asNewCut(edl: Edl, opts: { brief?: string | null } = {}): Edl {
   let out: Edl = { ...edl, textLook: "clean" };
   if (out.style) {
     const st = out.style;
-    out.style = { ...st, captions: { ...st.captions, font: captionFontOf(st), textBox: captionBoxOf(st) } };
+    // Captions set to "Same as the text" keep following it through "Make it again": no face is written onto them
+    // (pinCaptionLook honours the follow only while no face is set).
+    const follow = st.captions.followFont === true && !st.captions.font;
+    out.style = { ...st, captions: { ...st.captions, ...(follow ? {} : { font: captionFontOf(st) }), textBox: captionBoxOf(st) } };
     const base = themeById(out.theme?.id);
     const resolved = base ? resolveTheme(out) : null;
     if (base && resolved) {
-      const next = withOverrides(resolved, { typography: { captionFont: out.style.captions.font, captionTextBox: out.style.captions.textBox } });
+      const face = follow ? { captionFont: undefined, captionFollow: true } : { captionFont: out.style.captions.font };
+      const next = withOverrides(resolved, { typography: { ...face, captionTextBox: out.style.captions.textBox } });
       const overrides = deepDiff(base, next);
       out.theme = { id: base.id, ...(overrides ? { overrides } : {}) };
     }

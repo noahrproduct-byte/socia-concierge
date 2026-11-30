@@ -113,3 +113,31 @@ export function withStyle(prompt: string | null, lines: string, max: number): st
   if (!lines || room < 40) return prompt;
   return `${p}${p ? "\n\n" : ""}${lines.slice(0, room)}`;
 }
+
+/**
+ * The name the brief route writes before a style's lines (styleLines `name`): a ready-made style the person picked,
+ * the sheet approved for the account (`theirs`), or the style SOCIA read from the account's videos.
+ */
+export const styleName = (template: Pick<StyleTemplate, "label"> | null, theirs: boolean): string =>
+  template ? `${template.label} style` : theirs ? "The style approved for this account" : "The style SOCIA read from this account's videos";
+
+/**
+ * Every name the brief route has written before a style's lines, today's and those it wrote before (stored briefs
+ * keep them): "Follow this account's style" until 2026-11-29, then "The style you approved" for a day.
+ */
+const STYLE_NAMES = [...STYLE_TEMPLATES.map((t) => styleName(t, true)), styleName(null, true), styleName(null, false), "The style you approved", "Follow this account's style"];
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const STYLE_START = new RegExp(`(?:^|\\n\\n)(?:${STYLE_NAMES.map(escapeRe).join("|")}): `, "g");
+
+/**
+ * A text with the style lines the brief route put at its end taken off: everything from the last paragraph that
+ * starts with a style's name (styleLines always writes its lines last, after a blank line: joinText in the route,
+ * withStyle before 2026-11-29). The text before it is left exactly as it was; null when nothing is left. Pure.
+ */
+export function withoutStyleLines(s: string | null | undefined): string | null {
+  const t = (s ?? "").trim();
+  if (!t) return null;
+  const starts = [...t.matchAll(STYLE_START)];
+  const cut = starts.length ? starts[starts.length - 1].index! : t.length;
+  return t.slice(0, cut).trim() || null;
+}

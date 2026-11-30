@@ -3,7 +3,8 @@ import { settingsInForce, voiceLengthAsk, DEFAULT_CREATIVE, asksText, aspectSize
 import { THEMES } from "./themes";
 import { setThemeOverride, applyTheme, resolveTheme } from "./themes/apply";
 import type { Edl } from "./types";
-import { askedOf, type BriefParts } from "./briefParts";
+import { askedOf, joinText, type BriefParts } from "./briefParts";
+import { styleLines, styleName } from "./styleTemplates";
 
 describe("recommend", () => {
   it("sets nothing without anything to go on", () => {
@@ -161,7 +162,7 @@ describe("picture graphics only for an explicit ask (2026-11-30)", () => {
     const parts = (p: BriefParts) => settingsInForce(recommend({ prompt: [p.prompt, p.expanded, p.guide].filter(Boolean).join("\n\n"), asked: askedOf(p) }).creative, {}).graphics;
     expect(parts({ prompt: "Make it fun.", expanded: "Make it fun. Add graphics and animate the numbers." })).toBe("off");
     expect(parts({ prompt: "Make it fun.", guide: "Use motion graphics on the key points." })).toBe("off");
-    expect(parts({ prompt: "Make it fun.", chosenStyle: "Add some icons." })).toBe("off");
+    expect(parts({ prompt: "Make it fun.", chosen: joinText("About 15 seconds.", styleLines({ direction: {}, notes: ["Add some icons."] }, { name: styleName(null, true), hasDirection: true })) })).toBe("off");
     expect(parts({ prompt: "Make it fun. Add some icons.", guide: "No graphics." })).toBe("some");
     expect(parts({ prompt: "Make it fun.", chosen: "Add a chart." })).toBe("some");
   });

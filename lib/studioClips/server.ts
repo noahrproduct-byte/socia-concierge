@@ -21,7 +21,7 @@ import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
-import { askedOf, settingsOf, type BriefParts } from "./briefParts";
+import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
@@ -549,7 +549,9 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const style = pick?.id ?? row.edl.editStyle ?? "process";
   const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style);
   const forEdl = rows.map(toClipForEdl);
-  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), brief ? askedOf(brief) : null);
+  // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
+  const person = brief ? storedAskedOf(brief) : null;
+  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), person);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
   // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
   edl.style = row.edl.style ?? CAPCUT_STYLE;
@@ -573,7 +575,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id ?? (row.edl.textLook === "clean" ? null : LEGACY_THEME_ID), row.edl.theme?.overrides));
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
-  if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: brief ? askedOf(brief) : null }));
+  if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -762,8 +764,6 @@ export async function buildFromBrief(client: Supa, args: {
   /** SOCIA's fuller version of what they typed, the settings they chose, and SOCIA's own guidance (lib/studioClips/briefParts.ts). `prompt` is what they typed, and nothing else. */
   expanded?: string | null;
   chosen?: string | null;
-  /** The lines of a style the person chose (a ready-made style, the approved sheet): followed and setting the pace, never read as this video's request. */
-  chosenStyle?: string | null;
   guide?: string | null;
   reference: { name: string; breakdown: ReferenceBreakdown; brief: string } | null;
   preset?: { style: EdlStyle; width: number; height: number } | null;
@@ -773,7 +773,7 @@ export async function buildFromBrief(client: Supa, args: {
   // Who said what stays apart (lib/studioClips/briefParts.ts): a word names a style only in what the person typed;
   // the pace, the joins and the length are read from their words and the settings they chose; the model is given
   // every part under its own heading. SOCIA's own guidance is never read as a request.
-  const parts: BriefParts = { prompt, expanded: args.expanded ?? null, chosen: args.chosen ?? null, chosenStyle: args.chosenStyle ?? null, guide: args.guide ?? null };
+  const parts: BriefParts = { prompt, expanded: args.expanded ?? null, chosen: args.chosen ?? null, guide: args.guide ?? null };
   const said = settingsOf(parts);
   // The person's own request, the only text the rules about words on screen read (no text, their lines, their case).
   const asked = askedOf(parts);
@@ -789,7 +789,7 @@ export async function buildFromBrief(client: Supa, args: {
   const title = titleFor(prompt ?? args.expanded ?? null, reference?.breakdown ?? null);
   const opp = opportunityFromBrief(title, prompt ?? args.expanded ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
   if (!opp.clipIds.length) throw new Error("None of the clips has a usable moment to cut from.");
-  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.chosenStyle ? { chosenStyle: parts.chosenStyle } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
+  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
   const urls = await frameUrls(client, usable);
   const audio = acct.audio ?? (await audioLine(client, ownerId, wsId));
   const forEdl = rows.map(toClipForEdl);
