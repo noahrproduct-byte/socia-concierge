@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { briefIntent, briefNoText } from "./briefIntent";
+import { briefCase, briefIntent, briefNoText, keepBriefWords } from "./briefIntent";
+import { askedOf } from "./briefParts";
 
 describe("briefIntent", () => {
   it("keeps the whole video when the prompt only asks to finish it", () => {
@@ -59,5 +60,63 @@ describe("briefNoText: only an explicit, unqualified, whole-video request", () =
     expect(no('Open on "Best pizza in town". No captions.')).toEqual({ text: false, captions: true });
     // Words inside quotes are a line, not an instruction.
     expect(no('Put "no text needed" on screen.')).toEqual({ text: false, captions: false });
+  });
+});
+
+describe("briefCase: only an explicit request that is not refused", () => {
+  it("reads an explicit request", () => {
+    for (const b of ["all caps", "ALL CAPS please", "Put it in uppercase.", "in capitals", "use capital letters", "all-caps", "upper case"]) expect(briefCase(b), b).toBe("upper");
+    for (const b of ["lowercase", "all lowercase", "keep it lowercase", "Lower case, please."]) expect(briefCase(b), b).toBe("lower");
+    expect(briefCase("sentence case")).toBe("sentence");
+  });
+  it("does nothing for a refusal", () => {
+    for (const b of ["no uppercase please", "don't use all caps", "Don’t use all caps.", "not in capitals", "never caps", "without capitals", "no caps", "do not write it in capital letters", "no lowercase"]) {
+      expect(briefCase(b), b).toBeNull();
+    }
+  });
+  it("lets a request win over a refusal only when it is a different case", () => {
+    expect(briefCase("all lowercase, no uppercase")).toBe("lower");
+    expect(briefCase("keep it lowercase, not all caps")).toBe("lower");
+    expect(briefCase("no lowercase, all caps")).toBe("upper");
+    expect(briefCase("no uppercase, all caps")).toBeNull();
+  });
+  it("does nothing when it is not certain", () => {
+    for (const b of ["caps lock off", "add captions", "", "make it pop", "all caps or lowercase, you pick", "a capital idea", "no text and caps"]) expect(briefCase(b), b).toBeNull();
+    // A refusal in one clause does not reach a request in the next.
+    expect(briefCase("no text and all caps")).toBe("upper");
+    // Words inside quotes are a line, not an instruction.
+    expect(briefCase('Put "ALL CAPS SALE" on screen')).toBeNull();
+  });
+});
+
+describe("keepBriefWords: only the lines the person quoted", () => {
+  const one = (text: string, brief: string | null) => keepBriefWords([{ text }], brief)[0].text;
+  it("leaves a line SOCIA wrote exactly as it is", () => {
+    expect(one("fresh pizza", "Make a video about FRESH PIZZA at our shop")).toBe("fresh pizza");
+    expect(one("fresh pizza", "Make a video about fresh pizza, all caps")).toBe("fresh pizza");
+    expect(one("Fresh pizza", 'Put "day 1 of 30" on screen in capitals.')).toBe("Fresh pizza");
+  });
+  it("restores a quoted line verbatim, never adding, removing or cutting a word", () => {
+    expect(one("Day 1 Of 30", 'Put "day 1 of 30" on screen')).toBe("day 1 of 30");
+    expect(one("DAY 1\nOF 30", 'Put "day 1 of 30" on screen')).toBe("day 1 of 30");
+    expect(one("Day 1!", 'Put "day 1 of 30" on screen')).toBe("day 1!");
+  });
+  it("sets a quoted line in the case asked for, and only when asked", () => {
+    expect(one("Day 1 of 30", 'Put "Day 1 of 30" on screen in capitals.')).toBe("DAY 1 OF 30");
+    expect(one("DAY 1 OF 30", 'Put "Day 1 of 30" on screen, no uppercase please')).toBe("Day 1 of 30");
+    expect(one("Day 1 of 30", 'Put "Day 1 of 30" on screen, no uppercase please')).toBe("Day 1 of 30");
+    expect(one("DAY 1 OF 30", 'Put "DAY 1 OF 30" on screen, all lowercase, no uppercase')).toBe("day 1 of 30");
+    expect(one("day 1 of 30", 'Put "DAY 1 OF 30. LET\'S GO" on screen in sentence case')).toBe("Day 1 of 30");
+    expect(one("day 1 of 30. let's go", 'Put "DAY 1 OF 30. LET\'S GO" on screen in sentence case')).toBe("Day 1 of 30. Let's go");
+  });
+  it("reads only the person's request: the same words from SOCIA's version, guidance or a chosen style do nothing", () => {
+    const prompt = 'Put "Day 1 of 30" on screen';
+    for (const more of [{ expanded: "Set the line in capitals." }, { guide: "All caps for every line." }, { chosenStyle: "Type: uppercase, all caps." }]) {
+      const brief = askedOf({ prompt, ...more });
+      expect(one("Day 1 of 30", brief), JSON.stringify(more)).toBe("Day 1 of 30");
+      expect(one("fresh pizza", askedOf({ prompt: "about fresh pizza", ...more }))).toBe("fresh pizza");
+    }
+    // A setting the person chose is theirs.
+    expect(one("Day 1 of 30", askedOf({ prompt, chosen: "in capitals" }))).toBe("DAY 1 OF 30");
   });
 });
