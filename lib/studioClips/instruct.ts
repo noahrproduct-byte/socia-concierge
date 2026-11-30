@@ -15,7 +15,7 @@ import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from 
 import { THEMES, isThemeId } from "./themes";
 import { SPEED_MAX, SPEED_MIN } from "./motion";
 import { settleCut } from "./cutCheck";
-import { pickEmphasis, withAskedKeyWords } from "./emphasis";
+import { commitKeyWords, pickEmphasis } from "./emphasis";
 import type { ClipForEdl } from "./edl";
 
 const cutRef = z.union([z.number().int().min(1), z.literal("all")]);
@@ -122,7 +122,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Length ${spans.length ? spans[spans.length - 1].end.toFixed(1) : "0"}s, ${edl.segments.length} cuts.`,
     ...cuts,
     text.length ? `Text lines:\n${text.join("\n")}` : "No text lines.",
-    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, key words ${edl.emphasis?.length ? "highlighted" : "not highlighted"}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
+    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, key words ${edl.emphasis?.length ? "highlighted" : edl.keyWords === "off" ? "not highlighted (the person turned them off)" : "not highlighted"}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
@@ -154,6 +154,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   const styleOf = (e: Edl): EdlStyle => e.style ?? LEGACY_STYLE;
   // The person said every caption word stays white: a style or colour asked for in the same request adds no key words.
   let keyWordsOff = false;
+  const KEY_WORDS_ON = "captions: key words highlighted";
 
   for (const op of ops) {
     switch (op.op) {
@@ -261,13 +262,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         if (op.animation) { caps.animation = op.animation as CaptionAnimation; patch.captionAnimation = op.animation; }
         if (op.box != null) { caps.box = op.box; patch.pill = op.box; }
         // Key words on or off (lib/studioClips/emphasis.ts): on picks the numbers and names that carry each line.
+        // The choice is recorded on the cut (Edl.keyWords), so later changes and "Make it again" keep it.
         if (op.keyWords === false) {
           keyWordsOff = true;
-          if (out.emphasis?.length) { const { emphasis: _e, ...rest } = out; void _e; out = rest; }
+          const { emphasis: _e, ...rest } = out; void _e; out = { ...rest, keyWords: "off" };
           done.push("captions: every word white, no key word highlighted");
         } else if (op.keyWords === true) {
           const list = out.emphasis?.length ? out.emphasis : pickEmphasis(out, words);
-          if (list.length) { out = { ...out, emphasis: list }; done.push("captions: key words highlighted"); }
+          if (list.length) { keyWordsOff = false; out = { ...out, emphasis: list, keyWords: "on" }; done.push(KEY_WORDS_ON); }
           else skipped.push("nothing in what is said stands out to highlight: no numbers or names");
         }
         if (op.keyWords != null && !Object.keys(patch).length && !op.font) break;
@@ -364,8 +366,13 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       }
     }
   }
-  // A caption style or highlight colour asked for on a new cut with no key words brings them (emphasis.ts withAskedKeyWords).
-  if (!keyWordsOff) out = withAskedKeyWords(edl, out, words);
+  // A highlight caption style or highlight colour asked for brings key words, unless this request turned them off; a
+  // choice made before holds (emphasis.ts commitKeyWords). The lines say what the returned cut shows.
+  if (!keyWordsOff) {
+    const had = Boolean(out.emphasis?.length);
+    out = commitKeyWords(edl, out, words);
+    if (!had && out.emphasis?.length && !done.includes(KEY_WORDS_ON)) done.push(KEY_WORDS_ON);
+  }
   if (cutsChanged) {
     const forCheck = clips.map((c) => ({ ...c, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: Boolean(c.words?.length) })) as ClipForEdl[];
     out = settleCut(out, forCheck, { keepTransitions: true }).edl;

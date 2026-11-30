@@ -377,6 +377,13 @@ export type Edl = {
   editStyle?: EditStyleId;
   /** Words highlighted in the captions, one at most a line (lib/studioClips/emphasis.ts), normalised. Absent = no highlight. */
   emphasis?: string[];
+  /**
+   * The person's key-word choice, the one record of it (lib/studioClips/emphasis.ts commitKeyWords): "on" keeps key
+   * words in the highlight colour through every later change and "Make it again"; "off" keeps every caption word white
+   * until they ask again (the switch, a highlight caption style, the highlight colour, Tell SOCIA). Absent = never
+   * chosen: every stored cut, drawn and saved exactly as before from its `emphasis`.
+   */
+  keyWords?: "on" | "off";
   /** A voice SOCIA wrote and voiced for a cut nobody talks in (lib/studioClips/voiceover.ts). The lines and their audio are the server's; the person switches it on or off and sets its level. */
   voiceover?: Voiceover;
   /** When SOCIA tried adding a voiceover on its own (once per cut, whatever happened). Server-owned. */

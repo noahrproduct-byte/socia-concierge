@@ -385,7 +385,9 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   if (card) r.edl.endCard = card;
   if (edited.actionSound === true) r.edl.actionSound = true;
   if (isEditStyle(edited.editStyle)) r.edl.editStyle = edited.editStyle;
-  const emphasis = readEmphasis(edited.emphasis).slice(0, MAX_EMPHASIS);
+  // The person's key-word choice is kept as they made it; "off" means no key words whatever else came in.
+  if (edited.keyWords === "on" || edited.keyWords === "off") r.edl.keyWords = edited.keyWords;
+  const emphasis = r.edl.keyWords === "off" ? [] : readEmphasis(edited.emphasis).slice(0, MAX_EMPHASIS);
   if (emphasis.length) r.edl.emphasis = emphasis;
   // The person's changes to single captions (lib/studioClips/captionMotion.ts), bounded.
   const overrides = sanitizeCaptionOverrides(edited.captionOverrides, isCaptionStyleId);

@@ -47,7 +47,7 @@ import { EDIT_STYLES, EDIT_STYLE_IDS, isEditStyle, type EditStyleId } from "@/li
 import { checkCut, CHECK_LABEL } from "@/lib/studioClips/cutCheck";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { isGraphicsLost, renderErrorCopy } from "@/lib/studioClips/renderErrors";
-import { emphasisLabels, pickEmphasis, withAskedKeyWords } from "@/lib/studioClips/emphasis";
+import { commitKeyWords, emphasisLabels, pickEmphasis } from "@/lib/studioClips/emphasis";
 import { inspectRender } from "@/lib/studioClips/inspectRender";
 import { bestMomentFor } from "@/lib/studioClips/rank";
 import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
@@ -461,14 +461,17 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // The history is a stack of whole cuts. edlRef is set here as well as in the effect above, so two
   // commits in one event (a swap, then a note) each push the cut as it was.
   const HISTORY = 40;
-  // The clips' spoken words, for the key words a change asks for (lib/studioClips/emphasis.ts withAskedKeyWords).
+  // The clips' spoken words, for the key words a change asks for (lib/studioClips/emphasis.ts commitKeyWords).
   const sourcesRef = useRef(sources);
   useEffect(() => { sourcesRef.current = sources; }, [sources]);
-  const commit = useCallback((asked: Edl) => {
+  /**
+   * One change, one undo step. The key words are decided in one place (commitKeyWords): the person's choice, on or
+   * off, holds until they make another; a stored cut with no choice is never touched. `decided`: the cut comes whole
+   * from a step that already decided them (Tell SOCIA, Make it again, a restored draft) and is taken as it is.
+   */
+  const commit = useCallback((asked: Edl, opts: { decided?: boolean } = {}) => {
     const cur = edlRef.current;
-    // A new cut colours no key word until a change asks for it: a caption style or theme whose look is a coloured
-    // word, or a new highlight colour. Stored cuts are never touched here.
-    const next = cur ? withAskedKeyWords(cur, asked, Object.fromEntries(Object.values(sourcesRef.current).map((x) => [x.clipId, x.words]))) : asked;
+    const next = commitKeyWords(cur, asked, Object.fromEntries(Object.values(sourcesRef.current).map((x) => [x.clipId, x.words])), opts);
     if (cur) setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
     edlRef.current = next;
     setEdl(next);
@@ -505,11 +508,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const spokenWords = useMemo(() => Object.fromEntries(Object.values(sources).map((x) => [x.clipId, x.words])), [sources]);
   const highlighted = useMemo(() => (edl?.emphasis?.length ? emphasisLabels(edl, spokenWords, edl.emphasis) : []), [edl, spokenWords]);
   const canHighlight = useMemo(() => (edl ? pickEmphasis(edl, spokenWords).length > 0 || Boolean(edl.emphasis?.length) : false), [edl, spokenWords]);
+  // The switch records the choice on the cut (Edl.keyWords), so it holds through every later change.
   const toggleEmphasis = () => {
     if (!edl) return;
-    if (edl.emphasis?.length) { const { emphasis: _e, ...rest } = edl; void _e; commit(rest as Edl); return; }
+    if (edl.emphasis?.length) { const { emphasis: _e, ...rest } = edl; void _e; commit({ ...rest, keyWords: "off" }); return; }
     const list = pickEmphasis(edl, spokenWords);
-    if (list.length) commit({ ...edl, emphasis: list });
+    if (list.length) commit({ ...edl, emphasis: list, keyWords: "on" });
   };
 
   // At the playhead: which cut it is in, and where that is inside the clip.
@@ -547,15 +551,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
   const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
   /**
-   * The colour picker let go: on a theme the colour is kept on top of it (one undo step, as before). On a new cut with
-   * no key words, a new colour asks for them (withAskedKeyWords against the cut from before the drag), so the
+   * The colour picker let go: on a theme the colour is kept on top of it (one undo step, as before). A new colour asks
+   * for key words (commitKeyWords against the cut from before the drag), even after they were turned off, so the
    * control is never a colour nothing is drawn in.
    */
   const endHighlight = (highlight: string) => {
     if (!edl) return;
     const before = past[past.length - 1] ?? edl;
-    if (edl.theme) { commit(withAskedKeyWords(before, setThemeOverride(edl, { typography: { highlight } }, applyCtx), spokenWords)); return; }
-    const next = withAskedKeyWords(before, edl, spokenWords);
+    if (edl.theme) { commit(commitKeyWords(before, setThemeOverride(edl, { typography: { highlight } }, applyCtx), spokenWords), { decided: true }); return; }
+    const next = commitKeyWords(before, edl, spokenWords);
     if (next !== edl) { edlRef.current = next; setEdl(next); setDirty(true); }
   };
   const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
@@ -674,7 +678,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res) { setRegenErr("SOCIA couldn't be reached. Check your connection and try again; the current cut is unchanged."); return; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setRegenErr(j?.error ?? "Couldn't regenerate. The current cut is unchanged."); return; }
       const b = j as StudioBuild;
-      commit(b.edl);
+      commit(b.edl, { decided: true });
       setData((d) => (d ? { ...d, build: b } : d)); setDirty(false);
     } finally {
       setRegen(null);
@@ -694,7 +698,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
-  const takeLocalDraft = () => { if (localDraft) { commit(localDraft); setLocalDraft(null); } };
+  const takeLocalDraft = () => { if (localDraft) { commit(localDraft, { decided: true }); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);
@@ -1208,7 +1212,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             canEdit={data.canEdit}
             busy={busy}
             fixture={Boolean(fixture)}
-            onApply={(next) => { commit(next); setSel(null); }}
+            onApply={(next) => { commit(next, { decided: true }); setSel(null); }}
             onRegenerate={(directive) => { if (!data.manual) void regenerate(directive); }}
           />
           </section>

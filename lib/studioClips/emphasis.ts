@@ -14,9 +14,11 @@
 // highlighting."). A cut SOCIA builds keeps no emphasis unless the person's
 // own words asked for it (the editing model returns [] otherwise; see
 // lib/studioClips/server.ts shaped). Highlighting stays one request away: the
-// "Highlight the key words" switch, a caption style or theme whose look is a
-// coloured word, the highlight colour, or Tell SOCIA (withAskedKeyWords).
-// A stored cut keeps the emphasis it was saved with and draws as before.
+// "Highlight the key words" switch, a caption style whose look is a coloured
+// word, the highlight colour, or Tell SOCIA (commitKeyWords). Once the person
+// chooses, on or off, the cut records it (Edl.keyWords) and every later change
+// and "Make it again" (carryKeyWords) keeps it. A stored cut keeps the emphasis
+// it was saved with and draws as before.
 import { checkEmphasis, emphasisIndex } from "@/lib/clipper/emphasis";
 import { captionsForEdl } from "./timeline";
 import { captionStyle, type CaptionMark, type CaptionStyleId } from "./style";
@@ -87,19 +89,74 @@ export function marksKeyWords(preset: CaptionStyleId): boolean {
   return m !== "bright" && m !== "none";
 }
 
+type Words = Record<string, TranscriptWord[] | null | undefined>;
+type Marker = NonNullable<Edl["keyWords"]>;
+
+const sameList = (a: string[] | undefined, b: string[] | undefined) => (a ?? []).length === (b ?? []).length && (a ?? []).every((w, i) => w === b![i]);
+/** The cut with this key-word choice and these key words; the same object when nothing changes. */
+function withKeyWords(edl: Edl, marker: Marker | undefined, list: string[] | undefined): Edl {
+  if (edl.keyWords === marker && sameList(edl.emphasis, list)) return edl;
+  const { emphasis: _e, keyWords: _k, ...rest } = edl; void _e; void _k;
+  return { ...rest, ...(list?.length ? { emphasis: list } : {}), ...(marker ? { keyWords: marker } : {}) } as Edl;
+}
+
 /**
- * A change that asks for coloured key words, on a cut built with the clean default (textLook "clean") that has
- * none: the key words are picked (pickEmphasis) and the cut comes back with them. A request is a caption style or
- * theme whose look is a coloured word, or a new highlight colour on the same theme (a theme change brings its own
- * colour, which is not a request). Anything else, and every stored cut, comes back as it was (the same object).
- * `before` is the cut before the change. Pure.
+ * What a change asks of the key words, read from the cut before and after it. `choice`: an explicit ask, on the same
+ * theme: a caption style whose look is a coloured word, or a new highlight colour. `theme`: a new theme whose captions
+ * are a coloured word (a theme brings its own colour, which is not an ask).
  */
-export function withAskedKeyWords(before: Edl, after: Edl, words: Record<string, TranscriptWord[] | null | undefined>): Edl {
-  if (after.textLook !== "clean" || after.emphasis?.length) return after;
+function asksForKeyWords(before: Edl, after: Edl): { choice: boolean; theme: boolean } {
   const a = effectiveStyle(before).captions, b = effectiveStyle(after).captions;
+  const sameTheme = before.theme?.id === after.theme?.id;
   const style = b.preset !== a.preset && marksKeyWords(b.preset);
-  const colour = b.highlight !== a.highlight && before.theme?.id === after.theme?.id;
-  if (!style && !colour) return after;
-  const list = pickEmphasis(after, words);
-  return list.length ? { ...after, emphasis: list } : after;
+  return { choice: (style && sameTheme) || (b.highlight !== a.highlight && sameTheme), theme: style && !sameTheme };
+}
+
+/**
+ * The key words of a cut after one change in the editor (ClipBuilder commit) or in Tell SOCIA (applyOps): the one
+ * place the choice is decided. The cut's `keyWords` is the record; nothing re-derives it from the words. `before` is
+ * the cut before the change, `after` the cut the change made. In order:
+ *  - the change set `keyWords` itself (the "Highlight the key words" switch, Tell SOCIA): "off" clears the key words,
+ *    "on" keeps the ones there or picks them (pickEmphasis);
+ *  - a stored cut with no choice comes back as it was (the same object): it is never given key words by a change;
+ *  - an explicit ask (a highlight caption style, a new highlight colour) turns them on, even after "off"; on a new cut
+ *    with no choice yet, a theme whose captions are a coloured word does too (as before);
+ *  - otherwise the choice holds: "off" stays without key words, "on" keeps them (or picks them when none are left).
+ * `decided`: the change comes whole from a step that already decided this (Tell SOCIA's answer, Make it again, a
+ * restored draft); it is taken as it is. Pure.
+ */
+export function commitKeyWords(before: Edl | null | undefined, after: Edl, words: Words, opts: { decided?: boolean } = {}): Edl {
+  if (!before || opts.decided) return after;
+  const marker = after.keyWords ?? before.keyWords;
+  const turned = after.keyWords !== before.keyWords ? after.keyWords : undefined;
+  const fill = (): string[] => (after.emphasis?.length ? after.emphasis : before.emphasis?.length ? before.emphasis : pickEmphasis(after, words));
+  if (turned === "off") return withKeyWords(after, "off", undefined);
+  if (turned === "on") return withKeyWords(after, "on", fill());
+  if (!marker && after.textLook !== "clean") return after;
+  const ask = asksForKeyWords(before, after);
+  if (ask.choice || (ask.theme && !marker)) {
+    const list = fill();
+    return list.length || marker ? withKeyWords(after, "on", list) : after;
+  }
+  if (marker === "off") return withKeyWords(after, "off", undefined);
+  if (marker === "on") return withKeyWords(after, "on", fill());
+  return after;
+}
+
+/**
+ * "Make it again": the new version keeps the key-word choice of the cut it replaces, whatever the editing model marked.
+ * "off": no key words. "on": the old key words still said in the new cut, topped up by pickEmphasis. No choice (every
+ * stored cut, and a new cut nobody has touched): a cut that had key words keeps the ones still said; otherwise the new
+ * version comes back as it was made (the same object). Pure.
+ */
+export function carryKeyWords(previous: Edl, next: Edl, words: Words): Edl {
+  const marker = previous.keyWords;
+  if (marker === "off") return withKeyWords(next, "off", undefined);
+  const said = new Set(captionsForEdl({ ...next, captions: next.captions ?? { source: "transcript" } }, words).map((c) => norm(c.text.trim())));
+  const kept = (previous.emphasis ?? []).filter((w) => said.has(norm(w)));
+  if (marker === "on") {
+    const picked = pickEmphasis(next, words, kept);
+    return withKeyWords(next, "on", [...kept, ...picked.filter((w) => !kept.includes(w))].slice(0, Math.max(kept.length, picked.length)));
+  }
+  return kept.length ? withKeyWords(next, undefined, kept) : next;
 }

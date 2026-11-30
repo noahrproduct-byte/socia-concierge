@@ -17,7 +17,7 @@ import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
 import { decideJoins, joinsNote } from "./joins";
 import { endOpeningWithShot } from "./cutCheck";
-import { pickEmphasis } from "./emphasis";
+import { carryKeyWords, pickEmphasis } from "./emphasis";
 import { readEmphasis } from "@/lib/clipper/emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
@@ -552,31 +552,9 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
-  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), person);
-  if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
-  // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
-  edl.style = row.edl.style ?? CAPCUT_STYLE;
-  edl.cleanSound = row.edl.cleanSound ?? true;
-  // A brief's cut keeps its size, its look and the brief itself.
-  if (brief) { edl.brief = brief; edl.width = row.edl.width; edl.height = row.edl.height; if (row.edl.style) edl.style = row.edl.style; if (row.edl.captions) edl.captions = row.edl.captions; }
-  // The sound chosen from the playlist stays with the cut.
-  if (row.edl.soundtrack) edl.soundtrack = row.edl.soundtrack;
-  if (row.edl.lookAuto) edl.lookAuto = row.edl.lookAuto;
-  // The voiceover was paid for: it stays, and "Write it again" fits it to the new cut.
-  if (row.edl.voiceover) edl.voiceover = row.edl.voiceover;
-  if (row.edl.voiceAuto) edl.voiceAuto = row.edl.voiceAuto;
-  // Picture and sound corrections are per clip, so they still hold for the clips the new cut keeps;
-  // cut pauses belonged to the old cut.
-  const kept = sanitizeFinish(row.edl.finish, new Set(edl.segments.map((s) => s.clipId)));
-  if (kept && (kept.look !== "off" || kept.sound)) edl.finish = { ...kept, pausesCut: null };
-  // The new cut keeps the theme the old one had (or takes the default), with the person's changes on top of it
-  // (their caption style, font and colours used to be dropped by every "make it again"), and stays without
-  // captions when they switched them off.
-  // A stored cut with no theme takes the theme stored cuts open in (LEGACY_THEME_ID), as it did before the clean default.
-  Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id ?? (row.edl.textLook === "clean" ? null : LEGACY_THEME_ID), row.edl.theme?.overrides));
-  if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
-  // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
-  if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
+  const made = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), person);
+  if (!made.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
+  const edl = nextVersion(row.edl, made, forEdl, brief, person);
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -584,6 +562,40 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (error && /column|does not exist/i.test(error.message ?? "")) ({ error } = await client.from("studio_builds").update(patch).eq("id", buildId).eq("user_id", ownerId));
   if (error) throw error;
   return rowToBuild({ ...row, edl, edl_history: history, guide, caption: edl.caption || null, regenerations: (row.regenerations ?? 0) + 1 }, rows);
+}
+
+/**
+ * "Make it again": the new cut SOCIA made (`edl`, from shaped) given what the person kept on the cut it replaces
+ * (`previous`): its look, sound, voiceover, corrections, theme and changes on it, captions off, the clean default, and
+ * the key-word choice and key words (lib/studioClips/emphasis.ts carryKeyWords; the editing model's marks never turn
+ * highlighting on or off by themselves). `brief`: the cut's brief when it was made from one. `person`: the person's own
+ * request. Exported for the tests. No I/O: it fills in `edl` (a cut made for this call) and returns the new version.
+ */
+export function nextVersion(previous: Edl, edl: Edl, forEdl: ClipForEdl[], brief: EdlBrief | null, person: string | null): Edl {
+  // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
+  edl.style = previous.style ?? CAPCUT_STYLE;
+  edl.cleanSound = previous.cleanSound ?? true;
+  // A brief's cut keeps its size, its look and the brief itself.
+  if (brief) { edl.brief = brief; edl.width = previous.width; edl.height = previous.height; if (previous.style) edl.style = previous.style; if (previous.captions) edl.captions = previous.captions; }
+  // The sound chosen from the playlist stays with the cut.
+  if (previous.soundtrack) edl.soundtrack = previous.soundtrack;
+  if (previous.lookAuto) edl.lookAuto = previous.lookAuto;
+  // The voiceover was paid for: it stays, and "Write it again" fits it to the new cut.
+  if (previous.voiceover) edl.voiceover = previous.voiceover;
+  if (previous.voiceAuto) edl.voiceAuto = previous.voiceAuto;
+  // Picture and sound corrections are per clip, so they still hold for the clips the new cut keeps;
+  // cut pauses belonged to the old cut.
+  const kept = sanitizeFinish(previous.finish, new Set(edl.segments.map((s) => s.clipId)));
+  if (kept && (kept.look !== "off" || kept.sound)) edl.finish = { ...kept, pausesCut: null };
+  // The new cut keeps the theme the old one had (or takes the default), with the person's changes on top of it
+  // (their caption style, font and colours used to be dropped by every "make it again"), and stays without
+  // captions when they switched them off.
+  // A stored cut with no theme takes the theme stored cuts open in (LEGACY_THEME_ID), as it did before the clean default.
+  Object.assign(edl, withDefaultTheme(edl, forEdl, null, previous.theme?.id ?? (previous.textLook === "clean" ? null : LEGACY_THEME_ID), previous.theme?.overrides));
+  if (previous.captionsOff) { edl.captions = null; edl.captionsOff = true; }
+  // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
+  if (previous.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
+  return carryKeyWords(previous, edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])));
 }
 
 // ------------------------------------------------- from a brief or a reference ----
@@ -889,7 +901,7 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight, only when the model marked some: it marks words when the person's own words ask
   // for highlighting and returns [] otherwise (analysis.ts). A new cut colours no key word by itself (Noah,
-  // 2026-11-30); the person turns highlighting on in the editor (lib/studioClips/emphasis.ts withAskedKeyWords).
+  // 2026-11-30); the person turns highlighting on in the editor (lib/studioClips/emphasis.ts commitKeyWords).
   // Asked for: the model's marks that were really said, then numbers and names.
   const emphasis = readEmphasis(raw.emphasis).length ? pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis) : [];
   if (emphasis.length) edl.emphasis = emphasis;
