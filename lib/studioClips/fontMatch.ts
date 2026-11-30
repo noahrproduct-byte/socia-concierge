@@ -53,6 +53,14 @@ export type FontMatch = {
    * looks, the right face at the nearest weight it has, or the right face with the weight unknown or in dispute.
    */
   match: "exact" | "approximate";
+  /**
+   * The face alone: "exact" when the face is one of the editor's fonts by name, whatever the weight; "approximate" when
+   * it is the closest supported face by how it looks (or the clean default). New cuts draw the face, not the weight
+   * (EdlStyle carries no weight), so the Settings line speaks of the face from this and only reports the weight.
+   */
+  face: "exact" | "approximate";
+  /** the weight the person picked or SOCIA read (in priority order, weightOf), or null when none; what was wanted, not what cuts draw */
+  wanted: { weight: number; from: "picked" | "seen" | "name" } | null;
   /** why this face, in a sentence for the person */
   reason: string;
 };
@@ -123,10 +131,11 @@ export function weightFromName(name: string | null | undefined): number | null {
 }
 
 /** The editor's clean default face, as a match. */
-function cleanDefault(reason: string): FontMatch {
+function cleanDefault(reason: string, wanted: FontMatch["wanted"]): FontMatch {
   const f = SUPPORTED.find((x) => x.id === DEFAULT_STYLE.font)!;
-  return { font: f.id, label: f.family, weight: nearest(f.id, 700), match: "approximate", reason };
+  return { font: f.id, label: f.family, weight: nearest(f.id, 700), match: "approximate", face: "approximate", wanted, reason };
 }
+const wantedOf = (w: ReturnType<typeof weightOf>): FontMatch["wanted"] => (w.weight != null && w.from ? { weight: w.weight, from: w.from } : null);
 const nearest = (id: FontId, w: number) => shippedWeights(id).reduce((best, x) => (Math.abs(x - w) < Math.abs(best - w) ? x : best), shippedWeights(id)[0] ?? 400);
 
 /**
@@ -137,6 +146,7 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
   const given = face ?? {};
   const w = weightOf(given);
   const f = { ...given, name: w.name, weight: w.weight };
+  const wanted = wantedOf(w);
   const pool = SUPPORTED.filter((s) => opts.allowScript || s.category !== "script");
   // 1. A name that is one of the supported fonts: that face, exact only when the weight wanted is one it has.
   if (f.name && bare(f.name)) {
@@ -145,10 +155,10 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
   }
   const category = f.category ?? null;
   if (!category && !f.weight && !f.width && !f.traits?.length) {
-    return cleanDefault(f.name ? `${f.name.trim()} isn't one of the editor's fonts and nothing else about it was read, so SOCIA uses its clean default.` : "Nothing about the type could be read, so SOCIA uses its clean default.");
+    return cleanDefault(f.name ? `${f.name.trim()} isn't one of the editor's fonts and nothing else about it was read, so SOCIA uses its clean default.` : "Nothing about the type could be read, so SOCIA uses its clean default.", wanted);
   }
   if (category === "script" && !opts.allowScript) {
-    return cleanDefault("Handwritten or script type is kept for your look, not for the words on screen, so SOCIA sets them in its clean sans.");
+    return cleanDefault("Handwritten or script type is kept for your look, not for the words on screen, so SOCIA sets them in its clean sans.", wanted);
   }
   // 2. The closest face by how it looks: category first, then width, weight and shared traits.
   const traits = new Set((f.traits ?? []).map((t) => norm(t)));
@@ -162,7 +172,7 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
     const shared = s.traits.filter((t) => traits.has(t)).length;
     return { s, score: cat * 2 + width + weight + shared * 0.75, order, gap };
   }).filter((x) => !category || affinity(category, x.s.category) > 0);
-  if (!scored.length) return cleanDefault(`No editor font looks like ${category ?? "that"} type, so SOCIA uses its clean default.`);
+  if (!scored.length) return cleanDefault(`No editor font looks like ${category ?? "that"} type, so SOCIA uses its clean default.`, wanted);
   // A tie goes to the face whose weight is closest, then to the lighter one (a regular condensed face is Bebas Neue,
   // not Anton's black), and only then to the order above.
   const heft = (x: Supported) => x.looks ?? Math.min(...shippedWeights(x.id), 900);
@@ -172,7 +182,7 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
   const what = [f.weight ? weightWord(f.weight) : null, f.width && f.width !== "normal" ? f.width : null, category ? CATEGORY_WORD[category] : "type"].filter(Boolean).join(" ");
   const named = f.name?.trim() ? `${f.name.trim()} isn't one of the editor's fonts. ` : "";
   const same = category && best.category !== category ? `; the editor has no ${CATEGORY_WORD[category]} face` : "";
-  return { font: best.id, label: best.family, weight, match: "approximate", reason: `${named}${best.family} is the closest to ${what}${same}.` };
+  return { font: best.id, label: best.family, weight, match: "approximate", face: "approximate", wanted, reason: `${named}${best.family} is the closest to ${what}${same}.` };
 }
 
 /**
@@ -197,13 +207,13 @@ export const weightName = (w: number): string => (w <= 150 ? "Thin" : w <= 250 ?
 /** The face a name named: exact only at a weight it ships (or a family with one weight), otherwise said as approximate and why. */
 function sameFace(hit: Supported, w: ReturnType<typeof weightOf>): FontMatch {
   const weight = nearest(hit.id, w.weight ?? 700);
-  const base = { font: hit.id, label: hit.family, weight };
+  const base = { font: hit.id, label: hit.family, weight, face: "exact" as const, wanted: wantedOf(w) };
   const yours = w.from === "picked" ? "You picked it; " : "";
   if (hit.single) return { ...base, match: "exact", reason: `${yours}${hit.family} is one of the editor's fonts, and it comes in one weight.` };
-  if (w.weight == null) return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts, but the weight couldn't be read, so SOCIA uses ${weightName(weight)} (${weight}).` };
-  // The read name says one weight and the picture shows another: SOCIA follows what it sees, and can't call it exact.
+  if (w.weight == null) return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts, but the weight couldn't be read.` };
+  // The read name says one weight and the picture shows another: the seen weight counts, and it can't be called exact.
   if (w.from === "seen" && w.nameWeight != null && w.nameWeight !== w.weight) {
-    return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts. Its name as read says ${weightName(w.nameWeight)}, but the type in the videos looks ${weightWord(w.weight)}, so SOCIA follows what it sees: ${weightName(weight)} (${weight}).` };
+    return { ...base, match: "approximate", reason: `${hit.family} is one of the editor's fonts. Its name as read says ${weightName(w.nameWeight)}, but the type in the videos looks ${weightWord(w.weight)}; the closest weight the editor has to that is ${weightName(weight)} (${weight}).` };
   }
   if (!shippedWeights(hit.id).includes(w.weight)) {
     return { ...base, match: "approximate", reason: `${yours}${hit.family} is one of the editor's fonts, but not at ${weightName(w.weight)} (${w.weight}); the closest weight it has is ${weightName(weight)} (${weight}).` };
@@ -211,8 +221,17 @@ function sameFace(hit: Supported, w: ReturnType<typeof weightOf>): FontMatch {
   return { ...base, match: "exact", reason: `${yours}${hit.family} ${weightName(weight)} is one of the editor's fonts.` };
 }
 
-/** The Settings line for a match: the face and weight, and "approximate" whenever it is one. Pure. */
-export const fontMatchLine = (m: FontMatch): string => (m.match === "exact" ? `Font in the editor: ${m.label} ${weightName(m.weight)}.` : `Approximate match in the editor: ${m.label} ${weightName(m.weight)}.`);
+/**
+ * The Settings line for a match. It names only the face, because that is all new cuts draw (EdlStyle has no weight;
+ * captions keep their own weight): "Font in the editor" when the face is the editor's by name, "Closest font in the
+ * editor" otherwise. A weight that was picked or read is reported as such, and said not to be drawn yet. Pure.
+ */
+export function fontMatchLine(m: FontMatch): string {
+  const face = m.face === "exact" ? `Font in the editor: ${m.label}.` : `Closest font in the editor: ${m.label}.`;
+  if (!m.wanted) return face;
+  const who = m.wanted.from === "picked" ? "Weight you picked" : "Weight read";
+  return `${face} ${who}: ${weightName(m.wanted.weight)}, not used in new cuts yet.`;
+}
 
 const CATEGORY_WORD: Record<FontCategory, string> = { sans: "sans-serif", serif: "serif", slab: "slab serif", script: "script", mono: "monospace", display: "display", condensed: "condensed", rounded: "rounded sans" };
 const weightWord = (w: number) => (w <= 300 ? "light" : w <= 450 ? "regular" : w <= 650 ? "semibold" : w <= 750 ? "bold" : "heavy");

@@ -154,7 +154,7 @@ describe("font weights: the person's pick, then what was seen, then a read name"
     expect(weightOf({ name: "Montserrat ExtraBold", weight: 600 })).toMatchObject({ weight: 600, from: "seen", nameWeight: 800 });
     const m = matchFont({ name: "Montserrat ExtraBold", weight: 600 });
     expect(m).toMatchObject({ font: "montserrat", weight: 600, match: "approximate" });
-    expect(m.reason).toMatch(/says ExtraBold, but the type in the videos looks semibold, so SOCIA follows what it sees: SemiBold \(600\)/);
+    expect(m.reason).toMatch(/says ExtraBold, but the type in the videos looks semibold; the closest weight the editor has to that is SemiBold \(600\)/);
     expect(matchFont({ name: "Montserrat SemiBold", weight: 800 })).toMatchObject({ font: "montserrat", weight: 800, match: "approximate" });
   });
   it("with nothing seen, the read name's weight is used", () => {
@@ -174,10 +174,23 @@ describe("font weights: the person's pick, then what was seen, then a read name"
     // No name: the closest face by how it looks, always approximate.
     expect(matchFont({ category: "sans", weight: 700, width: "wide" }).match).toBe("approximate");
   });
-  it("the Settings line names the face and weight, and says approximate whenever it is", () => {
-    expect(fontMatchLine(matchFont({ name: "Montserrat ExtraBold" }))).toBe("Font in the editor: Montserrat ExtraBold.");
-    expect(fontMatchLine(matchFont({ name: "Inter", weight: 400 }))).toBe("Approximate match in the editor: Inter SemiBold.");
-    expect(fontMatchLine(matchFont({ category: "serif", weight: 300 }))).toMatch(/^Approximate match in the editor: Playfair Display SemiBold\.$/);
+  it("the Settings line names only the face cuts draw, and reports a weight only as picked or read, never as drawn", () => {
+    // New cuts draw the face, not the weight (EdlStyle has no weight), so no line states a weight as the editor's.
+    expect(fontMatchLine(matchFont({ name: "Montserrat ExtraBold" }))).toBe("Font in the editor: Montserrat. Weight read: ExtraBold, not used in new cuts yet.");
+    // The right face at a weight it lacks: the face is still the editor's, and the line says so; the whole match stays approximate.
+    const inter = matchFont({ name: "Inter", weight: 400 });
+    expect(inter).toMatchObject({ face: "exact", match: "approximate" });
+    expect(fontMatchLine(inter)).toBe("Font in the editor: Inter. Weight read: Regular, not used in new cuts yet.");
+    // No name: the closest face by how it looks.
+    const serif = matchFont({ category: "serif", weight: 300 });
+    expect(serif).toMatchObject({ face: "approximate", match: "approximate" });
+    expect(fontMatchLine(serif)).toBe("Closest font in the editor: Playfair Display. Weight read: Light, not used in new cuts yet.");
+    // No weight known: the face only.
+    expect(fontMatchLine(matchFont({ name: "Montserrat" }))).toBe("Font in the editor: Montserrat.");
+    expect(fontMatchLine(matchFont({}))).toBe("Closest font in the editor: Montserrat.");
+    // A weight the person picked is said as theirs.
+    expect(fontMatchLine(matchFont({ name: "Inter", picked: { weight: 700 } }))).toBe("Font in the editor: Inter. Weight you picked: Bold, not used in new cuts yet.");
+    for (const m of [matchFont({ name: "Montserrat ExtraBold" }), inter, serif]) expect(fontMatchLine(m)).not.toMatch(/ExtraBold\.$|SemiBold\.$|Bold\.$/);
   });
   it("a match recorded with an older rule is worked out again from the read", () => {
     const stale = {
