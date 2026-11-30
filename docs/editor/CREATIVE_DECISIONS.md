@@ -265,4 +265,52 @@ Requirements for the later decision engine (Phase 6), from these gaps:
 
 ### Model evaluation cases
 
-Added in the next step.
+Status: prepared, NOT run. No model call has been made with these cases. Until they have been run and the results
+recorded here, nobody may claim that natural-language instructions about these properties work (Noah, 2026-11-30:
+"Do not claim that natural-language instructions work correctly until actual model execution has demonstrated it").
+
+The cases: `lib/studioClips/evals/creativeProperties.cases.ts`, 38 of them. Noah's five ("No text, captions
+please", "No text apart from the price", "I hate all caps", "Lots of graphics but no animations", "No captions"),
+the 28 phrasings that broke the detectors across three reviews ("I hate all caps" is among them and is run once),
+and five plain positives. Each case is the person's words, verbatim, and for each of the nine properties: whether
+the words are about it, `expected` and `mustNot` statements checked by code against the cut model's structured
+output (`text[]` roles, words and times against the segment order, `endCard`, `emphasis[]`, `notes`), and
+`notExpressible` with the reason from the table above where the output cannot say it. Captions, graphics,
+animations and typography are never scored; capitalisation and highlighting are scored only on the part the output
+carries. Where a reading had to be chosen (is the end card "text"? which is "the first clip"?), the case says so
+in `reading`, for Noah to confirm.
+
+Every case uses the same fixture (`lib/studioClips/evals/creativeProperties.ts`): three clips (the owner talking
+with a price in his words, the pizza out of the oven, the shop sign), a pizza shop in Nashville, and SOCIA's guide
+with account style lines written to tempt a misreading (all caps, a text box, a price on screen). Some cases add
+settings the person chose with a ready-made style, or SOCIA's fuller version of the prompt. No frames are sent.
+
+The test that runs now, with no model: `lib/studioClips/evals/creativeProperties.test.ts`. Through the real cut
+path (`opportunityEdl` with a stand-in client) it checks, for every case, that the text handed to the model has the
+person's words verbatim under "The person's own words:" and none of SOCIA's guidance, its fuller version or a
+style's lines there; that `BRIEF_CUT_RULES` is sent; that no case is answered by keeping the whole video; and that
+every case marks all nine properties and scores nothing the model cannot express.
+
+The runner: `scripts/evals/creative-properties.ts`. It builds each request with the brief cut's own functions
+(`partsForModel` through `briefText`, `opportunityFromBrief`, the editing style) and sends it with `opportunityEdl`,
+which adds `BRIEF_CUT_RULES` and the cut prompt and picks the model with `modelFor("studio_edl")`, as
+`buildFromBrief` does. It scores each answer, prints a table and writes the answers and scores to a JSON file.
+It costs one model call per case (38 for all), on the key in `ANTHROPIC_API_KEY`, and needs Noah's approval to
+spend the credits. It is not imported by any test and vitest excludes `scripts/evals/`.
+
+```
+# prints the case count, the call count and the model, then stops
+ANTHROPIC_API_KEY=... npx tsx scripts/evals/creative-properties.ts --run-model --out docs/editor/evals/creative-properties-<date>.json
+# makes the calls
+ANTHROPIC_API_KEY=... npx tsx scripts/evals/creative-properties.ts --run-model --yes --out docs/editor/evals/creative-properties-<date>.json
+# some cases only
+... --run-model --yes --only no-text,noah-i-hate-all-caps --out <path>
+```
+
+Without `--run-model`, or without the key, or without `--out`, it stops before loading the model client. Without
+`--yes` it only prints what it would spend. The model is whatever `ANTHROPIC_MODEL_STUDIO_EDL` (else
+`ANTHROPIC_MODEL_FAST`) is set to where it runs; the result file records it. Two differences from a cut in the app:
+no frames, and no second call for a cut that came back too short.
+
+Results: none yet. When it is run, record here the date, the model, the result file and the pass count per
+property, and read the failures and the notes of every case, not only the table.
