@@ -26,7 +26,7 @@
 // (style.textBox, style.font, style.captions.*, emphasis).
 
 import { pickEmphasis } from "@/lib/studioClips/emphasis";
-import { isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
+import { CAPTION_STYLES, FONTS, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
 import type { ConflictRank, EditingContextPackage, Provenance, StyleDecision } from "./types";
@@ -49,7 +49,7 @@ export type PersonalizeChange = {
   capability: CapabilityId;
   rank: ConflictRank;
   provenance: Provenance;
-  /** In words, for the cut's notes and the admin page. */
+  /** In words a person reads in the cut's notes: the editor's own labels, no ids or colour codes. */
   what: string;
 };
 export type PersonalizeSkip = { path: string; reason: string; provenance: Provenance };
@@ -60,6 +60,12 @@ type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void;
 type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+// The names the editor shows for these settings (lib/studioClips/style.ts FONTS and CAPTION_STYLES; the
+// text background names are the Style tab's, components/studio/ClipBuilder.tsx), so a note reads like the editor.
+const fontLabel = (id: FontId): string => FONTS.find((f) => f.id === id)?.label ?? id;
+const captionStyleLabel = (id: string): string => CAPTION_STYLES.find((c) => c.id === id)?.label ?? id;
+export const TEXT_BOX_LABEL: Record<TextBox, string> = { none: "Clean shadow", outline: "Outline (CapCut)", dark: "Dark box", light: "Light box", accent: "Brand colour" };
 const confirmedAt = (c: Ctx, path: string) => {
   const d = c.decisions.get(path);
   return d && APPLIED_RANKS.includes(d.winner.rank) && d.winner.provenance.confidence === "confirmed" ? d.winner.value : undefined;
@@ -81,7 +87,7 @@ const MAPPINGS: Record<string, Mapping> = {
     set: (v, c) => {
       const box = textBoxFor(v, confirmedAt(c, "typography.outline") !== undefined);
       if (!box) return { skip: "The editor's text backgrounds are none, outline, dark, light or the brand colour; this one matches none of them exactly." };
-      return { field: "style.textBox", to: box, what: `text background ${box === "none" ? "none (clean, no box)" : box}`, read: (x) => x.style.textBox, apply: (x) => { x.style.textBox = box; } };
+      return { field: "style.textBox", to: box, what: `text background ${TEXT_BOX_LABEL[box]}`, read: (x) => x.style.textBox, apply: (x) => { x.style.textBox = box; } };
     },
   },
   "captions.background": {
@@ -96,7 +102,7 @@ const MAPPINGS: Record<string, Mapping> = {
     capability: "caption_style",
     set: (v) => {
       if (!isCaptionStyleId(v)) return { skip: "Not one of the editor's caption styles." };
-      return { field: "style.captions.preset", to: v, what: `caption style ${v}`, read: (x) => x.style.captions.preset, apply: (x) => { x.style.captions.preset = v; } };
+      return { field: "style.captions.preset", to: v, what: `caption style ${captionStyleLabel(v)}`, read: (x) => x.style.captions.preset, apply: (x) => { x.style.captions.preset = v; } };
     },
   },
   "captions.placement": {
@@ -112,7 +118,7 @@ const MAPPINGS: Record<string, Mapping> = {
     set: (v) => {
       const id = isObj(v) && v.match === "exact" && typeof v.supportedFontId === "string" ? (v.supportedFontId as FontId) : null;
       if (!id) return { skip: "The font is not an exact match for one of the editor's fonts; an approximation is not set by rule." };
-      return { field: "style.font", to: id, what: `font ${id}`, read: (x) => x.style.font, apply: (x) => { x.style.font = id; } };
+      return { field: "style.font", to: id, what: `font ${fontLabel(id)}`, read: (x) => x.style.font, apply: (x) => { x.style.font = id; } };
     },
   },
   "captions.highlight": {
@@ -129,7 +135,7 @@ const MAPPINGS: Record<string, Mapping> = {
       if (!words.length) return { skip: "Nobody speaks in this cut, so there are no words to highlight." };
       return {
         field: color ? "emphasis, style.captions.highlight" : "emphasis", to: color ? { emphasis: words, highlight: color } : words,
-        what: `${words.length} key word${words.length === 1 ? "" : "s"} highlighted in the captions${color ? ` in ${color}` : ""}`,
+        what: `${words.length} key word${words.length === 1 ? "" : "s"} highlighted in the captions${color ? " in the brand's highlight colour" : ""}`,
         read: (x) => (color ? { emphasis: x.edl.emphasis ?? [], highlight: x.style.captions.highlight } : x.edl.emphasis ?? []),
         apply: (x) => { x.edl.emphasis = words; if (color) x.style.captions.highlight = color; },
       };
@@ -188,5 +194,5 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
 
 /** One sentence for the cut's notes, or "" when nothing changed. */
 export function personalizeNote(changes: PersonalizeChange[]): string {
-  return changes.length ? `SOCIA applied this brand's confirmed editing preferences: ${changes.map((c) => c.what).join("; ")}.` : "";
+  return changes.length ? `SOCIA used the editing choices confirmed for this brand: ${changes.map((c) => c.what).join("; ")}.` : "";
 }

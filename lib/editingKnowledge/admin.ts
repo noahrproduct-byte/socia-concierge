@@ -14,6 +14,7 @@
 import { isAdminEmail } from "@/lib/admin";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
 import { existingStylePreferences, patternForLibrary3, type ExistingPreference, type Library3Pattern } from "./existingStyle";
+import { cutRequest } from "./cut";
 import { retrieveEditingContext, storeDeps, type RetrievalDeps } from "./retrieve";
 import { listHistory, listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { FORMATS, PLATFORMS, type ContentFormat, type Platform } from "./style";
@@ -34,8 +35,13 @@ export function adminPageAccess(user: { email?: string | null } | null | undefin
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The retrieval debug inputs, from the page's query string. */
-export type AdminInputs = { workspace: string | null; format: ContentFormat | null; platform: Platform | null; objective: string | null; instruction: string | null };
+/**
+ * The retrieval debug inputs, from the page's query string. `prompt` is what the
+ * person typed (brief.prompt), the only words retrieval treats as theirs. The
+ * brand's industry and pattern scope are not inputs: they are read from the
+ * brand as the cut reads them, so the page shows what a cut gets.
+ */
+export type AdminInputs = { workspace: string | null; format: ContentFormat | null; platform: Platform | null; objective: string | null; prompt: string | null };
 
 /** The query string read into inputs, each bounded; what is not valid is named, never guessed. */
 export function parseAdminInputs(sp: Record<string, string | string[] | undefined>): { inputs: AdminInputs; problems: string[] } {
@@ -53,7 +59,7 @@ export function parseAdminInputs(sp: Record<string, string | string[] | undefine
       format: format && (FORMATS as readonly string[]).includes(format) ? (format as ContentFormat) : null,
       platform: platform && (PLATFORMS as readonly string[]).includes(platform) ? (platform as Platform) : null,
       objective: one("objective"),
-      instruction: one("instruction"),
+      prompt: one("prompt"),
     },
     problems,
   };
@@ -66,6 +72,8 @@ const no = (reason: string): Read<never> => ({ ok: false, reason });
 
 export type AdminBrand = {
   workspace: { id: string; name: string; ownerId: string; isDefault: boolean };
+  /** What the cut sends as the brand's industry (its niche), and the niche scan scope its patterns are read from. */
+  request: Read<{ industry: string | null; patternScope: string }>;
   preferences: Read<Preference[]>;
   existing: Read<ExistingPreference[]>;
   references: Read<ReferenceVideo[]>;
@@ -106,20 +114,28 @@ async function techniquesWithHistory(svc: Supa, sequential: boolean): Promise<Ad
 }
 
 async function loadBrand(svc: Supa, inputs: AdminInputs, sequential: boolean): Promise<Read<AdminBrand>> {
-  const wsRes = await svc.from("workspaces").select("id, name, owner_id, is_default, brand_detail").eq("id", inputs.workspace).maybeSingle();
+  const wsRes = await svc.from("workspaces").select("id, name, owner_id, is_default, niche, brand_detail").eq("id", inputs.workspace).maybeSingle();
   if (wsRes.error) return no(`The workspace could not be read: ${wsRes.error.message}`);
-  const row = wsRes.data as { id: string; name: string; owner_id: string; is_default: boolean | null; brand_detail: unknown } | null;
+  const row = wsRes.data as { id: string; name: string; owner_id: string; is_default: boolean | null; niche?: string | null; brand_detail: unknown } | null;
   if (!row) return no("No workspace has that id.");
   const isDefault = Boolean(row.is_default);
   const ctx: BrandCtx = { client: svc, ownerId: row.owner_id, workspace: { id: row.id } };
+  // The brand's niche scan scope, as lib/context.ts nicheScopeId gives it to the cut.
   const scope = isDefault ? row.owner_id : `${row.owner_id}:${row.id}`;
 
-  // The brand's existing style: the profile row for a default brand, the workspace for the others.
+  // The brand's existing style and niche, as the cut reads them (lib/profile.ts getProfile): the profile row for
+  // a default brand, the workspace for the others.
   let detail: Read<unknown>;
+  let industry: Read<string | null>;
   if (isDefault) {
-    const p = await svc.from("profiles").select("brand_detail").eq("user_id", row.owner_id).maybeSingle();
-    detail = p.error ? no(`The owner's profile could not be read: ${p.error.message}`) : ok((p.data as { brand_detail?: unknown } | null)?.brand_detail ?? null);
-  } else detail = ok(row.brand_detail ?? null);
+    const p = await svc.from("profiles").select("niche, brand_detail").eq("user_id", row.owner_id).maybeSingle();
+    const prof = p.data as { niche?: string | null; brand_detail?: unknown } | null;
+    detail = p.error ? no(`The owner's profile could not be read: ${p.error.message}`) : ok(prof?.brand_detail ?? null);
+    industry = p.error ? no(`The owner's profile could not be read: ${p.error.message}`) : ok(prof?.niche ?? null);
+  } else {
+    detail = ok(row.brand_detail ?? null);
+    industry = ok(row.niche ?? null);
+  }
 
   const deps: RetrievalDeps = {
     ...storeDeps(ctx, svc, { patternScope: scope }),
@@ -133,13 +149,15 @@ async function loadBrand(svc: Supa, inputs: AdminInputs, sequential: boolean): P
     () => listPreferences(ctx, { includeInactive: true }),
     () => listReferences(ctx, { includeOutdated: true }),
     () => deps.loadPatterns().then((p): Read<Library3Pattern[]> => ok(p.map(patternForLibrary3).filter((x) => !x.workspaceId || x.workspaceId === row.id)), (e: Error) => no(e?.message ?? "unknown error")),
-    () => retrieveEditingContext({
-      brandId: row.id, format: inputs.format, platform: inputs.platform, objective: inputs.objective,
-      brief: { prompt: inputs.instruction }, projectId: null,
-    }, deps).then((x): Read<EditingContextPackage> => ok(x), (e: Error) => no(e?.message ?? "unknown error")),
+    // The cut's own request builder (cut.ts cutRequest), with the same industry and scope.
+    () => retrieveEditingContext(cutRequest({
+      client: svc, ownerId: row.owner_id, wsId: row.id, industry: industry.ok ? industry.data : null, patternScope: scope,
+      brief: inputs.prompt ? { prompt: inputs.prompt } : null, format: inputs.format, platform: inputs.platform, objective: inputs.objective, projectId: null,
+    })!, deps).then((x): Read<EditingContextPackage> => ok(x), (e: Error) => no(e?.message ?? "unknown error")),
   ] as const);
   return ok({
     workspace: { id: row.id, name: row.name, ownerId: row.owner_id, isDefault },
+    request: industry.ok ? ok({ industry: industry.data, patternScope: scope }) : no(industry.reason),
     preferences: prefs.ok ? ok(prefs.data) : no(prefs.error),
     existing: detail.ok ? ok(existingStylePreferences(detail.data, row.id)) : no(detail.reason),
     references: refs.ok ? ok(refs.data) : no(refs.error),

@@ -16,6 +16,8 @@ const PART_NAME: Record<PackagePart, string> = {
 };
 const STATUS_TONE: Record<string, "positive" | "warning" | "negative" | "neutral"> = { full: "positive", partial: "warning", verify: "warning", none: "negative" };
 const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : null);
+/** "Updated Nov 29, 2026", or "Date unavailable" when the row has none. */
+const updated = (iso: string | null | undefined) => { const d = date(iso); return d ? `Updated ${d}` : "Date unavailable"; };
 const show = (v: unknown) => JSON.stringify(v);
 const pre = { whiteSpace: "pre-wrap", margin: 0, overflowWrap: "anywhere" } as const;
 
@@ -53,8 +55,8 @@ function DebugForm({ inputs }: { inputs: AdminInputs }) {
         <Field label="Objective" optional>
           <Input name="objective" defaultValue={inputs.objective ?? ""} />
         </Field>
-        <Field label="The person's words" optional hint="Orders what is retrieved; never read into a style.">
-          <Input name="instruction" defaultValue={inputs.instruction ?? ""} />
+        <Field label="What the person typed" optional hint="Sent as their own words. Orders what is retrieved; a technique counts only when its full name is in them.">
+          <Input name="prompt" defaultValue={inputs.prompt ?? ""} />
         </Field>
       </CardGrid>
       <p><Button type="submit" variant="primary">Show what is retrieved</Button></p>
@@ -150,6 +152,9 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
                 <p>
                   Brand <b>{brand.workspace.name}</b> ({brand.workspace.isDefault ? "default brand; its style is read from the owner's profile" : "its own workspace"}), owner {brand.workspace.ownerId}.
                 </p>
+                <Failed r={brand.request} what="The brand's niche">
+                  {(r) => <p>Sent as a cut sends it: industry {r.industry ? `"${r.industry}" (the brand's niche)` : "unavailable (no niche set)"}, scan patterns from scope {r.patternScope}.</p>}
+                </Failed>
                 <Failed r={brand.retrieval} what="Retrieval">{(pkg) => <Retrieval pkg={pkg} />}</Failed>
               </>
             )}
@@ -172,7 +177,7 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
                           <td className="id">{p.name}<span className="sub">{p.source}{p.isSynthetic ? ". Synthetic test record" : ""}</span></td>
                           <td>{p.kind}, {p.confidence}<span className="sub">{p.formats.length ? `For ${p.formats.join(", ")}` : "Every format"}</span></td>
                           <td>{show(p.value)}</td>
-                          <td>{p.status}<span className="sub">Updated {date(p.updatedAt)}</span></td>
+                          <td>{p.status}<span className="sub">{updated(p.updatedAt)}</span></td>
                           <td className="num">{p.version}</td>
                         </tr>
                       ))}
@@ -268,11 +273,11 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
                       <td className="id">{t.name}<span className="sub">{t.id}, {t.category.replace(/_/g, " ")}. {t.evidence[0]?.source ?? ""}</span></td>
                       <td>{t.evidenceClass.replace(/_/g, " ")}, {t.confidence}</td>
                       <td>{t.capabilities.join(", ") || "Nothing listed"}</td>
-                      <td>{t.status}<span className="sub">Updated {date(t.updatedAt)}</span></td>
+                      <td>{t.status}<span className="sub">{updated(t.updatedAt)}</span></td>
                       <td className="num">{t.version}</td>
                       <td>
                         {t.history.ok
-                          ? (t.history.data.length ? t.history.data.map((h) => `v${h.version} ${h.change} ${date(h.changedAt)}${h.reason ? `: ${h.reason}` : ""}`).join("; ") : "No earlier versions")
+                          ? (t.history.data.length ? t.history.data.map((h) => `v${h.version} ${h.change} ${date(h.changedAt) ?? "date unavailable"}${h.reason ? `: ${h.reason}` : ""}`).join("; ") : "No earlier versions")
                           : <Unavailable reason={`History could not be read. ${t.history.reason}`} />}
                       </td>
                     </tr>

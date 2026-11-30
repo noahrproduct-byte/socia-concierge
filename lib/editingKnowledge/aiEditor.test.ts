@@ -30,8 +30,8 @@ import { TEXT_PRESETS, presetForLine, presetInStyle } from "@/lib/textPresets";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import type { Edl } from "@/lib/studioClips/types";
 import { BLOCK_HEADING, BLOCK_MAX, SECTION, editingContextBlock } from "./contextBlock";
-import { cutRequest, knowledgeForCut } from "./cut";
-import { personalizeEdl } from "./personalize";
+import { CUT_RETRIEVAL_TIMEOUT_MS, briefKnowledgeParts, cutBrief, cutRequest, knowledgeForCut } from "./cut";
+import { personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext, type RetrievalDeps } from "./retrieve";
 import { WS_A, WS_B, deps, pref, ref, seen, stated } from "./testFixtures";
 import type { EditingContextPackage } from "./types";
@@ -72,7 +72,7 @@ const REF_B = ref(WS_B, {
 
 /** One store holding both brands' rows: what each brand gets back is retrieval's own filtering. */
 const both = (): RetrievalDeps => deps({ prefs: [...BRAND_A, ...BRAND_B], refs: [REF_A, REF_B] });
-const args = (wsId: string) => ({ client: null, ownerId: "u-test", wsId, prompt: FIXTURE_BRIEF, industry: "TEST cafe", brandDetail: null });
+const args = (wsId: string) => ({ client: null, ownerId: "u-test", wsId, brief: { prompt: FIXTURE_BRIEF }, industry: "TEST cafe", brandDetail: null });
 
 async function sentText(acct: typeof FIXTURE_ACCT): Promise<string> {
   create.mockClear();
@@ -121,6 +121,30 @@ describe("EDITING_KNOWLEDGE", () => {
     const broken: RetrievalDeps = { ...both(), clock: () => { throw new Error("TEST clock down"); } };
     expect(await knowledgeForCut(args(WS_A), broken)).toBeNull();
     expect(log.mock.calls[0].join(" ")).toMatch(/editing-knowledge.*TEST clock down/);
+  });
+
+  it("a retrieval that does not answer within the limit gives no knowledge, logged; the limit is 1.5 s", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    expect(CUT_RETRIEVAL_TIMEOUT_MS).toBe(1500);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const stuck: RetrievalDeps = { ...both(), loadReferences: () => new Promise(() => undefined) };
+    expect(await knowledgeForCut(args(WS_A), stuck, { timeoutMs: 20 })).toBeNull();
+    expect(log.mock.calls[0].join(" ")).toMatch(/longer than 20 ms; the cut is made without it/);
+    // Under the limit it answers as usual.
+    expect(await knowledgeForCut(args(WS_A), both(), { timeoutMs: 1000 })).not.toBeNull();
+  });
+
+  it("the brief's parts: only what the person typed is theirs", () => {
+    // Nothing added: the typed words alone.
+    expect(briefKnowledgeParts({ typed: " slow and clean ", styled: "slow and clean", styleChosen: false })).toEqual({ typed: "slow and clean", chosen: null, guide: null });
+    // Lines added by SOCIA, with nothing typed: all of it is SOCIA's.
+    expect(briefKnowledgeParts({ typed: null, styled: "TEST lines", styleChosen: false })).toEqual({ typed: null, chosen: null, guide: "TEST lines" });
+    // Lines of a style the person chose are their choice, named.
+    expect(briefKnowledgeParts({ typed: "hi", styled: "hi\n\nTEST lines", styleChosen: true, styleName: "TEST style" })).toEqual({ typed: "hi", chosen: "TEST style. TEST lines", guide: null });
+    // A caller that cannot tell: none of the text is the person's words.
+    expect(cutBrief("hi\n\nTEST lines", undefined, false)).toEqual({ prompt: null, chosen: null, guide: "hi\n\nTEST lines" });
+    expect(cutBrief(null, undefined, false)).toBeNull();
+    expect(cutBrief(null, undefined, true)?.chosen).toMatch(/reference video/);
   });
 
   it("no brand, no knowledge; the format is never taken from the industry", () => {
@@ -292,6 +316,7 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     ]);
     // Provenance: each change names the confirmed preference that won.
     for (const c of p.changes) expect(c).toMatchObject({ rank: "confirmed_preference", provenance: { library: "preferences", confidence: "confirmed" } });
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: font Montserrat (CapCut Classic); text background Clean shadow; captions without a box; no key words highlighted.");
     // Pace and transitions are not set by rule; they are listed with the reason.
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "transitions.frequency"]));
   });
@@ -302,6 +327,10 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     expect(saved.emphasis).toEqual(["morning"]);
     expect(p.changes.map((c) => c.field)).toEqual(["style.font", "style.captions.preset", "emphasis, style.captions.highlight"]);
     expect(p.changes.find((c) => c.path === "captions.highlight")!.capability).toBe("caption_word_highlight");
+    // The note people read in the editor uses the editor's own names: no ids, no colour codes.
+    const note = personalizeNote(p.changes);
+    expect(note).toBe("SOCIA used the editing choices confirmed for this brand: font Anton; caption style Highlight; 1 key word highlighted in the captions in the brand's highlight colour.");
+    expect(note).not.toMatch(/#[0-9a-f]{3,6}|—/i);
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "animation.motionEffects"]));
   });
 

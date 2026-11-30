@@ -50,22 +50,22 @@ describe("the query string", () => {
   });
 
   it("valid inputs are kept", () => {
-    const { inputs, problems } = parseAdminInputs({ workspace: WS_A.toUpperCase(), format: "cinematic", platform: "instagram", instruction: ["slow and clean", "ignored"] });
+    const { inputs, problems } = parseAdminInputs({ workspace: WS_A.toUpperCase(), format: "cinematic", platform: "instagram", prompt: ["slow and clean", "ignored"] });
     expect(problems).toEqual([]);
-    expect(inputs).toEqual({ workspace: WS_A, format: "cinematic", platform: "instagram", objective: null, instruction: "slow and clean" });
+    expect(inputs).toEqual({ workspace: WS_A, format: "cinematic", platform: "instagram", objective: null, prompt: "slow and clean" });
   });
 });
 
 describe("the loader without a service role", () => {
   it("says the libraries cannot be read, never shows them as empty", async () => {
-    const v = await loadEditingKnowledgeAdmin(null, { workspace: WS_A, format: null, platform: null, objective: null, instruction: null });
+    const v = await loadEditingKnowledgeAdmin(null, { workspace: WS_A, format: null, platform: null, objective: null, prompt: null });
     expect(v.techniques).toMatchObject({ ok: false, reason: expect.stringMatching(/service-role key is not set/) });
     expect(v.brand).toMatchObject({ ok: false });
     expect(v.capabilities.length).toBeGreaterThan(10);
   });
 
   it("no workspace asked for: no brand section", async () => {
-    const v = await loadEditingKnowledgeAdmin(null, { workspace: null, format: null, platform: null, objective: null, instruction: null });
+    const v = await loadEditingKnowledgeAdmin(null, { workspace: null, format: null, platform: null, objective: null, prompt: null });
     expect(v.brand).toBeNull();
   });
 });

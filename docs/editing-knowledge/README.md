@@ -748,14 +748,24 @@ The brief's two examples, as tests:
 
 Off unless the server has `EDITING_KNOWLEDGE=1` (`lib/editingKnowledge/flag.ts`, read at the moment of
 use). Off, the editing model is sent byte for byte what it was sent before
-(`lib/studioClips/opportunityEdl.parity.test.ts`, snapshot taken from the code before the integration).
+(`lib/studioClips/opportunityEdl.parity.test.ts`), and the two cut functions send and save exactly
+what they did before (`lib/studioClips/cutKnowledge.wiring.test.ts`); both snapshots were taken from the
+code before the integration.
 
 - `cut.ts` `knowledgeForCut`: called by the two cut functions in `lib/studioClips/server.ts`
   (`buildFromBrief`, `buildOpportunity`), not by `accountContext`, which every Studio route shares and
-  which does not know the request. The brand is the caller's workspace; the person's typed words order
-  retrieval only; no format is assumed (no screen sends one yet; the niche never sets it); the existing
-  style is the `brand_detail` the cut already read (profile for a default brand). Any failure is logged
-  and the cut is made without knowledge.
+  which does not know the request. The brand is the caller's workspace. The brief goes as its parts
+  (R1): `brief.prompt` is only what the person typed; the brief route appends SOCIA's style lines to
+  the prompt before the cut, so it hands them over apart (`briefKnowledgeParts`): a ready-made style
+  the person picked or the sheet they approved as `chosen`, a style SOCIA read from the account as
+  `guide`. A caller that cannot tell passes nothing and the whole text goes as `guide`. A cut from a
+  suggested post sends no brief. No format is assumed (no screen sends one yet; the niche is the
+  industry and only orders). The pattern scope is the brand's niche scan scope (`nicheScopeId`), so the
+  brand's scan patterns are read (`patternStore.ts`). The existing style is the `brand_detail` the cut
+  already read (profile for a default brand). A failure, or no answer within 1.5 s
+  (`CUT_RETRIEVAL_TIMEOUT_MS`), is logged and the cut is made without knowledge.
+  Known limit until PR #441 merges: the text the screens send as the prompt can still hold a direction
+  or guide the screen added; the route cannot separate it, so it reaches retrieval as typed.
 - `contextBlock.ts` `editingContextBlock`: the package as a block of at most 1,500 characters, its own
   section of the cut's text (`AccountContext.knowledge`, `analysis.ts` `knowledgeText`), after the
   account's lines and before the editing style and the brief. Labelled sections per library, provenance
@@ -766,11 +776,18 @@ use). Off, the editing model is sent byte for byte what it was sent before
   `style.textBox`, `style.font`, `style.captions.preset`, `style.captions.position`,
   `style.captions.box`; and key words in the highlight colour (`emphasis`, `style.captions.highlight`),
   the supported part of the partial `caption_word_highlight`. Pace, transitions and the rest are listed
-  as skipped. A "make it again" keeps the cut's look and is not personalised again. One note on the cut
-  says what changed.
+  as skipped. Not run when the person chose the cut's look (a reference video, a ready-made style): their
+  choice for this cut outranks the brand's standing preferences (rule 2 over 4), and the editor's look
+  cannot be put back into the shared schema without loss, so it is kept rather than passed to retrieval
+  as overrides; the model still reads the brand's knowledge, and the package records the choice as the
+  person's setting. A "make it again" keeps the cut's look and is not personalised again. One note on
+  the cut says what changed, in the editor's own names (font and caption style labels, the Style tab's
+  text background names), no ids or colour codes.
 - Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
   the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
-  format, platform, objective, instruction). Read only, service role after the admin check.
+  format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the
+  brand's niche as industry and its niche scan scope, so the page shows what a cut gets; what the
+  admin types goes as `brief.prompt`. Read only, service role after the admin check.
 
 ## Open questions for Noah
 

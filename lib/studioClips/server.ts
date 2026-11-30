@@ -45,7 +45,7 @@ import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
-import { knowledgeForCut, type CutKnowledge } from "@/lib/editingKnowledge/cut";
+import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { personalizeEdl, personalizeNote } from "@/lib/editingKnowledge/personalize";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -770,6 +770,8 @@ export async function buildFromBrief(client: Supa, args: {
   reference: { name: string; breakdown: ReferenceBreakdown; brief: string } | null;
   preset?: { style: EdlStyle; width: number; height: number } | null;
   voiceover?: VoiceoverAsk;
+  /** Who wrote which part of `prompt`, and the brand's pattern scope, for the editing knowledge (lib/editingKnowledge/cut.ts). Read only with EDITING_KNOWLEDGE=1. */
+  knowledge?: CutKnowledgeInputs;
 }): Promise<StudioBuild> {
   const { ownerId, wsId, project, acct, prompt, reference, preset } = args;
   // Who said what stays apart (lib/studioClips/briefParts.ts): a word names a style only in what the person typed;
@@ -799,7 +801,8 @@ export async function buildFromBrief(client: Supa, args: {
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
   // The brand's editing knowledge, only with EDITING_KNOWLEDGE=1 (lib/editingKnowledge/cut.ts); off, the cut is made exactly as before.
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, prompt, industry: acct.niche, brandDetail: acct.brand, projectId: project.id });
+  // Only what the person typed is their words; SOCIA's style lines appended to `prompt` go as its guidance (cut.ts cutBrief).
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(prompt, args.knowledge, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
@@ -823,7 +826,9 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), knowledge, forEdl), { brief: asked }));
+  // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
+  const lookKept = Boolean(reference || args.knowledge?.lookChosen);
+  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), lookKept ? null : knowledge, forEdl), { brief: asked }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -967,7 +972,11 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
  * (EDITING_KNOWLEDGE=1). After the theme, because the theme replaces the whole style, and before
  * asNewCut, which stays last (lib/studioClips/newCut.ts) so the captions' look it pins follows the
  * personalised style. One note says what changed. Without knowledge, or with nothing changed, the
- * cut is returned as it came. A "make it again" keeps the cut's look and is not personalised again.
+ * cut is returned as it came. Not run when the person chose this cut's look (a reference video, a
+ * ready-made style): their choice for this cut outranks the brand's standing preferences (conflict
+ * rule 2 over 4), and the editor's look cannot be put back into the shared style schema without loss,
+ * so it is kept as is rather than passed to retrieval. A "make it again" keeps the cut's look and is
+ * not personalised again.
  */
 function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForEdl[]): Edl {
   if (!knowledge) return edl;
@@ -1004,7 +1013,7 @@ export async function markRendered(client: Supa, ownerId: string, wsId: string |
 }
 
 /** Pass 3 for one opportunity: EDL proposal → validated EDL → edit guide, saved. */
-export async function buildOpportunity(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; idx: number; acct: AccountContext }): Promise<StudioBuild> {
+export async function buildOpportunity(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; idx: number; acct: AccountContext; knowledge?: Pick<CutKnowledgeInputs, "patternScope"> }): Promise<StudioBuild> {
   const { ownerId, wsId, project, idx, acct } = args;
   const opp: Opportunity | undefined = project.yield?.opportunities.find((o) => o.idx === idx);
   if (!opp) throw new Error("That post is not in this project's results.");
@@ -1018,7 +1027,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const forEdl = picked.map(toClipForEdl);
   const footageSec = used.reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(used, acct, null);
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, prompt: null, industry: acct.niche, brandDetail: acct.brand, projectId: project.id });
+  // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval.
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
