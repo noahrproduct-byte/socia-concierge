@@ -35,12 +35,13 @@ const block = (heading: string, body: string | null | undefined): string | null 
  */
 export function partsForModel(b: BriefParts, max = 6000): string | null {
   const person = block("The person's own words:", b.prompt);
-  const fits = (s: string | null, room: number) => (s && s.length <= room ? s : null);
-  let room = max - (person?.length ?? 0);
-  const chosen = fits(block("Settings the person chose for this video (follow them):", b.chosen), room);
-  room -= chosen ? chosen.length + 2 : 0;
-  const expanded = fits(block(b.prompt ? "SOCIA's fuller version of those words (written by SOCIA from them and from the clips; where the two differ, the person's own words win):" : "A brief SOCIA wrote for this video from the clips (the person typed nothing of their own):", b.expanded), room);
-  room -= expanded ? expanded.length + 2 : 0;
-  const guide = fits(block("SOCIA's own guidance (general advice written by SOCIA, not a request from the person; their words and choices win over it):", b.guide), room);
-  return joinText(person, expanded, chosen, guide);
+  const chosen = block("Settings the person chose for this video (follow them):", b.chosen);
+  const expanded = block(b.prompt ? "SOCIA's fuller version of those words (written by SOCIA from them and from the clips; where the two differ, the person's own words win):" : "A brief SOCIA wrote for this video (the person typed nothing of their own):", b.expanded);
+  const guide = block("SOCIA's own guidance (general advice written by SOCIA, not a request from the person; their words and choices win over it):", b.guide);
+  // Dropped whole, in this order, until what is left fits: a part cut in the middle would read as a different ask.
+  for (const keep of [[person, expanded, chosen, guide], [person, expanded, chosen], [person, chosen], [person]]) {
+    const out = joinText(...keep);
+    if (!out || out.length <= max || keep.length === 1) return out;
+  }
+  return person;
 }

@@ -41,7 +41,7 @@ describe("who said what stays apart in the brief", () => {
   it("says so when the person typed nothing and the brief is SOCIA's", () => {
     const out = partsForModel({ prompt: null, expanded })!;
     expect(out).not.toContain("The person's own words");
-    expect(out).toMatch(/^A brief SOCIA wrote for this video from the clips \(the person typed nothing of their own\):/);
+    expect(out).toMatch(/^A brief SOCIA wrote for this video \(the person typed nothing of their own\):/);
   });
 
   it("never shortens the person's words: SOCIA's guidance gives way first", () => {
@@ -49,6 +49,14 @@ describe("who said what stays apart in the brief", () => {
     const out = partsForModel({ prompt: long, chosen, guide: PICTURE_BRIEF }, long.length + 120)!;
     expect(out).toContain(long);
     expect(out).not.toContain("SOCIA's own guidance");
+  });
+
+  it("gives up SOCIA's guidance before a setting the person chose, even when the guidance is the shorter of the two", () => {
+    const manyChoices = "Make it about 15 seconds long. ".repeat(12).trim();
+    const shortGuide = "Keep every shot short.";
+    const out = partsForModel({ prompt: typed, chosen: manyChoices, guide: shortGuide }, typed.length + manyChoices.length + 140)!;
+    expect(out).toContain(manyChoices);
+    expect(out).not.toContain(shortGuide);
   });
 
   it("keeps an older cut, whose brief was one text, working as it did", () => {

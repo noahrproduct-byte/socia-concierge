@@ -6,7 +6,7 @@
 // every cut, a few frames and its speech with times); only those facts are
 // sent, and the reference itself is never uploaded or kept.
 import { DIRECTION_OPTIONS, directionFor, directionSummary, directionText, type DirectionKey, type EditDirection } from "@/lib/studioClips/editDirection";
-import { panelBrief } from "@/lib/studioClips/briefRequest";
+import { directionIsTheirs, panelBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import type { CreativeStyle } from "@/lib/research/direction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -47,6 +47,9 @@ const toBase64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
+/** SOCIA's improved text in the box: `before` is what the person had typed themselves, `box` the text it replaced, `was` whose that text was. */
+type Improved = { before: string; box: string; was: Improved | null; after: string; added: string[]; auto?: boolean };
+
 export default function BriefPanel({ projectId, viewerId, canMake, onOpen, beforeMake, heading = "Make a video your way", noClipsNote, initialPrompt, initialReference, initialStyle, autoMake, onAutoMade }: {
   /** true once handed-over clips are all in: make the video without a click (Ask SOCIA's hand-off) */
   autoMake?: boolean;
@@ -85,7 +88,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   const [step, setStep] = useState<string | null>(null);
   // Improve the prompt: what it replaced (for Undo) and what it added.
   const [improving, setImproving] = useState(false);
-  const [improved, setImproved] = useState<{ before: string; after: string; added: string[]; auto?: boolean } | null>(null);
+  const [improved, setImproved] = useState<Improved | null>(null);
   // "Use my words": the text the person chose to keep as written, so Make the video doesn't improve it again.
   const [ownWords, setOwnWords] = useState<string | null>(null);
   // "Add a voiceover" and what it should say (Noah, 2026-11-12): a voice only when the person asks.
@@ -101,6 +104,8 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   useEffect(() => { if (initialStyle) setDirection(directionFor(initialStyle)); }, [initialStyle]);
   // Once the person picks a direction themselves, a reference doesn't change it again.
   const directionTouched = useRef(false);
+  // The direction was last set by SOCIA from a reference video: SOCIA's reading, not the person's choice (briefRequest.ts directionIsTheirs).
+  const directionFromRef = useRef(false);
   const [directionNote, setDirectionNote] = useState<string | null>(null);
   // Where the reference came from when it's a Reel (Discover or a pasted link), and whether its video was studied.
   const [source, setSource] = useState<ReelSource | null>(null);
@@ -159,6 +164,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         const set = directionFromReference({ durationSec, cuts, words, audio });
         if (Object.keys(set).length) {
           setDirection((d) => ({ ...d, ...set }) as EditDirection);
+          directionFromRef.current = true;
           setDirectionNote(`Set from the reference: ${directionChanges(set).join(", ")}. Change any of it.`);
         }
       }
@@ -257,17 +263,23 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         setStep(null);
         if (err) { setError(err); return; }
       }
-      const before = prompt;
-      const j = await fetchImproved(before);
+      // The improver works on the text in the box. What the person typed themselves is kept apart: asked again over
+      // SOCIA's own unchanged text (or a handed-over brief), it is still what they typed first.
+      const box = prompt;
+      const before = typedBefore({ box, helped: improved, handed: initialPrompt });
+      const j = await fetchImproved(box);
       if (!j) { setError("Couldn't reach SOCIA. Try again."); return; }
       if (!j.ok || !j.prompt) { setError(j.error ?? "SOCIA couldn't improve that prompt. Try again."); return; }
       setPrompt(j.prompt);
       setOwnWords(null);
-      setImproved({ before, after: j.prompt, added: j.added ?? [] });
+      setImproved({ before, box, was: improved, after: j.prompt, added: j.added ?? [] });
     } finally {
       setImproving(false);
     }
   };
+
+  // What the button beside an improved prompt puts back: the person's own words, or a text that was SOCIA's too.
+  const undoLabel = improved && sociaText({ box: improved.box, helped: improved.was, handed: initialPrompt }) ? "Undo" : "Use my words";
 
   const [board, setBoard] = useState<{ id: string; title: string } | null>(null);
   // The brand's approved style sheet (components/studio/StyleSheetDialog.tsx): its direction is the starting
@@ -283,6 +295,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
     setTemplate(id);
     try { if (id) localStorage.setItem("socia.editor.style", id); else localStorage.removeItem("socia.editor.style"); } catch { /* storage may be off */ }
     const t = templateById(id);
+    directionFromRef.current = false;
     setDirection((d) => ({ ...d, ...(t ? t.direction : directionOf((sheet ?? auto)?.direction ?? {})) }));
   };
   const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null }) | null) => {
@@ -319,19 +332,21 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
       let brief = prompt;
       // Whose the text is: SOCIA's when it is the improver's version, unchanged since. What the person typed before
       // it is sent as their own words, and the improved text as SOCIA's fuller version (lib/studioClips/briefRequest.ts).
-      let improvedFrom: string | null = improved && improved.after === prompt ? improved.before : null;
+      // A brief handed over from another screen (a planned post, a Discover idea, Ask SOCIA) is SOCIA's too.
+      let improvedFrom: string | null = sociaText({ box: prompt, helped: improved, handed: initialPrompt })?.before ?? null;
       if (shouldAutoImprove({ prompt, improvedText: improved?.after, ownWords })) {
         setStep("Improving the prompt");
         const better = await fetchImproved(prompt, AUTO_IMPROVE_TIMEOUT_MS);
         if (better?.ok && better.prompt) {
-          setImproved({ before: prompt, after: better.prompt, added: better.added ?? [], auto: true });
+          const typed = typedBefore({ box: prompt, helped: improved, handed: initialPrompt });
+          setImproved({ before: typed, box: prompt, was: improved, after: better.prompt, added: better.added ?? [], auto: true });
           setPrompt(better.prompt);
           brief = better.prompt;
-          improvedFrom = prompt;
+          improvedFrom = typed;
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, directionText: directionText(direction), directionTouched: directionTouched.current, cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, directionText: directionText(direction), directionTheirs: directionIsTheirs({ touched: directionTouched.current, template: Boolean(template), sheet: Boolean(sheet), askStyle: Boolean(initialStyle), setFromReference: directionFromRef.current }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();
@@ -380,11 +395,11 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
             </button>
             {improved && improved.after === prompt ? (
               <>
-                <button type="button" className="ov-btn ghost small" onClick={() => { setPrompt(improved.before); setOwnWords(improved.before); setImproved(null); }}><Undo2 size={13} /> Use my words</button>
-                <small>{improved.auto ? "Improved by SOCIA. " : ""}{improved.added.length ? `Added ${improved.added.join(", ")}. ` : ""}{improved.auto ? "Use my words brings yours back for the next cut." : "Change anything before you make it."}</small>
+                <button type="button" className="ov-btn ghost small" onClick={() => { setPrompt(improved.box); setOwnWords(improved.box); setImproved(improved.was && improved.was.after === improved.box ? improved.was : null); }}><Undo2 size={13} /> {undoLabel}</button>
+                <small>{improved.auto ? "Improved by SOCIA. " : ""}{improved.added.length ? `Added ${improved.added.join(", ")}. ` : ""}{improved.auto ? (undoLabel === "Undo" ? "Undo brings the earlier text back for the next cut." : "Use my words brings yours back for the next cut.") : "Change anything before you make it."}</small>
               </>
             ) : (
-              <small>{!projectId ? "Add clips first, so SOCIA can use what's in them." : ownWords != null && ownWords === prompt ? "SOCIA will use your words as written." : "SOCIA improves every prompt when you make the video, from what's in your clips: the length, the first shot, the order and the ending. It doesn't count as a video."}</small>
+              <small>{!projectId ? "Add clips first, so SOCIA can use what's in them." : ownWords != null && ownWords === prompt ? (sociaText({ box: prompt, helped: improved, handed: initialPrompt }) ? "SOCIA will use this text as written." : "SOCIA will use your words as written.") : "SOCIA improves every prompt when you make the video, from what's in your clips: the length, the first shot, the order and the ending. It doesn't count as a video."}</small>
             )}
           </div>
 

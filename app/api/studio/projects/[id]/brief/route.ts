@@ -6,7 +6,7 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { brandWorkspace } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOnly, wholeFromBrief } from "@/lib/studioClips/server";
-import { briefIntent } from "@/lib/studioClips/briefIntent";
+import { briefIntent, wholeAsk } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
@@ -76,11 +76,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!project) return projectMissing(ctx, id);
     // "add captions" and other finishing-only prompts keep the whole video and
     // only do that: no model call, nothing counted (lib/studioClips/briefIntent.ts).
-    const intent = briefIntent(prompt, Boolean(reference));
+    // Only when nothing the person chose for this video needs a cut (a length, a pace, a direction they set, a
+    // ready-made style they picked): then it is a cut, and their settings are followed. "Cut every pause", ticked
+    // on the screen or on the approved style sheet, is the one choice the whole video can follow, and it does.
+    const template = templateById(body?.styleTemplate);
+    let presets: Awaited<ReturnType<typeof readPresets>> | null | undefined;
+    if (briefIntent(prompt, Boolean(reference)).keepWhole) presets = await readPresets(ctx).catch(() => null);
+    const intent = wholeAsk({ prompt, chosen: chosenSent, hasReference: Boolean(reference), pickedStyle: Boolean(template), sheetCutsPauses: presets?.sheet?.cutPauses === true });
     if (intent.keepWhole && prompt) {
-      const preset = (await readPresets(ctx).catch(() => null))?.brand ?? null;
+      const preset = presets?.brand ?? null;
       const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null).catch(() => undefined);
-      const build = await wholeFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, prompt, music: intent.music, tighten: intent.tighten, acct, preset, voiceover });
+      const build = await wholeFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, prompt, chosen: chosenSent, music: intent.music, tighten: intent.tighten, acct, preset, voiceover });
       return NextResponse.json({ build: guideOnly(build), breakdown: null, whole: true });
     }
     // A video from a brief is made by AI on the spot, so it counts one AI-made
@@ -102,9 +108,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // The style in force (lib/studioClips/styleTemplates.ts): a ready-made one the person picked, else the sheet
     // the owner approved, else the account's own, read from its Reels and its competitors'. Added here, after the
     // prompt's intent was read above. A reference video is its own style, so nothing is added to it.
-    const presets = await readPresets(ctx).catch(() => null);
+    if (presets === undefined) presets = await readPresets(ctx).catch(() => null);
     const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
-    const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
     // Whose the style is decides where its lines go. A ready-made style the person picked and the sheet the owner
     // approved are their choices: they go with the settings they chose, and stay in force (a "cut every pause" line

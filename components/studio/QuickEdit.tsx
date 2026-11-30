@@ -48,7 +48,7 @@ import type { EdlScene } from "@/lib/studioClips/scenes";
 import MicButton from "./MicButton";
 import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
-import { quickEditBrief } from "@/lib/studioClips/briefRequest";
+import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
@@ -87,6 +87,8 @@ type Choice = {
   /** a voiceover with an approved script */ voice: { notes: string; voiceId: string | null } | null;
 };
 const PROMPT_KEY = "socia.quickEdit.prompt";
+/** Kept beside it: the text SOCIA put in the box, and what the person had typed before it (lib/studioClips/briefRequest.ts sociaText). */
+const WROTE_KEY = "socia.quickEdit.prompt.wrote";
 const FX_KEY = "socia.quickEdit.fx";
 const SKIN_KEY = "socia.quickEdit.skin";
 const SOUND_KEY = "socia.quickEdit.sound";
@@ -196,7 +198,25 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     if (handed?.prompt?.trim()) promptRef.current = handed.prompt.trim().slice(0, PROMPT_MAX);
     else { try { promptRef.current = window.sessionStorage.getItem(PROMPT_KEY)?.slice(0, PROMPT_MAX) ?? ""; } catch { /* none */ } }
   }
-  useEffect(() => { if (promptRef.current) setPromptState(promptRef.current); }, []);
+  // Whose the text in the box is. SOCIA's while it is, unchanged, a text SOCIA put there: the prompt helper's, or a
+  // brief handed over from another screen. Sent as SOCIA's, never as what the person typed. Kept for this tab with
+  // the prompt, so a reload doesn't turn SOCIA's text into the person's words.
+  const [wrote, setWroteState] = useState<{ before: string; after: string } | null>(null);
+  const setWrote = useCallback((v: { before: string; after: string } | null) => {
+    setWroteState(v);
+    try { if (v) window.sessionStorage.setItem(WROTE_KEY, JSON.stringify(v)); else window.sessionStorage.removeItem(WROTE_KEY); } catch { /* not kept */ }
+  }, []);
+  useEffect(() => {
+    if (!promptRef.current) return;
+    setPromptState(promptRef.current);
+    const first = handed?.prompt?.trim().slice(0, PROMPT_MAX);
+    if (first && first === promptRef.current) { setWrote({ before: "", after: first }); return; }
+    try {
+      const kept = JSON.parse(window.sessionStorage.getItem(WROTE_KEY) ?? "null") as { before?: unknown; after?: unknown } | null;
+      if (kept && typeof kept.before === "string" && typeof kept.after === "string" && kept.after === promptRef.current) setWroteState({ before: kept.before, after: kept.after });
+    } catch { /* none kept */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // A brief handed over after this screen opened (Discover, Ask SOCIA and Dashboard ideas arrive a moment later) fills the box too.
   const handedPrompt = useRef<string | null>(null);
   useEffect(() => {
@@ -204,7 +224,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     if (!p || handedPrompt.current === p) return;
     handedPrompt.current = p;
     setPrompt(p.slice(0, PROMPT_MAX));
-  }, [handed?.prompt, setPrompt]);
+    setWrote({ before: "", after: p.slice(0, PROMPT_MAX) });
+  }, [handed?.prompt, setPrompt, setWrote]);
   const spokenFrom = useRef("");
   const speech = useSpeech((words) => setPrompt((spokenFrom.current ? `${spokenFrom.current} ${words}` : words).slice(0, PROMPT_MAX)));
   const toggleMic = () => { if (!speech.listening) spokenFrom.current = prompt.trim(); speech.toggle(); };
@@ -266,12 +287,13 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [mine, setMine] = useState<Partial<Creative>>({});
   const [customize, setCustomize] = useState(false);
   const footageCount = locals.filter((l) => l.phase !== "error" && l.phase !== "duplicate").length;
+  const promptIsSocias = Boolean(sociaText({ box: prompt, helped: wrote }));
   const rec = useMemo(() => recommend({
-    prompt,
+    prompt, promptBy: promptIsSocias ? "socia" : "person",
     style: handed?.style ?? null,
     reference: ref ? { durationSec: ref.durationSec, cuts: ref.cuts, speech: Boolean(ref.words?.length) } : null,
     clips: footageCount ? { count: footageCount } : null,
-  }), [prompt, handed?.style, ref, footageCount]);
+  }), [prompt, promptIsSocias, handed?.style, ref, footageCount]);
   const creative: Creative = settingsInForce(rec.creative, mine);
   const setSetting = <K extends CreativeKey>(k: K, v: Creative[K]) => setMine((m) => ({ ...m, [k]: v }));
   const resetSettings = () => { setMine({}); setLookPicked(false); };
@@ -288,7 +310,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   const [helping, setHelping] = useState(false);
   /** What the helper is doing now: watching the clips (the first time) or writing. */
   const [helpStep, setHelpStep] = useState<"watch" | "write">("write");
-  const [helped, setHelped] = useState<{ before: string; after: string; added: string[]; /** clips SOCIA had not watched when it wrote this */ unseen: number } | null>(null);
+  const [helped, setHelped] = useState<{ /** the text in the box before the helper wrote */ before: string; /** whose that text was (SOCIA's record of it), to put back with it */ was: { before: string; after: string } | null; after: string; added: string[]; /** clips SOCIA had not watched when it wrote this */ unseen: number } | null>(null);
   const [helpErr, setHelpErr] = useState<string | null>(null);
 
   // Whether this browser can render at all, asked once, before anything is uploaded.
@@ -644,7 +666,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
 
   const choiceNow = (): Choice => ({
-    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, helper: helped && helped.after === prompt ? { before: helped.before } : null,
+    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, helper: sociaText({ box: prompt, helped: wrote }),
     ref, voice: voiceOn && voiceApproved && voiceNotes.trim() ? { notes: voiceNotes.trim(), voiceId } : null,
   });
 
@@ -700,11 +722,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
         if (err) { setHelpErr(err); return; }
       }
       setHelpStep("write");
-      const before = prompt;
+      // What the helper works on is the text in the box. What the person typed themselves is kept apart: asked a
+      // second time over SOCIA's own unchanged text (or over a handed-over brief), it is still what they typed first.
+      const box = prompt, was = wrote;
+      const before = typedBefore({ box, helped: was });
       const res = await fetch(`/api/studio/projects/${projectId}/brief/enhance`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          prompt: before.trim(), help: true, hasReference: Boolean(ref),
+          prompt: box.trim(), help: true, hasReference: Boolean(ref),
           reference: ref ? { durationSec: ref.durationSec, shots: ref.cuts ? ref.cuts.length + 1 : null, speech: Boolean(ref.words?.length) } : null,
           goal: handed?.goal ?? null,
         }),
@@ -714,7 +739,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       if (!res.ok || !j?.prompt) { setHelpErr(j?.error ?? "SOCIA couldn't write a prompt this time. Try again."); return; }
       const after = j.prompt.slice(0, PROMPT_MAX);
       setPrompt(after);
-      setHelped({ before, after, added: j.added ?? [], unseen: typeof j.unseen === "number" ? j.unseen : 0 });
+      setHelped({ before: box, was, after, added: j.added ?? [], unseen: typeof j.unseen === "number" ? j.unseen : 0 });
+      setWrote({ before, after });
     } finally {
       setHelping(false);
     }
@@ -876,7 +902,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
               <button type="button" className="qe-btn is-small" disabled={!projectId || helping || canPicture === false} onClick={() => void help()}>
                 {helping ? <Loader2 size={13} className="spin" aria-hidden /> : <PenLine size={13} aria-hidden />} {helping ? (helpStep === "watch" ? "Watching your clips (about a minute)" : "Writing your prompt") : prompt.trim() ? "Help me improve this prompt" : "Help me write a prompt"}
               </button>
-              {ownWords && <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPrompt(helped.before); setHelped(null); }}><Undo2 size={13} aria-hidden /> Use my words</button>}
+              {ownWords && <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPrompt(helped.before); setWrote(sociaText({ box: helped.before, helped: helped.was }) ? helped.was : null); setHelped(null); }}><Undo2 size={13} aria-hidden /> {sociaText({ box: helped.before, helped: helped.was }) ? "Undo" : "Use my words"}</button>}
               <small>
                 {canPicture === false ? "SOCIA writing the prompt for you is included from Starter."
                   : !projectId ? "Add your footage first, so SOCIA writes it from what is in your clips."

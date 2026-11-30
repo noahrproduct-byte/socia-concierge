@@ -127,8 +127,10 @@ The libraries exist to change editing decisions, not to describe things.
 
 ## 7. Where the code stands today
 
-Checked against the code on this branch on 2026-11-30, after an independent review found the first version of this
-table too generous. "Met" means a test named here fails if it stops being true.
+Checked against the code on this branch on 2026-11-29, after two independent reviews: the first found the table
+too generous, the second found the screens still deciding wrongly whose a text or a direction was. "Met" means a
+test named here fails if it stops being true. The screens' own wiring (which state feeds these functions) is checked
+in the browser, not by a unit test.
 
 A cut made from a brief now carries four parts, kept apart by who said them (`lib/studioClips/briefParts.ts`):
 `prompt` (what the person typed, nothing else), `expanded` (SOCIA's fuller version of it), `chosen` (the settings
@@ -139,10 +141,13 @@ the person chose) and `guide` (SOCIA's own guidance).
 | R1, editing style | Met. A word can name a style only in what the person typed | `styleForFootage` in `lib/studioClips/profiles.ts`, `styleFor` in `lib/studioClips/server.ts`; `profiles.test.ts` case 7 |
 | R1, pace, joins, length | Met. Read from the person's words and the settings they chose, never from SOCIA's guidance | `askedOf` in `briefParts.ts`, `buildFromBrief` and `regenerateBuild` in `server.ts`; `briefRequest.test.ts` |
 | R1, what the model is told | Met. Each part goes under a heading that says whose it is; only what the person typed is called their own words | `partsForModel`, `briefText` in `lib/studioClips/reference.ts`; `briefParts.test.ts` |
-| R1, both screens | Met for the one-screen editor and the prompt panel. A setting SOCIA only recommended, the direction nobody touched, and the prompt improver's text are sent as SOCIA's | `quickEditBrief`, `panelBrief` in `lib/studioClips/briefRequest.ts`; `briefRequest.test.ts` |
-| R1, chosen styles | A ready-made style the person picked and the sheet the owner approved travel as their choices and stay in force; a style SOCIA read from the account's videos travels as guidance | `app/api/studio/projects/[id]/brief/route.ts`; not unit-tested (the route needs a database) |
+| R1, both screens | Met for the one-screen editor and the prompt panel. A setting SOCIA only recommended, the direction nobody chose, and the prompt helper's or improver's text are sent as SOCIA's. Asking the helper again over its own text does not make that text the person's | `quickEditBrief`, `panelBrief`, `sociaText`, `typedBefore` in `lib/studioClips/briefRequest.ts`; `briefRequest.test.ts` |
+| R1, briefs handed over | A brief that arrives from another screen (a planned post, a Discover idea, Ask SOCIA, the Dashboard) is sent as SOCIA's while it is unchanged: the person typed nothing. Limit: SOCIA cannot tell which of those words began as the person's own (what they said to Ask SOCIA), so none of them can name a style or set the pace by rule; the model still reads them | `sociaText` (`handed`); `briefRequest.test.ts` |
+| R1, text the person edits | Open by design. Once the person changes SOCIA's text in the box, all of it is treated as theirs, including the words SOCIA wrote. Telling the two apart inside one edited text needs the typed interface of Phase 2 | `sociaText`; stated in `briefRequest.test.ts` |
+| R1, chosen styles | A ready-made style the person picked, the sheet the owner approved and a style chosen in Ask SOCIA travel as their choices, notes and direction both, and stay in force. A style SOCIA read from the account's videos, the direction the panel starts with and one SOCIA set from a reference travel as guidance | `directionIsTheirs` in `briefRequest.ts` (`briefRequest.test.ts`); the notes' side is in `app/api/studio/projects/[id]/brief/route.ts`, not unit-tested (the route needs a database) |
+| R1, finishing-only requests | A request that only asks for a finish ("add captions") keeps the whole video only when nothing the person chose needs a cut. A length, a pace or a direction they set, or a ready-made style they picked, makes it a cut with those settings followed. "Cut every pause" (ticked, or on the approved sheet) is followed on the whole video | `wholeAsk` in `lib/studioClips/briefIntent.ts`; `briefRequest.test.ts` |
 | R1, older cuts | Cuts saved before this change hold one joined text in `prompt` and behave as they did | `briefParts.test.ts`, last case |
-| R1 elsewhere | Not audited. Other routes that add text to a prompt (voiceover, captions, plans, ideas) have not been checked for the same fault. The voiceover writer reads `brief.prompt`, which is now only the typed words on new cuts | Open |
+| R1 elsewhere | Not audited. Other routes that add text to a prompt (captions, plans, ideas) have not been checked for the same fault. The voiceover writer reads the typed words, or SOCIA's brief, named as SOCIA's, when nothing was typed | Open |
 | R2 | Not met as a system. Transcripts, reference breakdowns and competitor text are passed to models inside prompts with no typed boundary | Open, Phase 2 interface |
 | R3 | Partly. The style choice carries its basis (`asked`, `footage`, `niche`, `default`), including a style picked when making a cut again. The note shows the reason in words, not the basis as a field, and no other decision records its basis | `StylePick.basis`, `styleNote` |
 | R4 | Met for the style choice | `pickStyle` reasons; `profiles.test.ts` cases 8 and 9 |
@@ -157,8 +162,10 @@ the person chose) and `guide` (SOCIA's own guidance).
 | Asset roles | Not represented anywhere. A cut has shots and B-roll; nothing records what each uploaded asset is for | Phases 3 and 6 |
 | R15 to R17 | Not built | Phases 2 to 6 |
 
-A behaviour that changed with this: a finishing-only request ("add captions") typed into the one-screen editor
-over several clips is now read as that, and keeps the whole video. SOCIA's guide, joined to it, used to hide it.
+A behaviour that changed with this: a finishing-only request ("add captions") typed into the one-screen editor or
+the prompt panel is now read as that, and keeps the whole video, when the person chose nothing else for it. SOCIA's
+guide and the panel's direction, joined to it, used to hide it on both screens. With a setting of their own in
+force it is a cut, as it was before.
 
 ## 8. The roadmap
 

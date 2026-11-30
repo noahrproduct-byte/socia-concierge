@@ -179,16 +179,20 @@ export function speechShare(clips: { durationSec: number; words: { startMs: numb
 const USUAL_VIDEO_SEC = 20;
 
 /**
- * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute"), or null. A time that
- * points at a moment rather than a length ("at 5 seconds", "from 0:07", "the first 3 seconds") is not a length.
+ * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute", "1.5 minutes",
+ * "under 30 seconds"), or null. A time that points at a moment rather than a length ("at 5 seconds", "from 0:07",
+ * "the first 3 seconds", "a pause longer than 0.1 seconds") is not a length.
  * (lib/studioClips/creative.ts reads a length too, to light a chip on the screen: it snaps to the chips' values.)
  */
 export function askedSeconds(brief: string | null | undefined): number | null {
-  const re = /\b(\d{1,3})(?:\s*(?:to|-|–)\s*(\d{1,3}))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
+  const re = /(?<![\d.:])(\d{1,3}(?:\.\d)?)(?:\s*(?:to|-|–)\s*(\d{1,3}(?:\.\d)?))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
   const src = brief ?? "";
   for (let m = re.exec(src); m; m = re.exec(src)) {
-    if (/\b(at|from|after|until|by|first|last|every|than|over|under|within)\s+(the\s+)?$/i.test(src.slice(Math.max(0, m.index - 14), m.index))) continue;
-    const sec = Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1);
+    const lead = src.slice(Math.max(0, m.index - 24), m.index);
+    // A moment in the footage, or a rule about pauses and shots, not the length of the video.
+    if (/\b(at|from|after|until|by|first|last|every|within)\s+(the\s+)?$/i.test(lead)) continue;
+    if (/\b(pauses?|gaps?|silences?|shots?|clips?|cuts?)\b[^.,;]{0,12}\b(than|over|under)\s+$/i.test(lead)) continue;
+    const sec = Math.round(Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1));
     if (sec >= 3 && sec <= 600) return sec;
   }
   return null;

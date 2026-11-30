@@ -712,9 +712,10 @@ export async function listVideos(client: Supa, ownerId: string, wsId: string | n
  * speech, the sound cleaned. No model call, no text, no ending card, no music
  * (that comes from the person's playlist in the editor). Saved as a new build from the brief.
  */
-export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; prompt: string; music: boolean; tighten?: boolean; acct?: AccountContext; preset?: { style: EdlStyle; width: number; height: number } | null; voiceover?: VoiceoverAsk }): Promise<StudioBuild> {
+export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; prompt: string; /** what the person chose for this video that a whole video can follow ("cut every pause") */ chosen?: string | null; music: boolean; tighten?: boolean; acct?: AccountContext; preset?: { style: EdlStyle; width: number; height: number } | null; voiceover?: VoiceoverAsk }): Promise<StudioBuild> {
   // `music` in the brief is the person's to act on in the editor now (their own playlist); the cut is made without a track.
   const { ownerId, wsId, project, prompt, tighten, preset } = args;
+  const said = askedOf({ prompt, chosen: args.chosen }) ?? prompt;
   const rows = await clipRows(client, project.id);
   const all = rows.filter((r) => r.source_path && !r.purged_at && r.status !== "expired" && (r.duration_s ?? 0) > 0).sort((a, b) => a.position - b.position);
   if (!all.length) throw new Error("Add a clip first.");
@@ -737,10 +738,10 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   // Its joins follow the footage's editing style (hard cuts for someone talking).
   edl.editStyle = styleFor(usable, args.acct ?? { niche: null, location: null, goals: null, brand: null }, prompt).id;
   // The whole video stays as it is, unless the prompt asked for the pauses or mistakes to come out.
-  Object.assign(edl, finishCut(edl, forEdl, prompt, { tighten: Boolean(tighten) }));
+  Object.assign(edl, finishCut(edl, forEdl, said, { tighten: Boolean(tighten) }));
   edl.captions = usable.some((r) => r.transcript?.words?.length) ? { source: "transcript" } : null;
   edl.cleanSound = true;
-  edl.brief = { prompt, reference: null, referenceName: null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
+  edl.brief = { prompt, ...(args.chosen?.trim() ? { chosen: args.chosen.trim() } : {}), reference: null, referenceName: null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
   Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
@@ -847,9 +848,9 @@ function taught(edl: Edl, raw: RawEdl, acct: AccountContext, forEdl: ClipForEdl[
   return teachEdit(edl, { location: acct.location, website: acct.brand?.website }, forEdl, raw.endCard);
 }
 
-/** The editing style for these clips (lib/studioClips/profiles.ts): the prompt, then how much of the footage is talk, then the account's niche. */
 /**
- * `typed` is what the person typed and nothing else: the only text a style word counts in (see pickStyle). `asked`
+ * The editing style for these clips (lib/studioClips/profiles.ts): what the person typed, then how much of the video
+ * is talk, then the account's niche. `typed` is what the person typed and nothing else: the only text a style word counts in (see pickStyle). `asked`
  * adds the settings they chose, for the length. A clip with sound that has no transcript yet is unread; one with no
  * sound, or measured silent, is never transcribed (lib/studioClips/job.ts) and is simply silent.
  */

@@ -126,6 +126,13 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
     expect(askedSeconds("show the logo at 5 seconds")).toBeNull();
     expect(askedSeconds("open on the first 3 seconds, then a 20 second video")).toBe(20);
     expect(askedSeconds(null)).toBeNull();
+    // A cap is a length; a rule about pauses or shots is not.
+    expect(askedSeconds("keep it under 30 seconds")).toBe(30);
+    expect(askedSeconds("less than 30 seconds please")).toBe(30);
+    expect(askedSeconds("a 1.5 minute video")).toBe(90);
+    expect(askedSeconds("Cut every pause longer than 0.1 seconds.")).toBeNull();
+    expect(askedSeconds("no shot longer than 3 seconds")).toBeNull();
+    expect(askedSeconds("Make a reel.\n\nCut every pause longer than 0.1 seconds.\n\nMake it about 15 seconds long.")).toBe(15);
   });
 });
 

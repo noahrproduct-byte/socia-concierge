@@ -455,7 +455,7 @@ export type EndCard = { location: string; cta: string; site: string };
 
 export type EdlBrief = {
   /**
-   * What the person typed, and nothing else (lib/studioClips/briefParts.ts). On cuts made before 2026-11-30 this
+   * What the person typed, and nothing else (lib/studioClips/briefParts.ts). On cuts made before 2026-11-29 this
    * may also carry SOCIA's guide and the account's style lines, which were joined on then.
    */
   prompt: string | null; reference: string | null; referenceName: string | null;
