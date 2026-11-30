@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { autoEdit, detectHook, dropRepeatTakes, joinContiguous, overlayBroll, paceBroll, pullHookToFront, trimSilences } from "./autoEdit";
-import { themeById } from "./index";
+import { THEMES, themeById } from "./index";
 import type { ClipForEdl } from "../edl";
 import type { Edl, TranscriptWord } from "../types";
 import { edlDurationSec } from "../edl";
@@ -42,19 +42,44 @@ describe("the hook", () => {
     expect(h.text).toBe("We sell two hundred a day.");
     expect(h.segmentIndex).toBe(1);
   });
-  it("pulls it to the front as the opener and writes the opening line in the theme's title look", () => {
-    const out = pullHookToFront(edl, detectHook(edl, words)!, "hook_title");
+  it("pulls it to the front as the opener and writes no line for it", () => {
+    const out = pullHookToFront(edl, detectHook(edl, words)!);
     expect(out.segments[0]).toMatchObject({ clipId: "talk", role: "opener", purpose: "hook" });
     expect(out.segments[0].in).toBeCloseTo(3.12, 2);
     expect(out.segments.map((s) => s.clipId)).toEqual(["talk", "broll1", "talk", "talk", "broll2"]);
-    expect(out.text[0]).toMatchObject({ role: "opening", at: 0, text: "We sell two hundred a day", presetId: "hook_title" });
-    // A hook that starts mid-sentence opens with a capital.
-    expect(pullHookToFront(edl, { ...detectHook(edl, words)!, text: "called the agency" }, "hook_title").text[0].text).toBe("Called the agency");
+    // Noah's decision 3 (2026-11-29): the spoken hook is not copied onto the screen. The cut's own line is the only one.
+    expect(out.text.map((t) => t.text)).toEqual(["Come early"]);
+    expect(out.text.some((t) => t.role === "opening")).toBe(false);
     // The later line moved by the hook's length.
-    expect(out.text[1].at).toBeGreaterThan(10);
+    expect(out.text[0].at).toBeGreaterThan(10);
+    // An opening line the cut has stays as it is, where it is.
+    const opening = { id: "o", at: 0, end: 2, text: "Our best seller", role: "opening" as const, presetId: "hook_title" as const };
+    expect(pullHookToFront({ ...edl, text: [opening, ...edl.text] }, detectHook(edl, words)!).text).toEqual([opening, ...edl.text]);
     // Every piece is a usable cut.
     for (const s of out.segments) expect(s.out - s.in).toBeGreaterThanOrEqual(0.8);
   });
+});
+
+describe("a theme with a hook writes no words (2026-11-30)", () => {
+  const hooked = THEMES.filter((t) => t.pacing.hook);
+  it("is these themes", () => {
+    expect(hooked.map((t) => t.id).sort()).toEqual(["bold-hook", "clean-minimal", "editorial", "energetic", "mograph", "retro", "socia-brand", "talking-head"]);
+  });
+  // The hook already first (the "alreadyFirst" branch used to write a line too) and the hook in the middle.
+  const first: Edl = { ...edl, segments: [{ id: "f", clipId: "talk", in: 3.1, out: 11, role: "opener", note: "" }, edl.segments[0]], text: [] };
+  for (const t of hooked) {
+    it(`${t.id}: a cut with no lines gets none; a line it has survives`, () => {
+      for (const start of [{ ...edl, text: [] }, first]) {
+        const r = autoEdit(start, t, { clips, words });
+        expect(r.edl.text, t.id).toEqual([]);
+      }
+      const mid = autoEdit(edl, t, { clips, words });
+      expect(mid.edl.text.map((x) => x.text), t.id).toEqual(["Come early"]);
+      const opening = { id: "o", at: 0, end: 2, text: "Our best seller", role: "opening" as const, presetId: "hook_title" as const };
+      const own = autoEdit({ ...edl, text: [opening] }, t, { clips, words });
+      expect(own.edl.text.map((x) => [x.role, x.text]), t.id).toEqual([["opening", "Our best seller"]]);
+    });
+  }
 });
 
 describe("B-roll", () => {

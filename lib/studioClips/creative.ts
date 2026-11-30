@@ -122,11 +122,26 @@ export function styleSettings(style: CreativeStyle | null | undefined): Partial<
   return { pace: d.pace, focus: d.lead, graphics: d.animation === "none" ? "off" : d.animation === "lots" ? "lots" : "some" };
 }
 
-/** Picture graphics from the person's own words: off, lots or a few, when they name them. */
-function graphicsFrom(a: string, out: Partial<Creative>, said: string[]): void {
-  if (has(a, /\bno (graphics|animations?|pictures|visuals|images|illustrations)\b/)) { out.graphics = "off"; said.push("no graphics"); }
-  else if (has(a, /\b(animated|animations?|motion graphics|lots of graphics)\b/)) { out.graphics = "lots"; said.push("animated graphics"); }
-  else if (has(a, /\b(graphics?|pictures?|visuals?|illustrations?|icons?|infographics?|diagrams?|charts?|logos? of)\b/)) { out.graphics = "some"; said.push("graphics"); }
+// What counts as graphics in a request. Drawn things only: "pictures", "images" and "visuals" are as often the
+// person's own footage ("a reel from these pictures", "keep the visuals clean") and count only after "add" or "draw".
+const GFX = String.raw`(?:motion graphics|graphics?|animations?|icons?|infographics?|diagrams?|charts?|graphs?|illustrations?)`;
+const PIX = String.raw`(?:pictures?|images?|visuals?)`;
+/** Up to three words between a verb and its object, never across a comma or a second instruction. */
+const GAP = String.raw`(?:\s+(?!(?:add|use|with|include|draw|but|then)\b)[\w'’-]+){0,3}`;
+const REFUSED = new RegExp(String.raw`\b(?:no|zero|without|skip|leave out|never|(?:do not|don['’]?t|doesn['’]?t)\s+(?:want|need|use|add|include|put|like))${GAP}\s+(?:${GFX}|${PIX})\b`);
+const ANIMATED = new RegExp(String.raw`\b(?:(?:add|use|include|with|want|need|put in|throw in)${GAP}\s+(?:motion graphics|animations?|animated (?:graphics|icons|charts?|numbers|infographics?|diagrams?|illustrations?))|(?:lots|plenty|loads) of (?:motion graphics|graphics|animations)|(?:some|a few) (?:motion graphics|animations)|animat(?:e|ing)\s+(?!(?:the\s+|my\s+|your\s+)?(?:captions?|subtitles?|text|words|transitions?|cuts?)\b)[\w'’-]+)`);
+const SOME = new RegExp(String.raw`\b(?:(?:add|use|include|with|want|need|put in|throw in|draw)${GAP}\s+${GFX}|(?:add|draw|insert|overlay)${GAP}\s+${PIX}|(?:some|a few) ${GFX})\b`);
+
+/**
+ * Picture graphics from the person's own words: off, lots or a few, only for an explicit instruction
+ * (docs/editor/CREATIVE_DECISIONS.md R1, R7, section 9: words match only to recognise one; when not certain,
+ * nothing). A refusal is read first and never turns them on. Until 2026-11-30 any of "pictures", "visuals" or
+ * "animated" anywhere turned them on: "keep the visuals clean" and "a reel from these pictures" drew pictures.
+ */
+export function graphicsFrom(a: string, out: Partial<Creative>, said: string[]): void {
+  if (has(a, REFUSED)) { out.graphics = "off"; said.push("no graphics"); }
+  else if (has(a, ANIMATED)) { out.graphics = "lots"; said.push("animated graphics"); }
+  else if (has(a, SOME)) { out.graphics = "some"; said.push("graphics"); }
 }
 
 /** SOCIA's recommended settings, and the reason for each one it sets. Only settings with a reason are set. */

@@ -120,7 +120,7 @@ export const themeSchema = z.object({
     pops: z.boolean().default(false),
   }),
   pacing: z.object({
-    /** Pull the strongest spoken line to the front as a big text hook. */
+    /** Pull the strongest spoken line to the front: the shots move, no line is written for it (autoEdit.ts pullHookToFront). */
     hook: z.boolean(),
     /** Two acts: the making first (fire, hands, raw food), then the enjoying (plates, pours, the room), a chapter line over each and a light leak at the change. */
     acts: z.boolean().default(false),
