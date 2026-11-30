@@ -2,7 +2,7 @@
 // category, weight, width and traits, and an exact match is said only when the name is one of those fonts (Noah,
 // 2026-11-29: "Do not automatically map every learned serif font to Playfair Display").
 import { describe, expect, it } from "vitest";
-import { faceFromRead, matchFont, shippedWeights } from "./fontMatch";
+import { faceFromRead, matchFont, shippedWeights, weightFromName } from "./fontMatch";
 import { edlStyleFromVideoStyle, fontNote, sheetFromVideoStyle } from "./styleTemplates";
 import { applyStyleEdits, cleanStyleRead, fontMatchOf, type VideoStyle } from "../videoStyle";
 import { DEFAULT_STYLE, sanitizeStyle } from "./style";
@@ -22,7 +22,10 @@ describe("the supported set is the editor's real fonts and weights", () => {
 
 describe("exact and approximate", () => {
   it("a name that is one of the editor's fonts is exact, whatever weight or style words come with it", () => {
-    expect(matchFont({ name: "Montserrat ExtraBold" })).toMatchObject({ font: "montserrat", match: "exact", weight: 700 });
+    // The weight in the name is the font's own (until 2026-11-30 it was dropped and every name came back 700).
+    expect(matchFont({ name: "Montserrat ExtraBold" })).toMatchObject({ font: "montserrat", match: "exact", weight: 800 });
+    expect(matchFont({ name: "Montserrat SemiBold", weight: 800 })).toMatchObject({ font: "montserrat", weight: 600 });
+    expect(matchFont({ name: "Montserrat" })).toMatchObject({ font: "montserrat", weight: 700 });
     expect(matchFont({ name: "playfair display", weight: 600 })).toMatchObject({ font: "playfair", match: "exact", weight: 600 });
     expect(matchFont({ name: "Bebas Neue" })).toMatchObject({ font: "bebas", match: "exact" });
   });
@@ -49,6 +52,9 @@ describe("no category maps to one fixed face regardless of weight and proportion
   it("condensed: a bold one and a black one are different faces", () => {
     expect(matchFont({ category: "condensed", weight: 700 }).font).toBe("bebas");
     expect(matchFont({ category: "condensed", weight: 900 }).font).toBe("anton");
+    // A regular condensed face: Bebas Neue (700 looks) is nearer 400 than Anton (900 looks); a tie used to go to file order.
+    expect(matchFont({ category: "condensed", weight: 400, width: "condensed" }).font).toBe("bebas");
+    expect(matchFont(faceFromRead({ font: "condensed", type: "Regular condensed" })).font).toBe("bebas");
   });
   it("serif: the editor has one serif face (Playfair Display, 600 and 700), so serifs differ in the weight chosen; a slab serif is not Playfair", () => {
     const light = matchFont({ category: "serif", weight: 300, width: "condensed" });
@@ -110,5 +116,24 @@ describe("the learned style uses it, records it and shows it", () => {
     expect(fontNote(matchFont({ name: "Montserrat" }))).toBe("Your font: Montserrat.");
     expect(fontNote(fontMatchOf(base))).toBe("Closest font match: Playfair Display.");
     expect(sheetFromVideoStyle(base)!.notes).toContain("Closest font match: Playfair Display.");
+  });
+});
+
+describe("a weight in the font's name", () => {
+  it("reads thin to black, the two-word forms too", () => {
+    expect(weightFromName("Inter Thin")).toBe(100);
+    expect(weightFromName("Poppins ExtraLight")).toBe(200);
+    expect(weightFromName("Lato Light Italic")).toBe(300);
+    expect(weightFromName("Roboto Regular")).toBe(400);
+    expect(weightFromName("Roboto Medium")).toBe(500);
+    expect(weightFromName("Montserrat Semi Bold")).toBe(600);
+    expect(weightFromName("Helvetica Bold")).toBe(700);
+    expect(weightFromName("Montserrat Extra-Bold")).toBe(800);
+    expect(weightFromName("Futura Black")).toBe(900);
+    expect(weightFromName("Playfair Display")).toBeNull();
+    expect(weightFromName(null)).toBeNull();
+  });
+  it("an unknown name's weight steers the approximation", () => {
+    expect(matchFont({ name: "Futura ExtraBold", category: "sans" }).reason).toContain("heavy");
   });
 });

@@ -84,6 +84,25 @@ const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]
 const STYLE_WORDS = /\b(thin|hairline|extra ?light|ultra ?light|light|regular|book|normal|medium|semi ?bold|demi ?bold|bold|extra ?bold|ultra ?bold|black|heavy|italic|oblique|condensed|expanded|variable|vf|font)\b/g;
 const bare = (s: string) => norm(s).replace(STYLE_WORDS, " ").replace(/\s+/g, " ").trim();
 
+/**
+ * The weight a font's name gives ("Montserrat ExtraBold" is 800, "Inter Light" 300), or null when it names none. A
+ * weight in the name is the font's own, so it wins over a weight read from the picture. Pure.
+ */
+export function weightFromName(name: string | null | undefined): number | null {
+  const n = ` ${norm(name ?? "")} `;
+  const has = (re: string) => new RegExp(`\\s(${re})\\s`).test(n);
+  if (has("thin|hairline")) return 100;
+  if (has("extra ?light|ultra ?light")) return 200;
+  if (has("semi ?bold|demi ?bold")) return 600;
+  if (has("extra ?bold|ultra ?bold")) return 800;
+  if (has("black|heavy")) return 900;
+  if (has("light")) return 300;
+  if (has("medium")) return 500;
+  if (has("bold")) return 700;
+  if (has("regular|book|normal")) return 400;
+  return null;
+}
+
 /** The editor's clean default face, as a match. */
 function cleanDefault(reason: string): FontMatch {
   const f = SUPPORTED.find((x) => x.id === DEFAULT_STYLE.font)!;
@@ -96,7 +115,8 @@ const nearest = (id: FontId, w: number) => shippedWeights(id).reduce((best, x) =
  * handwritten look stays the account's look, never the face its words are set in, and the reason says so).
  */
 export function matchFont(face: LearnedFace | null | undefined, opts: { allowScript?: boolean } = {}): FontMatch {
-  const f = face ?? {};
+  const given = face ?? {};
+  const f = { ...given, weight: weightFromName(given.name) ?? given.weight };
   const pool = SUPPORTED.filter((s) => opts.allowScript || s.category !== "script");
   // 1. A name that is one of the supported fonts: exact.
   if (f.name && bare(f.name)) {
@@ -123,7 +143,10 @@ export function matchFont(face: LearnedFace | null | undefined, opts: { allowScr
     return { s, score: cat * 2 + width + weight + shared * 0.75, order, gap };
   }).filter((x) => !category || affinity(category, x.s.category) > 0);
   if (!scored.length) return cleanDefault(`No editor font looks like ${category ?? "that"} type, so SOCIA uses its clean default.`);
-  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  // A tie goes to the face whose weight is closest, then to the lighter one (a regular condensed face is Bebas Neue,
+  // not Anton's black), and only then to the order above.
+  const heft = (x: Supported) => x.looks ?? Math.min(...shippedWeights(x.id), 900);
+  scored.sort((a, b) => b.score - a.score || a.gap - b.gap || heft(a.s) - heft(b.s) || a.order - b.order);
   const best = scored[0].s;
   const weight = nearest(best.id, f.weight ?? 700);
   const what = [f.weight ? weightWord(f.weight) : null, f.width && f.width !== "normal" ? f.width : null, category ? CATEGORY_WORD[category] : "type"].filter(Boolean).join(" ");
