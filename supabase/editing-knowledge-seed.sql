@@ -11,8 +11,10 @@
 -- took, so re-running changes nothing and a correction made since (through the
 -- store, which keeps the version history) stays until the seed itself is
 -- revised. A technique that exists without a seed version (made by an admin)
--- is never overwritten. Each overwrite bumps the technique's version and keeps
--- the old one in editing_knowledge_history, like any other update.
+-- is never overwritten, and a deprecated technique stays deprecated (its
+-- content is updated; an admin reactivates it through the store). Each
+-- overwrite bumps the technique's version and keeps the old one in
+-- editing_knowledge_history, like any other update.
 
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;
@@ -32,7 +34,7 @@ insert into public.editing_techniques (
   '{}'::text[],
   '{}'::text[],
   array['readability', 'professional look']::text[],
-  '[{"title":"A food Reel with one opening line","text":"The line is white sans, no box, over the dish; a soft shadow is added because the plate is white.","ref":"docs/plans/editor-control-brief.md section 3"}]'::jsonb,
+  '[]'::jsonb,
   array['Adding a dark box just because text sits over footage', 'Setting a key word in an italic serif by default', 'Keeping a decorative account style the person never asked for']::text[],
   array['text_background_video_wide', 'font_video_wide', 'text_preset', 'caption_style']::text[],
   array['caption-pages-mid-frame', 'per-line-text-box', 'structured-font-matching']::text[],
@@ -122,7 +124,7 @@ insert into public.editing_techniques (
   '[]'::jsonb,
   array['A headline on every video', 'Writing a line after the person said no text', 'An opening line with no reason given']::text[],
   array['text_timing']::text[],
-  array['pov-premise-line', 'question-hook', 'niche-proven-opening-lines']::text[],
+  array['pov-premise-line', 'question-hook', 'niche-repeated-opening-lines']::text[],
   '{}'::text[],
   array['A request for no text leaves the cut with no text lines', 'Every opening line has a stated reason tied to the objective, footage, brand or a principle']::text[],
   null,
@@ -235,7 +237,7 @@ insert into public.editing_techniques (
   array['talking_head', 'educational', 'product_demo', 'ugc']::text[],
   '{}'::text[],
   array['clarity', 'retention']::text[],
-  '[{"title":"Build bfc4966a","text":"To show a silent laptop shot during a sentence the model ended the talking shot, inserted the laptop and resumed, so the voice stopped for that shot and a word was lost.","ref":"docs/video-editing/chapter-01-fundamentals/audit.md (branch video-editing-ch01) \"Real case: build bfc4966a\""}]'::jsonb,
+  '[{"title":"Build bfc4966a","text":"To show a silent laptop shot during a sentence the model ended the talking shot, inserted the laptop and resumed, so the voice stopped for that shot. That a word (\"grow\") was lost in the gap is Assumed in the audit: the parked branch''s comment says so; the build''s own EDL was not read.","ref":"docs/video-editing/chapter-01-fundamentals/audit.md (branch video-editing-ch01) \"Real case: build bfc4966a\", items 2 and 3"}]'::jsonb,
   array['Inserting a silent shot in the middle of a sentence', 'Stacking unused silent shots at the end']::text[],
   array['broll_over_voice', 'l_cut', 'cut_trim_reorder']::text[],
   array['strongest-line-first', 'shot-needs-a-reason']::text[],
@@ -387,7 +389,7 @@ insert into public.editing_techniques (
   '{}'::text[],
   array['The action''s sound is clearly audible at its moment', 'Music sits under it']::text[],
   '{"openingFootage":"The action that makes the sound, close","sound":"The real sound of the action, up front; music under it or none","timing":{"atSec":0,"withinSec":2},"expectation":"The viewer feels the moment before thinking about it","payoff":"The finished result","combinesWith":["hero-shot-first","one-action-shown-whole"]}'::jsonb,
-  '{"audio":{"musicVolume":0.3},"hooks":{"kinds":["audio"]}}'::jsonb,
+  '{"hooks":{"kinds":["audio"]}}'::jsonb,
   '[{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\" item 5","note":"Sound: the action is the sound (crunch, sizzle, bell); music sits under it."}]'::jsonb,
   'statistical_association',
   'medium',
@@ -470,7 +472,7 @@ insert into public.editing_techniques (
   '[{"title":"The pizza Reel","text":"\"POV: You order from Salvos Pizza\" at the top from 0 to 3 s over the preparation, finishing before the oven shot.","ref":"docs/video-editing/chapter-01-fundamentals/creative.md (branch video-editing-ch01) \"Worked example: the pizza Reel\""}]'::jsonb,
   array['The line still up over the payoff', 'Writing the line as a caption']::text[],
   array['text_timing', 'text_slot']::text[],
-  array['no-automatic-opening-headline', 'captions-vs-onscreen-text', 'niche-proven-opening-lines']::text[],
+  array['no-automatic-opening-headline', 'captions-vs-onscreen-text', 'niche-repeated-opening-lines']::text[],
   '{}'::text[],
   array['The line is readable in the time it is up', 'It ends before the payoff', 'It is not the brand name']::text[],
   '{"openingFootage":"The situation the line describes","text":"POV: or a quoted line, a few words","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer recognises the situation","payoff":"What happens in it","combinesWith":["hero-shot-first","sound-of-the-action"]}'::jsonb,
@@ -514,11 +516,11 @@ insert into public.editing_techniques (
   'SOCIA seed, version 1'
 ),
 (
-  'niche-proven-opening-lines',
-  'Opening lines proven in the brand''s niche',
+  'niche-repeated-opening-lines',
+  'Opening lines repeated across the brand''s niche',
   'reference_analysis',
   'An opening line from the brand''s niche playbook is used as a template to write the brand''s own line, never copied. A template counts only when at least 2 Reels from at least 2 accounts in the niche used it, and the Reels it cites are real and were studied.',
-  'Ground hook wording in what has worked in the niche, without copying a competitor or trusting one lucky post.',
+  'Ground hook wording in lines more than one account in the niche already uses, without copying a competitor or leaning on one post. Repetition is not a measure of performance: the playbook does not show these lines did better than others.',
   array['Writing an opening line for a brand whose niche has been scanned']::text[],
   array['No playbook for the niche yet (say so, do not invent a template)', 'A template that does not fit the footage']::text[],
   '{}'::text[],
@@ -562,7 +564,7 @@ insert into public.editing_techniques (
   array['Clear anticipation', 'Satisfying payoff', 'Appropriate pacing']::text[],
   null,
   '{"storytelling":{"structure":"Build toward the product, then reveal it as the payoff"}}'::jsonb,
-  '[{"kind":"professional_principle","source":"Noah''s Phase 2 brief, section 6","ref":"docs/plans/personalized-editor/phase-02-brief.md section 6","note":"The brief''s example technique: purpose, use and avoid cases, required capabilities (clip sequencing, trimming, audio synchronization) and evaluation criteria as given."}]'::jsonb,
+  '[{"kind":"professional_principle","source":"Noah''s Phase 2 brief, section 6","ref":"docs/plans/personalized-editor/phase-02-brief.md section 6","note":"From the brief''s example, as given: name, category, purpose, use and avoid cases, required capabilities (clip sequencing, trimming, audio synchronization) and evaluation criteria. Not in the brief, SOCIA''s own mapping: the description, formats, objectives, mistakes, related and conflicting techniques, the style line, and which editor capabilities stand for the brief''s three."}]'::jsonb,
   'professional_principle',
   'medium',
   'active',
@@ -767,7 +769,7 @@ on conflict (id) do update set
   evidence = excluded.evidence,
   evidence_class = excluded.evidence_class,
   confidence = excluded.confidence,
-  status = excluded.status,
+  status = case when public.editing_techniques.status = 'deprecated' then 'deprecated' else excluded.status end,
   reviewed_at = excluded.reviewed_at,
   is_synthetic = excluded.is_synthetic,
   seed_version = excluded.seed_version,

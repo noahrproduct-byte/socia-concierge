@@ -70,9 +70,6 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       "A reference the person chose for this video uses a different look and the person wants it followed",
     ],
     objectives: ["readability", "professional look"],
-    examples: [
-      { title: "A food Reel with one opening line", text: "The line is white sans, no box, over the dish; a soft shadow is added because the plate is white.", ref: "docs/plans/editor-control-brief.md section 3" },
-    ],
     mistakes: [
       "Adding a dark box just because text sits over footage",
       "Setting a key word in an italic serif by default",
@@ -155,7 +152,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     objectives: ["respect the person's request", "attention"],
     mistakes: ["A headline on every video", "Writing a line after the person said no text", "An opening line with no reason given"],
     capabilities: ["text_timing"],
-    related: ["pov-premise-line", "question-hook", "niche-proven-opening-lines"],
+    related: ["pov-premise-line", "question-hook", "niche-repeated-opening-lines"],
     conflicts: [],
     evaluation: ["A request for no text leaves the cut with no text lines", "Every opening line has a stated reason tied to the objective, footage, brand or a principle"],
     evidence: [
@@ -246,7 +243,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     formats: ["talking_head", "educational", "product_demo", "ugc"],
     objectives: ["clarity", "retention"],
     examples: [
-      { title: "Build bfc4966a", text: "To show a silent laptop shot during a sentence the model ended the talking shot, inserted the laptop and resumed, so the voice stopped for that shot and a word was lost.", ref: `${CH1_AUDIT} "Real case: build bfc4966a"` },
+      { title: "Build bfc4966a", text: "To show a silent laptop shot during a sentence the model ended the talking shot, inserted the laptop and resumed, so the voice stopped for that shot. That a word (\"grow\") was lost in the gap is Assumed in the audit: the parked branch's comment says so; the build's own EDL was not read.", ref: `${CH1_AUDIT} "Real case: build bfc4966a", items 2 and 3` },
     ],
     mistakes: ["Inserting a silent shot in the middle of a sentence", "Stacking unused silent shots at the end"],
     capabilities: ["broll_over_voice", "l_cut", "cut_trim_reorder"],
@@ -397,7 +394,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       payoff: "The finished result",
       combinesWith: ["hero-shot-first", "one-action-shown-whole"],
     },
-    style: { audio: { musicVolume: 0.3 }, hooks: { kinds: ["audio"] } },
+    style: { hooks: { kinds: ["audio"] } },
     evidence: [
       { kind: "statistical_association", source: FOOD, ref: `${REFS} "What the food and restaurant Reels do" item 5`, note: "Sound: the action is the sound (crunch, sizzle, bell); music sits under it." },
     ],
@@ -482,7 +479,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     ],
     mistakes: ["The line still up over the payoff", "Writing the line as a caption"],
     capabilities: ["text_timing", "text_slot"],
-    related: ["no-automatic-opening-headline", "captions-vs-onscreen-text", "niche-proven-opening-lines"],
+    related: ["no-automatic-opening-headline", "captions-vs-onscreen-text", "niche-repeated-opening-lines"],
     conflicts: [],
     evaluation: ["The line is readable in the time it is up", "It ends before the payoff", "It is not the brand name"],
     hook: {
@@ -535,11 +532,11 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     confidence: "medium",
   }),
   seed(1, {
-    id: "niche-proven-opening-lines",
-    name: "Opening lines proven in the brand's niche",
+    id: "niche-repeated-opening-lines",
+    name: "Opening lines repeated across the brand's niche",
     category: "reference_analysis",
     description: "An opening line from the brand's niche playbook is used as a template to write the brand's own line, never copied. A template counts only when at least 2 Reels from at least 2 accounts in the niche used it, and the Reels it cites are real and were studied.",
-    purpose: "Ground hook wording in what has worked in the niche, without copying a competitor or trusting one lucky post.",
+    purpose: "Ground hook wording in lines more than one account in the niche already uses, without copying a competitor or leaning on one post. Repetition is not a measure of performance: the playbook does not show these lines did better than others.",
     useCases: ["Writing an opening line for a brand whose niche has been scanned"],
     avoidCases: ["No playbook for the niche yet (say so, do not invent a template)", "A template that does not fit the footage"],
     objectives: ["attention"],
@@ -575,7 +572,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evaluation: ["Clear anticipation", "Satisfying payoff", "Appropriate pacing"],
     style: { storytelling: { structure: "Build toward the product, then reveal it as the payoff" } },
     evidence: [
-      { kind: "professional_principle", source: BRIEF, ref: "docs/plans/personalized-editor/phase-02-brief.md section 6", note: "The brief's example technique: purpose, use and avoid cases, required capabilities (clip sequencing, trimming, audio synchronization) and evaluation criteria as given." },
+      { kind: "professional_principle", source: BRIEF, ref: "docs/plans/personalized-editor/phase-02-brief.md section 6", note: "From the brief's example, as given: name, category, purpose, use and avoid cases, required capabilities (clip sequencing, trimming, audio synchronization) and evaluation criteria. Not in the brief, SOCIA's own mapping: the description, formats, objectives, mistakes, related and conflicting techniques, the style line, and which editor capabilities stand for the brief's three." },
     ],
     evidenceClass: "professional_principle",
     confidence: "medium",

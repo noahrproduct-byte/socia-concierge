@@ -139,8 +139,8 @@ export const CAPABILITIES = {
     status: "partial",
     what: "Highlight words in the captions: the spoken word in the highlight colour (by caption style), or chosen key words (emphasis).",
     editorFields: ["style.captions.highlight", "style.captions.preset", "emphasis", "captionOverrides"],
-    ref: "lib/studioClips/types.ts:379,391; lib/studioClips/style.ts:121; lib/studioClips/emphasis.ts:1-10",
-    limits: "Chosen emphasis is one word a line at most and by colour; emphasis by a bigger size or a second font for one word is not available.",
+    ref: "lib/studioClips/types.ts:379,391; lib/studioClips/style.ts:59,121; lib/studioClips/emphasis.ts:1-10; components/studio/remotion/ClipComposition.tsx:371,395-412; components/studio/remotion/CaptionMotion.tsx:156-170,248-256",
+    limits: "One word a line at most. How that word stands out is set by the caption style, not chosen on its own: the plain styles colour it; Script key word sets it in the script face at 1.5x; Cinematic Serif grows it to a large italic (up to 2.1x); Punch Captions scales it up in the accent colour.",
   },
   caption_word_edit: {
     status: "none",
@@ -182,17 +182,18 @@ export const CAPABILITIES = {
     ref: "lib/studioClips/types.ts:225,246",
   },
   speed_change: {
-    status: "full",
+    status: "partial",
     what: "Slow motion or speed-up on a whole shot, 0.25x to 2x.",
     editorFields: ["segments[].motion.speed.rate"],
-    ref: "lib/studioClips/types.ts:238-244; lib/studioClips/motion.ts:91-110",
+    ref: "lib/studioClips/types.ts:238-244; lib/studioClips/motion.ts:91-110; components/studio/ClipBuilder.tsx:506-513",
+    limits: "The speed plays in preview and export, but Start here, End here and Split read the playhead's source second without the speed, so on a 2x shot they land at half the source distance and at 0.5x twice as far (audit.md section 3; read in code, not run).",
   },
   speed_ramp: {
     status: "verify",
     what: "A ramp into and out of a shot's speed change.",
     editorFields: ["segments[].motion.speed.rampSec"],
     ref: "lib/studioClips/motion.ts:91-110",
-    limits: "Read in code, not run: one constant rate per shot with a ramp in and out (speedPieces), no free speed curve, and the trim tools read the wrong source second on a speed-changed shot (audit.md section 3).",
+    limits: "Read in code, not run: one constant rate per shot with a ramp in and out (speedPieces), no free speed curve. The trim tools have speed_change's limit too (audit.md section 3).",
   },
   transitions: {
     status: "full",
@@ -202,9 +203,9 @@ export const CAPABILITIES = {
   },
   layer_order: {
     status: "none",
-    what: "Change which visual layer sits in front (text behind a caption, a logo over text).",
+    what: "Change which visual layer sits in front (text behind a caption, a logo over text). The one choice that exists is where the graphic scenes go: over the picture, behind the person talking (scenesBehind, the person cut out in the browser) or as a split screen (scenesSplit). Every other layer keeps a fixed order.",
     editorFields: [],
-    ref: "components/studio/remotion/ClipComposition.tsx:866-1047 (fixed draw order); audit.md section 4",
+    ref: "components/studio/remotion/ClipComposition.tsx:866-1047 (fixed draw order), 833 (scenes behind: cutouts); lib/studioClips/types.ts:395-397; components/studio/ClipBuilder.tsx:1348-1353 (the scenes panel's over / behind / split); audit.md section 4",
   },
 
   // ---- Audio ----

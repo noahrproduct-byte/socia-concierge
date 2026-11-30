@@ -8,7 +8,9 @@
 // seed (editing_techniques.seed_version), so re-running the same file changes
 // nothing and an admin's correction made through the store stays until the
 // seed itself is revised. A technique that exists without a seed_version (made
-// by an admin, not by the seed) is never overwritten.
+// by an admin, not by the seed) is never overwritten. A deprecated technique
+// stays deprecated when a higher seed version updates it: only an admin,
+// through the store, makes it active again.
 
 import type { TechniqueInput } from "../types";
 import type { SeedTechnique } from "./techniques";
@@ -78,13 +80,21 @@ const HEADER = `-- Library 2 seed: SOCIA's first Professional Editing Mastery te
 -- took, so re-running changes nothing and a correction made since (through the
 -- store, which keeps the version history) stays until the seed itself is
 -- revised. A technique that exists without a seed version (made by an admin)
--- is never overwritten. Each overwrite bumps the technique's version and keeps
--- the old one in editing_knowledge_history, like any other update.
+-- is never overwritten, and a deprecated technique stays deprecated (its
+-- content is updated; an admin reactivates it through the store). Each
+-- overwrite bumps the technique's version and keeps the old one in
+-- editing_knowledge_history, like any other update.
 `;
 
 /** The whole seed file. */
 export function seedSql(seeds: readonly SeedTechnique[]): string {
-  const sets = SEED_COLUMNS.filter((c) => c !== "id").map((c) => `  ${c} = excluded.${c},`).join("\n");
+  // A deprecation made since (through the store) survives a seed revision: the content is updated, the status stays
+  // deprecated. Bringing a technique back is a decision for an admin, through the store, never a side effect of the seed.
+  const sets = SEED_COLUMNS.filter((c) => c !== "id")
+    .map((c) => (c === "status"
+      ? "  status = case when public.editing_techniques.status = 'deprecated' then 'deprecated' else excluded.status end,"
+      : `  ${c} = excluded.${c},`))
+    .join("\n");
   return `${HEADER}
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;

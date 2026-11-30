@@ -155,8 +155,11 @@ Product Reveal example. Nothing in it is new knowledge.
 the file and the seed differ. The SQL overwrites a stored technique only when its seed version is
 higher than the one it last took (`editing_techniques.seed_version`), so re-running changes
 nothing, an admin's correction stays until the seed itself is revised, and a technique an admin
-made outside the seed is never touched. Every overwrite is a new version with the old one in the
-history.
+made outside the seed is never touched. A deprecation survives a seed revision: when a higher seed
+version reaches a deprecated technique, its content is updated but its status stays `deprecated`
+(the SQL keeps the stored status when it is `deprecated`). Raising an entry's seed version never
+reactivates it; an admin does that through the store. Every overwrite is a new version with the old
+one in the history.
 
 ## Capability map
 

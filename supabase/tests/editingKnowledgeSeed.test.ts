@@ -2,8 +2,9 @@
 // loads every technique, re-running it changes nothing, and test H: a technique
 // updated through the store gets a new version, the history keeps the old one,
 // the read returns the new one, a later re-run of the seed does not undo the
-// correction, a higher seed version does (and is recorded), and a deprecated
-// technique is no longer returned as active.
+// correction, a higher seed version does (and is recorded), a deprecated
+// technique is no longer returned as active, and a later seed revision does
+// not bring it back.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -102,6 +103,16 @@ describe("Test H: updating a professional technique", () => {
     expect(everything.ok && everything.data.find((t) => t.id === id)?.status).toBe("deprecated");
     const h = await listHistory(svc, "techniques", id);
     expect(h.ok && h.data.at(-1)?.change).toBe("deprecate");
+  });
+
+  it("a higher seed version updates a deprecated technique's content but does not make it active again", async () => {
+    const before = await row(id);
+    expect(before.status).toBe("deprecated");
+    const next = SEED_TECHNIQUES.map((s) => (s.technique.id === id ? { ...s, seedVersion: 3, technique: { ...s.technique, purpose: corrected } } : s));
+    await db.exec(seedSql(next));
+    expect(await row(id)).toMatchObject({ version: before.version + 1, seed_version: 3, purpose: corrected, status: "deprecated" });
+    const active = await listTechniques(svc);
+    expect(active.ok && active.data.map((t) => t.id)).not.toContain(id);
   });
 
   it("a technique an admin made without the seed is never overwritten by it", async () => {

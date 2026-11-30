@@ -20,7 +20,7 @@ describe("the capability map", () => {
     expect(Object.fromEntries(Object.entries(CAPABILITIES).map(([id, c]) => [id, c.status]))).toMatchObject({
       text_slot: "full", text_free_position: "none", text_scale_rotation: "none", text_background_video_wide: "full",
       text_background_per_line: "none", font_video_wide: "full", font_per_line: "none", caption_word_highlight: "partial",
-      caption_word_edit: "none", speed_change: "full", speed_ramp: "verify", transitions: "full", cut_trim_reorder: "full",
+      caption_word_edit: "none", speed_change: "partial", speed_ramp: "verify", transitions: "full", cut_trim_reorder: "full",
       broll_over_voice: "partial", layer_order: "none", music_volume: "full", beat_sync: "verify", color_grade: "partial",
       caption_style: "full",
     });
@@ -48,6 +48,10 @@ describe("the capability map", () => {
     expect(canExecute({ style: { pacing: { speedRamps: "minimal" } } }).verify.map((g) => g.id)).toEqual(["speed_ramp"]);
     expect(canExecute({ style: { captions: { highlight: { mode: "selective" } } } }).partial.map((g) => g.id)).toEqual(["caption_word_highlight"]);
     expect(canExecute({ style: { color: { grade: "warm" } } }).partial.map((g) => g.id)).toEqual(["color_grade"]);
+    expect(canExecute({ style: { pacing: { slowMotion: "minimal" } } }).partial.map((g) => g.id)).toEqual(["speed_change"]);
+    expect(canExecute({ style: { pacing: { slowMotion: "minimal" } } }).partial[0].reason).toMatch(/Start here, End here and Split/);
+    expect(canExecute({ style: { captions: { placement: { slot: "middle" }, wordsPerPage: 3 } } }).needed.map((g) => g.id).sort())
+      .toEqual(["caption_placement", "caption_words_per_page"]);
   });
 });
 
@@ -82,7 +86,11 @@ describe("Test J: a technique needing an unsupported operation is not executable
     const emphasis = canExecute(seed("selective-word-emphasis"));
     expect(emphasis.executable).toBe(true);
     expect(emphasis.fully).toBe(false);
-    expect(emphasis.partial[0].reason).toMatch(/^Partly supported: .*one word a line at most/);
+    expect(emphasis.partial[0].reason).toMatch(/^Partly supported: .*One word a line at most\./);
+    // Size and a second face for the key word exist, by caption style (ClipComposition.tsx:395-412, CaptionMotion.tsx:156-170,248-256).
+    expect(emphasis.partial[0].reason).toMatch(/Script key word sets it in the script face at 1\.5x/);
+    expect(emphasis.partial[0].reason).toMatch(/Cinematic Serif grows it/);
+    expect(emphasis.partial[0].reason).not.toMatch(/not available/);
   });
 
   it("the seed's not-executable techniques are exactly the ones the editor cannot do yet", () => {
