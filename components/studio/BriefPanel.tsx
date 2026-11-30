@@ -5,7 +5,8 @@
 // cut in the editor. The reference is read here in the browser (its length,
 // every cut, a few frames and its speech with times); only those facts are
 // sent, and the reference itself is never uploaded or kept.
-import { DIRECTION_OPTIONS, directionFor, directionSummary, withDirection, type DirectionKey, type EditDirection } from "@/lib/studioClips/editDirection";
+import { DIRECTION_OPTIONS, directionFor, directionSummary, directionText, type DirectionKey, type EditDirection } from "@/lib/studioClips/editDirection";
+import { panelBrief } from "@/lib/studioClips/briefRequest";
 import type { CreativeStyle } from "@/lib/research/direction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -316,6 +317,9 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
       // shot, the order, the ending). If the improver fails or is slow, the cut is made
       // from the person's own words and nothing more is said.
       let brief = prompt;
+      // Whose the text is: SOCIA's when it is the improver's version, unchanged since. What the person typed before
+      // it is sent as their own words, and the improved text as SOCIA's fuller version (lib/studioClips/briefRequest.ts).
+      let improvedFrom: string | null = improved && improved.after === prompt ? improved.before : null;
       if (shouldAutoImprove({ prompt, improvedText: improved?.after, ownWords })) {
         setStep("Improving the prompt");
         const better = await fetchImproved(prompt, AUTO_IMPROVE_TIMEOUT_MS);
@@ -323,10 +327,11 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
           setImproved({ before: prompt, after: better.prompt, added: better.added ?? [], auto: true });
           setPrompt(better.prompt);
           brief = better.prompt;
+          improvedFrom = prompt;
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: withDirection([brief, cutPauses ? CUT_PAUSES_LINE : ""].filter(Boolean).join("\n"), direction).trim() || null, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, directionText: directionText(direction), directionTouched: directionTouched.current, cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();

@@ -48,6 +48,7 @@ import type { EdlScene } from "@/lib/studioClips/scenes";
 import MicButton from "./MicButton";
 import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
+import { quickEditBrief } from "@/lib/studioClips/briefRequest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
@@ -80,6 +81,8 @@ type Choice = {
   /** what the video should look like, typed or spoken */ prompt: string;
   /** the effects the person picked; none = SOCIA picks */ fx: SceneFxId[]; /** the look a split screen wears */ skin: SplitSkinId; /** a short sound as each graphic lands */ sound: boolean;
   /** the creative settings (lib/studioClips/creative.ts) */ creative: Creative;
+  /** the settings the person set themselves; the rest of `creative` is SOCIA's recommendation */ mine: Partial<Creative>;
+  /** the prompt is SOCIA's own text ("Help me write a prompt"), unchanged since: what the person had typed before it */ helper: { before: string } | null;
   /** the reference video, as read in this browser */ ref: Reference | null;
   /** a voiceover with an approved script */ voice: { notes: string; voiceId: string | null } | null;
 };
@@ -365,14 +368,14 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const guide = choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
       const voiceLen = choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "";
-      // The person's words (with the settings they chose) and SOCIA's general guide go separately: the model reads
-      // both, but only the person's words are read as what they asked for (the guide used to be joined on, and its
-      // own sentence about "the making" made every video here a "food and process" edit).
-      const brief = composeBrief(`${choice.prompt.trim()}${voiceLen ? `\n\n${voiceLen}` : ""}`, choice.creative);
+      // Who said what goes separately (lib/studioClips/briefParts.ts): what the person typed; SOCIA's own version of it
+      // when the text in the box is the prompt helper's; the settings they set themselves; and SOCIA's guidance (its
+      // general guide and the settings it only recommended). Joined into one text, SOCIA's guide was read as the
+      // person's request and made every video here a "food and process" edit.
+      const parts = quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, voiceLength: voiceLen, guide });
       const { from: _from, ...refFacts } = choice.ref ?? ({} as Reference); void _from;
       const res = await call(`/api/studio/projects/${projectId}/brief`, post({
-        prompt: brief,
-        guide,
+        ...parts,
         reference: choice.ref ? refFacts : null,
         // The ready-made style picked in the editor, if any; this screen sends its own direction asks.
         styleTemplate: (() => { try { return localStorage.getItem("socia.editor.style"); } catch { return null; } })(), hasDirection: true,
@@ -641,7 +644,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   useEffect(() => { buildId.current = null; base.current = null; viaPicture.current = false; setPicture(false); setWatched(false); }, [clipIds]);
 
   const choiceNow = (): Choice => ({
-    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative,
+    look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, helper: helped && helped.after === prompt ? { before: helped.before } : null,
     ref, voice: voiceOn && voiceApproved && voiceNotes.trim() ? { notes: voiceNotes.trim(), voiceId } : null,
   });
 

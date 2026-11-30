@@ -1,17 +1,46 @@
-// The two texts a cut from a brief is made with, kept apart (Noah, 2026-11-29: "Internal guidance must never be
-// interpreted as an explicit customer request").
-//   - asked: the person's own words, with the settings they chose. Everything that reads "what they asked for"
-//     (the editing style, the pace, the joins, whether to keep the whole video) reads this and nothing else.
-//   - forModel: what the editing model is given: the person's words, then SOCIA's general guide for a cut. The
-//     account's style lines are added to this by the brief route, never to `asked`.
+// What a cut from a brief is made from, kept apart by who said it (Noah, 2026-11-29: "Internal guidance must never
+// be interpreted as an explicit customer request"; docs/editor/CREATIVE_DECISIONS.md).
+//
+//   prompt    what the person typed, and nothing else
+//   expanded  SOCIA's fuller version of what they typed (the prompt improver, "Help me write a prompt"), when the
+//             cut is made from it: written by SOCIA, accepted or not by the person
+//   chosen    the settings the person chose for this video, as text: a length, a pace, a direction they set, the
+//             ready-made style they picked, the style sheet they approved
+//   guide     SOCIA's own guidance: its general guide for a cut, the settings it recommended, the default
+//             direction nobody touched, the style it read from the account's videos
+//
+// Who reads what:
+//   - words that name an editing style ("calm", "tutorial", "behind the scenes") count only in `prompt`;
+//   - settings the editor applies itself (the pace, the joins, the length) are read from `prompt` and `chosen`;
+//   - the editing model is given all four, each under its own heading, so it knows a guide from a request.
+// Until this file, all four travelled as one text and every reader took the whole of it for the person's words:
+// SOCIA's guide ("show the making in the order it happens") made a talking video a food-and-process edit, and the
+// default direction's "a slow push-in" made cuts "calm because your prompt asked for it".
 // Pure, unit-tested (briefParts.test.ts).
+export type BriefParts = { prompt: string | null; expanded?: string | null; chosen?: string | null; guide?: string | null };
 
-/** SOCIA's guide is cut before the person's words are: their words always go in whole while there is room for them. */
-export function briefParts(prompt: string | null, guide: string | null, max: number): { asked: string | null; forModel: string | null } {
-  const asked = prompt?.trim() ? prompt.trim() : null;
-  const extra = guide?.trim() ? guide.trim() : null;
-  if (!extra) return { asked, forModel: asked };
-  if (!asked) return { asked: null, forModel: extra.slice(0, max) };
-  const room = max - asked.length - 2;
-  return { asked, forModel: room > 40 ? `${asked}\n\n${extra.slice(0, room)}` : asked.slice(0, max) };
+const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
+/** Several texts as one, blank ones left out; null when nothing is left. */
+export const joinText = (...parts: (string | null | undefined)[]): string | null => text(parts.map((p) => text(p)).filter(Boolean).join("\n\n"));
+
+/** What the editor's own settings are read from (the pace, the joins, the length): the person's words and the settings they chose. Never SOCIA's guidance. */
+export const askedOf = (b: BriefParts): string | null => joinText(b.prompt, b.chosen);
+
+const block = (heading: string, body: string | null | undefined): string | null => (text(body) ? `${heading}\n"""\n${text(body)}\n"""` : null);
+
+/**
+ * The brief as the editing model reads it: each part under a heading that says whose it is. The person's words come
+ * first and are never shortened; when the whole does not fit `max`, SOCIA's guidance gives way first, then its
+ * fuller version of the prompt, then the chosen settings.
+ */
+export function partsForModel(b: BriefParts, max = 6000): string | null {
+  const person = block("The person's own words:", b.prompt);
+  const fits = (s: string | null, room: number) => (s && s.length <= room ? s : null);
+  let room = max - (person?.length ?? 0);
+  const chosen = fits(block("Settings the person chose for this video (follow them):", b.chosen), room);
+  room -= chosen ? chosen.length + 2 : 0;
+  const expanded = fits(block(b.prompt ? "SOCIA's fuller version of those words (written by SOCIA from them and from the clips; where the two differ, the person's own words win):" : "A brief SOCIA wrote for this video from the clips (the person typed nothing of their own):", b.expanded), room);
+  room -= expanded ? expanded.length + 2 : 0;
+  const guide = fits(block("SOCIA's own guidance (general advice written by SOCIA, not a request from the person; their words and choices win over it):", b.guide), room);
+  return joinText(person, expanded, chosen, guide);
 }

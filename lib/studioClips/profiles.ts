@@ -159,12 +159,12 @@ export function pickStyle(a: { brief?: string | null; niche?: string | null; spe
   }
   // The footage decides before the kind of business does. A talking video is a talking video whoever posts it: until
   // 2026-11-29 a tech account's talking footage became "product demo" from the word "app" in its niche.
-  if (a.speechShare >= TALKING_SHARE) return { id: "talking", why: "someone is talking in most of the footage", basis: "footage" };
+  if (a.speechShare >= TALKING_SHARE) return { id: "talking", why: "the speech in your clips can carry the video", basis: "footage" };
   const niche = (a.niche ?? "").toLowerCase();
   const nicheStyle = NICHE.find(([, re]) => re.test(niche))?.[0];
   // Neither of these two is a reading of the footage, and the note says so.
-  if (nicheStyle) return { id: nicheStyle, why: "of the kind of business this is; the footage itself did not decide it", basis: "niche" };
-  return { id: "process", why: "nothing in your prompt or the speech pointed to another style, and this is how SOCIA edits by default", basis: "default" };
+  if (nicheStyle) return { id: nicheStyle, why: "of the kind of business this is (the footage did not decide it)", basis: "niche" };
+  return { id: "process", why: "nothing in your prompt or the speech pointed to another style", basis: "default" };
 }
 
 /** The share of the footage in which someone is speaking, 0..1, from the transcripts' word timings. */
@@ -178,37 +178,34 @@ export function speechShare(clips: { durationSec: number; words: { startMs: numb
 /** The length a video is taken to be when nobody said one: the middle of what SOCIA makes by default. */
 const USUAL_VIDEO_SEC = 20;
 
-/** The length the person asked for in their own words ("14 second", "15 to 20 seconds", "a 30s reel"), or null. */
-export function askedSeconds(brief: string | null | undefined): number | null {
-  const m = /\b(\d{1,3})(?:\s*(?:to|-|–)\s*(\d{1,3}))?\s*(?:s|sec|secs|second|seconds)\b/i.exec(brief ?? "");
-  if (!m) return null;
-  const sec = Number(m[2] ?? m[1]);
-  return sec >= 3 && sec <= 600 ? sec : null;
-}
-
 /**
- * How much of the VIDEO could be someone talking, 0..1: the seconds of speech in the footage against the length of
- * the video being made (or all the footage, when there is less of it than that).
- *
- * speechShare above divides by all the footage that was uploaded, so every silent clip added beside a talking one
- * pushed the answer down: one 27 second clip of someone talking to camera with two silent clips of them at a laptop
- * measured 28% and was not taken for a talking video (Noah's "day 1 of 30" video, 2026-11-29, labelled food and
- * process). B-roll does not make a video less of a talking video; what matters is whether the speech can carry it.
+ * The length the person asked for ("14 second", "15 to 20 seconds", "a 30s reel", "1 minute"), or null. A time that
+ * points at a moment rather than a length ("at 5 seconds", "from 0:07", "the first 3 seconds") is not a length.
+ * (lib/studioClips/creative.ts reads a length too, to light a chip on the screen: it snaps to the chips' values.)
  */
-export function talkShare(clips: { durationSec: number; words: { startMs: number; endMs: number }[] | null | undefined }[], videoSec?: number | null): number {
-  const total = clips.reduce((a, c) => a + Math.max(0, c.durationSec), 0);
-  if (!total) return 0;
-  const spoken = clips.reduce((a, c) => a + (c.words ?? []).reduce((b, w) => b + Math.max(0, w.endMs - w.startMs) / 1000, 0), 0);
-  return Math.min(1, spoken / Math.min(total, videoSec && videoSec > 0 ? videoSec : USUAL_VIDEO_SEC));
+export function askedSeconds(brief: string | null | undefined): number | null {
+  const re = /\b(\d{1,3})(?:\s*(?:to|-|–)\s*(\d{1,3}))?[\s-]*(s|sec|secs|seconds?|min|mins|minutes?)\b/gi;
+  const src = brief ?? "";
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    if (/\b(at|from|after|until|by|first|last|every|than|over|under|within)\s+(the\s+)?$/i.test(src.slice(Math.max(0, m.index - 14), m.index))) continue;
+    const sec = Number(m[2] ?? m[1]) * (/^min/i.test(m[3]) ? 60 : 1);
+    if (sec >= 3 && sec <= 600) return sec;
+  }
+  return null;
 }
 
-type FootageClip = { id: string; position: number; durationSec: number; words: TranscriptWord[] | null | undefined };
+type FootageClip = {
+  id: string; position: number; durationSec: number; words: TranscriptWord[] | null | undefined;
+  /** this clip has sound that has not been transcribed yet: its speech is unknown, not absent (a clip with no sound, or measured silent, is never transcribed and is not unread) */
+  unread?: boolean;
+};
 
 /**
- * The seconds of speech in the footage that a video would actually use: every line once. A line said three times
- * (takes) is one line; an earlier take or a restart inside a clip (lib/studioClips/speech.ts findMistakes) and a
- * whole clip that repeats another (lib/studioClips/takes.ts) are left out, so retakes never make footage look more
- * spoken than it is.
+ * The seconds of speech in the footage that a video would actually use: what is left when the editor's own speech
+ * edit has taken the retakes out. An earlier take or a restart inside a clip (lib/studioClips/speech.ts
+ * findMistakes) and a whole clip that repeats another's line (lib/studioClips/takes.ts) are left out, so retakes
+ * never make footage look more spoken than it is. It is the editor's own judgement of what a retake is, with its
+ * limits: two clips that open with the same few words count as takes of one line.
  */
 export function usableSpeechSec(clips: FootageClip[]): number {
   const repeats = findTakes(clips).repeats;
@@ -226,22 +223,24 @@ export function usableSpeechSec(clips: FootageClip[]): number {
 }
 
 /**
- * The editing style for this footage and this request: pickStyle, fed with what can be measured. `asked` is the
- * person's own words only. Speech is counted once per line and set against the length of the video. A clip whose
- * speech has not been read yet (no transcript at all, as opposed to a transcript with no words) is counted as
- * unknown, and the pick says how many there were instead of treating them as silent.
+ * The editing style for this footage and this request: pickStyle, fed with what can be measured.
+ *   typed    what the person typed, and nothing else: the only text in which a word can name a style
+ *   videoSec the length asked for, from their words or the settings they chose (askedSeconds); the usual length otherwise
+ * Speech is set against the length of the video being made, not against everything that was uploaded: silent clips
+ * beside a talking one do not make it less of a talking video (one 27 second talking clip with two silent clips
+ * measured 28% of the footage). A clip marked unread is unknown, and the pick says how many there were.
  */
-export function styleForFootage(a: { asked?: string | null; niche?: string | null; clips: FootageClip[] }): StylePick {
+export function styleForFootage(a: { typed?: string | null; videoSec?: number | null; niche?: string | null; clips: FootageClip[] }): StylePick {
   const total = a.clips.reduce((n, c) => n + Math.max(0, c.durationSec), 0);
-  const videoSec = askedSeconds(a.asked) ?? USUAL_VIDEO_SEC;
+  const videoSec = a.videoSec && a.videoSec > 0 ? a.videoSec : USUAL_VIDEO_SEC;
   const share = total ? Math.min(1, usableSpeechSec(a.clips) / Math.min(total, videoSec)) : 0;
-  const pick = pickStyle({ brief: a.asked, niche: a.niche, speechShare: share });
-  const unread = a.clips.filter((c) => c.words == null && c.durationSec > 0).length;
+  const pick = pickStyle({ brief: a.typed, niche: a.niche, speechShare: share });
+  const unread = a.clips.filter((c) => c.unread).length;
   return unread && pick.basis !== "asked" ? { ...pick, unread } : pick;
 }
 
-/** The editing style each footage genre goes with; a genre with no entry says nothing about the style. */
-const GENRE_STYLE: Partial<Record<string, EditStyleId>> = { talking_head_reel: "talking", saas_demo: "demo", food_reel: "process", food_reel_text_led: "process", sports_montage: "energetic" };
+/** The editing style each footage genre (lib/studioClips/houseStyle.ts HOUSE_GENRE_IDS) goes with; a genre with no entry says nothing about the style. */
+export const GENRE_STYLE: Readonly<Record<"talking_head_reel" | "saas_demo" | "food_reel" | "food_reel_text_led" | "sports_montage", EditStyleId>> = { talking_head_reel: "talking", saas_demo: "demo", food_reel: "process", food_reel_text_led: "process", sports_montage: "energetic" };
 
 /**
  * Two parts of SOCIA can describe the same video: this style choice, made before the cut, and the genre the editing
@@ -251,10 +250,10 @@ const GENRE_STYLE: Partial<Record<string, EditStyleId>> = { talking_head_reel: "
  * Until then a disagreement is never silent.
  */
 export function styleDisagreement(pick: StylePick, genre: string | null | undefined): string | null {
-  const seen = genre ? GENRE_STYLE[genre] : undefined;
+  const seen = genre && Object.prototype.hasOwnProperty.call(GENRE_STYLE, genre) ? GENRE_STYLE[genre as keyof typeof GENRE_STYLE] : undefined;
   if (!seen || seen === pick.id || pick.basis === "asked") return null;
   return `SOCIA's read of the footage and its editing style disagree: the footage looks like ${EDIT_STYLES[seen].label.toLowerCase()}, and it was edited as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. If that is wrong, make it again in another style.`;
 }
 
 /** One line for the cut's notes. */
-export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)}${pick.unread ? ` The speech in ${pick.unread} clip${pick.unread === 1 ? "" : "s"} had not been read when this was chosen.` : ""} Regenerate can make it again in another style.`;
+export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. In that style: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)}${pick.unread ? ` The sound of ${pick.unread} clip${pick.unread === 1 ? "" : "s"} had not been transcribed when this was chosen.` : ""} Regenerate can make it again in another style.`;

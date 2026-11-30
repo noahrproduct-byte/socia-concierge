@@ -127,25 +127,38 @@ The libraries exist to change editing decisions, not to describe things.
 
 ## 7. Where the code stands today
 
-Verified by reading the code on this branch and by the tests named.
+Checked against the code on this branch on 2026-11-30, after an independent review found the first version of this
+table too generous. "Met" means a test named here fails if it stops being true.
+
+A cut made from a brief now carries four parts, kept apart by who said them (`lib/studioClips/briefParts.ts`):
+`prompt` (what the person typed, nothing else), `expanded` (SOCIA's fuller version of it), `chosen` (the settings
+the person chose) and `guide` (SOCIA's own guidance).
 
 | Requirement | Today | Evidence |
 |---|---|---|
-| R1 | Met for the editing style, pace and joins since this change. The person's words travel as `asked`; SOCIA's guide and the account's style lines go only to the model | `lib/studioClips/briefParts.ts`, `app/api/studio/projects/[id]/brief/route.ts`, `buildFromBrief` and `styleFor` in `lib/studioClips/server.ts`; `briefParts.test.ts` |
-| R1 elsewhere | Not audited. Other routes that add text to a prompt have not been checked for the same fault | Open |
+| R1, editing style | Met. A word can name a style only in what the person typed | `styleForFootage` in `lib/studioClips/profiles.ts`, `styleFor` in `lib/studioClips/server.ts`; `profiles.test.ts` case 7 |
+| R1, pace, joins, length | Met. Read from the person's words and the settings they chose, never from SOCIA's guidance | `askedOf` in `briefParts.ts`, `buildFromBrief` and `regenerateBuild` in `server.ts`; `briefRequest.test.ts` |
+| R1, what the model is told | Met. Each part goes under a heading that says whose it is; only what the person typed is called their own words | `partsForModel`, `briefText` in `lib/studioClips/reference.ts`; `briefParts.test.ts` |
+| R1, both screens | Met for the one-screen editor and the prompt panel. A setting SOCIA only recommended, the direction nobody touched, and the prompt improver's text are sent as SOCIA's | `quickEditBrief`, `panelBrief` in `lib/studioClips/briefRequest.ts`; `briefRequest.test.ts` |
+| R1, chosen styles | A ready-made style the person picked and the sheet the owner approved travel as their choices and stay in force; a style SOCIA read from the account's videos travels as guidance | `app/api/studio/projects/[id]/brief/route.ts`; not unit-tested (the route needs a database) |
+| R1, older cuts | Cuts saved before this change hold one joined text in `prompt` and behave as they did | `briefParts.test.ts`, last case |
+| R1 elsewhere | Not audited. Other routes that add text to a prompt (voiceover, captions, plans, ideas) have not been checked for the same fault. The voiceover writer reads `brief.prompt`, which is now only the typed words on new cuts | Open |
 | R2 | Not met as a system. Transcripts, reference breakdowns and competitor text are passed to models inside prompts with no typed boundary | Open, Phase 2 interface |
-| R3 | Partly. The style choice now carries its basis (`asked`, `footage`, `niche`, `default`) and the cut's notes state it | `StylePick.basis`, `styleNote` |
-| R4 | Met for the style choice | `pickStyle` reasons; regression tests 8 and 9 |
-| R5 | Not met. Two classifiers exist: `pickStyle` (before the cut) and the model's `genre` (`lib/studioClips/houseStyle.ts`, after it). A disagreement is now written into the cut's notes, but it is not resolved | `styleDisagreement`; regression test 10 |
-| R6 | Partly. Talking footage is recognised from measured speech before the niche is consulted. What SOCIA saw in the clips (the cards) is still not read by the picker | `pickStyle` order; regression tests 1, 4, 8 |
-| R7 | Partly. Keywords still pick the style from the person's words, and the niche keyword list is still the fallback | `ASKED`, `NICHE` in `profiles.ts` |
-| R9 | Met for talking footage. For silent footage the niche still chooses, labelled as a guess | Regression test 8 |
+| R3 | Partly. The style choice carries its basis (`asked`, `footage`, `niche`, `default`), including a style picked when making a cut again. The note shows the reason in words, not the basis as a field, and no other decision records its basis | `StylePick.basis`, `styleNote` |
+| R4 | Met for the style choice | `pickStyle` reasons; `profiles.test.ts` cases 8 and 9 |
+| R5 | Not met. Two classifiers exist: `pickStyle` (before the cut) and the model's `genre` (`lib/studioClips/houseStyle.ts`, after it). A disagreement is written into the cut's notes unless the style was the person's own choice. It is not resolved | `styleDisagreement`; case 10 |
+| R6 | Partly. Speech-led footage is recognised from measured speech before the niche is consulted. What SOCIA saw in the clips (the cards) is still not read, so narrated screen footage and a person on camera look the same to this step | `pickStyle` order; cases 1, 4, 5, 8 |
+| R7 | Partly. Keywords still pick the style from the person's typed words, and the niche keyword list is still the fallback | `ASKED`, `NICHE` in `profiles.ts` |
+| R9 | Met for speech-led footage. For silent footage with no request, the niche still chooses, labelled as a guess | Case 8 |
 | R10 | Not built | Phase 3 |
-| R11, R13 | Improved, not met. Speech is measured against the length of the video being made, not all the footage. It is still a ratio, not an understanding of roles | `talkShare`, `styleForFootage` |
-| R12 | Met for the style choice. Each line counts once: retakes inside a clip and clips that repeat another are left out | `usableSpeechSec`; regression test 2 |
-| R14 | Met for the style choice. A clip with no transcript is counted as unread and the note says so | `StylePick.unread`; regression test 9 |
-| Asset roles | Not represented anywhere. A cut has shots and B-roll; nothing records what each uploaded asset is for | Phase 3 and 6 |
+| R11, R13 | Improved, not met. Speech is set against the length of the video being made, not all the footage. It is still a ratio, not an understanding of what each asset is for | `styleForFootage`; cases 1 and 3 |
+| R12 | Met for the style choice, within the editor's own judgement of what a retake is (it treats two clips that open with the same few words as takes of one line) | `usableSpeechSec`; case 2 |
+| R14 | Met for the style choice. A clip with sound and no transcript yet is unread and the note says so; a clip with no sound is silent, not unread | `styleFor` in `server.ts`, `StylePick.unread`; case 9 |
+| Asset roles | Not represented anywhere. A cut has shots and B-roll; nothing records what each uploaded asset is for | Phases 3 and 6 |
 | R15 to R17 | Not built | Phases 2 to 6 |
+
+A behaviour that changed with this: a finishing-only request ("add captions") typed into the one-screen editor
+over several clips is now read as that, and keeps the whole video. SOCIA's guide, joined to it, used to hide it.
 
 ## 8. The roadmap
 
@@ -162,7 +175,8 @@ Immediate correctness bugs are fixed on their own, outside the phases.
 ## 9. What must not happen meanwhile
 
 - No new component that classifies content or picks a style from keywords.
-- No text that SOCIA writes for a model in the same field as the person's words.
+- No text that SOCIA writes in the same field as the person's words: not a guide, not a default setting, not a
+  recommendation, not an improved prompt.
 - No silent substitution of a style: a choice that did not come from the person or the footage says so, and a
   disagreement between components is written where the person can read it.
 - No claim that a library is in use because a document or a table exists.

@@ -454,13 +454,17 @@ export type Voiceover = {
 export type EndCard = { location: string; cta: string; site: string };
 
 export type EdlBrief = {
-  prompt: string | null; reference: string | null; referenceName: string | null;
   /**
-   * The person's own words, when `prompt` also carries text SOCIA added for the model (its general guide, the
-   * account's style lines). Whatever reads "what the person asked for" (the editing style, the pace, the joins)
-   * reads this; the model is given `prompt`. Absent on older cuts and when the two are the same.
+   * What the person typed, and nothing else (lib/studioClips/briefParts.ts). On cuts made before 2026-11-30 this
+   * may also carry SOCIA's guide and the account's style lines, which were joined on then.
    */
-  asked?: string;
+  prompt: string | null; reference: string | null; referenceName: string | null;
+  /** SOCIA's fuller version of what they typed (the prompt improver), when the cut was made from it. Written by SOCIA. */
+  expanded?: string;
+  /** The settings the person chose for this video, as text: a length, a pace, a direction, the ready-made style they picked, the style sheet they approved. */
+  chosen?: string;
+  /** SOCIA's own guidance that went to the model with it: its general guide, the settings it suggested, the style read from the account's videos. Never a request. */
+  guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
 };

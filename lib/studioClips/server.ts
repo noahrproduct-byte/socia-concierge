@@ -20,7 +20,8 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
-import { styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
+import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
+import { askedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
@@ -39,7 +40,7 @@ import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
 import { briefFloorSec, briefText, fillCut, isBriefIdx, nextBriefIdx, opportunityFromBrief, referenceStyle, titleFor, withBrief, type ReferenceBreakdown } from "./reference";
 import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
-import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
+import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -533,7 +534,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // A cut made from a brief has no Content Yield post behind it: the brief is the post.
   const brief = isBriefIdx(row.opportunity_idx) ? row.edl?.brief ?? null : null;
   const opp = brief
-    ? opportunityFromBrief(titleFor(brief.prompt, null), brief.prompt ?? "Recreate the reference's structure and style.", rows.filter((r) => r.card && !r.purged_at).map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), row.opportunity_idx)
+    ? opportunityFromBrief(titleFor(brief.prompt ?? brief.expanded ?? null, null), brief.prompt ?? brief.expanded ?? "Recreate the reference's structure and style.", rows.filter((r) => r.card && !r.purged_at).map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), row.opportunity_idx)
     : project.yield?.opportunities.find((o) => o.idx === row.opportunity_idx);
   if (!opp) throw new Error("That post is not in this project's results.");
   // "Use different clips" may draw on the whole project; the others stay on the post's clips.
@@ -541,11 +542,11 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const ordered = [...pool.filter((r) => opp.clipIds.includes(r.id)), ...pool.filter((r) => !opp.clipIds.includes(r.id))];
   const urls = await frameUrls(client, ordered);
   // The cut keeps its editing style, unless this is "make it again in another style".
-  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.asked ?? brief?.prompt);
+  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? askedOf(brief) : null);
   const style = pick?.id ?? row.edl.editStyle ?? "process";
   const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style);
   const forEdl = rows.map(toClipForEdl);
-  const edl = shaped(raw, forEdl, acct, brief?.asked ?? brief?.prompt, style, pick, Boolean(brief));
+  const edl = shaped(raw, forEdl, acct, brief ? askedOf(brief) : null, style, pick, Boolean(brief));
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
   // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
   edl.style = row.edl.style ?? CAPCUT_STYLE;
@@ -584,7 +585,7 @@ export async function listBriefBuilds(client: Supa, ownerId: string, wsId: strin
   const rows = await selectBuilds(client, ownerId, (q: any) => scopeToWorkspace(q.eq("project_id", projectId).lte("opportunity_idx", -2).gte("opportunity_idx", -999), wsId).order("created_at", { ascending: false }).limit(20));
   return rows.map((b) => {
     const brief = b.edl?.brief ?? null;
-    const title = brief?.prompt ? titleFor(brief.prompt, null) : brief?.referenceName ? `Like “${brief.referenceName}”` : "Your video";
+    const title = brief?.prompt ?? brief?.expanded ? titleFor(brief.prompt ?? brief.expanded ?? null, null) : brief?.referenceName ? `Like “${brief.referenceName}”` : "Your video";
     return { id: b.id, title, referenceName: brief?.referenceName ?? null, createdAt: b.created_at };
   });
 }
@@ -752,16 +753,20 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
 export async function buildFromBrief(client: Supa, args: {
   ownerId: string; wsId: string | null; project: ProjectRow; acct: AccountContext;
   prompt: string | null;
-  /** The person's own words, when `prompt` also carries what SOCIA added for the model (its guide, the account's style): what "they asked for" is read from. */
-  asked?: string | null;
+  /** SOCIA's fuller version of what they typed, the settings they chose, and SOCIA's own guidance (lib/studioClips/briefParts.ts). `prompt` is what they typed, and nothing else. */
+  expanded?: string | null;
+  chosen?: string | null;
+  guide?: string | null;
   reference: { name: string; breakdown: ReferenceBreakdown; brief: string } | null;
   preset?: { style: EdlStyle; width: number; height: number } | null;
   voiceover?: VoiceoverAsk;
 }): Promise<StudioBuild> {
   const { ownerId, wsId, project, acct, prompt, reference, preset } = args;
-  // What the person asked for, in their own words: the style, the pace and the joins are read from this, never from
-  // the text SOCIA added to the prompt for the model.
-  const said = args.asked !== undefined ? args.asked : prompt;
+  // Who said what stays apart (lib/studioClips/briefParts.ts): a word names a style only in what the person typed;
+  // the pace, the joins and the length are read from their words and the settings they chose; the model is given
+  // every part under its own heading. SOCIA's own guidance is never read as a request.
+  const parts: BriefParts = { prompt, expanded: args.expanded ?? null, chosen: args.chosen ?? null, guide: args.guide ?? null };
+  const said = askedOf(parts);
   const rows = await clipRows(client, project.id);
   const all = rows.filter((r) => r.card && !r.purged_at && r.status !== "expired");
   if (!all.length) throw new Error("SOCIA hasn't understood these clips yet. Run Understand this footage first.");
@@ -771,15 +776,15 @@ export async function buildFromBrief(client: Supa, args: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const existing = await selectBuilds(client, ownerId, (q: any) => q.eq("project_id", project.id).lte("opportunity_idx", -2));
   const idx = nextBriefIdx(existing.map((b) => b.opportunity_idx));
-  const title = titleFor(prompt, reference?.breakdown ?? null);
-  const opp = opportunityFromBrief(title, prompt ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
+  const title = titleFor(prompt ?? args.expanded ?? null, reference?.breakdown ?? null);
+  const opp = opportunityFromBrief(title, prompt ?? args.expanded ?? reference?.breakdown.summary ?? title, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, card: r.card })), idx);
   if (!opp.clipIds.length) throw new Error("None of the clips has a usable moment to cut from.");
-  const brief = { prompt, ...(said && said !== prompt ? { asked: said } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
+  const brief: EdlBrief = { prompt, ...(parts.expanded ? { expanded: parts.expanded } : {}), ...(parts.chosen ? { chosen: parts.chosen } : {}), ...(parts.guide ? { guide: parts.guide } : {}), reference: reference?.brief ?? null, referenceName: reference?.name ?? null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
   const urls = await frameUrls(client, usable);
   const audio = acct.audio ?? (await audioLine(client, ownerId, wsId));
   const forEdl = rows.map(toClipForEdl);
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
-  const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, said);
+  const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...acct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
@@ -843,9 +848,16 @@ function taught(edl: Edl, raw: RawEdl, acct: AccountContext, forEdl: ClipForEdl[
 }
 
 /** The editing style for these clips (lib/studioClips/profiles.ts): the prompt, then how much of the footage is talk, then the account's niche. */
-/** `asked` is the person's own words only (see pickStyle): never the guide or the style lines SOCIA adds for the model. */
-function styleFor(rows: ClipRow[], acct: AccountContext, asked: string | null | undefined): StylePick {
-  return styleForFootage({ asked, niche: acct.niche, clips: rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words })) });
+/**
+ * `typed` is what the person typed and nothing else: the only text a style word counts in (see pickStyle). `asked`
+ * adds the settings they chose, for the length. A clip with sound that has no transcript yet is unread; one with no
+ * sound, or measured silent, is never transcribed (lib/studioClips/job.ts) and is simply silent.
+ */
+function styleFor(rows: ClipRow[], acct: AccountContext, typed: string | null | undefined, asked?: string | null): StylePick {
+  return styleForFootage({
+    typed, videoSec: askedSeconds(asked ?? typed), niche: acct.niche,
+    clips: rows.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words, unread: !r.transcript && Boolean(r.audio_path) && r.facts?.audio?.hasAudio !== false && r.facts?.audio?.level !== "silent" })),
+  });
 }
 
 const STYLE_NOTE = /^SOCIA edited this as/;

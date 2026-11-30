@@ -10,8 +10,8 @@ import { briefIntent } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
-import { briefParts } from "@/lib/studioClips/briefParts";
-import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, templateById, withStyle } from "@/lib/studioClips/styleTemplates";
+import { joinText } from "@/lib/studioClips/briefParts";
+import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, templateById } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
@@ -50,18 +50,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; expanded?: unknown; chosen?: unknown; guide?: unknown; reference?: unknown; voiceover?: unknown; styleTemplate?: unknown; hasDirection?: unknown } | null;
   // "Add a voiceover" and what it should say: a voice only when the person asks (Noah, 2026-11-12).
   const voiceover = sanitizeVoiceAsk(body?.voiceover);
-  // `prompt` is the person's own words (with the settings they chose). `guide` is SOCIA's general guide for a cut,
-  // which the one-screen editor sends beside it: the model reads both, but only the person's words are ever read
-  // as what they asked for. Sent as one text until 2026-11-29, the guide's "show the making in the order it happens"
-  // made every such video "food and process because your prompt asked for it".
+  // Four parts, kept apart by who said them (lib/studioClips/briefParts.ts): `prompt` is what the person typed and
+  // nothing else; `expanded` is SOCIA's fuller version of it (the prompt improver); `chosen` is the settings they
+  // chose; `guide` is SOCIA's own guidance. The model reads all four under their own headings. Only `prompt` can name
+  // an editing style, and only `prompt` and `chosen` set the pace, the joins and the length. Sent as one text until
+  // 2026-11-29, SOCIA's guide ("show the making in the order it happens") made every video from the one-screen
+  // editor "food and process because your prompt asked for it".
   const prompt = cleanPrompt(body?.prompt);
-  const guide = cleanPrompt(body?.guide);
+  const expanded = cleanPrompt(body?.expanded);
+  const chosenSent = cleanPrompt(body?.chosen);
+  const guideSent = cleanPrompt(body?.guide);
   const reference = body?.reference != null ? sanitizeReference(body.reference) : null;
   if (body?.reference != null && !reference) return NextResponse.json({ error: "SOCIA couldn't read that reference video. Try an MP4 under 3 minutes." }, { status: 400 });
-  if (!prompt && !reference) return NextResponse.json({ error: "Write what you want, or add a reference video." }, { status: 400 });
+  if (!prompt && !expanded && !reference) return NextResponse.json({ error: "Write what you want, or add a reference video." }, { status: 400 });
   let release: (() => Promise<void>) | null = null;
   try {
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "auto_build");
@@ -102,11 +106,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
     const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
-    const { forModel } = briefParts(prompt, guide, PROMPT_MAX);
-    const styled = reference ? forModel : withStyle(forModel, styleLines(inForce, { name: template ? `${template.label} style` : "Follow this account's style", hasDirection: body?.hasDirection === true || /Creative direction:/.test(prompt ?? "") }), PROMPT_MAX);
+    // Whose the style is decides where its lines go. A ready-made style the person picked and the sheet the owner
+    // approved are their choices: they go with the settings they chose, and stay in force (a "cut every pause" line
+    // still sets the pace). A style SOCIA read from the account's videos by itself is SOCIA's guidance.
+    const theirs = Boolean(template ?? presets?.sheet);
+    const lines = reference ? "" : styleLines(inForce, { name: template ? `${template.label} style` : theirs ? "The style you approved" : "The style SOCIA read from this account's videos", hasDirection: body?.hasDirection === true || /Creative direction:/.test([prompt, expanded, chosenSent, guideSent].filter(Boolean).join("\n")) }).slice(0, PROMPT_MAX);
+    const chosen = joinText(chosenSent, theirs ? lines : null);
+    const guide = joinText(guideSent, theirs ? null : lines);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt: styled, asked: prompt, reference: ref, preset, voiceover });
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);
