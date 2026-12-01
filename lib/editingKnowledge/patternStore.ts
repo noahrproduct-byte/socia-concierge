@@ -9,23 +9,25 @@
 //     the package;
 //   - only this brand's rows: a scope (owner, or owner:workspace) can hold a
 //     row stored for another of the owner's brands, so a row with a
-//     workspace_id other than this brand's is dropped here, before any limit;
+//     workspace_id other than this brand's is dropped here (never named);
+//   - no count cap: every scan pattern of the brand is returned, so the
+//     platform filter runs before anything is capped and only removal.ts caps
+//     patterns, in the one order, on the record (inventory D16);
 //   - errors are thrown, never swallowed, so retrieval can say the library
 //     could not be read (retrieve.ts load()).
 // The study patterns ship with the code and are always added.
 
-import { studyPatterns } from "@/lib/editPatterns/seed";
+import { studyEvidenceLeftOut, studyPatterns } from "@/lib/editPatterns/seed";
 import type { EditPattern, PatternEvidence } from "@/lib/editPatterns/types";
 import type { PatternRecord } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
 
-export type BrandPattern = EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis">>;
+/** `evidenceLeftOut`: for a study pattern, how many study Reels of its niches are not listed as its evidence (only the top 5 by likes are, lib/editPatterns/seed.ts). */
+export type BrandPattern = EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis">> & { evidenceLeftOut?: number };
 
 const COLS = "id, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations, verified_at, contradictions, explanation, explanation_basis";
-/** How many scan patterns one brand's package can draw from (the same number lib/editPatterns reads). */
-const MAX_SCANNED = 40;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toPattern = (r: any): BrandPattern => ({
@@ -41,8 +43,8 @@ const toPattern = (r: any): BrandPattern => ({
 
 /**
  * One brand's patterns: its scan patterns in the scope (rows stored for no
- * brand, or for this brand; never another brand's), newest first, then the
- * study patterns. Throws when the table cannot be read.
+ * brand, or for this brand; never another brand's), newest first, all of them,
+ * then the study patterns. Throws when the table cannot be read.
  */
 export async function loadBrandPatterns(svc: Supa, scope: string | null, brandId: string | null): Promise<BrandPattern[]> {
   let scanned: BrandPattern[] = [];
@@ -50,8 +52,8 @@ export async function loadBrandPatterns(svc: Supa, scope: string | null, brandId
     const { data, error } = await svc.from("edit_patterns").select(COLS).eq("scope", scope).order("verified_at", { ascending: false });
     if (error) throw new Error(error.message ?? String(error));
     scanned = ((data ?? []) as unknown[]).map(toPattern)
-      .filter((p) => !p.workspaceId || (brandId !== null && p.workspaceId === brandId))
-      .slice(0, MAX_SCANNED);
+      .filter((p) => !p.workspaceId || (brandId !== null && p.workspaceId === brandId));
   }
-  return [...scanned, ...studyPatterns()];
+  const left = studyEvidenceLeftOut();
+  return [...scanned, ...studyPatterns().map((p): BrandPattern => ({ ...p, evidenceLeftOut: left[p.key] ?? 0 }))];
 }

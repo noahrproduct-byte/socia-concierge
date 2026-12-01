@@ -303,7 +303,7 @@ describe("information boundaries", () => {
     for (const path of ["storytelling.structure", "storytelling.opening", "shots.opening", "pacing.openingShotSec", "typography.slot", "hooks.kinds"]) expect(decision(pkg, path), path).toBeUndefined();
     // The package says the format is unknown.
     expect(pkg.sections.contentClassification).toMatchObject({ status: "empty", emptyReason: expect.stringContaining("the brand's industry does not set it") });
-    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringMatching(/^The content format is unknown: .* techniques made for particular formats were left out\./) }));
+    expect(pkg.constraints).toContainEqual(expect.objectContaining({ kind: "missing_data", text: expect.stringMatching(/^The content format is unknown: .* Made for particular formats, so left out: \d+ techniques, 1 stated preference\./) }));
     expect(pkg.parts.brand[0].text).toContain("it does not set the content format");
     // A talking-head video for a restaurant brand gets no food-preparation format techniques.
     const talking = await retrieveEditingContext({ brandId: WS_A, industry: "restaurant", format: "talking_head", brief: { prompt: "our founder talks about the pasta" } }, deps());

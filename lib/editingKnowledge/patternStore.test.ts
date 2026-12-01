@@ -1,5 +1,5 @@
-// patternStore.ts loadBrandPatterns: another brand's rows are dropped before the limit, so they cannot crowd
-// this brand's rows out. A fake client, no database.
+// patternStore.ts loadBrandPatterns: another brand's rows are dropped, and nothing is capped in the loader (inventory
+// D16: removal.ts caps patterns after the platform filter, on the record). A fake client, no database.
 
 import { describe, expect, it } from "vitest";
 import { loadBrandPatterns } from "./patternStore";
@@ -18,12 +18,12 @@ const row = (i: number, workspaceId: string | null) => ({
 const fakeSvc = (rows: unknown[]): any => ({ from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: rows, error: null }) }) }) }) });
 
 describe("loadBrandPatterns", () => {
-  it("drops another brand's rows before the limit, so this brand still gets 40", async () => {
+  it("drops another brand's rows and caps nothing, so this brand gets all 45 of its rows", async () => {
     // Newest first: 20 of another brand, then 45 of this brand or of no brand.
     const rows = [...Array.from({ length: 20 }, (_, i) => row(i, THEIRS)), ...Array.from({ length: 45 }, (_, i) => row(100 + i, i % 2 ? MINE : null))];
     const got = await loadBrandPatterns(fakeSvc(rows), "owner", MINE);
     const scanned = got.slice(0, got.length - studyPatterns().length);
-    expect(scanned).toHaveLength(40);
+    expect(scanned).toHaveLength(45);
     expect(scanned.every((p) => p.workspaceId !== THEIRS)).toBe(true);
   });
 

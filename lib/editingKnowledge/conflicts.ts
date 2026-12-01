@@ -10,8 +10,13 @@
 //   4 confirmed_preference     the customer stated or approved it
 //   5 professional_principle   Library 2
 //   6 observed_preference      SOCIA saw it in the brand's own videos
-//   7 competitive_pattern      reference videos and patterns (Library 3)
-//   8 hypothesis               inferred preferences, untested ideas
+//   7 competitive_pattern      reference videos that lend values (chosen for this
+//                              edit, or in the request's format): Library 3.
+//                              Patterns are not on the ladder: they lend no style
+//                              value and are listed as data (supporting text,
+//                              below every rank; retrieve.ts, README)
+//   8 hypothesis               inferred preferences, techniques whose evidence is
+//                              only a hypothesis, untested ideas
 // Conflicts are resolved one style path at a time ("typography.background"),
 // so a brand can keep its confirmed text look while this project's pace is
 // faster. Each path records its winner, the losers that said something else,

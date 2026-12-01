@@ -445,6 +445,54 @@ export type BudgetOmission = {
 export type BudgetReport = { maxChars: number; invalidMaxChars: string | null; chars: number; mandatoryChars: number; overBudget: boolean; omitted: BudgetOmission[] };
 
 /**
+ * What an item dropped before the conflicts was. The person's own: `stated` (an explicit preference), `temporary`
+ * (a temporary preference for this project), `confirmed` (a confirmed preference, the approved style sheet, the
+ * brand video style, a confirmed video style), `rejection`, `project_overrides`, `chosen_reference`,
+ * `named_technique`, `instruction` (a bare instruction with no author). SOCIA's reading: `observed`, `inferred`.
+ */
+export const FILTERED_KINDS = [
+  "stated", "temporary", "confirmed", "rejection", "project_overrides", "chosen_reference", "named_technique", "instruction",
+  "observed", "inferred",
+] as const;
+export type FilteredKind = (typeof FILTERED_KINDS)[number];
+
+/**
+ * One item of this brand that a loader or retrieval's filters (stage 1) dropped before the conflicts, named, with the
+ * place that dropped it (`inventory`, the id in docs/editing-knowledge/README.md), the `stage` ("load": a loader or
+ * what it calls; "filter": retrieval's structured filters), its real `rank` (the rank it would have competed at; null
+ * when it has none) and the `reason` in words. Everything the person stated, chose, named or confirmed is recorded
+ * here when it is dropped. Rows of another brand or owner, and temporary preferences of another project, are never
+ * named: they are only counted (FilteredCount).
+ */
+export type FilteredItem = {
+  inventory: string;
+  stage: "load" | "filter";
+  library: Provenance["library"];
+  kind: FilteredKind;
+  entryId?: string;
+  name: string;
+  rank: ConflictRank | null;
+  reason: string;
+};
+
+/**
+ * How many items one place dropped, for one reason, when they are not named (material with no rank of the person's
+ * own, and rows that are not this brand's to name). `count` is null when the number cannot be known (a library that
+ * could not be read, a row cap hit with nothing to say how many rows lay past it).
+ */
+export type FilteredCount = {
+  inventory: string;
+  stage: "load" | "filter";
+  library: Provenance["library"];
+  what: string;
+  reason: string;
+  count: number | null;
+};
+
+/** What was dropped before the conflicts (stage 1 and the loaders); budget.omitted is what removal took after them. */
+export type FilterReport = { items: FilteredItem[]; counts: FilteredCount[] };
+
+/**
  * What retrieval returns. The plan's personal / professional / competitive
  * groups are parts.personal_dna, parts.professional and parts.competitive.
  */
@@ -459,4 +507,6 @@ export type EditingContextPackage = {
   stats: RetrievalStats;
   /** What the character budget left out, and why. */
   budget: BudgetReport;
+  /** What was dropped before the conflicts, and where, and why. */
+  filtered: FilterReport;
 };

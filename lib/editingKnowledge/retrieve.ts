@@ -35,6 +35,11 @@
 // the person chose or named it is recorded and puts it ahead of every unchosen
 // item of its rank (the pinned tie term); it is never supporting text and never
 // removed by a count cap; only the budget can remove it, after everything below it.
+// Nothing is dropped silently before the conflicts either (Noah, 2026-11-30): from the moment an item is loaded it
+// reaches the package or package.filtered records which place dropped it (the inventory id in
+// docs/editing-knowledge/README.md) and why. What the person stated, chose, named or confirmed is recorded by name with
+// its real rank (filtered.items); material of SOCIA's own is counted per place and reason (filtered.counts). Rows of
+// another brand or owner, and temporary preferences of another project, are only ever counted, never named.
 // Nothing ranked is shortened (step 2 of the PR #444 fix): the objective and every ranked item's text are kept
 // whole, so only removal takes text from them, whole and on the record. Only supporting text is shortened
 // (docs/editing-knowledge/README.md lists where). A chosen reference retrieval cannot use is named in a constraint,
@@ -54,7 +59,8 @@
 //     format scope, because they asked for it.
 //   - With no format in the request, a technique made for particular formats
 //     is left out, as a preference is (R10), and the package says the format
-//     is unknown. The same holds for platforms.
+//     is unknown, counting every kind it left out. The same holds for
+//     platforms. Every item so left out is in package.filtered.
 //   - Every other technique the filters let in is listed for reference only,
 //     without its style values, as supporting text. The brand's industry, the
 //     objective (free text, not the person's words) and the words a technique
@@ -98,13 +104,14 @@ import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
 import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
-import { existingStylePreferences, patternForLibrary3, type ExistingPreference } from "./existingStyle";
+import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
 import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
 import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
-  type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest, type ItemKind,
+  type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest,
+  type FilteredCount, type FilteredItem, type FilteredKind, type FilterReport, type ItemKind,
   type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
@@ -144,6 +151,11 @@ export type RetrieveInput = EditingContextRequest & {
 export const RETRIEVAL_CAPS = { techniques: 5, references: 5, patterns: 3, evidence: 20 } as const;
 /** Default character budget for all item texts together. */
 export const DEFAULT_MAX_CHARS = 4000;
+/**
+ * The API's own row cap on one read (Supabase's default `max-rows`; not set in this repo). A library read that returns
+ * this many rows may have lost rows past it, how many is unknown, so the package says so (inventory D9).
+ */
+export const API_ROW_CAP = 1000;
 const TRANSCRIPT_MAX = 600;
 const QUOTE_MAX = 300;
 const OBSERVATIONS_PER_REFERENCE = 4;
@@ -169,6 +181,11 @@ export type RetrievalDeps = {
    * brand it is the owner's profile row's (lib/context.ts brandWorkspace).
    */
   loadBrandDetail: () => Promise<{ workspaceId: string; detail: unknown } | null>;
+  /**
+   * What the loaders are known to leave out before they run (a pattern scope that was not given, inventory D13),
+   * recorded in package.filtered.counts.
+   */
+  knownGaps?: FilteredCount[];
   /** Run the loaders one after another instead of together (a client that runs one statement at a time, like the PGlite test client). Default false. */
   sequential?: boolean;
   /** Milliseconds, for latency. Defaults to performance.now. */
@@ -194,18 +211,29 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
     if (!r.ok) throw new Error(r.error);
     return r.data;
   };
+  // No brand in the context: the store would answer with nothing and no error (inventory D2, D5, D10), so each
+  // per-brand loader throws instead and the package says the library could not be read.
+  const noBrand = !ctx.workspace?.id || !ctx.ownerId;
+  const NO_BRAND = "the request context names no brand (workspace and owner)";
   return {
-    loadPreferences: () => unwrap(listPreferences(ctx)),
-    loadTechniques: () => unwrap(listTechniques(svc)),
-    loadReferences: () => unwrap(listReferences(ctx)),
+    loadPreferences: () => { if (noBrand) throw new Error(NO_BRAND); return unwrap(listPreferences(ctx)); },
+    // Deprecated techniques too: retrieval drops them itself, so one the person names is recorded (inventory D8, D39).
+    loadTechniques: () => unwrap(listTechniques(svc, { includeDeprecated: true })),
+    // Outdated references too: retrieval drops them itself, so a chosen one is reported as outdated (inventory D7).
+    loadReferences: () => { if (noBrand) throw new Error(NO_BRAND); return unwrap(listReferences(ctx, { includeOutdated: true })); },
     loadPatterns: () => loadBrandPatterns(svc, opts.patternScope, ctx.workspace?.id ?? null),
+    knownGaps: opts.patternScope ? [] : [{
+      inventory: "D13", stage: "load", library: "patterns", what: "the brand's scan patterns", count: null,
+      reason: "no niche scan scope was given, so the brand's scan patterns were not read (SOCIA's study patterns were)",
+    }],
     loadBrandDetail: async () => {
       const ws = ctx.workspace?.id;
-      if (!ws || !ctx.ownerId) return null;
+      if (!ws || !ctx.ownerId) throw new Error(NO_BRAND);
       const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
       if (error) throw new Error(error.message);
       const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
-      if (!row) return null;
+      // Inventory D11: the brand's workspace is not this owner's, so its style cannot be read; said, not silent.
+      if (!row) throw new Error("the brand's workspace was not found for its owner");
       if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
       // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
       const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
@@ -275,6 +303,11 @@ const quote = (s: string, max = QUOTE_MAX): string => {
   const t = s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
   return `"${t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : t}"`;
 };
+/**
+ * The person's own words, quoted losslessly: a JSON string, so every character survives (line breaks as \n, quote
+ * marks as \") and the quote cannot be closed early. Their words are never collapsed or rewritten.
+ */
+const quoteWhole = (s: string): string => JSON.stringify(s);
 const short = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : s);
 const pathsText = (style: StyleSpec): string =>
   Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => `${sec}.${leaf} ${JSON.stringify(x)}`)).join("; ");
@@ -352,6 +385,18 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const constraints: Constraint[] = [];
   const missing = (text: string, source: string) => constraints.push({ kind: "missing_data", text, provenance: { library: "request", source, evidence: "missing", confidence: "unknown" } });
 
+  // What is dropped before the conflicts (package.filtered). The person's own items by name, with their real rank;
+  // everything else counted per place and reason. Another brand's or owner's rows are only ever counted.
+  const filtered: FilterReport = { items: [], counts: [] };
+  const drop = (x: FilteredItem) => { filtered.items.push(x); };
+  const tally = (c: FilteredCount) => {
+    if (c.count === 0) return;
+    const same = filtered.counts.find((x) => x.inventory === c.inventory && x.stage === c.stage && x.library === c.library && x.what === c.what && x.reason === c.reason);
+    if (!same) filtered.counts.push({ ...c });
+    else same.count = same.count === null || c.count === null ? null : same.count + c.count;
+  };
+  for (const g of deps.knownGaps ?? []) tally(g);
+
   // The person's words and what SOCIA wrote, apart.
   // Only brief.prompt is the person's words. A bare instruction has no author, so it is left out and said (N4).
   const prompt = clean(input.brief?.prompt);
@@ -360,6 +405,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const guide = clean(input.brief?.guide);
   if (!input.brief && clean(input.instruction)) {
     missing("An instruction came without the brief's parts, so who wrote it is unknown. It was not used as the person's words or for anything else; pass the person's words as brief.prompt.", "instruction");
+    drop({ inventory: "D30", stage: "filter", library: "request", kind: "instruction", name: "instruction", rank: null, reason: "no brief came with it, so who wrote it is unknown and it was not used" });
+  } else if (input.brief && clean(input.instruction)) {
+    // Inventory D31: with a brief, brief.prompt is the person's words; the bare instruction is not read.
+    missing(`An instruction came with the brief's parts and was not used: the brief was given, so brief.prompt is the person's words${clean(input.instruction) === prompt ? " (the instruction is the same text as brief.prompt)" : ""}.`, "instruction");
+    drop({ inventory: "D31", stage: "filter", library: "request", kind: "instruction", name: "instruction", rank: null, reason: "a brief was given, so the bare instruction was ignored and brief.prompt is the person's words" });
   }
 
   // Words that may ORDER what is listed: the person's, the settings they chose, and the request's objective, industry and format.
@@ -370,26 +420,46 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const personText = [prompt, chosen].filter((x): x is string => !!x).map(phraseText).join(" | ");
 
   const unread = new Set<string>();
-  const load = async <T>(what: string, f: () => Promise<T[]>): Promise<T[]> => {
-    try { return await f(); } catch (e) {
+  const load = async <T>(what: string, library: Provenance["library"], f: () => Promise<T[]>, scanned: (rows: T[]) => number = (rows) => rows.length): Promise<T[]> => {
+    let rows: T[];
+    try { rows = await f(); } catch (e) {
       unread.add(what);
       missing(`${what} could not be read (${(e as Error)?.message ?? "unknown error"}); nothing from it is in this package.`, what);
+      tally({ inventory: "D1", stage: "load", library, what, reason: "the library could not be read", count: null });
       return [];
     }
+    // Inventory D9: one read returned as many rows as the API's row cap, so rows past it may be missing.
+    if (scanned(rows) >= API_ROW_CAP) {
+      missing(`${what} returned ${scanned(rows)} rows, the API's row cap; rows past it (the oldest, or the last by id) may be missing, and how many is unknown.`, what);
+      tally({ inventory: "D9", stage: "load", library, what, reason: `the read returned the API's row cap of ${API_ROW_CAP} rows; rows past it may be missing`, count: null });
+    }
+    return rows;
   };
   const loaders = [
-    () => load("Personal Editing DNA (editing_preferences)", deps.loadPreferences),
-    () => load("Professional Editing Mastery (editing_techniques)", deps.loadTechniques),
-    () => load(REFERENCES_LIBRARY, deps.loadReferences),
-    () => load("Competitive patterns (edit_patterns)", deps.loadPatterns),
-    () => load("The brand's existing style (brand_detail)", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
+    () => load("Personal Editing DNA (editing_preferences)", "preferences", deps.loadPreferences),
+    () => load("Professional Editing Mastery (editing_techniques)", "techniques", deps.loadTechniques),
+    () => load(REFERENCES_LIBRARY, "references", deps.loadReferences),
+    () => load("Competitive patterns (edit_patterns)", "patterns", deps.loadPatterns, (rows) => rows.filter((p) => p.source !== "study").length),
+    () => load("The brand's existing style (brand_detail)", "brand", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
   ] as const;
   const loaded: unknown[][] = [];
   if (deps.sequential) for (const f of loaders) loaded.push(await f());
   else loaded.push(...(await Promise.all(loaders.map((f) => f()))));
   const [libPrefs, techniques, references, rawPatterns, detail] = loaded as [Preference[], Technique[], ReferenceVideo[], Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>, { workspaceId: string; detail: unknown }[]];
   // Each existing-style preference carries the workspace it was read from; one of another brand is dropped below like any other row.
-  const existing: ExistingPreference[] = detail[0] ? existingStylePreferences(detail[0].detail, detail[0].workspaceId) : [];
+  const read = detail[0] ? readExistingStyle(detail[0].detail, detail[0].workspaceId) : { preferences: [] as ExistingPreference[], dropped: [] as ExistingDrop[] };
+  const existing: ExistingPreference[] = read.preferences;
+  // What the existing style holds that was not translated (inventory D18 to D28, B1 to B3). This brand's only: another
+  // brand's style is counted with its preferences (D33). What the person set or confirmed is named, with its rank, and
+  // said in a constraint; what SOCIA only read, or a default nobody chose, is counted.
+  if (detail[0]?.workspaceId === brandId) {
+    for (const d of read.dropped) {
+      if (d.confirmed) {
+        drop({ inventory: d.inventory, stage: "load", library: "brand", kind: "confirmed", entryId: d.field, name: d.what, rank: "confirmed_preference", reason: d.reason });
+        constraints.push({ kind: "missing_data", text: `${d.what} (set or confirmed by the person) was not used: ${d.reason}.`, provenance: { library: "brand", entryId: d.field, source: d.field, evidence: "missing", confidence: "unknown" } });
+      } else tally({ inventory: d.inventory, stage: "load", library: "brand", what: d.what.startsWith("Brand video style") ? "brand video style fields with a default" : "values SOCIA read for the brand's existing style", reason: d.reason, count: 1 });
+    }
+  }
   const considered = libPrefs.length + existing.length + techniques.length + references.length + rawPatterns.length;
 
   // =====================================================================================
@@ -397,8 +467,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // =====================================================================================
 
   // ---- Library 1: preferences --------------------------------------------
+  // Rows of another brand are never used, whatever a loader returned, and never named: counted only (D32, D33).
+  tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences of another brand", reason: "not this brand's", count: libPrefs.filter((p) => p.workspaceId !== brandId).length });
+  tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences that are not active", reason: "deprecated, superseded or removed: no longer the brand's preference (the history keeps them)", count: libPrefs.filter((p) => p.workspaceId === brandId && p.status !== "active").length });
+  tally({ inventory: "D33", stage: "filter", library: "brand", what: "existing-style preferences of another brand", reason: "read from a workspace that is not this request's brand", count: existing.filter((p) => p.workspaceId !== brandId).length });
   const prefs: Pref[] = [
-    // Rows of another brand are never used, whatever a loader returned.
     ...libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active").map((p): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: p.value, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
       confidence: p.confidence, source: p.source, evidence: p.evidence, projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
@@ -408,16 +481,53 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       confidence: p.confidence, source: p.source, evidence: p.evidence, projectId: null, updatedAt: p.confirmedAt ?? "", version: undefined,
     })),
   ];
+  // What a preference is, for the record of one that is dropped.
+  const prefKind = (p: Pref): FilteredKind => p.kind === "rejected" ? "rejection" : p.kind === "temporary" ? "temporary"
+    : p.kind === "observed" ? "observed" : p.kind === "inferred" ? "inferred" : p.origin === "existing" ? "confirmed" : "stated";
+  // The rank it would have competed at (a rejection strikes at confirmed_preference, conflicts.ts).
+  const prefRecordRank = (p: Pref): ConflictRank => (p.kind === "rejected" ? "confirmed_preference" : prefRank(p, projectId));
+  const nice = (xs: readonly string[]) => xs.map((x) => (PLATFORM_NAME[x] ?? x.replace(/_/g, " "))).join(", ");
+  // Format or platform scope the request does not name: the same choice for every kind of preference (README, D35, D36):
+  // left out of the decisions, named in filtered.items with its real rank, counted in the "unknown" constraint when the
+  // request named none. A rejection left out this way still stands as an avoid constraint for its scope when the
+  // request named no format (or platform), because the video may be one of them.
+  const scopeLeftOut = { format: new Map<FilteredKind, number>(), platform: new Map<FilteredKind, number>() };
   const prefApplies = (p: Pref): boolean => {
-    if (p.kind === "temporary" && (!projectId || p.projectId !== projectId)) return false;
+    if (p.kind === "temporary" && (!projectId || p.projectId !== projectId)) {
+      // Another project's (or, with no project in the request, some project's): never named (D34).
+      tally({ inventory: "D34", stage: "filter", library: p.origin === "library" ? "preferences" : "brand", what: "temporary preferences of another project", reason: projectId ? "made for another project" : "the request names no project", count: 1 });
+      return false;
+    }
+    const lib: Provenance["library"] = p.origin === "library" ? "preferences" : "brand";
+    const scoped = (inventory: "D35" | "D36", dim: "format" | "platform", scope: readonly string[], asked: string | null) => {
+      const kind = prefKind(p);
+      drop({ inventory, stage: "filter", library: lib, kind, entryId: p.id, name: p.name, rank: prefRecordRank(p),
+        reason: asked ? `it applies to ${nice(scope)} only and this request is for ${nice([asked])}` : `it applies to ${nice(scope)} only and the request named no ${dim}` });
+      if (!asked) {
+        scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
+        if (p.kind === "rejected") {
+          const what = Array.from(leaves(p.value), ([path, v]) => `${path} ${JSON.stringify(v)}`).join(", ");
+          constraints.push({ kind: "avoid", text: `The customer rejected, for ${nice(scope)} only: ${p.name}${what ? ` (${what})` : ""}. The request named no ${dim}, so this decided no style path; it applies if the video is for ${nice(scope)}.`, provenance: { library: lib, entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
+        }
+      }
+      return false;
+    };
     // A preference scoped to formats or platforms applies only when the request names one of them (R10).
-    if (p.formats.length && (!format || !p.formats.includes(format))) return false;
-    if (p.platforms.length && (!platform || !p.platforms.includes(platform))) return false;
-    if (input.styleCategories?.length && p.category && !input.styleCategories.includes(p.category)) return false;
+    if (p.formats.length && (!format || !p.formats.includes(format))) return scoped("D35", "format", p.formats, format);
+    if (p.platforms.length && (!platform || !p.platforms.includes(platform))) return scoped("D36", "platform", p.platforms, platform);
+    if (input.styleCategories?.length && p.category && !input.styleCategories.includes(p.category)) {
+      drop({ inventory: "D37", stage: "filter", library: lib, kind: prefKind(p), entryId: p.id, name: p.name, rank: prefRecordRank(p), reason: `it is about ${p.category} and the request asked only for ${input.styleCategories.join(", ")}` });
+      return false;
+    }
     return true;
   };
   const applying = prefs.filter(prefApplies);
   const rejected = applying.filter((p) => p.kind === "rejected").sort((a, b) => a.id.localeCompare(b.id));
+  // A rejection with no style value decides no path, but it is still the customer's rejection (D38): an avoid constraint.
+  // (One with an empty value is a Rejection below, and conflicts.ts names it in its own avoid constraint.)
+  for (const p of rejected) if (!p.value) {
+    constraints.push({ kind: "avoid", text: `The customer rejected: ${p.name} (no style value is stored for it, so it decides no style path)`, provenance: { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
+  }
   // The structured order inside the library (no words: it breaks ties between values of the same rank).
   const retrievedPrefs = applying.filter((p) => p.kind !== "rejected").sort((a, b) =>
     rankIndex(prefRank(a, projectId)) - rankIndex(prefRank(b, projectId))
@@ -432,14 +542,34 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   type Scored = { t: Technique; fit: number; named: boolean; industry: boolean; words: string[]; why: string[]; exec: Executability };
   const scored: Scored[] = [];
   let leftOutForFormat = 0;
+  let leftOutForPlatform = 0;
   for (const t of techniques) {
-    if (t.status !== "active") continue;
-    if (input.techniqueCategories?.length && !input.techniqueCategories.includes(t.category)) continue;
+    // Naming is checked first, so a technique the person named and that cannot be used is said by name (D39, D40).
     const named = namedBy(personText, t);
+    const notActive = t.status !== "active";
+    const offCategory = !!input.techniqueCategories?.length && !input.techniqueCategories.includes(t.category);
+    if (notActive || offCategory) {
+      const inventory = notActive ? "D39" : "D40";
+      const reason = notActive ? `it is ${t.status} in SOCIA's library, so it is no longer used`
+        : `it is in the ${t.category.replace(/_/g, " ")} category and the request asked only for ${input.techniqueCategories!.map((c) => c.replace(/_/g, " ")).join(", ")}`;
+      if (named) {
+        drop({ inventory, stage: "filter", library: "techniques", kind: "named_technique", entryId: t.id, name: t.name, rank: techniqueRank(t), reason: `named by the person ("${named}"), but ${reason}` });
+        constraints.push({ kind: "missing_data", text: `The person named the technique "${t.name}" ("${named}"), but it could not be used: ${reason}. Nothing from it is in this package.`, provenance: { library: "techniques", entryId: t.id, version: t.version, source: "a technique the person named", evidence: "missing", confidence: "unknown" } });
+      } else tally({ inventory, stage: "filter", library: "techniques", what: notActive ? "techniques that are not active" : "techniques outside the categories asked for", reason: notActive ? "deprecated in SOCIA's library" : "not in a category the request asked for", count: 1 });
+      continue;
+    }
     if (!named) {
       // Scoped to formats or platforms: applies only when the request names one of them, as for preferences (R10).
-      if (t.formats.length && (!format || !t.formats.includes(format))) { if (!format) leftOutForFormat++; continue; }
-      if (t.platforms.length && (!platform || !t.platforms.includes(platform))) continue;
+      if (t.formats.length && (!format || !t.formats.includes(format))) {
+        if (!format) leftOutForFormat++;
+        tally({ inventory: "D41", stage: "filter", library: "techniques", what: "techniques made for particular formats", reason: format ? "made for other formats than the request's" : "the request named no format", count: 1 });
+        continue;
+      }
+      if (t.platforms.length && (!platform || !t.platforms.includes(platform))) {
+        if (!platform) leftOutForPlatform++;
+        tally({ inventory: "D42", stage: "filter", library: "techniques", what: "techniques made for particular platforms", reason: platform ? "made for other platforms than the request's" : "the request named no platform", count: 1 });
+        continue;
+      }
     }
     const why: string[] = [];
     let fit = 0;
@@ -459,13 +589,35 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   scored.sort((a, b) => b.fit - a.fit
     || (a.fit ? 0 : Number(b.industry) - Number(a.industry) || b.words.length - a.words.length)
     || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
-  if (!format && leftOutForFormat) {
-    missing(`The content format is unknown: the request named none and none is assumed (the brand's industry does not set it). ${leftOutForFormat} technique${leftOutForFormat === 1 ? "" : "s"} made for particular formats ${leftOutForFormat === 1 ? "was" : "were"} left out.`, "format");
+  // The format (and platform) the request did not name: one constraint each, counting every kind it left out.
+  const KIND_WORDS: Record<FilteredKind, [string, string]> = {
+    stated: ["stated preference", "stated preferences"], temporary: ["temporary preference for this project", "temporary preferences for this project"],
+    confirmed: ["confirmed preference", "confirmed preferences"], rejection: ["rejection (still an avoid constraint for its scope)", "rejections (each still an avoid constraint for its scope)"],
+    observed: ["observed preference", "observed preferences"], inferred: ["inferred preference", "inferred preferences"],
+    project_overrides: ["project setting", "project settings"], chosen_reference: ["chosen reference", "chosen references"],
+    named_technique: ["named technique", "named techniques"], instruction: ["instruction", "instructions"],
+  };
+  const leftOutWords = (techs: number, kinds: Map<FilteredKind, number>): string[] => [
+    techs ? `${techs} technique${techs === 1 ? "" : "s"}` : null,
+    ...Array.from(kinds).sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => `${n} ${KIND_WORDS[k][n === 1 ? 0 : 1]}`),
+  ].filter((x): x is string => !!x);
+  const fmtWords = leftOutWords(leftOutForFormat, scopeLeftOut.format);
+  if (!format && fmtWords.length) {
+    missing(`The content format is unknown: the request named none and none is assumed (the brand's industry does not set it). Made for particular formats, so left out: ${fmtWords.join(", ")}.`, "format");
+  }
+  const platWords = leftOutWords(leftOutForPlatform, scopeLeftOut.platform);
+  if (!platform && platWords.length) {
+    missing(`The platform is unknown: the request named none. Made for particular platforms, so left out: ${platWords.join(", ")}.`, "platform");
   }
 
   // ---- Library 3: references ---------------------------------------------
   const selected = new Set(input.referenceIds ?? []);
   const PERF_ORDER: Record<string, number> = { outperformer: 0, typical: 1, unknown: 2, underperformer: 3 };
+  // Another brand's references are counted, never named (D44). An outdated one is counted, or named when the person
+  // chose it (below, D7). An unchosen one made in another format than the request's known one is counted (D45).
+  tally({ inventory: "D44", stage: "filter", library: "references", what: "references of another brand", reason: "not this brand's", count: references.filter((r) => r.workspaceId !== brandId).length });
+  tally({ inventory: "D7", stage: "filter", library: "references", what: "outdated references", reason: "their analysis is outdated", count: references.filter((r) => r.workspaceId === brandId && r.analysisStatus === "outdated" && !selected.has(r.id)).length });
+  tally({ inventory: "D45", stage: "filter", library: "references", what: "references made in another format", reason: "not chosen, and made in another format than the request's", count: references.filter((r) => r.workspaceId === brandId && r.analysisStatus !== "outdated" && !selected.has(r.id) && !!format && !!r.format && r.format !== format).length });
   const refs = references
     .filter((r) => r.workspaceId === brandId && r.analysisStatus !== "outdated")
     .filter((r) => selected.has(r.id) || !(format && r.format && r.format !== format))
@@ -499,16 +651,24 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       : !row ? "no reference with this id is in this brand's references"
       : row.analysisStatus === "outdated" ? "its analysis is outdated, so what SOCIA read from it may no longer hold; analyse it again to use it"
       : "it did not pass the filters for this request";
+    const who = row?.accountHandle ? `@${row.accountHandle.replace(/^@/, "")}` : id;
     constraints.push({
       kind: "missing_data",
-      text: `A reference the person chose for this edit (${row?.accountHandle ? `@${row.accountHandle.replace(/^@/, "")}` : id}) could not be used: ${why}. Nothing from it is in this package.`,
+      text: `A reference the person chose for this edit (${who}) could not be used: ${why}. Nothing from it is in this package.`,
       provenance: { library: "references", entryId: id, ...(row ? { version: row.version } : {}), source: "a reference the person chose for this edit", evidence: "missing", confidence: "unknown" },
     });
+    // The record names the choice by the id the person sent (another brand's row is never read, D6, D44).
+    drop({ inventory: unread.has(REFERENCES_LIBRARY) ? "D1" : !row ? "D6" : row.analysisStatus === "outdated" ? "D7" : "D44", stage: unread.has(REFERENCES_LIBRARY) ? "load" : "filter", library: "references", kind: "chosen_reference", entryId: id, name: `Reference ${who}`, rank: "competitive_pattern", reason: why });
   }
 
   // ---- Library 3: patterns -------------------------------------------------
   // The brand and the platform filter; the industry only orders (patterns are supporting text).
-  const patterns = rawPatterns.map(patternForLibrary3)
+  const asLib3 = rawPatterns.map((raw) => ({ raw, p: patternForLibrary3(raw) }));
+  tally({ inventory: "D46", stage: "filter", library: "patterns", what: "patterns of another brand", reason: "not this brand's", count: asLib3.filter(({ p }) => p.workspaceId && p.workspaceId !== brandId).length });
+  tally({ inventory: "D47", stage: "filter", library: "patterns", what: "patterns for another platform", reason: `made for another platform than ${platform ? PLATFORM_NAME[platform] : "the request's"}`, count: asLib3.filter(({ p }) => (!p.workspaceId || p.workspaceId === brandId) && !!platform && p.platform !== "any" && p.platform !== platform).length });
+  // D17: a study pattern lists only the top 5 study Reels of its niches by likes as its evidence; the rest are counted.
+  tally({ inventory: "D17", stage: "load", library: "patterns", what: "study Reels not listed as a study pattern's evidence", reason: "a study pattern lists only the top 5 by likes of its niches (lib/editPatterns/seed.ts)", count: asLib3.reduce((n, { raw }) => n + (raw.evidenceLeftOut ?? 0), 0) });
+  const patterns = asLib3.map(({ p }) => p)
     .filter((p) => !p.workspaceId || p.workspaceId === brandId)
     .filter((p) => !platform || p.platform === "any" || p.platform === platform)
     .map((p) => ({
@@ -545,9 +705,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // This video's instructions and the request's requirements: mandatory, at the top.
   const mandatoryUnit = (item: PackageItem, sub: number, candidate?: Unit["candidate"]) => unit({ item, rank: "project_instruction", mandatory: true, tier: TIER.request, sub, candidate });
 
-  // The person's words and choices are never shortened.
-  if (prompt) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quote(prompt, Infinity)}`), 0);
-  if (chosen) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quote(chosen, Infinity)}`), 1);
+  // The person's words and choices are never shortened, and their line breaks and quote marks are kept (quoteWhole).
+  if (prompt) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("the person's own words for this video", "confirmed_preference", "confirmed"), `The person's own words: ${quoteWhole(prompt)}`), 0);
+  if (chosen) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quoteWhole(chosen)}`), 1);
   if (input.projectOverrides && Object.keys(input.projectOverrides).length) {
     const parsed = styleSpec.safeParse(input.projectOverrides);
     if (parsed.success) {
@@ -556,7 +716,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
         item("customer_instructions", "customer_instruction", requestProv("explicit instruction for this project, structured by the caller", "confirmed_preference", "confirmed"), `For this project only: ${pathsText(overrides)}`, { style: overrides, why: "explicit instruction for this project" }),
         2, { rank: "project_instruction", label: "This project's instruction" },
       );
-    } else missing(`This project's settings were not in the shared style schema and were not used: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}.`, "projectOverrides");
+    } else {
+      const bad = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+      missing(`This project's settings were not in the shared style schema and were not used: ${bad}.`, "projectOverrides");
+      drop({ inventory: "D48", stage: "filter", library: "request", kind: "project_overrides", name: "This project's instruction (projectOverrides)", rank: "project_instruction", reason: `not in the shared style schema (${bad}), so none of it was used` });
+    }
   }
   if (input.objective?.trim()) {
     // A request's requirement, mandatory: kept whole, as the person's words are (never shortened, never removed).
@@ -574,7 +738,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   retrievedPrefs.forEach((p, i) => {
     const rank = prefRank(p, projectId);
     const prov: Provenance = { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, ...(p.version ? { version: p.version } : {}), source: p.source, evidence: p.confidence === "confirmed" ? "confirmed_preference" : p.evidence[0]?.kind ?? (p.kind === "inferred" ? "inferred" : "measured"), confidence: p.confidence };
-    const scope = p.formats.length ? ` (for ${p.formats.join(", ")})` : "";
+    const scope = [p.formats.length ? ` (for ${p.formats.join(", ")})` : "", p.platforms.length ? ` (on ${nice(p.platforms)})` : ""].join("");
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
     // Every preference ranks, so its text (a style sheet's notes too) is kept whole: only removal may take it, on the record.
     const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${p.text}` : ""}`;
@@ -775,5 +939,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     assets: (input.assets ?? []).map((a) => ({ id: a.id, role: a.role })),
     stats: { latencyMs: Math.round((clock() - t0) * 100) / 100, considered, returned, chars },
     budget: { maxChars, invalidMaxChars, chars, mandatoryChars, overBudget, omitted },
+    filtered,
   };
 }
