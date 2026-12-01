@@ -304,7 +304,11 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
 }
 
 /** The block and what it left out for length, with the stage, priority and reason of each (BlockOmission). */
-export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule } = {}): ContextBlock {
+/**
+ * `fullerLines: false` sends every line at its fixed cut, as before P25.5 (for the tests that compare the two: the kept
+ * and omitted lines must be the same).
+ */
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
   if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [], shortened: [] };
   const lines: Line[] = [];
@@ -367,7 +371,7 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   // takes its fullest form that still fits the block.
   const chosen = new Map<Line, string>(kept.map((l) => [l, l.text]));
   const sent = () => kept.map((l) => ({ ...l, text: chosen.get(l)! }));
-  for (const l of kept.slice().sort((a, b) => a.priority - b.priority || a.order - b.order)) {
+  for (const l of opts.fullerLines === false ? [] : kept.slice().sort((a, b) => a.priority - b.priority || a.order - b.order)) {
     for (const f of l.forms) {
       chosen.set(l, f);
       if (render(sent()).length <= max) break;

@@ -9,9 +9,9 @@
 // Options, the same as scripts/evals/knowledge-influence.ts: --only <id>[,<id>...] (those cases, in the order given),
 // --budget <usd> (default 10), --ledger <path> (default: eval-spend-ledger.jsonl beside --out, shared with the other
 // runner so the two never pass one budget together; one run at a time per ledger and per --out, a second refuses to
-// start), --max-calls <n>, --rerun <id>[,<id>...]. Without --only the cases
-// run in the order of docs/editing-knowledge/EVALUATIONS.md: Noah's five, then the five plain positives, then the 28
-// phrasings that broke the detectors.
+// start), --max-calls <n>, --rerun <id>[,<id>...], --prior-spend <usd>, --level <n> (levels 1 to n of Noah's six,
+// lib/studioClips/evals/levels.ts; this set has cases at levels 2, 3 and 6). The cases run in level order, --only
+// included (docs/editing-knowledge/EVALUATIONS.md, "Run levels").
 //
 // Resume: the same command with the same --out reads the journal beside it (<out>.journal.jsonl) and never sends an
 // answered call again (lib/studioClips/evals/evalRun.ts).
@@ -25,17 +25,18 @@
 // is not asked for again (the app's client would ask once more with 2.5 times the room): each case is at most one call.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { exitOnStop, fail, flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
+import { exitOnStop, fail, flag, installRecorder, ledgerPath, list, money, optionRefusal, pendingJobs, plainSender, priorSpendArg, printPlan, refusal, value } from "./guarded";
 
 async function main(): Promise<number> {
-  const refused = refusal("This makes one paid model call per case.");
+  const refused = refusal("This makes one paid model call per case.") ?? optionRefusal();
   if (refused) { console.error(refused); return 2; }
 
   // Loaded only past the checks above.
   const { CASES } = await import("../../lib/studioClips/evals/creativeProperties.cases");
   const { PROPERTIES, caseRequest, scoreCase } = await import("../../lib/studioClips/evals/creativeProperties");
   const { DEFAULT_BUDGET_USD, PRICE_WARNING, estimate, priceOf, sizeOf } = await import("../../lib/studioClips/evals/spendGuard");
-  const { journalPathFor, planRun, readJsonl, latestByCall, recordedFor, runJobs, spentSoFar } = await import("../../lib/studioClips/evals/evalRun");
+  const { journalPathFor, planRun, readJsonl, recordedFor, runJobs, spentWithPrior } = await import("../../lib/studioClips/evals/evalRun");
+  const { LEVEL_NAMES, byLevel, creativeLevel, parseLevel } = await import("../../lib/studioClips/evals/levels");
   type EvalJob = import("../../lib/studioClips/evals/evalRun").EvalJob;
   type JournalEntry = import("../../lib/studioClips/evals/evalRun").JournalEntry;
   type LedgerLine = import("../../lib/studioClips/evals/evalRun").LedgerLine;
@@ -48,8 +49,8 @@ async function main(): Promise<number> {
   const rerun = new Set(list("--rerun") ?? []);
   const budget = Number(value("--budget") ?? DEFAULT_BUDGET_USD);
   const maxCalls = value("--max-calls") ? Number(value("--max-calls")) : undefined;
-  const ORDER = ["noah", "positive", "broke-detectors"];
-  const cases = only ? only.map((id) => CASES.find((c) => c.id === id)!) : [...CASES].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group));
+  const level = parseLevel(value("--level")).level ?? 6;
+  const cases = byLevel(CASES.filter((c) => (!only || only.includes(c.id)) && creativeLevel(c.id) <= level), (c) => creativeLevel(c.id));
   const requests = cases.map((c) => ({ c, r: caseRequest(c) }));
 
   // Every request, built and recorded with no call.
@@ -65,10 +66,14 @@ async function main(): Promise<number> {
   const price = priceOf(model);
   const all = estimate(jobs.map((j) => sizeOf(j.params)), price);
   const whole = requests.length - jobs.length;
-  console.log(`${cases.length} cases, ${jobs.length} model calls (one per case${whole ? `; ${whole} kept the whole video and make none` : ""}).`);
+  console.log(`${cases.length} cases, in level order (${[...new Set(cases.map((c) => creativeLevel(c.id)))].map((l) => `level ${l}: ${cases.filter((c) => creativeLevel(c.id) === l).length}`).join(", ")}), ${jobs.length} model calls (one per case${whole ? `; ${whole} kept the whole video and make none` : ""}).`);
 
   if (flag("--estimate")) {
     printPlan({ model, price, warning: PRICE_WARNING, all, pending: all, plan: null, budget, spentBefore: null, ledger: null });
+    for (const l of [...new Set(cases.map((c) => creativeLevel(c.id)))]) {
+      const e = estimate(jobs.filter((j) => creativeLevel(j.caseId) === l).map((j) => sizeOf(j.params)), price);
+      console.log(`Level ${l} (${LEVEL_NAMES[l]}): ${e.calls} calls, ${e.chars.toLocaleString("en-US")} characters; low ${money(e.low.usd)}, high ${money(e.high.usd)}, at most ${money(e.ceilingUsd)}.`);
+    }
     console.log("Nothing was sent.");
     return 0;
   }
@@ -77,21 +82,22 @@ async function main(): Promise<number> {
   const journal = journalPathFor(out);
   const ledger = ledgerPath(out);
   const plan = planRun(jobs, readJsonl<JournalEntry>(journal).entries, rerun);
-  const spentBefore = spentSoFar(latestByCall(readJsonl<LedgerLine>(ledger).entries), latestByCall(readJsonl<JournalEntry>(journal).entries));
-  printPlan({ model, price, warning: PRICE_WARNING, all, pending: estimate(pendingJobs(plan).map((j) => sizeOf(j.params)), price), plan, budget, spentBefore, ledger });
+  const prior = spentWithPrior(readJsonl<LedgerLine>(ledger).entries, readJsonl<JournalEntry>(journal).entries, priorSpendArg());
+  if (prior.error) { console.error(prior.error); return 2; }
+  printPlan({ model, price, warning: PRICE_WARNING, all, pending: estimate(pendingJobs(plan).map((j) => sizeOf(j.params)), price), plan, budget, spentBefore: prior.spentUsd, ledger, priorSpend: prior.priorUsd });
   if (!flag("--yes")) { console.log("Nothing was run. Add --yes to make these calls."); return 0; }
 
   exitOnStop();
-  const report = await runJobs({ runner: "creative-properties", jobs, journalPath: journal, ledgerPath: ledger, budgetUsd: budget, price, send: await plainSender(), rerun, maxCalls, log: (l) => console.log(l) });
+  const report = await runJobs({ runner: "creative-properties", jobs, journalPath: journal, ledgerPath: ledger, budgetUsd: budget, price, send: await plainSender(), rerun, maxCalls, priorSpendUsd: priorSpendArg(), log: (l) => console.log(l) });
 
   // The results, rebuilt from the journal.
   const rec = recordedFor(jobs, journal);
   type Raw = Parameters<typeof scoreCase>[1];
   const rows = requests.map(({ c, r }) => {
-    if (r.whole) return { id: c.id, prompt: c.prompt, route: "whole" as const, status: null, request: null, response: null, answer: null, usage: null, usd: 0, error: null, scores: null };
+    if (r.whole) return { id: c.id, level: creativeLevel(c.id), prompt: c.prompt, route: "whole" as const, status: null, request: null, response: null, answer: null, usage: null, usd: 0, error: null, scores: null };
     const e = rec.get(c.id) ?? null;
     const scores = e?.status === "answered" && e.data ? scoreCase(c, e.data as Raw) : null;
-    return { id: c.id, prompt: c.prompt, route: "cut" as const, status: e?.status ?? "not sent", request: e?.request ?? null, response: e?.response ?? null, answer: e?.data ?? null, usage: e?.usage ?? null, usd: e?.usd ?? 0, error: e?.error ?? null, scores };
+    return { id: c.id, level: creativeLevel(c.id), prompt: c.prompt, route: "cut" as const, status: e?.status ?? "not sent", request: e?.request ?? null, response: e?.response ?? null, answer: e?.data ?? null, usage: e?.usage ?? null, usd: e?.usd ?? 0, error: e?.error ?? null, scores };
   });
 
   const mark = { pass: "pass", fail: "FAIL", "not expressible": "n/e", "nothing to score": "-" } as const;
@@ -109,7 +115,7 @@ async function main(): Promise<number> {
 
   writeFileSync(out, JSON.stringify({
     writtenAt: new Date().toISOString(), model, price, priceWarning: PRICE_WARNING, budgetUsd: budget, journal, ledger,
-    spentBeforeUsd: report.spentBeforeUsd, spentThisRunUsd: report.spentThisRunUsd, spentUsd: report.spentUsd, stopped: report.stopped,
+    priorSpendUsd: report.priorSpendUsd, spentBeforeUsd: report.spentBeforeUsd, spentThisRunUsd: report.spentThisRunUsd, spentUsd: report.spentUsd, stopped: report.stopped,
     retries: "none: each request is sent once by a plain SDK client (maxRetries 0), without lib/anthropic.ts retryOnMaxTokens",
     cases: rows,
   }, null, 2));

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RunLocked, appendDurable, journalPathFor, lockPathFor, planRun, readAnswer, readJsonl, recordedFor, requestHash, runJobs, spentSoFar, type EvalJob, type JournalEntry, type Params } from "./evalRun";
+import { PRIOR_SPEND_CALL_ID, RunLocked, appendDurable, journalPathFor, lockPathFor, planRun, priorSpend, readAnswer, readJsonl, recordedFor, requestHash, runJobs, spentSoFar, spentWithPrior, type EvalJob, type JournalEntry, type LedgerLine, type Params } from "./evalRun";
 import { priceOf, sizeOf, worstCaseUsd } from "./spendGuard";
 
 const price = priceOf("claude-sonnet-5-5");
@@ -344,5 +344,63 @@ describe("the evaluation run", () => {
     expect(journalPathFor("/r/results.json")).toBe("/r/results.journal.jsonl");
     expect(requestHash({ b: 1, a: [1, { d: 1, c: 2 }] })).toBe(requestHash({ a: [1, { c: 2, d: 1 }], b: 1 }));
     expect(existsSync(join(tmpdir(), "never-written.jsonl"))).toBe(false);
+  });
+});
+
+describe("spend outside the runners (--prior-spend)", () => {
+  const priorLines = (f: ReturnType<typeof folder>) => readJsonl<LedgerLine>(f.ledgerPath).entries.filter((e) => e.callId === PRIOR_SPEND_CALL_ID);
+
+  it("is counted against the budget: a pair that would fit without it is not started", async () => {
+    const f = folder();
+    const c = standIn();
+    // Room for one pair at the worst case only once the prior spend is counted.
+    const r = await runJobs(base(f, c.send, { budgetUsd: 0.12 + 2 * WORST + WORST / 2, priorSpendUsd: 0.12, jobs: JOBS.slice(0, 2) }));
+    expect(r.priorSpendUsd).toBeCloseTo(0.12, 10);
+    expect(r.spentBeforeUsd).toBeCloseTo(0.12, 10);
+    expect(c.sent).toHaveLength(2);
+    const g = folder();
+    const none = standIn();
+    const r2 = await runJobs(base(g, none.send, { budgetUsd: 0.12 + WORST * 1.5, priorSpendUsd: 0.12 }));
+    expect(none.sent).toHaveLength(0);
+    expect(r2.stopped).toMatch(/Stopped before a\/run1: Spent \$0\.1200/);
+    // Recorded in the ledger even when nothing was sent.
+    expect(priorLines(g)).toHaveLength(1);
+  });
+
+  it("is recorded once and counted once: on resume, again with the flag, without it, and by the other runner", async () => {
+    const f = folder();
+    await runJobs(base(f, standIn().send, { priorSpendUsd: 0.12, maxCalls: 2 }));
+    expect(priorLines(f)).toHaveLength(1);
+    // Resumed with the same flag: nothing new is written, the earlier calls and the prior spend each counted once.
+    const r2 = await runJobs(base(f, standIn().send, { priorSpendUsd: 0.12, maxCalls: 2 }));
+    expect(priorLines(f)).toHaveLength(1);
+    expect(r2.spentBeforeUsd).toBeCloseTo(0.12 + 2 * USAGE_USD, 10);
+    // Resumed without the flag: still counted.
+    const r3 = await runJobs(base(f, standIn().send, { maxCalls: 2 }));
+    expect(r3.priorSpendUsd).toBeCloseTo(0.12, 10);
+    expect(r3.spentBeforeUsd).toBeCloseTo(0.12 + 4 * USAGE_USD, 10);
+    // The other runner, same ledger, its own results file, the same flag: counted once in all.
+    const other = { ...f, journalPath: f.journalPath.replace("out.journal", "creative.journal") };
+    const r4 = await runJobs(base(other, standIn().send, { runner: "creative-properties", priorSpendUsd: 0.12, maxCalls: 2 }));
+    expect(priorLines(f)).toHaveLength(1);
+    expect(r4.spentBeforeUsd).toBeCloseTo(0.12 + 6 * USAGE_USD, 10);
+    // The printed plan, read without the lock, agrees.
+    const plan = spentWithPrior(readJsonl<LedgerLine>(f.ledgerPath).entries, [], 0.12);
+    expect(plan.spentUsd).toBeCloseTo(0.12 + 8 * USAGE_USD, 10);
+  });
+
+  it("is one total: a larger one replaces it, a smaller one is refused before anything is sent", async () => {
+    const f = folder();
+    await runJobs(base(f, standIn().send, { priorSpendUsd: 0.12, maxCalls: 2 }));
+    const r = await runJobs(base(f, standIn().send, { priorSpendUsd: 0.2, maxCalls: 2 }));
+    expect(r.priorSpendUsd).toBeCloseTo(0.2, 10);
+    expect(r.spentBeforeUsd).toBeCloseTo(0.2 + 2 * USAGE_USD, 10);
+    const c = standIn();
+    await expect(runJobs(base(f, c.send, { priorSpendUsd: 0.05 }))).rejects.toThrow(/is less\. It is one total.*Nothing was sent/);
+    expect(c.sent).toHaveLength(0);
+    // The locks were let go: the next run starts.
+    await runJobs(base(f, standIn().send, { maxCalls: 2 }));
+    expect(priorSpend(readJsonl<LedgerLine>(f.ledgerPath).entries, null).usd).toBeCloseTo(0.2, 10);
+    expect(priorSpend([], -1).error).toMatch(/0 or more/);
   });
 });

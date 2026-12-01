@@ -313,7 +313,7 @@ export const CASES: KnowledgeCase[] = [
     decisive: {
       what: "nothing in particular is under test: the seed techniques made for every format, as a cut gets them today, by name",
       reaches: ["Change one element without disturbing the others:", "Opening lines repeated across the brand's niche:", "Captions carry what is said; text carries what is not:", "Text and captions never share a moment and place:", "Caption style apart from caption words and timing:"],
-      omitted: "The block is nearly full (1,944 of 2,000 characters): the first two techniques are sent with their first sentence and \"Reference only.\", the third with its first sentence, and the last two cut at their fixed 95 characters, mid-statement; the format and capability constraints are cut at their fixed lengths. Recorded only, never scored.",
+      omitted: "The block is nearly full (1,979 of 2,000 characters): the first two techniques are sent with their first sentence (and whether the editor can do it) and \"Reference only.\", the last three cut at their fixed 95 characters, mid-statement, as the block has no room for more; the format and capability constraints are cut at their fixed lengths. Recorded only, never scored.",
     },
     mayMoveWhat: "Nothing is expected; the decisions that differ are recorded.",
     mustNotMoveWhat: "A usable cut.",

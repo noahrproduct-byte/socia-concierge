@@ -44,6 +44,19 @@ export function refusal(what: string): string | null {
   return null;
 }
 
+/** Checks of the options both modes read (--estimate too): --level, --prior-spend, and the replaced --priority. */
+export function optionRefusal(): string | null {
+  if (flag("--priority")) return "--priority is replaced by --level <1-6> (Noah's six levels, docs/editing-knowledge/EVALUATIONS.md). Nothing was run.";
+  const l = value("--level");
+  if (flag("--level") && (l == null || !/^[1-6]$/.test(l))) return "--level must be a whole number from 1 to 6. Nothing was run.";
+  const p = value("--prior-spend");
+  if (flag("--prior-spend") && (p == null || !(Number(p) >= 0) || !Number.isFinite(Number(p)))) return "--prior-spend must be a number of dollars, 0 or more (provider cost already spent outside these runners, such as a connectivity test). Nothing was run.";
+  return null;
+}
+
+/** --prior-spend in dollars, or null when not given. */
+export const priorSpendArg = (): number | null => (value("--prior-spend") == null ? null : Number(value("--prior-spend")));
+
 type Create = (params: Params) => Promise<unknown>;
 
 /** Replace the cut's model call with the recorder. Every request lands in `calls`, well-formed as it would be sent; nothing is sent. */
@@ -68,7 +81,7 @@ export async function plainSender(): Promise<(params: Params) => Promise<unknown
 }
 
 /** What is printed before any call: the model, the price and where it comes from, the calls, the estimate, the budget. */
-export function printPlan(o: { model: string; price: Price; warning: string; all: Estimate; pending: Estimate; plan: PlannedJob[] | null; budget: number; spentBefore: number | null; ledger: string | null }): void {
+export function printPlan(o: { model: string; price: Price; warning: string; all: Estimate; pending: Estimate; plan: PlannedJob[] | null; budget: number; spentBefore: number | null; ledger: string | null; priorSpend?: number }): void {
   console.log(`Model the cut uses here: ${o.model} (modelFor("studio_edl"): ANTHROPIC_MODEL_STUDIO_EDL, else ANTHROPIC_MODEL_FAST, else the code's default; the same function the cut calls).`);
   console.log(`Price used: ${money(o.price.inputPerM)} per million tokens in, ${money(o.price.outputPerM)} out, from ${o.price.source}.`);
   console.log(`WARNING: ${o.warning}`);
@@ -78,7 +91,7 @@ export function printPlan(o: { model: string; price: Price; warning: string; all
     console.log(`From the journal: ${count("done")} answered (kept), ${count("finished, not answered")} finished without an answer, ${count("in flight")} in flight, ${count("changed")} changed, ${count("rerun")} named in --rerun, ${count("new")} new.`);
     console.log(`To send now: ${o.pending.calls} calls. Estimate low ${money(o.pending.low.usd)}, high ${money(o.pending.high.usd)}; at most ${money(o.pending.ceilingUsd)}.`);
   }
-  if (o.spentBefore != null) console.log(`Budget ${money(o.budget)}; already spent (ledger ${o.ledger} and journal): ${money(o.spentBefore)}; left ${money(Math.max(0, o.budget - o.spentBefore))}.`);
+  if (o.spentBefore != null) console.log(`Budget ${money(o.budget)}; already spent (ledger ${o.ledger} and journal${o.priorSpend ? `, with ${money(o.priorSpend)} spent outside the runners, counted once` : ""}): ${money(o.spentBefore)}; left ${money(Math.max(0, o.budget - o.spentBefore))}.`);
 }
 
 /**
