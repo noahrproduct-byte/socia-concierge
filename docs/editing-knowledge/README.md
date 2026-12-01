@@ -137,6 +137,10 @@ An entry never moves to another owner or brand: the version trigger refuses a ch
 
 ## Order to run the SQL
 
+The step-by-step guide (a read-only check before and after, the recorded starting point, a rollback
+that removes only what the rollout created, and what each step locks):
+`docs/editing-knowledge/PRODUCTION-ROLLOUT.md`.
+
 After deploy, in the Supabase SQL editor: `edit-patterns.sql` (if it was never run), then
 `editing-knowledge.sql`. Both are safe to re-run. They need the workspace and team files
 (`workspaces.sql`, `team.sql`, `security-hardening.sql`), which production already has.
