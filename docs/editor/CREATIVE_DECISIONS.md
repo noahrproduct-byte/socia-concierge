@@ -414,6 +414,15 @@ They join the cases of section 11 as requirements. They are not in the runnable 
 (`lib/studioClips/evals/`), because the model's output has no field for a time range or an exception yet, so a run
 could not score them.
 
+Recorded on 2026-12-01, interim behaviour of the editing knowledge integration (PR #445), not built into any
+detector. Noah: "unrelated typed instructions may weaken deterministic enforcement of saved highlighting preferences
+because the editing model is responsible for interpreting instruction scope." With EDITING_KNOWLEDGE on, a brand's
+saved "no highlighted key words" is enforced by the engine only when the brief has no text the person typed or
+accepted; with any such text it is stated to the editing model, which decides (`keyWordsRule` in
+`lib/editingKnowledge/personalize.ts`), so a typed instruction about the pacing also moves it from enforced to
+model-interpreted. For this to stop being true, Phase 6 must know which property an instruction is about (S1), so a
+saved preference for a property the instruction does not touch stays enforced.
+
 ## 14. Structured creative instructions (a Phase 6 requirement)
 
 Added by Noah on 2026-12-01. An architectural requirement, not a request to implement Phase 6.
