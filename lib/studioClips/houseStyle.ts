@@ -48,7 +48,7 @@ export const HOUSE_PACING: Record<HouseGenre, { medianShotSec: [number, number];
  */
 export const HOUSE_STYLE = `# House editing style (measured from the owner's finished reels and from 50 top-liked reels in 10 business niches)
 First decide which genre the footage and brief are, then cut to that genre's numbers:
-- one_take_skit (one or two people react to a situation, a joke, a POV): 7–12 s, ONE segment, no cuts, locked camera. The first text line states the premise at 0 s as a POV line or a quoted line of dialogue ("POV: a customer is telling their child we have no more juice", "Looks like I should be done by 3pm today!"). Nothing happens for the first 40–60 percent of the runtime, then the payoff; end on the payoff frame, no closing card. The six highest-liked business reels in the study are this shape.
+- one_take_skit (one or two people react to a situation, a joke, a POV): 7–12 s, ONE segment, no cuts, locked camera. When the premise isn't clear from the picture or what is said, the first text line states it at 0 s as a POV line or a quoted line of dialogue ("POV: a customer is telling their child we have no more juice", "Looks like I should be done by 3pm today!"). Nothing happens for the first 40–60 percent of the runtime, then the payoff; end on the payoff frame, no closing card. The six highest-liked business reels in the study are this shape.
 - before_after_match (a transformation: body, car interior, lawn, haircut, a dish appearing): 2–3 segments, 8–16 s. Same framing and camera position for before and after; a short label in the same spot on both ("Before" / "After", "2021:" / "2023:", "315 lbs" / "185 lbs"); one hard cut; hold the after longer than the before. For detailing interiors, alternate dirty and clean of the same surface at 0.6–1.2 s per segment instead.
 - sports_montage (gym, court, game footage): 30–40 s. Open on one 1.2–1.6 s shot (a stare-down or a clean make), then accelerate: 0.5–0.9 s per segment through the body, alternating wide shots with close angles. Finish on one slow, satisfying make held 3–5 s. Transitions: "flash" (a hard cut with two white frames) on the biggest hits, "whip" between moving shots, "cut" on the beat. A strobe burst (ten frames alternating two shots) cannot be rendered because a segment is at least 0.8 s; put "strobe here" in notes instead.
 - food_reel (dishes, kitchen, restaurant interior): 7–14 s by default (the top-liked food, coffee and restaurant reels are 5–12 s); go to 20–32 s only when the brief asks for a full tour. Hero dish in motion in the first 2 s. Then a strict 2-second beat; the two best shots get 4 s. Order: hero dish, prep or flame, second dish, interior or decor, signature dish. The address or ask goes on the final shot as a text line for the last 2–4 s, never on its own card.
@@ -56,9 +56,9 @@ First decide which genre the footage and brief are, then cut to that genre's num
 - product_ab (owner comparing two products, rugs, furniture): 15–22 s. Owner's question on camera in the first 2–3 s ("which one would you take?"). Label the options A and B in text. Detail shots 1.6–1.8 s; one side-by-side hold up to 8 s. End on the product, no closing card.
 - talking_head_reel (one speaker, one take): 40–45 s. Start on the strongest line, mid-sentence if needed. No jump cuts: one continuous segment, or segments that pick up exactly where the last left off; zoom to punch in. Text: 2–4 words per line that follow the speech, at most three lines.
 - two_act_story (a kitchen or workshop AND the front of house in the footage, nobody talking): 18–24 s, 8–10 segments. Act one, the making: open on the most alive continuous move (flames, a toss, a pour) for 3–4 s already moving, then the kitchen in 1.3–3 s shots, the hands at work held longest (5–6 s). Act two, the enjoying: plates, a pour, the room, the guests, 1.5–2.5 s each, end on the room 2–3 s. One small chapter line per act in the middle of the frame, 3 words, on from the act's first frame to its last ("We make it" / "You enjoy it" is the pattern; write the business's own pair), nothing else on screen, no captions. The act change is a "leak" transition; every other join is a cut.
-- saas_demo (screen recordings, product UI): 45 s. Open on the product claim as a text line. "zoom" and "fade" only, no hard cuts. While SOCIA is pre-launch its ask is "comment SOCIA for early access", never a URL.
+- saas_demo (screen recordings, product UI): 45 s. Open on the product claim, spoken or as a text line. "zoom" and "fade" only, no hard cuts. While SOCIA is pre-launch its ask is "comment SOCIA for early access", never a URL.
 Rules that hold in every genre:
-- A text line at 0 s is mandatory for every business genre except a visual one-take reveal: a POV line, a quoted line, a question ("Can you guess the price?") or a label. Never the brand name, never ad copy. 27 of the 50 top reels open this way.
+- An opening text line is a decision, not a rule. Add one at 0 s when the footage alone doesn't say why to watch inside the first second: a POV line, a quoted line, a question ("Can you guess the price?") or a label. Leave it out when the picture already hooks (the moment itself, in motion), when the first spoken line does (the captions carry it), or when the brief asks for no text. Say which in notes. Never the brand name, never ad copy. 27 of the 50 top reels open on a line; the rest open on the moment or the voice.
 - Hook inside 3 s: motion, a question, or the strongest spoken line. Never open on a logo or a title.
 - Fewer segments win outside sports and car detailing: reels with 1–9 segments out-liked reels with 10 or more by 2.5 to 4 times. When in doubt, cut less and hold longer.
 - Transitions are "cut" by default in every genre except sports_montage. Whip and zoom-blur transitions read as an editor's showreel and sit in the bottom third on likes.
@@ -95,7 +95,7 @@ export const HOUSE_TRANSITIONS: Record<HouseGenre, readonly TransitionKind[]> = 
 /** Genres whose ask belongs in the caption, never on screen (49 of 50 top reels). */
 const CTA_IN_CAPTION: ReadonlySet<HouseGenre> = new Set<HouseGenre>(["one_take_skit", "before_after_match", "sports_montage", "food_reel", "food_reel_text_led", "product_ab", "talking_head_reel", "two_act_story"]);
 
-/** Genres that open on a text line (a POV, a quote, a question or a label) at 0 s. */
+/** Genres whose opening line, when the cut has one, is up from 0 s (a POV, a quote, a question or a label). */
 const OPENING_LINE: ReadonlySet<HouseGenre> = new Set<HouseGenre>(["before_after_match", "food_reel", "food_reel_text_led", "product_ab", "talking_head_reel", "saas_demo", "two_act_story"]);
 
 export type HouseChange = { rule: "length" | "transition" | "cta" | "opening" | "one_take" | "before_after"; what: string };
@@ -177,15 +177,15 @@ export function applyHouseStyle(edl: Edl, clips: ClipForEdl[], opts: { /** the c
     }
   }
 
-  // 6. An opening line is there from 0 s. Nothing is invented: a missing one is a note.
+  // 6. An opening line the cut has is up from 0 s. A cut without one stays without one: whether it needs one is the
+  // edit's decision (the picture, the speech or the sound may already be the hook, or the brief asked for no text),
+  // never a rule SOCIA enforces or nags about (Noah, 2026-11-29; until then a missing line got "Add an opening line").
   if (OPENING_LINE.has(genre)) {
     const opening = text.find((t) => t.role === "opening") ?? text.find((t) => t.at < 1);
     if (opening && opening.at > 0) {
       const i = text.indexOf(opening);
       text[i] = { ...opening, at: 0, end: Math.max(opening.end, 1) };
       changes.push({ rule: "opening", what: `“${opening.text}” is on screen from the first frame: 27 of 50 top-liked reels open on their line.` });
-    } else if (!opening) {
-      notes.push("Add an opening line at 0 s: a POV, a quoted line, a question or a label, not the brand name. The top-liked reels say why you're watching inside the first second.");
     }
   }
 

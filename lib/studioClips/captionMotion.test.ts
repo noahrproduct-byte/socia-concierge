@@ -20,7 +20,9 @@ describe("the ten caption motion presets", () => {
 
   it("set their own face and colour when picked, and survive a round trip through sanitizeStyle", () => {
     const s = withCaptionStyle(CLEAN_STYLE, "tape");
-    expect(s.font).toBe("kaushan");
+    // The face is the captions' own: the video's font, which the on-screen lines use, stays (2026-11-29).
+    expect(s.captions.font).toBe("kaushan");
+    expect(s.font).toBe(CLEAN_STYLE.font);
     expect(s.captions.preset).toBe("tape");
     expect(s.captions.highlight).toBe("#d2322d");
     expect(sanitizeStyle(s)).toEqual(s);

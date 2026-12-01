@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf } from "./quickEdit";
 import { briefIntent } from "./briefIntent";
-import { themeById } from "./themes";
+import { THEMES, themeById } from "./themes";
 import type { BuildSource, Edl, TranscriptWord } from "./types";
 
 const w = (text: string, s: number, e: number): TranscriptWord => ({ text, startMs: Math.round(s * 1000), endMs: Math.round(e * 1000), confidence: 1 });
@@ -112,4 +112,16 @@ describe("carriedBySpeech (a clip is watched before it is edited, 2026-11-27)", 
     expect(carriedBySpeech({ words: [], durationSec: 30, hookLine: "x" })).toBe(false);
     expect(carriedBySpeech({ words: null, durationSec: 30 })).toBe(false);
   });
+});
+
+describe("quickCut in a theme with a hook writes no words (2026-11-30)", () => {
+  const hooked = THEMES.filter((t) => t.pacing.hook);
+  it("covers every theme with a hook", () => expect(hooked.length).toBe(8));
+  for (const t of hooked) {
+    it(`${t.id}: no line when the cut has none; the cut's own line survives`, () => {
+      expect(quickCut(base, t, [source]).edl.text, t.id).toEqual([]);
+      const line = { id: "o", at: 0, end: 2, text: "Our best seller", role: "opening" as const, presetId: "hook_title" as const };
+      expect(quickCut({ ...base, text: [line] }, t, [source]).edl.text.map((x) => [x.role, x.text]), t.id).toEqual([["opening", "Our best seller"]]);
+    });
+  }
 });

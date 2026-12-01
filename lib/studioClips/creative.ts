@@ -56,9 +56,21 @@ export type Creative = {
 
 export type CreativeKey = keyof Creative;
 
+/**
+ * Graphics start off: picture graphics go in only from the graphics control or a style the person chose
+ * (Noah's editor brief, 2026-11-29: a cut asked for one line and captions came back with a drawn picture card
+ * nobody asked for). Until then the default was "A few". Words never switch them (Noah, 2026-11-30).
+ */
 export const DEFAULT_CREATIVE: Creative = {
-  pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "some", durationSec: 0, aspect: "9:16", music: "pick",
+  pace: "auto", focus: "auto", captions: "style", captionAnim: "style", transition: "style", colour: "style", graphics: "off", durationSec: 0, aspect: "9:16", music: "pick",
 };
+
+/**
+ * Whether the one-drop video draws pictures of what is said (the /visuals step in components/studio/QuickEdit.tsx):
+ * only when graphics are on (the graphics control or a chosen style turned them on; they start off) and the clips
+ * have words to draw from. Pure.
+ */
+export const wantsPictures = (c: Pick<Creative, "graphics">, anyWords: boolean): boolean => c.graphics !== "off" && anyWords;
 
 /** Colour grades, from the shipped themes (cinematic and energetic) and two plain ones. Letterbox off: it would crop a vertical video. */
 const GRADES: Record<Exclude<Colour, "style">, Record<string, number>> = {
@@ -133,10 +145,13 @@ export function recommend(input: RecommendInput): Recommendation {
       out.durationSec = near;
       reasons.push(`About ${near} seconds, like the reference (${Math.round(ref.durationSec)} seconds).`);
     }
-    if (ref.speech) { out.captions = "highlight"; reasons.push("Captions on the key words, because someone speaks in the reference."); }
+    // The Highlight caption style goes on the cut (themePatch, in QuickEdit's run): three words at a time, each word
+    // in colour as it is said. It colours a stored key word only when the cut has one, so the note does not promise it.
+    if (ref.speech) { out.captions = "highlight"; reasons.push("Captions three words at a time, each word in colour as it is said, because someone speaks in the reference."); }
   }
 
-  // The prompt's own words win over both.
+  // The prompt's own words win over both. Never graphics: they come only from the graphics control or a chosen
+  // style, never from words (Noah, 2026-11-30; docs/editor/CREATIVE_DECISIONS.md section 11).
   if (p) {
     const said: string[] = [];
     if (has(p, /\b(fast|quick|energetic|hype|punchy|snappy|high[- ]energy)\b/)) { out.pace = "fast"; said.push("a fast pace"); }
@@ -145,13 +160,11 @@ export function recommend(input: RecommendInput): Recommendation {
     else if (has(p, /\b(bright|vibrant|colou?rful|punchy colou?rs?)\b/)) { out.colour = "bright"; said.push("bright colour"); }
     else if (has(p, /\bwarm\b/)) { out.colour = "warm"; said.push("warm colour"); }
     if (has(p, /\bno captions?\b|\bwithout captions?\b|\bno subtitles?\b/)) { out.captions = "off"; said.push("no captions"); }
-    else if (has(p, /\bbold captions?\b|\bbig captions?\b/)) { out.captions = "highlight"; said.push("bold captions"); }
+    else if (has(p, /\bbold captions?\b|\bbig captions?\b/)) { out.captions = "highlight"; said.push("bold captions, three words at a time with each word in colour as it is said"); }
     else if (has(p, /\bword[- ]by[- ]word\b|\bone word at a time\b/)) { out.captions = "pop"; said.push("word-by-word captions"); }
     if (has(p, /\bsmooth transitions?\b|\bsmooth\b/)) { out.transition = "fade"; said.push("smooth transitions"); }
     else if (has(p, /\bwhip/)) { out.transition = "whip"; said.push("whip transitions"); }
     else if (has(p, /\bhard cuts?\b|\bjump cuts?\b/)) { out.transition = "cut"; said.push("hard cuts"); }
-    if (has(p, /\bno (graphics|animations?)\b/)) { out.graphics = "off"; said.push("no graphics"); }
-    else if (has(p, /\b(animated|animations?|motion graphics|lots of graphics)\b/)) { out.graphics = "lots"; said.push("animated graphics"); }
     if (has(p, /\b(product|screen recording|demo|close[- ]ups?)\b/)) { out.focus = "screen"; said.push("the product in front"); }
     const secs = p.match(/\b(\d{1,2})\s*(?:-|to)?\s*(?:s|secs?|seconds?)\b/);
     if (secs) {
@@ -206,7 +219,6 @@ export function asksText(c: Creative): string {
   if (c.focus === "balanced") parts.push("Balance the person and the product or screen.");
   if (c.captions === "off") parts.push("Leave the spoken words off the screen.");
   if (c.transition !== "style") parts.push(c.transition === "cut" ? "Hard cuts between shots." : `${transitionLabel(c.transition)} transitions between shots.`);
-  if (c.graphics === "off") parts.push("No animated graphics.");
   if (c.graphics === "lots") parts.push("Animated text and graphics on the key points.");
   return parts.join(" ");
 }
@@ -260,7 +272,7 @@ export function creativeSummary(c: Creative, styleName: string): string {
     c.captions === "off" ? "no captions" : c.captions !== "style" ? `${captionLabel(c.captions)} captions` : null,
     c.transition !== "style" ? transitionLabel(c.transition).toLowerCase() : null,
     c.colour !== "style" ? `${colourLabel(c.colour).toLowerCase()} colour` : null,
-    c.graphics === "off" ? "no graphics" : c.graphics === "lots" ? "lots of graphics" : null,
+    c.graphics === "some" ? "a few graphics" : c.graphics === "lots" ? "lots of graphics" : null,
     c.durationSec ? `about ${c.durationSec} s` : null,
     c.aspect !== "9:16" ? aspectLabel(c.aspect) : null,
     c.music === "match" ? "music matched to the reference" : c.music === "similar" ? "similar-energy music" : c.music === "none" ? "no music" : null,

@@ -11,7 +11,7 @@ import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
 import { breakDownReference } from "@/lib/studioClips/analysis";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { joinText } from "@/lib/studioClips/briefParts";
-import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, templateById } from "@/lib/studioClips/styleTemplates";
+import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, templateById } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
@@ -112,7 +112,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // approved are their choices: they go with the settings they chose, and stay in force (a "cut every pause" line
     // still sets the pace). A style SOCIA read from the account's videos by itself is SOCIA's guidance.
     const theirs = Boolean(template ?? presets?.sheet);
-    const lines = reference ? "" : styleLines(inForce, { name: template ? `${template.label} style` : theirs ? "The style approved for this account" : "The style SOCIA read from this account's videos", hasDirection: body?.hasDirection === true || /Creative direction:/.test([prompt, expanded, chosenSent, guideSent].filter(Boolean).join("\n")) }).slice(0, PROMPT_MAX);
+    const lines = reference ? "" : styleLines(inForce, { name: styleName(template, theirs), hasDirection: body?.hasDirection === true || /Creative direction:/.test([prompt, expanded, chosenSent, guideSent].filter(Boolean).join("\n")) }).slice(0, PROMPT_MAX);
+    // Their style's lines go last in what they chose, after a blank line, under the style's name: the model follows
+    // them and they set the pace, and the editor's rules about the person's own lines leave them out by that name
+    // (lib/studioClips/briefParts.ts askedOf, styleTemplates.ts withoutStyleLines).
     const chosen = joinText(chosenSent, theirs ? lines : null);
     const guide = joinText(guideSent, theirs ? null : lines);
     const ownLook = edlStyleFromVideoStyle(own);

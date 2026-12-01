@@ -53,10 +53,10 @@ import { bestMomentFor } from "@/lib/studioClips/rank";
 import { readLocalDraft, writeLocalDraft, clearLocalDraft, readLocalExport, writeLocalExport, clearLocalExport, SOURCE_REFRESH_MS } from "@/lib/studioClips/localDraft";
 import ThemesPanel from "./ThemesPanel";
 import EffectsPanel from "./EffectsPanel";
-import { DEFAULT_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
+import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
-import { applyTheme, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
+import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { exportProps, previewProps } from "@/lib/studioClips/renderProps";
@@ -67,7 +67,9 @@ import "@/app/(app)/studio/studio-motion.css";
 import "@/app/(app)/dashboard/dashboard.css";
 import { motion } from "framer-motion";
 import { Bar, Details, Reveal, Ring, useMotionOk } from "@/components/dashboard/motion";
-import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, DEFAULT_STYLE, FONTS, THEME_FONTS, captionStyle, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
+import { textBackgroundReach } from "@/lib/studioClips/liveType";
+import { endCardLookOf } from "@/lib/studioClips/endCardLook";
+import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, LEGACY_STYLE, captionEdgeChoice, captionStyle, pinCaptionLook, withCaptionStyle, type CaptionAnimation, type CaptionStyleId, type EdlStyle, type VideoPresets } from "@/lib/studioClips/style";
 import { ASPECTS, clipLabel, fmtClock, OUTPUT, REGENERATE_OPTIONS, MAX_REGENERATIONS, TRANSITIONS, type BuildPlayerData, type BuildSource, type Edl, type RegenerateDirective, type StudioBuild, type TransitionKind } from "@/lib/studioClips/types";
 
 const MIN_SEG = 0.8;
@@ -230,10 +232,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setLoadErr(j?.error ?? "Couldn't load this build."); return; }
       signedAt.current = Date.now();
       setData(j);
-      // A cut saved before every new cut carried a theme (2026-11-13) opens with the default one applied and its
-      // silent shots quiet, so it looks like the cuts SOCIA makes now; it is saved with the next change.
+      // A cut saved before every new cut carried a theme (2026-11-13) opens with a theme applied and its silent shots
+      // quiet; it is saved with the next change. That theme is the one stored cuts have always opened in
+      // (LEGACY_THEME_ID): the clean default is for new cuts only (2026-11-29 ruling on PR #439).
       const loaded = j.build.edl as Edl;
-      const theme = !loaded.theme && j.canEdit ? themeById(DEFAULT_THEME_ID) : null;
+      const theme = !loaded.theme && j.canEdit ? themeById(LEGACY_THEME_ID) : null;
       if (theme) {
         const words = Object.fromEntries((j.sources as BuildSource[]).map((x) => [x.clipId, x.words]));
         const themed = muteSilentShots(applyTheme(loaded, theme, { words }), words).edl;
@@ -533,7 +536,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setAspect = (w: number, h: number) => { if (!edl || (edl.width === w && edl.height === h)) return; commit({ ...edl, width: w, height: h }); };
 
   // Style (Editor V2): discrete choices are one undo step each; the colour picker is live after one.
-  const st: EdlStyle = edl?.style ?? DEFAULT_STYLE;
+  const st: EdlStyle = edl?.style ?? LEGACY_STYLE;
   const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
   const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
   const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
@@ -570,8 +573,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const resetThemeHere = () => { if (edl) commit(resetToTheme(edl, applyCtx)); };
   const override = (patch: Record<string, unknown>) => { if (edl?.theme) commit(setThemeOverride(edl, patch, applyCtx)); };
   /** A style change: an override on the theme when there is one (so Reset can take it back), the cut's own style otherwise. */
-  const styleChange = (patch: Partial<EdlStyle>) => {
+  const styleChange = (asked: Partial<EdlStyle>) => {
     if (!edl) return;
+    // On a cut built with the clean default, the lines' font or background never reaches the captions: they keep theirs.
+    const patch = pinCaptionLook(st, asked, edl.textLook === "clean");
     if (!edl.theme) { setStyle(patch); return; }
     const o: Record<string, unknown> = {};
     const ty: Record<string, unknown> = {};
@@ -580,8 +585,12 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (patch.accent) o.color = { accent: patch.accent };
     const c = patch.captions;
     if (c) {
+      // The captions' own face and edge: the lines keep the theme's (an absent field clears an earlier override).
+      if ("font" in c) ty.captionFont = c.font;
+      if ("font" in c || "followFont" in c) ty.captionFollow = c.followFont;
+      if ("textBox" in c) ty.captionTextBox = c.textBox;
       if (c.position) ty.captionPosition = c.position;
-      if (c.size) ty.sizeScale = c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1;
+      if (c.size) Object.assign(ty, captionSizeOverride(theme, c.size, c.size === "s" ? 0.85 : c.size === "l" ? 1.2 : 1));
       if (typeof c.box === "boolean") ty.pill = c.box;
       if (typeof c.uppercase === "boolean") ty.transform = c.uppercase ? "upper" : "none";
       if (c.preset) ty.captionPreset = c.preset;
@@ -591,6 +600,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (Object.keys(ty).length) o.typography = ty;
     override(o);
   };
+  // What the Text background reaches on this cut: the control shows only where it changes something.
+  const bgReach = textBackgroundReach({
+    letters: theme?.typography.titleAnimation === "letters",
+    follow: edl?.textLook === "clean",
+    captionsFollow: captionsOn && !st.captions.textBox && captionEdgeChoice(st) !== null,
+    endCardStyle: Boolean(edl?.endCard) && endCardLookOf(edl?.endCard) === "style",
+  });
   const captionChange = (patch: Partial<EdlStyle["captions"]>) => styleChange({ captions: { ...st.captions, ...patch } });
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;
@@ -850,8 +866,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const all = Object.fromEntries(Object.entries(edl.captionOverrides ?? {}).flatMap(([k, o]) => { const { preset: _p, ...keep } = o; void _p; return Object.keys(keep).length ? [[k, keep]] : []; }));
     const { captionOverrides: _o, ...rest } = edl; void _o;
     const base: Edl = Object.keys(all).length ? { ...rest, captionOverrides: all } : rest;
-    if (!base.theme) commit({ ...base, style: { ...st, font: next.font, textBox: next.textBox, captions: next.captions } });
-    else commit(setThemeOverride(base, { typography: { font: next.font, textBox: next.textBox, captionPreset: id, captionPosition: next.captions.position, sizeScale: next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1, pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight, captionAnimation: captionStyle(id).animation } }, applyCtx));
+    // Only the captions change: their own face and edge come with the style, the lines keep theirs.
+    if (!base.theme) commit({ ...base, style: { ...st, captions: next.captions } });
+    else commit(setThemeOverride(base, { typography: { captionFont: next.captions.font, captionTextBox: next.captions.textBox, captionPreset: id, captionPosition: next.captions.position, ...captionSizeOverride(theme, next.captions.size, next.captions.size === "s" ? 0.85 : next.captions.size === "l" ? 1.2 : 1), pill: next.captions.box, transform: next.captions.uppercase ? "upper" : "none", highlight: next.captions.highlight, captionAnimation: captionStyle(id).animation } }, applyCtx));
     setStyleNote(`${captionStyle(id).label} captions: ${captionStyle(id).hint}`);
   };
   /** Play the picked caption in the preview (or the captions from the first one). */
@@ -1371,6 +1388,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
               </div>
               <EndCardPanel
                 card={edl.endCard ?? null}
+                newLook={edl.textLook === "clean" ? "style" : undefined}
+                lookFixed={theme?.layout.outro === "lockup" ? `${theme.name} draws its own ending, so the look follows the theme.` : theme?.layout.outro === "none" ? `${theme.name} shows no ending; another theme shows these words.` : null}
                 disabled={!data.canEdit || busy}
                 onChange={(endCard) => { const { endCard: _old, ...rest } = edl; commit(endCard ? { ...rest, endCard } : rest); }}
                 onShow={() => { const p = player.current; if (p) { p.pause(); p.seekTo(tl.durationFrames - 2); } }}
@@ -1410,13 +1429,32 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 <b>Caption style</b>
                 <div className="cbb-capstyles" role="radiogroup" aria-label="Caption style">
                   {CAPTION_STYLES.map((c) => (
-                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); styleChange({ font: next.font, textBox: next.textBox, captions: { ...next.captions, animation: c.animation } }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
+                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); styleChange({ captions: { ...next.captions, animation: c.animation } }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
                       <span className="cbb-capstyle-demo" aria-hidden style={{ "--cap-hi": st.captions.highlight } as React.CSSProperties}><i>know</i> <em>what</em> <i>to post</i></span>
                       <span className="cbb-capstyle-name">{c.label}</span>
                     </button>
                   ))}
                 </div>
-                <small>{captionStyle(st.captions.preset).hint} Picking a style sets its font, case and position; change any of them below.{theme ? " With a theme, every change here is kept on top of it; Reset to theme (Themes tab) takes it back." : ""}</small>
+                <small>{captionStyle(st.captions.preset).hint} Picking a style sets the captions&apos; font, case and position; change any of them below. Text on screen keeps its own look.{theme ? " With a theme, every change here is kept on top of it; Reset to theme (Themes tab) takes it back." : ""}</small>
+                <label className="cbb-field">Caption font
+                  <select value={st.captions.font ?? ""} disabled={!data.canEdit || busy} onChange={(e) => captionChange({ font: (e.target.value || undefined) as EdlStyle["font"] | undefined, followFont: e.target.value ? undefined : true })}>
+                    <option value="">Same as the text</option>
+                    {FONTS.filter((f) => f.id === st.captions.font || CAPCUT_FONTS.some((c) => c.id === f.id) || THEME_FONTS.includes(f.id)).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                  </select>
+                </label>
+                {/* Only where it changes something: a motion caption style draws its own edge, and with the caption box on
+                    every edge draws the same box (lib/studioClips/style.ts captionEdgeChoice, read by the renderer too). */}
+                {captionEdgeChoice(st) && (
+                  <div className="cbb-field">
+                    <span>Caption edge</span>
+                    <div className="cal2-seg" role="radiogroup" aria-label="Caption edge">
+                      {([["none", "Soft shadow"], ["outline", "Outline"], ["plain", "None"]] as const).map(([id, label]) => {
+                        const on = captionEdgeChoice(st) === id;
+                        return <button key={id} type="button" role="radio" aria-checked={on} className={on ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => captionChange({ textBox: id })}>{label}</button>;
+                      })}
+                    </div>
+                  </div>
+                )}
                 <label className="cbb-field">Highlight colour
                   <input type="color" value={st.captions.highlight} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveHighlight(e.target.value)} onBlur={(e) => { if (edl.theme) override({ typography: { highlight: e.target.value } }); }} />
                 </label>
@@ -1543,11 +1581,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                   <input type="color" value={st.accent} disabled={!data.canEdit || busy} onPointerDown={beginLive} onFocus={beginLive} onChange={(e) => liveAccent(e.target.value)} onBlur={(e) => { if (edl.theme) override({ color: { accent: e.target.value } }); }} />
                 </label>
                 <small>Used for the call to action, text boxes set to Brand colour, the lower third bar and the progress bar.</small>
-                <div className="cal2-seg" role="radiogroup" aria-label="Text background">
-                  {([["none", "Clean shadow"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
-                  ))}
-                </div>
+                {/* Only where it changes something: a stored cut's live-type lines (Showroom, Mograph) keep the dark pill they
+                    were saved with (lib/studioClips/liveType.ts textBackgroundReach, liveTypeLook). */}
+                {bgReach.any ? (
+                  <div className="cal2-seg" role="radiogroup" aria-label="Text background">
+                    {([["none", "Soft shadow"], ["plain", "None"], ["outline", "Outline (CapCut)"], ["dark", "Dark box"], ["light", "Light box"], ["accent", "Brand colour"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={st.textBox === id} className={st.textBox === id ? "on" : ""} disabled={!data.canEdit || busy} onClick={() => styleChange({ textBox: id })}>{label}</button>
+                    ))}
+                  </div>
+                ) : <small>This look draws its own text background.</small>}
+                {bgReach.any && !bgReach.lines && <small>The text lines in this look keep their own background.</small>}
               </div>
               <div className="ov-card">
                 <b>Brand style and templates</b>

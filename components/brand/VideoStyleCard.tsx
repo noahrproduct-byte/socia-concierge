@@ -6,7 +6,8 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "@/components/system";
-import { FONTS, FONT_LABEL, LOGO_SPOTS, type VideoStyle } from "@/lib/videoStyle";
+import { FONTS, FONT_LABEL, LOGO_SPOTS, fontMatchOf, withFontMatch, type VideoStyle } from "@/lib/videoStyle";
+import { fontMatchLine } from "@/lib/studioClips/fontMatch";
 
 const SPOT_LABEL: Record<string, string> = {
   "top-left": "Top left", "top-right": "Top right", "top-center": "Top centre", "bottom-left": "Bottom left",
@@ -119,6 +120,16 @@ export default function VideoStyleCard({ initial, canEdit, connected }: { initia
           </select>
         </Field>
       </div>
+      {(() => {
+        // The editor face your words are set in (lib/studioClips/fontMatch.ts fontMatchLine), and where it is used: new
+        // edited videos from a brief when no brand style is set (no brand preset, no approved style sheet) and no reference
+        // video is added; not a brief that keeps the whole video, not every new cut.
+        // "Font" when the read named one the editor has, "Closest editor font" otherwise, with why. Those cuts draw the
+        // face only, so a weight is reported as read, never as drawn. Worked out again as you change the type family or
+        // the words below.
+        const m = fontMatchOf(withFontMatch(draft));
+        return <small className="br-note">{fontMatchLine(m)} {m.reason}</small>;
+      })()}
       <Field label="How your words look"><Textarea rows={2} maxLength={300} value={id.type} disabled={!canEdit} onChange={(e) => set({ type: e.target.value })} /></Field>
       <Field label="Characters" optional><Textarea rows={2} maxLength={300} value={id.characters} disabled={!canEdit} placeholder="None" onChange={(e) => set({ characters: e.target.value })} /></Field>
       <Field label="The stage" optional hint="The fixed frame your videos are built on."><Textarea rows={2} maxLength={300} value={id.stage} disabled={!canEdit} placeholder="None" onChange={(e) => set({ stage: e.target.value })} /></Field>

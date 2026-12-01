@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingsInForce, voiceLengthAsk, DEFAULT_CREATIVE, asksText, aspectSize, composeBrief, creativeSummary, recommend, themePatch, withRecommendation, type Creative, type CreativeKey } from "./creative";
+import { settingsInForce, voiceLengthAsk, DEFAULT_CREATIVE, asksText, aspectSize, composeBrief, creativeSummary, recommend, themePatch, withRecommendation, wantsPictures, type Creative, type CreativeKey } from "./creative";
 import { THEMES } from "./themes";
 import { setThemeOverride, applyTheme, resolveTheme } from "./themes/apply";
 import type { Edl } from "./types";
@@ -129,5 +129,61 @@ describe("the voiceover's length in the brief (the 11 second cut under a 23 seco
   it("says nothing when the person chose the length, or there is no real script", () => {
     expect(voiceLengthAsk(script, 15)).toBe("");
     expect(voiceLengthAsk("warm and calm")).toBe("");
+  });
+});
+
+describe("graphics are never switched from words (Noah, 2026-11-30)", () => {
+  const rec = (input: Parameters<typeof recommend>[0]) => recommend(input);
+  const g = (input: Parameters<typeof recommend>[0], mine: Partial<Creative> = {}) => settingsInForce(recommend(input).creative, mine).graphics;
+  const ON_WORDS = ["Add graphics.", "add some icons", "Add a chart of our sales.", "Add pictures of the places I mention.", "Add text and graphics.", "Some icons on the key points.", "Make it fast with animated graphics.", "Animate the numbers.", "Use motion graphics.", "Lots of motion graphics, fast."];
+  const OFF_WORDS = ["No graphics.", "no graphics please", "Without any graphics.", "I don't want graphics.", "I don’t want any animations.", "Add captions, no graphics.", "Lots of graphics but no animations."];
+  it("start off for a new cut", () => {
+    expect(DEFAULT_CREATIVE.graphics).toBe("off");
+    expect(g({})).toBe("off");
+    expect(g({ prompt: "Make it fun." })).toBe("off");
+    expect(wantsPictures({ graphics: g({ prompt: "Make it fun." }) }, true)).toBe(false);
+  });
+  it("words that ask for graphics never turn them on, in the person's prompt or SOCIA's", () => {
+    for (const ask of ON_WORDS) {
+      for (const promptBy of ["person", "socia"] as const) {
+        const r = rec({ prompt: ask, promptBy });
+        expect(r.creative.graphics, ask).toBeUndefined();
+        expect(r.reasons.join(" "), ask).not.toMatch(/graphics/i);
+        expect(g({ prompt: ask, promptBy }), ask).toBe("off");
+      }
+    }
+    expect(wantsPictures({ graphics: g({ prompt: "Add graphics.", promptBy: "person" }) }, true)).toBe(false);
+  });
+  it("words that refuse graphics never turn them off: the control and a chosen style stand", () => {
+    for (const ask of OFF_WORDS) {
+      const r = rec({ prompt: ask, promptBy: "person" });
+      expect(r.creative.graphics, ask).toBeUndefined();
+      expect(r.reasons.join(" "), ask).not.toMatch(/graphics/i);
+      expect(g({ prompt: ask, promptBy: "person" }, { graphics: "some" }), ask).toBe("some");
+      expect(g({ prompt: ask, promptBy: "person", style: "fast_explainer" }), ask).toBe("lots");
+    }
+  });
+  it("the graphics control turns them on, and off, whatever the words say", () => {
+    expect(g({ prompt: "Make it fun." }, { graphics: "some" })).toBe("some");
+    expect(g({ prompt: "Make it fun." }, { graphics: "lots" })).toBe("lots");
+    expect(g({ prompt: "Lots of motion graphics, fast." }, { graphics: "off" })).toBe("off");
+    expect(wantsPictures({ graphics: g({}, { graphics: "some" }) }, true)).toBe(true);
+  });
+  it("a chosen style or direction with graphics turns them on; one without leaves them off", () => {
+    // fast_explainer and talking_head_graphics animate lots, tutorial subtly, talking_head_story and pov_sketch not at all (editDirection.ts BY_STYLE).
+    expect(g({ style: "fast_explainer" })).toBe("lots");
+    expect(g({ style: "talking_head_graphics" })).toBe("lots");
+    expect(g({ style: "tutorial" })).toBe("some");
+    expect(g({ style: "talking_head_story", prompt: "Add graphics.", promptBy: "person" })).toBe("off");
+    expect(g({ style: "pov_sketch" })).toBe("off");
+    expect(rec({ style: "fast_explainer" }).reasons).toContain("Pace, focus and graphics from the style you chose in Ask SOCIA.");
+    // The person's own control still wins over the style.
+    expect(g({ style: "fast_explainer" }, { graphics: "off" })).toBe("off");
+  });
+  it("the other word rules still read the prompt", () => {
+    const r = rec({ prompt: "Fast, cinematic, no captions, add graphics.", promptBy: "person" });
+    expect(r.creative).toMatchObject({ pace: "fast", colour: "cinematic", captions: "off" });
+    expect(r.creative.graphics).toBeUndefined();
+    expect(r.reasons).toEqual(["From your prompt: a fast pace, a cinematic look, no captions."]);
   });
 });

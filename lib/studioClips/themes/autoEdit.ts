@@ -1,8 +1,8 @@
 // The auto-edit a theme makes from the raw footage, on top of applyTheme:
 //   1. captions on where there is speech;
 //   2. dead air trimmed out of speech at the theme's threshold;
-//   3. the strongest spoken line pulled to the front as the hook, with the
-//      theme's title treatment (never invented: it is a sentence that was said);
+//   3. the strongest spoken line pulled to the front as the hook (the shots
+//      move; no line is written on screen for it);
 //   4. B-roll cut to the theme's pacing (long silent shots trimmed, nothing
 //      shorter than a usable cut);
 //   5. on the talking-head themes, B-roll laid over the speech so the voice
@@ -20,14 +20,11 @@ import { findTakes } from "../takes";
 import { settleCut } from "../cutCheck";
 import { muteSilentShots, shotSoundNote } from "../shotSound";
 import { cutSpeaks } from "@/lib/music/taste";
-import type { BrollItem, BuildSource, ClipStory, Edl, EdlSegment, EdlText, TranscriptWord } from "../types";
+import type { BrollItem, BuildSource, ClipStory, Edl, EdlSegment, TranscriptWord } from "../types";
 import { MIN_CUT_SEC } from "../tracks";
-import { TEXT_PRESETS, fitLine, isTextPresetId, type TextPresetId } from "@/lib/textPresets";
 import type { Theme } from "./schema";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** A line that starts mid-sentence (the clip was cut there) still opens with a capital. */
-const capital = (s: string) => s.replace(/^\s*\p{Ll}/u, (c) => c.toUpperCase());
 /** Air kept either side of a trimmed pause, so words never clip. */
 const AIR_SEC = 0.15;
 /** The most words a hook line may run. */
@@ -106,8 +103,13 @@ export function detectHook(edl: Pick<Edl, "segments">, words: AutoEditContext["w
   return fallback;
 }
 
-/** The hook's sentence as its own cut at the front, the rest of its shot following; the opening line takes the words. */
-export function pullHookToFront(edl: Edl, hook: Hook, titlePreset: TextPresetId): Edl {
+/**
+ * The hook's sentence as its own cut at the front, the rest of its shot following. It moves shots and writes no
+ * words: the lines on screen are the ones the cut already has (Noah's decision 3, 2026-11-29: no opening headline
+ * added to every video; when the direction is open the editing model decides, not a rule). Until 2026-11-30 every
+ * theme with a hook copied the spoken hook onto the screen as an opening line whenever the cut had none.
+ */
+export function pullHookToFront(edl: Edl, hook: Hook): Edl {
   const s = edl.segments[hook.segmentIndex];
   if (!s) return edl;
   const a = r2(Math.max(s.in, hook.start - 0.08)), b = r2(Math.min(s.out, hook.end + AIR_SEC));
@@ -119,13 +121,10 @@ export function pullHookToFront(edl: Edl, hook: Hook, titlePreset: TextPresetId)
   const others = edl.segments.filter((_, i) => i !== hook.segmentIndex).map((x) => ({ ...x, role: "body" as const }));
   const segments = [head, ...(hook.segmentIndex === 0 ? [...rest, ...others] : [...others.slice(0, hook.segmentIndex), ...rest, ...others.slice(hook.segmentIndex)])];
   if (segments.length >= 3) segments[segments.length - 1] = { ...segments[segments.length - 1], role: "ending" };
-  // The opening line: the person's own words stay; otherwise the hook, in the theme's title look.
-  const preset = isTextPresetId(titlePreset) ? TEXT_PRESETS[titlePreset] : TEXT_PRESETS.hook_title;
-  const fit = fitLine(capital(hook.text.replace(/[.!]+$/, "")), preset);
-  const line: EdlText = { id: "thook", at: 0, end: r2(Math.min(b - a + 0.4, 3)), text: fit.text, role: "opening", presetId: fit.preset.id, ...(fit.slot ? { slot: fit.slot } : {}), ...(fit.shortened ? { shortened: true as const } : {}) };
+  // An opening line the cut has stays where it is; with none, the lines move with the footage by the hook's length
+  // (as they did before 2026-11-30, when that time was the invented line's).
   const hasOpening = edl.text.some((t) => t.role === "opening" && t.text.trim());
-  // Text that was timed to the shot that moved keeps its place in output time (the hook is added at 0).
-  const text = hasOpening ? edl.text : [line, ...edl.text.map((t) => ({ ...t, at: r2(t.at + (b - a)), end: r2(t.end + (b - a)) }))];
+  const text = hasOpening ? edl.text : edl.text.map((t) => ({ ...t, at: r2(t.at + (b - a)), end: r2(t.end + (b - a)) }));
   return { ...edl, segments, text };
 }
 
@@ -274,12 +273,8 @@ export function autoEdit(edl: Edl, theme: Theme, ctx: AutoEditContext): AutoEdit
   if (theme.pacing.hook) {
     const hook = detectHook(out, ctx.words);
     const alreadyFirst = hook && hook.segmentIndex === 0 && Math.abs(out.segments[0].in - hook.start) < 0.3;
-    if (hook && !alreadyFirst) { out = pullHookToFront(out, hook, theme.typography.titlePreset as TextPresetId); notes.push(`Opens on “${hook.text}”.`); }
-    else if (hook && !out.text.some((t) => t.role === "opening" && t.text.trim())) {
-      const preset = isTextPresetId(theme.typography.titlePreset) ? TEXT_PRESETS[theme.typography.titlePreset] : TEXT_PRESETS.hook_title;
-      const fit = fitLine(capital(hook.text.replace(/[.!]+$/, "")), preset);
-      out = { ...out, text: [{ id: "thook", at: 0, end: r2(Math.min(hook.end - hook.start + 0.4, 3)), text: fit.text, role: "opening", presetId: fit.preset.id, ...(fit.slot ? { slot: fit.slot } : {}) }, ...out.text] };
-    }
+    // The spoken hook opens the cut; the theme never writes it on screen (pullHookToFront).
+    if (hook && !alreadyFirst) { out = pullHookToFront(out, hook); notes.push(`Opens on “${hook.text}”.`); }
   }
   if (theme.motion.alternateZoom) {
     const over = overlayBroll(out, ctx.words, theme.motion.brollSec);

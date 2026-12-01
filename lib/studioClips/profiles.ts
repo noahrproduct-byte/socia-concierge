@@ -6,7 +6,7 @@
 // told (analysis.ts). They are starting points: the person can make the cut
 // again in another style. Pure, unit-tested (profiles.test.ts).
 
-import { asHookPair, asStepLabel, becomesStepLabel } from "@/lib/textPresets";
+import { asStepLabel, becomesStepLabel } from "@/lib/textPresets";
 import { findMistakes } from "./speech";
 import { findTakes } from "./takes";
 import type { EdlText, TranscriptWord } from "./types";
@@ -40,7 +40,7 @@ export const EDIT_STYLES: Record<EditStyleId, EditStyle> = {
     summary: "The finished thing first, the making in order, the real sound of the work, one designed line of text, the finished thing again.",
     pacing: { openerMaxSec: 5, silentMaxSec: 5, followMaxSec: 3, speechMaxSec: 10, endingMinSec: 1.5, averageCutSec: [1, 4] },
     joins: "dissolve", speech: "tight", text: "hook",
-    prompt: "Food and process, the way the food Reels that work are cut. Either ONE satisfying action shown whole (a slice pulled, a cheese pull, the knife through a crust: one or two shots, never chopped up), or a process: open on the finished thing for 1 to 2 seconds, then the making in the order it happens, one step a shot, slow steps may hold while the end speeds up, and close on the finished thing again from a different moment. Steps filmed from a camera that doesn't move can follow each other as jump cuts at least 1 second apart, so the dish builds up like stop motion. Keep the real sound of the work. Text: at most two text moments in the whole video, never a label on every shot and no reaction line: the hook in the shape the text rule gives, naming the dish or the moment, and optionally one closing line on the payoff.",
+    prompt: "Food and process, the way the food Reels that work are cut. Either ONE satisfying action shown whole (a slice pulled, a cheese pull, the knife through a crust: one or two shots, never chopped up), or a process: open on the finished thing for 1 to 2 seconds, then the making in the order it happens, one step a shot, slow steps may hold while the end speeds up, and close on the finished thing again from a different moment. Steps filmed from a camera that doesn't move can follow each other as jump cuts at least 1 second apart, so the dish builds up like stop motion. Keep the real sound of the work. Text: at most two text moments in the whole video, never a label on every shot and no reaction line: a hook line only when the text rule says one helps, naming the dish or the moment, and optionally one closing line on the payoff.",
   },
   talking: {
     id: "talking", label: "Talking to camera",
@@ -76,21 +76,12 @@ export const EDIT_STYLES: Record<EditStyleId, EditStyle> = {
  * On-screen words as this edit's style sets them: in a label style (food and
  * process, calm) the opening and middle lines become small Step Labels, on one
  * line and shortened only at a whole word; calls to action keep their label.
+ * Other styles leave the lines as written: until 2026-11-29 a one-line opening
+ * was split into a Hook Pair (a bold line over a big italic serif word), which
+ * put a decorative face on every new cut and changed the words' line breaks.
  */
 export function textForStyle<E extends { editStyle?: unknown; text: EdlText[]; style?: { textBox?: string } | null }>(edl: E): E {
-  if (styleOf(edl.editStyle).text !== "labels") {
-    // The clean look: a one-line opening title is set as a Hook Pair (bold line, big italic key word).
-    if (edl.style?.textBox === "outline") return edl;
-    let changed = false;
-    const text = edl.text.map((t) => {
-      if (t.role !== "opening" || (t.presetId ?? "hook_title") !== "hook_title") return t;
-      const pair = asHookPair(t.text);
-      if (!pair) return t;
-      changed = true;
-      return { ...t, text: pair, presetId: "hook_pair" as const };
-    });
-    return changed ? { ...edl, text } : edl;
-  }
+  if (styleOf(edl.editStyle).text !== "labels") return edl;
   const text = edl.text.map((t) => {
     if (!becomesStepLabel(t.presetId ?? (t.role === "cta" ? "callout_box" : "caption_bar"))) return t;
     const l = asStepLabel(t.text);

@@ -50,3 +50,56 @@ export function wholeAsk(a: { prompt: string | null | undefined; expanded?: stri
   const alone = !a.expanded?.trim() && !a.chosen?.trim() && !a.guide?.trim();
   return alone ? intent : { ...intent, keepWhole: false };
 }
+
+/** A word: letters and digits, with an inner apostrophe ("don't", "Salvo's"). */
+const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+
+/**
+ * The person's own on-screen lines, as they wrote them (Noah's editor brief, 2026-11-29). A line whose words are the
+ * words of a line the person put in quotes in their request ("Put "day 1 of 30" on screen"), all of them in order and
+ * no others, gets each word back as they spelled it, whatever a later step did to it (its case changed, a two-line
+ * split): their own letters. A line that shares only some words with a quoted line is SOCIA's and is never re-cased
+ * ("fresh" stays "fresh" when they quoted "Fresh pizza daily").
+ * No case is read from the request (Noah, 2026-11-30: no rule changes case from words in a brief). Only words change:
+ * the line's punctuation and quote marks stay, no word is added, removed or cut short, and a line break the person's
+ * line doesn't have between two words becomes a space.
+ *
+ * A line SOCIA wrote is left exactly as it is, even when its words also appear unquoted in the request ("Make a
+ * video about FRESH PIZZA" leaves SOCIA's "fresh pizza" alone): only quoted text is the person's line. `brief` is the
+ * person's own request only (askedOf in lib/studioClips/briefParts.ts), never SOCIA's version of the prompt, its
+ * guidance or the account's style lines. Pure.
+ */
+export function keepBriefWords<T extends { text: string }>(lines: T[], brief: string | null | undefined): T[] {
+  const b = (brief ?? "").trim();
+  if (!b || !lines.length) return lines;
+  const quoted = briefQuotedLines(b);
+  if (!quoted.length) return lines;
+  return lines.map((l) => {
+    const words = l.text.match(WORD) ?? [];
+    if (!words.length) return l;
+    // One of the person's quoted lines, whole: the same words, in order, and no others. A line that only shares some
+    // words with a quoted line (a word of it, a part of it) is SOCIA's and stays as it is.
+    const key = (w: string) => w.toLocaleLowerCase();
+    const hit = quoted.find((q) => { const qw = q.match(WORD) ?? []; return qw.length === words.length && qw.every((w, i) => key(w) === key(words[i])); });
+    if (!hit) return l;
+    const theirs = hit.match(WORD) ?? [];
+    // What sits between the person's words: a line break there is their own.
+    const gaps = hit.split(WORD).slice(1, -1);
+    let k = 0;
+    const parts = l.text.split(/([\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*)/u);
+    const text = parts.map((p, i) => {
+      if (i % 2 === 1) return theirs[k++];
+      // A separator between two words: the line's own, except a line break the person's line doesn't have.
+      const between = i > 0 && i < parts.length - 1;
+      return between && /\n/.test(p) && !/\n/.test(gaps[(i - 2) / 2] ?? "") ? p.replace(/\s*\n\s*/g, " ") : p;
+    }).join("");
+    return text === l.text ? l : { ...l, text };
+  });
+}
+
+/** The lines the person wrote in the brief: the words they put in quotes, 1 to 120 characters each. Pure. */
+export function briefQuotedLines(brief: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const m of (brief ?? "").matchAll(/["“]([^"“”]{1,120})["”]/g)) { const t = m[1].trim(); if (/[\p{L}\p{N}]/u.test(t)) out.push(t); }
+  return out;
+}

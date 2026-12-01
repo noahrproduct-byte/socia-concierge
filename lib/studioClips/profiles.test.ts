@@ -72,11 +72,12 @@ describe("on-screen words by style (Noah's caption taste, 2026-11-12)", () => {
   it("keeps the designed hook on every style, food and calm included", () => {
     for (const id of ["process", "calm", "talking", "demo", "energetic"] as const) expect(textForStyle({ editStyle: id, text }).text).toEqual(text);
   });
-  it("sets a one-line opening title as a Hook Pair in the clean look, never in the outline look", () => {
-    // Build 9d78cf7f (2026-11-12): "fresh out of the oven" came out as a plain title.
+  it("leaves a one-line opening title as written: no Hook Pair split by default (2026-11-29)", () => {
+    // Until 2026-11-29 "fresh out of the oven" became "fresh out of the / oven" in a big italic serif on every new cut.
     const plain = [{ id: "t1", at: 0, end: 2.5, text: "fresh out of the oven", role: "opening" as const, presetId: "hook_title" as const }];
-    expect(textForStyle({ editStyle: "process", text: plain, style: { textBox: "none" } }).text[0]).toMatchObject({ text: "fresh out of the\noven", presetId: "hook_pair" });
+    expect(textForStyle({ editStyle: "process", text: plain, style: { textBox: "none" } }).text).toEqual(plain);
     expect(textForStyle({ editStyle: "process", text: plain, style: { textBox: "outline" } }).text).toEqual(plain);
+    // The Hook Pair is still there for a person or a theme to pick.
     expect(asHookPair("the first slice of the day")).toBe("the first slice of the\nday");
     expect(asHookPair("wait for it")).toBe("wait\nfor it");
     expect(asHookPair("hot")).toBeNull();

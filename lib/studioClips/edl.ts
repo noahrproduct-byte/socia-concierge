@@ -3,7 +3,7 @@
 // in Phase B, so the guide and the preview can never disagree.
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine } from "@/lib/textPresets";
+import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, presetForRole } from "@/lib/textPresets";
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
@@ -236,7 +236,12 @@ export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>,
   return total;
 }
 
-export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number } } = {}): { edl: Edl; warnings: string[] } {
+/**
+ * The model's or the person's cut, bounded. `fresh`: the lines are new ones SOCIA just wrote (a build), so a line with
+ * no look gets the plain look for a new line (presetForLine). Otherwise (a save) a line with no look keeps the one it
+ * renders with today (presetForRole, the renderer's own rule), so a stored line never changes look on save.
+ */
+export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?: { min: number; max: number }; fresh?: boolean } = {}): { edl: Edl; warnings: string[] } {
   const byId = new Map(clips.map((c) => [c.id, c]));
   const warnings: string[] = [];
   const target = opts.targetSec ?? (raw.targetSec && raw.targetSec.min > 0 && raw.targetSec.max >= raw.targetSec.min ? { min: Math.round(raw.targetSec.min), max: Math.round(raw.targetSec.max) } : EDL_DEFAULTS.targetSec);
@@ -285,7 +290,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const at = r2(clamp(t.at ?? 0, 0, Math.max(0, total - 0.5)));
       const end = r2(clamp(t.end ?? at + 2.5, at + 0.5, total || at + 2.5));
       const role = (ROLES.has(t.role ?? "") ? t.role : at < 1 ? "opening" : "mid") as EdlText["role"];
-      const fit = fitLine(t.text, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : presetForLine(role, t.text));
+      const fit = fitLine(t.text, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, t.text) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
@@ -397,6 +402,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
   if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
+  // A cut built with the clean default keeps saying so (lib/studioClips/types.ts textLook); a stored cut never gains it.
+  if (edited.textLook === "clean") r.edl.textLook = "clean";
   return r;
 }
 

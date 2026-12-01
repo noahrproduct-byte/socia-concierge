@@ -17,7 +17,7 @@
 //     "understand" and "brief" routes, which count on the plan as they do
 //     there), then quickLook.
 // Either way the look goes on, the music the person picked goes in with the
-// cuts on its beat, the graphics its own words support are placed
+// cuts on its beat, the graphics (when the control or a chosen style turns them on) are placed
 // (lib/studioClips/scenes.ts), and the video is rendered in this browser and
 // watched (components/studio/renderBuild.ts). ClipsStudio owns the uploads.
 // Every step shows what was really measured; a step with nothing to report
@@ -67,7 +67,7 @@ import type { LibraryClip } from "@/lib/studioClips/library";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES } from "@/lib/studioClips/style";
 import { ASPECTS, TRANSITIONS } from "@/lib/studioClips/types";
 import {
-  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch,
+  COLOURS, DURATIONS, FOCUSES, GRAPHICS, MUSIC_MODES, PACES, aspectLabel, aspectSize, composeBrief, voiceLengthAsk, creativeSummary, durationLabel, recommend, settingsInForce, styleSettings, themePatch, wantsPictures,
   type Creative, type CreativeKey,
 } from "@/lib/studioClips/creative";
 import { renderBlocker, renderBuild } from "./renderBuild";
@@ -562,7 +562,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       const ask = choice.prompt.trim();
       const anyWords = Object.values(wordsById).some((w) => w?.length);
       // Pictures of what is being talked about, and of what the person asked for.
-      if (scenes && anyWords) {
+      if (wantsPictures(choice.creative, anyWords)) {
         setStep("Drawing the pictures");
         const res = await call(`/api/studio/builds/${id}/visuals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: made, prompt: choice.creative.graphics === "lots" ? `${ask} Animated text and graphics on the key points.`.trim() : ask, wanted: choice.fx }) });
         const j = await json(res);
@@ -749,7 +749,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const fxBox = (disabled: boolean) => (
     <details className="qe-fx" open={fxPick.length > 0 || undefined}>
-      <summary>Motion effects <span>{fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
+      <summary>Motion effects <span>{!scenesOn ? "None. Set Animated graphics to A few or Lots to use them." : fxPick.length ? `${fxPick.length} picked: ${fxPick.map((id) => SCENE_FX[id].label.toLowerCase()).join(", ")}` : "SOCIA picks. Press to choose your own."}</span></summary>
       <EffectTiles on={fxPick} disabled={disabled || !scenesOn} onPress={toggleFx} />
       <small>Pick up to four. Each is used once, on the moment it fits best. Pick none and SOCIA decides.</small>
     </details>

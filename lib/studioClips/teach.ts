@@ -24,18 +24,21 @@ export function siteName(url: string | null | undefined): string {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : "";
 }
 
-/** An ending card, bounded; null when it has nothing to say. */
+/** An ending card, bounded; null when it has nothing to say. Its look is kept when it is one there is; absent stays absent. */
 export function cleanEndCard(v: unknown): EndCard | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
-  const card = { location: clip(o.location, LIMITS.location), cta: clip(o.cta, LIMITS.cta), site: clip(o.site, LIMITS.site) };
+  const card: EndCard = { location: clip(o.location, LIMITS.location), cta: clip(o.cta, LIMITS.cta), site: clip(o.site, LIMITS.site), ...(o.look === "style" || o.look === "bold" ? { look: o.look } : {}) };
   return card.location || card.cta || card.site ? card : null;
 }
 
-/** The size of one line of the ending card so it fits the frame: its own size, or smaller for longer words. */
-export function endLineSize(text: string, base: number, frameWidth: number): number {
-  // Anton's capitals average under half their height wide; 0.46 keeps a margin.
-  const fit = (frameWidth * 0.82) / Math.max(1, Array.from(text).length * 0.46);
+/**
+ * The size of one line of the ending card so it fits the frame: its own size, or smaller for longer words.
+ * `perChar`: how wide a letter is in ems; Anton's capitals average under half their height wide (0.46 keeps a margin),
+ * a heavy sans in mixed case about 0.62.
+ */
+export function endLineSize(text: string, base: number, frameWidth: number, perChar = 0.46): number {
+  const fit = (frameWidth * 0.82) / Math.max(1, Array.from(text).length * perChar);
   return Math.round(Math.min(base * (frameWidth / 1080), fit));
 }
 

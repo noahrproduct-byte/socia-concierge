@@ -113,14 +113,15 @@ describe("applyHouseStyle", () => {
     expect(addr.changes.filter((c) => c.rule === "cta")).toHaveLength(0);
   });
 
-  it("puts the opening line on the first frame and asks for one when it is missing, never inventing it", () => {
+  it("puts an opening line the cut has on the first frame; a cut without one is left without one, and no note asks for one", () => {
     const base2 = edl([seg("s1", "a", 0, 3, { role: "opener" }), seg("s2", "b", 0, 3, { role: "ending" })], "product_ab");
     const late = applyHouseStyle({ ...base2, text: [line("t1", 1.2, 3, "Which one would you take?", "opening")] }, [clip("a", 10), clip("b", 10)]);
     expect(late.edl.text[0].at).toBe(0);
     expect(late.changes.map((c) => c.rule)).toContain("opening");
     const none = applyHouseStyle(base2, [clip("a", 10), clip("b", 10)]);
     expect(none.edl.text).toEqual([]);
-    expect(none.edl.notes.some((n) => /opening line/.test(n))).toBe(true);
+    // Whether a cut needs an opening line is the edit's decision (Noah, 2026-11-29), never a nag in the notes.
+    expect(none.edl.notes.some((n) => /opening line/i.test(n))).toBe(false);
     expect(none.changes).toEqual([]);
     // a one-take skit may open on a visual setup instead
     const skit = applyHouseStyle(edl([seg("s1", "a", 0, 8, { role: "opener" })], "one_take_skit"), [clip("a", 10)]);

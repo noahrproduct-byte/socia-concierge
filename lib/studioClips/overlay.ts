@@ -10,7 +10,7 @@
 // Pure.
 import type { EdlText } from "./types";
 import { DEFAULT_STYLE, type EdlStyle } from "./style";
-import { TEXT_PRESETS, charCount, presetForRole, type TextPreset } from "@/lib/textPresets";
+import { TEXT_PRESETS, charCount, presetForLine as plainPreset, type TextPreset } from "@/lib/textPresets";
 
 export const MAX_OVERLAY_CHARS = 60;
 export const MAX_OVERLAYS = 4;
@@ -56,12 +56,13 @@ export function humanText(raw: string): string | null {
 
 
 /**
- * The preset SOCIA puts a line in: the one for its role (an opening line is a
- * Hook Title, an ask a Callout Box, the rest a Caption Bar), or the roomier
- * Caption Bar when the words don't fit that preset's limit.
+ * The preset SOCIA puts a line in: the plain one for its role (an opening line
+ * is a Hook Title, the rest, an ask included, a Caption Bar), or the roomier
+ * Caption Bar when the words don't fit that preset's limit. No boxed label by
+ * default (2026-11-29).
  */
 export function presetForLine(role: EdlText["role"], text: string): TextPreset {
-  const p = presetForRole(role);
+  const p = plainPreset(role);
   return charCount(text) <= p.maxChars ? p : TEXT_PRESETS.caption_bar;
 }
 
@@ -115,11 +116,12 @@ export function placeOverlays(lines: OverlayLine[], durationSec: number): EdlTex
 
 /**
  * The look for text SOCIA adds: the brand's saved look when it has one;
- * otherwise a clean sans in the plain creator style, white on a dark box, or
- * dark on a white box when the footage itself is dark. The ask's box is
- * near-black, never a bright brand-ish colour SOCIA would be making up.
+ * otherwise the clean default, white sans with a soft shadow and no box, on
+ * any footage (until 2026-11-29 a dark or light box went behind the words).
+ * `brightness` is kept for callers; the soft shadow reads on dark and bright
+ * footage alike.
  */
 export function overlayStyle(args: { preset: EdlStyle | null; brightness: "dark" | "ok" | "bright" | null | undefined }): EdlStyle {
   if (args.preset) return args.preset;
-  return { ...DEFAULT_STYLE, font: "inter", accent: "#111111", textBox: args.brightness === "dark" ? "light" : "dark" };
+  return { ...DEFAULT_STYLE };
 }

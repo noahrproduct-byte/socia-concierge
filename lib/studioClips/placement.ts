@@ -7,7 +7,7 @@
 // face. Where no one is found, nothing is moved. Pure.
 import { timeline, FPS } from "./timeline";
 import { sceneSpans, type ScenePlace, type EdlScene } from "./scenes";
-import { DEFAULT_STYLE } from "./style";
+import { LEGACY_STYLE } from "./style";
 import type { Edl, TranscriptWord } from "./types";
 
 /** A band of the frame, top to bottom, as shares of its height (0 = top edge, 1 = bottom edge). */
@@ -76,7 +76,7 @@ export function placeClear(edl: Edl, looks: Look[], words: Record<string, Transc
   // Cards: not as a split screen (the picture moves out of the way) and not behind the person (they stay in front).
   if (edl.scenes?.length && !edl.scenesSplit && !edl.scenesBehind) {
     const spans = sceneSpans(edl, words);
-    const low = (edl.style ?? DEFAULT_STYLE).captions.position === "top";
+    const low = (edl.style ?? LEGACY_STYLE).captions.position === "top";
     const scenes: EdlScene[] = edl.scenes.map((sc) => {
       const sp = spans.find((x) => x.scene.id === sc.id);
       const head = sp ? headAt(looks, sp.from / FPS + 0.5) : null;
@@ -99,7 +99,7 @@ export function placeClear(edl: Edl, looks: Look[], words: Record<string, Transc
   });
   if (moved.lines) out = { ...out, text };
   // Captions: one place for the whole video, so they move only when they would cross the face in most of what was seen.
-  const style = out.style ?? DEFAULT_STYLE;
+  const style = out.style ?? LEGACY_STYLE;
   const band = CAPTION[style.captions.position];
   const heads = looks.flatMap((l) => (l.head ? [l.head] : []));
   if (band && heads.filter((h) => overlap(band, h) > 0.02).length > heads.length / 2) {

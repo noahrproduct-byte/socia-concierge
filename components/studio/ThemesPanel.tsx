@@ -47,6 +47,8 @@ function ThemeCard({ theme, thumb, active, hasOverrides, onPick, disabled }: { t
   const title = theme.sample.title.split("\n");
   const cap = ty.transform === "upper" ? theme.sample.caption.toUpperCase() : theme.sample.caption;
   const pill = ty.pill ? `${theme.color.captionBg}b8` : "transparent";
+  // The edge the preview draws: what the cut would ("plain" is nothing around the words, no shadow and no outline).
+  const capEdge = ty.captionTextBox ?? ty.textBox;
   return (
     <button type="button" role="radio" aria-checked={active} className={`sd-theme${active ? " is-on" : ""}`} disabled={disabled} onClick={onPick}>
       <span className="sd-theme-frame" aria-hidden style={{ background: theme.color.primary }}>
@@ -54,10 +56,10 @@ function ThemeCard({ theme, thumb, active, hasOverrides, onPick, disabled }: { t
         {thumb ? <img src={thumb} alt="" style={{ filter: lookCssFilter(theme.color.grade) }} /> : <span className="sd-theme-blank" />}
         {bars > 0 && <><i className="sd-theme-bar is-top" style={{ height: `${bars * 100}%` }} /><i className="sd-theme-bar is-bottom" style={{ height: `${bars * 100}%` }} /></>}
         {theme.color.grade.vignette > 0 && <i className="sd-theme-vignette" style={{ opacity: theme.color.grade.vignette }} />}
-        <span className="sd-theme-title" style={{ fontFamily: font, fontWeight: ty.weight, color: theme.color.text, textTransform: ty.transform === "upper" ? "uppercase" : "none", letterSpacing: `${ty.letterSpacing}em`, textShadow: ty.textBox === "outline" ? "0 0 2px #000, 0 0 2px #000, 0 1px 2px #000" : "0 1px 6px rgba(0,0,0,0.75)" }}>
+        <span className="sd-theme-title" style={{ fontFamily: font, fontWeight: ty.weight, color: theme.color.text, textTransform: ty.transform === "upper" ? "uppercase" : "none", letterSpacing: `${ty.letterSpacing}em`, textShadow: ty.textBox === "outline" ? "0 0 2px #000, 0 0 2px #000, 0 1px 2px #000" : ty.textBox === "plain" ? "none" : "0 1px 6px rgba(0,0,0,0.75)" }}>
           {title.map((l, i) => <span key={i} style={ty.titlePreset === "hook_pair" && i === title.length - 1 && title.length > 1 ? { fontFamily: familyOf("serif"), fontStyle: "italic", fontWeight: 400, fontSize: "1.5em", textTransform: "none" } : undefined}>{l}</span>)}
         </span>
-        <span className="sd-theme-cap" style={{ fontFamily: font, fontWeight: ty.weight >= 700 ? ty.weight : 700, color: theme.color.text, background: pill, textTransform: ty.transform === "upper" ? "uppercase" : "none", textAlign: ty.align, alignSelf: ty.align === "left" ? "flex-start" : "center", WebkitTextStroke: ty.textBox === "outline" ? "1px #000" : undefined, textShadow: ty.pill ? undefined : "0 1px 5px rgba(0,0,0,0.8)" }}>
+        <span className="sd-theme-cap" style={{ fontFamily: font, fontWeight: ty.weight >= 700 ? ty.weight : 700, color: theme.color.text, background: pill, textTransform: ty.transform === "upper" ? "uppercase" : "none", textAlign: ty.align, alignSelf: ty.align === "left" ? "flex-start" : "center", WebkitTextStroke: !ty.pill && capEdge === "outline" ? "1px #000" : undefined, textShadow: ty.pill || capEdge === "outline" || capEdge === "plain" ? undefined : "0 1px 5px rgba(0,0,0,0.8)" }}>
           {cap.split(" ").map((w, i) => <span key={i} style={i === 1 ? { color: ty.highlight } : undefined}>{w} </span>)}
         </span>
         {theme.layout.progressBar && <i className="sd-theme-progress" style={{ background: theme.color.accent }} />}
@@ -155,7 +157,7 @@ export default function ThemesPanel({ edl, sources, ctx, canEdit, busy, onApply,
       )}
       {compare && <p className="ov-source">{motionOk ? "Point at a theme, or tab to it, to play it." : "Each theme is shown on a frame of your cut."}</p>}
       <p className="ov-source">Picking a theme changes the look only. Re-cut to this theme lets the theme edit the cut as well: the strongest line first, pauses out, its own shot length. Undo takes it back.</p>
-      <p className="ov-source">Every theme keeps to the house style: a line on screen from the first second, captions a few words at a time with the key word coloured, the ask in the post text, and cuts by default outside the fast themes.</p>
+      <p className="ov-source">Every theme keeps to the house style: captions a few words at a time with the key word coloured, the ask in the post text, and cuts by default outside the fast themes.</p>
     </div>
   );
 }

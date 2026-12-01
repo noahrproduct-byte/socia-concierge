@@ -36,8 +36,13 @@ export type FontId = (typeof FONTS)[number]["id"];
 export const THEME_FONTS: readonly FontId[] = ["nunito", "spacemono", "instrument", "playfair", "intertight", "kaushan"];
 export const CAPCUT_FONTS = FONTS.filter((f) => f.id !== "inter" && f.id !== "playfair" && f.id !== "serif" && !THEME_FONTS.includes(f.id));
 
-/** "outline": CapCut's Classic look, white text with a black outline and no box behind it. "none": white text with a soft shadow, the clean look. */
-export type TextBox = "outline" | "dark" | "light" | "accent" | "none";
+/**
+ * "outline": CapCut's Classic look, white text with a black outline and no box behind it. "none": white text with a
+ * soft shadow, the clean look (the stored name predates "plain"). "plain": white text with nothing around it, no
+ * shadow and no outline. "dark", "light", "accent": a box behind the words, only when someone chose one.
+ */
+export type TextBox = "outline" | "dark" | "light" | "accent" | "none" | "plain";
+export const TEXT_BOXES: readonly TextBox[] = ["outline", "dark", "light", "accent", "none", "plain"];
 export type CaptionPosition = "top" | "middle" | "bottom" | "lower";
 export type CaptionSize = "s" | "m" | "l";
 
@@ -121,23 +126,93 @@ export type EdlStyle = {
     highlight: string;
     /** How a page comes in; absent = the caption style's own. */
     animation?: CaptionAnimation;
+    /** The captions' own face; absent = the video's font (cuts saved before captions and text were styled apart). */
+    font?: FontId;
+    /**
+     * The person picked "Same as the text": the captions follow the video's font, through later changes of it (on a new
+     * cut a font change otherwise pins the captions' face, pinCaptionLook). Set only with no `font`.
+     */
+    followFont?: true;
+    /** The captions' own edge (outline, soft shadow or nothing); absent = the video's text background. */
+    textBox?: TextBox;
   };
 };
 
-/** What edits looked like before styles existed: Inter, dark boxes, captions low, the old CTA colour. */
-export const DEFAULT_STYLE: EdlStyle = { font: "inter", accent: "#5b4bd6", textBox: "dark", captions: { position: "bottom", size: "m", box: true, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
+/** The face the captions are set in: their own, else the video's. */
+export const captionFontOf = (s: Pick<EdlStyle, "font" | "captions">): FontId => s.captions.font ?? s.font;
+/** The captions' edge: their own, else the video's text background. */
+export const captionBoxOf = (s: Pick<EdlStyle, "textBox" | "captions">): TextBox => s.captions.textBox ?? s.textBox;
+
+/**
+ * The look every NEW cut starts in (Noah's editor brief, 2026-11-29, "Fix the default on-screen text styling"): a
+ * modern sans, white, a soft shadow for readability, no box behind lines or captions, captions a few words at a time
+ * just under the middle. The same look as the Clean theme (lib/studioClips/themes/clean.json, DEFAULT_THEME_ID). The
+ * captions carry their own face and edge, so changing the lines' font or background never restyles them (brief
+ * section 4). It is written into a new cut when the cut is built; it is never a fallback for stored data
+ * (LEGACY_STYLE is).
+ */
+export const DEFAULT_STYLE: EdlStyle = { font: "montserrat", accent: "#ffffff", textBox: "none", captions: { position: "lower", size: "m", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT, font: "montserrat", textBox: "none" } };
+
+/**
+ * What a STORED cut with no style, or a stored style missing a value, has always drawn as: the pre-styles look, Inter
+ * on dark boxes, captions low in a box, the old CTA colour. A stored cut renders and saves exactly as it did before
+ * the clean default (2026-11-29 ruling on PR #439): every fallback for stored data is this, never DEFAULT_STYLE.
+ */
+export const LEGACY_STYLE: EdlStyle = { font: "inter", accent: "#5b4bd6", textBox: "dark", captions: { position: "bottom", size: "m", box: true, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
+
+/**
+ * The edge a non-motion caption page is drawn with (components/studio/remotion/ClipComposition.tsx CaptionPage):
+ * "box" when the caption box is on (the pill; no shadow, no outline), else the outline, nothing ("plain"), or the
+ * soft shadow (every other edge value, the box looks included, draws the shadow when the box is off). Pure; the
+ * renderer and the Caption edge control both read it, so what is checked is what draws.
+ */
+export function captionEdgeDrawn(s: Pick<EdlStyle, "textBox" | "captions">): "box" | "outline" | "plain" | "shadow" {
+  if (s.captions.box) return "box";
+  const e = captionBoxOf(s);
+  return e === "outline" ? "outline" : e === "plain" ? "plain" : "shadow";
+}
+
+/**
+ * The Caption edge control's state: null when the control would do nothing (a motion caption style draws its own
+ * edge, and with the caption box on every edge draws the same pill), else the choice that matches what is drawn.
+ */
+export function captionEdgeChoice(s: Pick<EdlStyle, "textBox" | "captions">): "none" | "outline" | "plain" | null {
+  if (captionStyle(s.captions.preset).mark === "motion") return null;
+  const drawn = captionEdgeDrawn(s);
+  return drawn === "box" ? null : drawn === "shadow" ? "none" : drawn;
+}
+
+/**
+ * A change to the lines' font or text background on a cut built since 2026-11-29 (`fresh`): the captions keep the
+ * face and edge they are drawn in now, written onto them, so the change never reaches them (brief section 4). A
+ * stored cut is left to its fallback (captions follow the video's font), as it always did. Pure.
+ */
+export function pinCaptionLook(st: EdlStyle, patch: Partial<EdlStyle>, fresh: boolean): Partial<EdlStyle> {
+  if (!fresh || (!patch.font && !patch.textBox)) return patch;
+  const caps = patch.captions ?? st.captions;
+  // Captions the person set to follow the text ("Same as the text") keep following: no face is written onto them.
+  const { font: _f, ...rest } = caps; void _f;
+  const face = caps.followFont && !caps.font ? rest : { ...rest, font: caps.font ?? captionFontOf(st) };
+  return { ...patch, captions: { ...face, textBox: caps.textBox ?? captionBoxOf(st) } };
+}
 
 /** New cuts start in CapCut's Classic look (Noah, 2026-11-02): Montserrat, outlined, no boxes. A brand preset replaces it. */
 export const CAPCUT_STYLE: EdlStyle = { font: "montserrat", accent: "#5b4bd6", textBox: "outline", captions: { position: "bottom", size: "m", box: false, uppercase: false, preset: "classic", highlight: DEFAULT_HIGHLIGHT } };
 
-/** A style with a caption style applied: the style's own font, case, position and box, everything else kept. */
+/**
+ * A style with a caption style applied: the caption style's own font, edge, case, position and box, on the captions
+ * only. The video's font and text background, which the on-screen lines are drawn in, stay as they were (until
+ * 2026-11-29 a caption style rewrote them too, so picking one restyled every line of text).
+ */
 export function withCaptionStyle(style: EdlStyle, id: CaptionStyleId): EdlStyle {
   const d = CAPTION_STYLE_DEFAULTS[id];
   // Every style comes in with its own motion: a page animation set for the style before would otherwise ride along
   // (picking Karaoke kept the last style's bounce). A motion preset also brings its own colour. The person changes both after.
-  const { animation: _a, ...rest } = style.captions; void _a;
-  const captions = d.highlight ? { ...rest, ...d.captions, preset: id, highlight: d.highlight } : { ...rest, ...d.captions, preset: id };
-  return { ...style, font: d.font, textBox: d.textBox, captions };
+  // Every caption style brings its own face, which ends "Same as the text".
+  const { animation: _a, followFont: _ff, ...rest } = style.captions; void _a; void _ff;
+  const own = { font: d.font, textBox: d.textBox };
+  const captions = d.highlight ? { ...rest, ...d.captions, ...own, preset: id, highlight: d.highlight } : { ...rest, ...d.captions, ...own, preset: id };
+  return { ...style, captions };
 }
 
 /**
@@ -175,25 +250,34 @@ export const MAX_TEMPLATES = 6;
 export const MAX_VOLUME = 2;
 
 const pick = <T extends string>(v: unknown, allowed: readonly T[], d: T): T => (allowed.includes(v as T) ? (v as T) : d);
+/** Every face a stored style may name (the Hook Pair's serif is a line face, never a whole video's). */
+const FACES: FontId[] = FONTS.filter((f) => f.id !== "serif").map((f) => f.id);
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 
-/** A style from anywhere (the browser, stored JSON), bounded; undefined when it isn't one. */
+/**
+ * A style from anywhere (the browser, stored JSON), bounded; undefined when it isn't one. A missing or unknown value
+ * takes the stored-data fallback (LEGACY_STYLE), as it always has, so a stored partial style (a save, a brand preset,
+ * a saved template) keeps the look it had. New cuts are written with every value set (DEFAULT_STYLE), so the
+ * fallback never reaches them.
+ */
 export function sanitizeStyle(v: unknown): EdlStyle | undefined {
   if (!v || typeof v !== "object") return undefined;
   const s = v as Record<string, unknown>;
   const c = (s.captions && typeof s.captions === "object" ? s.captions : {}) as Record<string, unknown>;
   return {
-    font: pick(s.font, FONTS.filter((f) => f.id !== "serif").map((f) => f.id), DEFAULT_STYLE.font),
-    accent: isHex(s.accent) ? s.accent.toLowerCase() : DEFAULT_STYLE.accent,
-    textBox: pick<TextBox>(s.textBox, ["outline", "dark", "light", "accent", "none"], DEFAULT_STYLE.textBox),
+    font: pick(s.font, FACES, LEGACY_STYLE.font),
+    accent: isHex(s.accent) ? s.accent.toLowerCase() : LEGACY_STYLE.accent,
+    textBox: pick<TextBox>(s.textBox, TEXT_BOXES, LEGACY_STYLE.textBox),
     captions: {
-      position: pick<CaptionPosition>(c.position, ["top", "middle", "lower", "bottom"], "bottom"),
-      size: pick<CaptionSize>(c.size, ["s", "m", "l"], "m"),
-      box: typeof c.box === "boolean" ? c.box : true,
+      position: pick<CaptionPosition>(c.position, ["top", "middle", "lower", "bottom"], LEGACY_STYLE.captions.position),
+      size: pick<CaptionSize>(c.size, ["s", "m", "l"], LEGACY_STYLE.captions.size),
+      box: typeof c.box === "boolean" ? c.box : LEGACY_STYLE.captions.box,
       uppercase: typeof c.uppercase === "boolean" ? c.uppercase : false,
       preset: pick<CaptionStyleId>(c.preset, CAPTION_STYLES.map((s) => s.id), "classic"),
       highlight: isHex(c.highlight) ? c.highlight.toLowerCase() : DEFAULT_HIGHLIGHT,
       ...(isCaptionAnimation(c.animation) ? { animation: c.animation } : {}),
+      ...(FACES.includes(c.font as FontId) ? { font: c.font as FontId } : c.followFont === true ? { followFont: true as const } : {}),
+      ...(TEXT_BOXES.includes(c.textBox as TextBox) ? { textBox: c.textBox as TextBox } : {}),
     },
   };
 }

@@ -15,7 +15,7 @@ import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
 import { timeline } from "@/lib/studioClips/timeline";
 import { OUTPUT, type BuildSource, type Edl, type TranscriptWord } from "@/lib/studioClips/types";
 import type { EdlScene } from "@/lib/studioClips/scenes";
-import { DEFAULT_STYLE } from "@/lib/studioClips/style";
+import { LEGACY_STYLE } from "@/lib/studioClips/style";
 
 const URL_ = "/dev-talk.mp4";
 const w = (text: string, s: number, e: number): TranscriptWord => ({ text, startMs: Math.round(s * 1000), endMs: Math.round(e * 1000), confidence: 1 });
@@ -96,7 +96,7 @@ export default function CutoutLab() {
       text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [],
       scenes: [SCENES[kind]], scenesSound: true as const, ...(place === "split" ? { scenesSplit: true as const, scenesFocus: 0.56, ...(skin !== "socia" ? { scenesSkin: skin } : {}) } : behind ? { scenesBehind: true as const } : {}),
       ...(logoOn && logo ? { logo: { src: logo, name: "Your business", corner: true as const, ending: true as const } } : {}),
-      ...(low ? { style: { ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, position: "top" as const } } } : {}),
+      ...(low ? { style: { ...LEGACY_STYLE, captions: { ...LEGACY_STYLE.captions, position: "top" as const } } } : {}),
     };
     return { edl, sources: { talk: source } };
   }, [dur, behind, place, kind, low, logoOn, logo, skin]);

@@ -403,6 +403,13 @@ export type Edl = {
   scenesFocus?: number;
   /** The brand's logo on this cut (a small image kept with the cut): in the corner throughout, and/or on the ending. */
   logo?: EdlLogo;
+  /**
+   * "clean": the cut was built since 2026-11-29 with the clean default (lib/studioClips/newCut.ts asNewCut): a line of
+   * live type (a theme's "letters" entrance) follows the Text background and wraps at whole words, and a change to the
+   * lines' font or background leaves the captions' own. Absent = a stored cut, drawn exactly as before: live-type
+   * lines in a dark pill under the accent rule, captions following the video's font.
+   */
+  textLook?: "clean";
 };
 
 /** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
@@ -451,7 +458,14 @@ export type Voiceover = {
   why?: string;
 };
 
-export type EndCard = { location: string; cta: string; site: string };
+/**
+ * The ending's words, and how they look. `look` "style": the cut's own face, case and edge (its style and theme) and
+ * the brand colour on the ask, the default for cuts built since 2026-11-29 (Noah: endings follow the brand and the
+ * video's style, never one forced look). "bold": big Anton capitals with a black outline, the look every ending had
+ * before, kept for whoever picks it. Absent = "bold", so a stored ending draws as it did.
+ */
+export type EndCard = { location: string; cta: string; site: string; look?: EndCardLook };
+export type EndCardLook = "style" | "bold";
 
 export type EdlBrief = {
   /**
@@ -459,6 +473,11 @@ export type EdlBrief = {
    * may also carry SOCIA's guide and the account's style lines, which were joined on then.
    */
   prompt: string | null; reference: string | null; referenceName: string | null;
+  /**
+   * The person's own words, on cuts made on 2026-11-29, before the four parts, whose `prompt` also carried SOCIA's guide and the style's
+   * lines. Never written now; "Make it again" reads it on those cuts (briefParts.ts storedAskedOf).
+   */
+  asked?: string;
   /** SOCIA's fuller version of what they typed (the prompt improver), when the cut was made from it. Written by SOCIA. */
   expanded?: string;
   /** The settings the person chose for this video, as text: a length, a pace, a direction, the ready-made style they picked, the style sheet they approved. */

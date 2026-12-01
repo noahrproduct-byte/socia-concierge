@@ -188,10 +188,11 @@ const SCHEMA = {
   properties: {
     identity: {
       type: "object", additionalProperties: false,
-      required: ["background", "text", "accent", "key", "font", "type", "logo", "characters", "stage", "formats"],
+      required: ["background", "text", "accent", "key", "font", "fontName", "type", "logo", "characters", "stage", "formats"],
       properties: {
         background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, key: { type: "string" },
         font: { type: "string", enum: [...FONTS] },
+        fontName: { type: "string" },
         type: { type: "string" },
         logo: { type: "object", additionalProperties: false, required: ["spot", "what"], properties: { spot: { type: "string", enum: [...LOGO_SPOTS] }, what: { type: "string" } } },
         characters: { type: "string" }, stage: { type: "string" },
@@ -214,7 +215,8 @@ const SYSTEM = `You describe how one social media account's videos look, so new 
 identity comes ONLY from the own Reels:
 - background, text, accent, key: hex colours, each one of the measured palette. text is the colour of the main words; key is the colour its key words and highlights are set in (often a gold, a yellow or a brand colour); accent is its second colour, used for results and buttons.
 - font: the closest type family: sans, condensed (tall narrow bold letters), serif, rounded, mono, handwritten.
-- type: one or two sentences on how the words look: weight, case, size, where they sit, how a key word is set apart, how words appear.
+- fontName: the font's name only when you can tell it with confidence from the letter shapes (for example "Montserrat"); "" when you can't. Never guess a name.
+- type: one or two sentences on how the words look: weight (light, regular, bold, heavy), width (condensed, normal, wide), case, size, where they sit, how a key word is set apart, how words appear.
 - logo: where the account's logo sits in the frame ("none" when there isn't one) and what it looks like.
 - characters: the recurring characters or illustration style, concretely (for example "a white stick-figure climber with round joints"); "" when there are none.
 - stage: the fixed frame the videos are built on (for example "a navy indoor climbing wall with scattered colourful holds and a grey mat at the bottom"); "" when there isn't one.

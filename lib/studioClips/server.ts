@@ -21,7 +21,7 @@ import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
-import { askedOf, type BriefParts } from "./briefParts";
+import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
 import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
@@ -32,8 +32,11 @@ import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
 import { findTakes, takesNote, type Takes } from "./takes";
 import { settleCut } from "./cutCheck";
 import { SHOT_SOUND_NOTE, muteSilentShots, shotSoundNote } from "./shotSound";
-import { applyTheme, resolveTheme } from "./themes/apply";
-import { DEFAULT_THEME_ID, themeById } from "./themes";
+import { applyTheme, overridesForStyle, resolveTheme } from "./themes/apply";
+import { deepDiff, withOverrides } from "./themes/schema";
+import { DEFAULT_THEME_ID, LEGACY_THEME_ID, themeById } from "./themes";
+import { keepBriefWords } from "./briefIntent";
+import { asNewCut, keepPersonLines } from "./newCut";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
 import { loadTrack } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
@@ -454,7 +457,7 @@ export async function manualBuild(client: Supa, args: { ownerId: string; wsId: s
   edl.captions = null;
   edl.cleanSound = true;
   if (!edl.segments.length) throw new Error("These clips are too short to edit.");
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style)));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: MANUAL_IDX, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -486,7 +489,7 @@ export async function clipBuild(client: Supa, args: { ownerId: string; wsId: str
   edl.captions = clip.transcript?.words?.length ? { source: "transcript" } : null;
   edl.cleanSound = true;
   if (!edl.segments.length) throw new Error("That clip is too short to post.");
-  Object.assign(edl, withDefaultTheme(edl, [toClipForEdl(clip)]));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, [toClipForEdl(clip)])));
   const guide = guideFromEdl(edl, [toClipForEdl(clip)]);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -542,11 +545,13 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   const ordered = [...pool.filter((r) => opp.clipIds.includes(r.id)), ...pool.filter((r) => !opp.clipIds.includes(r.id))];
   const urls = await frameUrls(client, ordered);
   // The cut keeps its editing style, unless this is "make it again in another style".
-  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? askedOf(brief) : null);
+  const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? settingsOf(brief) : null);
   const style = pick?.id ?? row.edl.editStyle ?? "process";
   const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style);
   const forEdl = rows.map(toClipForEdl);
-  const edl = shaped(raw, forEdl, acct, brief ? askedOf(brief) : null, style, pick, Boolean(brief));
+  // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
+  const person = brief ? storedAskedOf(brief) : null;
+  const edl = shaped(raw, forEdl, acct, brief ? settingsOf(brief) : null, style, pick, Boolean(brief), person);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut with that change. Try another option.");
   // A new version keeps the look the cut had (cuts saved before styles were stored had the CapCut look).
   edl.style = row.edl.style ?? CAPCUT_STYLE;
@@ -566,8 +571,11 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // The new cut keeps the theme the old one had (or takes the default), with the person's changes on top of it
   // (their caption style, font and colours used to be dropped by every "make it again"), and stays without
   // captions when they switched them off.
-  Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id, row.edl.theme?.overrides));
+  // A stored cut with no theme takes the theme stored cuts open in (LEGACY_THEME_ID), as it did before the clean default.
+  Object.assign(edl, withDefaultTheme(edl, forEdl, null, row.edl.theme?.id ?? (row.edl.textLook === "clean" ? null : LEGACY_THEME_ID), row.edl.theme?.overrides));
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
+  // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
+  if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -741,7 +749,7 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   edl.captions = usable.some((r) => r.transcript?.words?.length) ? { source: "transcript" } : null;
   edl.cleanSound = true;
   edl.brief = { prompt, reference: null, referenceName: null, ...(args.voiceover ? { voiceover: args.voiceover } : {}) };
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style), { brief: askedOf({ prompt }) }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -766,7 +774,10 @@ export async function buildFromBrief(client: Supa, args: {
   // the pace, the joins and the length are read from their words and the settings they chose; the model is given
   // every part under its own heading. SOCIA's own guidance is never read as a request.
   const parts: BriefParts = { prompt, expanded: args.expanded ?? null, chosen: args.chosen ?? null, guide: args.guide ?? null };
-  const said = askedOf(parts);
+  const said = settingsOf(parts);
+  // The person's own request: the only text keepPersonLines and keepBriefWords read (their quoted lines, word for word
+  // and in their letters), and the words the model is told decide each property.
+  const asked = askedOf(parts);
   const rows = await clipRows(client, project.id);
   const all = rows.filter((r) => r.card && !r.purged_at && r.status !== "expired");
   if (!all.length) throw new Error("SOCIA hasn't understood these clips yet. Run Understand this footage first.");
@@ -785,7 +796,7 @@ export async function buildFromBrief(client: Supa, args: {
   const forEdl = rows.map(toClipForEdl);
   const footageSec = usable.filter((r) => opp.clipIds.includes(r.id)).reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(usable.filter((r) => opp.clipIds.includes(r.id)), acct, prompt, said);
-  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...acct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true);
+  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...acct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
   const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
@@ -807,7 +818,7 @@ export async function buildFromBrief(client: Supa, args: {
     if (grid) { edl.grid = grid; edl.notes = [...edl.notes, `SOCIA laid the opening out as a ${grid.cols} by ${grid.rows} grid of your clips, like the reference.`]; }
   }
   edl.brief = brief;
-  Object.assign(edl, withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), { brief: asked }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -863,9 +874,19 @@ function styleFor(rows: ClipRow[], acct: AccountContext, typed: string | null | 
 const STYLE_NOTE = /^SOCIA edited this as/;
 const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disagree/;
 
-/** The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick` adds the note saying which style and why. */
-function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false): Edl {
-  const edl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+/**
+ * The model's cut made real, in its editing style: validated, paced, held to what Noah taught, then finished. `pick`
+ * adds the note saying which style and why. `asked` is what the pace, the joins and the length are read from
+ * (settingsOf). Lines the person wrote in the brief stay in the cut, whole (lib/studioClips/newCut.ts
+ * keepPersonLines), and keep the brief's exact wording (lib/studioClips/briefIntent.ts keepBriefWords): both read
+ * `person`, the person's own request only (askedOf), never SOCIA's version, its guidance or a style's lines.
+ * Exported for the build tests; pure.
+ */
+export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false, person: string | null = null): Edl {
+  const shapedEdl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl, { fresh: true }).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+  // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
+  const edl = keepPersonLines(shapedEdl, raw.text, person);
+  edl.text = keepBriefWords(edl.text, person);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;
@@ -915,12 +936,12 @@ function finishCut(edl: Edl, forEdl: ClipForEdl[], asked?: string | null, opts: 
 }
 
 /**
- * Every new cut carries the default theme (lib/studioClips/themes DEFAULT_THEME_ID): its look, its joins
- * and its motion, applied the way the editor's Theme strip applies one. A cut made from a brand preset or
- * a reference video keeps that style on top. Until this (2026-11-13) a cut from a brief had no theme at
- * all and rendered plain: no caption look, no motion, every join as the model left it.
+ * Every new cut carries the default theme (lib/studioClips/themes DEFAULT_THEME_ID, Clean since 2026-11-29): its
+ * look, its joins and its motion, applied the way the editor's Theme strip applies one. A cut made from a brand
+ * preset or a reference video keeps that style on top. Until 2026-11-13 a cut from a brief had no theme at all and
+ * rendered plain: no caption look, no motion, every join as the model left it. Exported for the build tests; pure.
  */
-function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle | null, themeId?: string | null, overrides?: NonNullable<Edl["theme"]>["overrides"]): Edl {
+export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle | null, themeId?: string | null, overrides?: NonNullable<Edl["theme"]>["overrides"]): Edl {
   const theme = themeById(themeId ?? edl.theme?.id) ?? themeById(DEFAULT_THEME_ID);
   if (!theme) return edl;
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
@@ -928,12 +949,16 @@ function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: EdlStyle |
   const mine = overrides && Object.keys(overrides).length && themeById(themeId)?.id === theme.id ? { id: theme.id, overrides } : null;
   const resolved = mine ? resolveTheme({ theme: mine }) ?? theme : theme;
   const themed = mine ? { ...applyTheme(edl, resolved, { words }), theme: mine } : applyTheme(edl, theme, { words });
-  return keepStyle ? { ...themed, style: keepStyle } : themed;
+  if (!keepStyle) return themed;
+  // The kept style is recorded on the theme as the person's overrides, so changing the captions later restyles the
+  // captions only and the lines keep this style's font and background (see overridesForStyle).
+  const kept = deepDiff(theme, withOverrides(resolved, overridesForStyle(keepStyle)));
+  return { ...themed, style: keepStyle, theme: { id: theme.id, ...(kept ? { overrides: kept } : {}) } };
 }
 
-async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false): Promise<{ edl: Edl; model: string }> {
+async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null): Promise<{ edl: Edl; model: string }> {
   const first = await make(null);
-  let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed);
+  let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person);
   let model = first.model;
   const len = edlDurationSec(edl);
   // A genre with a short band (a 7 s one-take skit, a 7–14 s food reel) is not "too short".
@@ -941,7 +966,7 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   const floor = Math.min(10, genreMin, footageSec * 0.5);
   if (footageSec >= 6 && len < floor) {
     const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
-    const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed);
+    const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person);
     if (edlDurationSec(second) > len) { edl = second; model = again.model; }
   }
   return { edl, model };
@@ -976,7 +1001,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
-  Object.assign(edl, withDefaultTheme(edl, forEdl));
+  Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl)));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;

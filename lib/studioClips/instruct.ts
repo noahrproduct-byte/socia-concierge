@@ -8,10 +8,10 @@
 // fitted to its preset. Nothing here calls a model. Pure, unit-tested
 // (instruct.test.ts).
 import { z } from "zod";
-import { TEXT_PRESETS, fitLine, isTextPresetId, presetForRole, type TextPresetId } from "@/lib/textPresets";
-import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, type CaptionAnimation, type CaptionPosition, type CaptionSize, type CaptionStyleId, type FontId } from "./style";
-import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type RegenerateDirective, type TransitionKind } from "./types";
-import { applyTheme, setThemeOverride } from "./themes/apply";
+import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
+import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
+import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
+import { applyTheme, captionSizeOverride, resolveTheme, setThemeOverride } from "./themes/apply";
 import { THEMES, isThemeId } from "./themes";
 import { SPEED_MAX, SPEED_MIN } from "./motion";
 import { settleCut } from "./cutCheck";
@@ -44,12 +44,14 @@ export const opSchema = z.discriminatedUnion("op", [
     uppercase: z.boolean().optional(),
     animation: z.enum(CAPTION_ANIMATIONS.map((a) => a.id) as [string, ...string[]]).optional(),
     font: z.enum(FONTS.map((f) => f.id) as [string, ...string[]]).optional(),
+    /** What the font is for: every word on screen (the default when the request doesn't say), the captions only, or the text lines only. */
+    fontFor: z.enum(["all", "captions", "lines"]).optional(),
     box: z.boolean().optional(),
   }),
   z.object({ op: z.literal("text_add"), text: z.string().min(1).max(120), atSec: z.number().min(0).optional(), endSec: z.number().min(0).optional(), slot: z.enum(["top", "middle", "bottom"]).optional(), role: z.enum(["opening", "mid", "cta"]).optional() }),
   z.object({ op: z.literal("text_edit"), index: z.number().int().min(1), text: z.string().min(1).max(120).optional(), atSec: z.number().min(0).optional(), endSec: z.number().min(0).optional(), slot: z.enum(["top", "middle", "bottom"]).optional() }),
   z.object({ op: z.literal("text_remove"), index: z.union([z.number().int().min(1), z.literal("all")]) }),
-  z.object({ op: z.literal("end_card"), cta: z.string().max(40).optional(), location: z.string().max(60).optional(), site: z.string().max(80).optional(), off: z.boolean().optional() }),
+  z.object({ op: z.literal("end_card"), cta: z.string().max(40).optional(), location: z.string().max(60).optional(), site: z.string().max(80).optional(), off: z.boolean().optional(), look: z.enum(["style", "bold"]).optional() }),
   z.object({ op: z.literal("music"), on: z.boolean().optional(), volume: z.number().min(0).max(1).optional(), duck: z.boolean().optional() }),
   z.object({ op: z.literal("lower_third"), name: z.string().max(60).optional(), line: z.string().max(80).optional(), off: z.boolean().optional() }),
   z.object({ op: z.literal("accent"), color: hex }),
@@ -117,7 +119,7 @@ export function describeCut(edl: Edl, clips: InstructClip[]): string {
     `Length ${spans.length ? spans[spans.length - 1].end.toFixed(1) : "0"}s, ${edl.segments.length} cuts.`,
     ...cuts,
     text.length ? `Text lines:\n${text.join("\n")}` : "No text lines.",
-    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${st.font}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
+    `Captions: ${edl.captions && !edl.captionsOff ? "on" : "off"}${st ? ` (style ${st.captions.preset}, size ${st.captions.size}, ${st.captions.position}, highlight ${st.captions.highlight}, font ${captionFontOf(st)}${st.captions.uppercase ? ", uppercase" : ""})` : ""}.`,
     `Theme: ${edl.theme?.id ?? "none"}. Themes available: ${THEMES.map((t) => `${t.id} (${t.name})`).join(", ")}.`,
     `Music: ${edl.soundtrack ? `on, "${edl.soundtrack.name}" at ${Math.round(edl.soundtrack.musicVolume * 100)}%${edl.soundtrack.duck ? ", ducked under speech" : ""}` : "none"}.`,
     `Ending: ${edl.endCard && (edl.endCard.cta || edl.endCard.location) ? `"${edl.endCard.cta}" / "${edl.endCard.location}" / "${edl.endCard.site}"` : "none"}.`,
@@ -146,7 +148,7 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
   };
   const noCut = (ref: number | string) => skipped.push(`there is no cut ${ref} (the cut has ${out.segments.length})`);
   const themed = () => Boolean(out.theme?.id);
-  const styleOf = (e: Edl) => e.style ?? { font: "montserrat" as FontId, accent: "#ffd400", textBox: "outline" as const, captions: { position: "bottom" as CaptionPosition, size: "m" as CaptionSize, box: false, uppercase: false, preset: "classic" as CaptionStyleId, highlight: "#ffd60a" } };
+  const styleOf = (e: Edl): EdlStyle => e.style ?? LEGACY_STYLE;
 
   for (const op of ops) {
     switch (op.op) {
@@ -247,23 +249,36 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
         const patch: Record<string, unknown> = {};
         const caps = { ...cur.captions };
         if (op.preset) { caps.preset = op.preset as CaptionStyleId; patch.captionPreset = op.preset; }
-        if (op.size) { caps.size = op.size; patch.sizeScale = op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1; }
+        if (op.size) { caps.size = op.size; Object.assign(patch, captionSizeOverride(resolveTheme(out), op.size, op.size === "l" ? 1.2 : op.size === "s" ? 0.9 : 1)); }
         if (op.position) { caps.position = op.position as CaptionPosition; patch.captionPosition = op.position; }
         if (op.highlight) { caps.highlight = op.highlight; patch.highlight = op.highlight; }
         if (op.uppercase != null) { caps.uppercase = op.uppercase; patch.transform = op.uppercase ? "upper" : "none"; }
         if (op.animation) { caps.animation = op.animation as CaptionAnimation; patch.captionAnimation = op.animation; }
         if (op.box != null) { caps.box = op.box; patch.pill = op.box; }
+        // The font goes where it was asked for: every word on screen unless the request named the captions or the lines.
+        // Lines only: the captions keep the face they are drawn in now (written onto them), so they don't follow.
         const font = op.font as FontId | undefined;
-        if (font) patch.font = font;
+        const fontFor = op.fontFor ?? "all";
+        let lineFont: FontId | undefined;
+        if (font && fontFor !== "lines") { caps.font = font; patch.captionFont = font; }
+        if (font && fontFor !== "captions") {
+          lineFont = font; patch.font = font;
+          if (fontFor === "lines" && !caps.font) { caps.font = captionFontOf(cur); patch.captionFont = caps.font; }
+          if (fontFor === "lines" && !caps.textBox) { caps.textBox = captionBoxOf(cur); patch.captionTextBox = caps.textBox; }
+        }
         if (!Object.keys(patch).length) { skipped.push("no caption change was named"); break; }
-        out = themed() ? setThemeOverride(out, { typography: patch }, { words }) : { ...out, style: { ...cur, ...(font ? { font } : {}), captions: caps } };
-        done.push(`captions: ${[op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, op.position, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && `font ${FONTS.find((f) => f.id === font)?.label ?? font}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean).join(", ")}`);
+        out = themed() ? setThemeOverride(out, { typography: patch }, { words }) : { ...out, style: { ...cur, ...(lineFont ? { font: lineFont } : {}), captions: caps } };
+        const fontLabel = font ? `${FONTS.find((f) => f.id === font)?.label ?? font}` : "";
+        const capsDone = [op.preset && `style ${op.preset}`, op.size && `size ${op.size === "l" ? "large" : op.size === "s" ? "small" : "medium"}`, op.position, op.highlight && `highlight ${op.highlight}`, op.uppercase != null && (op.uppercase ? "uppercase" : "sentence case"), op.animation && `${op.animation} animation`, font && fontFor === "captions" && `font ${fontLabel}`, op.box != null && (op.box ? "with a box" : "no box")].filter(Boolean);
+        if (capsDone.length) done.push(`captions: ${capsDone.join(", ")}`);
+        if (font && fontFor === "all") done.push(`font ${fontLabel} on every word on screen`);
+        if (font && fontFor === "lines") done.push(`text lines in ${fontLabel}; captions as they were`);
         break;
       }
       case "text_add": {
         const role = op.role ?? (out.text.some((t) => t.role === "opening") ? "mid" : "opening");
         const presetId = role === "opening" && out.theme?.id ? (THEMES.find((t) => t.id === out.theme!.id)?.typography.titlePreset as TextPresetId | undefined) : undefined;
-        const preset = presetId && isTextPresetId(presetId) ? TEXT_PRESETS[presetId] : presetForRole(role);
+        const preset = presetId && isTextPresetId(presetId) ? TEXT_PRESETS[presetId] : presetForLine(role);
         const fit = fitLine(op.text.trim(), preset);
         const total = cutSpans(out).at(-1)?.end ?? 0;
         const at = r2(clamp(op.atSec ?? 0, 0, Math.max(0, total - 0.5)));
@@ -296,8 +311,10 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[]): ApplyR
       }
       case "end_card": {
         if (op.off) { const { endCard: _e, ...rest } = out; void _e; out = rest; done.push("no ending card"); break; }
-        const cur = out.endCard ?? { location: "", cta: "", site: "" };
-        const card = { location: op.location ?? cur.location, cta: op.cta ?? cur.cta, site: op.site ?? cur.site };
+        // A new card on a cut built with the clean default takes the video's own look; a card's look is kept unless one was asked for.
+        const cur: EndCard = out.endCard ?? { location: "", cta: "", site: "", ...(out.textLook === "clean" ? { look: "style" as const } : {}) };
+        const look = op.look ?? cur.look;
+        const card: EndCard = { location: op.location ?? cur.location, cta: op.cta ?? cur.cta, site: op.site ?? cur.site, ...(look ? { look } : {}) };
         out = { ...out, endCard: card };
         done.push(`ending: "${card.cta}"${card.location ? ` in ${card.location}` : ""}${card.site ? `, ${card.site}` : ""}`);
         break;

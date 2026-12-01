@@ -30,6 +30,8 @@
     "highlight": "#f2c25b",
     "titlePreset": "caption_bar",
     "titleAnimation": "letters",
+    "titleRule": true,
+    "titlePill": true,
     "scriptFont": "kaushan"
   },
   "color": {

@@ -7,7 +7,7 @@
 // What it reports is counted from the cut itself, never estimated. Pure,
 // unit-tested (quickEdit.test.ts).
 import { SPLIT_SKINS } from "./splitSkins";
-import { DEFAULT_STYLE, withCaptionStyle, type CaptionStyleId } from "./style";
+import { LEGACY_STYLE, withCaptionStyle, type CaptionStyleId } from "./style";
 /** The caption style each split-screen look is read with (after the Motus style it follows); SOCIA's own keeps the look's captions. */
 const SKIN_CAPTIONS: Partial<Record<SplitSkinId, { preset: CaptionStyleId; highlight?: string }>> = { prop: { preset: "boxed" }, editorial: { preset: "highlight", highlight: "#fe4d2e" }, ember: { preset: "highlight", highlight: "#ff3ab0" }, night: { preset: "pop" } };
 import type { SplitSkinId } from "./splitSkins";
@@ -113,7 +113,7 @@ function finish(cut: Edl, notes: string[], sources: BuildSource[], words: WordsB
   else if (scenes.length && opts.behind) notes.push("The graphics sit behind the person talking, wherever the two cross.");
   // A split-screen look brings its captions with it: the style and colour that look is read with.
   const cap = opts.split && scenes.length ? SKIN_CAPTIONS[opts.skin ?? "socia"] : undefined;
-  const styled = cap ? (() => { const st = withCaptionStyle(rest.style ?? DEFAULT_STYLE, cap.preset); return { ...rest, style: cap.highlight ? { ...st, captions: { ...st.captions, highlight: cap.highlight } } : st }; })() : rest;
+  const styled = cap ? (() => { const st = withCaptionStyle(rest.style ?? LEGACY_STYLE, cap.preset); return { ...rest, style: cap.highlight ? { ...st, captions: { ...st.captions, highlight: cap.highlight } } : st }; })() : rest;
   if (cap) notes.push(`Captions follow the ${SPLIT_SKINS[opts.skin ?? "socia"].label} look.`);
   return { edl: scenes.length ? { ...styled, scenes, ...(opts.sound ? { scenesSound: true as const } : {}), ...(opts.split ? { scenesSplit: true as const, ...(opts.skin && opts.skin !== "socia" ? { scenesSkin: opts.skin } : {}) } : opts.behind ? { scenesBehind: true as const } : {}) } : rest, notes };
 }

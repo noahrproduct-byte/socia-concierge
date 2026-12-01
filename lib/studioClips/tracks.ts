@@ -5,7 +5,7 @@
 import { SCENE_KIND_LABEL, sceneSpans, sceneSummary } from "./scenes";
 import type { Edl } from "./types";
 import { timeline, captionPages } from "./timeline";
-import { DEFAULT_STYLE, captionStyle } from "./style";
+import { LEGACY_STYLE, captionStyle } from "./style";
 import type { TranscriptWord } from "@/lib/transcribe/types";
 
 export type TrackItem = { index: number; start: number; end: number; label: string };
@@ -24,7 +24,7 @@ export function tracksFor(edl: Edl, label: (clipId: string) => string, words: Re
   // The captions as the composition pages them in the cut's caption style (one page per item, by its key).
   const captions: CaptionItem[] = [];
   if (captionsOn && edl.captions) {
-    const spec = captionStyle((edl.style ?? DEFAULT_STYLE).captions.preset);
+    const spec = captionStyle((edl.style ?? LEGACY_STYLE).captions.preset);
     captionPages(edl, words, edl.fps, spec.pageMs, spec.maxWords).forEach((p, index) => {
       const tokens = p.page.tokens.filter((t) => t.text.trim()).map((t) => ({ text: t.text, fromMs: t.fromMs, toMs: t.toMs }));
       const said = tokens.map((t) => t.text.trim());

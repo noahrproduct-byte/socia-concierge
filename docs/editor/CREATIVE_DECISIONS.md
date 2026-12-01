@@ -206,3 +206,143 @@ the one function the server uses to pick a style:
 
 Limits of this cover: it tests the style choice and its notes. It does not test a finished video, and no model
 call is made in it.
+
+## 11. Independent creative properties
+
+Noah, 2026-11-30: captions, headlines, text overlays, end cards, graphics, animations, typography, capitalisation
+and key-word highlighting are independent creative properties. The editing model interprets the person's words;
+the editing engine executes the structured decisions it returns. A request about one property says nothing about
+the others. No keyword detector decides any of them in the cut: the ones for "no text" and for case were removed in
+step S1, the one for graphics (`graphicsFrom`) on 2026-11-30, and nothing replaces them. One older word rule is
+left, outside the cut: `recommend` in `lib/studioClips/creative.ts` still reads a few caption words ("no captions",
+"bold captions", "word by word") into the editor's settings, which the person sees and can change before the cut
+is made (see below).
+
+The rule, as the model reads it: `BRIEF_CUT_RULES` in `lib/studioClips/analysis.ts` (a cut from a brief) and the
+rules of `SYSTEM` in `lib/studioClips/instructModel.ts` (Tell SOCIA). The person's words arrive under "The person's
+own words:" (`partsForModel`, `lib/studioClips/briefParts.ts`) and "The person says:" respectively. Where the
+person says nothing about a property, SOCIA's defaults apply (in Tell SOCIA: the property stays as it is).
+
+What the cut model's structured output can say today, field by field. The model output is `EDL_SCHEMA` in
+`lib/studioClips/analysis.ts` (typed as `RawEdl` in `lib/studioClips/edl.ts`); `validateEdl` and `teachEdit`
+(`lib/studioClips/teach.ts`) map it to the `Edl` in `lib/studioClips/types.ts`.
+
+| Property | Model output field | EDL field | Expressible by the model today |
+|---|---|---|---|
+| Captions (spoken words on screen) | none | `captions`, `captionsOff` | No. `validateEdl` turns captions on whenever the cut has enough speech; the model cannot ask for them off, or for a caption style |
+| Headlines (the opening line) | `text[]` with `role: "opening"` | `text[]` (`EdlText`, role `opening`) | Yes: present or absent, the words, the times. Not its look or place (`presetId`, `slot` are not in the schema; SOCIA picks the preset from the role and the line) |
+| Text overlays (other lines) | `text[]` with `role: "mid"` or `"cta"` | `text[]` | Yes: present or absent, the words, the times. Not look or place, as above |
+| End card | `endCard: { location, cta }` | `endCard` (`EndCard`) | Yes: on (a place or an ask) or off (both ""), and its words, in the letters the model writes. Not its look (`look` is not in the schema); the site always comes from the brand. Case as drawn (`EndCardLayer` in `components/studio/remotion/ClipComposition.tsx`, `endCardDraw` in `lib/studioClips/endCardLook.ts`): a new cut's card (look `"style"`) draws `cta` and `location` as written unless the captions are set to upper case (`style.captions.uppercase`), then in capitals; the site always as written. A stored card (no `look`, so `"bold"`) draws all three in capitals. A theme with the lockup ending draws `cta` as written and `location` in capitals |
+| Graphics (picture cards) | none | `scenes`, `scenesBehind`, `scenesSplit`, `scenesSkin`, `scenesSound` | No. Graphic scenes come from the editor's graphics setting (`Creative.graphics`, `lib/studioClips/creative.ts`), never from the model and never from words. The setting is off for a new cut and comes on only from the graphics control, or from a style or direction the person chose (`styleSettings`, its `animation`: none is off, subtle is a few, lots is lots) |
+| Animations | none (`segments[].transition` is the join between shots, not an animation of text or graphics) | caption animation in `style` and `theme`; scenes always animate | No |
+| Typography (font, size, weight, box) | none (`style` is in `RawEdl` but not in the schema) | `style` (`EdlStyle`), `theme`, text `presetId` | No |
+| Capitalisation | the letters written in `text[].text` and in `endCard` | text `presetId` (a preset may set capitals), `style.captions.uppercase`, end-card look | Partly: the model can write a line and a new cut's end card in the person's case, but a preset can still set a line in capitals, and captions set to upper case set the end card's ask and place in capitals too; the captions' case it cannot set |
+| Key-word highlighting | `emphasis[]` | `emphasis` | Partly: the model suggests words. It cannot turn highlighting off: `[]` still leaves the numbers and names SOCIA adds (`pickEmphasis`). Not which caption style draws them or how, and a caption style that marks each spoken word as it is said still does so |
+
+"Lots of graphics but no animations" (static graphics) is not expressible. The model has no graphics field, and the
+graphics the engine can draw (`EdlScene`, `lib/studioClips/scenes.ts`) are animated cards by design; there is no
+static kind and no motion switch on them. The editor's graphics setting has only off, some and lots.
+
+Graphics are never switched from words (Noah, 2026-11-30). `graphicsFrom` and its patterns were removed from
+`lib/studioClips/creative.ts`: `recommend` no longer reads the prompt for graphics in either direction, and gives no
+"From your prompt" or "From your own words" reason about them. Graphics come only from structured choices: the
+graphics control in the editor (off, a few, lots), or a style or direction the person chose (`styleSettings`, from
+`directionFor` in `lib/studioClips/editDirection.ts`). A sentence about graphics, on or off, stays with the model
+cases below. Not changed here: `recommend` still reads pace, colour, caption, transition, focus and length words
+from the prompt into the editor's settings; the person sees each one with its reason and can change it.
+
+Key-word highlighting, as the code does it now (the same as main; `lib/studioClips/keyWordIdentity.test.ts` checks
+it against main path by path). The model suggests words in `emphasis[]`. On a cut from a brief, `shaped`
+(`lib/studioClips/server.ts`) stores `pickEmphasis` (`lib/studioClips/emphasis.ts`): the model's words that were
+really said in the cut, then numbers (digits, prices, number words) and names (a capitalised word mid-sentence), at
+most about one for every six spoken words and never a filler word. The caption style decides whether and how the
+stored words are drawn (`CaptionPage` in `components/studio/remotion/ClipComposition.tsx`): when the cut has stored
+words, a caption page colours one word in the highlight colour, the first on the page that is stored, else the
+first with a digit (`emphasisIndex`, `lib/clipper/emphasis.ts`); a page with neither colours none. The motion
+styles choose their word themselves (`emphasisWord`, `lib/studioClips/captionMotion.ts`): the person's pick for that
+caption, else a stored word on the page, else the last word that carries the line, so they mark a word on every
+page whether or not anything is stored, and Punch Captions and Product Callout draw it in the highlight colour
+(`components/studio/remotion/CaptionMotion.tsx`). With nothing stored, the Script key word style picks its own word
+on each page (the last strong word, `keyWordOf`), the motion styles fall back as just described, and the other
+styles colour none. A new cut takes the Clean theme
+(`DEFAULT_THEME_ID`, `lib/studioClips/themes/clean.json`), whose classic captions draw the stored words in
+`#ffd60a`; a brand preset keeps its own caption style and colour. In the editor the "Highlight the key words"
+switch (`components/studio/ClipBuilder.tsx`) clears the stored words, or stores `pickEmphasis`'s numbers and names.
+Most caption styles also mark the word being said, stored or not: Classic brightens it, Highlight colours it,
+Karaoke fills it, Boxed puts a box on it, Vox sweeps a marker under it. In the one-screen
+editor, a reference with speech, or "bold captions" in the prompt, sets the Highlight caption style
+(`recommend`, `lib/studioClips/creative.ts`), and its note says what that style does, not that it marks key words.
+
+Tell SOCIA (`instructModel.ts`) can already change more of these after a cut, through its operations: `captions`
+on or off, `caption_style` (font, size, position, case, animation, highlight colour), `text_add`, `text_edit`,
+`text_remove`, `end_card` (words, off, look). It has no operation for graphics.
+
+Requirements for the later decision engine (Phase 6), from these gaps:
+
+- G1. Captions on or off, and their style, as a decision the model can return for a cut.
+- G2. The look and place of each headline and overlay (preset, slot) as model decisions, not only SOCIA's pick
+  from the role.
+- G3. The end card's look as a model decision.
+- G4. Graphics as a model decision: none, some or many, and which kind.
+- G5. Animation as its own property, separate from graphics: graphics that do not move, captions that do not
+  animate, text that appears without an entrance. Static graphics need a static kind in the engine first.
+- G6. Typography (font, weight, size, box) for captions, lines and the end card, each separately.
+- G7. Capitalisation per element (captions, lines, end card) as a decision, and a preset that keeps the person's
+  case when they asked for it.
+- G8. Key-word highlighting on or off as a decision the model can return, separate from the caption style's own
+  word marking. Today the model only suggests words; `pickEmphasis` adds numbers and names whatever it returns, and
+  the caption style decides whether and how any of them are drawn (see above).
+
+### Model evaluation cases
+
+Status: prepared, NOT run. No model call has been made with these cases. Until they have been run and the results
+recorded here, nobody may claim that natural-language instructions about these properties work (Noah, 2026-11-30:
+"Do not claim that natural-language instructions work correctly until actual model execution has demonstrated it").
+
+The cases: `lib/studioClips/evals/creativeProperties.cases.ts`, 38 of them. Noah's five ("No text, captions
+please", "No text apart from the price", "I hate all caps", "Lots of graphics but no animations", "No captions"),
+the 28 phrasings that broke the detectors across three reviews ("I hate all caps" is among them and is run once),
+and five plain positives. Each case is the person's words, verbatim, and for each of the nine properties: whether
+the words are about it, `expected` and `mustNot` statements checked by code against the cut model's structured
+output (`text[]` roles, words and times against the segment order, `endCard`, `emphasis[]`, `notes`), or against
+the cut made from it (`highlight-key-words` is scored on the words a new cut would colour: `shownKeyWords` runs the
+answer through `shaped` and the new cut's Clean look), and
+`notExpressible` with the reason from the table above where the output cannot say it. Captions, graphics,
+animations and typography are never scored; capitalisation and highlighting are scored only on the part the output
+carries. Where a reading had to be chosen (is the end card "text"? which is "the first clip"?), the case says so
+in `reading`, for Noah to confirm.
+
+Every case uses the same fixture (`lib/studioClips/evals/creativeProperties.ts`): three clips (the owner talking
+with a price in his words, the pizza out of the oven, the shop sign), a pizza shop in Nashville, and SOCIA's guide
+with account style lines written to tempt a misreading (all caps, a text box, a price on screen). Some cases add
+settings the person chose with a ready-made style, or SOCIA's fuller version of the prompt. No frames are sent.
+
+The test that runs now, with no model: `lib/studioClips/evals/creativeProperties.test.ts`. Through the real cut
+path (`opportunityEdl` with a stand-in client) it checks, for every case, that the text handed to the model has the
+person's words verbatim under "The person's own words:" and none of SOCIA's guidance, its fuller version or a
+style's lines there; that `BRIEF_CUT_RULES` is sent; that no case is answered by keeping the whole video; and that
+every case marks all nine properties and scores nothing the model cannot express.
+
+The runner: `scripts/evals/creative-properties.ts`. It builds each request with the brief cut's own functions
+(`partsForModel` through `briefText`, `opportunityFromBrief`, the editing style) and sends it with `opportunityEdl`,
+which adds `BRIEF_CUT_RULES` and the cut prompt and picks the model with `modelFor("studio_edl")`, as
+`buildFromBrief` does. It scores each answer, prints a table and writes the answers and scores to a JSON file.
+It costs one model call per case (38 for all), on the key in `ANTHROPIC_API_KEY`, and needs Noah's approval to
+spend the credits. It is not imported by any test and vitest excludes `scripts/evals/`.
+
+```
+# prints the case count, the call count and the model, then stops
+ANTHROPIC_API_KEY=... npx tsx scripts/evals/creative-properties.ts --run-model --out docs/editor/evals/creative-properties-<date>.json
+# makes the calls
+ANTHROPIC_API_KEY=... npx tsx scripts/evals/creative-properties.ts --run-model --yes --out docs/editor/evals/creative-properties-<date>.json
+# some cases only
+... --run-model --yes --only no-text,noah-i-hate-all-caps --out <path>
+```
+
+Without `--run-model`, or without the key, or without `--out`, it stops before loading the model client. Without
+`--yes` it only prints what it would spend. The model is whatever `ANTHROPIC_MODEL_STUDIO_EDL` (else
+`ANTHROPIC_MODEL_FAST`) is set to where it runs; the result file records it. Two differences from a cut in the app:
+no frames, and no second call for a cut that came back too short.
+
+Results: none yet. When it is run, record here the date, the model, the result file and the pass count per
+property, and read the failures and the notes of every case, not only the table.
