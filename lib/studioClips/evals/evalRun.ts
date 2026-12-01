@@ -21,11 +21,23 @@
 //   - when a job's request no longer hashes to what the journal recorded (the cases, the fixtures, the knowledge, the
 //     prompt or the model changed), says so, and neither reuses the old answer nor sends the new request unless the
 //     case is named in --rerun.
-// The spend ledger is shared by both runners (one small line per event, same rules), so two runners pointed at the
-// same ledger share one budget. Spent so far = every call in the ledger or the journal, counted once.
+// The spend ledger is shared by both runners (one small line per event, same rules). Spent so far = every call in the
+// ledger or the journal, counted once.
+//
+// One run at a time per ledger and per journal. A run takes two lock files before it reads either (<ledger>.lock and
+// <journal>.lock, each created with O_EXCL, so only one process can make it) and keeps them until it ends. A second run
+// pointed at the same ledger (the other runner, in another terminal) or the same results file refuses to start and
+// sends nothing; it never reads a budget another run is spending. So two runners pointed at the same ledger share one
+// budget: whichever starts second waits its turn and counts what the first spent. The locks are removed when the run
+// ends, fails or is stopped with Ctrl-C. A run killed outright (kill -9, the machine stopping) leaves its lock behind:
+// the refusal names the file and what holds it; when no run is going, delete the file and start again.
+//
+// A line cut off mid-write (the process stopped while writing) is skipped and counted as damaged when read, and the
+// next line written starts on a new line, so the fragment never takes a later line down with it.
 
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { SpendGuard, sizeOf, worstCaseUsd, type Price, type RequestSize, type Usage } from "./spendGuard";
 
@@ -68,16 +80,75 @@ export function readJsonl<T>(path: string): { entries: T[]; damaged: number } {
   return { entries, damaged };
 }
 
-/** Append one line and flush it to disk before returning. */
+/**
+ * Append one line and flush it to disk before returning. When the file does not end in a newline (a line was cut off
+ * mid-write), the new line starts on a line of its own, so the fragment stays one damaged line and this one is readable.
+ */
 export function appendDurable(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
-  const fd = openSync(path, "a");
+  const fd = openSync(path, "a+");
   try {
-    writeSync(fd, `${JSON.stringify(value)}\n`);
+    const size = fstatSync(fd).size;
+    let lead = "";
+    if (size > 0) {
+      const last = Buffer.alloc(1);
+      readSync(fd, last, 0, 1, size - 1);
+      if (last[0] !== 0x0a) lead = "\n";
+    }
+    writeSync(fd, `${lead}${JSON.stringify(value)}\n`);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
+}
+
+// ------------------------------------------------------------ one run at a time ----
+
+/** A run refused because another run holds the ledger or the results file. Nothing was sent. */
+export class RunLocked extends Error {
+  constructor(message: string, readonly lockPath: string) {
+    super(message);
+    this.name = "RunLocked";
+  }
+}
+
+/** The lock file beside a ledger or a journal. */
+export const lockPathFor = (path: string): string => `${path}.lock`;
+
+/**
+ * Take the lock on a ledger or a journal: create <path>.lock with O_EXCL (fails if it exists, so two processes can
+ * never both make it), write who holds it, and return the release. Throws RunLocked when another run holds it.
+ */
+export function takeLock(path: string, holder: { runner: string; what: string }): () => void {
+  const lock = lockPathFor(path);
+  mkdirSync(dirname(lock), { recursive: true });
+  let fd: number;
+  try {
+    fd = openSync(lock, "wx");
+  } catch (e) {
+    if ((e as { code?: string }).code !== "EEXIST") throw e;
+    let held = "no details";
+    try {
+      const h = JSON.parse(readFileSync(lock, "utf8")) as { runner?: string; pid?: number; host?: string; since?: string };
+      held = `the ${h.runner ?? "unknown"} runner, process ${h.pid ?? "?"} on ${h.host ?? "?"}, since ${h.since ?? "?"}`;
+    } catch { /* an empty or cut-off lock file still holds the lock */ }
+    throw new RunLocked(
+      `Another run is using the ${holder.what} ${path} (held by ${held}). Nothing was sent. Two runs on one ${holder.what} would each count the whole budget as theirs, so only one may run at a time. Wait for that run to end. If no run is going (it was killed and left its lock), delete ${lock} and start again.`,
+      lock,
+    );
+  }
+  try {
+    writeSync(fd, JSON.stringify({ runner: holder.runner, pid: process.pid, host: hostname(), since: new Date().toISOString(), path }));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    try { unlinkSync(lock); } catch { /* already gone */ }
+  };
 }
 
 /** The last line for each call id, in the order the calls were first written. */
@@ -155,7 +226,7 @@ export type RunOptions = {
   send: (params: Params) => Promise<unknown>;
   /** Case ids the person named to send again (failed, cut off, in flight or changed; never an answered one). */
   rerun?: ReadonlySet<string>;
-  /** Stop after this many calls in this run (the person's --max-calls). */
+  /** At most this many calls in this run (the person's --max-calls); a pair that would pass it is not started. */
   maxCalls?: number;
   log?: (line: string) => void;
   now?: () => string;
@@ -173,6 +244,28 @@ export type RunReport = {
 
 /** Run the jobs in order, under the budget, each at most once, resuming from the journal. */
 export async function runJobs(o: RunOptions): Promise<RunReport> {
+  // Both locks before anything is read: the results file first, then the ledger. If the second is held, the first is
+  // let go and nothing is read or sent.
+  const releases: (() => void)[] = [];
+  const releaseAll = () => { for (const r of releases.splice(0).reverse()) r(); };
+  try {
+    releases.push(takeLock(o.journalPath, { runner: o.runner, what: "results journal" }));
+    releases.push(takeLock(o.ledgerPath, { runner: o.runner, what: "spend ledger" }));
+  } catch (e) {
+    releaseAll();
+    throw e;
+  }
+  // process.exit (the runners' Ctrl-C handler, or their normal end) runs "exit" listeners, so the locks go then too.
+  process.once("exit", releaseAll);
+  try {
+    return await runLocked(o);
+  } finally {
+    releaseAll();
+    process.removeListener("exit", releaseAll);
+  }
+}
+
+async function runLocked(o: RunOptions): Promise<RunReport> {
   const log = o.log ?? (() => undefined);
   const now = o.now ?? (() => new Date().toISOString());
   const journal = readJsonl<JournalEntry>(o.journalPath);
@@ -198,15 +291,19 @@ export async function runJobs(o: RunOptions): Promise<RunReport> {
   const sent: JournalEntry[] = [];
   let stopped: string | null = null;
   const groups = [...new Set(plan.map((p) => p.job.group))];
-  outer: for (const g of groups) {
+  for (const g of groups) {
     const pending = plan.filter((p) => p.job.group === g && (p.state === "new" || p.state === "rerun"));
     if (!pending.length) continue;
     const sizes = pending.map((p) => sizeOf(p.job.params));
-    // A group (a pair) is started only when all its pending calls fit: half a pair says nothing.
+    // A group (a pair) is started only when all its pending calls fit, under the budget and under --max-calls: half a
+    // pair says nothing.
+    if (o.maxCalls != null && sent.length + pending.length > o.maxCalls) {
+      stopped = `Stopped before ${g}: its ${pending.length} call(s) would take this run past --max-calls ${o.maxCalls} (${sent.length} sent), and a pair is never split.`;
+      break;
+    }
     const fit = guard.allows(sizes);
     if (!fit.ok) { stopped = `Stopped before ${g}: ${fit.reason}`; break; }
     for (const [i, p] of pending.entries()) {
-      if (o.maxCalls != null && sent.length >= o.maxCalls) { stopped = `Stopped after ${sent.length} call(s): --max-calls ${o.maxCalls}.`; break outer; }
       const size: RequestSize = sizes[i];
       const callId = randomUUID();
       const base = {

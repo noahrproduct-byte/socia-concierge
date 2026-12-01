@@ -164,7 +164,10 @@ Everything (high $12.25) does not fit in $10. Proposed, highest risk first, each
 5. The production case (2 calls) and anything left: ask Noah for approval first.
 
 Steps 1 to 3 together: 40 calls, low $2.85, high $7.00, at most $7.29. Both runners default to one shared ledger
-beside their results, so a $10 budget given to each still stops both at $10 in all.
+beside their results, so a $10 budget given to each still stops both at $10 in all. Only one run uses a ledger at a
+time: a run started while another holds the ledger (the other runner in a second terminal) or the same results file
+refuses to start and sends nothing, so two runs never each count the whole budget as theirs. Run the steps one after
+the other.
 
 ## Running
 
@@ -191,20 +194,29 @@ load nothing that could call a model. Without `--yes` they print the plan and st
 `lib/studioClips/evals/spendGuard.ts` and `evalRun.ts`, shared by both runners:
 
 - Before each pair (a single call for creative properties) the guard adds the worst case of every call in it to what
-  is already spent, and stops before the pair if that would pass the budget (default $10, `--budget`). Half a pair is
-  never sent.
+  is already spent, and stops before the pair if that would pass the budget (default $10, `--budget`). It also stops
+  before a pair that would take the run past `--max-calls`. Half a pair is never sent.
 - After each call it adds the actual cost from the response's usage. A call with no usage (a dropped connection)
   counts at its worst case; a refusal with an HTTP status before any answer counts as $0.
 - No retries. The recorded request is sent once by a plain SDK client with `maxRetries: 0`. SOCIA's client is not
   used to send, so its `retryOnMaxTokens` (ask again with 2.5 times the room) never runs; an answer cut off at its
   limit is recorded as "cut off" and not asked again. `edlWithFloor`'s second call for a short cut is not made.
-- Spent so far is every call in the shared ledger or in this results file's journal, counted once.
+- Spent so far is every call in the shared ledger or in this results file's journal, counted once, read after the
+  run has taken its locks.
+- One run at a time. Before it reads anything a run creates `<ledger>.lock` and `<out>.journal.jsonl.lock`, each
+  with O_EXCL (only one process can create the file), and removes them when it ends, fails or is stopped with Ctrl-C.
+  A second run on the same ledger or the same `--out` refuses with a message naming the lock file and the run that
+  holds it (runner, process id, machine, start time), and sends nothing. A run killed outright (`kill -9`, the
+  machine stopping) leaves its lock: check that no run is going (`ps -p <process id>`), delete the `.lock` file, and
+  start again. The plan the runners print before `--yes` is read without the lock; the run reads the ledger again
+  once it holds it.
 
 ### Resuming
 
 Each call writes two lines to the journal beside the results (`<out>.journal.jsonl`), each flushed to disk before
 anything else happens: "sending" (the request, its hash, the worst case reserved) and then its outcome (the response
-as it came, usage, cost, status). Started again with the same `--out`:
+as it came, usage, cost, status). A line cut off mid-write when the process stopped is skipped and reported, and the
+next line written starts on a new line, so it stays readable. Started again with the same `--out`:
 
 - answered calls are kept and never sent again, with or without `--rerun`;
 - failed, cut-off, unreadable or refused calls are not sent again unless their case is named in `--rerun`;
@@ -216,7 +228,7 @@ as it came, usage, cost, status). Started again with the same `--out`:
 
 The results file is rebuilt from the journal after each run: for every case both requests and both responses in
 full, the parsed answers, their decisions, usage and cost per call, the scores, and the totals. `--max-calls <n>`
-stops a run after n calls.
+allows at most n calls in a run and stops before a pair that would pass it (`--max-calls 1` sends no knowledge pair).
 
 ## The tests that run now, with no model
 
@@ -229,7 +241,10 @@ stops a run after n calls.
   call twice; earlier spend in the journal and the shared ledger counts against the budget; a pair that could pass
   the budget is not started; a failed or cut-off call is not retried without `--rerun`; an answered call is never
   sent again even when named; a changed case is reported and neither reused nor sent; a call in flight is counted at
-  its worst case; each line is on disk before the next call.
+  its worst case; each line is on disk before the next call; after a line cut off mid-write, the next lines stay
+  readable, and a call that then dies in flight is counted and not sent again on resume; a second runner on the same
+  ledger, or a second run on the same results file, refuses while the first is in flight and later counts its spend;
+  a lock left by a killed run refuses until deleted; `--max-calls` never splits a pair.
 - `lib/studioClips/evals/spendGuard.test.ts`: prices, sizes, the estimate and the guard's arithmetic.
 
 ## Results

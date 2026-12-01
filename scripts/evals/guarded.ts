@@ -81,5 +81,25 @@ export function printPlan(o: { model: string; price: Price; warning: string; all
   if (o.spentBefore != null) console.log(`Budget ${money(o.budget)}; already spent (ledger ${o.ledger} and journal): ${money(o.spentBefore)}; left ${money(Math.max(0, o.budget - o.spentBefore))}.`);
 }
 
+/**
+ * Ctrl-C (or a stop signal) ends the run through process.exit, so the run's lock files are removed (evalRun.ts removes
+ * them on "exit"). A call in flight at that moment is in the journal as in flight: counted, not sent again unless named.
+ */
+export function exitOnStop(): void {
+  for (const sig of ["SIGINT", "SIGTERM"] as const) {
+    process.once(sig, () => {
+      console.error(`\nStopped (${sig}). A call in flight is recorded as in flight and not sent again unless named in --rerun. Run the same command to resume.`);
+      process.exit(130);
+    });
+  }
+}
+
+/** How a runner ends on an error: another run holding the ledger or the results file is a plain message, not a trace. */
+export function fail(e: unknown): void {
+  const locked = e instanceof Error && e.name === "RunLocked";
+  console.error(locked ? e.message : e);
+  process.exit(locked ? 2 : 1);
+}
+
 /** The jobs still to send, for the estimate. */
 export const pendingJobs = (plan: PlannedJob[]): EvalJob[] => plan.filter((p) => p.state === "new" || p.state === "rerun").map((p) => p.job);

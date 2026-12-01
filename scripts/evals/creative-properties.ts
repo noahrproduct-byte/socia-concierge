@@ -8,7 +8,8 @@
 //
 // Options, the same as scripts/evals/knowledge-influence.ts: --only <id>[,<id>...] (those cases, in the order given),
 // --budget <usd> (default 10), --ledger <path> (default: eval-spend-ledger.jsonl beside --out, shared with the other
-// runner so the two never pass one budget together), --max-calls <n>, --rerun <id>[,<id>...]. Without --only the cases
+// runner so the two never pass one budget together; one run at a time per ledger and per --out, a second refuses to
+// start), --max-calls <n>, --rerun <id>[,<id>...]. Without --only the cases
 // run in the order of docs/editing-knowledge/EVALUATIONS.md: Noah's five, then the five plain positives, then the 28
 // phrasings that broke the detectors.
 //
@@ -24,7 +25,7 @@
 // is not asked for again (the app's client would ask once more with 2.5 times the room): each case is at most one call.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
+import { exitOnStop, fail, flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
 
 async function main(): Promise<number> {
   const refused = refusal("This makes one paid model call per case.");
@@ -80,6 +81,7 @@ async function main(): Promise<number> {
   printPlan({ model, price, warning: PRICE_WARNING, all, pending: estimate(pendingJobs(plan).map((j) => sizeOf(j.params)), price), plan, budget, spentBefore, ledger });
   if (!flag("--yes")) { console.log("Nothing was run. Add --yes to make these calls."); return 0; }
 
+  exitOnStop();
   const report = await runJobs({ runner: "creative-properties", jobs, journalPath: journal, ledgerPath: ledger, budgetUsd: budget, price, send: await plainSender(), rerun, maxCalls, log: (l) => console.log(l) });
 
   // The results, rebuilt from the journal.
@@ -115,7 +117,4 @@ async function main(): Promise<number> {
   return 0;
 }
 
-main().then((code) => process.exit(code), (e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().then((code) => process.exit(code), fail);

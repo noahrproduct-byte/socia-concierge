@@ -11,8 +11,9 @@
 //   --priority <n>          cases of priority n or higher only (1 the highest: conflict and ignore cases)
 //   --budget <usd>          default 10; counts everything already in the ledger and the journal
 //   --ledger <path>         default: eval-spend-ledger.jsonl beside --out; the creative-properties runner uses the same
-//                           default, so two runs into one folder share one budget
-//   --max-calls <n>         stop after n calls in this run
+//                           default, so two runs into one folder share one budget. One run at a time per ledger and
+//                           per --out: a second one refuses to start (lib/studioClips/evals/evalRun.ts, lock files)
+//   --max-calls <n>         at most n calls in this run; a pair that would pass n is not started (never half a pair)
 //   --rerun <id>[,<id>...]  send again the named cases' calls that failed, were cut off, are in flight or changed
 //                           (never one that was answered)
 //   --repeat <n>            each condition n times (default 1); each run is its own pair
@@ -27,7 +28,7 @@
 // modelFor("studio_edl") as a cut does, against a recorder; the recorded request is what is sent, once.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
+import { exitOnStop, fail, flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
 
 async function main(): Promise<number> {
   const refused = refusal("This makes two paid model calls per case.");
@@ -98,6 +99,7 @@ async function main(): Promise<number> {
   printPlan({ model, price, warning: PRICE_WARNING, all, pending: estimate(pendingJobs(plan).map((j) => sizeOf(j.params)), price), plan, budget, spentBefore, ledger });
   if (!flag("--yes")) { console.log("Nothing was run. Add --yes to make these calls."); return 0; }
 
+  exitOnStop();
   const report = await runJobs({ runner: "knowledge-influence", jobs, journalPath: journal, ledgerPath: ledger, budgetUsd: budget, price, send: await plainSender(), rerun, maxCalls, log: (l) => console.log(l) });
 
   // The results, rebuilt from the journal: both answers in full, their decisions, the scores.
@@ -136,7 +138,4 @@ async function main(): Promise<number> {
   return 0;
 }
 
-main().then((code) => process.exit(code), (e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().then((code) => process.exit(code), fail);
