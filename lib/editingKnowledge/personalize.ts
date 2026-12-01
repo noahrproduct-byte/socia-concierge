@@ -53,9 +53,29 @@ export type PersonalizeChange = {
   what: string;
 };
 export type PersonalizeSkip = { path: string; reason: string; provenance: Provenance };
-export type Personalized = { edl: Edl; changes: PersonalizeChange[]; skipped: PersonalizeSkip[] };
+export type Personalized = { edl: Edl; changes: PersonalizeChange[]; skipped: PersonalizeSkip[]; keyWords: KeyWordsRule };
 
-type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined> };
+/**
+ * Who decides a brand's stored "no highlighted key words" for this cut (Noah, 2026-12-01: explicit customer
+ * instructions override ordinary saved preferences; the editing model interprets the person's words, the engine
+ * executes structured decisions; no keyword detectors). Decided in one place, from the brief's parts only:
+ *   - "stated": the person typed or accepted text for this video (`prompt` or `expanded`). Their words may ask for key
+ *     words, and only the model reads words, so the preference is stated to the model in the knowledge block
+ *     (contextBlock.ts) and the engine keeps whatever key words the model marks.
+ *   - "enforced": no such text (a cut from Content Yield, or a brief of chosen settings only). Nothing explicit can
+ *     override the preference, so the engine applies it (the cut's key words are removed).
+ * Interim (Noah, 2026-12-01): typed words about something else (the pacing, say) also make it "stated", because the
+ * model, not the engine, reads what an instruction is about. Instruction scope is a Phase 6 requirement
+ * (docs/editor/CREATIVE_DECISIONS.md section 13); no keyword detector is added for it.
+ */
+export type KeyWordsRule = "enforced" | "stated";
+export function keyWordsRule(brief: { prompt?: string | null; expanded?: string | null } | null | undefined): KeyWordsRule {
+  return brief?.prompt?.trim() || brief?.expanded?.trim() ? "stated" : "enforced";
+}
+/** The reason recorded when the brand's "no key words" is stated to the model instead of applied. */
+export const KEY_WORDS_STATED = "Stated to the model as the brand's preference: the person's own words for this video come first and only the model reads them, so the key words the model marks are kept.";
+
+type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule };
 type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown };
 type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
 
@@ -111,7 +131,7 @@ const MAPPINGS: Record<string, Mapping> = {
     set: (v) => {
       const slot = isObj(v) ? v.slot : null;
       if (slot !== "top" && slot !== "middle" && slot !== "bottom") return { skip: "No slot given." };
-      return { field: "style.captions.position", to: slot, what: `captions at the ${slot}`, read: (x) => x.style.captions.position, apply: (x) => { x.style.captions.position = slot; } };
+      return { field: "style.captions.position", to: slot, what: `captions ${slot === "middle" ? "in the middle" : `at the ${slot}`}`, read: (x) => x.style.captions.position, apply: (x) => { x.style.captions.position = slot; } };
     },
   },
   "typography.font": {
@@ -132,7 +152,7 @@ const MAPPINGS: Record<string, Mapping> = {
     capability: "text_background_video_wide",
     set: (v, c) => {
       if (typeof v !== "boolean") return { skip: "Shadow on or off is not given." };
-      if (v && ["dark", "light", "accent"].includes(c.style.textBox)) return { skip: "The editor draws no shadow behind a filled text box (Dark box, Light box, Brand colour), so the text keeps its box without one." };
+      if (v && ["dark", "light", "accent"].includes(c.style.textBox)) return { skip: "The editor has no setting for a soft shadow behind a filled text box (Dark box, Light box, Brand colour), so the text keeps its box as it is." };
       const lines = (s: EdlStyle): TextBox => (v ? (s.textBox === "plain" ? "none" : s.textBox) : (s.textBox === "none" ? "plain" : s.textBox));
       const edge = (s: EdlStyle): TextBox | undefined => {
         const drawn = captionEdgeDrawn(s);
@@ -142,7 +162,9 @@ const MAPPINGS: Record<string, Mapping> = {
       };
       return {
         field: "style.textBox, style.captions.textBox", to: v ? "soft shadow" : "no shadow",
-        what: v ? "a soft shadow behind the text and captions (text background Soft shadow, caption edge Soft shadow)" : "no shadow behind the text and captions (text background None, caption edge None)",
+        // Only the soft shadow of the text lines and captions; the fixed shadows some elements draw are not touched
+        // (docs/editing-knowledge/README.md, known limits), so the note claims no more than this.
+        what: v ? "the soft shadow on the text lines and captions (text background Soft shadow, caption edge Soft shadow)" : "the soft shadow removed from the text lines and captions (text background None, caption edge None)",
         read: (x) => ({ textBox: x.style.textBox, captionEdge: x.style.captions.textBox ?? null }),
         apply: (x) => { const e = edge(x.style); x.style.textBox = lines(x.style); if (e) x.style.captions.textBox = e; },
       };
@@ -153,6 +175,7 @@ const MAPPINGS: Record<string, Mapping> = {
     set: (v, c) => {
       if (!isObj(v)) return { skip: "No highlight given." };
       if (v.mode === "none") {
+        if (c.keyWords === "stated") return { skip: KEY_WORDS_STATED };
         return { field: "emphasis", to: [], what: "no key words highlighted", read: (x) => x.edl.emphasis ?? [], apply: (x) => { delete x.edl.emphasis; } };
       }
       if (v.mode !== "selective") return { skip: "Marking every word is what the caption style does; it is not set here." };
@@ -179,16 +202,17 @@ const ORDER = ["typography.font", "typography.background", "captions.style", "ca
  * passed in is not changed. `words` are the clips' transcripts, for picking key
  * words when the cut has none.
  */
-export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { words?: Record<string, TranscriptWord[] | null | undefined> } = {}): Personalized {
+export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule } = {}): Personalized {
+  const keyWords = opts.keyWords ?? "enforced";
   const changes: PersonalizeChange[] = [];
   const skipped: PersonalizeSkip[] = [];
   const base = sanitizeStyle(edl.style);
   const out: Edl = JSON.parse(JSON.stringify(edl));
   if (!base) {
     for (const d of pkg.decisions) skipped.push({ path: d.path, reason: "The cut has no style to change.", provenance: d.winner.provenance });
-    return { edl: out, changes, skipped };
+    return { edl: out, changes, skipped, keyWords };
   }
-  const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {} };
+  const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {}, keyWords };
   const paths = [...ORDER.filter((p) => c.decisions.has(p)), ...pkg.decisions.map((d) => d.path).filter((p) => !ORDER.includes(p))];
 
   for (const path of paths) {
@@ -217,7 +241,7 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
     changes.push({ path, field: s.field, from, to, capability: m.capability, rank: d.winner.rank, provenance: prov, what: s.what });
   }
   out.style = sanitizeStyle(c.style) ?? base;
-  return { edl: out, changes, skipped };
+  return { edl: out, changes, skipped, keyWords };
 }
 
 /** One sentence for the cut's notes, or "" when nothing changed. */

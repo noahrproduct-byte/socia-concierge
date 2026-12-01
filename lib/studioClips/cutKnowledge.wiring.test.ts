@@ -49,7 +49,7 @@ import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import { styleLines, templateById } from "./styleTemplates";
 import type { ReferenceBreakdown } from "./reference";
 import type { BriefParts } from "./briefParts";
-import { BLOCK_HEADING } from "@/lib/editingKnowledge/contextBlock";
+import { BLOCK_HEADING, KEY_WORDS_LINE } from "@/lib/editingKnowledge/contextBlock";
 import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
 import { DEFAULT_STYLE, captionEdgeDrawn } from "./style";
 import type { AccountContext } from "./analysis";
@@ -138,10 +138,14 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     expect(text).toContain("TEST Brand A serif lines on a light box");
     const edl = saved(tables);
     expect(edl.style).toMatchObject({ textBox: "light", font: "playfair", captions: { box: true, preset: "subtitle", position: "top" } });
-    expect(edl.emphasis).toBeUndefined();
     // The cut starts from the clean default (main 43e49e7c, PR #439); every one of Brand A's values differs from it, so
     // the note names each change.
-    expect(edl.notes.at(-1)).toBe("SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box; no key words highlighted.");
+    // The person typed words for this video, so Brand A's "no key words" was stated to the model, not applied: the
+    // model's key word stays and the note does not claim otherwise.
+    expect(h.got[0]!.keyWords).toBe("stated");
+    expect(text).toContain(KEY_WORDS_LINE);
+    expect(edl.emphasis).toContain("morning");
+    expect(edl.notes.at(-1)).toBe("SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box.");
     // The brand's niche scan scope reached the pattern loader; the industry is the niche.
     expect(patternScopes).toEqual([SCOPE]);
     expect(h.seen[0]).toMatchObject({ wsId: WS_A, industry: "TEST cafe", patternScope: SCOPE, projectId: project.id });
@@ -154,7 +158,9 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     expect(text).toContain(BLOCK_HEADING);
     expect(text).toContain("TEST Brand A calm boxed captions at the top");
     expect(saved(tables).style).toMatchObject({ textBox: "light", font: "playfair", captions: { box: true, preset: "subtitle", position: "top" } });
-    // Brand A turned key words off: the model's key word is gone from the saved cut.
+    // Brand A turned key words off and nobody typed anything here: the editor removes the model's key word.
+    expect(h.got[0]!.keyWords).toBe("enforced");
+    expect(text).not.toContain(KEY_WORDS_LINE);
     expect(saved(tables).emphasis).toBeUndefined();
     expect(h.seen[0].brief).toBeNull();
     expect(patternScopes).toEqual([SCOPE]);
@@ -273,16 +279,19 @@ describe("the cut functions with EDITING_KNOWLEDGE off", () => {
 // after it. The real build paths (buildOpportunity, buildFromBrief) with the stand-in model client: the same clips,
 // the same model answer and, for buildFromBrief, the same four brief parts for both brands.
 //
-// Point 4's guard on the test itself, run by hand on 2026-12-01 (each change made in lib/studioClips/server.ts, the
-// suite run, the change undone):
-//   - the `personalized(...)` call removed in buildOpportunity and buildFromBrief (`const mine = themed`): 9 of the 17
-//     tests in this file turned red, among them points 2, 3, 5 and 6, the two brands' difference from the default, the
-//     key-words-off test and the asNewCut order test;
+// What test "4." shows is only that with the switch unset both cuts are identical to each other and to the default.
+// That these tests notice when personalisation is broken was checked by hand, not by a test: each change below was made
+// in lib/studioClips/server.ts, this file run, and the change undone.
+//   By the author on 2026-12-01, against this file as it is now (18 tests):
+//   - the `personalized(...)` call removed in both build paths (`const mine = themed`): 10 red;
 //   - the line that removes key words a brand turned off (`if (mine !== themed && !mine.emphasis) delete
-//     edl.emphasis;`) removed in both: 7 turned red, among them "a brand that turned key words off gets a cut with
-//     none", points 2 and 3 and both cut-function tests at the top of this file;
-//   - personalisation moved after asNewCut in both (`personalized(asNewCut(themed), ...)`): "asNewCut runs last" turned
-//     red on its first, observable assertion (the theme's caption edge "None" was missing).
+//     edl.emphasis;`) removed in both: 5 red, among them the no-words key-words test;
+//   - personalisation moved after asNewCut in both (`personalized(asNewCut(themed), ...)`): 1 red, "asNewCut runs
+//     last", on its first, observable assertion;
+//   - the key-words rule not passed to personalisation (`keyWords: knowledge.keyWords` removed): 3 red, among them
+//     the typed-words key-words test.
+//   Earlier, against the 17 tests before the key-words rule: 9 red and 7 red for the first two changes.
+//   By the reviewer, on `buildOpportunity` only: 5 red and 5 red for the first two changes, 1 red for the order.
 // ===========================================================================
 
 const WS_C = "cccccccc-1111-4000-8000-000000000003";
@@ -349,7 +358,10 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
       expect(a.edl.segments).toEqual(b.edl.segments);
       if (kind === "brief") expect(h.seen.at(-1)!.brief).toEqual(h.seen.at(-2)!.brief);
       const la = look(a.edl), lb = look(b.edl);
-      for (const k of Object.keys(la) as (keyof typeof la)[]) expect(la[k], `${kind}: ${k}`).not.toEqual(lb[k]);
+      // With the person's words in the brief, key words are the model's on both cuts (Brand A's "none" is stated to the
+      // model, not applied), so they are compared only where nobody typed anything.
+      const keys = (Object.keys(la) as (keyof typeof la)[]).filter((k) => kind === "opportunity" || k !== "keyWords");
+      for (const k of keys) expect(la[k], `${kind}: ${k}`).not.toEqual(lb[k]);
     }
   });
 
@@ -374,7 +386,11 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
       if (ws === WS_A) {
         expect(edl.style!.captions.box).toBe(from("captions.background").kind !== "none");
         expect(hl.mode).toBe("none");
-        expect(edl.emphasis).toBeUndefined();
+        // The person typed words here, so the brand's "none" was stated to the model (the block's key-words line) and
+        // the model's mark stays; the record says so.
+        expect(h.got.at(-1)!.keyWords).toBe("stated");
+        expect(h.got.at(-1)!.block).toContain(KEY_WORDS_LINE);
+        expect(edl.emphasis).toContain("morning");
       } else {
         expect(hl.mode).toBe("selective");
         expect(edl.style!.captions.highlight).toBe(hl.color);
@@ -383,7 +399,7 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     }
   });
 
-  it("4. disabling personalisation: with EDITING_KNOWLEDGE unset both cuts are identical to each other and to the default", async () => {
+  it("4. with EDITING_KNOWLEDGE unset, both cuts are identical to each other and to the default", async () => {
     delete process.env.EDITING_KNOWLEDGE;
     for (const kind of ["brief", "opportunity"] as const) {
       const a = await cutFor(kind, WS_A);
@@ -416,12 +432,14 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     }
   });
 
-  // The explicit instruction the engine enforces deterministically today is a structured one for this project: a
-  // preference the person stated for this project only (kind "temporary" with its project, rank project_instruction).
-  // A typed sentence in the brief (`prompt`) and the settings text (`chosen`) reach the model as the person's words,
-  // but no rule turns their words into a style value (no keyword detector, by design), so neither is asserted here as
-  // enforced. A chosen look (a ready-made style or a reference video) is enforced too, by not personalising at all
-  // ("finding 2" above, and the second half of this test).
+  // What this shows, and only this: an explicit instruction overrides a stored preference for (a) a preference the
+  // person stated for this project only (kind "temporary" with its project, rank project_instruction), and (b) a look
+  // the person chose for this video (a ready-made style; a reference video works the same way, "finding 2" above),
+  // which is not personalised at all. Nothing in the product creates a project-only preference or `projectOverrides`
+  // yet: (a) is the engine's rule, tested with a stored row. Typed words about properties the editor applies by rule
+  // (caption style, fonts, text background) do not override the brand's stored preferences: no rule turns words into
+  // a style value (no keyword detector, by design). The one place typed words do override a stored preference is key
+  // words, which the model marks: "the person's typed words keep the model's key words over the brand's 'none'" below.
   it("6. explicit customer instructions override ordinary saved preferences", async () => {
     const forProject = pref(WS_B, { kind: "temporary", confidence: "confirmed", source: "TEST customer instruction for this project", isSynthetic: true, projectId: P1, category: "captions", name: "TEST Brand B captions at the bottom for this video", value: { captions: { placement: { slot: "bottom" } } } });
     h.deps = deps({ prefs: [...BRAND_A, ...BRAND_B, forProject] });
@@ -441,12 +459,35 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     expect(look(chosen.edl)).toMatchObject({ font: DEFAULT_STYLE.font, textBox: DEFAULT_STYLE.textBox, captionStyle: DEFAULT_STYLE.captions.preset, highlight: DEFAULT_STYLE.captions.highlight });
   });
 
-  it("a brand that turned key words off gets a cut with none, on both build paths", async () => {
-    for (const kind of ["brief", "opportunity"] as const) {
-      const { edl, pkg } = await cutFor(kind, WS_A);
+  // A brief with no words of the person's: chosen settings and SOCIA's guide only.
+  const NO_WORDS: BriefParts = { prompt: null, expanded: null, chosen: "TEST-CHOSEN keep it short", guide: "TEST SOCIA guide: show the plate last" };
+
+  it("a brand that turned key words off gets a cut with none when the brief has no words of the person's, on both build paths", async () => {
+    for (const [kind, parts] of [["brief", NO_WORDS], ["opportunity", undefined]] as const) {
+      const { edl, pkg } = await cutFor(kind, WS_A, { parts });
       expect(MODEL_EDL.emphasis.length).toBeGreaterThan(0);
       expect(decision(pkg!, "captions.highlight").winner.value).toEqual({ mode: "none" });
+      // Applied by the editor, and the record and the note say so; the block does not ask the model.
+      expect(h.got.at(-1)!.keyWords, kind).toBe("enforced");
+      expect(h.got.at(-1)!.block, kind).not.toContain(KEY_WORDS_LINE);
       expect(edl.emphasis, kind).toBeUndefined();
+      expect(edl.notes.at(-1), kind).toMatch(/no key words highlighted\.$/);
+    }
+  });
+
+  it("the person's typed words keep the model's key words over the brand's 'none' (B4), with the prompt or SOCIA's version they accepted", async () => {
+    // The model marks "morning" (MODEL_EDL), as it would for "highlight the word morning". The engine reads no words.
+    for (const parts of [{ ...PARTS, prompt: "TEST highlight the word morning" }, { ...NO_WORDS, expanded: "TEST SOCIA's fuller version the person accepted" }]) {
+      const { edl, pkg } = await cutFor("brief", WS_A, { parts });
+      expect(decision(pkg!, "captions.highlight").winner.value).toEqual({ mode: "none" });
+      expect(h.got.at(-1)!.keyWords).toBe("stated");
+      // The block states the preference to the model, as the brand's, with its provenance.
+      expect(h.got.at(-1)!.block).toContain(KEY_WORDS_LINE);
+      expect(sentTexts().at(-1)).toContain(KEY_WORDS_LINE);
+      expect(edl.emphasis).toContain("morning");
+      expect(edl.notes.join(" ")).not.toContain("no key words highlighted");
+      // The rest of Brand A's look is still applied by the editor.
+      expect(look(edl)).toMatchObject({ font: "playfair", textBox: "light", captionStyle: "subtitle", captionPosition: "top", captionBox: true });
     }
   });
 

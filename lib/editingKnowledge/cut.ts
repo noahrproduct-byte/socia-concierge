@@ -39,15 +39,24 @@
 // made without knowledge, exactly as with the switch off.
 
 import { createServiceClient } from "@/lib/supabase/service";
-import { editingContextBlock } from "./contextBlock";
+import { BLOCK_MAX, editingContextBlock } from "./contextBlock";
 import { editingKnowledgeOn } from "./flag";
-import { retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
+import { keyWordsRule, type KeyWordsRule } from "./personalize";
+import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import type { ContentFormat, Platform } from "./style";
 import type { EditingContextPackage } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
+
+/**
+ * The production limits a cut uses, in one place: the package's character budget (retrieval's removal step) and the
+ * block's (contextBlock.ts). Interim for Phase 2 (Noah, 2026-12-01: "an interim context budget, not a permanent
+ * knowledge scaling solution"); knowledge scales by retrieval and ranking, not by a larger block. Every
+ * demonstration and wiring test reads them from here (productionLimits.test.ts checks that none passes its own).
+ */
+export const CUT_LIMITS = { packageChars: DEFAULT_MAX_CHARS, blockChars: BLOCK_MAX } as const;
 
 /** How long a cut waits for its editing knowledge before it is made without it. */
 export const CUT_RETRIEVAL_TIMEOUT_MS = 1500;
@@ -88,7 +97,11 @@ export type CutKnowledgeArgs = {
   projectId?: string | null;
 };
 
-export type CutKnowledge = { pkg: EditingContextPackage; block: string };
+/**
+ * `keyWords`: who decides the brand's stored "no key words" for this cut, from the brief's parts
+ * (personalize.ts keyWordsRule): "stated" to the model in the block, or "enforced" by the editor.
+ */
+export type CutKnowledge = { pkg: EditingContextPackage; block: string; keyWords: KeyWordsRule };
 
 const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
 
@@ -122,6 +135,7 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     platform: a.platform ?? null,
     objective: a.objective ?? null,
     projectId: a.projectId ?? null,
+    maxChars: CUT_LIMITS.packageChars,
   };
 }
 
@@ -139,8 +153,9 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       const d = deps ?? depsFor(a);
       if (!req || !d) return null;
       const pkg = await retrieveEditingContext(req, d);
-      const block = editingContextBlock(pkg);
-      return block ? { pkg, block } : null;
+      const keyWords = keyWordsRule(a.brief);
+      const block = editingContextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
+      return block ? { pkg, block, keyWords } : null;
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
       return null;

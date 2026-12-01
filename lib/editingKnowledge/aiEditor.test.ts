@@ -33,7 +33,7 @@ import { emphasisIndex } from "@/lib/clipper/emphasis";
 import type { Edl } from "@/lib/studioClips/types";
 import { BLOCK_HEADING, BLOCK_MAX, SECTION, editingContextBlock } from "./contextBlock";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, cutRequest, knowledgeForCut } from "./cut";
-import { personalizeEdl, personalizeNote } from "./personalize";
+import { keyWordsRule, personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext, type RetrievalDeps } from "./retrieve";
 import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, ref, seen, stated } from "./testFixtures";
 import type { EditingContextPackage } from "./types";
@@ -178,16 +178,15 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
     expect(b.block).toContain('captions.style "highlight"; captions.placement {slot:"middle"}; captions.highlight {mode:"selective",color:"#ff3366"}');
     expect(b.block).toContain('pacing.rhythm "fast"');
     expect(b.block).toContain('animation.motionEffects "frequent"');
-    // Each brand's competitor reference stays with that brand. Each brand's preferences fill the budget, so its
-    // reference is named as left out for length (it is in the package and on the admin page), and a larger block
-    // holds it, and never the other brand's.
+    // Each brand's competitor reference stays with that brand, in the block the cut sends (BLOCK_MAX): no library is
+    // crowded out, and never the other brand's.
     for (const [x, own, other, refId] of [[a, "TEST_black_box_cafe", "TEST_fast_cafe", REF_A.id], [b, "TEST_fast_cafe", "TEST_black_box_cafe", REF_B.id]] as const) {
+      expect(x.block.length).toBeLessThanOrEqual(BLOCK_MAX);
+      expect(x.text).toContain(own);
       expect(x.text).not.toContain(other);
       expect(x.k.pkg.parts.competitive.map((i) => i.provenance.entryId)).toEqual([refId]);
-      expect(x.block).toMatch(/## Left out for length \(lines\): .*Data 1/);
-      const wide = editingContextBlock(x.k.pkg, { maxChars: 2000 });
-      expect(wide).toContain(own);
-      expect(wide).not.toContain(other);
+      for (const sec of [SECTION.personal, SECTION.guidance, SECTION.data]) expect(x.block).toContain(sec);
+      expect(x.block).not.toMatch(/## Left out for length \(lines\): .*(Brand preferences|Data)/);
     }
   });
 
@@ -212,9 +211,7 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
   });
 
   it("data is quoted inside the data section, never as an instruction", async () => {
-    // Brand B's preferences fill the default budget (the reference is left out for length there), so the block is
-    // made with room for the data section.
-    const block = editingContextBlock((await forBrand(WS_B)).k.pkg, { maxChars: 2000 });
+    const { block } = await forBrand(WS_B);
     const lines = block.split("\n");
     const dataAt = lines.indexOf(SECTION.data);
     expect(dataAt).toBeGreaterThan(0);
@@ -236,8 +233,8 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
     const pkg = await retrieveEditingContext({ ...cutRequest(args(WS_A))!, referenceIds: [REF_A.id] }, both());
     const d = pkg.decisions.find((x) => x.path === "typography.background")!;
     expect(d.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "box", color: "#ffffff", opacity: 0.92 } });
-    // Brand A's preferences fill the default budget (the resolved conflict is left out for length there), so with room:
-    const block = editingContextBlock(pkg, { maxChars: 2000 });
+    // The block the cut would send for this request (BLOCK_MAX, key words as the cut decides them).
+    const block = editingContextBlock(pkg, { keyWords: keyWordsRule(args(WS_A).brief) });
     expect(block).toMatch(/- typography\.background: \{kind:"box",color:"#ffffff",opacity:0\.92\}, by confirmed preference \[TEST customer instruction\] over 1 other source\. Rule 4\./);
   });
 
@@ -259,7 +256,7 @@ describe("editingContextBlock", () => {
       const pkg = await retrieveEditingContext(cutRequest(args(ws))!, both());
       const block = editingContextBlock(pkg);
       expect(block.length).toBeLessThanOrEqual(BLOCK_MAX);
-      const small = editingContextBlock(pkg, { maxChars: 900 });
+      const small = editingContextBlock(pkg, { maxChars: 900 }); // limit-test: this test's subject is the limit
       expect(small.length).toBeLessThanOrEqual(900);
       // What is kept first under a tight budget: the brand's confirmed preferences.
       expect(small).toContain(ws === WS_A ? A_NAMES[0] : B_NAMES[0]);
@@ -343,7 +340,7 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     expect(p.changes.find((c) => c.path === "captions.highlight")!.capability).toBe("caption_word_highlight");
     // The note people read in the editor uses the editor's own names: no ids, no colour codes.
     const note = personalizeNote(p.changes);
-    expect(note).toBe("SOCIA used the editing choices confirmed for this brand: font Anton; caption style Highlight; captions at the middle; 1 key word highlighted in the captions in the brand's highlight colour.");
+    expect(note).toBe("SOCIA used the editing choices confirmed for this brand: font Anton; caption style Highlight; captions in the middle; 1 key word highlighted in the captions in the brand's highlight colour.");
     expect(note).not.toMatch(/#[0-9a-f]{3,6}|—/i);
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "animation.motionEffects"]));
   });

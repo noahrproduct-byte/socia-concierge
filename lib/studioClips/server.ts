@@ -984,7 +984,9 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
  */
 function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForEdl[]): Edl {
   if (!knowledge) return edl;
-  const p = personalizeEdl(edl, knowledge.pkg, { words: Object.fromEntries(forEdl.map((c) => [c.id, c.words])) });
+  // Key words: the brand's "none" is applied only when the brief holds no words of the person's (knowledge.keyWords,
+  // decided once from the brief's parts in lib/editingKnowledge/cut.ts); otherwise the model was told and its marks stay.
+  const p = personalizeEdl(edl, knowledge.pkg, { words: Object.fromEntries(forEdl.map((c) => [c.id, c.words])), keyWords: knowledge.keyWords });
   if (!p.changes.length) return edl;
   const out: Edl = { ...edl, ...p.edl };
   if (!p.edl.emphasis) delete out.emphasis;

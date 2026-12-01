@@ -766,7 +766,15 @@ code before the integration.
   (`CUT_RETRIEVAL_TIMEOUT_MS`), is logged and the cut is made without knowledge.
   Known limit until PR #441 merges: the text the screens send as the prompt can still hold a direction
   or guide the screen added; the route cannot separate it, so it reaches retrieval as typed.
-- `contextBlock.ts` `editingContextBlock`: the package as a block of at most 1,500 characters, its own
+- `contextBlock.ts` `editingContextBlock`: the package as a block of at most 2,000 characters (`BLOCK_MAX`, read by
+  the cut as `cut.ts` `CUT_LIMITS.blockChars` beside the package budget `CUT_LIMITS.packageChars`; the TEST brands'
+  blocks measure 1,959 to 1,993). **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
+  2026-12-01, raised from 1,500): it is not a way to scale knowledge. The scaling answer is retrieval and ranking (what
+  the package keeps, by rank), not a larger block. Lines go from the bottom of the block's priority order and, once a
+  line does not fit, no lower-priority line is kept (before 2026-12-01 a shorter lower line could be, a priority
+  inversion `productionLimits.test.ts` reproduces); each line left out is recorded with its stage, priority and reason
+  (`contextBlock` `omitted`) and counted in the block. `productionLimits.test.ts` pins Noah's five points at the
+  production limits. Its own
   section of the cut's text (`AccountContext.knowledge`, `analysis.ts` `knowledgeText`), after the
   account's lines and before the editing style and the brief. Labelled sections per library, provenance
   on every line, outside material quoted in a data section, the five decision sections named, what did
@@ -792,14 +800,36 @@ code before the integration.
     remove the shadow independently of the background"). The shared schema holds it apart
     (`typography.shadow`, `style.ts`), so a confirmed `shadow: false` sets the editor's own no-shadow choices
     whatever the background is: Text background "None" (`style.textBox` `plain`) where the lines have the soft
-    shadow, and Caption edge "None" (`style.captions.textBox` `plain`) where the captions have it. A filled box
-    (Dark box, Light box, Brand colour, the caption box) and an outline draw no soft shadow already
-    (`lib/textPresets.ts` `presetInStyle`, `style.ts` `captionEdgeDrawn`), so they stay. `shadow: true` brings the
-    soft shadow back where the lines or captions had none; behind a filled text box the editor has no shadow, so
-    that is skipped with the reason. Tests: `lib/editingKnowledge/personalize.test.ts`. The captions schema has
-    no shadow of its own; `typography.shadow` covers both. Not done here: the saved-style reader
-    (`existingStyle.ts`, PR #444) still records a stored `plain` text box as untranslated, saying the schema
-    cannot say "no shadow"; `typography.shadow` could now carry it.
+    shadow, and Caption edge "None" (`style.captions.textBox` `plain`) where the captions have it. For ordinary
+    text lines a filled box (Dark box, Light box, Brand colour) draws no soft shadow (`lib/textPresets.ts`
+    `presetInStyle`), nor does the caption box or an outline (`style.ts` `captionEdgeDrawn`), so they stay. Live-type
+    lines are different: `lib/studioClips/liveType.ts` `liveTypeLook` keeps the soft shadow under the Dark box and
+    the Brand colour box (only "None" and the Light box drop it), so "no shadow" with one of those boxes leaves the
+    live-type lines' shadow in place (known limit, below). `shadow: true` brings the soft shadow back where the
+    lines or captions had none; the editor has no setting for a shadow behind a filled box, so that is skipped
+    with the reason. The note on the cut says only "the soft shadow removed from the text lines and captions".
+    Tests: `lib/editingKnowledge/personalize.test.ts`. The captions schema has no shadow of its own;
+    `typography.shadow` covers both. The saved-style reader (PR #444) reads a saved text box "None" as
+    `shadow: false`.
+  - **Known limits of "no shadow"**: fixed shadows the setting does not reach stay: the end card's location line
+    (`components/studio/remotion/ClipComposition.tsx:335`), the lower thirds (`:712`, `:740`), the Cinematic Title
+    motion caption (`components/studio/remotion/CaptionMotion.tsx:270`), and live-type lines on a Dark or Brand
+    colour box (`lib/studioClips/liveType.ts:36`).
+  - **Key words: the person's words before the brand's "none"** (Noah, 2026-12-01). A brand's confirmed
+    `captions.highlight {mode:"none"}` is decided in one place from the brief's parts (`personalize.ts`
+    `keyWordsRule`, read by `cut.ts`, so both build paths follow it): when the person typed or accepted text for
+    this video (`prompt` or `expanded`), the block tells the model the brand prefers none and to mark some only if
+    the person's own words ask (`contextBlock.ts` `KEY_WORDS_LINE`), and the editor keeps whatever the model marks;
+    with no such text (a cut from Content Yield, or chosen settings only) the editor removes the cut's key words.
+    No words are read for this (no keyword detector). Which of the two happened is in `CutKnowledge.keyWords` and
+    `Personalized.keyWords`, and a stated one is in `skipped` with its reason; the admin view says which, from what
+    was typed. The note says "no key words highlighted" only when the editor removed them.
+  - **Known limit: key words and unrelated typed instructions (interim, a Phase 6 requirement).** When a brief has any text the
+    person typed or accepted (`prompt` or `expanded`), a saved "no highlighted key words" preference is stated to the
+    editing model rather than enforced by the engine (`personalize.ts` `keyWordsRule`). So a typed instruction about
+    something else, the pacing say, also moves that preference from enforced to model-interpreted: the model is
+    responsible for reading what the instruction is about. Until instruction scope exists
+    (`docs/editor/CREATIVE_DECISIONS.md` section 13), this is the interim behaviour. No keyword detector is used for it.
 - Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
   the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
   format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the

@@ -12,7 +12,7 @@ import { revalidateEdl, validateEdl, type ClipForEdl } from "@/lib/studioClips/e
 import { DEFAULT_STYLE, captionEdgeDrawn, type EdlStyle } from "@/lib/studioClips/style";
 import { presetForLine, presetInStyle } from "@/lib/textPresets";
 import type { Edl } from "@/lib/studioClips/types";
-import { personalizeEdl, personalizeNote } from "./personalize";
+import { KEY_WORDS_STATED, keyWordsRule, personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext } from "./retrieve";
 import type { StyleSpec } from "./style";
 import { WS_A, deps, pref, stated } from "./testFixtures";
@@ -66,7 +66,7 @@ describe("the text shadow, independent of the text background", () => {
     expect(saved.style).toMatchObject({ textBox: "plain", captions: { textBox: "plain", box: false } });
     expect(lineDrawn(saved.style!)).toBe("plain");
     expect(captionEdgeDrawn(saved.style!)).toBe("plain");
-    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: no shadow behind the text and captions (text background None, caption edge None).");
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: the soft shadow removed from the text lines and captions (text background None, caption edge None).");
   });
 
   it("no shadow with no background stated: the shadow goes whatever the background is", async () => {
@@ -98,6 +98,42 @@ describe("the text shadow, independent of the text background", () => {
   it("a shadow asked for behind a filled box: the editor cannot, so it is skipped with the reason", async () => {
     const { p, saved } = await personalised({ background: { kind: "box", color: "#000000", opacity: 0.72 }, shadow: true });
     expect(saved.style!.textBox).toBe("dark");
-    expect(p.skipped.find((s) => s.path === "typography.shadow")!.reason).toMatch(/no shadow behind a filled text box/);
+    expect(p.skipped.find((s) => s.path === "typography.shadow")!.reason).toMatch(/no setting for a soft shadow behind a filled text box/);
+  });
+});
+
+// A brand's stored "no key words" and the person's own words (Noah, 2026-12-01: explicit customer instructions override
+// ordinary saved preferences; the model reads words, the engine executes structured decisions; no keyword detectors).
+describe("the brand's 'no key words' against the person's words", () => {
+  it("who decides is read from the brief's parts only: typed or accepted text means the model, none means the editor", () => {
+    expect(keyWordsRule({ prompt: "highlight the word morning" })).toBe("stated");
+    expect(keyWordsRule({ prompt: null, expanded: "SOCIA's fuller version the person accepted" })).toBe("stated");
+    // Chosen settings and SOCIA's guide are not the person's words for this video: nothing explicit to override.
+    expect(keyWordsRule({ prompt: " ", expanded: "", chosen: "TEST ready-made style", guide: "TEST guide" } as never)).toBe("enforced");
+    expect(keyWordsRule(null)).toBe("enforced");
+  });
+
+  async function withMarks(keyWords?: "stated" | "enforced") {
+    const p0 = pref(WS_A, { ...stated, category: "captions", name: "TEST Brand A no key words", value: { captions: { highlight: { mode: "none" } } } });
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p0] }));
+    const edl = cut(); edl.emphasis = ["morning"];
+    return personalizeEdl(edl, pkg, keyWords ? { keyWords } : {});
+  }
+
+  it("stated: the model's marks stay, nothing is claimed, and the record says it was stated to the model", async () => {
+    const p = await withMarks("stated");
+    expect(p.edl.emphasis).toEqual(["morning"]);
+    expect(p.changes).toEqual([]);
+    expect(personalizeNote(p.changes)).toBe("");
+    expect(p.keyWords).toBe("stated");
+    expect(p.skipped.find((s) => s.path === "captions.highlight")!.reason).toBe(KEY_WORDS_STATED);
+  });
+
+  it("enforced (and the default): the cut's key words are removed, and the note says so", async () => {
+    for (const p of [await withMarks("enforced"), await withMarks()]) {
+      expect(p.edl.emphasis).toBeUndefined();
+      expect(p.keyWords).toBe("enforced");
+      expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: no key words highlighted.");
+    }
   });
 });

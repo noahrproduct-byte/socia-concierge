@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { Button, Card, CardGrid, CardHeader, CardSource, Chip, Field, Input, Select, StatusPill, TableWrap, Unavailable } from "@/components/system";
 import { editingContextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { keyWordsRule } from "@/lib/editingKnowledge/personalize";
 import { budgetSummary, filteredCountRows, filteredItemRows, filteredSummary, omissionRows, type AdminInputs, type AdminView, type Read } from "@/lib/editingKnowledge/admin";
 import { FORMATS, PLATFORMS } from "@/lib/editingKnowledge/style";
 import { PACKAGE_PARTS, type EditingContextPackage, type PackagePart, type Provenance } from "@/lib/editingKnowledge/types";
@@ -64,14 +65,17 @@ function DebugForm({ inputs }: { inputs: AdminInputs }) {
   );
 }
 
-function Retrieval({ pkg }: { pkg: EditingContextPackage }) {
-  const block = editingContextBlock(pkg);
+function Retrieval({ pkg, prompt }: { pkg: EditingContextPackage; prompt: string | null }) {
+  // The cut decides the brand's "no key words" from the brief's parts (personalize.ts keyWordsRule); here the only part is what was typed.
+  const keyWords = keyWordsRule({ prompt });
+  const block = editingContextBlock(pkg, { keyWords });
   const s = pkg.sections;
   return (
     <>
       <p>
         {pkg.stats.returned} items returned of {pkg.stats.considered} considered, {pkg.stats.chars.toLocaleString("en-US")} characters in the items, retrieved in {pkg.stats.latencyMs} ms.
         The block the AI editor would read is {block ? `${block.length.toLocaleString("en-US")} characters` : "empty, so the editor would read nothing extra"}.
+        {" "}A brand&apos;s confirmed &quot;no key words&quot; is {keyWords === "stated" ? "stated to the model, because the person typed words for this video; the editor keeps the key words the model marks" : "applied by the editor, because the person typed no words for this video"}.
       </p>
       <TableWrap>
         <table className="s-table">
@@ -219,7 +223,7 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
                 <Failed r={brand.request} what="The brand's niche">
                   {(r) => <p>Sent as a cut sends it: industry {r.industry ? `"${r.industry}" (the brand's niche)` : "unavailable (no niche set)"}, scan patterns from scope {r.patternScope}.</p>}
                 </Failed>
-                <Failed r={brand.retrieval} what="Retrieval">{(pkg) => <Retrieval pkg={pkg} />}</Failed>
+                <Failed r={brand.retrieval} what="Retrieval">{(pkg) => <Retrieval pkg={pkg} prompt={inputs.prompt ?? null} />}</Failed>
               </>
             )}
           </Failed>

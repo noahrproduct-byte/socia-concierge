@@ -23,20 +23,26 @@
 //     cut's text already carries them under their own headings; repeating them
 //     here would put SOCIA's guide and the person's words in one block.
 //
-// Size: never over BLOCK_MAX characters (measured in aiEditor.test.ts: about
-// 1,480 for each TEST brand). Each line is cut to a fixed length and lines are
-// kept by priority: confirmed preferences; what the person rejected and the
-// requirements; the first technique and the first data line (so no library is
-// crowded out); conflicts the person's confirmed choice won; the other
-// techniques, data and observed preferences; other conflicts; what the editor
-// cannot do; what is missing. What did not fit is named with its count, never
-// passed off as empty. A large library never makes a large prompt.
+// Size: never over BLOCK_MAX characters, 2,000. Interim for Phase 2 (Noah, 2026-12-01: approved "for Phase 2 ...
+// an interim context budget, not a permanent knowledge scaling solution"): knowledge scales by retrieval and ranking
+// (retrieve.ts, the package budget), not by a larger block. The cut reads it as CUT_LIMITS.blockChars (cut.ts).
+// Measured 2026-12-01 for the TEST brands of aiEditor.test.ts, the block a cut sends: Brand A 1,959 to 1,993 (1,993
+// with a chosen reference and its resolved conflict), Brand B 1,963; unbudgeted they are 2,480 to 2,780, so lower
+// guidance lines and constraints are left out and named, and no library is crowded out. Each line is cut to a fixed
+// length and lines are kept by priority: confirmed preferences (and the key-words line); what the person rejected and
+// the requirements; the first technique and the first data line (so no library is crowded out); conflicts the
+// person's confirmed choice won; the other techniques, data and observed preferences; other conflicts; what the
+// editor cannot do; what is missing. Lines go from the bottom of that order: once a line does not fit, no line of a
+// lower priority is kept, even a shorter one (no priority inversion). What did not fit is named with its count, never
+// passed off as empty, and recorded line by line with its stage, priority and reason (contextBlock, BlockOmission).
+// A large library never makes a large prompt.
 
 import { RANK_RULE } from "./conflicts";
+import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
 
 /** Target size of the block, in characters. */
-export const BLOCK_MAX = 1500;
+export const BLOCK_MAX = 2000;
 
 export const BLOCK_HEADING = "# Editing knowledge for this brand (SOCIA's libraries)";
 export const SECTION = {
@@ -48,7 +54,13 @@ export const SECTION = {
   sections: "## Decision sections",
 } as const;
 
-const INTRO = "Not the person's request: their brief and settings win; the honesty rules over all. Confirmed = stated or approved by the person; observed = a hint.";
+// What the model decides and what the editor applies, as server.ts and personalize.ts do it: the editor sets the brand's
+// confirmed text and caption settings after the model (not when the person chose a look for this video); the cut, its
+// lines and its key words are the model's, and there the person's own words for this video come first.
+const INTRO = "Not the person's request. The editor then applies the confirmed text and caption settings below unless a look was chosen. You decide cuts, lines and key words; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.";
+
+/** The line that states the brand's "no key words" to the model when the person's words may ask for some (personalize.ts keyWordsRule). */
+export const KEY_WORDS_LINE = "- Key words: the brand prefers none; mark some only if the person's words ask.";
 
 /** The line naming the library sections that are empty for this cut. */
 export const EMPTY_LEAD = "## Nothing retrieved for: ";
@@ -86,6 +98,17 @@ const RANK_WORDS: Record<string, string> = {
 
 type Section = keyof typeof SECTION;
 type Line = { section: Section; text: string; priority: number; order: number };
+
+/**
+ * A line of the package left out of the block for length (the block's own stage, after the package's removal):
+ * its section, its priority (0 first kept; the order in the comment above), why, and the line itself. Lines go
+ * from the bottom of that order: once a line does not fit, no line of a lower priority is kept, even a shorter
+ * one, so the block never keeps a lower-priority line over a higher one. Each section's count is also named in
+ * the block (LEFT_LEAD).
+ */
+export type BlockOmission = { stage: "block"; section: Section; priority: number; reason: string; text: string };
+/** The block, its limit, the lines it kept (section and priority) and the lines it left out. */
+export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[] };
 
 /** The name, kind and confidence at the head of a preference item's text (retrieve.ts writes "<name>, <kind>, <confidence>: ..."). */
 const PREF_HEAD = /^(.*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
@@ -144,15 +167,23 @@ export function hasKnowledge(pkg: EditingContextPackage): boolean {
  * The block for the AI editor, or "" when the package holds nothing to show.
  * Never longer than `maxChars` (default BLOCK_MAX).
  */
-export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars?: number } = {}): string {
-  if (!hasKnowledge(pkg)) return "";
+export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule } = {}): string {
+  return contextBlock(pkg, opts).text;
+}
+
+/** The block and what it left out for length, with the stage, priority and reason of each (BlockOmission). */
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
+  if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [] };
   const lines: Line[] = [];
   let order = 0;
   // `lead`: the first line of a library section, kept before the rest so no library is crowded out by another.
   const add = (section: Section, text: string, priority: number, lead = false) => lines.push({ section, text, priority: lead ? Math.min(priority, 2) : priority, order: order++ });
 
   for (const i of pkg.parts.personal_dna) add("personal", prefLine(i), i.provenance.confidence === "confirmed" ? 0 : 4);
+  // The brand's confirmed "no key words", when it is the model's to follow rather than the editor's to apply.
+  const hl = pkg.decisions.find((d) => d.path === "captions.highlight");
+  if (opts.keyWords === "stated" && hl && APPLIED_RANKS.includes(hl.winner.rank) && hl.winner.provenance.confidence === "confirmed" && (hl.winner.value as { mode?: unknown } | null)?.mode === "none") add("personal", `${KEY_WORDS_LINE} [${cut(hl.winner.provenance.source, 40)}${hl.winner.provenance.version ? `, v${hl.winner.provenance.version}` : ""}]`, 0);
   // What the person rejected comes right after their preferences; what the editor cannot do and what is missing last.
   for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7);
   for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", `- Requirement: ${cut(r.text, 120)} [${cut(r.provenance.source, 50)}]`, 1);
@@ -181,8 +212,16 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
   };
 
   const kept: Line[] = [];
+  const omitted: BlockOmission[] = [];
+  // The priority of the first line that did not fit: nothing below it is kept after that.
+  let full = Infinity;
   for (const l of lines.slice().sort((a, b) => a.priority - b.priority || a.order - b.order)) {
+    if (l.priority > full) { omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: "a line of higher priority did not fit, so no line below it is kept", text: l.text }); continue; }
     if (render([...kept, l]).length <= max) kept.push(l);
+    else {
+      omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: `it did not fit in the block's ${max} characters`, text: l.text });
+      full = Math.min(full, l.priority);
+    }
   }
-  return render(kept);
+  return { text: render(kept), maxChars: max, kept: kept.map((l) => ({ section: l.section, priority: l.priority })), omitted };
 }
