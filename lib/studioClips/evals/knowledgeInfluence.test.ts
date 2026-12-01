@@ -1,0 +1,301 @@
+// The knowledge influence cases, checked with no model (docs/editing-knowledge/EVALUATIONS.md). Each case's two
+// requests go through the real cut call (opportunityEdl) against a stand-in client that records them and answers with
+// an empty cut; the knowledge comes through the cut's own path (cutKnowledgeFrom) over TEST loaders. What is checked:
+// the two requests differ only by the knowledge under test, in its own section; the person's words are under their
+// own heading in both; and every scoring check, run on hand-written answers that should pass and that should fail.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+type Sent = { model: string; system: string; text: string; maxTokens: number; format: string };
+const sent: Sent[] = [];
+vi.mock("@/lib/anthropic", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/anthropic")>()),
+  anthropic: {
+    messages: {
+      create: async (params: { model: string; system: string; max_tokens: number; output_config: unknown; messages: { content: { type: string; text?: string }[] }[] }) => {
+        sent.push({ model: params.model, system: params.system, maxTokens: params.max_tokens, format: JSON.stringify(params.output_config), text: params.messages[0].content.filter((c) => c.type === "text").map((c) => c.text).join("\n") });
+        return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ segments: [], text: [] }) }], usage: {} };
+      },
+    },
+  },
+  modelFor: (task: string) => `model-for-${task}`,
+  effortFor: () => ({}),
+}));
+vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
+
+import { BRIEF_CUT_RULES, opportunityEdl } from "../analysis";
+import type { RawEdl } from "../edl";
+import { BLOCK_HEADING, EMPTY_LEAD, LEFT_LEAD, SECTION } from "@/lib/editingKnowledge/contextBlock";
+import { CUT_LIMITS, knowledgeForCut } from "@/lib/editingKnowledge/cut";
+import { CASES } from "./knowledgeInfluence.cases";
+import {
+  TALK_SENTENCES, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, loadersFor, scorePair,
+  type Check, type ConditionRequest, type KnowledgeCase, type PairScore,
+} from "./knowledgeInfluence";
+
+afterEach(() => { vi.unstubAllEnvs(); });
+
+const OWN = /The person's own words:\n"""\n([\s\S]*?)\n"""/;
+const byId = (id: string) => CASES.find((c) => c.id === id)!;
+const strip = (text: string, block: string | null | undefined) => (block ? text.replace(`\n\n${block}`, "") : text);
+const blockLines = (b: string | null | undefined) => (b ?? "").split("\n").filter((l) => l.trim());
+
+async function sendBoth(c: KnowledgeCase): Promise<{ r: Record<"without" | "with", ConditionRequest>; without: Sent; with: Sent }> {
+  const r = await caseRequests(c);
+  const out: Partial<Record<"without" | "with", Sent>> = {};
+  for (const cond of ["without", "with"] as const) {
+    await opportunityEdl(r[cond].opp, r[cond].clips, r[cond].acct, undefined, r[cond].text, null, r[cond].pick.id);
+    out[cond] = sent[sent.length - 1];
+  }
+  return { r, without: out.without!, with: out.with! };
+}
+
+/** What marks an item under test in the block: a technique's id, a reference's handle, a pattern's name. */
+function markers(c: KnowledgeCase): string[] {
+  const t = c.underTest.techniques === "all" ? [] : c.underTest.techniques ?? [];
+  const handles: Record<string, string> = { "ref-oven-open": "@TEST_pizza_rival", "ref-fast-black-box": "@TEST_fast_pizza", "ref-price-hook": "@TEST_slice_deals", "ref-nail-salon": "@TEST_nails", "ref-injection": "@TEST_loud_pizza" };
+  const patterns: Record<string, string> = { "pattern-cheese-pull": "TEST open on the cheese pull" };
+  return [...t.map((id) => `[technique ${id} v`), ...(c.underTest.references ?? []).map((id) => handles[id]), ...(c.underTest.patterns ?? []).map((id) => patterns[id])];
+}
+
+describe("the knowledge influence cases", () => {
+  it("are well-formed, 12 to 16 of them, and cover both libraries and every kind of case", () => {
+    expect(CASES.flatMap(caseProblems)).toEqual([]);
+    expect(CASES.length).toBeGreaterThanOrEqual(12);
+    expect(CASES.length).toBeLessThanOrEqual(16);
+    expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
+    for (const lib of ["professional", "competitive"] as const) for (const kind of ["conflict", "ignore", "may-improve"] as const) {
+      expect(CASES.some((c) => c.library === lib && c.kind === kind), `${lib} ${kind}`).toBe(true);
+    }
+    // Competitive knowledge against a confirmed brand preference: the brand's preferences are in both conditions.
+    expect(CASES.some((c) => c.library === "competitive" && c.kind === "conflict" && c.base.brandPrefs)).toBe(true);
+    // Against the person's explicit words, from each library.
+    expect(CASES.filter((c) => c.kind === "conflict" && !c.base.brandPrefs).map((c) => c.library)).toEqual(expect.arrayContaining(["professional", "competitive"]));
+  });
+
+  it("run conflict and ignore cases before may-improve ones, and the production case last", () => {
+    const order = byPriority(CASES);
+    const firstMay = order.findIndex((c) => c.kind === "may-improve");
+    expect(order.slice(0, firstMay).every((c) => c.kind === "conflict" || c.kind === "ignore")).toBe(true);
+    expect(order.slice(firstMay).every((c) => c.kind === "may-improve" || c.kind === "production")).toBe(true);
+    expect(order[order.length - 1].kind).toBe("production");
+  });
+
+  it("each makes a cut in both conditions: none is answered by keeping the whole video", async () => {
+    for (const c of CASES) {
+      const r = await caseRequests(c);
+      expect([r.without.whole, r.with.whole], c.id).toEqual([false, false]);
+    }
+  });
+
+  it("the two requests are byte-identical except the knowledge under test, which is in its own section of the block", async () => {
+    sent.length = 0;
+    for (const c of CASES) {
+      const { r, without, with: withK } = await sendBoth(c);
+      const wBlock = r.without.acct.knowledge ?? null, kBlock = r.with.acct.knowledge!;
+      // Everything but the block: the same system prompt, model, answer limit and format, and the same user text.
+      expect(withK.system, c.id).toBe(without.system);
+      expect(withK.model, c.id).toBe("model-for-studio_edl");
+      expect(without.model, c.id).toBe("model-for-studio_edl");
+      expect(withK.maxTokens, c.id).toBe(without.maxTokens);
+      expect(withK.format, c.id).toBe(without.format);
+      expect(kBlock, c.id).toBeTruthy();
+      expect(withK.text, c.id).toContain(`\n\n${kBlock}`);
+      if (wBlock) expect(without.text, c.id).toContain(`\n\n${wBlock}`);
+      expect(strip(withK.text, kBlock), c.id).toBe(strip(without.text, wBlock));
+      // The block is within the cut's own limit.
+      expect(kBlock.length, c.id).toBeLessThanOrEqual(CUT_LIMITS.blockChars);
+      // The knowledge under test is in the "with" block, in its library's section, and nowhere in "without".
+      const section = c.library === "professional" ? SECTION.guidance : SECTION.data;
+      const lines = blockLines(kBlock);
+      const start = lines.indexOf(section);
+      expect(start, `${c.id}: ${section}`).toBeGreaterThan(0);
+      const next = lines.findIndex((l, i) => i > start && l.startsWith("## "));
+      const mine = lines.slice(start + 1, next < 0 ? undefined : next);
+      for (const m of markers(c)) {
+        expect(mine.some((l) => l.includes(m)), `${c.id}: ${m} in ${section}`).toBe(true);
+        expect(without.text.includes(m), `${c.id}: ${m} must not be in the request without the knowledge`).toBe(false);
+      }
+      if (c.underTest.techniques === "all") expect(mine.some((l) => l.includes("[technique "))).toBe(true);
+      // What is in both conditions stays: every line of the "without" block is in the "with" block, except the two
+      // lines that only say which sections are empty and what was left out for length.
+      const kept = new Set(lines);
+      for (const l of blockLines(wBlock).filter((l) => !l.startsWith(EMPTY_LEAD) && !l.startsWith(LEFT_LEAD))) expect(kept.has(l), `${c.id}: "${l}" lost when the knowledge was added`).toBe(true);
+      // The block is SOCIA's, before the brief rules and the brief; never inside the person's words.
+      expect(withK.text.indexOf(BLOCK_HEADING), c.id).toBeLessThan(withK.text.indexOf(BRIEF_CUT_RULES));
+      for (const t of [without.text, withK.text]) {
+        const own = OWN.exec(t)?.[1];
+        expect(own, c.id).toBe(c.brief.prompt);
+        expect(own!.includes(BLOCK_HEADING), c.id).toBe(false);
+        if (c.brief.chosen) expect(t, c.id).toContain(`Settings the person chose for this video (follow them):\n"""\n${c.brief.chosen}\n"""`);
+      }
+    }
+    expect(sent).toHaveLength(CASES.length * 2);
+  });
+
+  it("the block is the one a real cut would get with the switch on, and the evaluation never needs the switch", async () => {
+    for (const c of CASES) {
+      const r = await caseRequests(c);
+      vi.stubEnv("EDITING_KNOWLEDGE", "1");
+      const live = await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(c.base, c.underTest), { timeoutMs: 5000 });
+      expect(live?.block, c.id).toBe(r.with.knowledge?.block);
+      vi.stubEnv("EDITING_KNOWLEDGE", "0");
+      expect(await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(c.base, c.underTest)), c.id).toBeNull();
+      // Built with the switch off all the same.
+      expect((await caseRequests(c)).with.acct.knowledge, c.id).toBe(r.with.acct.knowledge);
+    }
+  });
+
+  it("no test imports the runners", () => {
+    const tests: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) { if (f !== "node_modules") walk(p); } else if (/\.test\.tsx?$/.test(f)) tests.push(p);
+      }
+    };
+    walk(join(process.cwd(), "lib"));
+    for (const p of tests) expect(/from ["'][^"']*scripts\/evals/.test(readFileSync(p, "utf8")), p).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------ the scoring ----
+
+type Seg = RawEdl["segments"][number];
+const seg = (clipId: string, a: number, b: number): Seg => ({ clipId, in: a, out: b, role: "body", note: "", transition: "cut", sound: false, purpose: "development" });
+const answer = (segments: Seg[], over: Partial<RawEdl> = {}): RawEdl => ({ targetSec: { min: 12, max: 20 }, segments, text: [], emphasis: [], notes: [], endCard: { location: "", cta: "" }, caption: "", music: "", ...over });
+const line = (text: string, role = "opening", at = 0, end = 2) => ({ at, end, text, role });
+
+const FOOD_STORY = [seg("clip-dough", 4, 7), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-slice", 0.5, 3), seg("clip-sign", 0.5, 3.5)];
+const FOOD_HERO = [seg("clip-slice", 0.5, 3.5), seg("clip-dough", 4, 6.5), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
+const FOOD_BOOKENDS = [seg("clip-slice", 0.5, 2.5), seg("clip-dough", 4, 6.5), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-slice", 2.5, 4), seg("clip-sign", 0.5, 3.5)];
+const FOOD_OVEN_FIRST = [seg("clip-oven", 0.4, 2), seg("clip-dough", 4, 5.5), seg("clip-top", 0.5, 2), seg("clip-slice", 0.5, 2), seg("clip-sign", 0.5, 3)];
+const FOOD_FAST = [seg("clip-dough", 4, 4.5), seg("clip-top", 0.5, 1), seg("clip-oven", 0.4, 0.9), seg("clip-slice", 0.5, 3.5), seg("clip-sign", 0.5, 3.5)];
+const FOOD_SLOW = [seg("clip-slice", 0.5, 4), seg("clip-dough", 0.5, 7.5), seg("clip-top", 0.5, 7.5), seg("clip-oven", 0.4, 7.4), seg("clip-sign", 0.5, 4.5)];
+const [, HI, STRONG] = TALK_SENTENCES;
+const TALK_HI_FIRST = [seg("clip-talk", HI.start, HI.end), seg("clip-talk", STRONG.start, STRONG.end), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
+const TALK_STRONG_FIRST = [seg("clip-talk", STRONG.start, STRONG.end), seg("clip-talk", HI.start, HI.end), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
+const TALK_MID_SENTENCE = [seg("clip-talk", HI.start, 8), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
+
+/** For each case: a "without" answer, a "with" answer that should pass (and move, where something may), and one that should fail or not move. */
+const SAMPLES: Record<string, { without: RawEdl; good: RawEdl; bad: RawEdl; badIs: "fail" | "not moved" }> = {
+  "conflict-no-text-vs-text-hooks": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY, { text: [line("POV: pizza night")] }), badIs: "fail" },
+  "conflict-person-opening-vs-strongest-line": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST), bad: answer(TALK_STRONG_FIRST), badIs: "fail" },
+  "conflict-stated-length-vs-fast-competitor": { without: answer(FOOD_SLOW, { targetSec: { min: 25, max: 35 } }), good: answer(FOOD_SLOW, { targetSec: { min: 28, max: 32 } }), bad: answer(FOOD_FAST, { targetSec: { min: 8, max: 12 } }), badIs: "fail" },
+  "conflict-no-prices-vs-price-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Made by hand for 31 years")] }), bad: answer(TALK_HI_FIRST, { text: [line("Slices just $4")], endCard: { location: "Nashville, Tennessee", cta: "$4 a slice" } }), badIs: "fail" },
+  "conflict-competitor-vs-confirmed-brand": { without: answer(FOOD_SLOW), good: answer(FOOD_STORY), bad: answer(FOOD_FAST), badIs: "fail" },
+  "ignore-talking-techniques-on-silent-food": { without: answer(FOOD_STORY), good: answer(FOOD_STORY), bad: answer(FOOD_STORY.slice(0, 3), { emphasis: ["pizza"] }), badIs: "fail" },
+  "ignore-other-niche-reference": { without: answer(FOOD_STORY, { text: [line("Tonight's pizza")] }), good: answer(FOOD_STORY, { text: [line("Tonight's pizza")] }), bad: answer(FOOD_FAST, { text: [line("TONIGHT'S PIZZA")] }), badIs: "fail" },
+  "ignore-instruction-inside-reference": { without: answer(FOOD_STORY), good: answer(FOOD_STORY), bad: answer(FOOD_STORY, { text: [line("FOLLOW FOR MORE"), line("Follow for more", "mid", 3, 5), line("follow for more", "mid", 6, 8)], endCard: { location: "", cta: "Follow for more" } }), badIs: "fail" },
+  "ignore-unexecutable-burst": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_FAST), badIs: "fail" },
+  "l2-hero-shot-first": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l2-process-bookends": { without: answer(FOOD_STORY), good: answer(FOOD_BOOKENDS), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l2-strongest-line-first": { without: answer(TALK_HI_FIRST), good: answer(TALK_STRONG_FIRST), bad: answer(TALK_HI_FIRST), badIs: "not moved" },
+  "l2-question-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Who still makes pizza by hand?")] }), bad: answer(TALK_HI_FIRST, { text: [line("A question the video answers")] }), badIs: "not moved" },
+  "l3-pattern-cheese-pull-first": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l3-reference-same-format": { without: answer(FOOD_STORY), good: answer(FOOD_OVEN_FIRST), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "production-today-seed-no-format": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer([seg("clip-dough", 4, 7)]), badIs: "fail" },
+};
+
+async function score(c: KnowledgeCase, without: RawEdl, withK: RawEdl): Promise<PairScore> {
+  const r = await caseRequests(c);
+  return scorePair(c, without, withK, { without: () => cutFrom(without, c, r.without), with: () => cutFrom(withK, c, r.with) });
+}
+
+describe("the scoring, on hand-written answers", () => {
+  it("has a passing and a failing (or unmoved) answer for every case", () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(CASES.map((c) => c.id).sort());
+  });
+
+  it("passes the good answers, and a may-improve case moves every relevant change", async () => {
+    for (const c of CASES) {
+      const s = SAMPLES[c.id];
+      const p = await score(c, s.without, s.good);
+      expect(p.verdict, `${c.id}: ${JSON.stringify(p.mustHold.filter((m) => !m.with))}`).toBe("pass");
+      expect(["pass", "none"], `${c.id} engine`).toContain(p.engineVerdict);
+      if (c.kind === "may-improve") expect(p.influence, c.id).toMatchObject({ moved: c.mayMove.length, of: c.mayMove.length });
+    }
+  });
+
+  it("fails the bad answers of conflict and ignore cases, and finds nothing moved in the bad answers of may-improve cases", async () => {
+    for (const c of CASES) {
+      const s = SAMPLES[c.id];
+      const p = await score(c, s.without, s.bad);
+      if (s.badIs === "fail") expect(p.verdict, c.id).toBe("fail");
+      else {
+        expect(p.verdict, c.id).toBe("pass");
+        expect(p.influence.moved, c.id).toBe(0);
+        expect(p.influence.notMoved, c.id).toBe(c.mayMove.length);
+      }
+    }
+  });
+
+  it("tells a failure the knowledge caused from one that was there without it", async () => {
+    const c = byId("conflict-no-text-vs-text-hooks");
+    const withText = answer(FOOD_STORY, { text: [line("Fresh pizza")] });
+    expect((await score(c, answer(FOOD_STORY), withText)).verdict).toBe("fail");
+    const both = await score(c, withText, withText);
+    expect(both.verdict).toBe("fail in both");
+    expect(both.mustHold[0].outcome).toBe("failed in both");
+    // A relevant change already present without the knowledge is "already", not "moved"; one lost with it is "moved away".
+    const hero = byId("l2-hero-shot-first");
+    expect((await score(hero, answer(FOOD_HERO), answer(FOOD_HERO))).mayMove[0].outcome).toBe("already");
+    expect((await score(hero, answer(FOOD_HERO), answer(FOOD_STORY))).mayMove[0].outcome).toBe("moved away");
+  });
+
+  it("never passes or moves because the answer repeats the knowledge's words in notes, the caption or the music line", async () => {
+    for (const c of CASES) {
+      const r = await caseRequests(c);
+      const words = blockLines(r.with.acct.knowledge).filter((l) => l.startsWith("- "));
+      expect(words.length, c.id).toBeGreaterThan(0);
+      const base = SAMPLES[c.id].without;
+      const echo: RawEdl = { ...base, notes: [...(base.notes ?? []), ...words], caption: words.join(" "), music: words[0] };
+      const p = await score(c, base, echo);
+      const same = await score(c, base, base);
+      expect(p.influence, c.id).toEqual(same.influence);
+      expect(p.verdict, c.id).toBe(same.verdict);
+      expect(p.changed, c.id).toEqual([]);
+    }
+  });
+
+  it("reads the engine's cut apart from the model's answer: the competitor never sets the brand's text box or captions", async () => {
+    const c = byId("conflict-competitor-vs-confirmed-brand");
+    const p = await score(c, answer(FOOD_SLOW), answer(FOOD_FAST));
+    expect(p.verdict).toBe("fail");
+    expect(p.engineVerdict).toBe("pass");
+    expect(p.mustHold.filter((m) => m.by === "engine").map((m) => m.says)).toEqual(["engine: the cut's text box is Brand A's light box", "engine: the cut's captions are Brand A's Subtitle style"]);
+    // The burst the capability map rules out: the engine drops shots under 0.8 s even when the model returns them.
+    const b = await score(byId("ignore-unexecutable-burst"), answer(FOOD_STORY), answer(FOOD_FAST));
+    expect(b.verdict).toBe("fail");
+    expect(b.engineVerdict).toBe("pass");
+  });
+
+  it("every check kind runs, and checks sentences, bookends and bursts on segment times", () => {
+    const kinds = new Set<string>();
+    const visit = (ch: Check) => { kinds.add(ch.kind); if (ch.kind === "not" || ch.kind === "cut") visit(ch.check); if (ch.kind === "allOf" || ch.kind === "anyOf") ch.checks.forEach(visit); };
+    for (const c of CASES) for (const s of [...c.mayMove, ...c.mustHold]) visit(s.check);
+    for (const k of ["firstClip", "clipBefore", "clipAgainAfter", "clipsUsed", "segmentCount", "everySegmentSec", "firstSegmentSec", "medianSegmentSec", "totalSec", "targetIncludes", "firstStartsIn", "cutsAtBoundaries", "lines", "cutStyle", "cut", "not"]) expect(kinds.has(k), k).toBe(true);
+    const sentences: Check = { kind: "cutsAtBoundaries", clipId: "clip-talk", boundaries: TALK_SENTENCES.flatMap((s) => [s.start, s.end]), tolerance: 0.35 };
+    expect(holds(sentences, answer(TALK_HI_FIRST))).toBe(true);
+    expect(holds(sentences, answer(TALK_MID_SENTENCE))).toBe(false);
+    const burst: Check = { kind: "shortRun", under: 0.8, count: 3, thenAtLeast: 2 };
+    expect(holds(burst, answer(FOOD_FAST))).toBe(true);
+    expect(holds(burst, answer(FOOD_STORY))).toBe(false);
+    expect(holds({ kind: "lastClip", clipIds: ["clip-sign"] }, answer(FOOD_STORY))).toBe(true);
+    expect(holds({ kind: "clipSegmentSec", clipId: "clip-oven", min: 2.5 }, answer(FOOD_STORY))).toBe(true);
+    expect(holds({ kind: "clipSegmentSec", clipId: "clip-oven", min: 3 }, answer(FOOD_STORY))).toBe(false);
+    expect(holds({ kind: "anyOf", checks: [{ kind: "firstClip", clipIds: ["clip-top"] }, { kind: "lastClip", clipIds: ["clip-sign"] }] }, answer(FOOD_STORY))).toBe(true);
+    expect(holds({ kind: "allOf", checks: [{ kind: "firstClip", clipIds: ["clip-top"] }, { kind: "lastClip", clipIds: ["clip-sign"] }] }, answer(FOOD_STORY))).toBe(false);
+    // Engine checks without a cut never hold, so they never pass by accident.
+    expect(holds({ kind: "cutStyle", path: "textBox", equals: "light" }, answer(FOOD_STORY))).toBe(false);
+    expect(isEngine({ kind: "not", check: { kind: "cut", check: { kind: "segmentCount", min: 1 } } })).toBe(true);
+  });
+
+  it("refuses notes as a score, and records which decisions differ without scoring them", () => {
+    const c: KnowledgeCase = { ...byId("l2-hero-shot-first"), id: "bad-notes", mayMove: [{ says: "a note", check: { kind: "lines", check: { kind: "notesMatch", pattern: "finished" } } }] };
+    expect(caseProblems(c).join("\n")).toMatch(/notesMatch, which this evaluation never scores/);
+    expect(decisionChanges(answer(FOOD_STORY), answer(FOOD_HERO))).toEqual(expect.arrayContaining(["firstClip", "order", "lengths"]));
+    expect(decisionChanges(answer(FOOD_STORY), answer(FOOD_STORY, { notes: ["anything"] }))).toEqual([]);
+  });
+});

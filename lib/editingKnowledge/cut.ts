@@ -149,6 +149,21 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
 }
 
 /**
+ * The package and its block for this cut from these loaders, at the cut's own limits (CUT_LIMITS) and with its
+ * key-words rule, or null: no brand, or nothing to show. No switch, no time limit and no catch: knowledgeForCut adds
+ * those around it. Exported so the knowledge evaluation (lib/studioClips/evals/knowledgeInfluence.ts) builds its block
+ * through exactly the cut's path with TEST loaders, without EDITING_KNOWLEDGE.
+ */
+export async function cutKnowledgeFrom(a: CutKnowledgeArgs, d: RetrievalDeps): Promise<CutKnowledge | null> {
+  const req = cutRequest(a);
+  if (!req) return null;
+  const pkg = await retrieveEditingContext(req, d);
+  const keyWords = keyWordsRule(a.brief);
+  const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
+  return block ? { pkg, block, keyWords, blockRecord } : null;
+}
+
+/**
  * The package and its block for this cut, or null: switch off, no brand,
  * nothing to show, a failure, or no answer within the time limit (both
  * logged). `deps` replaces the store in tests.
@@ -161,10 +176,7 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       const req = cutRequest(a);
       const d = deps ?? depsFor(a);
       if (!req || !d) return null;
-      const pkg = await retrieveEditingContext(req, d);
-      const keyWords = keyWordsRule(a.brief);
-      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
-      return block ? { pkg, block, keyWords, blockRecord } : null;
+      return await cutKnowledgeFrom(a, d);
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
       return null;
