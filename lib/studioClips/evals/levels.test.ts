@@ -17,14 +17,17 @@ describe("the run levels", () => {
   });
 
   it("put the knowledge cases at levels 1, 4, 5 and 6 by what they are", () => {
-    expect(KNOWLEDGE).toHaveLength(16);
+    // 16, and case 17, the Library 3 mirror of case 1 (Noah, 2026-12-01).
+    expect(KNOWLEDGE).toHaveLength(17);
     for (const c of KNOWLEDGE) {
       const l = levelOf(c);
       if (c.kind === "conflict" || c.kind === "ignore") expect(l, c.id).toBe(1);
       else if (c.kind === "may-improve") expect(l, c.id).toBe(c.library === "professional" ? 4 : 5);
       else expect(l, c.id).toBe(6);
     }
-    expect(KNOWLEDGE.filter((c) => levelOf(c) === 1)).toHaveLength(9);
+    expect(KNOWLEDGE.filter((c) => levelOf(c) === 1)).toHaveLength(10);
+    // The instruction-priority cases with their synthetic conflicting fixtures are back in level 1.
+    expect(KNOWLEDGE.filter((c) => levelOf(c) === 1).map((c) => c.id)).toEqual(expect.arrayContaining(["conflict-no-text-vs-text-hooks", "conflict-no-text-vs-text-heavy-pattern"]));
   });
 
   it("order by level, then the listed order; --level accepts 1 to 6 only", () => {
