@@ -10,8 +10,8 @@
 -- What it does: stores a small set of Personal Editing DNA preferences for one
 -- brand, marked as test data (is_synthetic = true, and the source below), so
 -- an end-to-end test can show that two contrasting brands get different
--- editing decisions in substance (pacing, the place of speech, the sound
--- balance, the joins), not only a different look. Every property used is one
+-- editing decisions in substance (the sound balance, the joins, and pacing
+-- where a set states one), not only a different look. Every property used is one
 -- the capability map (lib/editingKnowledge/capabilities.ts) marks fully
 -- supported, and every value is one the store accepts (a test checks both).
 --
@@ -55,8 +55,13 @@
 --   SET B
 --     Restaurant marketing       no: a business objective, given with the
 --                                request, not stored style.
---     Food preparation           yes: quick cuts through the preparation
---                                (pacing).
+--     Food preparation           no: food preparation is what the footage
+--                                shows, which a stored preference cannot
+--                                express. This set stores no pacing: Noah's
+--                                description names none, and a pacing value
+--                                here would be the set's own choice, not one
+--                                of his points. Shot lengths are decided per
+--                                video.
 --     Cinematic product footage  partly: a push in on the finished dish
 --                                (transitions), one serif line low in the frame
 --                                (typography), the music carrying the video
@@ -136,8 +141,8 @@ where workspace_id = 'BRAND-ID'::uuid and user_id = 'OWNER-ID'::uuid and is_synt
 returning id, category, name;
 
 -- ---------------------------------------------------------------------------
--- SET B, store: proposed for Salvo's Pizza (food preparation, cinematic
--- product footage)
+-- SET B, store: proposed for Salvo's Pizza (cinematic product footage; no
+-- pacing, see the top of the file)
 -- ---------------------------------------------------------------------------
 with brand as (
   select w.id as workspace_id, w.owner_id as user_id
@@ -145,8 +150,6 @@ with brand as (
   where w.id = 'BRAND-ID'::uuid and w.owner_id = 'OWNER-ID'::uuid
 ),
 prefs(category, name, value) as (values
-  ('pacing', 'TEST B: quick cuts through the preparation',
-    '{"pacing": {"avgShotSec": {"min": 0.8, "max": 1.6}, "openingShotSec": {"min": 0.8, "max": 1.5}, "cutsPerMin": {"min": 35, "max": 70}}}'::jsonb),
   ('transitions', 'TEST B: cuts, with a cinematic push in on the finished dish',
     '{"transitions": {"preferred": ["cut", "pushin"], "frequency": "moderate"}}'::jsonb),
   ('audio', 'TEST B: the music carries the video',

@@ -277,8 +277,10 @@ brand. Two sets, one per brand, contrasting in substance:
 - Set A, a founder-led storytelling brand (talking head, software demonstrations): shots held 2.5 to
   6 s, hard cuts with almost no effects, music far under the voice (0.12), captions mid frame with no
   box, demo labels at the top.
-- Set B, a restaurant brand (food preparation, cinematic product content): shots of 0.8 to 1.6 s,
-  cuts with a push in, music carrying the video (0.7), one serif line low in the frame.
+- Set B, a restaurant brand (food preparation, cinematic product content): cuts with a push in,
+  music carrying the video (0.7), one serif line low in the frame. No pacing: food preparation is
+  what the footage shows, which a stored preference cannot express, and the brand's description
+  names no pacing, so shot lengths are decided per video.
 
 Every property is one the capability map marks fully supported, and every value is one the store
 accepts (tested). To use one: copy only that set's statement, replace `OWNER-ID` and `BRAND-ID`
