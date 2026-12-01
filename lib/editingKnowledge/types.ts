@@ -473,6 +473,11 @@ export type FilteredItem = {
   name: string;
   rank: ConflictRank | null;
   reason: string;
+  /**
+   * An editor setting the person saved that the shared style schema has no place for, carried as stored so the editor
+   * can apply it itself (the brand video style's caption edge, personalize.ts). Absent on every other record.
+   */
+  editorValue?: { field: string; value: unknown };
 };
 
 /**

@@ -462,7 +462,9 @@ async function generatedShapes() {
       const pkg = await run(detail);
       for (const d of dropped.filter((x) => x.confirmed)) {
         expect(pkg.filtered.items.filter((x) => x.entryId === d.field && x.name === d.what && x.reason === d.reason && x.rank === "confirmed_preference" && x.kind === "confirmed"), `${label}: ${d.field}`).not.toHaveLength(0);
-        expect(constraintFor(pkg, d.field).some((c) => c.text === `${d.what} (set or confirmed by the person) was not used: ${d.reason}.`), `${label}: constraint ${d.field}`).toBe(true);
+        // An editor setting the schema cannot hold (the caption edge) is applied by the editor, so its constraint says so.
+        const said = d.editorValue ? `${d.what} (set by the person) is not a style value in this package: ${d.reason}.` : `${d.what} (set or confirmed by the person) was not used: ${d.reason}.`;
+        expect(constraintFor(pkg, d.field).some((c) => c.text === said), `${label}: constraint ${d.field}`).toBe(true);
       }
       const kept = new Set([...pkg.parts.personal_dna.map((i) => i.provenance.entryId), ...pkg.budget.omitted.map((o) => o.entryId)]);
       for (const p of preferences) expect(kept.has(p.id), `${label}: ${p.id} in the package`).toBe(true);

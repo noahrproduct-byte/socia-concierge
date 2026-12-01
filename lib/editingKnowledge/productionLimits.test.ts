@@ -91,10 +91,13 @@ describe("4. tests use the actual production context limit", () => {
   it("no demonstration or wiring test passes its own number for the package or block limit", () => {
     for (const f of FILES) {
       const lines = readFileSync(new URL(f, import.meta.url), "utf8").split("\n");
-      // Any limit key at all (maxChars, blockChars, packageChars), whatever its value: a number, a constant of the
-      // test's own, or CUT_LIMITS spread and overridden. The cut's limits come only through cutRequest and
-      // knowledgeForCut, which read CUT_LIMITS.
-      const own = lines.map((l, n) => [n + 1, l] as const).filter(([, l]) => /\b(maxChars|blockChars|packageChars)\b\s*:/.test(l) && !l.includes("limit-test"));
+      // Any use of a limit's name (maxChars, blockChars, packageChars) other than reading a property: a key with any
+      // value (a number, a constant of the test's own, CUT_LIMITS spread and overridden), a shorthand property
+      // (`{ maxChars }`), a computed or quoted key (`{ ["maxChars"]: 1500 }`), a variable of that name, or an assignment
+      // to the property. Reading one (`CUT_LIMITS.blockChars`, `k.blockRecord.maxChars`) is allowed. The cut's limits
+      // come only through cutRequest and knowledgeForCut, which read CUT_LIMITS.
+      const own = lines.map((l, n) => [n + 1, l] as const).filter(([, l]) => !l.includes("limit-test")
+        && [...l.matchAll(/(maxChars|blockChars|packageChars)/g)].some((m) => l[m.index! - 1] !== "." || /^\s*=(?!=)/.test(l.slice(m.index! + m[0].length))));
       expect(own.map(([n, l]) => `${f}:${n} ${l.trim()}`), f).toEqual([]);
     }
   });

@@ -26,7 +26,7 @@
 // (style.textBox, style.font, style.captions.*, emphasis).
 
 import { pickEmphasis } from "@/lib/studioClips/emphasis";
-import { CAPTION_STYLES, FONTS, captionEdgeDrawn, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
+import { CAPTION_STYLES, FONTS, captionEdgeDrawn, captionStyle, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
 import { rankIndex } from "./conflicts";
@@ -77,8 +77,8 @@ export function keyWordsRule(brief: { prompt?: string | null; expanded?: string 
 /** The reason recorded when the brand's "no key words" is stated to the model instead of applied. */
 export const KEY_WORDS_STATED = "Stated to the model as the brand's preference: the person's own words for this video come first and only the model reads them, so the key words the model marks are kept.";
 
-/** `captionEdge`: the caption edge the person saved in the brand video style (its record in the package), or null. */
-type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule; captionEdge: { rank: ConflictRank } | null };
+/** `captionEdge`: the caption edge the person saved in the brand video style (its record in the package: rank and the stored value), or null. */
+type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule; captionEdge: { rank: ConflictRank; value: unknown } | null };
 /** `alsoSkip`: a part of the decision that was not applied, recorded in `skipped` beside the change. */
 type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown; alsoSkip?: string };
 type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
@@ -190,7 +190,7 @@ const MAPPINGS: Record<string, Mapping> = {
         what: v ? `the soft shadow on ${on} (${controls})` : `the soft shadow removed from ${on} (${controls})`,
         read: (x) => ({ textBox: x.style.textBox, captionEdge: x.style.captions.textBox ?? null }),
         apply: (x) => { const e = edge(x.style); x.style.textBox = lines(x.style); if (e) x.style.captions.textBox = e; },
-        ...(edgeStands && edgeWould ? { alsoSkip: `The captions keep the caption edge the person saved for them: ${linesOnly ? "this shadow comes from the lines' text box, so it is the lines' only" : `it ranks ${savedEdge!.rank.replace(/_/g, " ")}, as high as or above this ${w.rank.replace(/_/g, " ")}`}.` } : {}),
+        ...(edgeStands && edgeWould ? { alsoSkip: `Not applied to the captions: ${linesOnly ? "this no-shadow comes from the lines' text box, so it is the lines' only" : `the caption edge the person saved ranks ${savedEdge!.rank.replace(/_/g, " ")}, as high as or above this ${w.rank.replace(/_/g, " ")}`}. The captions' edge is the saved caption edge's (its own record says whether it was applied).` } : {}),
       };
     },
   },
@@ -220,12 +220,39 @@ const MAPPINGS: Record<string, Mapping> = {
 /** The caption edge the person saved in the brand video style: its confirmed record in the package (existingStyle.ts BRAND_CAPTION_EDGE_ID), by entry id. */
 function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
   const r = pkg.filtered?.items.find((i) => i.entryId === BRAND_CAPTION_EDGE_ID && i.kind === "confirmed" && i.rank);
-  return r?.rank ? { rank: r.rank } : null;
+  return r?.rank && r.editorValue?.field === "style.captions.textBox" ? { rank: r.rank, value: r.editorValue.value } : null;
+}
+
+/** The Style tab's names for the caption edge (components/studio/ClipBuilder.tsx, Caption edge). */
+const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
+/** The step that applies the saved caption edge; not a decision path, so its changes and skips use this name. */
+export const CAPTION_EDGE_STEP = "captions.edge";
+
+/**
+ * The caption edge the person saved in the brand video style, applied to the cut's captions at the saved style's
+ * rank (the schema has no caption edge, so it comes from its record's editorValue, existingStyle.ts). Not applied,
+ * and recorded as not applied with the reason, where the edge draws nothing: a caption style that draws its own edge
+ * (a motion style), or the caption box on (every edge draws the same box). The note names it only when it changed
+ * what the captions draw.
+ */
+function applySavedCaptionEdge(c: Ctx, changes: PersonalizeChange[], skipped: PersonalizeSkip[]) {
+  const e = c.captionEdge!;
+  const provenance: Provenance = { library: "brand", entryId: BRAND_CAPTION_EDGE_ID, source: "brand video style saved by the owner or an Admin (caption edge)", evidence: "confirmed_preference", confidence: "confirmed" };
+  const value = e.value;
+  if (value !== "none" && value !== "outline" && value !== "plain") { skipped.push({ path: CAPTION_EDGE_STEP, reason: "Not applied: the saved caption edge is not one of the editor's (Soft shadow, Outline, None).", provenance }); return; }
+  if (captionStyle(c.style.captions.preset).mark === "motion") { skipped.push({ path: CAPTION_EDGE_STEP, reason: `Not applied: the caption style ${captionStyleLabel(c.style.captions.preset)} draws its own edge, so the caption edge setting does nothing for it.`, provenance }); return; }
+  if (c.style.captions.box) { skipped.push({ path: CAPTION_EDGE_STEP, reason: "Not applied: the caption box is on, so the captions are drawn in the box whatever the edge.", provenance }); return; }
+  const from = c.style.captions.textBox ?? null;
+  const drawnBefore = captionEdgeDrawn(c.style);
+  c.style.captions.textBox = value;
+  if (captionEdgeDrawn(c.style) === drawnBefore) return;
+  changes.push({ path: CAPTION_EDGE_STEP, field: "style.captions.textBox", from, to: value, capability: "text_background_video_wide", rank: e.rank, provenance, what: `caption edge ${CAPTION_EDGE_LABEL[value]}` });
 }
 
 /** The order fields are set in: the background before the caption style, so neither depends on the other's order in the package. */
 // The shadow after both backgrounds: it removes or brings back the shadow of whatever background they left.
-const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", "typography.shadow", "captions.highlight"];
+// The saved caption edge after the caption style and box (which decide whether an edge is drawn) and before the shadow.
+const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", CAPTION_EDGE_STEP, "typography.shadow", "captions.highlight"];
 
 /**
  * Applies the package's confirmed decisions to a copy of the cut. The cut
@@ -243,9 +270,10 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
     return { edl: out, changes, skipped, keyWords };
   }
   const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {}, keyWords, captionEdge: savedCaptionEdge(pkg) };
-  const paths = [...ORDER.filter((p) => c.decisions.has(p)), ...pkg.decisions.map((d) => d.path).filter((p) => !ORDER.includes(p))];
+  const paths = [...ORDER.filter((p) => c.decisions.has(p) || (p === CAPTION_EDGE_STEP && c.captionEdge)), ...pkg.decisions.map((d) => d.path).filter((p) => !ORDER.includes(p))];
 
   for (const path of paths) {
+    if (path === CAPTION_EDGE_STEP) { applySavedCaptionEdge(c, changes, skipped); continue; }
     const d = c.decisions.get(path)!;
     const prov = d.winner.provenance;
     if (!APPLIED_RANKS.includes(d.winner.rank) || prov.confidence !== "confirmed") {

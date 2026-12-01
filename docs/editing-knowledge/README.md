@@ -769,7 +769,12 @@ code before the integration.
   or guide the screen added; the route cannot separate it, so it reaches retrieval as typed.
 - `contextBlock.ts` `editingContextBlock`: the package as a block of at most 2,000 characters (`BLOCK_MAX`, read by
   the cut as `cut.ts` `CUT_LIMITS.blockChars` beside the package budget `CUT_LIMITS.packageChars`; the TEST brands'
-  blocks measure 1,878 to 1,996). **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
+  blocks measure 1,878 to 1,996). **The margin is thin.** Brand A with a chosen reference, measured as the
+  demonstration builds it (`aiEditor.test.ts` "Brand A's confirmed light box beats its competitor's black box": the
+  cut's request with `referenceIds: [REF_A]`, the brief `FIXTURE_BRIEF`, both TEST brands' rows, the key-words rule
+  the cut uses, `BLOCK_MAX`), is 1,985 of 2,000 characters on 2026-12-01, with its resolved conflict line kept. About
+  15 characters of added copy (the introduction, the key-words line, a preference's line) will drop that conflict line
+  and fail the demonstration: that is the test doing its job, not a reason to raise the limit. **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
   2026-12-01, raised from 1,500): it is not a way to scale knowledge. The scaling answer is retrieval and ranking (what
   the package keeps, by rank), not a larger block. Lines go from the bottom of the block's priority order and, once a
   line does not fit, no lower-priority line is kept (before 2026-12-01 a shorter lower line could be, a priority
@@ -821,8 +826,11 @@ code before the integration.
       "None" (the lines' field, `EdlStyle.textBox`) as `shadow: false` in its text item (`existingStyle.ts`
       `BRAND_TEXT_ID`), and the captions' own saved edge (`captions.textBox`) as a D22 record of its own
       (`BRAND_CAPTION_EDGE_ID`), since the schema has no place for it. Personalisation reads both from the package by
-      entry id: a no-shadow from the lines' text box applies to the lines only when a caption edge was saved, and to
-      both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
+      entry id. The saved caption edge (Soft shadow, Outline, None) is applied to the cut's captions at the saved
+      style's rank and recorded as a change with its source (`personalize.ts` `CAPTION_EDGE_STEP`, the value carried
+      in the record's `editorValue`); where it draws nothing (a caption style that draws its own edge, or the caption
+      box on) it is recorded as not applied, and why. A no-shadow from the lines' text box applies to the lines only
+      when a caption edge was saved, and to both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
       unless the saved caption edge ranks as high or higher (equal rank: the more specific caption edge stands); this
       project's instruction outranks it. A part not applied is in `skipped` with the reason.
   - **Known limits of "no shadow"**: fixed shadows the setting does not reach stay: the end card's location line

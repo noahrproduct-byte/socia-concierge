@@ -462,8 +462,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   if (detail[0]?.workspaceId === brandId) {
     for (const d of read.dropped) {
       if (d.confirmed) {
-        drop({ inventory: d.inventory, stage: "load", library: "brand", kind: "confirmed", entryId: d.field, name: d.what, rank: "confirmed_preference", reason: d.reason });
-        constraints.push({ kind: "missing_data", text: `${d.what} (set or confirmed by the person) was not used: ${d.reason}.`, provenance: { library: "brand", entryId: d.field, source: d.field, evidence: "missing", confidence: "unknown" } });
+        drop({ inventory: d.inventory, stage: "load", library: "brand", kind: "confirmed", entryId: d.field, name: d.what, rank: "confirmed_preference", reason: d.reason, ...(d.editorValue ? { editorValue: d.editorValue } : {}) });
+        // An editor setting the schema cannot hold is applied by the editor itself (personalize.ts), so it is not
+        // "not used": the constraint says what happens to it.
+        constraints.push({ kind: "missing_data", text: d.editorValue ? `${d.what} (set by the person) is not a style value in this package: ${d.reason}.` : `${d.what} (set or confirmed by the person) was not used: ${d.reason}.`, provenance: { library: "brand", entryId: d.field, source: d.field, evidence: "missing", confidence: "unknown" } });
       } else tally({ inventory: d.inventory, stage: "load", library: "brand", what: d.what.startsWith("Brand video style") ? "brand video style fields with a default" : "values SOCIA read for the brand's existing style", reason: d.reason, count: 1 });
     }
   }

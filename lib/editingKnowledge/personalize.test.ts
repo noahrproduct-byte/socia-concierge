@@ -12,7 +12,8 @@ import { revalidateEdl, validateEdl, type ClipForEdl } from "@/lib/studioClips/e
 import { DEFAULT_STYLE, captionEdgeDrawn, type EdlStyle } from "@/lib/studioClips/style";
 import { presetForLine, presetInStyle } from "@/lib/textPresets";
 import type { Edl } from "@/lib/studioClips/types";
-import { KEY_WORDS_STATED, keyWordsRule, personalizeEdl, personalizeNote } from "./personalize";
+import { CAPTION_EDGE_STEP, KEY_WORDS_STATED, keyWordsRule, personalizeEdl, personalizeNote } from "./personalize";
+import { BRAND_CAPTION_EDGE_ID } from "./existingStyle";
 import { retrieveEditingContext } from "./retrieve";
 import type { StyleSpec } from "./style";
 import { WS_A, deps, pref, stated } from "./testFixtures";
@@ -135,5 +136,55 @@ describe("the brand's 'no key words' against the person's words", () => {
       expect(p.keyWords).toBe("enforced");
       expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: no key words highlighted.");
     }
+  });
+});
+
+// The caption edge the person saved in the brand video style is applied to the cut's captions, at that style's rank,
+// recorded with its source; where it draws nothing it is recorded as not applied, and why (review of 8a55d6b3).
+describe("the saved caption edge", () => {
+  async function withSaved(captions: Record<string, unknown>, from: Edl = cut(), lines = "none") {
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ detail: { video: { brand: { style: { font: "montserrat", textBox: lines, captions }, width: 1080, height: 1920 } } } }));
+    const p = personalizeEdl(from, pkg);
+    return { p, saved: revalidateEdl(p.edl, forEdl).edl };
+  }
+  const noKeep = (p: Awaited<ReturnType<typeof withSaved>>["p"]) => [...p.skipped.map((s) => s.reason), ...p.changes.map((c) => c.what)].every((t) => !/\bkeeps?\b/.test(t));
+
+  it("Outline and None are applied, recorded as changes with their source and rank", async () => {
+    for (const [value, label] of [["outline", "Outline"], ["plain", "None"]] as const) {
+      const { p, saved } = await withSaved({ textBox: value });
+      expect(captionEdgeDrawn(saved.style!)).toBe(value);
+      expect(p.changes.filter((c) => c.path === CAPTION_EDGE_STEP)).toEqual([expect.objectContaining({ field: "style.captions.textBox", to: value, rank: "confirmed_preference", provenance: expect.objectContaining({ library: "brand", entryId: BRAND_CAPTION_EDGE_ID, confidence: "confirmed" }), what: `caption edge ${label}` })]);
+      expect(noKeep(p)).toBe(true);
+    }
+  });
+
+  it("Soft shadow on a cut already drawing it: applied, nothing to name; on a cut drawing None it is a change", async () => {
+    const a = await withSaved({ textBox: "none" });
+    expect(captionEdgeDrawn(a.saved.style!)).toBe("shadow");
+    expect(a.p.changes.filter((c) => c.path === CAPTION_EDGE_STEP)).toEqual([]);
+    const b = await withSaved({ textBox: "none" }, cut({ ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, textBox: "plain" } }));
+    expect(captionEdgeDrawn(b.saved.style!)).toBe("shadow");
+    expect(b.p.changes.find((c) => c.path === CAPTION_EDGE_STEP)!.what).toBe("caption edge Soft shadow");
+  });
+
+  it("a caption style that draws its own edge: recorded as not applied, and why", async () => {
+    const { p } = await withSaved({ textBox: "outline" }, cut({ ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, preset: "editorial" } }));
+    expect(p.skipped.find((s) => s.path === CAPTION_EDGE_STEP)!.reason).toMatch(/^Not applied: the caption style Editorial Highlight draws its own edge/);
+    expect(p.changes.some((c) => c.path === CAPTION_EDGE_STEP)).toBe(false);
+    expect(noKeep(p)).toBe(true);
+  });
+
+  it("the caption box on: recorded as not applied (the box draws the same whatever the edge)", async () => {
+    const { p, saved } = await withSaved({ textBox: "outline" }, cut({ ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, box: true } }));
+    expect(captionEdgeDrawn(saved.style!)).toBe("box");
+    expect(p.skipped.find((s) => s.path === CAPTION_EDGE_STEP)!.reason).toMatch(/^Not applied: the caption box is on/);
+  });
+
+  it("lines None with a saved caption edge: the lines' no-shadow is recorded as not applied to the captions, never as 'keeps'", async () => {
+    const { p, saved } = await withSaved({ textBox: "outline" }, cut(), "plain");
+    expect(saved.style!.textBox).toBe("plain");
+    expect(captionEdgeDrawn(saved.style!)).toBe("outline");
+    expect(noKeep(p)).toBe(true);
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: caption edge Outline; the soft shadow removed from the text lines (text background None).");
   });
 });

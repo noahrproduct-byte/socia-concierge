@@ -642,3 +642,34 @@ describe("the knowledge block on the real cut path", () => {
     }
   });
 });
+
+// ===========================================================================
+// The saved caption edge is applied (review of 8a55d6b3): whatever the person saved for the captions' edge is what
+// the cut's captions draw, with the lines' text box None or Soft shadow, on both build paths; the note names the
+// caption edge only when it changed what the captions draw.
+// ===========================================================================
+
+describe("the saved caption edge is what the captions draw", () => {
+  const DRAWN: Record<string, string> = { none: "shadow", outline: "outline", plain: "plain", box: "box" };
+  const LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  for (const lines of ["plain", "none"] as const) for (const saved of ["outline", "plain", "none", "box"] as const) {
+    it(`lines ${lines === "plain" ? "None" : "Soft shadow"}, saved caption ${saved === "box" ? "box" : `edge ${LABEL[saved]}`}: drawn as saved, the note true, on both build paths`, async () => {
+      const captions = saved === "box" ? { box: true } : { textBox: saved };
+      h.deps = deps({ detail: { video: { brand: { style: { font: "montserrat", textBox: lines, captions }, width: 1080, height: 1920 } } }, detailWorkspace: WS_A });
+      for (const kind of ["brief", "opportunity"] as const) {
+        const { edl } = await cutFor(kind, WS_A);
+        expect(captionEdgeDrawn(edl.style!), kind).toBe(DRAWN[saved]);
+        const note = edl.notes.join(" ");
+        // The caption edge is named only when it changed what the captions draw (the clean default draws the soft shadow).
+        if (saved === "outline" || saved === "plain") expect(note, kind).toContain(`caption edge ${LABEL[saved]}`);
+        else expect(note, kind).not.toMatch(/caption edge/);
+        if (saved === "box") expect(note, kind).toContain("captions on a box");
+        // The shadow note never claims the captions lost a shadow they did not lose.
+        if (saved !== "plain") expect(note, kind).not.toMatch(/removed from [^.(]*captions/);
+        expect(note, kind).not.toMatch(/keep/);
+      }
+    });
+  }
+});
