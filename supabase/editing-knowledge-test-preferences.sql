@@ -10,16 +10,64 @@
 -- What it does: stores a small set of Personal Editing DNA preferences for one
 -- brand, marked as test data (is_synthetic = true, and the source below), so
 -- an end-to-end test can show that two contrasting brands get different
--- editing decisions in substance (pacing, the place of speech, the sound
--- balance, the joins), not only a different look. Every property used is one
+-- editing decisions in substance (the sound balance, the joins, and pacing
+-- where a set states one), not only a different look. Every property used is one
 -- the capability map (lib/editingKnowledge/capabilities.ts) marks fully
 -- supported, and every value is one the store accepts (a test checks both).
 --
--- Two sets, pick ONE per brand:
---   SET A  a founder-led storytelling brand: talking-head videos and software
---          demonstrations. Speech carries the video.
---   SET B  a restaurant brand: food preparation and cinematic product content.
---          The picture and the music carry the video.
+-- Two sets, pick ONE per brand. They follow Noah's descriptions of his two
+-- proposed test brands (2026-12-01). These are proposed test brands, not
+-- authorization to modify their production data. The ids stay placeholders;
+-- which account and brand, and whether they may be used, is Noah's to confirm.
+--
+--   SET A  proposed for SOCIA: "Founder-led storytelling. Talking-head hooks.
+--          Laptop timelapses. Voiceover-driven content. Software screen
+--          recordings. Motion graphics." Speech carries the video.
+--   SET B  proposed for Salvo's Pizza: "Restaurant marketing. Food preparation.
+--          Cinematic product footage. Restaurant storytelling." The picture and
+--          the music carry the video.
+--
+-- What a stored preference can express today, and what it cannot. A stored
+-- preference is a brand's standing style: shot lengths, joins, the music's
+-- level, where captions and lines sit, the font, the boxes. Most of Noah's
+-- points are about the footage and the editing decisions for each video, which
+-- come from the clips, the person's words and SOCIA's guidance, not from stored
+-- style:
+--   SET A
+--     Founder-led storytelling   partly: shots held long enough to finish a
+--                                thought (pacing). The story itself, which
+--                                sentences and in what order, is a decision per
+--                                video, not stored style.
+--     Talking-head hooks         partly: how long the opening shot holds
+--                                (pacing.openingShotSec). Which line opens is a
+--                                decision per video.
+--     Laptop timelapses          no: footage, and a speed-up (speed_change) is
+--                                only partly supported by the editor, so it is
+--                                not stored here.
+--     Voiceover-driven content   yes: the music far under the voice
+--                                (audio.musicVolume), captions on the speech.
+--     Software screen recordings partly: labels at the top, clear of the
+--                                captions (typography.slot). The recordings are
+--                                footage.
+--     Motion graphics            no: the editor has no style property for
+--                                graphics; graphic scenes come from its graphics
+--                                setting, not from a preference.
+--   SET B
+--     Restaurant marketing       no: a business objective, given with the
+--                                request, not stored style.
+--     Food preparation           no: food preparation is what the footage
+--                                shows, which a stored preference cannot
+--                                express. This set stores no pacing: Noah's
+--                                description names none, and a pacing value
+--                                here would be the set's own choice, not one
+--                                of his points. Shot lengths are decided per
+--                                video.
+--     Cinematic product footage  partly: a push in on the finished dish
+--                                (transitions), one serif line low in the frame
+--                                (typography), the music carrying the video
+--                                (audio). The footage itself is the brand's.
+--     Restaurant storytelling    no: which shots tell the story, in what order,
+--                                is a decision per video.
 --
 -- How to use one set:
 --   1. Copy only that set's statement (from "SET A, store" to the line before
@@ -52,7 +100,8 @@ do $$ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- SET A, store: founder-led storytelling, talking head and software demos
+-- SET A, store: proposed for SOCIA (founder-led, talking head, voiceover,
+-- screen recordings)
 -- ---------------------------------------------------------------------------
 with brand as (
   select w.id as workspace_id, w.owner_id as user_id
@@ -60,15 +109,15 @@ with brand as (
   where w.id = 'BRAND-ID'::uuid and w.owner_id = 'OWNER-ID'::uuid
 ),
 prefs(category, name, value) as (values
-  ('pacing', 'TEST A: shots held long enough to finish a thought',
+  ('pacing', 'TEST A: shots held long enough to finish a thought, a short talking-head hook',
     '{"pacing": {"avgShotSec": {"min": 2.5, "max": 6}, "openingShotSec": {"min": 1.5, "max": 3}}}'::jsonb),
   ('transitions', 'TEST A: hard cuts between thoughts, almost no effects',
     '{"transitions": {"preferred": ["cut"], "frequency": "minimal"}}'::jsonb),
-  ('audio', 'TEST A: music far under the voice',
+  ('audio', 'TEST A: music far under the voice and the voiceover',
     '{"audio": {"musicVolume": 0.12}}'::jsonb),
   ('captions', 'TEST A: captions on the speech, mid frame, no box',
     '{"captions": {"style": "classic", "placement": {"slot": "middle"}, "background": {"kind": "none"}}}'::jsonb),
-  ('typography', 'TEST A: demo labels at the top, clear of the captions',
+  ('typography', 'TEST A: screen recording labels at the top, clear of the captions',
     '{"typography": {"slot": "top", "background": {"kind": "none"}}}'::jsonb)
 )
 insert into public.editing_preferences (user_id, workspace_id, category, name, value, formats, platforms, kind, source, confidence, confirmed_at, is_synthetic, change_reason)
@@ -92,7 +141,8 @@ where workspace_id = 'BRAND-ID'::uuid and user_id = 'OWNER-ID'::uuid and is_synt
 returning id, category, name;
 
 -- ---------------------------------------------------------------------------
--- SET B, store: restaurant, food preparation and cinematic product content
+-- SET B, store: proposed for Salvo's Pizza (cinematic product footage; no
+-- pacing, see the top of the file)
 -- ---------------------------------------------------------------------------
 with brand as (
   select w.id as workspace_id, w.owner_id as user_id
@@ -100,9 +150,7 @@ with brand as (
   where w.id = 'BRAND-ID'::uuid and w.owner_id = 'OWNER-ID'::uuid
 ),
 prefs(category, name, value) as (values
-  ('pacing', 'TEST B: quick cuts through the preparation',
-    '{"pacing": {"avgShotSec": {"min": 0.8, "max": 1.6}, "openingShotSec": {"min": 0.8, "max": 1.5}, "cutsPerMin": {"min": 35, "max": 70}}}'::jsonb),
-  ('transitions', 'TEST B: cuts, with a push in on the finished dish',
+  ('transitions', 'TEST B: cuts, with a cinematic push in on the finished dish',
     '{"transitions": {"preferred": ["cut", "pushin"], "frequency": "moderate"}}'::jsonb),
   ('audio', 'TEST B: the music carries the video',
     '{"audio": {"musicVolume": 0.7}}'::jsonb),

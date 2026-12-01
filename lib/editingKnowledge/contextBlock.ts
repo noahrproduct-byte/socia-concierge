@@ -26,12 +26,16 @@
 // Size: never over BLOCK_MAX characters, 2,000. Interim for Phase 2 (Noah, 2026-12-01: approved "for Phase 2 ...
 // an interim context budget, not a permanent knowledge scaling solution"): knowledge scales by retrieval and ranking
 // (retrieve.ts, the package budget), not by a larger block. The cut reads it as CUT_LIMITS.blockChars (cut.ts).
-// Measured 2026-12-01 for the TEST brands of aiEditor.test.ts, the block a cut sends, with and without typed words and
-// a chosen reference: Brand A 1,878 to 1,996 (1,996 with a chosen reference and its resolved conflict line), Brand B
-// 1,966 to 1,967; unbudgeted they are 2,480 to 2,780, so lower guidance lines and constraints are left out and named,
-// and no library is crowded out. The margin is small: a longer introduction or key-words line costs Brand A's
-// conflict line first (aiEditor.test.ts would fail). Each line is cut to a fixed
-// length and lines are kept by priority: confirmed preferences (and the key-words line); what the person rejected and
+// Re-measured 2026-12-01 after P25.5's fuller lines, for the TEST brands and references of aiEditor.test.ts, the block a
+// cut sends (cutRequest, retrieveEditingContext, keyWordsRule, CUT_LIMITS.blockChars), typed words or chosen settings
+// only, each with and without a chosen reference video: Brand A 1,962 to 2,000 (1,878 to 1,962 at the fixed cut, before
+// lines grow), Brand B 1,978 to 1,985 (1,966 to 1,973 before); unbudgeted, 2,486 to 2,627 at the fixed cut and 3,394 to
+// 3,544 with every line whole. So lower guidance lines and constraints are left out and named (4 or 5 a block), and no
+// library is crowded out. The margin is small: a longer introduction or key-words line costs Brand A's
+// conflict line first (aiEditor.test.ts would fail). Which lines are kept is decided with each line cut to a fixed
+// length (a technique 95 characters, a data line 130); then a technique or data line takes a fuller form where the
+// block has room (P25.5, below: "Lines in full where there is room"). Lines are kept by priority: confirmed
+// preferences (and the key-words line); what the person rejected and
 // the requirements; the first technique and the first data line (so no library is crowded out); conflicts the
 // person's confirmed choice won; the other techniques, data and observed preferences; other conflicts; what the
 // editor cannot do; what is missing. Lines go from the bottom of that order: once a line does not fit, no line of a
@@ -39,6 +43,23 @@
 // to follow it, comes before every other line (priority -1). What did not fit is named with its count, never
 // passed off as empty, and recorded line by line with its stage, priority and reason (contextBlock, BlockOmission).
 // A large library never makes a large prompt.
+//
+// Lines in full where there is room (P25.5, Noah 2026-12-01: "Prefer concise, meaningful knowledge summaries over
+// arbitrary character truncation. Preserve the existing overall context budget and knowledge priority guarantees").
+// A fixed cut ended a technique or a reference mid-statement ("...open on the slice…", "Opens on…"), so the part that
+// could move a decision never reached the model. Now each technique and data line also has fuller forms, made of the
+// statements it already holds, each whole, chosen in a fixed order of usefulness and read in their own order:
+//   - a technique: its name and the first sentence of its description (what to do and when); whether the editor can
+//     carry it out; "Reference only."; its first "Avoid when"; the rest of its description; the other "Avoid when"s;
+//   - a reference: who it is; each observation, in time order; its limitations; its performance;
+//   - a pattern or any other data: its sentences in order (a pattern's summary, how often it was seen, its limit).
+// At most LINE_MAX characters a line. The kept lines are chosen first exactly as before (the cut lengths above), so
+// the 2,000 characters, the priority order and what is left out do not change; then, highest priority first, each
+// kept line takes its fullest form that still fits the block. A line kept in anything shorter than its whole text is
+// in the record (BlockShortening) with why: the line's own limit, or the block's room.
+// Known limit, left for a later phase: lines grow only after the kept lines are chosen, so a kept line of a lower
+// priority (a constraint, say) keeps the room it was chosen with while a higher-priority technique line can stay cut
+// mid-statement for want of room (docs/editing-knowledge/EVALUATIONS.md, case 16).
 
 import { RANK_RULE } from "./conflicts";
 import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
@@ -78,8 +99,90 @@ const cut = (s: string, max: number): string => {
   const t = oneLine(s);
   return t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : t;
 };
+/** How a line's parts are shortened: `cut` for the line as it is chosen, `whole` for its whole text (the record). */
+type Cut = (s: string, max: number) => string;
+const whole: Cut = (s) => oneLine(s);
+/** Outside text as quoted: inner double quotes softened so the quote cannot be closed early. */
+const soften = (s: string) => s.replace(/"/g, "'");
 /** Quoted outside text: inner double quotes softened so the quote cannot be closed early. */
-const quoted = (s: string, max: number) => `"${cut(s.replace(/"/g, "'"), max)}"`;
+const quoted = (s: string, max: number, c: Cut = cut) => `"${c(soften(s), max)}"`;
+
+/** The most characters a technique's or a data line's fuller form holds (its statement, without the line's label). */
+export const LINE_MAX = { technique: 260, data: 420 } as const;
+
+/** One statement of a line: its words, and its place in the order of usefulness (0 first). */
+type Piece = { text: string; use: number };
+
+/**
+ * A statement cut at its last clause boundary (", ", "; ", ": ", " (") that leaves at least half of it,
+ * else at a word, ending with "…". Only for a first statement longer than its line's whole limit.
+ */
+function clauseCut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = s.slice(0, max - 1);
+  const at = Math.max(...[", ", "; ", ": ", " ("].map((b) => head.lastIndexOf(b)));
+  return `${at >= max / 2 ? head.slice(0, at) : head.replace(/\s+\S*$/, "")}…`;
+}
+
+/**
+ * The fuller forms of a line, longest first: the most useful statements that fit `max`, each whole (none skipped for a
+ * less useful one that fits), read in their own order; then the same less the least useful, down to the most useful
+ * alone. `render` joins chosen statements into the line's words. Pure.
+ */
+function fuller(pieces: Piece[], max: number, render: (chosen: Piece[]) => string): string[] {
+  if (!pieces.length) return [];
+  const byUse = pieces.map((p, i) => ({ p, i })).sort((a, b) => a.p.use - b.p.use || a.i - b.i);
+  const inOrder = (xs: typeof byUse) => render(xs.slice().sort((a, b) => a.i - b.i).map((x) => x.p));
+  let n = 0;
+  while (n < byUse.length && inOrder(byUse.slice(0, n + 1)).length <= max) n++;
+  if (!n) return [clauseCut(inOrder(byUse.slice(0, 1)), max)];
+  return Array.from({ length: n }, (_, k) => inOrder(byUse.slice(0, n - k)));
+}
+
+/** Sentences: split after a full stop, a closing bracket or a shortened sentence's "…", before a capital or an opening bracket. */
+const sentences = (t: string): string[] => oneLine(t).split(/(?<=[.)…])\s+(?=[A-Z(])/).filter(Boolean);
+
+/**
+ * A technique's statements (retrieve.ts writes "<name>: <description>[ Avoid when: ….][ Not executable…| Executable
+ * with limits…][ Reference only.]"), in the order of usefulness of the header comment.
+ */
+function techniquePieces(t: string): Piece[] {
+  let avoids = 0;
+  return sentences(t).map((s, i) => {
+    if (i === 0) return { text: s, use: 0 };
+    if (/^(Not executable|Executable with limits)/.test(s)) return { text: s, use: 1 };
+    if (s === "Reference only.") return { text: s, use: 2 };
+    if (s.startsWith("Avoid when:")) return { text: s, use: avoids++ === 0 ? 3 : 200 + i };
+    return { text: s, use: 100 + i };
+  });
+}
+
+/** A reference's parts (retrieve.ts: "<who>. Performance: … Observed: a; b. Limitations: …"), or null for other data. */
+function referenceParts(t: string): { who: string; obs: string[]; lim: string | null; perf: string } | null {
+  const m = oneLine(t).match(/^(Reference video .*?) Performance: (.*?)(?: Observed: (.*?))?(?: Limitations: (.*))?$/);
+  if (!m) return null;
+  const [, who, perf, obs, lim] = m;
+  return { who, perf, lim: lim ?? null, obs: obs ? obs.replace(/\.$/, "").split(/; (?=\d+(?:\.\d+)?-\d+(?:\.\d+)?s )/) : [] };
+}
+
+/** A data item's statements: a reference by its parts, anything else by its sentences, in order. */
+function dataPieces(t: string): { pieces: Piece[]; render: (chosen: Piece[]) => string } {
+  const r = referenceParts(t);
+  if (!r) return { pieces: sentences(t).map((text, i) => ({ text, use: i })), render: (c) => c.map((p) => p.text).join(" ") };
+  type Ref = Piece & { kind: "who" | "obs" | "lim" | "perf" };
+  const pieces: Ref[] = [
+    { kind: "who", text: r.who, use: 0 },
+    ...r.obs.map((text, i) => ({ kind: "obs" as const, text, use: 1 + i })),
+    ...(r.lim ? [{ kind: "lim" as const, text: `Limitations: ${r.lim}`, use: 1000 }] : []),
+    { kind: "perf", text: `Performance: ${r.perf}`, use: 1001 },
+  ];
+  const render = (chosen: Piece[]) => {
+    const c = chosen as Ref[];
+    const obs = c.filter((p) => p.kind === "obs").map((p) => p.text);
+    return [c.find((p) => p.kind === "who")?.text, obs.length ? `Observed: ${obs.join("; ")}.` : null, ...c.filter((p) => p.kind === "lim" || p.kind === "perf").map((p) => p.text)].filter(Boolean).join(" ");
+  };
+  return { pieces, render };
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -105,7 +208,13 @@ const RANK_WORDS: Record<string, string> = {
 type Section = keyof typeof SECTION;
 /** Where a line came from in the package: its part and entry, a decision's path, a constraint's kind. */
 export type LineSource = { part?: string; entryId?: string; path?: string; constraint?: string };
-type Line = { section: Section; text: string; priority: number; order: number; from: LineSource };
+/**
+ * A line: `text` as it is chosen (cut to its fixed length), `whole` its whole text, `forms` its fuller forms (longest
+ * first, each longer than `text`) for when the block has room.
+ */
+type Line = { section: Section; text: string; whole: string; forms: string[]; priority: number; order: number; from: LineSource };
+/** A line as built: as chosen, whole, and its fuller forms. */
+type Built = { text: string; whole: string; forms?: string[] };
 
 /**
  * A line of the package left out of the block for length (the block's own stage, after the package's removal):
@@ -115,22 +224,35 @@ type Line = { section: Section; text: string; priority: number; order: number; f
  * the block (LEFT_LEAD).
  */
 export type BlockOmission = { stage: "block"; section: Section; priority: number; reason: string; text: string; from: LineSource };
-/** The block, its limit, the lines it kept (section and priority) and the lines it left out. */
-export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[] };
+/**
+ * A line kept shorter than its whole text: `text` as sent, `whole` its whole text, and why: "line" when its whole
+ * text is over the line's own limit (the fullest form that fits it was sent), "block" when a fuller form did not fit
+ * in the block's room (`reason` says which form was sent).
+ */
+export type BlockShortening = { stage: "block"; section: Section; priority: number; limit: "line" | "block"; reason: string; text: string; whole: string; from: LineSource };
+/** The block, its limit, the lines it kept (section and priority), the lines it left out, and the kept lines it shortened. */
+export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[]; shortened: BlockShortening[] };
 
 /** The name, kind and confidence at the head of a preference item's text (retrieve.ts writes "<name>, <kind>, <confidence>: ..."). */
 const PREF_HEAD = /^(.*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
 
-function prefLine(i: PackageItem): string {
+/** A line built with both cuts: as chosen (`cut`) and whole. */
+const built = (f: (c: Cut) => string, forms?: string[]): Built => ({ text: f(cut), whole: f(whole), ...(forms ? { forms } : {}) });
+
+function prefLine(i: PackageItem): Built {
   const p = i.provenance;
   const head = i.text.match(PREF_HEAD);
-  const what = head && i.style ? `${cut(head[1], 50)} (${head[2]}, ${head[3]}): ${cut(styleText(i.style), 130)}` : cut(i.text, 180);
-  return `- ${what} [${cut(p.source, 40)}${p.version ? `, v${p.version}` : ""}]`;
+  return built((c) => {
+    const what = head && i.style ? `${c(head[1], 50)} (${head[2]}, ${head[3]}): ${c(styleText(i.style), 130)}` : c(i.text, 180);
+    return `- ${what} [${c(p.source, 40)}${p.version ? `, v${p.version}` : ""}]`;
+  });
 }
 
-function techniqueLine(i: PackageItem): string {
+function techniqueLine(i: PackageItem): Built {
   const p = i.provenance;
-  return `- ${cut(i.text, 95)} [technique ${p.entryId ?? "?"}${p.version ? ` v${p.version}` : ""}, ${p.confidence}]`;
+  const tail = ` [technique ${p.entryId ?? "?"}${p.version ? ` v${p.version}` : ""}, ${p.confidence}]`;
+  const forms = fuller(techniquePieces(i.text), LINE_MAX.technique, (c) => c.map((x) => x.text).join(" ")).map((s) => `- ${s}${tail}`);
+  return built((c) => `- ${c(i.text, 95)}${tail}`, forms);
 }
 
 /**
@@ -144,20 +266,27 @@ export function dataFirst(t: string): string {
   return [who, obs ? `Observed: ${obs}` : null, lim ? `Limitations: ${lim}` : null, `Performance: ${perf}`].filter(Boolean).join(" ");
 }
 
-function dataLine(i: PackageItem): string {
+function dataLine(i: PackageItem): Built {
   const p = i.provenance;
-  return `- ${cut(p.source, 30)} (${p.confidence}): ${quoted(dataFirst(i.text), 130)}`;
+  const head = (c: Cut) => `- ${c(p.source, 30)} (${p.confidence}): `;
+  const { pieces, render } = dataPieces(i.text);
+  const forms = fuller(pieces, LINE_MAX.data, render).map((s) => `${head(cut)}"${soften(s)}"`);
+  // The whole text in the order the line reads it (who, what was seen, limits, performance). The source label keeps its
+  // fixed length in every form, so only the statement counts as shortened.
+  return { text: `${head(cut)}${quoted(dataFirst(i.text), 130)}`, whole: `${head(cut)}"${soften(render(pieces))}"`, forms };
 }
 
-function decisionLine(d: StyleDecision): string {
+function decisionLine(d: StyleDecision): Built {
   const w = d.winner;
-  const value = w.rank === "capability_or_security" ? "not set (the editor cannot do it)" : cut(compactValue(w.value), 50);
-  return `- ${d.path}: ${value}, by ${RANK_WORDS[w.rank]} [${cut(w.provenance.source, 45)}] over ${d.losers.length} other source${d.losers.length === 1 ? "" : "s"}. ${RANK_RULE[w.rank].split(/[:,]/)[0]}.`;
+  return built((c) => {
+    const value = w.rank === "capability_or_security" ? "not set (the editor cannot do it)" : c(compactValue(w.value), 50);
+    return `- ${d.path}: ${value}, by ${RANK_WORDS[w.rank]} [${c(w.provenance.source, 45)}] over ${d.losers.length} other source${d.losers.length === 1 ? "" : "s"}. ${RANK_RULE[w.rank].split(/[:,]/)[0]}.`;
+  });
 }
 
 const CONSTRAINT_LEAD: Record<Constraint["kind"], string> = { avoid: "Avoid", unsupported_capability: "Cannot do", missing_data: "Missing" };
-function constraintLine(c: Constraint): string {
-  return `- ${CONSTRAINT_LEAD[c.kind]}: ${cut(c.text, 150)} [${cut(c.provenance.source, 50)}]`;
+function constraintLine(k: Constraint): Built {
+  return built((c) => `- ${CONSTRAINT_LEAD[k.kind]}: ${c(k.text, 150)} [${c(k.provenance.source, 50)}]`);
 }
 
 /** The five decision sections in one line, the empty ones marked empty. */
@@ -179,14 +308,21 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
   return contextBlock(pkg, opts).text;
 }
 
-/** The block and what it left out for length, with the stage, priority and reason of each (BlockOmission). */
-export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule } = {}): ContextBlock {
+/**
+ * The block and what it left out for length, with the stage, priority and reason of each (BlockOmission), and the kept
+ * lines sent shorter than whole (BlockShortening). `fullerLines: false` sends every line at its fixed cut, as before
+ * P25.5 (for the tests that compare the two: the kept and omitted lines must be the same).
+ */
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
-  if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [] };
+  if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [], shortened: [] };
   const lines: Line[] = [];
   let order = 0;
   // `lead`: the first line of a library section, kept before the rest so no library is crowded out by another.
-  const add = (section: Section, text: string, priority: number, from: LineSource, lead = false) => lines.push({ section, text, priority: lead ? Math.min(priority, 2) : priority, order: order++, from });
+  const add = (section: Section, b: Built | string, priority: number, from: LineSource, lead = false) => {
+    const { text, whole: all, forms } = typeof b === "string" ? { text: b, whole: b, forms: [] } : b;
+    lines.push({ section, text, whole: all, forms: (forms ?? []).filter((f) => f.length > text.length), priority: lead ? Math.min(priority, 2) : priority, order: order++, from });
+  };
   const of = (i: PackageItem): LineSource => ({ part: i.part, ...(i.provenance.entryId ? { entryId: i.provenance.entryId } : {}) });
 
   for (const i of pkg.parts.personal_dna) add("personal", prefLine(i), i.provenance.confidence === "confirmed" ? 0 : 4, of(i));
@@ -195,11 +331,11 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   // every other line (priority -1). If even it cannot fit, it is in the record like any other line left out.
   const hl = pkg.decisions.find((d) => d.path === "captions.highlight");
   const brandNone = !!hl && APPLIED_RANKS.includes(hl.winner.rank) && hl.winner.provenance.confidence === "confirmed" && (hl.winner.value as { mode?: unknown } | null)?.mode === "none";
-  if (opts.keyWords === "stated" && brandNone) add("personal", `${KEY_WORDS_LINE} [${cut(hl!.winner.provenance.source, 40)}${hl!.winner.provenance.version ? `, v${hl!.winner.provenance.version}` : ""}]`, -1, { path: "captions.highlight", ...(hl!.winner.provenance.entryId ? { entryId: hl!.winner.provenance.entryId } : {}) });
+  if (opts.keyWords === "stated" && brandNone) add("personal", built((c) => `${KEY_WORDS_LINE} [${c(hl!.winner.provenance.source, 40)}${hl!.winner.provenance.version ? `, v${hl!.winner.provenance.version}` : ""}]`), -1, { path: "captions.highlight", ...(hl!.winner.provenance.entryId ? { entryId: hl!.winner.provenance.entryId } : {}) });
   const intro = brandNone && opts.keyWords !== "stated" ? INTRO_NO_KEY_WORDS : INTRO;
   // What the person rejected comes right after their preferences; what the editor cannot do and what is missing last.
   for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7, { constraint: c.kind, ...(c.provenance.entryId ? { entryId: c.provenance.entryId } : {}) });
-  for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", `- Requirement: ${cut(r.text, 120)} [${cut(r.provenance.source, 50)}]`, 1, of(r));
+  for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", built((c) => `- Requirement: ${c(r.text, 120)} [${c(r.provenance.source, 50)}]`), 1, of(r));
   pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, of(i), n === 0));
   [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
@@ -236,5 +372,27 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
       full = Math.min(full, l.priority);
     }
   }
-  return { text: render(kept), maxChars: max, kept: kept.map((l) => ({ section: l.section, priority: l.priority })), omitted };
+  // Lines in full where there is room (header comment): the kept lines stay the same; highest priority first, each
+  // takes its fullest form that still fits the block.
+  const chosen = new Map<Line, string>(kept.map((l) => [l, l.text]));
+  const sent = () => kept.map((l) => ({ ...l, text: chosen.get(l)! }));
+  for (const l of opts.fullerLines === false ? [] : kept.slice().sort((a, b) => a.priority - b.priority || a.order - b.order)) {
+    for (const f of l.forms) {
+      chosen.set(l, f);
+      if (render(sent()).length <= max) break;
+      chosen.set(l, l.text);
+    }
+  }
+  const shortened: BlockShortening[] = [];
+  for (const l of kept) {
+    const text = chosen.get(l)!;
+    if (text === l.whole) continue;
+    const at = l.forms.indexOf(text);
+    const limit: BlockShortening["limit"] = at > 0 || (at < 0 && l.forms.length > 0) ? "block" : "line";
+    const reason = limit === "block"
+      ? `a fuller form (${l.forms[0].length} characters) did not fit in the block's ${max} characters; sent ${at < 0 ? "the line cut to its fixed length, mid-statement" : "the fullest form that fit, its statements whole"} (${text.length} characters with the label)`
+      : `its whole text (${l.whole.length} characters) is over the line's limit; sent ${l.forms.length ? `its most useful statements, each whole, up to ${l.section === "guidance" ? LINE_MAX.technique : LINE_MAX.data} characters before its label` : "the line cut to its fixed length"} (${text.length} characters with the label)`;
+    shortened.push({ stage: "block", section: l.section, priority: l.priority, limit, reason, text, whole: l.whole, from: l.from });
+  }
+  return { text: render(sent()), maxChars: max, kept: kept.map((l) => ({ section: l.section, priority: l.priority })), omitted, shortened };
 }

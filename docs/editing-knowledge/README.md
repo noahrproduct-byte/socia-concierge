@@ -950,3 +950,7 @@ code before the integration.
 
 - Later phases: style extraction, reference analysis jobs (statuses are ready; no job runs now) and
   learning from results. Mandatory brand requirements need a place to be stored before rank 3 can win.
+- Known limit of the block's fuller lines (P25.5, `contextBlock.ts` "Lines in full where there is room"): lines grow
+  only after the kept lines are chosen, so a kept line of a lower priority (a constraint) keeps the room it was chosen
+  with while a higher-priority technique line can stay cut mid-statement. Seen in the evaluation's production case
+  (`docs/editing-knowledge/EVALUATIONS.md`, case 16). Left for a later phase; not redesigned.

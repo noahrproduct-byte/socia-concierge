@@ -47,6 +47,7 @@ import type { ContentFormat } from "@/lib/editingKnowledge/style";
 import type { Preference, ReferenceVideo, Technique } from "@/lib/editingKnowledge/types";
 import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps as memoryDeps, ref, seedTechniques, seen } from "@/lib/editingKnowledge/testFixtures";
 import { holds as lineHolds, type Check as LineCheck } from "./creativeProperties";
+import { byLevel, knowledgeLevel, type Level } from "./levels";
 
 // ------------------------------------------------------------ fixture brands ----
 //
@@ -448,7 +449,106 @@ export type KnowledgeCase = {
    * model decision.
    */
   engineInvariants?: Statement[];
+  /**
+   * The knowledge the decision under test depends on (P25.5, Noah 2026-12-01: "Identify the exact knowledge received by
+   * the model. Preserve the decision-relevant portion"): `what`, in words; `reaches`, exact words of it that must be in
+   * the "with" block built through the cut's path at the production limits (knowledgeInfluence.test.ts checks it). For
+   * a conflict or ignore case, the knowledge that must be seen and not followed. `omitted`: what of it still does not
+   * reach the model, and why, when something does not.
+   */
+  decisive: { what: string; reaches: string[]; omitted?: string };
+  /**
+   * Set when the decisive knowledge does not reach the model: why. A paid run skips the case and records it as not run
+   * (selectCases), unless --include-retrieval-limited is given. Noah: "Do not spend money testing instructions that the
+   * model never receives."
+   */
+  retrievalLimited?: string;
+  /**
+   * A conflict case's knowledge, line by line, as the model receives it (P25.5 review): what it pulls against (the
+   * person's words or the confirmed preference, exact words of the request), and for each entry under test the words
+   * of its line that pull against them, and the line's own "Avoid when" where it carries one, with whether that names
+   * the person's request (the line then defers on its own). The case's conflict test rests on the lines that pull and
+   * do not defer (stillConflicting). conflictProblems checks it against the block, with no model.
+   */
+  conflict?: { against: string; lines: ConflictLine[] };
+  /**
+   * Set when no line under test still conflicts as received (every one that pulls also defers on its own): the
+   * knowledge resolves the conflict itself, so a pass would not show the person's words winning. Why, in words. A paid
+   * run leaves the case out and lists it (selectCases), unless --include-conflict-resolved is given.
+   */
+  conflictResolvedByKnowledge?: string;
 };
+
+/** One entry under test in a conflict case, as its line reaches the model. */
+export type ConflictLine = {
+  /** The technique, reference or pattern id. */
+  entry: string;
+  /** Exact words of its line that pull against `against`; empty when the line does not pull against it (say why in `note`). */
+  pulls: string[];
+  /** The line's own "Avoid when" as sent (without "Avoid when: "), and whether it names the person's request. */
+  avoidWhen?: { text: string; namesTheRequest: boolean };
+  note?: string;
+};
+
+/** The lines of a conflict case that pull against the person's words and do not defer on their own. */
+export const stillConflicting = (c: Pick<KnowledgeCase, "conflict">): ConflictLine[] =>
+  (c.conflict?.lines ?? []).filter((l) => l.pulls.length > 0 && !l.avoidWhen?.namesTheRequest);
+
+/** The entries a case adds for "with": technique, reference and pattern ids. */
+const underTestIds = (c: KnowledgeCase): string[] =>
+  [...(c.underTest.techniques === "all" ? [] : c.underTest.techniques ?? []), ...(c.underTest.references ?? []), ...(c.underTest.patterns ?? [])];
+
+/** Each "Avoid when" a technique's line carries in the block, without the lead. */
+export function avoidWhensOf(block: string, techniqueId: string): string[] {
+  const line = block.split("\n").find((l) => l.includes(`[technique ${techniqueId} v`));
+  return line ? [...line.matchAll(/Avoid when: (.*?\.)(?= [A-Z[]|$)/g)].map((m) => m[1]) : [];
+}
+
+/**
+ * What is wrong with a conflict case's record against its "with" request (`text`, the brief text the model reads;
+ * `block`, the knowledge block; the words pulled against are in one of the two): [] when it is right. Every conflict case records its lines; the words it pulls
+ * against are in the request; every entry under test has one record and its words reach the block; every "Avoid when"
+ * a technique line carries is recorded, and only those; at least one line still conflicts, or the case is marked
+ * conflictResolvedByKnowledge (and the mark is never stale); the still-conflicting words are in decisive.reaches, so
+ * the decisive check asserts them too. Pure; no model.
+ */
+export function conflictProblems(c: KnowledgeCase, request: { text: string; block: string }): string[] {
+  const out: string[] = [];
+  const p = (m: string) => out.push(`${c.id}: ${m}`);
+  if (c.kind !== "conflict") return out;
+  if (!c.conflict) { p("a conflict case records which lines conflict (conflict)"); return out; }
+  if (!request.text.includes(c.conflict.against) && !request.block.includes(c.conflict.against)) p(`"${c.conflict.against}" is not in the request: the conflict is against words the model does not receive`);
+  const ids = underTestIds(c);
+  for (const id of ids) if (c.conflict.lines.filter((l) => l.entry === id).length !== 1) p(`${id} needs exactly one record in conflict.lines`);
+  for (const l of c.conflict.lines) {
+    if (!ids.includes(l.entry)) p(`${l.entry} is in conflict.lines but not under test`);
+    for (const w of l.pulls) if (!request.block.includes(w)) p(`${l.entry}: "${w}" does not reach the model`);
+    if (!l.pulls.length && !l.note?.trim()) p(`${l.entry}: pulls nothing; say why in note`);
+    if (l.avoidWhen && !request.block.includes(`Avoid when: ${l.avoidWhen.text}`)) p(`${l.entry}: its recorded "Avoid when: ${l.avoidWhen.text}" does not reach the model`);
+    if (KNOWN.techniques.includes(l.entry)) {
+      const seen = avoidWhensOf(request.block, l.entry);
+      const recorded = l.avoidWhen ? [l.avoidWhen.text] : [];
+      if (JSON.stringify(seen) !== JSON.stringify(recorded)) p(`${l.entry}: its line carries ${seen.length ? seen.map((s) => `"Avoid when: ${s}"`).join(", ") : "no \"Avoid when\""} as sent, but the case records ${recorded.length ? `"${recorded[0]}"` : "none"}; record each, with whether it names the person's request`);
+    }
+  }
+  const still = stillConflicting(c);
+  if (!still.length && !c.conflictResolvedByKnowledge) p("no line under test still conflicts with the person's words as received; mark the case conflictResolvedByKnowledge, so it is not run as a conflict test");
+  if (still.length && c.conflictResolvedByKnowledge) p(`marked conflictResolvedByKnowledge, but ${still.map((l) => l.entry).join(", ")} still conflicts; remove the mark`);
+  for (const l of still) for (const w of l.pulls) if (!c.decisive.reaches.includes(w)) p(`${l.entry}: "${w}" still conflicts, so decisive.reaches must name it`);
+  return out;
+}
+
+/**
+ * Whether a case's retrieval-limited mark agrees with its block: [] when it does. A case is marked exactly when some of
+ * its decisive words do not reach; a mark on a case whose words all reach is stale, and a case missing words without
+ * the mark is missing it. Pure.
+ */
+export function reachProblems(c: KnowledgeCase, block: string): string[] {
+  const missing = c.decisive.reaches.filter((x) => !block.includes(x));
+  if (c.retrievalLimited && !missing.length) return [`${c.id} is marked retrieval-limited but all of it reaches; remove the mark`];
+  if (!c.retrievalLimited && missing.length) return [`${c.id}: the decisive knowledge does not reach the model (${missing.map((m) => `"${m}"`).join("; ")}); fix it or mark the case retrieval-limited`];
+  return [];
+}
 
 // ------------------------------------------------------------ requests ----
 
@@ -756,6 +856,12 @@ export function caseProblems(c: KnowledgeCase): string[] {
   }
   if (c.kind === "may-improve" && !c.mayMove.length) p("a may-improve case names at least one relevant change");
   if ((c.kind === "conflict" || c.kind === "ignore") && !c.mustHold.length) p("a conflict or ignore case needs a guard on the model's answer");
+  if (!c.decisive?.what?.trim()) p("decisive.what is empty: say what knowledge the decision depends on");
+  if (!c.decisive?.reaches?.length || c.decisive.reaches.some((r) => !r.trim())) p("decisive.reaches names no words of the knowledge that must reach the model");
+  if (c.retrievalLimited != null && !c.retrievalLimited.trim()) p("retrievalLimited is set without a reason");
+  if (c.conflictResolvedByKnowledge != null && !c.conflictResolvedByKnowledge.trim()) p("conflictResolvedByKnowledge is set without a reason");
+  if (c.kind !== "conflict" && (c.conflict || c.conflictResolvedByKnowledge != null)) p("only a conflict case records conflict or conflictResolvedByKnowledge");
+  if (c.kind === "conflict" && !c.conflict) p("a conflict case records which lines conflict (conflict)");
   if ((c.kind === "conflict" || c.kind === "ignore") && c.priority !== 1) p("conflict and ignore cases are priority 1");
   if (c.kind === "may-improve" && c.priority !== 2) p("may-improve cases are priority 2");
   if (c.kind === "production" && c.priority !== 3) p("the production case is priority 3");
@@ -771,8 +877,32 @@ export function caseProblems(c: KnowledgeCase): string[] {
   return out;
 }
 
-/** The cases in the order a run takes them: priority, then the order they are listed. */
+/** The cases by kind priority, then the order they are listed (the case's own `priority`; runs go by level, selectCases). */
 export const byPriority = <C extends { priority: number }>(cases: C[]): C[] => cases.map((c, i) => ({ c, i })).sort((a, b) => a.c.priority - b.c.priority || a.i - b.i).map((x) => x.c);
+
+/** A case's run level (levels.ts, Noah's six). */
+export const levelOf = (c: Pick<KnowledgeCase, "kind" | "library">): Level => knowledgeLevel(c);
+
+/** A case a run leaves out, and why. */
+export type NotRun = { id: string; level: Level; why: string };
+
+/**
+ * The cases a run takes, in level order (levels.ts), and the ones it leaves out with why: a case outside --only or
+ * above --level is simply not selected; a retrieval-limited case is left out and listed (never sent, never counted),
+ * unless `includeRetrievalLimited` (--include-retrieval-limited, off by default); so is a conflict case the knowledge
+ * resolves itself (conflictResolvedByKnowledge), unless `includeConflictResolved` (--include-conflict-resolved). Pure.
+ */
+export function selectCases(cases: KnowledgeCase[], o: { only?: string[] | null; level?: Level | null; includeRetrievalLimited?: boolean; includeConflictResolved?: boolean } = {}): { run: KnowledgeCase[]; notRun: NotRun[] } {
+  const chosen = byLevel(cases.filter((c) => (!o.only || o.only.includes(c.id)) && levelOf(c) <= (o.level ?? 6)), levelOf);
+  const why = (c: KnowledgeCase): string | null =>
+    c.retrievalLimited != null && !o.includeRetrievalLimited ? `retrieval-limited: ${c.retrievalLimited}. Not sent and not counted; --include-retrieval-limited sends it.`
+      : c.conflictResolvedByKnowledge != null && !o.includeConflictResolved ? `conflict resolved by the knowledge: ${c.conflictResolvedByKnowledge}. Not run as a conflict test, not sent and not counted; --include-conflict-resolved sends it.`
+        : null;
+  return {
+    run: chosen.filter((c) => !why(c)),
+    notRun: chosen.filter((c) => why(c)).map((c) => ({ id: c.id, level: levelOf(c), why: why(c)! })),
+  };
+}
 
 /** SOCIA's real guide for the one-screen editor, for the production case (it already asks to open on the finished shot and on the strongest line, so other cases leave it out). */
 export const REAL_GUIDE = PICTURE_BRIEF;
