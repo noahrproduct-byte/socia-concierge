@@ -12,12 +12,13 @@
 -- only objects recorded here as absent; anything recorded as present is left
 -- alone, whoever made it. It also records the row counts of the tables the
 -- pack touches and a fingerprint of the edit_patterns rows, which the
--- postcheck compares with.
+-- postcheck compares with, and the id of every technique already stored, so
+-- the rollback removes only the techniques the seed added after it.
 --
 -- What it writes: one new table, public.editing_knowledge_rollout_baseline,
 -- server only (row level security on, no policy, no access for anon or
--- authenticated). It holds object names, row counts and an md5 fingerprint,
--- no customer data. It reads every other table and changes none.
+-- authenticated). It holds object names, row counts, an md5 fingerprint and
+-- technique ids, no customer data. It reads every other table and changes none.
 --
 -- Safe to run again: once a starting point is recorded, running it again
 -- records nothing and shows the starting point already there. (So it must run
@@ -29,7 +30,7 @@
 -- Counting rows takes ACCESS SHARE (blocks nothing).
 
 create table if not exists public.editing_knowledge_rollout_baseline (
-  -- table | column | constraint | index | function | trigger | policy | rows | fingerprint | baseline
+  -- table | column | constraint | index | function | trigger | policy | rows | fingerprint | technique | baseline
   kind text not null,
   -- The object: "public.edit_patterns", "edit_patterns.workspace_id", a function signature, ...
   name text not null,
@@ -327,6 +328,14 @@ fingerprint(v) as (
     'select md5(coalesce(string_agg((to_jsonb(e) - array[''workspace_id'',''contradictions'',''explanation'',''explanation_basis'',''reference_ids'',''version''])::text, ''|'' order by e.id::text), '''')) as v from public.edit_patterns e',
     false, true, '')::text from '<v>([^<]*)</v>') end
 ),
+-- The techniques already stored, by id, so the rollback can tell the ones the seed adds
+-- later from the ones that were there. (Hex, so any id survives the trip through XML.)
+techniques_before(id) as (
+  select convert_from(decode(h, 'hex'), 'UTF8')
+  from unnest(string_to_array(case when to_regclass('public.editing_techniques') is not null then substring(query_to_xml(
+    'select string_agg(encode(convert_to(id, ''UTF8''), ''hex''), '','') as v from public.editing_techniques',
+    false, true, '')::text from '<v>([^<]*)</v>') end, ',')) as h
+),
 recorded as (
   select step, kind, name, tbl, obj, present as existed, null::text as detail from objects
   union all
@@ -334,8 +343,11 @@ recorded as (
   union all
   select '1 edit-patterns.sql', 'fingerprint', 'public.edit_patterns', 'edit_patterns', null, true, v from fingerprint where v is not null
   union all
+  select '3 editing-knowledge-seed.sql', 'technique', id, 'editing_techniques', id, true, null from techniques_before
+  union all
   select '0 baseline', 'baseline', 'recorded', null, null, true,
-    (select count(*) filter (where present) from objects) || ' of the pack''s ' || (select count(*) from objects) || ' objects were already there'
+    (select count(*) filter (where present) from objects) || ' of the pack''s ' || (select count(*) from objects) || ' objects were already there; '
+      || (select count(*) from techniques_before) || ' techniques were stored'
 )
 select kind, name, step, tbl, obj, existed, detail from recorded
 -- Once only: a starting point already recorded is never replaced.
@@ -346,5 +358,5 @@ select kind, name, step,
   case when kind in ('baseline', 'rows', 'fingerprint') then 'recorded' when existed then 'already there: the rollback keeps it' else 'not there: the rollback may remove it' end as rollback,
   detail, recorded_at
 from public.editing_knowledge_rollout_baseline
-where kind in ('baseline', 'rows', 'fingerprint') or existed
+where kind in ('baseline', 'rows', 'fingerprint') or (existed and kind <> 'technique')
 order by case kind when 'baseline' then 0 when 'rows' then 1 when 'fingerprint' then 2 else 3 end, step, kind, name;

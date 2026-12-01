@@ -17,7 +17,8 @@
 //     every pre-existing row intact; it is safe twice, does nothing without a
 //     baseline (never applied, or applied earlier by hand), keeps same-named
 //     tables, columns and indexes that were there before, with their rows, and
-//     refuses while a brand's data is in the pack's tables;
+//     refuses while a brand's data is in the pack's tables; after any rollback,
+//     applying again as the precheck says passes the postcheck;
 //   - the optional test preferences file stores rows for one brand only, is
 //     safe to re-run and removes only its own rows;
 //   - the locks each file takes on existing tables are the ones the guide says.
@@ -172,6 +173,30 @@ const has = async (db: Db, rel: string) => (await db.query<{ ok: boolean }>(`sel
 
 const APPLY_REST = [EK, SEED, ROLLOUT];
 
+/** The files the precheck's verdict says to run next, in its order (without "the postcheck"). */
+const runNext = (rows: Row[]) => {
+  const next = verdict(rows).expected;
+  expect(next).toMatch(/^run next: /);
+  return next.slice("run next: ".length).split(", then ").filter((f) => f !== "the postcheck");
+};
+/** Apply what the precheck says, then: the postcheck has no FAIL and the precheck reads fully applied. */
+async function reapplyPasses(db: Db) {
+  const pre = await check(db, PRE);
+  expect(stops(pre.rows)).toEqual([]);
+  const files = runNext(pre.rows);
+  // Nothing to apply only when what the rollback kept is already complete (the account list
+  // stopped before its comment: the table was there at the baseline, so it stays).
+  if (files[0] !== "nothing to apply: run the postcheck") {
+    expect(files[0]).toBe(BASE);
+    await apply(db, ...files);
+  }
+  const post = await check(db, POST);
+  expect(fails(post.rows)).toEqual([]);
+  expect(post.rows[0]).toMatchObject({ check: "summary", result: "ok" });
+  expect(verdict((await check(db, PRE)).rows)).toMatchObject({ result: "fully applied", expected: "run next: nothing to apply: run the postcheck" });
+  return post;
+}
+
 describe("fresh: edit_patterns is there with rows, nothing of the pack yet", () => {
   it("precheck, baseline, apply, postcheck, rows unchanged, apply again, rollback, rollback again, apply again", async () => {
     const db = await production(EK);
@@ -222,7 +247,15 @@ describe("fresh: edit_patterns is there with rows, nothing of the pack yet", () 
     // Every policy is listed with its rule, and row level security is on for every table.
     expect(post.rows.filter((r) => r.check.startsWith("policy ") && r.check.includes("owner"))).toHaveLength(16);
     expect(post.rows.filter((r) => r.check.startsWith("row level security on ")).map((r) => r.result)).toEqual(Array(6).fill("ok"));
-    expect(post.rows.find((r) => r.check === "number of policies on editing_knowledge_accounts")).toMatchObject({ found: "0", result: "ok" });
+    expect(post.rows.find((r) => r.check === "number of policies on editing_knowledge_accounts")).toMatchObject({ step: S4, found: "0", result: "ok" });
+    // Access rows are filed under the step whose file makes the table.
+    for (const [tbl, step] of [["edit_patterns", S1], ["editing_preferences", S2], ["editing_techniques", S2], ["reference_videos", S2],
+      ["editing_knowledge_history", S2], ["editing_knowledge_accounts", S4]]) {
+      const about = post.rows.filter((r) => / on (\S+)$/.exec(r.check)?.[1] === tbl);
+      expect(about.length, tbl).toBeGreaterThanOrEqual(4);
+      for (const r of about) expect(r.step, `${r.check}`).toBe(step);
+    }
+    expect(pick(post.rows, "all steps", "policies that let everyone in (using true)").result).toBe("ok");
     // The precheck now reads fully applied.
     const preAfter = await check(db, PRE);
     expect(verdict(preAfter.rows)).toMatchObject({ result: "fully applied", expected: "run next: nothing to apply: run the postcheck" });
@@ -268,12 +301,16 @@ describe("fresh: edit_patterns is there with rows, nothing of the pack yet", () 
     expect(await rows(db, tables)).toEqual(startRows);
   }, 180_000);
 
-  it("the postcheck fails when a table the files never write has a different row count than the baseline", async () => {
+  it("the postcheck fails when a table the files never write has a different row count than the baseline (an enabled account: expected, and it says so)", async () => {
     const db = await production(EK);
     await apply(db, BASE, ...APPLY_REST);
     await db.exec(`insert into public.editing_knowledge_accounts (user_id, note) values ('${U.A}', 'TEST')`);
     const post = await check(db, POST);
     expect(fails(post.rows).map((r) => r.check)).toEqual(["rows in editing_knowledge_accounts"]);
+    // Enabling an account after the rollout makes this row fail by design, and the row says so.
+    expect(pick(post.rows, S4, "rows in editing_knowledge_accounts")).toMatchObject({
+      expected: "0 (recorded at the starting point), until an account is enabled", found: "1",
+      result: expect.stringContaining("expected once an account has been enabled since the starting point") });
   }, 120_000);
 
   it("a signed-in customer cannot remove another customer's reference through socia_ek_remove_reference", async () => {
@@ -357,6 +394,40 @@ describe("applied earlier by hand, before any baseline existed (the likely produ
     expect(await rows(db, Object.keys(handRows))).toEqual(handRows);
   }, 180_000);
 
+  it("editing-knowledge.sql by hand, then baseline, seed and step 4: the rollback removes the seed's techniques (and an admin's edit to one), keeps an admin's own technique; applying again passes", async () => {
+    const db = await production(EK);
+    await run(db, EK);
+    const handApplied = await snapshot(db);
+    await apply(db, BASE, SEED, ROLLOUT);
+    // Since the rollout: an admin edits a seed technique and makes one of their own.
+    await db.exec(`update public.editing_techniques set purpose = 'TEST admin edit' where id = 'hero-shot-first'`);
+    await db.exec(`insert into public.editing_techniques (id, name, category, description, purpose, evidence_class)
+      values ('house-style-after', 'TEST house style after', 'cutting', 'TEST made by an admin', 'TEST', 'hypothesis')`);
+    const mine = (await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t where id = 'house-style-after'`)).rows[0].j;
+
+    const report = await rollback(db);
+    expect(report.find((r) => r.object === "25 rows of public.editing_techniques")).toMatchObject({
+      action: "removed", detail: expect.stringContaining("1 of them had been changed since") });
+    // seed_version held a value in the seed's rows only, which are gone: the report says so truthfully.
+    expect(report.find((r) => r.object === "column editing_techniques.seed_version")).toMatchObject({
+      action: "removed", detail: expect.stringContaining("no row held a value other than its default") });
+    // Only the admin's own technique is left, with its own history; none of the seed's history.
+    expect((await db.query(`select id from public.editing_techniques`)).rows).toEqual([{ id: "house-style-after" }]);
+    const kept = JSON.parse((await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t`)).rows[0].j);
+    const { seed_version, ...rest } = JSON.parse(mine);
+    expect(seed_version).toBeNull();
+    expect(kept).toEqual(rest);
+    expect((await db.query(`select entry_id from public.editing_knowledge_history where library = 'techniques' group by 1`)).rows)
+      .toEqual([{ entry_id: "house-style-after" }]);
+    // The catalog is the hand-applied one again (row level security and grants were never changed here).
+    sameCatalog(await snapshot(db), handApplied);
+
+    // Applied again as the precheck says: the seed's techniques come back at their seed version, one create each.
+    const post = await reapplyPasses(db);
+    expect(post.rows.filter((r) => r.check.startsWith("technique ")).map((r) => r.result)).toEqual(Array(25).fill("ok"));
+    expect(pick(post.rows, S3, "all techniques stored")).toMatchObject({ found: "26", result: "note: techniques beyond the seed exist" });
+  }, 180_000);
+
   it("the postcheck stands alone on a database where all four files were run by hand: no FAIL, the row comparisons say to compare by eye", async () => {
     const db = await production(EK);
     await apply(db, ...APPLY_REST);
@@ -423,7 +494,7 @@ describe("partly applied: each file stopped halfway", () => {
     [ROLLOUT, "comment on table public.editing_knowledge_accounts", S4],
   ];
   const ORDER = [EP, EK, SEED, ROLLOUT];
-  it.each(cuts)("%s stopped before \"%s\": verdict partly applied with what is missing; baseline, apply, postcheck pass; the rollback keeps the part that was there", async (name, marker, step) => {
+  it.each(cuts)("%s stopped before \"%s\": verdict partly applied with what is missing; baseline, apply, postcheck pass; the rollback keeps the part that was there; applying again passes", async (name, marker, step) => {
     const db = await production(name === EP ? EP : EK);
     const startTables = await tablesOf(db);
     const startRows = await rows(db, startTables, ADDED_TO_EDIT_PATTERNS);
@@ -472,7 +543,13 @@ describe("partly applied: each file stopped halfway", () => {
       for (const r of partialRows[t]) expect(nowSet.has(r), `${t} kept ${r.slice(0, 80)}`).toBe(true);
     }
     expect(await rows(db, startTables, ADDED_TO_EDIT_PATTERNS)).toEqual(startRows);
-  }, 180_000);
+
+    // Applied again from there, as the precheck says: the postcheck passes, the precheck reads fully applied.
+    await reapplyPasses(db);
+    // And once more: rollback, apply again.
+    await rollback(db);
+    await reapplyPasses(db);
+  }, 240_000);
 });
 
 describe("same-named objects that were there before the pack, with rows", () => {
@@ -507,10 +584,9 @@ describe("same-named objects that were there before the pack, with rows", () => 
     await rollback(db);
     expect(await has(db, "public.editing_techniques")).toBe(true);
     expect(await has(db, "public.reference_videos")).toBe(false);
-    const mine = (await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t where id = 'house-style-test'`)).rows[0].j;
-    // The same row; the only difference is the bookkeeping columns the history trigger fills.
-    const strip = (j: string) => { const o = JSON.parse(j); return o; };
-    expect(strip(mine)).toEqual(strip(made));
+    // The admin's row, exactly as it was (the seed's rows and its seed_version column are gone).
+    expect((await db.query<{ j: string }>(`select to_jsonb(t)::text as j from public.editing_techniques t`)).rows.map((r) => r.j)).toEqual([made]);
+    await reapplyPasses(db);
   }, 180_000);
 
   it("a column of the same name on edit_patterns, holding values: kept with its values", async () => {
@@ -590,6 +666,27 @@ describe("the precheck stops on what would make a file fail", () => {
   }, 120_000);
 });
 
+describe("the precheck's stuck-session row says ok only when it can see every session", () => {
+  // The test database has one session, so other sessions are stood in by a temporary view of the
+  // same name (a session's temporary schema is searched before pg_catalog). A session of another
+  // role, seen without pg_read_all_stats, has no state and "<insufficient privilege>" as its query.
+  const OTHER = (state: string | null, query: string, backendType: string | null) =>
+    `select 999999 as pid, current_database()::name as datname, ${state === null ? "null::text" : `'${state}'::text`} as state,
+       now() - interval '5 minutes' as xact_start, '${query}'::text as query, ${backendType === null ? "null::text" : `'${backendType}'::text`} as backend_type`;
+  const cases: [string, string | null, RegExp, string][] = [
+    ["only this session", null, /^ok$/, "0"],
+    ["another role's session it cannot see", OTHER(null, "<insufficient privilege>", null), /^note: cannot tell/, "0 seen; 1 sessions of other roles in this database whose state this role cannot see"],
+    ["a visible session idle in a transaction", OTHER("idle in transaction", "select 1", "client backend"), /^STOP: clear them first/, "1"],
+  ];
+  it.each(cases)("%s", async (_label, other, result, found) => {
+    const db = await production(EK);
+    await db.exec(`create temp view pg_stat_activity as
+      select pid, datname, state, xact_start, query, backend_type from pg_catalog.pg_stat_activity${other ? ` union all ${other}` : ""}`);
+    const pre = await check(db, PRE);
+    expect(pick(pre.rows, "0 requirements", "sessions idle in a transaction for over a minute")).toMatchObject({ found, result: expect.stringMatching(result) });
+  }, 120_000);
+});
+
 describe("locks on existing tables (the guide's lock table)", () => {
   const STRENGTH = ["AccessShareLock", "RowShareLock", "RowExclusiveLock", "ShareUpdateExclusiveLock", "ShareLock", "ShareRowExclusiveLock", "ExclusiveLock", "AccessExclusiveLock"];
   async function strongest(db: Db, sql: string, keep: boolean): Promise<Record<string, string>> {
@@ -662,8 +759,8 @@ describe("the guide's stuck-session SQL", () => {
   it("every query in it runs (read only) on Postgres", async () => {
     const db = await production(EK);
     const doc = readFileSync(join(process.cwd(), "docs", "editing-knowledge", "PRODUCTION-ROLLOUT.md"), "utf8");
-    const blocks = [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => /pg_stat_activity|pg_locks|pg_terminate_backend/.test(b));
-    expect(blocks).toHaveLength(4);
+    const blocks = [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => /pg_stat_activity|pg_locks|pg_terminate_backend|pg_has_role/.test(b));
+    expect(blocks).toHaveLength(5);
     for (const b of blocks) {
       await db.exec("begin read only");
       try {
@@ -735,5 +832,20 @@ describe("optional test preferences (supabase/editing-knowledge-test-preferences
     expect((await db.query(fill(REMOVE_A, U.O, W.W1))).rows).toHaveLength(0);
     expect((await db.query(fill(REMOVE_B, U.O, W.W2))).rows).toHaveLength(4);
     expect((await db.query(`select * from public.editing_preferences`)).rows).toEqual(other);
+  }, 120_000);
+
+  it("stored and removed again, the set leaves its history, so the rollback still refuses, as the file and the guide say", async () => {
+    const db = await production(EK);
+    await apply(db, BASE, ...APPLY_REST);
+    expect((await db.query(fill(STORE_A, U.O, W.W1))).rows).toHaveLength(5);
+    expect((await db.query(fill(REMOVE_A, U.O, W.W1))).rows).toHaveLength(5);
+    expect(await prefsOf(db)).toEqual([]);
+    expect((await db.query(`select change, count(*)::int as n from public.editing_knowledge_history where library = 'preferences' group by 1 order by 1`)).rows)
+      .toEqual([{ change: "create", n: 5 }, { change: "remove", n: 5 }]);
+    await expect(rollback(db)).rejects.toThrow(/editing_knowledge_history holds 10 rows about brands/);
+    for (const t of [text, readFileSync(join(process.cwd(), "docs", "editing-knowledge", "PRODUCTION-ROLLOUT.md"), "utf8")]) {
+      expect(t).not.toMatch(/remove them first/i);
+      expect(t.replace(/\s+/g, " ")).toContain("removing them does not make the rollback run");
+    }
   }, 120_000);
 });

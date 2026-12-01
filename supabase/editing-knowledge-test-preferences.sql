@@ -38,9 +38,13 @@
 -- file's source), nothing else. Each removal is recorded in
 -- editing_knowledge_history, like every change.
 --
--- Note for a later rollback: these are a brand's preferences, so while they
--- are stored the rollback refuses (it never deletes a brand's data). Remove
--- them first if a rollback is needed.
+-- Note for a later rollback: once a set has been stored, the rollback
+-- refuses (it never deletes a brand's data), and
+-- removing them does not make the rollback run:
+-- the store and the removal each leave rows in editing_knowledge_history
+-- about that brand, and the rollback refuses on those too. So run a set only
+-- once a rollback of the pack is no longer wanted, or ask Noah first; do not
+-- delete the history to make the rollback run.
 
 -- Run as a whole, the file stops here and changes nothing: copy one set only.
 do $$ begin

@@ -366,46 +366,46 @@ checks(ord, step, check_name, expected, found, result) as (
 
   -- Row level security and brand isolation, as far as the catalog shows it.
   union all
-  select 20, '2 editing-knowledge.sql', 'row level security on ' || t.tbl, 'enabled',
+  select 20, t.step, 'row level security on ' || t.tbl, 'enabled',
     case when c.relrowsecurity then 'enabled' else 'off' end,
     case when c.relrowsecurity then 'ok' else 'FAIL: row level security is off' end
-  from (select tbl from expected_tables) t left join pg_class c on c.oid = to_regclass('public.' || t.tbl)
+  from expected_tables t left join pg_class c on c.oid = to_regclass('public.' || t.tbl)
   union all
-  select 20, '2 editing-knowledge.sql', 'policy ' || p.policyname, 'owner only: ' || lower(p.cmd) || ' where auth.uid() = user_id',
+  select 20, e.step, 'policy ' || p.policyname, 'owner only: ' || lower(p.cmd) || ' where auth.uid() = user_id',
     coalesce('using ' || p.qual, '') || coalesce(' check ' || p.with_check, ''),
     case when coalesce(p.qual, '(auth.uid() = user_id)') = '(auth.uid() = user_id)'
           and coalesce(p.with_check, '(auth.uid() = user_id)') = '(auth.uid() = user_id)'
           and (p.qual is not null or p.with_check is not null)
           and p.permissive = 'PERMISSIVE'
          then 'ok' else 'FAIL: not the owner-only rule' end
-  from pg_policies p join per_brand b on b.tbl = p.tablename
+  from pg_policies p join per_brand b on b.tbl = p.tablename join expected_tables e on e.tbl = p.tablename
   where p.schemaname = 'public'
   union all
-  select 20, '2 editing-knowledge.sql', 'number of policies on ' || t.tbl,
+  select 20, t.step, 'number of policies on ' || t.tbl,
     case when t.tbl in (select tbl from per_brand) then '4' else '0 (server only)' end,
     (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = t.tbl)::text,
     case when (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = t.tbl)
               = case when t.tbl in (select tbl from per_brand) then 4 else 0 end
          then 'ok' else 'FAIL: unexpected policies' end
-  from (select tbl from expected_tables) t
+  from expected_tables t
   union all
-  select 20, '2 editing-knowledge.sql', 'signed-out visitors (anon) on ' || t.tbl, 'no select, insert, update or delete',
+  select 20, t.step, 'signed-out visitors (anon) on ' || t.tbl, 'no select, insert, update or delete',
     case when to_regclass('public.' || t.tbl) is null then 'no table'
          when has_table_privilege('anon', 'public.' || t.tbl, 'select,insert,update,delete') then 'has access'
          else 'no access' end,
     case when to_regclass('public.' || t.tbl) is not null and not has_table_privilege('anon', 'public.' || t.tbl, 'select,insert,update,delete')
          then 'ok' else 'FAIL: signed-out visitors can reach it' end
-  from (select tbl from expected_tables) t
+  from expected_tables t
   union all
-  select 20, '2 editing-knowledge.sql', 'signed-in sessions (authenticated) on ' || t.tbl, 'no access (server only)',
+  select 20, e.step, 'signed-in sessions (authenticated) on ' || t.tbl, 'no access (server only)',
     case when to_regclass('public.' || t.tbl) is null then 'no table'
          when has_table_privilege('authenticated', 'public.' || t.tbl, 'select,insert,update,delete') then 'has access'
          else 'no access' end,
     case when to_regclass('public.' || t.tbl) is not null and not has_table_privilege('authenticated', 'public.' || t.tbl, 'select,insert,update,delete')
          then 'ok' else 'FAIL: signed-in sessions can reach a server-only table' end
-  from server_only t
+  from server_only t join expected_tables e on e.tbl = t.tbl
   union all
-  select 20, '2 editing-knowledge.sql', 'signed-in sessions (authenticated) on ' || t.tbl, 'select, insert, update, delete (rows limited to the owner by the policies)',
+  select 20, e.step, 'signed-in sessions (authenticated) on ' || t.tbl, 'select, insert, update, delete (rows limited to the owner by the policies)',
     case when to_regclass('public.' || t.tbl) is null then 'no table'
          when has_table_privilege('authenticated', 'public.' || t.tbl, 'select') and has_table_privilege('authenticated', 'public.' || t.tbl, 'insert')
           and has_table_privilege('authenticated', 'public.' || t.tbl, 'update') and has_table_privilege('authenticated', 'public.' || t.tbl, 'delete')
@@ -414,9 +414,9 @@ checks(ord, step, check_name, expected, found, result) as (
           and has_table_privilege('authenticated', 'public.' || t.tbl, 'select') and has_table_privilege('authenticated', 'public.' || t.tbl, 'insert')
           and has_table_privilege('authenticated', 'public.' || t.tbl, 'update') and has_table_privilege('authenticated', 'public.' || t.tbl, 'delete')
          then 'ok' else 'FAIL: the owner''s own session could not use its rows' end
-  from per_brand t
+  from per_brand t join expected_tables e on e.tbl = t.tbl
   union all
-  select 20, '2 editing-knowledge.sql', 'SOCIA''s server (service_role) on ' || t.tbl, 'select, insert, update, delete',
+  select 20, t.step, 'SOCIA''s server (service_role) on ' || t.tbl, 'select, insert, update, delete',
     case when to_regclass('public.' || t.tbl) is null then 'no table'
          when has_table_privilege('service_role', 'public.' || t.tbl, 'select') and has_table_privilege('service_role', 'public.' || t.tbl, 'insert')
           and has_table_privilege('service_role', 'public.' || t.tbl, 'update') and has_table_privilege('service_role', 'public.' || t.tbl, 'delete')
@@ -425,9 +425,9 @@ checks(ord, step, check_name, expected, found, result) as (
           and has_table_privilege('service_role', 'public.' || t.tbl, 'select') and has_table_privilege('service_role', 'public.' || t.tbl, 'insert')
           and has_table_privilege('service_role', 'public.' || t.tbl, 'update') and has_table_privilege('service_role', 'public.' || t.tbl, 'delete')
          then 'ok' else 'FAIL: the server cannot use the table' end
-  from (select tbl from expected_tables) t
+  from expected_tables t
   union all
-  select 20, '2 editing-knowledge.sql', 'brand key on ' || t.tbl, 'workspace_id not null, references workspaces',
+  select 20, e.step, 'brand key on ' || t.tbl, 'workspace_id not null, references workspaces',
     coalesce((select case when a.attnotnull then 'not null' else 'nullable' end from pg_attribute a
               where a.attrelid = to_regclass('public.' || t.tbl) and a.attname = 'workspace_id' and not a.attisdropped), 'no column') || ', ' ||
     case when exists (select 1 from pg_constraint c where c.conrelid = to_regclass('public.' || t.tbl) and c.contype = 'f'
@@ -435,7 +435,7 @@ checks(ord, step, check_name, expected, found, result) as (
     case when exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || t.tbl) and a.attname = 'workspace_id' and a.attnotnull and not a.attisdropped)
           and exists (select 1 from pg_constraint c where c.conrelid = to_regclass('public.' || t.tbl) and c.contype = 'f' and c.confrelid = to_regclass('public.workspaces'))
          then 'ok' else 'FAIL: the brand key is not enforced' end
-  from per_brand t
+  from per_brand t join expected_tables e on e.tbl = t.tbl
   union all
   select 20, '2 editing-knowledge.sql', 'function ' || f.sig || ' runs as', case when f.sig like '%remove_reference%' then 'the caller (invoker)' else 'its owner (definer)' end,
     case when f.oid is null then 'absent' when f.prosecdef then 'its owner (definer)' else 'the caller (invoker)' end,
@@ -460,7 +460,7 @@ checks(ord, step, check_name, expected, found, result) as (
          else 'FAIL: wrong callers' end
   from fn f
   union all
-  select 20, '2 editing-knowledge.sql', 'policies that let everyone in (using true)', '0',
+  select 20, 'all steps', 'policies that let everyone in (using true)', '0',
     (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename in (select tbl from expected_tables)
        and (p.qual = 'true' or p.with_check = 'true'))::text,
     case when (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename in (select tbl from expected_tables)
@@ -495,11 +495,13 @@ checks(ord, step, check_name, expected, found, result) as (
   union all
   select 40, case when r.tbl = 'edit_patterns' then '1 edit-patterns.sql' when r.tbl = 'editing_knowledge_accounts' then '4 editing-knowledge-rollout.sql' else '2 editing-knowledge.sql' end,
     'rows in ' || r.tbl,
-    coalesce(r.before_n || ' (recorded at the starting point)', 'the same number as in the precheck'),
+    coalesce(r.before_n || ' (recorded at the starting point)', 'the same number as in the precheck')
+      || case when r.tbl = 'editing_knowledge_accounts' then ', until an account is enabled' else '' end,
     coalesce(r.now_n, 'no table'),
     case when r.before_n is null then 'note: no starting point recorded; compare by eye with the precheck'
          when r.before_n = r.now_n then 'ok'
          when r.tbl = 'edit_patterns' then 'note: changed since the starting point; see the latest updated_at row (the niche scan writes this table)'
+         when r.tbl = 'editing_knowledge_accounts' then 'FAIL: the number of rows changed; expected once an account has been enabled since the starting point (not part of this pack), otherwise stop and report'
          else 'FAIL: the number of rows changed; the files never write this table' end
   from row_compare r
   union all

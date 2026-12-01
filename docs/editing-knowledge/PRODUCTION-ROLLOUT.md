@@ -10,7 +10,7 @@ The files, all in `supabase/`:
 | File | What it does | Writes? |
 | --- | --- | --- |
 | `editing-knowledge-precheck.sql` | The verdict (fresh, fully applied, partly applied) and everything in the way | No, read only |
-| `editing-knowledge-baseline.sql` | Records the starting point: which of the pack's objects already exist, row counts | One new server-only table |
+| `editing-knowledge-baseline.sql` | Records the starting point: which of the pack's objects already exist, row counts, stored technique ids | One new server-only table |
 | `edit-patterns.sql` | Step 1: the pattern table (only if it was never run) | Yes |
 | `editing-knowledge.sql` | Step 2: the three libraries, the history, their rules | Yes |
 | `editing-knowledge-seed.sql` | Step 3: SOCIA's first 25 techniques | Yes |
@@ -117,6 +117,14 @@ it while the app runs; the `edit_patterns latest updated_at` row tells which: a 
 baseline means the app wrote it. With no baseline recorded (files run earlier by hand), the rows say
 "compare by eye with the precheck" and nothing fails.
 
+The postcheck is meant for right after the rollout. Once an account has been enabled (a row added to
+`editing_knowledge_accounts`, a separate decision), its `rows in editing_knowledge_accounts` row
+fails by design and says so: that FAIL is expected after enabling and means nothing went wrong.
+
+Each row is filed under the step whose file makes the table it is about (`edit_patterns` under step
+1, `editing_knowledge_accounts` under step 4); the open-policy count covers every table and is filed
+under `all steps`.
+
 The postcheck works on its own on a database where the files were applied earlier, with no precheck
 or baseline.
 
@@ -138,6 +146,20 @@ an error was not checked. Both cases are covered: the tests stop each file halfw
 precheck, the re-run and the rollback all handle it.
 
 ### Stuck sessions and locks
+
+First, what this role may see and do. Seeing another role's session (its state and last statement)
+needs membership of `pg_read_all_stats`; without it those sessions show an empty `state` and
+`<insufficient privilege>` as the statement, so a stuck one does not show up as stuck, and the
+precheck's session row then says `note: cannot tell` instead of `ok`. Ending another role's session
+needs `pg_signal_backend` (and a superuser's session cannot be ended by a role that is not one).
+
+```sql
+select current_user, pg_has_role('pg_read_all_stats', 'member') as sees_other_sessions,
+       pg_has_role('pg_signal_backend', 'member') as may_end_other_sessions;
+```
+
+If either is `false`, the queries below still run but show or clear only this role's sessions:
+stop and ask rather than guess.
 
 See sessions idle in a transaction or waiting for a lock:
 
@@ -203,24 +225,39 @@ of this pack.) After it runs, it removes the baseline too, so a second run remov
 
 What it does to data:
 
-- It never deletes a row. It drops whole tables only if this rollout created them.
-- It refuses, stopping with a message and changing nothing, while any table it would drop holds a
-  brand's data: any row in `editing_preferences`, `reference_videos` or `editing_knowledge_accounts`
-  (an enabled account), or a row of `editing_knowledge_history` about a brand's preferences,
-  references or patterns. Also while a column it would drop from a kept table (on `edit_patterns`:
-  `workspace_id`, `contradictions`, `explanation`, `explanation_basis`, `reference_ids`) holds any
-  value other than its default. The message says which. Do not delete those rows to make it run: ask.
+- It deletes no row of a brand's and no row that was there before the baseline. What it does delete
+  is SOCIA's own: the rows of the tables it drops (below), and the seed's techniques added since the
+  baseline.
+- It drops whole tables only if this rollout created them. It refuses, stopping with a message and
+  changing nothing, while any table it would drop holds a brand's data: any row in
+  `editing_preferences`, `reference_videos` or `editing_knowledge_accounts` (an enabled account), or
+  a row of `editing_knowledge_history` about a brand's preferences, references or patterns. Also
+  while a column it would drop from a kept table (on `edit_patterns`: `workspace_id`,
+  `contradictions`, `explanation`, `explanation_basis`, `reference_ids`; on `editing_techniques`:
+  `seed_version`) holds any value other than its default. The message says which. Do not delete
+  those rows to make it run: ask.
 - Dropped with their rows, as they hold no customer data: `editing_techniques` (the seed's
-  techniques and any an admin added) and `editing_knowledge_history` while it holds only the
-  techniques' history. The new tables hold no customer data until something writes them, and
-  nothing does while `EDITING_KNOWLEDGE` is off.
+  techniques, any an admin added, and any admin change to them), `editing_knowledge_history` while
+  it holds only the techniques' history, and `edit_patterns` while it is empty. The new tables hold
+  no customer data until something writes them, and nothing does while `EDITING_KNOWLEDGE` is off.
+- If `editing_techniques` was there before the baseline (for example `editing-knowledge.sql` was run
+  by hand but not the seed), it stays, and the rollback deletes from it the techniques the seed added
+  since the baseline (the baseline records every technique id already stored), with their history
+  rows written since. An admin's change to one of those goes with it; the report counts them.
+  Techniques that were there before, and any an admin made since outside the seed, stay. This is
+  what lets the pack be applied again after a rollback: left behind without their seed version, the
+  seed would treat them as an admin's and never update them.
 - Columns the pack added to a table that stays are dropped with their contents (only after the
-  check above found nothing in them). `version` is bookkeeping and is dropped whatever it holds.
-- Rows the files added to a table that was there before (seed techniques, history) stay.
+  check above found nothing in them). `version` and `change_*` are bookkeeping and are dropped
+  whatever they hold; the report says how many rows held a value.
+- Other rows the files added to, or changed in, a table that was there before stay: a technique the
+  seed raised to a higher seed version, and history about what was there before.
 - It never turns row level security off and never grants anything back, so access can only narrow.
   It does not restore a function body the files replaced, nor the old four-argument
   `socia_ek_history_write` that `editing-knowledge.sql` drops.
 - It never touches `workspaces`, `auth.users`, `socia_guard_workspace_fk()` or any other object.
+- After any rollback the pack can be applied again: run the precheck and follow its `run next`
+  (tested from every state below).
 
 `edit_patterns` and `edit-patterns.sql`: the earlier draft had a separate `edit-patterns-rollback.sql`.
 It is gone, folded into the one rollback, because `edit_patterns` is written by the live app (the
@@ -247,8 +284,13 @@ Every property is one the capability map marks fully supported, and every value 
 accepts (tested). To use one: copy only that set's statement, replace `OWNER-ID` and `BRAND-ID`
 with the real ids, Run. Left unreplaced, it errors and stores nothing; a brand its owner does not
 own stores nothing; run as a whole file, it stops at the top. Safe to run again. Its `remove`
-statement deletes only that set's rows for that brand. While they are stored the rollback refuses
-(they are a brand's preferences): remove them first if a rollback is ever needed.
+statement deletes only that set's rows for that brand.
+
+Once a set has been stored, the rollback refuses, and removing them does not make the rollback run:
+the store and the removal each write rows about that brand to `editing_knowledge_history` (a
+`create`, then a `remove`, per preference), and the rollback refuses while that table holds any row
+about a brand (it never deletes a brand's history). So store a set only once rolling the pack back
+is no longer wanted, or decide first. Do not delete the history to make the rollback run.
 
 ## Locks
 
@@ -308,13 +350,20 @@ the niche scan and the study leave them). The pack's file order lives in that te
   constraints, indexes, policies, triggers including foreign key triggers on `workspaces` and
   `auth.users`, functions, grants, types, comments) with every row intact; a second rollback says
   `nothing removed`; apply, rollback, apply works.
-- The postcheck fails when a table the files never write changed its row count.
+- The postcheck fails when a table the files never write changed its row count; for an enabled
+  account the row says that is expected after enabling. Its access rows are filed under each table's
+  own step.
 - Without a baseline: on a never-applied database the rollback removes nothing and says so; with a
   baseline but nothing applied, it removes only the baseline.
 - Applied earlier by hand (no baseline): the verdict is `fully applied (steps 1 to 3); step 4 not run
   yet`; the rollback keeps everything; baseline, then step 4 alone, passes the postcheck; the rollback
   then removes only `editing_knowledge_accounts` and the baseline. The postcheck alone on four
-  hand-applied files has no FAIL.
+  hand-applied files has no FAIL. With only `editing-knowledge.sql` run by hand, then baseline, seed
+  and step 4, an admin's edit to a seed technique and an admin's own technique: the rollback removes
+  the 25 seed techniques (counting the edited one) and their history, keeps the admin's technique
+  unchanged, returns the catalog to the hand-applied one, and applying again as the precheck says
+  passes the postcheck (every technique at its seed version, one create each) with the precheck
+  `fully applied`.
 - `edit_patterns` never applied: the verdict lists step 1; all files apply; the rollback returns
   exactly to the start. If the niche scan wrote patterns since, it keeps `edit_patterns` and its rows
   and removes only what `editing-knowledge.sql` added.
@@ -323,10 +372,11 @@ the niche scan and the study leave them). The pack's file order lives in that te
   file before its comment): the verdict is `partly applied`, the file's present and missing rows are
   filled, `run next` starts at that file; baseline, apply, postcheck pass; the rollback returns the
   catalog to the partial state except that row level security and revokes on kept tables stay on
-  (and a table comment); every row that was there is still there.
+  (and a table comment); every row that was there is still there; then, twice over, applying again
+  as the precheck's `run next` says passes the postcheck and the precheck reads `fully applied`.
 - Same-named objects there before the pack, with rows: a table of another shape (precheck stops; the
   rollback keeps it and its rows); a same-shaped `editing_techniques` with an admin's technique (kept
-  with that row); an `edit_patterns.explanation` column with a value (kept with its value, catalog
+  with that row, exactly as it was, and applying again passes); an `edit_patterns.explanation` column with a value (kept with its value, catalog
   back to the start); an index of the same name with another definition (kept as it was); an index
   name taken on another table (precheck stops).
 - The rollback refuses, changing nothing, for: a brand's preference, a reference video, an enabled
@@ -342,8 +392,12 @@ the niche scan and the study leave them). The pack's file order lives in that te
   for one brand only; a re-run stores nothing; a brand its owner does not own stores nothing; another
   brand's preference is untouched; every value parses with the store's schema and uses only fully
   supported capabilities; the two sets differ in shot length and music level; the removal removes
-  only its own set.
-- The stuck-session and lock queries in this guide run on Postgres.
+  only its own set. Stored and removed again, the set leaves 10 history rows and the rollback still
+  refuses, as the file and this guide say.
+- The precheck's stuck-session row: `ok` with only its own session, `note: cannot tell` beside a
+  session of another role it cannot see, `STOP` beside a visible session idle in a transaction
+  (other sessions stood in by a temporary view).
+- The stuck-session, lock and role queries in this guide run on Postgres.
 
 Row level security and brand isolation of the new tables, tested elsewhere (not repeated):
 
@@ -408,5 +462,10 @@ None needed a change to the files. What to know:
 - That `query_to_xml` (used by the check files to read tables that may not exist) is allowed for
   the SQL editor's role in production. It is standard Postgres and works on the test database.
 - Lock levels and timings on production: measured on Postgres 18 in the test process only.
+- Whether the SQL editor's role in production is a member of `pg_read_all_stats` and
+  `pg_signal_backend` (needed to see and end other roles' stuck sessions). The guide's first query
+  in "Stuck sessions and locks" shows it; the precheck's session row says `note: cannot tell` when
+  it cannot see them. On the test database there is one session, so the hidden case is tested with
+  a stand-in view.
 - The test preferences file has not been run anywhere but the test database, and no account, brand,
   footage authorization or production permission is assumed.

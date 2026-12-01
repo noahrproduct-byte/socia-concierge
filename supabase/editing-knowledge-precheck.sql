@@ -530,10 +530,16 @@ checks(ord, step, check_name, expected, found, result) as (
 
   -- Sessions that would block the files (see the guide: stuck sessions).
   union all
+  -- Without pg_read_all_stats, another role's session shows no state ("<insufficient
+  -- privilege>"), so a stuck one would not be counted: then this row cannot say ok.
   select 50, '0 requirements', 'sessions idle in a transaction for over a minute', '0',
-    (select count(*) from pg_stat_activity where state like 'idle in transaction%' and xact_start < now() - interval '1 minute' and pid <> pg_backend_pid())::text,
-    case when (select count(*) from pg_stat_activity where state like 'idle in transaction%' and xact_start < now() - interval '1 minute' and pid <> pg_backend_pid()) = 0
-         then 'ok' else 'STOP: clear them first (guide, "If a step errors")' end
+    v.idle::text || case when v.hidden > 0 then ' seen; ' || v.hidden || ' sessions of other roles in this database whose state this role cannot see' else '' end,
+    case when v.idle > 0 then 'STOP: clear them first (guide, "If a step errors")'
+         when v.hidden > 0 then 'note: cannot tell; this role cannot see other roles'' sessions (guide, "Stuck sessions and locks": who can see them)'
+         else 'ok' end
+  from (select count(*) filter (where state like 'idle in transaction%' and xact_start < now() - interval '1 minute') as idle,
+               count(*) filter (where datname = current_database() and (query = '<insufficient privilege>' or (state is null and backend_type is null))) as hidden
+        from pg_stat_activity where pid <> pg_backend_pid()) v
   union all
   select 50, '0 requirements', 'locks held by other sessions on the tables the files touch', '0',
     (select count(*) from pg_locks l where l.pid <> pg_backend_pid() and l.relation in (

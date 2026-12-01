@@ -18,29 +18,42 @@
 --   there before any baseline, so they are never removed by this file.
 --
 -- WHAT IT DOES TO DATA
---   It never deletes a row. It drops whole tables only when the pack created
---   them, and refuses (stops with a message, changing nothing) while any of
---   them holds a brand's data:
+--   It deletes no row of a brand's and nothing that was there before the
+--   baseline. What it does delete is SOCIA's own: dropping a table the pack
+--   created drops the rows in it, and it removes the seed's techniques added
+--   since the baseline (below). It refuses (stops with a message, changing
+--   nothing) while any table it would drop holds a brand's data:
 --     editing_preferences, reference_videos   any row at all
 --     editing_knowledge_accounts              any row (an enabled account: remove it first, on purpose)
 --     editing_knowledge_history               any row about a brand (preferences, references, patterns)
 --   Dropped with their rows, as they hold no customer data:
---     editing_techniques                      SOCIA's techniques (the seed's, and any an admin added)
+--     editing_techniques                      SOCIA's techniques: the seed's, any an admin added, and
+--                                             any admin change to them
 --     editing_knowledge_history               when it holds only the techniques' history
 --   edit_patterns: if the pack created it (the baseline recorded it absent),
 --   it is dropped only while it holds no row; with rows (the niche scan writes
 --   it), it is kept like a pre-existing table.
+--   editing_techniques, when it was there before: the techniques the seed
+--   added since the baseline (a seed version, and an id the baseline did not
+--   record) are deleted, with their history rows written since the baseline,
+--   so applying the pack again puts them back exactly as the postcheck
+--   expects. An admin's change to one of them goes with it (the report counts
+--   them). Techniques that were there before, and any made since outside the
+--   seed (no seed version), stay.
 --   Columns the pack added to a table that is kept (on edit_patterns:
 --   workspace_id, contradictions, explanation, explanation_basis,
---   reference_ids, version) are dropped WITH their contents. It refuses while
---   any row holds a value other than the column's default in one of them
---   (version, seed_version and change_* are bookkeeping and do not count).
+--   reference_ids, version; on editing_techniques: seed_version) are dropped
+--   WITH their contents. It refuses while any row holds a value other than
+--   the column's default in one of them (version and change_* are
+--   bookkeeping and do not count; the report says how many held one).
 --   Right after the rollout, and while EDITING_KNOWLEDGE is off, nothing in
 --   the product writes any of this, so the refusals do not fire. Run later,
 --   they protect what was written since.
---   Rows the files added to a table that was already there (seed techniques,
---   history) stay. It never turns row level security off and never grants
---   anything back: removing a policy or a revoke can only narrow access.
+--   Other rows the files added to, or changed in, a table that was already
+--   there stay (a seed technique the seed raised to a higher seed version,
+--   history of what was there before). It never turns row level security off
+--   and never grants anything back: removing a policy or a revoke can only
+--   narrow access.
 --   It does not restore a function body the files replaced, or the old
 --   four-argument socia_ek_history_write editing-knowledge.sql drops.
 --   It never touches workspaces, auth.users, socia_guard_workspace_fk() or
@@ -68,9 +81,12 @@ declare
   keep_tables text[] := '{}';
   -- A table this rollout created but that is kept (edit_patterns with rows): its own file's objects stay with it.
   kept_created text[] := '{}';
-  bookkeeping constant text[] := array['version', 'seed_version', 'change_kind', 'change_reason', 'change_by'];
+  bookkeeping constant text[] := array['version', 'change_kind', 'change_reason', 'change_by'];
   customer constant text[] := array['editing_preferences', 'reference_videos', 'editing_knowledge_accounts'];
   def text;
+  since timestamptz;
+  seeded text[] := '{}';
+  edited bigint := 0;
 begin
   perform set_config('lock_timeout', '5s', true);
 
@@ -123,6 +139,31 @@ begin
     drop_tables := drop_tables || r.tbl;
   end loop;
 
+  -- editing_techniques was there before: delete the techniques the seed added since the
+  -- baseline (a seed version and an id it did not record), and their history written since,
+  -- so the seed puts them back as new when the pack is applied again. SOCIA's own rows; a
+  -- refusal below undoes this too.
+  if 'editing_techniques' = any (keep_tables)
+     and exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.editing_techniques') and a.attname = 'seed_version' and not a.attisdropped) then
+    select b.recorded_at into since from public.editing_knowledge_rollout_baseline b where b.kind = 'baseline';
+    lock table public.editing_techniques in access exclusive mode;
+    execute 'select coalesce(array_agg(t.id order by t.id), ''{}''), count(*) filter (where t.version > 1)
+      from public.editing_techniques t
+      where t.seed_version is not null
+        and not exists (select 1 from public.editing_knowledge_rollout_baseline b where b.kind = ''technique'' and b.obj = t.id)'
+      into seeded, edited;
+    if cardinality(seeded) > 0 then
+      execute 'delete from public.editing_techniques where id = any ($1)' using seeded;
+      if to_regclass('public.editing_knowledge_history') is not null then
+        delete from public.editing_knowledge_history h
+        where h.library = 'techniques' and h.entry_id = any (seeded) and h.changed_at >= since;
+      end if;
+      insert into pg_temp.ek_rollback_report (action, object, detail) values ('removed', cardinality(seeded) || ' rows of public.editing_techniques',
+        'the seed''s techniques added since the starting point, with their history since then'
+        || case when edited > 0 then '; ' || edited || ' of them had been changed since, and those changes went with them' else '' end);
+    end if;
+  end if;
+
   -- Columns the pack added to a table that stays: refuse while one holds a value.
   for r in select b.tbl, b.obj from public.editing_knowledge_rollout_baseline b
            where b.kind = 'column' and not b.existed and b.tbl = any (keep_tables)
@@ -159,13 +200,19 @@ begin
     elsif r.kind = 'index' and exists (select 1 from pg_index i where i.indexrelid = to_regclass('public.' || r.obj) and i.indrelid = to_regclass('public.' || r.tbl)) then
       execute format('drop index public.%I', r.obj);
     elsif r.kind = 'column' and exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || r.tbl) and a.attname = r.obj and not a.attisdropped) then
+      select pg_get_expr(d.adbin, d.adrelid) into def
+      from pg_attribute a join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+      where a.attrelid = to_regclass('public.' || r.tbl) and a.attname = r.obj;
+      execute format('select count(*) from public.%I where %I is distinct from %s', r.tbl, r.obj, coalesce(def, 'null')) into n;
       execute format('alter table public.%I drop column %I', r.tbl, r.obj);
     else
       continue;
     end if;
     insert into pg_temp.ek_rollback_report (action, object, detail) values ('removed', r.kind || ' ' || r.name,
-      case when r.kind = 'column' then 'added by this rollout to a table that stays; dropped with its contents (no row held a value)'
-           else 'added by this rollout to a table that stays' end);
+      case when r.kind <> 'column' then 'added by this rollout to a table that stays'
+           when n = 0 then 'added by this rollout to a table that stays; no row held a value other than its default'
+           else 'added by this rollout to a table that stays; dropped with its contents: ' || n
+                || ' rows held a value other than its default (bookkeeping, which does not stop the rollback)' end);
   end loop;
 
   -- The tables the pack created, with their rows, triggers, policies, indexes and checks.
