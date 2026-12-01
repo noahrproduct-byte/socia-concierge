@@ -779,6 +779,8 @@ they are listed as an account of their own), and a listed id put next to another
 Anything that cannot be read (no service-role key, an unknown brand, a read error) is off; errors are logged. Every
 brand of a listed account is on; each brand still gets only its own knowledge (the store's workspace filter, unchanged).
 
+A cut with no active workspace is off even for a listed owner (no brand, so `editingKnowledgeFor` answers `no_brand`; `supabase/tests/editingKnowledgeMembers.test.ts`).
+
 **Why a table and not the existing switches.** Looked at first:
 
 - `profiles.entitlement_overrides` (grant-only, per person): a customer cannot write it (the
