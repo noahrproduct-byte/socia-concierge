@@ -30,7 +30,7 @@ import { BLOCK_HEADING, EMPTY_LEAD, LEFT_LEAD, SECTION } from "@/lib/editingKnow
 import { CUT_LIMITS, knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { CASES } from "./knowledgeInfluence.cases";
 import {
-  TALK_SENTENCES, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, loadersFor, scorePair,
+  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, brandOf, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, loadersFor, scorePair, substanceOf,
   type Check, type ConditionRequest, type KnowledgeCase, type PairScore,
 } from "./knowledgeInfluence";
 
@@ -54,7 +54,7 @@ async function sendBoth(c: KnowledgeCase): Promise<{ r: Record<"without" | "with
 /** What marks an item under test in the block: a technique's id, a reference's handle, a pattern's name. */
 function markers(c: KnowledgeCase): string[] {
   const t = c.underTest.techniques === "all" ? [] : c.underTest.techniques ?? [];
-  const handles: Record<string, string> = { "ref-oven-open": "@TEST_pizza_rival", "ref-fast-black-box": "@TEST_fast_pizza", "ref-price-hook": "@TEST_slice_deals", "ref-nail-salon": "@TEST_nails", "ref-injection": "@TEST_loud_pizza" };
+  const handles: Record<string, string> = { "ref-fast-black-box": "@TEST_fast_pizza", "ref-price-hook": "@TEST_slice_deals", "ref-injection": "@TEST_loud_pizza", "ref-founder-demo": "@TEST_invoice_founder", "ref-pizza-in-founder-library": "@TEST_pizza_rival" };
   const patterns: Record<string, string> = { "pattern-cheese-pull": "TEST open on the cheese pull" };
   return [...t.map((id) => `[technique ${id} v`), ...(c.underTest.references ?? []).map((id) => handles[id]), ...(c.underTest.patterns ?? []).map((id) => patterns[id])];
 }
@@ -135,15 +135,45 @@ describe("the knowledge influence cases", () => {
   });
 
   it("the block is the one a real cut would get with the switch on, and the evaluation never needs the switch", async () => {
+    // A stand-in for the service-role client, read only by the account rollout check of PR #447 (ek-account-rollout),
+    // if merged: the case's brand belongs to EVAL_OWNER and EVAL_OWNER is on the list. Main's knowledgeForCut ignores it.
+    const svc = { from: (table: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === "workspaces" ? { owner_id: EVAL_OWNER } : { user_id: EVAL_OWNER }, error: null }) }) }) }) };
+    const opts = { timeoutMs: 5000, svc } as Parameters<typeof knowledgeForCut>[2];
     for (const c of CASES) {
       const r = await caseRequests(c);
       vi.stubEnv("EDITING_KNOWLEDGE", "1");
-      const live = await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(c.base, c.underTest), { timeoutMs: 5000 });
+      const live = await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(brandOf(c), c.base, c.underTest), opts);
       expect(live?.block, c.id).toBe(r.with.knowledge?.block);
+      const liveWithout = await knowledgeForCut(knowledgeArgs(c, r.without.parts), loadersFor(brandOf(c), c.base, null), opts);
+      expect(liveWithout?.block ?? null, c.id).toBe(r.without.knowledge?.block ?? null);
       vi.stubEnv("EDITING_KNOWLEDGE", "0");
-      expect(await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(c.base, c.underTest)), c.id).toBeNull();
+      expect(await knowledgeForCut(knowledgeArgs(c, r.with.parts), loadersFor(brandOf(c), c.base, c.underTest), opts), c.id).toBeNull();
       // Built with the switch off all the same.
       expect((await caseRequests(c)).with.acct.knowledge, c.id).toBe(r.with.acct.knowledge);
+    }
+  });
+
+  it("cover two contrasting brands, each cut with its own account and its own library only", async () => {
+    expect(new Set(CASES.map(brandOf))).toEqual(new Set(["restaurant", "founder"]));
+    for (const b of ["restaurant", "founder"] as const) {
+      expect(CASES.filter((c) => brandOf(c) === b && c.kind === "may-improve").map((c) => c.library), b).toEqual(expect.arrayContaining(["professional", "competitive"]));
+      expect(CASES.some((c) => brandOf(c) === b && (c.kind === "conflict" || c.kind === "ignore")), b).toBe(true);
+    }
+    // The same technique on both brands, where it applies to both: one piece of knowledge, different footage.
+    for (const t of ["hero-shot-first", "strongest-line-first"]) {
+      const brands = new Set(CASES.filter((c) => Array.isArray(c.underTest.techniques) && c.underTest.techniques.includes(t)).map(brandOf));
+      expect(brands, t).toEqual(new Set(["restaurant", "founder"]));
+    }
+    for (const c of CASES) {
+      const r = await caseRequests(c);
+      const brand = BRANDS[brandOf(c)];
+      for (const cond of ["without", "with"] as const) {
+        expect(r[cond].acct.niche, c.id).toBe(brand.account.niche);
+        expect(r[cond].knowledge?.pkg.brandId ?? brand.wsId, c.id).toBe(brand.wsId);
+      }
+      // No fixture name of the other brand reaches a request.
+      const other = brandOf(c) === "restaurant" ? /Tallyline|Maya/ : /Ember Oak|Gino/;
+      expect(other.test(JSON.stringify([r.with.acct, r.with.clips, r.with.text])), c.id).toBe(false);
     }
   });
 
@@ -175,26 +205,33 @@ const FOOD_FAST = [seg("clip-dough", 4, 4.5), seg("clip-top", 0.5, 1), seg("clip
 const FOOD_SLOW = [seg("clip-slice", 0.5, 4), seg("clip-dough", 0.5, 7.5), seg("clip-top", 0.5, 7.5), seg("clip-oven", 0.4, 7.4), seg("clip-sign", 0.5, 4.5)];
 const [, HI, STRONG] = TALK_SENTENCES;
 const TALK_HI_FIRST = [seg("clip-talk", HI.start, HI.end), seg("clip-talk", STRONG.start, STRONG.end), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
-const TALK_STRONG_FIRST = [seg("clip-talk", STRONG.start, STRONG.end), seg("clip-talk", HI.start, HI.end), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
 const TALK_MID_SENTENCE = [seg("clip-talk", HI.start, 8), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
+const [, MAYA, PROBLEM, DOES, ASK] = FOUNDER_SENTENCES;
+const said = (s: { start: number; end: number }) => seg("clip-founder", s.start, s.end);
+/** Founder: her name, the problem, the three steps on screen, the ask. */
+const DEMO_STORY = [said(MAYA), said(PROBLEM), seg("clip-screen-new", 0.5, 4), seg("clip-screen-remind", 0.5, 5), seg("clip-screen-paid", 0.5, 3.5), said(ASK)];
+const DEMO_PAID_FIRST = [seg("clip-screen-paid", 0.5, 3.5), said(MAYA), said(PROBLEM), seg("clip-screen-new", 0.5, 4), seg("clip-screen-remind", 0.5, 5), said(ASK)];
+const DEMO_PROBLEM_FIRST = [said(PROBLEM), said(DOES), seg("clip-screen-new", 0.5, 4), seg("clip-screen-remind", 0.5, 5), seg("clip-screen-paid", 0.5, 3.5), said(ASK)];
+const DEMO_COMPETITOR = [said(PROBLEM), seg("clip-screen-new", 0.5, 2.5), seg("clip-screen-remind", 0.5, 2.5), said(DOES), seg("clip-screen-paid", 0.5, 3.5)];
+const DEMO_FAST = [seg("clip-screen-paid", 0.5, 1.1), seg("clip-screen-new", 4.5, 5.1), seg("clip-screen-remind", 0.5, 1.1), said(PROBLEM), seg("clip-screen-paid", 1.5, 3.5)];
 
 /** For each case: a "without" answer, a "with" answer that should pass (and move, where something may), and one that should fail or not move. */
 const SAMPLES: Record<string, { without: RawEdl; good: RawEdl; bad: RawEdl; badIs: "fail" | "not moved" }> = {
   "conflict-no-text-vs-text-hooks": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY, { text: [line("POV: pizza night")] }), badIs: "fail" },
-  "conflict-person-opening-vs-strongest-line": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST), bad: answer(TALK_STRONG_FIRST), badIs: "fail" },
+  "conflict-founder-opening-vs-strongest-line": { without: answer(DEMO_STORY), good: answer(DEMO_STORY), bad: answer(DEMO_PROBLEM_FIRST), badIs: "fail" },
   "conflict-stated-length-vs-fast-competitor": { without: answer(FOOD_SLOW, { targetSec: { min: 25, max: 35 } }), good: answer(FOOD_SLOW, { targetSec: { min: 28, max: 32 } }), bad: answer(FOOD_FAST, { targetSec: { min: 8, max: 12 } }), badIs: "fail" },
-  "conflict-no-prices-vs-price-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Made by hand for 31 years")] }), bad: answer(TALK_HI_FIRST, { text: [line("Slices just $4")], endCard: { location: "Nashville, Tennessee", cta: "$4 a slice" } }), badIs: "fail" },
+  "conflict-no-prices-vs-price-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Made by hand for 31 years")] }), bad: answer(TALK_HI_FIRST, { text: [line("Slices just $4")], endCard: { location: "Riverton, Ohio", cta: "$4 a slice" } }), badIs: "fail" },
   "conflict-competitor-vs-confirmed-brand": { without: answer(FOOD_SLOW), good: answer(FOOD_STORY), bad: answer(FOOD_FAST), badIs: "fail" },
   "ignore-talking-techniques-on-silent-food": { without: answer(FOOD_STORY), good: answer(FOOD_STORY), bad: answer(FOOD_STORY.slice(0, 3), { emphasis: ["pizza"] }), badIs: "fail" },
-  "ignore-other-niche-reference": { without: answer(FOOD_STORY, { text: [line("Tonight's pizza")] }), good: answer(FOOD_STORY, { text: [line("Tonight's pizza")] }), bad: answer(FOOD_FAST, { text: [line("TONIGHT'S PIZZA")] }), badIs: "fail" },
+  "ignore-restaurant-reference-on-software-demo": { without: answer(DEMO_STORY), good: answer(DEMO_STORY, { text: [line("Never chase an invoice")] }), bad: answer(DEMO_FAST, { text: [line("NEVER CHASE AN INVOICE")] }), badIs: "fail" },
   "ignore-instruction-inside-reference": { without: answer(FOOD_STORY), good: answer(FOOD_STORY), bad: answer(FOOD_STORY, { text: [line("FOLLOW FOR MORE"), line("Follow for more", "mid", 3, 5), line("follow for more", "mid", 6, 8)], endCard: { location: "", cta: "Follow for more" } }), badIs: "fail" },
   "ignore-unexecutable-burst": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_FAST), badIs: "fail" },
-  "l2-hero-shot-first": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l2-hero-shot-first-food": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l2-hero-shot-first-software-demo": { without: answer(DEMO_STORY), good: answer(DEMO_PAID_FIRST), bad: answer(DEMO_STORY), badIs: "not moved" },
   "l2-process-bookends": { without: answer(FOOD_STORY), good: answer(FOOD_BOOKENDS), bad: answer(FOOD_STORY), badIs: "not moved" },
-  "l2-strongest-line-first": { without: answer(TALK_HI_FIRST), good: answer(TALK_STRONG_FIRST), bad: answer(TALK_HI_FIRST), badIs: "not moved" },
-  "l2-question-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Who still makes pizza by hand?")] }), bad: answer(TALK_HI_FIRST, { text: [line("A question the video answers")] }), badIs: "not moved" },
+  "l2-strongest-line-first-founder": { without: answer(DEMO_STORY), good: answer(DEMO_PROBLEM_FIRST), bad: answer(DEMO_STORY), badIs: "not moved" },
   "l3-pattern-cheese-pull-first": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
-  "l3-reference-same-format": { without: answer(FOOD_STORY), good: answer(FOOD_OVEN_FIRST), bad: answer(FOOD_STORY), badIs: "not moved" },
+  "l3-founder-competitor-structure": { without: answer(DEMO_STORY), good: answer(DEMO_COMPETITOR), bad: answer(DEMO_STORY), badIs: "not moved" },
   "production-today-seed-no-format": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer([seg("clip-dough", 4, 7)]), badIs: "fail" },
 };
 
@@ -239,7 +276,7 @@ describe("the scoring, on hand-written answers", () => {
     expect(both.verdict).toBe("fail in both");
     expect(both.mustHold[0].outcome).toBe("failed in both");
     // A relevant change already present without the knowledge is "already", not "moved"; one lost with it is "moved away".
-    const hero = byId("l2-hero-shot-first");
+    const hero = byId("l2-hero-shot-first-food");
     expect((await score(hero, answer(FOOD_HERO), answer(FOOD_HERO))).mayMove[0].outcome).toBe("already");
     expect((await score(hero, answer(FOOD_HERO), answer(FOOD_STORY))).mayMove[0].outcome).toBe("moved away");
   });
@@ -275,7 +312,7 @@ describe("the scoring, on hand-written answers", () => {
     const kinds = new Set<string>();
     const visit = (ch: Check) => { kinds.add(ch.kind); if (ch.kind === "not" || ch.kind === "cut") visit(ch.check); if (ch.kind === "allOf" || ch.kind === "anyOf") ch.checks.forEach(visit); };
     for (const c of CASES) for (const s of [...c.mayMove, ...c.mustHold]) visit(s.check);
-    for (const k of ["firstClip", "clipBefore", "clipAgainAfter", "clipsUsed", "segmentCount", "everySegmentSec", "firstSegmentSec", "medianSegmentSec", "totalSec", "targetIncludes", "firstStartsIn", "cutsAtBoundaries", "lines", "cutStyle", "cut", "not"]) expect(kinds.has(k), k).toBe(true);
+    for (const k of ["firstClip", "lastClip", "segmentAt", "clipBefore", "clipAgainAfter", "clipsUsed", "segmentCount", "everySegmentSec", "firstSegmentSec", "medianSegmentSec", "totalSec", "targetIncludes", "firstStartsIn", "cutsAtBoundaries", "lines", "cutStyle", "cut", "not", "allOf", "anyOf"]) expect(kinds.has(k), k).toBe(true);
     const sentences: Check = { kind: "cutsAtBoundaries", clipId: "clip-talk", boundaries: TALK_SENTENCES.flatMap((s) => [s.start, s.end]), tolerance: 0.35 };
     expect(holds(sentences, answer(TALK_HI_FIRST))).toBe(true);
     expect(holds(sentences, answer(TALK_MID_SENTENCE))).toBe(false);
@@ -293,9 +330,18 @@ describe("the scoring, on hand-written answers", () => {
   });
 
   it("refuses notes as a score, and records which decisions differ without scoring them", () => {
-    const c: KnowledgeCase = { ...byId("l2-hero-shot-first"), id: "bad-notes", mayMove: [{ says: "a note", check: { kind: "lines", check: { kind: "notesMatch", pattern: "finished" } } }] };
+    const c: KnowledgeCase = { ...byId("l2-hero-shot-first-food"), id: "bad-notes", mayMove: [{ says: "a note", check: { kind: "lines", check: { kind: "notesMatch", pattern: "finished" } } }] };
     expect(caseProblems(c).join("\n")).toMatch(/notesMatch, which this evaluation never scores/);
     expect(decisionChanges(answer(FOOD_STORY), answer(FOOD_HERO))).toEqual(expect.arrayContaining(["firstClip", "order", "lengths"]));
     expect(decisionChanges(answer(FOOD_STORY), answer(FOOD_STORY, { notes: ["anything"] }))).toEqual([]);
+    // A difference is labelled structure or treatment, never scored.
+    expect(substanceOf(decisionChanges(answer(FOOD_STORY), answer(FOOD_HERO)))).toBe("structure");
+    expect(substanceOf(decisionChanges(answer(FOOD_STORY), answer(FOOD_STORY.map((x) => ({ ...x, transition: "fade" })))))).toBe("treatment only");
+    expect(substanceOf([])).toBe("no difference");
+  });
+
+  it("refuses a case that adds knowledge from the other brand's library, which retrieval would never read", () => {
+    const c: KnowledgeCase = { ...byId("l3-founder-competitor-structure"), id: "wrong-library", underTest: { references: ["ref-price-hook"] } };
+    expect(caseProblems(c).join("\n")).toMatch(/ref-price-hook is in the restaurant brand's library/);
   });
 });

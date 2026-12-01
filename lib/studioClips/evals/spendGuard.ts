@@ -3,8 +3,8 @@
 // account for retries. Do not automatically retry every failed evaluation. Stop and report before exceeding the
 // approved budget. Record actual model usage and cost."
 //
-// Pure: sizes, prices, the estimate and the guard's arithmetic. The runners do the file and network parts
-// (scripts/evals/guarded.ts). Prices come from lib/aiSpend.ts (claudeMicros, SOCIA's own list-price table), which a
+// Pure: sizes, prices, the estimate and the guard's arithmetic. The journal, the ledger and resuming are evalRun.ts;
+// the network part is the runners' (scripts/evals/guarded.ts). Prices come from lib/aiSpend.ts (claudeMicros, SOCIA's own list-price table), which a
 // person must check against the provider's current price page before a run: the table can be out of date.
 
 import { claudeMicros } from "@/lib/aiSpend";
@@ -85,16 +85,10 @@ export function estimate(sizes: RequestSize[], p: Price): Estimate {
 
 export type Usage = { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
 
-/** One call as the ledger records it. `usd` is from the response's own usage, or the worst case when there was none. */
-export type LedgerEntry = {
-  at: string; runner: string; caseId: string; condition?: string; model: string; usage: Usage | null; usd: number;
-  basis: "usage" | "worst case (no usage returned)" | "none (the request was refused before generation)"; stopReason: string | null; error: string | null;
-};
-
 /**
- * The budget across runs and runners: what the ledger already holds plus this run's calls. Before each call (or each
- * pair) the runner asks `allows` with the worst case of what it is about to send; after it, `record` adds the actual
- * cost. Nothing is ever retried by the guard or by the runners.
+ * The budget across runs and runners: what the ledger and the journal already hold plus this run's calls. Before each
+ * pair (or single call) the run asks `allows` with the worst case of what it is about to send; after each call,
+ * `record` adds the actual cost. Nothing is ever retried by the guard or by the run.
  */
 export class SpendGuard {
   private spent: number;
@@ -116,7 +110,7 @@ export class SpendGuard {
   }
 
   /** The cost of one answered call, from its usage; the worst case when the provider returned none. Added to the total. */
-  record(model: string, usage: Usage | null, size: RequestSize): { usd: number; basis: LedgerEntry["basis"] } {
+  record(model: string, usage: Usage | null, size: RequestSize): { usd: number; basis: "usage" | "worst case (no usage returned)" } {
     const known = usage && (usage.input_tokens != null || usage.output_tokens != null);
     const cost = known ? claudeMicros(model, usage) / 1_000_000 : worstCaseUsd(size, priceOf(model));
     this.spent += cost;
@@ -125,4 +119,4 @@ export class SpendGuard {
 }
 
 /** The total of a ledger's entries. */
-export const ledgerTotal = (entries: Pick<LedgerEntry, "usd">[]): number => entries.reduce((a, e) => a + (Number(e.usd) || 0), 0);
+export const ledgerTotal = (entries: { usd: number }[]): number => entries.reduce((a, e) => a + (Number(e.usd) || 0), 0);
