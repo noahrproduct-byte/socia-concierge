@@ -34,13 +34,17 @@
 // The admin page builds its debug request with cutRequest too, so it shows
 // what a cut gets.
 //
-// Never breaks or slows a cut much: with the switch off nothing runs; a failure
-// or a retrieval slower than CUT_RETRIEVAL_TIMEOUT_MS is logged and the cut is
-// made without knowledge, exactly as with the switch off.
+// On only for a brand whose owner is on the editing knowledge account list, while
+// EDITING_KNOWLEDGE=1 (flag.ts editingKnowledgeFor, checked here for both build
+// paths). Never breaks or slows a cut much: with the master switch off nothing
+// runs, not even the list check; a brand whose owner is not listed reads nothing
+// but the list; a failure or a retrieval slower than CUT_RETRIEVAL_TIMEOUT_MS
+// (the list check included) is logged and the cut is made without knowledge,
+// exactly as with the switch off.
 
 import { createServiceClient } from "@/lib/supabase/service";
 import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
-import { editingKnowledgeOn } from "./flag";
+import { editingKnowledgeFor, editingKnowledgeMasterOn } from "./flag";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
@@ -126,8 +130,7 @@ export function cutBrief(parts: BriefParts | null | undefined, reference: boolea
 }
 
 /** Deps over the store for this brand; the brand's style comes from what the cut already read. */
-function depsFor(a: CutKnowledgeArgs): RetrievalDeps | null {
-  const svc = createServiceClient();
+function depsFor(a: CutKnowledgeArgs, svc: Supa | null): RetrievalDeps | null {
   if (!svc || !a.wsId) return null;
   const base = storeDeps({ client: a.client, ownerId: a.ownerId, workspace: { id: a.wsId } }, svc, { patternScope: a.patternScope ?? null });
   return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
@@ -149,17 +152,22 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
 }
 
 /**
- * The package and its block for this cut, or null: switch off, no brand,
- * nothing to show, a failure, or no answer within the time limit (both
- * logged). `deps` replaces the store in tests.
+ * The package and its block for this cut, or null: master switch off, the
+ * brand's owner not on the account list, no brand, nothing to show, a failure,
+ * or no answer within the time limit (both logged). `deps` replaces the store
+ * in tests; `opts.svc` replaces the service-role client (the account list check,
+ * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number } = {}): Promise<CutKnowledge | null> {
-  if (!editingKnowledgeOn()) return null;
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null } = {}): Promise<CutKnowledge | null> {
+  if (!editingKnowledgeMasterOn()) return null;
   const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
   const work = (async (): Promise<CutKnowledge | null> => {
     try {
+      const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
+      // The account that owns the brand decides, from the database; nothing from the request can turn it on.
+      if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return null;
       const req = cutRequest(a);
-      const d = deps ?? depsFor(a);
+      const d = deps ?? depsFor(a, svc);
       if (!req || !d) return null;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);

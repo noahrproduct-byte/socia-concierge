@@ -220,7 +220,7 @@ function Retrieval({ pkg, prompt }: { pkg: EditingContextPackage; prompt: string
 
       <CardHeader as="h3" title="The block the AI editor reads" />
       {block ? <pre style={pre}>{block}</pre> : <p>No block: nothing to show.</p>}
-      <CardSource>The editor reads this block only while EDITING_KNOWLEDGE=1 is set on the server. Assets with roles: {pkg.assets.length ? pkg.assets.map((a) => `${a.id} (${a.role})`).join(", ") : "none given"}.</CardSource>
+      <CardSource>The editor reads this block only for a brand whose owner is on the account list, while EDITING_KNOWLEDGE=1 is set on the server. Assets with roles: {pkg.assets.length ? pkg.assets.map((a) => `${a.id} (${a.role})`).join(", ") : "none given"}.</CardSource>
     </>
   );
 }
@@ -230,7 +230,7 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
   return (
     <>
       <p>
-        The AI editor reads these libraries: <b>{flagOn ? "on" : "off"}</b> on this server (EDITING_KNOWLEDGE{flagOn ? "=1" : " is not 1"}).
+        Master switch: <b>{flagOn ? "on" : "off"}</b> on this server (EDITING_KNOWLEDGE{flagOn ? "=1" : " is not 1"}). The AI editor reads these libraries only for accounts on the editing knowledge account list, and only while the master switch is on.
       </p>
 
       <Card>
@@ -243,6 +243,10 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
               <>
                 <p>
                   Brand <b>{brand.workspace.name}</b> ({brand.workspace.isDefault ? "default brand; its style is read from the owner's profile" : "its own workspace"}), owner {brand.workspace.ownerId}.
+                </p>
+                <p>
+                  Editing knowledge for this brand: <b>{brand.access.on ? "on" : "off"}</b>. {brand.access.why}{" "}
+                  {brand.listed.ok ? (brand.listed.data ? "The owner is on the account list." : "The owner is not on the account list.") : brand.listed.reason}
                 </p>
                 <Failed r={brand.request} what="The brand's niche">
                   {(r) => <p>Sent as a cut sends it: industry {r.industry ? `"${r.industry}" (the brand's niche)` : "unavailable (no niche set)"}, scan patterns from scope {r.patternScope}.</p>}

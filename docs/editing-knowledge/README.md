@@ -3,7 +3,7 @@
 Phase 2 of the personalized editor (plan: `docs/plans/personalized-editor/phase-02-plan.md`).
 This folder describes what is built. PR 1 builds the storage, the shared shapes and the data access.
 PR 2 adds the seed and the capability map; PR 3 retrieval and conflict resolution.
-Nothing here is read by the AI editor yet (PR 4 wires it in behind `EDITING_KNOWLEDGE=1`).
+PR 4 wires it into the AI editor, off by default: on only for an account on the editing knowledge account list while `EDITING_KNOWLEDGE=1` ("Rollout", below).
 
 ## The three libraries
 
@@ -142,6 +142,9 @@ After deploy, in the Supabase SQL editor: `edit-patterns.sql` (if it was never r
 (`workspaces.sql`, `team.sql`, `security-hardening.sql`), which production already has.
 
 Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing-knowledge.sql`.
+
+Then `editing-knowledge-rollout.sql` (the account list, "Rollout" below), after `editing-knowledge.sql`. Safe to
+re-run; it never touches the list's rows.
 
 ## Library 2 seed
 
@@ -745,10 +748,70 @@ The brief's two examples, as tests:
   project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
   (`retrieve.test.ts` test F).
 
-## The AI editor (PR 4), behind `EDITING_KNOWLEDGE`
+## Rollout: account by account (P25.1, 2026-12-01)
 
-Off unless the server has `EDITING_KNOWLEDGE=1` (`lib/editingKnowledge/flag.ts`, read at the moment of
-use). Off, the editing model is sent byte for byte what it was sent before
+Noah: "a narrow account-specific rollout mechanism", "Do not enable the feature globally." One function answers
+whether the AI editor reads the editing knowledge for a cut: `lib/editingKnowledge/flag.ts` `editingKnowledgeFor(svc,
+{ ownerId, wsId })`. `cut.ts` `knowledgeForCut` calls it for both build paths (`lib/studioClips/server.ts`
+`buildFromBrief`, `buildOpportunity`), and the admin page shows its answer for the brand inspected. It is on only when
+both hold:
+
+1. **The master switch**, `EDITING_KNOWLEDGE=1` on the server. Kept, and now a master kill switch: it can no longer turn
+   the system on for every customer by itself. Off, nothing runs, not even the list check, so a cut is byte for byte
+   what it was (the parity and flag-off snapshot tests are unchanged).
+2. **The brand's owner is on the account list**, `public.editing_knowledge_accounts`
+   (`supabase/editing-knowledge-rollout.sql`): one row per account (`user_id`, an `auth.users` id, plus an optional
+   `note` and `added_at`). Read with the service role on every cut, no cache.
+
+The account is the workspace owner as the database records it (`workspaces.owner_id`), read in the same check. The
+cut's owner (`lib/context.ts` `ownerId`, the workspace owner, never a value from the request) must match it, or it is
+off. So a team member in a listed owner's brand gets it, the same person in an unlisted owner's brand does not (even if
+they are listed as an account of their own), and a listed id put next to another account's brand gets nothing.
+Anything that cannot be read (no service-role key, an unknown brand, a read error) is off; errors are logged. Every
+brand of a listed account is on; each brand still gets only its own knowledge (the store's workspace filter, unchanged).
+
+**Why a table and not the existing switches.** Looked at first:
+
+- `profiles.entitlement_overrides` (grant-only, per person): a customer cannot write it (the
+  `socia_protect_plan_columns` trigger refuses it, tested here too) but can read their own, and using it would make
+  editing knowledge a plan feature (`FeatureKey`, `FEATURE_MIN_PLAN`, upgrade prompts, the cumulative plans rule),
+  which it is not.
+- `plan_config_overrides`: per plan, readable by every signed-in person; a grant there would turn it on for a whole
+  plan, which is the global switch Noah ruled out.
+- `ADMIN_EMAILS` (`lib/admin.ts`): an env var keyed by email, so every change needs a redeploy, and it means
+  "may open admin pages", not "try this feature".
+
+A one-column list with no policy is the smallest thing that is account-specific, server-only and changeable without
+a redeploy. No admin screen edits it: Noah changes it in the SQL editor. Not a feature management platform.
+
+**Who can reach the list.** Row level security on, no policy, `revoke all` from `public`, `anon` and `authenticated`,
+`grant select, insert, update, delete` to `service_role`. No customer session can read it, add itself, change or
+empty it (`supabase/tests/editingKnowledgeRollout.test.ts`).
+
+**Turning it on and off, and how fast:**
+
+| What | How | Takes effect |
+| --- | --- | --- |
+| Enable one account | `insert into public.editing_knowledge_accounts (user_id, note) values ('<account id>', 'test account') on conflict (user_id) do nothing;` (and `EDITING_KNOWLEDGE=1` on the server, once) | the account's next cut |
+| Disable one account | `delete from public.editing_knowledge_accounts where user_id = '<account id>';` | the next cut |
+| Off for everyone, no redeploy | `delete from public.editing_knowledge_accounts;` | the next cut |
+| Off for everyone, master | remove `EDITING_KNOWLEDGE` (or set it to anything but `1`) in the server's environment and redeploy | after the redeploy, minutes |
+
+A cut already past the check keeps what it read. The account id is the `auth.users` id (Supabase: Authentication,
+Users, or `select id from auth.users where email = '<email>'`).
+
+Tests: `lib/editingKnowledge/flag.test.ts` (off by default with no read, master alone turns nothing on, enabled
+account in both brands, an account not listed while another is, team members, a listed id with another account's
+brand, fails closed, the kill switches; `knowledgeForCut` reads no library for a disabled account and each brand gets
+only its own); `supabase/tests/editingKnowledgeRollout.test.ts` (the same on the real migrations, the table's row
+level security against every session, re-running the file keeps its rows, two brands of the listed owner through
+the store, an Admin of W1, the admin page's answer); `lib/studioClips/cutKnowledge.wiring.test.ts` (an account not
+listed, with the master switch on and another account listed, gets the flag-off snapshot exactly).
+
+## The AI editor (PR 4), behind the rollout
+
+Off unless the brand's owner is on the account list and the server has `EDITING_KNOWLEDGE=1` ("Rollout", above).
+Off, the editing model is sent byte for byte what it was sent before
 (`lib/studioClips/opportunityEdl.parity.test.ts`), and the two cut functions send and save exactly
 what they did before (`lib/studioClips/cutKnowledge.wiring.test.ts`); both snapshots were taken from the
 code before the integration.
@@ -856,8 +919,9 @@ code before the integration.
     something else, the pacing say, also moves that preference from enforced to model-interpreted: the model is
     responsible for reading what the instruction is about. Until instruction scope exists
     (`docs/editor/CREATIVE_DECISIONS.md` section 13), this is the interim behaviour. No keyword detector is used for it.
-- Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
-  the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
+- Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): the master switch, and for the brand inspected whether
+  a cut there reads the knowledge and why (`editingKnowledgeFor`) and whether its owner is on the list; techniques
+  with versions and history, the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
   format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the
   brand's niche as industry and its niche scan scope, so the page shows what a cut gets; what the
   admin types goes as `brief.prompt`. Read only, service role after the admin check.
