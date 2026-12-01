@@ -30,7 +30,7 @@ import { BLOCK_HEADING, EMPTY_LEAD, LEFT_LEAD, SECTION } from "@/lib/editingKnow
 import { CUT_LIMITS, knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { CASES } from "./knowledgeInfluence.cases";
 import {
-  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, brandOf, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, loadersFor, scorePair, substanceOf,
+  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, brandOf, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, levelOf, loadersFor, scorePair, selectCases, substanceOf,
   type Check, type ConditionRequest, type KnowledgeCase, type PairScore,
 } from "./knowledgeInfluence";
 
@@ -175,6 +175,45 @@ describe("the knowledge influence cases", () => {
       const other = brandOf(c) === "restaurant" ? /Tallyline|Maya/ : /Ember Oak|Gino/;
       expect(other.test(JSON.stringify([r.with.acct, r.with.clips, r.with.text])), c.id).toBe(false);
     }
+  });
+
+  it("the knowledge each decision depends on reaches the model: in the \"with\" block built at the production limits, never in \"without\" (P25.5)", async () => {
+    for (const c of CASES) {
+      const r = await caseRequests(c);
+      const k = r.with.knowledge!;
+      // Built through the cut's path, at CUT_LIMITS: the package budget and the block's 2,000 characters.
+      expect(k.pkg.budget.maxChars, c.id).toBe(CUT_LIMITS.packageChars);
+      expect(k.blockRecord.maxChars, c.id).toBe(CUT_LIMITS.blockChars);
+      expect(r.with.acct.knowledge, c.id).toBe(k.block);
+      const missing = c.decisive.reaches.filter((x) => !k.block.includes(x));
+      // A case is marked retrieval-limited exactly when some of it does not reach: the mark never goes stale either way.
+      if (c.retrievalLimited) expect(missing.length, `${c.id} is marked retrieval-limited but all of it reaches; remove the mark`).toBeGreaterThan(0);
+      else expect(missing, `${c.id}: the decisive knowledge does not reach the model; fix it or mark the case retrieval-limited`).toEqual([]);
+      for (const x of c.decisive.reaches) expect(r.without.text.includes(x) || (r.without.acct.knowledge ?? "").includes(x), `${c.id}: "${x}" is in the request without the knowledge`).toBe(false);
+      // What the block left out or shortened is in its record; a case that says something is still left out has a
+      // shortened or omitted line to show for it.
+      if (c.decisive.omitted) expect(k.blockRecord.shortened.length + k.blockRecord.omitted.length, c.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("selects cases by level, leaves retrieval-limited cases out of paid runs and lists them with why, and sends them only when asked", () => {
+    const limited: KnowledgeCase = { ...byId("l3-pattern-cheese-pull-first"), id: "test-limited", retrievalLimited: "TEST: the pattern's hold is cut off" };
+    const all = [...CASES, limited];
+    const { run, notRun } = selectCases(all);
+    expect(run.map((c) => c.id)).not.toContain("test-limited");
+    expect(notRun).toEqual([{ id: "test-limited", level: 5, why: expect.stringMatching(/^retrieval-limited: TEST: the pattern's hold is cut off\. Not sent and not counted/) }]);
+    expect(selectCases(all, { includeRetrievalLimited: true }).run.map((c) => c.id)).toContain("test-limited");
+    // Level order: 1 (conflict and ignore), 4 (Library 2 may-improve), 5 (Library 3 may-improve), 6 (production).
+    expect(run.map(levelOf)).toEqual([...run.map(levelOf)].sort((a, b) => a - b));
+    expect(run.filter((c) => levelOf(c) === 1).map((c) => c.kind).every((k) => k === "conflict" || k === "ignore")).toBe(true);
+    expect(run.filter((c) => levelOf(c) === 4).every((c) => c.library === "professional" && c.kind === "may-improve")).toBe(true);
+    expect(run.filter((c) => levelOf(c) === 5).every((c) => c.library === "competitive" && c.kind === "may-improve")).toBe(true);
+    expect(run[run.length - 1].kind).toBe("production");
+    // --level n: levels 1 to n only; --only keeps level order.
+    expect(selectCases(CASES, { level: 4 }).run.map((c) => levelOf(c))).toEqual(expect.not.arrayContaining([5, 6]));
+    expect(selectCases(CASES, { only: ["production-today-seed-no-format", "conflict-no-text-vs-text-hooks"] }).run.map((c) => c.id)).toEqual(["conflict-no-text-vs-text-hooks", "production-today-seed-no-format"]);
+    // No case of the dataset is retrieval-limited after P25.5's fix (the test above keeps that true).
+    expect(selectCases(CASES).notRun).toEqual([]);
   });
 
   it("no test imports the runners", () => {

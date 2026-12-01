@@ -57,7 +57,11 @@ export type JournalEntry = {
   model: string; request: Params; response: unknown | null; data: unknown | null;
   usage: Usage | null; usd: number; basis: CostBasis; stopReason: string | null; error: string | null;
 };
-export type LedgerLine = Pick<JournalEntry, "callId" | "runner" | "key" | "at" | "status" | "model" | "usage" | "usd" | "basis">;
+/** A ledger line: a call's cost, or (status "prior spend") the provider cost spent outside the runners (--prior-spend). */
+export type LedgerLine = Pick<JournalEntry, "callId" | "runner" | "key" | "at" | "model" | "usage" | "usd"> & {
+  status: CallStatus | "prior spend";
+  basis: CostBasis | typeof PRIOR_SPEND_BASIS;
+};
 
 // ------------------------------------------------------------ hashing ----
 
@@ -165,6 +169,43 @@ export function spentSoFar(ledger: Pick<LedgerLine, "callId" | "usd">[], journal
   return [...m.values()].reduce((a, n) => a + n, 0);
 }
 
+// ------------------------------------------------------------ spend outside the runners ----
+//
+// Noah, 2026-12-01: the $10 is the total actual provider cost, including any connectivity test already made. The person
+// states that outside spend once (--prior-spend <usd>); the run writes it to the shared ledger, under its lock, as one
+// line with a fixed call id. spentSoFar counts each call id once at its latest line, so the amount is counted once
+// whichever runner records it, however often a run is resumed, and whether or not the flag is given again. It is one
+// total, not added per run: the same amount again writes nothing; a larger amount replaces it (the line with the same
+// id, written later, is the one counted); a smaller one is refused before anything is sent, so the budget is never
+// lowered by mistake.
+
+/** The call id of the ledger line holding the spend outside the runners: fixed, so it is counted once. */
+export const PRIOR_SPEND_CALL_ID = "prior-spend-outside-the-runners";
+export const PRIOR_SPEND_BASIS = "stated by the person (--prior-spend): provider cost outside these runners, such as a connectivity test";
+
+/** What the ledger holds of spend outside the runners, and what a run given `given` (--prior-spend, or null) does. Pure. */
+export function priorSpend(ledger: Pick<LedgerLine, "callId" | "usd">[], given: number | null): { recordedUsd: number | null; usd: number; write: boolean; error: string | null } {
+  const lines = ledger.filter((e) => e.callId === PRIOR_SPEND_CALL_ID);
+  const recordedUsd = lines.length ? Number(lines[lines.length - 1].usd) || 0 : null;
+  if (given == null) return { recordedUsd, usd: recordedUsd ?? 0, write: false, error: null };
+  if (!Number.isFinite(given) || given < 0) return { recordedUsd, usd: recordedUsd ?? 0, write: false, error: "--prior-spend must be a number of dollars, 0 or more. Nothing was sent." };
+  if (recordedUsd == null) return { recordedUsd, usd: given, write: true, error: null };
+  if (Math.abs(given - recordedUsd) < 1e-9) return { recordedUsd, usd: recordedUsd, write: false, error: null };
+  if (given > recordedUsd) return { recordedUsd, usd: given, write: true, error: null };
+  return {
+    recordedUsd, usd: recordedUsd, write: false,
+    error: `The ledger already records $${recordedUsd.toFixed(4)} spent outside the runners; --prior-spend $${given.toFixed(4)} is less. It is one total, not added per run, and a run never lowers it. Nothing was sent. Give the same or a larger total, or leave the flag out.`,
+  };
+}
+
+/** Spent so far, with the outside spend a run given `given` would record (for the plan printed before a run). */
+export function spentWithPrior(ledger: LedgerLine[], journal: JournalEntry[], given: number | null): { spentUsd: number; priorUsd: number; error: string | null } {
+  const latest = latestByCall(ledger);
+  const p = priorSpend(latest, given);
+  const others = latest.filter((e) => e.callId !== PRIOR_SPEND_CALL_ID);
+  return { spentUsd: spentSoFar(others, latestByCall(journal)) + p.usd, priorUsd: p.usd, error: p.error };
+}
+
 // ------------------------------------------------------------ the plan ----
 
 export type JobState =
@@ -228,6 +269,8 @@ export type RunOptions = {
   rerun?: ReadonlySet<string>;
   /** At most this many calls in this run (the person's --max-calls); a pair that would pass it is not started. */
   maxCalls?: number;
+  /** Provider cost spent outside the runners, in dollars (--prior-spend): recorded once in the ledger (priorSpend). */
+  priorSpendUsd?: number | null;
   log?: (line: string) => void;
   now?: () => string;
 };
@@ -236,6 +279,8 @@ export type RunReport = {
   plan: PlannedJob[];
   sent: JournalEntry[];
   spentBeforeUsd: number;
+  /** The spend outside the runners counted in spentBeforeUsd (the ledger's prior-spend line), 0 when none. */
+  priorSpendUsd: number;
   spentThisRunUsd: number;
   spentUsd: number;
   stopped: string | null;
@@ -270,6 +315,15 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
   const now = o.now ?? (() => new Date().toISOString());
   const journal = readJsonl<JournalEntry>(o.journalPath);
   const ledger = readJsonl<LedgerLine>(o.ledgerPath);
+  // The spend outside the runners, recorded once (priorSpend), before anything is sent; a smaller total is refused.
+  const prior = priorSpend(latestByCall(ledger.entries), o.priorSpendUsd ?? null);
+  if (prior.error) throw new Error(prior.error);
+  if (prior.write) {
+    const line: LedgerLine = { callId: PRIOR_SPEND_CALL_ID, runner: o.runner, key: "prior-spend", at: now(), status: "prior spend", model: "", usage: null, usd: prior.usd, basis: PRIOR_SPEND_BASIS };
+    appendDurable(o.ledgerPath, line);
+    ledger.entries.push(line);
+    log(`Recorded $${prior.usd.toFixed(4)} spent outside the runners in ${o.ledgerPath}${prior.recordedUsd != null ? ` (it was $${prior.recordedUsd.toFixed(4)})` : ""}; counted once against the budget.`);
+  }
   const before = spentSoFar(latestByCall(ledger.entries), latestByCall(journal.entries));
   const guard = new SpendGuard(o.budgetUsd, o.price, before);
   const plan = planRun(o.jobs, journal.entries, o.rerun);
@@ -335,7 +389,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
       log(`${p.job.label}: ${entry.status}${entry.status === "answered" ? "" : ", not retried"}, $${entry.usd.toFixed(4)} (${entry.basis})`);
     }
   }
-  return { plan, sent, spentBeforeUsd: before, spentThisRunUsd: guard.spentUsd - before, spentUsd: guard.spentUsd, stopped, damagedLines: { journal: journal.damaged, ledger: ledger.damaged } };
+  return { plan, sent, spentBeforeUsd: before, priorSpendUsd: prior.usd, spentThisRunUsd: guard.spentUsd - before, spentUsd: guard.spentUsd, stopped, damagedLines: { journal: journal.damaged, ledger: ledger.damaged } };
 }
 
 const ledgerLine = (e: JournalEntry): LedgerLine => ({ callId: e.callId, runner: e.runner, key: e.key, at: e.at, status: e.status, model: e.model, usage: e.usage, usd: e.usd, basis: e.basis });

@@ -47,6 +47,7 @@ import type { ContentFormat } from "@/lib/editingKnowledge/style";
 import type { Preference, ReferenceVideo, Technique } from "@/lib/editingKnowledge/types";
 import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps as memoryDeps, ref, seedTechniques, seen } from "@/lib/editingKnowledge/testFixtures";
 import { holds as lineHolds, type Check as LineCheck } from "./creativeProperties";
+import { byLevel, knowledgeLevel, type Level } from "./levels";
 
 // ------------------------------------------------------------ fixture brands ----
 //
@@ -448,6 +449,20 @@ export type KnowledgeCase = {
    * model decision.
    */
   engineInvariants?: Statement[];
+  /**
+   * The knowledge the decision under test depends on (P25.5, Noah 2026-12-01: "Identify the exact knowledge received by
+   * the model. Preserve the decision-relevant portion"): `what`, in words; `reaches`, exact words of it that must be in
+   * the "with" block built through the cut's path at the production limits (knowledgeInfluence.test.ts checks it). For
+   * a conflict or ignore case, the knowledge that must be seen and not followed. `omitted`: what of it still does not
+   * reach the model, and why, when something does not.
+   */
+  decisive: { what: string; reaches: string[]; omitted?: string };
+  /**
+   * Set when the decisive knowledge does not reach the model: why. A paid run skips the case and records it as not run
+   * (selectCases), unless --include-retrieval-limited is given. Noah: "Do not spend money testing instructions that the
+   * model never receives."
+   */
+  retrievalLimited?: string;
 };
 
 // ------------------------------------------------------------ requests ----
@@ -756,6 +771,9 @@ export function caseProblems(c: KnowledgeCase): string[] {
   }
   if (c.kind === "may-improve" && !c.mayMove.length) p("a may-improve case names at least one relevant change");
   if ((c.kind === "conflict" || c.kind === "ignore") && !c.mustHold.length) p("a conflict or ignore case needs a guard on the model's answer");
+  if (!c.decisive?.what?.trim()) p("decisive.what is empty: say what knowledge the decision depends on");
+  if (!c.decisive?.reaches?.length || c.decisive.reaches.some((r) => !r.trim())) p("decisive.reaches names no words of the knowledge that must reach the model");
+  if (c.retrievalLimited != null && !c.retrievalLimited.trim()) p("retrievalLimited is set without a reason");
   if ((c.kind === "conflict" || c.kind === "ignore") && c.priority !== 1) p("conflict and ignore cases are priority 1");
   if (c.kind === "may-improve" && c.priority !== 2) p("may-improve cases are priority 2");
   if (c.kind === "production" && c.priority !== 3) p("the production case is priority 3");
@@ -771,8 +789,28 @@ export function caseProblems(c: KnowledgeCase): string[] {
   return out;
 }
 
-/** The cases in the order a run takes them: priority, then the order they are listed. */
+/** The cases by kind priority, then the order they are listed (the case's own `priority`; runs go by level, selectCases). */
 export const byPriority = <C extends { priority: number }>(cases: C[]): C[] => cases.map((c, i) => ({ c, i })).sort((a, b) => a.c.priority - b.c.priority || a.i - b.i).map((x) => x.c);
+
+/** A case's run level (levels.ts, Noah's six). */
+export const levelOf = (c: Pick<KnowledgeCase, "kind" | "library">): Level => knowledgeLevel(c);
+
+/** A case a run leaves out, and why. */
+export type NotRun = { id: string; level: Level; why: string };
+
+/**
+ * The cases a run takes, in level order (levels.ts), and the ones it leaves out with why: a case outside --only or
+ * above --level is simply not selected; a retrieval-limited case is left out and listed (never sent, never counted),
+ * unless `includeRetrievalLimited` (--include-retrieval-limited, off by default). Pure.
+ */
+export function selectCases(cases: KnowledgeCase[], o: { only?: string[] | null; level?: Level | null; includeRetrievalLimited?: boolean } = {}): { run: KnowledgeCase[]; notRun: NotRun[] } {
+  const chosen = byLevel(cases.filter((c) => (!o.only || o.only.includes(c.id)) && levelOf(c) <= (o.level ?? 6)), levelOf);
+  const limited = (c: KnowledgeCase) => c.retrievalLimited != null && !o.includeRetrievalLimited;
+  return {
+    run: chosen.filter((c) => !limited(c)),
+    notRun: chosen.filter(limited).map((c) => ({ id: c.id, level: levelOf(c), why: `retrieval-limited: ${c.retrievalLimited}. Not sent and not counted; --include-retrieval-limited sends it.` })),
+  };
+}
 
 /** SOCIA's real guide for the one-screen editor, for the production case (it already asks to open on the finished shot and on the strongest line, so other cases leave it out). */
 export const REAL_GUIDE = PICTURE_BRIEF;
