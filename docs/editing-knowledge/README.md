@@ -829,7 +829,9 @@ code before the integration.
       entry id. The saved caption edge (Soft shadow, Outline, None) is applied to the cut's captions at the saved
       style's rank and recorded as a change with its source (`personalize.ts` `CAPTION_EDGE_STEP`, the value carried
       in the record's `editorValue`); where it draws nothing (a caption style that draws its own edge, or the caption
-      box on) it is recorded as not applied, and why. A no-shadow from the lines' text box applies to the lines only
+      box on) it is recorded as not applied, and why. When a look was chosen for the cut (a reference video or a
+      chosen style), personalisation does not run and none of this is applied; the package's own record of the saved
+      edge therefore promises nothing about a cut, and points to the cut's personalisation record. A no-shadow from the lines' text box applies to the lines only
       when a caption edge was saved, and to both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
       unless the saved caption edge ranks as high or higher (equal rank: the more specific caption edge stands); this
       project's instruction outranks it. A part not applied is in `skipped` with the reason.
