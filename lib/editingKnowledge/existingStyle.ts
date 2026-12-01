@@ -31,6 +31,13 @@
 // confirmed one by name, with its rank, and in a constraint; the rest it counts.
 // A field the stored brand video style lacks (lib/studioClips/style.ts
 // sanitizeStyle fills it with a default, B3) is never carried as the person's.
+//
+// Stored data of any shape (2026-12-01): the reader never throws. A field of a
+// shape it does not expect (a palette that is not a list, a logo spot that is not
+// words) is recorded by name, as any other value it could not use, and the rest
+// of the style is still read, field by field. A value the person stored that the
+// editor refuses is recorded as theirs, never counted as a default; only a field
+// they stored nothing in (absent or null) is a default nobody chose.
 
 import type { EditPattern } from "@/lib/editPatterns/types";
 import { DIRECTION_OPTIONS, type DirectionKey } from "@/lib/studioClips/editDirection";
@@ -60,14 +67,17 @@ export type ExistingPreference = {
   source: string;
   evidence: Evidence[];
   confirmedAt: string | null;
+  /** The stored fields it carries (full paths), so every stored field can be accounted for. Not put in the package. */
+  fields?: string[];
 };
 
 /**
  * A value of the brand's existing style that was not translated into a preference. `confirmed`: the person set or
  * confirmed it (the approved style sheet, the brand video style an owner or Admin saved, a confirmed video style);
- * false when SOCIA only read it or the value was a default nobody chose.
+ * false when SOCIA only read it or the value was a default nobody chose. `fields`: the stored fields it accounts for
+ * (full paths; a path covers everything under it). Not put in the package.
  */
-export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string };
+export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string; fields?: string[] };
 type Drops = ExistingDrop[];
 
 // A section with nothing in it is no value: a brand video style whose captions (or text) fields were all defaulted
@@ -76,6 +86,20 @@ const valid = (v: StyleSpec): StyleSpec | null => {
   const p = styleSpec.safeParse(v);
   return p.success && Object.keys(p.data).length && Object.values(p.data).every((x) => x && typeof x === "object" && Object.keys(x).length) ? p.data : null;
 };
+
+// Stored JSON of any shape. Lookups by stored words go through `own`, so a stored "constructor" or "toString" is never
+// found on Object.prototype.
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const own = (o: object, k: unknown): boolean => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+/** Nothing stored: absent or null. */
+const none = (v: unknown): boolean => v === undefined || v === null;
+/** A stored value in words for a record, quoted; a long one shortened, saying how long it was. */
+const quote = (v: unknown): string => {
+  const s = JSON.stringify(v) ?? String(v);
+  return s.length > 120 ? `${s.slice(0, 100)}... (${s.length} characters)` : s;
+};
+/** Words as stored, anything else quoted (words keep the form the records have always had). */
+const shown = (v: unknown): string => (typeof v === "string" && v.length <= 120 ? v : quote(v));
 
 // ---------------------------------------------------------------------------
 // The approved style sheet (brand_detail.video.sheet)
@@ -96,49 +120,72 @@ const DIRECTION_STYLE: { [K in DirectionKey]?: Record<string, StyleSpec> } = {
 };
 
 const optionLabel = (key: string, value: string): string | null => {
+  if (!own(DIRECTION_OPTIONS, key)) return null;
   const o = (DIRECTION_OPTIONS as Record<string, { label: string; options: readonly (readonly [string, string])[] }>)[key];
-  const hit = o?.options.find(([id]) => id === value);
-  return o && hit ? `${o.label}: ${hit[1]}` : null;
+  const hit = o.options.find(([id]) => id === value);
+  return hit ? `${o.label}: ${hit[1]}` : null;
 };
+
+/** The fields a style sheet holds. `sources` (the videos it was learned from) and `at` (when it was approved) are its record, not a choice. */
+const SHEET_FIELDS = ["direction", "notes", "cutPauses", "sources", "at"];
 
 function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPreference[] {
   if (raw == null) return [];
   const sheet = sanitizeSheet(raw);
   const F = "brand_detail.video.sheet";
   if (!sheet) {
-    drops.push({ inventory: "D18", field: F, confirmed: true, what: "The style sheet the person approved", reason: "it holds no direction choice or note in a form SOCIA keeps (lib/studioClips/style.ts sanitizeSheet refused it), so none of it could be used" });
+    drops.push({ inventory: "D18", field: F, confirmed: true, what: "The style sheet the person approved", reason: "it holds no direction choice or note in a form SOCIA keeps (lib/studioClips/style.ts sanitizeSheet refused it), so none of it could be used", fields: [F] });
     return [];
   }
   // B1, B2: what the stored sheet holds beyond what sanitizeSheet keeps (a sheet saved through it loses nothing here).
-  const rawSheet = raw as { direction?: unknown; notes?: unknown };
+  const rawSheet = raw as Record<string, unknown>;
+  if (!none(rawSheet.direction) && !(rawSheet.direction && typeof rawSheet.direction === "object")) {
+    drops.push({ inventory: "B1", field: `${F}.direction`, confirmed: true, what: `Style sheet choices ${quote(rawSheet.direction)}`, reason: "the stored choices are not a set of named choices, so none of them could be read", fields: [`${F}.direction`] });
+  }
   const rawDir = rawSheet.direction && typeof rawSheet.direction === "object" ? Object.entries(rawSheet.direction as Record<string, unknown>) : [];
   for (const [k, x] of rawDir) {
-    if (sheet.direction[k] === x) continue;
-    drops.push({ inventory: "B1", field: `${F}.direction.${k}`, confirmed: true, what: `Style sheet choice ${k}: ${JSON.stringify(x)}`, reason: "a sheet keeps at most 12 choices, each a key and value of 2 to 16 lowercase letters (lib/studioClips/style.ts sanitizeSheet); this one is not kept" });
+    if (own(sheet.direction, k) && sheet.direction[k] === x) continue;
+    drops.push({ inventory: "B1", field: `${F}.direction.${k}`, confirmed: true, what: `Style sheet choice ${k}: ${quote(x)}`, reason: "a sheet keeps at most 12 choices, each a key and value of 2 to 16 lowercase letters (lib/studioClips/style.ts sanitizeSheet); this one is not kept", fields: [`${F}.direction.${k}`] });
   }
-  const rawNotes = (Array.isArray(rawSheet.notes) ? rawSheet.notes : []).filter((n): n is string => typeof n === "string" && !!n.trim());
+  if (!none(rawSheet.notes) && !Array.isArray(rawSheet.notes)) {
+    drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `Style sheet notes ${quote(rawSheet.notes)}`, reason: "the stored notes are not a list, so none of them could be read", fields: [`${F}.notes`] });
+  }
+  const listed = Array.isArray(rawSheet.notes) ? rawSheet.notes : [];
+  const notWords = listed.filter((n) => !none(n) && typeof n !== "string");
+  if (notWords.length) drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `${notWords.length} style sheet note${notWords.length === 1 ? "" : "s"} that ${notWords.length === 1 ? "is" : "are"} not words (${notWords.slice(0, 3).map(quote).join(", ")}${notWords.length > 3 ? ", ..." : ""})`, reason: "a note that is not text cannot be read (lib/studioClips/style.ts sanitizeSheet)", fields: [`${F}.notes`] });
+  const rawNotes = listed.filter((n): n is string => typeof n === "string" && !!n.trim());
   if (rawNotes.length > sheet.notes.length) {
-    drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `${rawNotes.length - sheet.notes.length} style sheet note${rawNotes.length - sheet.notes.length === 1 ? "" : "s"} past the 8th`, reason: "a sheet keeps at most 8 notes (lib/studioClips/style.ts sanitizeSheet)" });
+    drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `${rawNotes.length - sheet.notes.length} style sheet note${rawNotes.length - sheet.notes.length === 1 ? "" : "s"} past the 8th`, reason: "a sheet keeps at most 8 notes (lib/studioClips/style.ts sanitizeSheet)", fields: [`${F}.notes`] });
   }
   const cutNotes = rawNotes.slice(0, sheet.notes.length).filter((n) => n.replace(/\s+/g, " ").trim().length > 200).length;
-  if (cutNotes) drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `${cutNotes} style sheet note${cutNotes === 1 ? "" : "s"} over 200 characters`, reason: "a sheet keeps each note to 200 characters (lib/studioClips/style.ts sanitizeSheet); the rest of the note was not kept" });
+  if (cutNotes) drops.push({ inventory: "B2", field: `${F}.notes`, confirmed: true, what: `${cutNotes} style sheet note${cutNotes === 1 ? "" : "s"} over 200 characters`, reason: "a sheet keeps each note to 200 characters (lib/studioClips/style.ts sanitizeSheet); the rest of the note was not kept", fields: [`${F}.notes`] });
+  // B5: "Cut every pause" is on (true) or off (false); anything else cannot say which the person chose.
+  if (!none(rawSheet.cutPauses) && typeof rawSheet.cutPauses !== "boolean") {
+    drops.push({ inventory: "B5", field: `${F}.cutPauses`, confirmed: true, what: `Style sheet "cut every pause" ${quote(rawSheet.cutPauses)}`, reason: "it is not on or off (true or false), so whether the person chose it cannot be read (lib/studioClips/style.ts sanitizeSheet reads only true)", fields: [`${F}.cutPauses`] });
+  }
+  for (const k of Object.keys(rawSheet).filter((k) => !SHEET_FIELDS.includes(k)).sort()) {
+    drops.push({ inventory: "B5", field: `${F}.${k}`, confirmed: true, what: `Style sheet field ${k}: ${quote(rawSheet[k])}`, reason: "it is not a field of a style sheet (lib/studioClips/style.ts StyleSheet), so it is not read", fields: [`${F}.${k}`] });
+  }
   const at = sheet.at;
   const ev = (field: string, note: string): Evidence[] => [{ kind: "confirmed_preference", source: "style sheet approved by the person", ref: `brand_detail.video.sheet.${field}`, note, observedAt: at }];
   const out: ExistingPreference[] = [];
   const words: string[] = [];
+  const wordFields: string[] = [];
   for (const [key, value] of Object.entries(sheet.direction)) {
     const label = optionLabel(key, value);
     if (!label) {
-      drops.push({ inventory: "D19", field: `${F}.direction.${key}`, confirmed: true, what: `Style sheet choice ${key}: ${value}`, reason: "it is not one of the editor's direction options (lib/studioClips/editDirection.ts DIRECTION_OPTIONS), so it has no translation and no words SOCIA can stand behind" });
+      drops.push({ inventory: "D19", field: `${F}.direction.${key}`, confirmed: true, what: `Style sheet choice ${key}: ${value}`, reason: "it is not one of the editor's direction options (lib/studioClips/editDirection.ts DIRECTION_OPTIONS), so it has no translation and no words SOCIA can stand behind", fields: [`${F}.direction.${key}`] });
       continue;
     }
-    const style = DIRECTION_STYLE[key as DirectionKey]?.[value];
+    const byValue = own(DIRECTION_STYLE, key) ? DIRECTION_STYLE[key as DirectionKey] : undefined;
+    const style = byValue && own(byValue, value) ? byValue[value] : undefined;
     const v = style ? valid(style) : null;
-    if (!v) { words.push(label); continue; }
+    if (!v) { words.push(label); wordFields.push(`${F}.direction.${key}`); continue; }
     out.push({
       id: `brand_detail.video.sheet.direction.${key}`, workspaceId, category: Object.keys(v)[0] as StyleCategory, name: `Style sheet: ${label}`,
       value: v, text: null, formats: [], platforms: [], kind: "explicit", confidence: "confirmed",
       source: `brand_detail.video.sheet.direction.${key} (approved ${at.slice(0, 10)})`, evidence: ev(`direction.${key}`, label), confirmedAt: at,
+      fields: [`${F}.direction.${key}`],
     });
   }
   const notes = [...words, ...sheet.notes, ...(sheet.cutPauses ? ["Cut every pause"] : [])];
@@ -147,6 +194,7 @@ function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPre
       id: "brand_detail.video.sheet.notes", workspaceId, category: null, name: "Style sheet notes", value: null, text: notes.join("; "),
       formats: [], platforms: [], kind: "explicit", confidence: "confirmed",
       source: `brand_detail.video.sheet.notes (approved ${at.slice(0, 10)})`, evidence: ev("notes", "Notes the person kept when approving the sheet"), confirmedAt: at,
+      fields: [...wordFields, ...(sheet.notes.length ? [`${F}.notes`] : []), ...(sheet.cutPauses ? [`${F}.cutPauses`] : [])],
     });
   }
   return out;
@@ -162,20 +210,38 @@ const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
   anton: "display", bebas: "display", playfair: "serif", serif: "serif", spacemono: "mono", kaushan: "script",
 } as Record<EdlStyle["font"], FontSpec["category"]>;
 
+/** Every field of a stored brand video style (lib/studioClips/style.ts EdlStyle), as sanitizeStyle reads it. */
+const STYLE_TOP = ["font", "accent", "textBox", "captions"] as const;
+const STYLE_CAPTIONS = ["position", "size", "box", "uppercase", "preset", "highlight", "animation", "font", "followFont", "textBox"] as const;
+/** The words a record uses for each field. */
+const FIELD_WORDS: Record<string, string> = {
+  font: "font", accent: "accent", textBox: "text box", "captions.position": "caption position", "captions.size": "caption size", "captions.box": "caption box",
+  "captions.uppercase": "caption capitals", "captions.preset": "caption style", "captions.highlight": "highlight", "captions.animation": "caption animation",
+  "captions.font": "caption font", "captions.followFont": "captions follow the text font", "captions.textBox": "caption edge",
+};
+
 /**
  * Which fields of a stored brand video style the owner or Admin really set: sanitizeStyle fills a missing or invalid
- * field with a default (B3), and a default is not the person's choice. Mirrors sanitizeStyle's checks.
+ * field with a default (B3), and a default is not the person's choice. Mirrors sanitizeStyle's checks. `invalid`: the
+ * fields the person stored a value in that sanitizeStyle refused (it drew a default in its place).
  */
-function setFields(raw: Record<string, unknown>, s: EdlStyle): Set<string> {
-  const c = (raw.captions && typeof raw.captions === "object" ? raw.captions : {}) as Record<string, unknown>;
+function setFields(raw: Record<string, unknown>, s: EdlStyle): { set: Set<string>; invalid: string[] } {
+  const c = (isObj(raw.captions) ? raw.captions : {}) as Record<string, unknown>;
   const lower = (v: unknown) => (typeof v === "string" ? v.toLowerCase() : v);
-  const out = new Set<string>();
-  if (raw.font === s.font) out.add("font");
-  if (lower(raw.accent) === s.accent) out.add("accent");
-  if (raw.textBox === s.textBox) out.add("textBox");
-  for (const k of ["position", "size", "box", "uppercase", "preset", "animation"] as const) if (c[k] !== undefined && c[k] === s.captions[k]) out.add(`captions.${k}`);
-  if (lower(c.highlight) === s.captions.highlight) out.add("captions.highlight");
-  return out;
+  const set = new Set<string>();
+  if (raw.font === s.font) set.add("font");
+  if (lower(raw.accent) === s.accent) set.add("accent");
+  if (raw.textBox === s.textBox) set.add("textBox");
+  for (const k of ["position", "size", "box", "uppercase", "preset", "animation", "font", "textBox"] as const) if (c[k] !== undefined && c[k] === s.captions[k]) set.add(`captions.${k}`);
+  if (lower(c.highlight) === s.captions.highlight) set.add("captions.highlight");
+  // "Same as the text" is stored as true; a caption font set beside it wins (sanitizeStyle), and both are the person's.
+  if (c.followFont === true) set.add("captions.followFont");
+  const stored: [string, unknown][] = [
+    ...STYLE_TOP.filter((k) => k !== "captions").map((k): [string, unknown] => [k, raw[k]]),
+    ...(isObj(raw.captions) ? STYLE_CAPTIONS.map((k): [string, unknown] => [`captions.${k}`, c[k]]) : []),
+  ];
+  const invalid = stored.filter(([f, v]) => !none(v) && !set.has(f)).map(([f]) => f);
+  return { set, invalid };
 }
 
 /** The editor's video-wide text box as the schema's text background (lib/textPresets.ts presetInStyle draws these). */
@@ -186,30 +252,55 @@ function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
     case "dark": return { background: { kind: "box", color: "#000000", opacity: 0.72 } };
     case "light": return { background: { kind: "box", color: "#ffffff", opacity: 0.92 } };
     case "accent": return { background: { kind: "box", color: s.accent } };
+    // "plain" (no shadow, no outline) has no translation: the schema cannot say "no shadow" (D22 below).
+    default: return undefined;
   }
 }
 
 function fromBrandPreset(raw: unknown, workspaceId: string, drops: Drops): ExistingPreference[] {
-  const b = (raw && typeof raw === "object" ? raw : null) as { style?: unknown } | null;
-  if (!b?.style) return [];
-  const F = "brand_detail.video.brand.style";
-  const s = sanitizeStyle(b.style);
-  if (!s) {
-    drops.push({ inventory: "B3", field: F, confirmed: true, what: "The brand video style saved by the owner or an Admin", reason: "it is not a style object (lib/studioClips/style.ts sanitizeStyle refused it), so none of it could be used" });
+  if (none(raw)) return [];
+  const WHOLE = { confirmed: true, what: "The brand video style saved by the owner or an Admin" };
+  if (!isObj(raw)) {
+    drops.push({ inventory: "B3", field: "brand_detail.video.brand", ...WHOLE, reason: `the stored brand video style is ${quote(raw)}, not a style with its size, so none of it could be read`, fields: ["brand_detail.video.brand"] });
     return [];
   }
-  const set = setFields(b.style as Record<string, unknown>, s);
-  // B3: a field the stored style lacks was filled with a default; it is not the person's choice, so it is not carried as one.
-  const defaulted = ["font", "textBox", "captions.position", "captions.box", "captions.uppercase", "captions.preset"].filter((f) => !set.has(f));
-  for (const f of defaulted) drops.push({ inventory: "B3", field: `${F}.${f}`, confirmed: false, what: `Brand video style ${f}`, reason: "the stored style has no valid value for it, so sanitizeStyle filled in a default nobody chose; it is not used as the person's choice" });
+  const F = "brand_detail.video.brand.style";
+  if (none(raw.style)) return [];
+  const s = isObj(raw.style) ? sanitizeStyle(raw.style) : undefined;
+  if (!s) {
+    drops.push({ inventory: "B3", field: F, ...WHOLE, reason: "it is not a style object (lib/studioClips/style.ts sanitizeStyle refused it), so none of it could be used", fields: [F] });
+    return [];
+  }
+  const rawStyle = raw.style as Record<string, unknown>;
+  const { set, invalid } = setFields(rawStyle, s);
+  // B3: a value the person stored that sanitizeStyle refused. It is theirs, recorded by name; the default drawn in its
+  // place is nobody's choice, so neither is used.
+  if (!none(rawStyle.captions) && !isObj(rawStyle.captions)) {
+    drops.push({ inventory: "B3", field: `${F}.captions`, confirmed: true, what: `Brand video style captions ${quote(rawStyle.captions)}`, reason: "the stored captions are not a set of caption settings, so none of them could be read; the editor would draw its defaults, which nobody chose", fields: [`${F}.captions`] });
+  }
+  for (const f of invalid) {
+    const v = f.startsWith("captions.") ? (rawStyle.captions as Record<string, unknown>)[f.slice(9)] : rawStyle[f];
+    drops.push({ inventory: "B3", field: `${F}.${f}`, confirmed: true, what: `Brand video style ${FIELD_WORDS[f]} ${quote(v)}`, reason: "it is not a value the editor accepts for this field (lib/studioClips/style.ts sanitizeStyle), so the editor would draw a default in its place; the default is not the person's choice, so neither is used", fields: [`${F}.${f}`] });
+  }
+  for (const k of Object.keys(rawStyle).filter((k) => !(STYLE_TOP as readonly string[]).includes(k)).sort()) {
+    drops.push({ inventory: "B3", field: `${F}.${k}`, confirmed: true, what: `Brand video style field ${k}: ${quote(rawStyle[k])}`, reason: "it is not a field of the editor's style (lib/studioClips/style.ts EdlStyle), so it is not read", fields: [`${F}.${k}`] });
+  }
+  if (isObj(rawStyle.captions)) for (const k of Object.keys(rawStyle.captions).filter((k) => !(STYLE_CAPTIONS as readonly string[]).includes(k)).sort()) {
+    drops.push({ inventory: "B3", field: `${F}.captions.${k}`, confirmed: true, what: `Brand video style caption field ${k}: ${quote(rawStyle.captions[k])}`, reason: "it is not a field of the editor's caption style (lib/studioClips/style.ts EdlStyle), so it is not read", fields: [`${F}.captions.${k}`] });
+  }
+  // B3: a field the stored style has nothing in was filled with a default; it is not the person's choice, so it is not carried as one.
+  const defaulted = ["font", "textBox", "captions.position", "captions.box", "captions.uppercase", "captions.preset"].filter((f) => !set.has(f) && !invalid.includes(f));
+  for (const f of defaulted) drops.push({ inventory: "B3", field: `${F}.${f}`, confirmed: false, what: `Brand video style ${f}`, reason: "the stored style has no valid value for it, so sanitizeStyle filled in a default nobody chose; it is not used as the person's choice", fields: [] });
   const ev = (field: string, note: string): Evidence[] => [{ kind: "confirmed_preference", source: "brand video style saved by the owner or an Admin", ref: `${F}.${field}`, note }];
-  const cat = set.has("font") ? EDITOR_FONT_CATEGORY[s.font] : undefined;
-  if (set.has("font") && !cat) drops.push({ inventory: "D21", field: `${F}.font`, confirmed: true, what: `Brand video style font ${s.font}`, reason: "the editor font has no font category in the shared style schema (existingStyle.ts EDITOR_FONT_CATEGORY), so it is not in the typography value" });
+  const cat = set.has("font") && own(EDITOR_FONT_CATEGORY, s.font) ? EDITOR_FONT_CATEGORY[s.font] : undefined;
+  if (set.has("font") && !cat) drops.push({ inventory: "D21", field: `${F}.font`, confirmed: true, what: `Brand video style font ${s.font}`, reason: "the editor font has no font category in the shared style schema (existingStyle.ts EDITOR_FONT_CATEGORY), so it is not in the typography value", fields: [`${F}.font`] });
   // An accent text box whose accent colour was defaulted keeps the box, not a colour nobody chose.
-  const box = set.has("textBox") ? (s.textBox === "accent" && !set.has("accent") ? { background: { kind: "box" as const } } : textBoxStyle(s)) : {};
+  const boxSet = set.has("textBox") && !!textBoxStyle(s);
+  const box = boxSet ? (s.textBox === "accent" && !set.has("accent") ? { background: { kind: "box" as const } } : textBoxStyle(s)) : {};
   const typo = valid({ typography: { ...box, ...(cat ? { font: { category: cat, match: "exact", supportedFontId: s.font } } : {}) } });
+  const typoFields = [...(boxSet ? [`${F}.textBox`] : []), ...(cat ? [`${F}.font`] : []), ...(boxSet && s.textBox === "accent" && set.has("accent") ? [`${F}.accent`] : [])];
   const slot = set.has("captions.position") && s.captions.position !== "lower" ? s.captions.position : null;
-  if (set.has("captions.position") && s.captions.position === "lower") drops.push({ inventory: "D22", field: `${F}.captions.position`, confirmed: true, what: "Brand video style caption position lower", reason: "the shared style schema places captions by slot (top, middle, bottom) and has no slot for lower, so the position is not in the captions value" });
+  if (set.has("captions.position") && s.captions.position === "lower") drops.push({ inventory: "D22", field: `${F}.captions.position`, confirmed: true, what: "Brand video style caption position lower", reason: "the shared style schema places captions by slot (top, middle, bottom) and has no slot for lower, so the position is not in the captions value", fields: [`${F}.captions.position`] });
   const caps = valid({
     captions: {
       ...(set.has("captions.preset") ? { style: s.captions.preset } : {}),
@@ -218,22 +309,27 @@ function fromBrandPreset(raw: unknown, workspaceId: string, drops: Drops): Exist
       ...(slot ? { placement: { slot } } : {}),
     },
   });
+  const capFields = ["preset", "box", "uppercase"].filter((k) => set.has(`captions.${k}`)).map((k) => `${F}.captions.${k}`).concat(slot ? [`${F}.captions.position`] : []);
   // D22: fields the person set that are not translated into a value (accent only through an accent text box).
-  const untranslated = [
-    set.has("captions.size") ? `caption size ${s.captions.size}` : null,
-    set.has("captions.highlight") ? `highlight ${s.captions.highlight}` : null,
-    set.has("captions.animation") ? `caption animation ${s.captions.animation}` : null,
-    set.has("accent") && !(set.has("textBox") && s.textBox === "accent") ? `accent ${s.accent}` : null,
-  ].filter((x): x is string => !!x);
-  if (untranslated.length) drops.push({ inventory: "D22", field: F, confirmed: true, what: `Brand video style ${untranslated.join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package" });
-  const typoWords = [set.has("textBox") ? `text box ${s.textBox}` : null, set.has("font") ? `font ${s.font}` : null].filter(Boolean).join(", ");
+  const untranslated: [string, string][] = ([
+    set.has("captions.size") ? ["captions.size", `caption size ${s.captions.size}`] : null,
+    set.has("captions.highlight") ? ["captions.highlight", `highlight ${s.captions.highlight}`] : null,
+    set.has("captions.animation") ? ["captions.animation", `caption animation ${s.captions.animation}`] : null,
+    set.has("accent") && !(set.has("textBox") && s.textBox === "accent") ? ["accent", `accent ${s.accent}`] : null,
+    set.has("captions.font") ? ["captions.font", `caption font ${s.captions.font}`] : null,
+    set.has("captions.followFont") ? ["captions.followFont", "captions follow the text font"] : null,
+    set.has("captions.textBox") ? ["captions.textBox", `caption edge ${s.captions.textBox}`] : null,
+    set.has("textBox") && !boxSet ? ["textBox", `text box ${s.textBox}`] : null,
+  ] as ([string, string] | null)[]).filter((x): x is [string, string] => !!x);
+  if (untranslated.length) drops.push({ inventory: "D22", field: F, confirmed: true, what: `Brand video style ${untranslated.map(([, w]) => w).join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package", fields: untranslated.map(([f]) => `${F}.${f}`) });
+  const typoWords = [boxSet ? `text box ${s.textBox}` : null, set.has("font") ? `font ${s.font}` : null].filter(Boolean).join(", ");
   const capWords = [set.has("captions.preset") ? `${s.captions.preset} captions` : "captions", set.has("captions.box") ? `box ${s.captions.box ? "on" : "off"}` : null].filter(Boolean).join(", ");
-  if (!typo && typoWords) drops.push({ inventory: "D20", field: F, confirmed: true, what: `Brand video style ${typoWords}`, reason: "the translated value is not valid in the shared style schema" });
-  if (!caps && (set.has("captions.preset") || set.has("captions.box") || set.has("captions.uppercase") || slot)) drops.push({ inventory: "D20", field: `${F}.captions`, confirmed: true, what: `Brand video style ${capWords}`, reason: "the translated value is not valid in the shared style schema" });
+  if (!typo && typoWords) drops.push({ inventory: "D20", field: F, confirmed: true, what: `Brand video style ${typoWords}`, reason: "the translated value is not valid in the shared style schema", fields: typoFields });
+  if (!caps && (set.has("captions.preset") || set.has("captions.box") || set.has("captions.uppercase") || slot)) drops.push({ inventory: "D20", field: `${F}.captions`, confirmed: true, what: `Brand video style ${capWords}`, reason: "the translated value is not valid in the shared style schema", fields: capFields });
   const out: ExistingPreference[] = [];
   const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: "explicit" as const, confidence: "confirmed" as const, confirmedAt: null, text: null };
-  if (typo) out.push({ ...base, id: "brand_detail.video.brand.style.text", category: "typography", name: `Brand video style: ${typoWords}`, value: typo, source: "brand_detail.video.brand.style (textBox, font)", evidence: ev("textBox", typoWords.charAt(0).toUpperCase() + typoWords.slice(1)) });
-  if (caps) out.push({ ...base, id: "brand_detail.video.brand.style.captions", category: "captions", name: `Brand video style: ${set.has("captions.preset") ? `${s.captions.preset} captions` : "captions"}`, value: caps, source: "brand_detail.video.brand.style.captions", evidence: ev("captions", capWords.charAt(0).toUpperCase() + capWords.slice(1)) });
+  if (typo) out.push({ ...base, id: "brand_detail.video.brand.style.text", category: "typography", name: `Brand video style: ${typoWords}`, value: typo, source: "brand_detail.video.brand.style (textBox, font)", evidence: ev("textBox", typoWords.charAt(0).toUpperCase() + typoWords.slice(1)), fields: typoFields });
+  if (caps) out.push({ ...base, id: "brand_detail.video.brand.style.captions", category: "captions", name: `Brand video style: ${set.has("captions.preset") ? `${s.captions.preset} captions` : "captions"}`, value: caps, source: "brand_detail.video.brand.style.captions", evidence: ev("captions", capWords.charAt(0).toUpperCase() + capWords.slice(1)), fields: capFields });
   return out;
 }
 
@@ -249,76 +345,110 @@ const READ_FONT: Record<ReadFontId, FontSpec> = {
   mono: { category: "mono", match: "approximation" },
   handwritten: { category: "script", match: "approximation" },
 };
+const readFont = (v: unknown): FontSpec | undefined => (own(READ_FONT, v) ? READ_FONT[v as ReadFontId] : undefined);
 const hexOk = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 const logoSlot = (spot: string): "top" | "middle" | "bottom" | undefined =>
   spot.startsWith("top") ? "top" : spot.startsWith("bottom") ? "bottom" : spot === "center" ? "middle" : undefined;
+/** The identity fields the person sees and corrects in Settings (lib/videoStyle.ts VideoStyle.identity). fontMatch is SOCIA's own record, worked out again from the read. */
+const IDENTITY_FIELDS = ["background", "text", "accent", "key", "palette", "font", "fontName", "fontMatch", "type", "logo", "characters", "stage", "formats"];
+/** Something stored: not absent, null, empty words or an empty list. */
+const said = (v: unknown): boolean => !none(v) && v !== "" && !(Array.isArray(v) && !v.length);
 
 function fromVideoStyle(raw: unknown, workspaceId: string, drops: Drops): ExistingPreference[] {
   if (raw == null) return [];
   const F = "brand_detail.videoStyle";
   const vs = readSavedStyle(raw);
   if (!vs) {
-    const rawConfirmed = typeof (raw as { confirmed_at?: unknown })?.confirmed_at === "string";
-    drops.push({ inventory: "D23", field: F, confirmed: rawConfirmed, what: rawConfirmed ? "The video style the person confirmed" : "The video style read from the account's Reels", reason: "it is not a saved video style SOCIA can read (lib/videoStyle.ts readSavedStyle: version 1, read_at, identity and sources), so none of it could be used" });
+    const at = (raw as { confirmed_at?: unknown })?.confirmed_at;
+    const rawConfirmed = typeof at === "string" && at !== "";
+    drops.push({ inventory: "D23", field: F, confirmed: rawConfirmed, what: rawConfirmed ? "The video style the person confirmed" : "The video style read from the account's Reels", reason: "it is not a saved video style SOCIA can read (lib/videoStyle.ts readSavedStyle: version 1, read_at, identity and sources), so none of it could be used", fields: [F] });
     return [];
   }
-  const own = vs.sources.filter((s) => s.from === "own").length;
-  const confirmedAt = typeof vs.confirmed_at === "string" ? vs.confirmed_at : null;
+  // readSavedStyle checks only the version, read_at, that there is an identity and a list of sources; every field below
+  // is checked here before it is used.
+  const own_ = vs.sources.filter((s) => isObj(s) && s.from === "own").length;
+  const confirmedAt = typeof vs.confirmed_at === "string" && vs.confirmed_at ? vs.confirmed_at : null;
   const isConfirmed = !!confirmedAt;
   // What the person sees and corrects in Settings (the identity) is confirmed once they confirmed it.
-  const identityConfidence: Confidence = confirmedAt ? "confirmed" : observedConfidence(own, 1, own);
+  const identityConfidence: Confidence = confirmedAt ? "confirmed" : observedConfidence(own_, 1, own_);
   const identityEvidence = (field: string, note: string): Evidence[] => [confirmedAt
     ? { kind: "confirmed_preference", source: "video style confirmed by the person", ref: `brand_detail.videoStyle.${field}`, note, observedAt: confirmedAt }
     : { kind: "inferred" as EvidenceKind, source: "video style read from the account's own Reels, not confirmed", ref: `brand_detail.videoStyle.${field}`, note }];
   // Confirmed in Settings: the person's own (explicit). Read only: an observation.
   const identityKind = confirmedAt ? "explicit" as const : "observed" as const;
   const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: identityKind, confirmedAt, text: null };
-  const id = vs.identity;
+  const I = `${F}.identity`;
+  // B4: an identity that is not a set of named fields; nothing of the look can be read, the measurements still can.
+  if (!isObj(vs.identity)) drops.push({ inventory: "B4", field: I, confirmed: isConfirmed, what: `Video style look ${quote(vs.identity)}`, reason: "the stored look (identity) is not a set of named fields, so none of it could be read", fields: [I] });
+  const id = (isObj(vs.identity) ? vs.identity : {}) as Record<string, unknown>;
   const out: ExistingPreference[] = [];
+  const dropId = (inventory: string, field: string, what: string, reason: string, fields = [`${I}.${field}`]) => drops.push({ inventory, field: `${I}.${field}`, confirmed: isConfirmed, what, reason, fields });
 
-  if (!READ_FONT[id.font]) drops.push({ inventory: "D24", field: `${F}.identity.font`, confirmed: isConfirmed, what: `Video style font ${String(id.font)}`, reason: "the read font has no entry in the shared style schema (existingStyle.ts READ_FONT)" });
-  if (id.text && !hexOk(id.text)) drops.push({ inventory: "D24", field: `${F}.identity.text`, confirmed: isConfirmed, what: `Video style text colour ${JSON.stringify(id.text)}`, reason: "colours in the shared style schema are #RRGGBB, and this one is not" });
-  const typo = valid({ typography: { ...(READ_FONT[id.font] ? { font: READ_FONT[id.font] } : {}), ...(hexOk(id.text) ? { color: id.text } : {}) } });
-  if (typo) out.push({ ...base, id: "brand_detail.videoStyle.identity.type", category: "typography", name: "Text as read from the account's Reels", value: typo, text: id.type ? `Type: ${id.type}` : null, confidence: identityConfidence, source: "brand_detail.videoStyle.identity (font, text)", evidence: identityEvidence("identity.font", `Font family ${id.font}`) });
+  const font = readFont(id.font);
+  if (said(id.font) && !font) dropId("D24", "font", `Video style font ${shown(id.font)}`, "the read font has no entry in the shared style schema (existingStyle.ts READ_FONT)");
+  if ((typeof id.text === "string" ? id.text !== "" : !none(id.text)) && !hexOk(id.text)) dropId("D24", "text", `Video style text colour ${quote(id.text)}`, "colours in the shared style schema are #RRGGBB, and this one is not");
+  const typo = valid({ typography: { ...(font ? { font } : {}), ...(hexOk(id.text) ? { color: id.text } : {}) } });
+  const type = typeof id.type === "string" && id.type ? id.type : null;
+  if (!none(id.type) && typeof id.type !== "string") dropId("D28", "type", `Video style type ${quote(id.type)}`, "how the words look is not words, so it could not be read");
+  const typeFields = [...(font ? [`${I}.font`] : []), ...(hexOk(id.text) ? [`${I}.text`] : []), ...(type ? [`${I}.type`] : [])];
+  if (typo) out.push({ ...base, id: "brand_detail.videoStyle.identity.type", category: "typography", name: "Text as read from the account's Reels", value: typo, text: type ? `Type: ${type}` : null, confidence: identityConfidence, source: "brand_detail.videoStyle.identity (font, text)", evidence: identityEvidence("identity.font", `Font family ${shown(id.font)}`), fields: typeFields });
+  // No font or colour survived: the words about the type are still the person's (or SOCIA's reading), kept as text at the same rank.
+  else if (type) out.push({ ...base, id: "brand_detail.videoStyle.identity.type", category: "typography", name: "Text as read from the account's Reels", value: null, text: `Type: ${type}`, confidence: identityConfidence, source: "brand_detail.videoStyle.identity.type", evidence: identityEvidence("identity.type", "How the words look, in words"), fields: typeFields });
 
-  const bad = (id.palette ?? []).filter((c) => !hexOk(c));
-  if (bad.length) drops.push({ inventory: "D25", field: `${F}.identity.palette`, confirmed: isConfirmed, what: `Video style palette ${bad.map((c) => JSON.stringify(c)).join(", ")}`, reason: "colours in the shared style schema are #RRGGBB, and these are not" });
-  const hexes = (id.palette ?? []).filter(hexOk);
-  if (hexes.length > 8) drops.push({ inventory: "D25", field: `${F}.identity.palette`, confirmed: isConfirmed, what: `Video style palette ${hexes.slice(8).join(", ")}`, reason: "the shared style schema keeps at most 8 brand colours; these came after the 8th" });
+  if (said(id.palette) && !Array.isArray(id.palette)) dropId("D25", "palette", `Video style palette ${quote(id.palette)}`, "the stored palette is not a list of colours, so none of it could be read");
+  const listed = Array.isArray(id.palette) ? id.palette : [];
+  const bad = listed.filter((c) => !hexOk(c));
+  if (bad.length) dropId("D25", "palette", `Video style palette ${bad.map(quote).join(", ")}`, "colours in the shared style schema are #RRGGBB, and these are not");
+  const hexes = listed.filter(hexOk);
+  if (hexes.length > 8) dropId("D25", "palette", `Video style palette ${hexes.slice(8).join(", ")}`, "the shared style schema keeps at most 8 brand colours; these came after the 8th");
   const palette = hexes.slice(0, 8);
   const color = palette.length ? valid({ color: { brandColors: palette } }) : null;
-  if (color) out.push({ ...base, id: "brand_detail.videoStyle.identity.palette", category: "color", name: "Brand colours from the account's Reels", value: color, confidence: identityConfidence, source: "brand_detail.videoStyle.identity.palette", evidence: identityEvidence("identity.palette", `${palette.length} colours, measured from real pixels`) });
+  if (color) out.push({ ...base, id: "brand_detail.videoStyle.identity.palette", category: "color", name: "Brand colours from the account's Reels", value: color, confidence: identityConfidence, source: "brand_detail.videoStyle.identity.palette", evidence: identityEvidence("identity.palette", `${palette.length} colours, measured from real pixels`), fields: [`${I}.palette`] });
 
-  const spot = id.logo?.spot;
+  if (said(id.logo) && !isObj(id.logo)) dropId("D26", "logo", `Video style logo ${quote(id.logo)}`, "the stored logo is not a spot and a description, so it could not be read");
+  const logo = (isObj(id.logo) ? id.logo : {}) as Record<string, unknown>;
+  if (!none(logo.spot) && typeof logo.spot !== "string") dropId("D26", "logo.spot", `Video style logo spot ${quote(logo.spot)}`, "the stored logo spot is not one of the spots (lib/videoStyle.ts LOGO_SPOTS), so it could not be read");
+  const spot = typeof logo.spot === "string" ? logo.spot : "";
   if (spot && spot !== "none" && (spot.includes("left") || spot.includes("right") || !logoSlot(spot))) {
-    drops.push({ inventory: "D26", field: `${F}.identity.logo.spot`, confirmed: isConfirmed, what: `Video style logo spot ${spot}`, reason: logoSlot(spot) ? `the shared style schema places a logo by slot only, so ${spot} became ${logoSlot(spot)} and its side was not kept` : "the spot has no slot in the shared style schema, so only that a logo is used was kept" });
+    dropId("D26", "logo.spot", `Video style logo spot ${shown(spot)}`, logoSlot(spot) ? `the shared style schema places a logo by slot only, so ${spot} became ${logoSlot(spot)} and its side was not kept` : "the spot has no slot in the shared style schema, so only that a logo is used was kept");
   }
   // D28: identity fields the person sees in Settings that are not translated.
-  const unread = [
-    id.background ? `background ${id.background}` : null, id.accent ? `accent ${id.accent}` : null, id.key ? `key colour ${id.key}` : null,
-    id.characters ? "characters" : null, id.stage ? "stage" : null, id.formats?.length ? `formats ${id.formats.join(", ")}` : null, id.logo?.what ? "what the logo is" : null,
-  ].filter((x): x is string => !!x);
-  if (unread.length) drops.push({ inventory: "D28", field: `${F}.identity`, confirmed: isConfirmed, what: `Video style ${unread.join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package" });
+  const formats = Array.isArray(id.formats) ? id.formats : [];
+  if (said(id.formats) && !Array.isArray(id.formats)) dropId("D28", "formats", `Video style formats ${quote(id.formats)}`, "the stored formats are not a list, so they could not be read");
+  const formatName = (f: unknown) => (isObj(f) && typeof f.name === "string" && f.name ? f.name : quote(f));
+  const unknownKeys = Object.keys(id).filter((k) => !IDENTITY_FIELDS.includes(k)).sort();
+  const unread: [string, string][] = ([
+    said(id.background) ? ["background", `background ${shown(id.background)}`] : null, said(id.accent) ? ["accent", `accent ${shown(id.accent)}`] : null, said(id.key) ? ["key", `key colour ${shown(id.key)}`] : null,
+    said(id.characters) ? ["characters", "characters"] : null, said(id.stage) ? ["stage", "stage"] : null, formats.length ? ["formats", `formats ${formats.map(formatName).join(", ")}`] : null, said(logo.what) ? ["logo.what", "what the logo is"] : null,
+    said(id.fontName) ? ["fontName", `font name ${shown(id.fontName)}`] : null,
+    ...unknownKeys.filter((k) => said(id[k])).map((k): [string, string] => [k, `${k} ${quote(id[k])}`]),
+  ] as ([string, string] | null)[]).filter((x): x is [string, string] => !!x);
+  if (unread.length) drops.push({ inventory: "D28", field: I, confirmed: isConfirmed, what: `Video style ${unread.map(([, w]) => w).join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package", fields: unread.map(([f]) => `${I}.${f}`) });
   const comp = spot ? valid({ composition: { logo: spot === "none" ? { use: false } : { use: true, ...(logoSlot(spot) ? { slot: logoSlot(spot) } : {}) } } }) : null;
-  if (comp) out.push({ ...base, id: "brand_detail.videoStyle.identity.logo", category: "composition", name: "Logo placement from the account's Reels", value: comp, confidence: identityConfidence, source: "brand_detail.videoStyle.identity.logo", evidence: identityEvidence("identity.logo", `Logo ${spot}`) });
+  if (comp) out.push({ ...base, id: "brand_detail.videoStyle.identity.logo", category: "composition", name: "Logo placement from the account's Reels", value: comp, confidence: identityConfidence, source: "brand_detail.videoStyle.identity.logo", evidence: identityEvidence("identity.logo", `Logo ${spot}`), fields: [`${I}.logo.spot`] });
 
   // Measured from the files: an observation with the observation rule's confidence, never confirmed by itself.
-  const m = vs.measured?.own;
+  const measured = isObj(vs.measured) ? vs.measured : null;
+  const m = measured && isObj(measured.own) ? measured.own as Record<string, unknown> : undefined;
   if ((m?.cutsPer10s != null && !(typeof m.cutsPer10s === "number" && m.cutsPer10s >= 0)) || (m?.seconds != null && !(typeof m.seconds === "number" && m.seconds > 0))) {
-    drops.push({ inventory: "D27", field: `${F}.measured.own`, confirmed: false, what: "Measured pacing of the account's own Reels", reason: "a measurement that is not a number of cuts of zero or more, or seconds above zero, is not used" });
+    drops.push({ inventory: "D27", field: `${F}.measured.own`, confirmed: false, what: "Measured pacing of the account's own Reels", reason: "a measurement that is not a number of cuts of zero or more, or seconds above zero, is not used", fields: [`${F}.measured.own`] });
   }
   // D28: what SOCIA read that is not the brand's style as the schema holds it (competitors' structure, limitations, voice, swatches).
-  const readOnly = [vs.structure ? "structure" : null, vs.limitations?.length ? "limitations" : null, m?.palette?.length ? "measured swatches" : null, vs.measured?.competitors ? "competitors' measurements" : null, vs.measured?.voice ? "voice" : null].filter((x): x is string => !!x);
-  if (readOnly.length) drops.push({ inventory: "D28", field: F, confirmed: false, what: `Video style ${readOnly.join(", ")}`, reason: "SOCIA's reading, not a style value the shared schema holds for this brand" });
+  const hasLength = (v: unknown) => (Array.isArray(v) || typeof v === "string") && v.length > 0;
+  const readOnly = [vs.structure ? "structure" : null, hasLength(vs.limitations) ? "limitations" : null, hasLength(m?.palette) ? "measured swatches" : null, measured?.competitors ? "competitors' measurements" : null, measured?.voice ? "voice" : null].filter((x): x is string => !!x);
+  if (readOnly.length) drops.push({ inventory: "D28", field: F, confirmed: false, what: `Video style ${readOnly.join(", ")}`, reason: "SOCIA's reading, not a style value the shared schema holds for this brand", fields: [] });
   const pacing: NonNullable<StyleSpec["pacing"]> = {};
-  if (typeof m?.cutsPer10s === "number" && m.cutsPer10s >= 0) pacing.cutsPerMin = { min: Math.round(m.cutsPer10s * 6 * 10) / 10, max: Math.round(m.cutsPer10s * 6 * 10) / 10 };
-  if (typeof m?.seconds === "number" && m.seconds > 0) pacing.durationSec = { min: Math.round(m.seconds * 10) / 10, max: Math.round(m.seconds * 10) / 10 };
+  const cuts = typeof m?.cutsPer10s === "number" ? m.cutsPer10s : null;
+  const secs = typeof m?.seconds === "number" ? m.seconds : null;
+  if (cuts != null && cuts >= 0) pacing.cutsPerMin = { min: Math.round(cuts * 6 * 10) / 10, max: Math.round(cuts * 6 * 10) / 10 };
+  if (secs != null && secs > 0) pacing.durationSec = { min: Math.round(secs * 10) / 10, max: Math.round(secs * 10) / 10 };
   const pv = Object.keys(pacing).length ? valid({ pacing }) : null;
-  if (Object.keys(pacing).length && !pv) drops.push({ inventory: "D20", field: `${F}.measured.own`, confirmed: false, what: "Measured pacing of the account's own Reels", reason: "the measured values are outside the shared style schema's bounds" });
+  if (Object.keys(pacing).length && !pv) drops.push({ inventory: "D20", field: `${F}.measured.own`, confirmed: false, what: "Measured pacing of the account's own Reels", reason: "the measured values are outside the shared style schema's bounds", fields: [`${F}.measured.own`] });
   if (pv) out.push({
     ...base, kind: "observed", id: "brand_detail.videoStyle.measured.own", category: "pacing", name: "Pacing measured in the account's own Reels", value: pv,
-    confidence: observedConfidence(own, 1, own), source: "brand_detail.videoStyle.measured.own (averages over the account's own Reels)",
-    evidence: [{ kind: "measured", source: "ffmpeg scene cuts and lengths of the account's own Reels", ref: "brand_detail.videoStyle.measured.own", note: `Averaged over ${own} of the account's own Reels`, observedAt: vs.read_at }],
+    confidence: observedConfidence(own_, 1, own_), source: "brand_detail.videoStyle.measured.own (averages over the account's own Reels)",
+    evidence: [{ kind: "measured", source: "ffmpeg scene cuts and lengths of the account's own Reels", ref: "brand_detail.videoStyle.measured.own", note: `Averaged over ${own_} of the account's own Reels`, observedAt: vs.read_at }],
+    fields: [`${F}.measured.own`],
   });
   return out;
 }
@@ -331,17 +461,24 @@ export function existingStylePreferences(detail: unknown, workspaceId: string): 
   return readExistingStyle(detail, workspaceId).preferences;
 }
 
-/** The preferences, and every value of the existing style that was not translated, with where and why (ExistingDrop). */
+/**
+ * The preferences, and every value of the existing style that was not translated, with where and why (ExistingDrop).
+ * Never throws on stored data of any shape: each part (sheet, brand video style, video style) is read field by field.
+ */
 export function readExistingStyle(detail: unknown, workspaceId: string): { preferences: ExistingPreference[]; dropped: ExistingDrop[] } {
-  const d = (detail && typeof detail === "object" ? detail : {}) as { video?: { sheet?: unknown; brand?: unknown }; videoStyle?: unknown };
+  const d = (isObj(detail) ? detail : {}) as { video?: unknown; videoStyle?: unknown };
   const dropped: ExistingDrop[] = [];
+  // The saved video settings (the sheet and the brand video style live in it); one that is not an object holds neither.
+  if (!none(d.video) && !isObj(d.video)) dropped.push({ inventory: "B5", field: "brand_detail.video", confirmed: true, what: "The saved video settings (the style sheet and the brand video style)", reason: `they are stored as ${quote(d.video)}, not as settings, so neither could be read`, fields: ["brand_detail.video"] });
+  const video = (isObj(d.video) ? d.video : {}) as { sheet?: unknown; brand?: unknown };
   const preferences = [
-    ...fromSheet(d.video?.sheet, workspaceId, dropped),
-    ...fromBrandPreset(d.video?.brand, workspaceId, dropped),
+    ...fromSheet(video.sheet, workspaceId, dropped),
+    ...fromBrandPreset(video.brand, workspaceId, dropped),
     ...fromVideoStyle(d.videoStyle, workspaceId, dropped),
   ];
   return { preferences, dropped };
 }
+
 
 // ---------------------------------------------------------------------------
 // Library 3 patterns from the pattern library

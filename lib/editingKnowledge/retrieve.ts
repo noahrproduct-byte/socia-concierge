@@ -447,7 +447,17 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   else loaded.push(...(await Promise.all(loaders.map((f) => f()))));
   const [libPrefs, techniques, references, rawPatterns, detail] = loaded as [Preference[], Technique[], ReferenceVideo[], Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>, { workspaceId: string; detail: unknown }[]];
   // Each existing-style preference carries the workspace it was read from; one of another brand is dropped below like any other row.
-  const read = detail[0] ? readExistingStyle(detail[0].detail, detail[0].workspaceId) : { preferences: [] as ExistingPreference[], dropped: [] as ExistingDrop[] };
+  // The reader reads stored data of any shape field by field and does not throw (existingStyle.ts). Should it throw all
+  // the same, retrieval goes on without the existing style and says so, as for a library that could not be read (D1).
+  const read = ((): { preferences: ExistingPreference[]; dropped: ExistingDrop[] } => {
+    if (!detail[0]) return { preferences: [], dropped: [] };
+    try { return readExistingStyle(detail[0].detail, detail[0].workspaceId); } catch (e) {
+      const what = "The brand's existing style (brand_detail)";
+      missing(`${what} could not be read (${(e as Error)?.message ?? "unknown error"}); nothing from it is in this package.`, what);
+      tally({ inventory: "D1", stage: "load", library: "brand", what, reason: "the library could not be read", count: null });
+      return { preferences: [], dropped: [] };
+    }
+  })();
   const existing: ExistingPreference[] = read.preferences;
   // What the existing style holds that was not translated (inventory D18 to D28, B1 to B3). This brand's only: another
   // brand's style is counted with its preferences (D33). What the person set or confirmed is named, with its rank, and

@@ -528,8 +528,9 @@ retrieval reads; ids for tests too):
 | --- | --- | --- | --- | --- | --- | --- |
 | B1 | lib/studioClips/style.ts:166 | load | Sheet direction: keys and values must match `^[a-z]{2,16}$`; at most 12 | confirmed | nothing | constraint and item |
 | B2 | lib/studioClips/style.ts:161, :167 | load | Sheet notes: each cut to 200, empty ones removed, at most 8 | confirmed | nothing | constraint and item (notes past the 8th, notes over 200) |
-| B3 | lib/studioClips/style.ts:181-199 | load | Brand style: a missing or invalid field is replaced by a default, which existingStyle then carries as explicit, confirmed (not a drop: a substitution) | stated, confirmed | nothing | a defaulted field is not carried as the person's: left out of the value and the name, counted; a style that is not an object: constraint and item |
-| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing | as D23 |
+| B3 | lib/studioClips/style.ts:181-199 | load | Brand style: a missing or invalid field is replaced by a default, which existingStyle then carries as explicit, confirmed (not a drop: a substitution) | stated, confirmed | nothing | a defaulted field (nothing stored) is not carried as the person's: left out of the value and the name, counted; a value the person stored that `sanitizeStyle` refuses: constraint and item, by field (2026-12-01); a style that is not an object: constraint and item |
+| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing | as D23; an identity it lets through that is not a set of fields: named (confirmed) or counted (2026-12-01) |
+| B5 | lib/studioClips/style.ts `sanitizeSheet`; existingStyle.ts `readExistingStyle` | load | "Cut every pause" that is not true or false; a field a sheet does not have; `brand_detail.video` that is not an object (2026-12-01) | confirmed | nothing (the reader threw or dropped it) | constraint and item |
 
 Not in this list because they come at or after the conflicts: `retrieve.ts:688` (the conflicts' input:
 units with a candidate and a style; a candidate always has one), `conflicts.ts`, `removal.ts` (count caps,
@@ -596,6 +597,66 @@ A style the person approved (the sheet, the brand video style) or confirmed (`vi
 confirmed it"). What SOCIA only read (an unconfirmed `videoStyle`, the measured pacing) is kind `observed`
 with the observation rule's lower confidence. The provenance names the field
 (`brand_detail.video.sheet.direction.pace`).
+
+#### Saved styles of any shape (2026-12-01, the narrow fix to the reader)
+
+Until 4f60bb46 a saved style of a shape the reader did not expect made retrieval throw: `readSavedStyle`
+(`lib/videoStyle.ts`) checks only the version, `read_at`, that there is an identity and a list of sources, and
+the reader then called list and text methods on the identity's fields (a palette that is a string, a logo spot
+that is a number, formats that are not a list, a source that is null, a sheet choice named `constructor`).
+`existingStyle.ts` now checks each field before it uses it and never throws:
+
+- **Field by field.** A field of a shape the reader does not expect is an `ExistingDrop` by name (palette and
+  formats not a list, logo or logo spot not words, type not words, an identity that is not a set of fields, sheet
+  choices or notes that are not a set or a list, a note that is not words, "cut every pause" that is not true or
+  false, a field a sheet or the editor's style does not have, `brand_detail.video` or `video.brand` not an object).
+  The rest of the style is still read. Lookups by stored words use own properties only.
+- **Invalid values the owner stored** in the brand video style (any field `sanitizeStyle` refuses: font, accent,
+  text box, caption position, size, box, capitals, style, highlight, animation, caption font, caption edge,
+  "same as the text") are each recorded by name (B3), so retrieval names them in `package.filtered` at
+  `confirmed_preference` with the reason and a constraint, as for every other confirmed drop.
+- **Defaults.** Only a field the person stored nothing in (absent, or null) is "a default nobody chose" and is
+  counted. A value they stored that the editor refused is theirs and is named (above), never counted as a default.
+- **The words about the type.** When no typography value survives (font and text colour both unusable), a
+  non-empty `identity.type` is kept as the text of the same ranked item (`brand_detail.videoStyle.identity.type`,
+  no style value, confirmed when the style is confirmed), not lost.
+- **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
+  text box `plain` (the schema cannot say "no shadow"), the read font's name, and any identity field the reader
+  does not know. `confirmed_at` that is an empty string confirms nothing (it did not before either, except for D23).
+- **The call site** (`retrieve.ts`, `readExistingStyle`): if the reader throws all the same, retrieval goes on
+  without the existing style and says so (a `missing_data` constraint and a D1 count with `count: null`), exactly as
+  for a library that could not be read. Reason: before, the reader ran outside `load()`'s try/catch, so one bad field
+  failed the whole request. Test: `existingStyleReader.test.ts` section 5 makes the reader throw (it fails without
+  the guard).
+- `ExistingPreference.fields` and `ExistingDrop.fields` list the stored fields each one accounts for. They are for
+  the accounting tests and are not put in the package.
+
+A well-formed saved style gives exactly the package it gave before: `existingStyleCompat.snapshot.json` holds the
+packages acdc58a0's code made for every case in `existingStyleCompatCases.ts` (the well-formed saved styles of the
+existing tests, under four requests, with and without competing preferences), captured by running acdc58a0 on a
+scratch copy; `existingStyleReader.test.ts` section 8 asserts equality.
+
+Tests: `lib/editingKnowledge/existingStyleReader.test.ts` (the review's reproductions; 640 generated malformed
+`brand_detail`s, each field of `video.sheet`, `video.brand` and `videoStyle` in turn, where every stored field the
+person set is accounted for and every confirmed record reaches `package.filtered` with its rank and a constraint;
+200 cases at 8 budgets from 0 to 1e9 with a saved style present, checking that removal never lets a lower-ranked
+value stay or win over a higher one; the snapshot) and `supabase/tests/editingKnowledgeSavedStyle.test.ts` (a
+confirmed video style with a string palette on a real profile, beside a stored explicit preference).
+
+Known limits, left as they are by this fix:
+
+- **The sheet's approval date.** `sanitizeSheet` (`lib/studioClips/style.ts:170`) dates a sheet with no valid
+  `at` now, so the evidence and the source say "approved" today and the package changes from run to run. Fixing it
+  is more than one line in the reader, so it was left.
+- **Saved templates** (`video.templates`) are not read, and the brand video style's size (`video.brand.width`,
+  `height`) is not a style value; neither is recorded.
+- **Superseded or removed preferences** are counted (D32), not named.
+- **The rank question** (where a chosen reference and a named technique rank) is open, above.
+- **The pattern store's other-brand rows** are dropped in the loader (D15) and counted, never named.
+- **What SOCIA only read** (an unconfirmed video style, the measurements) that is malformed is counted with its
+  reason, as before, not named or put in a constraint: it is not the person's.
+- `identity.fontMatch` is SOCIA's own record (worked out again from the read) and is not read or recorded. A
+  sheet's `sources` are its record, not a choice, and are not recorded.
 
 Patterns come from `lib/editingKnowledge/patternStore.ts` `loadBrandPatterns` (the brand's scan
 patterns and the study patterns). It reads the Phase 2 columns (`id`, `workspace_id`, `contradictions`,
