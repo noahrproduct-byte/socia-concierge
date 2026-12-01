@@ -1,7 +1,7 @@
 # P24.1 Key-word highlighting inventory
 
-> Accepted by Noah on 2026-12-01 as complete for its current purpose. It informs the future architecture; it is not
-> a plan to remove anything. It is based on reading the code at `43e49e7c`, not on running it: nothing here was
+> Accepted by Noah on 2026-12-01 as complete for its current purpose: no further review cycle of it, and no broad
+> project to replace keyword rules. It informs the future architecture; it is not a plan to remove anything. It is based on reading the code at `43e49e7c`, not on running it: nothing here was
 > verified at runtime or in a browser. The uncertainties listed under "Could not verify" and in the items marked as
 > partly assumed stand as written. The decisions taken from it are in
 > [CREATIVE_DECISIONS.md](CREATIVE_DECISIONS.md), section 12.

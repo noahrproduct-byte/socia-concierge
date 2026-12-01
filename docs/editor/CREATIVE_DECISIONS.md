@@ -349,7 +349,9 @@ property, and read the failures and the notes of every case, not only the table.
 
 ## 12. Key-word highlighting: decisions
 
-Decided by Noah on 2026-12-01, after the inventory in [KEY_WORD_INVENTORY.md](KEY_WORD_INVENTORY.md). Recorded, not
+Decided by Noah on 2026-12-01, after the inventory in [KEY_WORD_INVENTORY.md](KEY_WORD_INVENTORY.md). He accepted
+the inventory as complete for its current purpose: no further review cycle of it, and no broad project to replace
+keyword rules. Recorded, not
 built: no code changes with this section, and default captions on main still colour a key word automatically, as
 they did before PR #439. Building it is its own task and waits behind the Phase 2 work.
 
@@ -405,7 +407,7 @@ scope. No keyword detector is to be written for any of them:
 |---|---|
 | "No captions in the intro" | Captions stay on after the intro |
 | "Use hard cuts during the montage" | Transitions outside the montage are not necessarily changed |
-| "Highlight only the price" | No highlighting on any other word |
+| "Highlight only the price" | No highlighting on unrelated words |
 | "Cut every pause except the dramatic pause at the end" | The final pause stays |
 
 They join the cases of section 11 as requirements. They are not in the runnable set there
@@ -416,7 +418,8 @@ could not score them.
 
 Added by Noah on 2026-12-01. An architectural requirement, not a request to implement Phase 6.
 
-The engine works on structured instructions, not on text. Each instruction carries:
+Phase 6 should support structured instructions, with properties such as these (his list; the meanings beside them
+are SOCIA's reading, and the list is not closed):
 
 | Property | Meaning |
 |---|---|
@@ -437,22 +440,26 @@ why section 11 says a request about one property says nothing about the others. 
 produces these instructions belongs to the editing model; the engine executes the structured result; controls the
 customer sets are structured from the start and are enforced as they are.
 
-What exists today towards it: the four parts of a brief keep the source (`lib/studioClips/briefParts.ts`); the
-knowledge stack's packages carry rank, evidence and capability for stored knowledge. Nothing carries scope, time
-range or exceptions.
+What exists on main today towards it: the four parts of a brief keep the source
+(`lib/studioClips/briefParts.ts`); the knowledge library has the types for a package whose items carry rank, evidence
+and capability (`lib/editingKnowledge/types.ts`), with its storage, capability map and seed. Nothing on main builds
+such a package yet (that is PR #444, open), and nothing carries scope, time range or exceptions.
 
 ## 15. Text background and shadow are separate
 
-Decided by Noah on 2026-12-01.
+Decided by Noah on 2026-12-01, in his words:
 
-- A transparent text background with a soft shadow is the approved default: the shadow is there so the words can be
-  read over any picture.
-- The shadow is not part of the background. An explicit request for no shadow removes the shadow, whatever the
-  background is. A request for no background does not remove the shadow.
+- "The transparent text background with a soft shadow is approved as a readability default."
+- "However, an explicit request for no shadow must remove the shadow independently of the background."
 
-In the editor today the two are already separate controls a person can set: Text background has "Soft shadow" (no
-box, with the shadow) and "None" (no box, no shadow), and captions have Caption edge with "None"
-(`components/studio/ClipBuilder.tsx`, `lib/studioClips/liveType.ts`). What is not built: a request in the person's
-words reaching those settings is the editing model's reading (section 11), and stored brand knowledge can only say
-so if the shared style schema has a property for it (`lib/editingKnowledge`, Phase 2).
+Where the editor stands on main. The two are not separate settings yet. The shadow is one option of the Text
+background control: Soft shadow (no box, with the shadow), None (no box, no shadow), Outline, and three boxes
+(`components/studio/ClipBuilder.tsx`). Picking a box drops the shadow. For captions, Caption edge has Soft shadow,
+Outline and None, and it is not offered while the caption box is on (`captionEdgeChoice`,
+`lib/studioClips/style.ts`). So a person can already get words with no shadow in either case, by picking None or a
+box, but nothing stores "no shadow" as a choice of its own that holds when the background changes.
 
+What is not built: a request for no shadow in the person's words reaching those settings is the editing model's
+reading (section 11). In stored brand knowledge the shared style schema already has a shadow property beside the
+background (`typography.shadow` and `typography.background`, `lib/editingKnowledge/style.ts`); applying it to a cut
+belongs to the editor integration, which is not on main yet (PR #445, open).
