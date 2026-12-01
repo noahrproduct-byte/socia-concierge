@@ -353,6 +353,103 @@ only the mandatory items fit, 400 seeded generated cases with style sheet notes 
 preferences, shuffled loaders, the omission record, the two tie-breaking rules, ranked notes over
 supporting text, a temporary preference under a mandatory-only budget, and the budget guard).
 
+### Every place something is dropped or shortened before the conflicts (inventory at 32d860e0)
+
+Built from the code at `32d860e0`, not from the description above: every `filter`, `slice`, `continue`,
+early `return`, `find`, `Set`/`Map`, `short`/`quote`, `safeParse` and SQL `.eq` on the retrieval path
+(`retrieve.ts` up to line 682, where stage 2 starts; the `store.ts` loaders `listPreferences`,
+`listReferences`, `listTechniques`; `patternStore.ts`; `existingStyle.ts`; `performance.ts`;
+`capabilities.ts`; `lib/editPatterns/seed.ts`). Nothing in this list reaches `budget.omitted`: that
+record starts at stage 3. The ids are stable so tests can name them; a fix keeps its id and changes the
+"record" column.
+
+Stage: **load** (a loader or what it calls) or **filter** (retrieval's stage 1, including the text an item
+is built with). Record today: **constraint** (a constraint names it), **text** (said inside the item's
+own text or `why`), **nothing**.
+
+Kinds: stated (explicit preference), temporary, confirmed (confirmed preference and the sheet's notes),
+observed/inferred, rejection, projectOverrides, chosen ref, lending ref, data-only ref, named tech,
+selected tech, ref-only tech, pattern, evidence.
+
+| Id | Where | Stage | What it drops | Kinds it can affect | Record today |
+| --- | --- | --- | --- | --- | --- |
+| D1 | retrieve.ts:373-378 | load | A library whose loader throws: all of it | every kind from that library | constraint |
+| D2 | store.ts:175 (brand() :51-53) | load | No workspace or owner in the context: every preference, with no error | stated, temporary, confirmed, observed/inferred, rejection | nothing |
+| D3 | store.ts:176 `.eq(user_id)`, `.eq(workspace_id)` | load | Preferences of another owner or brand (isolation, intended) | all preference kinds | nothing |
+| D4 | store.ts:178 `.eq(status, active)` | load | Deprecated and removed preferences | all preference kinds, rejections too | nothing |
+| D5 | store.ts:270 (brand() :51-53) | load | No workspace or owner: every reference, with no error | chosen ref, lending ref, data-only ref | chosen: constraint (as "no reference with this id"); others: nothing |
+| D6 | store.ts:271 `.eq(user_id)`, `.eq(workspace_id)` | load | References of another owner or brand (intended) | chosen ref, data-only ref | chosen: constraint; others: nothing |
+| D7 | store.ts:278 | load | Outdated references, before retrieval sees them. A chosen outdated reference is named with the wrong reason ("no reference with this id"): the outdated reason at retrieve.ts:500 cannot be reached through `storeDeps` | chosen ref, lending ref, data-only ref | chosen: constraint, wrong reason; others: nothing |
+| D8 | store.ts:342 `.eq(status, active)` | load | Deprecated techniques, also one the person names | named tech, selected tech, ref-only tech | nothing |
+| D9 | store.ts:179, :275, :343; patternStore.ts:50 | load | No `.limit`/`.range`, so the API's own row cap applies (Supabase default 1000; not set in this repo, not checked on the project). Past it: the oldest preferences (`updated_at` desc), oldest references (`discovered_at` desc), last techniques by id, oldest patterns | every kind | nothing |
+| D10 | retrieve.ts:204 | load | No workspace or owner: the brand's existing style | confirmed, stated, observed | nothing |
+| D11 | retrieve.ts:205, :208 `.eq(id)`, `.eq(owner_id)` | load | Workspace row not found for this owner: the existing style | confirmed, stated, observed | nothing |
+| D12 | retrieve.ts:209-213 | load | Default brand: the workspace row's `brand_detail` is not read, the profile's is (the brandWorkspace seam, intended) | confirmed, stated, observed | nothing |
+| D13 | patternStore.ts:49 | load | No pattern scope: every scan pattern (study patterns stay) | pattern | nothing |
+| D14 | patternStore.ts:50 `.eq(scope)` | load | Patterns of other scopes (intended) | pattern | nothing |
+| D15 | patternStore.ts:53 | load | Rows stored for another brand; with no brand id, every branded row | pattern | nothing |
+| D16 | patternStore.ts:54 (`MAX_SCANNED` :28) | load | All but the 40 newest scan patterns, before the platform filter (D47), so the request's platform can get fewer than 40 of its own | pattern | nothing |
+| D17 | lib/editPatterns/seed.ts:84-86 | load | Study pattern evidence: only rows of its niches with a URL, top 5 by likes (two genres have no niches, so no evidence, yet confidence stays medium) | pattern, evidence | nothing |
+| D18 | existingStyle.ts:89 | load | A sheet `sanitizeSheet` rejects: every sheet preference and the notes | confirmed | nothing |
+| D19 | existingStyle.ts:96 | load | A sheet direction key or value not in `DIRECTION_OPTIONS`: dropped, not even carried as words (a known option with no schema place is kept as words, :99) | confirmed | nothing |
+| D20 | existingStyle.ts:58-60 (used :98, :144, :146, :191, :195, :199, :207) | load | A translated value the strict schema refuses, or an empty one: the whole preference (the sheet falls back to words at :99) | stated, confirmed, observed | sheet: text; others: nothing |
+| D21 | existingStyle.ts:143-144 | load | A brand font with no entry in `EDITOR_FONT_CATEGORY` (today `kaushan`, an editor font): the font is left out of the typography value; the name still says the font | stated, confirmed | nothing |
+| D22 | existingStyle.ts:145-150 | load | Brand caption position `lower` (no slot), and brand style fields never translated: caption size, highlight, animation, accent (except as an accent text box) | stated, confirmed | nothing |
+| D23 | existingStyle.ts:177 | load | A `videoStyle` `readSavedStyle` refuses (not version 1, no `read_at`, ...): every preference read from it | confirmed, stated, observed | nothing |
+| D24 | existingStyle.ts:191 | load | A read text colour that is not `#RRGGBB` (and a font missing from `READ_FONT`, which covers every font today) | confirmed, observed | nothing |
+| D25 | existingStyle.ts:194 | load | Palette colours that are not `#RRGGBB`, and all past 8; the evidence note counts the kept ones | confirmed, observed | nothing |
+| D26 | existingStyle.ts:172-173, :198-200 | load | No logo spot: no preference; left or right of a logo spot (`top-left` becomes `top`) | confirmed, observed | nothing |
+| D27 | existingStyle.ts:205-207 | load | Measured pacing that is not a number, negative cuts, zero seconds; values rounded to 0.1 | observed | nothing |
+| D28 | existingStyle.ts:175-213 | load | `videoStyle` fields never read: identity background, accent, key, characters, stage, formats, logo `what`; structure; its own `limitations`; measured palette swatches, competitors, voice | confirmed, observed | nothing |
+| D29 | existingStyle.ts:263-269, :275 | filter | A pattern's facts leave out `heroHoldSec`, hooks, on-screen text, text share, asks and notes; its evidence list becomes counts; its contradictions a count | pattern, evidence | nothing |
+| D30 | retrieve.ts:361-363 | filter | An `instruction` with no brief | the request's bare instruction | constraint |
+| D31 | retrieve.ts:361 | filter | An `instruction` sent with a brief: ignored | the request's bare instruction | nothing |
+| D32 | retrieve.ts:402 | filter | Library preferences of another brand or not active (second wall over D3, D4) | all preference kinds | nothing |
+| D33 | retrieve.ts:406 | filter | Existing-style preferences whose workspace is not `brandId` (all of them when the context's brand and `brandId` differ) | confirmed, stated, observed | nothing |
+| D34 | retrieve.ts:412 | filter | Temporary preferences when the request has no project, or for another project | temporary | nothing |
+| D35 | retrieve.ts:411-414 | filter | Format-scoped preferences: all when the format is unknown, other formats' when it is known. A format-scoped rejection goes too, so its `avoid` constraint is not made. D39's constraint does not count these | all preference kinds, rejections too | nothing |
+| D36 | retrieve.ts:415 | filter | Platform-scoped preferences, all when the platform is unknown (the header says "the same holds for platforms"; no constraint says so) | all preference kinds, rejections too | nothing |
+| D37 | retrieve.ts:416 | filter | Preferences outside `styleCategories` (a preference with no category, such as the sheet's notes, always passes) | all preference kinds, rejections too | nothing |
+| D38 | retrieve.ts:420-422, :524 | filter | Rejections leave the item list (they become rejections); a rejection with no value is dropped entirely. Stored rows always have a value (store.ts:74 `?? {}`), so only an injected loader reaches the drop | rejection | nothing |
+| D39 | retrieve.ts:436 | filter | Techniques not active, checked before naming, so a named one goes too (second wall over D8) | named tech, selected tech, ref-only tech | nothing |
+| D40 | retrieve.ts:437 | filter | Techniques outside `techniqueCategories`, checked before naming, so a named one goes too | named tech, selected tech, ref-only tech | nothing |
+| D41 | retrieve.ts:441, :462-464 | filter | Unnamed format-scoped techniques. Counted only when the format is unknown, and the constraint counts techniques only (not D35, D36, D42) | selected tech, ref-only tech | format unknown: constraint (a count); format known: nothing |
+| D42 | retrieve.ts:442 | filter | Unnamed platform-scoped techniques, all when the platform is unknown | selected tech, ref-only tech | nothing |
+| D43 | retrieve.ts:454 | filter | A technique's shared words in its `why`, after 6 | selected tech, ref-only tech, named tech | nothing |
+| D44 | retrieve.ts:470 | filter | References of another brand or outdated (second wall over D6, D7) | chosen ref, lending ref, data-only ref | chosen: constraint (:495-506); others: nothing |
+| D45 | retrieve.ts:471 | filter | Unchosen references whose known format is not the request's known format | lending ref, data-only ref | nothing |
+| D46 | retrieve.ts:512 | filter | Patterns of another brand (second wall over D15) | pattern | nothing |
+| D47 | retrieve.ts:513 | filter | Patterns for another platform. Study patterns are all `instagram`, so a TikTok, YouTube or Facebook request gets none | pattern | nothing |
+| D48 | retrieve.ts:552-559 | filter | `projectOverrides` the schema refuses: the whole object, every path, for one bad path | projectOverrides | constraint (names the bad paths) |
+| D49 | retrieve.ts:325-340 | filter | A reference's characteristics and observations it could not have seen or heard (no footage: every section but audio, pacing and hooks too) | chosen ref, lending ref, data-only ref | constraint (:644), kept only when the unit is ranked or kept (:732) |
+| D50 | retrieve.ts:604 | filter | A reference-only technique's style values | ref-only tech | text (`why`, :455) |
+| D51 | retrieve.ts:620 | filter | A selected or named technique the editor cannot carry out: its values are not a candidate | selected tech, named tech | constraint (`unsupported_capability`, :610) |
+| D52 | retrieve.ts:629, :639-641 | filter | A data-only reference's characteristics: not lent and not written anywhere in its text | data-only ref | text (`why`) |
+| D53 | retrieve.ts:627; performance.ts:79-85 | filter | A stored baseline under 5 posts or with a zero median | chosen ref, lending ref, data-only ref | text (performance line) |
+| D54 | performance.ts:114-123 | filter | The performance line leaves out likes, comments, shares, saves, the publish date, a fresh metrics date and the relevance | chosen ref, lending ref, data-only ref | nothing |
+| D55 | retrieve.ts:580 | filter | A preference's platform scope is not in its text (format scope is) | all preference kinds | nothing |
+| D56 | retrieve.ts:601 | filter | Every technique's text: purpose, use cases, examples, mistakes, evaluation, hook parts, related and conflicting techniques are not in the package | named tech, selected tech, ref-only tech | nothing |
+| D57 | retrieve.ts:599-601, :609-610 | filter | Reference-only technique shortened: description 180, first avoid case only at 100, capability notes 220, constraint text 200 | ref-only tech | nothing |
+| D58 | retrieve.ts:633, :637 | filter | Data-only reference shortened: 4 observations, each 160; limitations 160 each | data-only ref | nothing |
+| D59 | retrieve.ts:660, :663 | filter | Pattern shortened: explanation 240, facts 360, first limitation only at 160 | pattern | nothing |
+| D60 | retrieve.ts:569 | filter | Audience quoted to 200 | brand fields (supporting) | nothing |
+| D61 | retrieve.ts:668-671 | filter | Footage summary 500, transcript 600, SOCIA's fuller version 600, SOCIA's guidance 600 | supporting text | nothing |
+
+Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
+retrieval reads; ids for tests too):
+
+| Id | Where | Stage | What it does | Kinds | Record today |
+| --- | --- | --- | --- | --- | --- |
+| B1 | lib/studioClips/style.ts:166 | load | Sheet direction: keys and values must match `^[a-z]{2,16}$`; at most 12 | confirmed | nothing |
+| B2 | lib/studioClips/style.ts:161, :167 | load | Sheet notes: each cut to 200, empty ones removed, at most 8 | confirmed | nothing |
+| B3 | lib/studioClips/style.ts:181-199 | load | Brand style: a missing or invalid field is replaced by a default, which existingStyle then carries as explicit, confirmed (not a drop: a substitution) | stated, confirmed | nothing |
+| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing |
+
+Not in this list because they come at or after the conflicts: `retrieve.ts:688` (the conflicts' input:
+units with a candidate and a style; a candidate always has one), `conflicts.ts`, `removal.ts` (count caps,
+budget), `retrieve.ts:732` (which constraints stay), `:738`, the evidence cap (`:746-755`) and assets passed
+as id and role only (`:775`).
+
 ### What goes where
 
 From docs/editor/CREATIVE_DECISIONS.md section 2:
