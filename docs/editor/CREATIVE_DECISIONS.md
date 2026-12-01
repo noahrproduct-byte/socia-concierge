@@ -441,3 +441,18 @@ What exists today towards it: the four parts of a brief keep the source (`lib/st
 knowledge stack's packages carry rank, evidence and capability for stored knowledge. Nothing carries scope, time
 range or exceptions.
 
+## 15. Text background and shadow are separate
+
+Decided by Noah on 2026-12-01.
+
+- A transparent text background with a soft shadow is the approved default: the shadow is there so the words can be
+  read over any picture.
+- The shadow is not part of the background. An explicit request for no shadow removes the shadow, whatever the
+  background is. A request for no background does not remove the shadow.
+
+In the editor today the two are already separate controls a person can set: Text background has "Soft shadow" (no
+box, with the shadow) and "None" (no box, no shadow), and captions have Caption edge with "None"
+(`components/studio/ClipBuilder.tsx`, `lib/studioClips/liveType.ts`). What is not built: a request in the person's
+words reaching those settings is the editing model's reading (section 11), and stored brand knowledge can only say
+so if the shared style schema has a property for it (`lib/editingKnowledge`, Phase 2).
+
