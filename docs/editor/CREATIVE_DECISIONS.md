@@ -175,7 +175,7 @@ not change.
 | 3 | Personal Editing DNA and reliable editing style extraction. Preferences scoped by content format. Asset roles recorded | Phase 2 storage |
 | 4 | Professional Editing Mastery, filled chapter by chapter from the curriculum | Phase 2 library 2 |
 | 5 | Competitive Editing Intelligence | Phase 2 library 3, Discover and reference analysis |
-| 6 | The unified creative decision engine: one step that reads footage understanding, the person's instructions, the three libraries and the objective, and decides classification and direction with its reasons. `pickStyle` and the separate `genre` are replaced by it | Phases 2 to 5 |
+| 6 | The unified creative decision engine: one step that reads footage understanding, the person's instructions, the three libraries and the objective, and decides classification and direction with its reasons. `pickStyle` and the separate `genre` are replaced by it. It works on structured, scoped instructions (sections 13 and 14) | Phases 2 to 5 |
 
 Immediate correctness bugs are fixed on their own, outside the phases.
 
@@ -346,3 +346,124 @@ no frames, and no second call for a cut that came back too short.
 
 Results: none yet. When it is run, record here the date, the model, the result file and the pass count per
 property, and read the failures and the notes of every case, not only the table.
+
+## 12. Key-word highlighting: decisions
+
+Decided by Noah on 2026-12-01, after the inventory in [KEY_WORD_INVENTORY.md](KEY_WORD_INVENTORY.md). He accepted
+the inventory as complete for its current purpose: no further review cycle of it, and no broad project to replace
+keyword rules. Recorded, not
+built: no code changes with this section, and default captions on main still colour a key word automatically, as
+they did before PR #439. Building it is its own task and waits behind the Phase 2 work.
+
+"The objective is not to remove keyword highlighting as a creative capability. The objective is to prevent
+unnecessary automatic styling."
+
+Requirements:
+
+- K1. Default captions use clean white typography with no automatic coloured key word.
+- K2. The Script style's gold word is an intentional part of that style.
+- K3. The motion caption styles keep their intentional highlighting and animations.
+- K4. Explicitly selecting a theme that includes highlighting counts as selecting a preset with highlighting.
+- K5. Confirmed customer Editing DNA may turn highlighting on automatically.
+- K6. Reference-based editing may reproduce highlighting when it suits the requested reference.
+- K7. Explicit customer instructions override ordinary style preferences.
+- K8. Existing saved projects keep their original appearance.
+- K9. The "Bold key words" control is off by default. It is on only through an explicit selection, a selected
+  preset or a confirmed saved preference.
+- K10. An untouched system default is not an intentional customer selection. A setting that merely shows as
+  selected because the system put it there is never read as evidence of what the customer prefers.
+
+K10 is the same rule as R1 applied to settings: what SOCIA chose is SOCIA's, whoever's screen it sits on. PR #441
+applied it to directions and suggested settings (`directionOwners`, `quickEditBrief`); it now holds for
+highlighting too.
+
+Not decided here, left for the task that builds this: how the highlight switch reads when a style colours a word
+anyway, whether numbers and names are still coloured when the switch is on, whether the AI Clipper follows the same
+rule, and the other open questions at the end of the inventory.
+
+## 13. Instruction scope (a Phase 6 requirement)
+
+Added by Noah on 2026-12-01. A requirement on the future creative decision engine, not something to build now.
+
+From a customer's instruction SOCIA must eventually understand:
+
+- S1. Which property they want changed.
+- S2. Which operation they want performed.
+- S3. Which clip, layer, section or element is affected.
+- S4. When the instruction applies.
+- S5. Whether it applies to the whole video or to a part.
+- S6. Its exceptions and exclusions.
+- S7. Which existing properties must stay as they are.
+
+Today nothing represents scope. A request about a part is either read by the editing model from the person's words,
+with no structured place to put the answer, or caught by a rule that applies it to the whole video. The known case
+on main: the settings suggester turns "no captions in the intro" into captions off for the whole video
+(`recommend()` in `lib/studioClips/creative.ts`; listed in the inventory under the known rules).
+
+Future evaluation cases. They are kept as cases for the engine, to be run against a model when one can express
+scope. No keyword detector is to be written for any of them:
+
+| The customer says | Must hold |
+|---|---|
+| "No captions in the intro" | Captions stay on after the intro |
+| "Use hard cuts during the montage" | Transitions outside the montage are not necessarily changed |
+| "Highlight only the price" | No highlighting on unrelated words |
+| "Cut every pause except the dramatic pause at the end" | The final pause stays |
+
+They join the cases of section 11 as requirements. They are not in the runnable set there
+(`lib/studioClips/evals/`), because the model's output has no field for a time range or an exception yet, so a run
+could not score them.
+
+## 14. Structured creative instructions (a Phase 6 requirement)
+
+Added by Noah on 2026-12-01. An architectural requirement, not a request to implement Phase 6.
+
+Phase 6 should support structured instructions, with properties such as these (his list; the meanings beside them
+are SOCIA's reading, and the list is not closed):
+
+| Property | Meaning |
+|---|---|
+| Target | The property or element it is about (section 11's properties, a clip, a layer) |
+| Operation | What to do to it: add, remove, change, keep |
+| Value | What to set it to, when the operation has one |
+| Scope | The whole video or a part (S3, S5) |
+| Time range | When it applies (S4) |
+| Exceptions | What it leaves out (S6) |
+| Priority | Its place in the order of R16 |
+| Source | Who it came from: the customer's words, a control they set, a preset, Editing DNA, a reference, SOCIA |
+| Confidence | How sure the reading is; a weak reading is said as weak (R4) |
+| Execution capability | Whether the editor can do it, in full, in part or not at all (R17) |
+
+How this meets what is already here: the source and the priority are sections 2 and 6; the capability is the map
+Phase 2 builds; "which properties must stay as they are" (S7) is the absence of an instruction about them, which is
+why section 11 says a request about one property says nothing about the others. The natural-language reading that
+produces these instructions belongs to the editing model; the engine executes the structured result; controls the
+customer sets are structured from the start and are enforced as they are.
+
+What exists on main today towards it: the four parts of a brief keep the source
+(`lib/studioClips/briefParts.ts`); the knowledge library has the types for a package whose items carry rank, evidence
+and capability (`lib/editingKnowledge/types.ts`), with its storage, capability map and seed. Nothing on main builds
+such a package yet (that is PR #444, open), and nothing carries scope, time range or exceptions.
+
+## 15. Text background and shadow are separate
+
+Decided by Noah on 2026-12-01, in his words:
+
+- "The transparent text background with a soft shadow is approved as a readability default."
+- "However, an explicit request for no shadow must remove the shadow independently of the background."
+
+Where the editor stands on main. The two are not separate settings yet. The shadow is one option of the Text
+background control: Soft shadow (no box, with the shadow), None (no box, no shadow), Outline, and three boxes
+(`components/studio/ClipBuilder.tsx`). What a box does to the shadow depends on the kind of line. An ordinary text
+line drawn with an outline or a shadow takes the box in their place, and a label keeps its own box
+(`presetInStyle`, `lib/textPresets.ts`). A live-type line in a new cut loses the
+shadow under None or the light box and keeps it under the dark and brand-colour boxes, and a stored cut's
+live-type lines always keep it (`liveTypeLook`, `lib/studioClips/liveType.ts`). For captions, Caption edge has Soft
+shadow, Outline and None; it is not offered while the caption box is on, and a caption in its box draws no shadow
+(`captionEdgeChoice`, `captionEdgeDrawn`, `lib/studioClips/style.ts`). So there is no one setting that removes the
+shadow in every case, and nothing stores "no shadow" as a choice of its own that holds when the background changes.
+
+What is not built: a request for no shadow in the person's words reaching those settings is the editing model's
+reading (section 11). In stored brand knowledge the shared style schema already has a shadow property beside the
+background (`typography.shadow` and `typography.background`, `lib/editingKnowledge/style.ts`); applying it to a cut
+belongs to the editor integration, which is not on main yet (PR #445, open).
