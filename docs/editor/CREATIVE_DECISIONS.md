@@ -341,8 +341,16 @@ ANTHROPIC_API_KEY=... npx tsx scripts/evals/creative-properties.ts --run-model -
 
 Without `--run-model`, or without the key, or without `--out`, it stops before loading the model client. Without
 `--yes` it only prints what it would spend. The model is whatever `ANTHROPIC_MODEL_STUDIO_EDL` (else
-`ANTHROPIC_MODEL_FAST`) is set to where it runs; the result file records it. Two differences from a cut in the app:
-no frames, and no second call for a cut that came back too short.
+`ANTHROPIC_MODEL_FAST`) is set to where it runs; the result file records it. Three differences from a cut in the app:
+no frames, no second call for a cut that came back too short, and no second call for an answer cut off at its limit.
+
+Since P25 (2026-12-01) it runs under the spending guard it shares with the knowledge influence runner, and resumes:
+`--estimate` measures every request with no key and no call; `--budget` (default $10) counts what the shared ledger
+and its journal already hold and stops before a call that could pass it; each call is sent once, never retried;
+every request, response, usage and cost goes to a journal beside the results as it returns, so a run started again
+with the same `--out` never sends an answered call twice; `--rerun <id>` sends a failed or cut-off case again. Without
+`--only` the cases run Noah's five first, then the five positives, then the 28. Details, the measured cost and the
+proposed order for the approved $10: `docs/editing-knowledge/EVALUATIONS.md`.
 
 Results: none yet. When it is run, record here the date, the model, the result file and the pass count per
 property, and read the failures and the notes of every case, not only the table.
