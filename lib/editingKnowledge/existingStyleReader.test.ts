@@ -194,7 +194,7 @@ const HUGE = `TEST ${"huge ".repeat(20_000)}`;
 /** A stored key far longer than any record name should be (A3). */
 const HUGE_KEY = `TESTkey${"k".repeat(5_000)}`;
 /** confirmed_at values: dates, and truthy and falsy values that are not words or not dates. */
-const CONFIRMED_AT: unknown[] = [AT, "2026-11-01", "yes", "", null, 0, false, true, 1, { at: AT }, [], NaN];
+const CONFIRMED_AT: unknown[] = [AT, "2026-11-01", "2026-02-30", "yes", "", null, 0, false, true, 1, { at: AT }, [], NaN];
 /** Anything JSON can hold, of no particular shape. */
 function junk(r: Rng, depth = 0): unknown {
   switch (r.int(depth > 1 ? 9 : 12)) {
@@ -322,6 +322,13 @@ const none = (v: unknown) => v === undefined || v === null;
 const appSaysSaved = (confirmedAt: unknown): boolean => (confirmedAt ? true : false);
 /** A date the package can carry as evidence (lib/editingKnowledge/evidence.ts observedAt). */
 const isoDate = z.string().datetime({ offset: true });
+/** The date a stored confirmed_at gives, mirrored: an ISO date and time as stored, a plain ISO date as that day at 00:00 UTC, else none. */
+const dateOf = (v: unknown): string | null => {
+  if (isoDate.safeParse(v).success) return v as string;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? d.toISOString() : null;
+};
 const said = (v: unknown) => !none(v) && v !== "" && !(Array.isArray(v) && !v.length);
 
 /**
@@ -379,7 +386,7 @@ function personFields(detail: unknown): { path: string; confirmed: boolean }[] {
     const confirmed = isObj(vs) && appSaysSaved(vs.confirmed_at);
     if (!isObj(vs) || vs.version !== 1 || typeof vs.read_at !== "string" || !vs.identity || !Array.isArray(vs.sources)) { add(F_VS, confirmed); return out; }
     // Confirmed with a value that is not a date: the person confirmed it, and the missing date is on the record.
-    if (confirmed && !isoDate.safeParse(vs.confirmed_at).success) add(`${F_VS}.confirmed_at`);
+    if (confirmed && !dateOf(vs.confirmed_at)) add(`${F_VS}.confirmed_at`);
     if (!isObj(vs.identity)) { add(`${F_VS}.identity`, confirmed); return out; }
     for (const [k, v] of Object.entries(vs.identity)) {
       if (k === "fontMatch" || !said(v)) continue;
@@ -440,7 +447,7 @@ async function generatedShapes() {
           expect(p.kind, `${label}: ${p.id} kind for confirmed_at ${String(vs.confirmed_at)}`).toBe(saved ? "explicit" : "observed");
           if (saved) expect(p.confidence, `${label}: ${p.id} confidence`).toBe("confirmed");
           // No date is made up: a date only when the stored one is a date.
-          expect(p.confirmedAt, `${label}: ${p.id} confirmedAt`).toBe(saved && isoDate.safeParse(vs.confirmed_at).success ? vs.confirmed_at : null);
+          expect(p.confirmedAt, `${label}: ${p.id} confirmedAt`).toBe(saved ? dateOf(vs.confirmed_at) : null);
         }
         for (const d of dropped.filter((x) => x.field.startsWith(`${F_VS}.identity`))) expect(d.confirmed, `${label}: ${d.field} confirmed`).toBe(saved);
         if (saved && typeof vs.confirmed_at !== "string") seen.confirmedNotWords++;
@@ -596,22 +603,24 @@ describe("8. backward compatibility with acdc58a0", () => {
 
 describe("9. confirmed_at the way the app reads it", () => {
   const TYPE = `${F_VS}.identity.type`;
-  const CASES: [string, unknown, boolean, boolean][] = [
-    // label, stored confirmed_at, the app shows it as saved, it is a usable date
-    ["true", true, true, false], ["1", 1, true, false], ["an object", { at: AT }, true, false], ["words that are not a date", "yes", true, false],
-    ["an ISO date", AT, true, true], ["an empty string", "", false, false], ["0", 0, false, false], ["null", null, false, false], ["false", false, false, false],
+  const CASES: [string, unknown, boolean, string | null][] = [
+    // label, stored confirmed_at, the app shows it as saved, the date it gives (null: no readable date)
+    ["true", true, true, null], ["1", 1, true, null], ["an object", { at: AT }, true, null], ["words that are not a date", "yes", true, null],
+    ["a day that does not exist", "2026-02-30", true, null],
+    ["an ISO date and time", AT, true, AT], ["a plain ISO date (that day, 00:00 UTC)", "2026-11-01", true, "2026-11-01T00:00:00.000Z"],
+    ["an empty string", "", false, null], ["0", 0, false, null], ["null", null, false, null], ["false", false, false, null],
   ];
 
   it.each(CASES)("confirmed_at %s: confirmed-ness matches the app's own check", (_l, at, saved, dated) => {
     expect(appSaysSaved(at)).toBe(saved);
     const { preferences, dropped } = readExistingStyle({ videoStyle: videoStyle(at) }, WS_A);
     const type = preferences.find((p) => p.id === TYPE)!;
-    expect(type).toMatchObject({ kind: saved ? "explicit" : "observed", confirmedAt: dated ? at : null });
+    expect(type).toMatchObject({ kind: saved ? "explicit" : "observed", confirmedAt: dated });
     if (saved) expect(type.confidence).toBe("confirmed");
     else expect(type.confidence).not.toBe("confirmed");
     // No date is made up: evidence carries the date only when the stored one is a date.
     expect(type.evidence[0]).toMatchObject({ kind: saved ? "confirmed_preference" : "inferred" });
-    expect(type.evidence[0].observedAt).toBe(dated ? at : undefined);
+    expect(type.evidence[0].observedAt).toBe(dated ?? undefined);
     // A truthy value that is not a date: the style is confirmed and a confirmed record says the date could not be read.
     const rec = dropped.filter((d) => d.field === `${F_VS}.confirmed_at`);
     if (saved && !dated) expect(rec).toEqual([expect.objectContaining({ inventory: "B4", confirmed: true, what: expect.stringMatching(/^Video style confirmation date /), reason: expect.stringContaining("confirmation date is not known") })]);
@@ -719,5 +728,32 @@ describe("11. small accounting gaps", () => {
     for (const [width, height] of [[1080, 1920], [1920, 1080], ["1080", "1920"]]) {
       expect(readExistingStyle({ video: { brand: { style, width, height } } }, WS_A).dropped.filter((d) => !d.field.startsWith(F_BRAND))).toEqual([]);
     }
+  });
+});
+
+// ===========================================================================
+// 12. A saved text box "None" (plain) says no shadow; "Soft shadow" (none) leaves the shadow to the default
+// ===========================================================================
+
+describe("12. the brand video style's text box plain and none", () => {
+  const style = (textBox: string) => ({ video: { brand: { style: { font: "anton", textBox, captions: { position: "top" } }, width: 1080, height: 1920 } } });
+
+  it("a stored plain text box becomes no background and no shadow, in the same item as the font, and is not recorded as untranslated", async () => {
+    const { preferences, dropped } = readExistingStyle(style("plain"), WS_A);
+    const text = preferences.find((p) => p.id === `${F_BRAND}.text`)!;
+    expect(text.value).toEqual({ typography: { background: { kind: "none" }, shadow: false, font: { category: "display", match: "exact", supportedFontId: "anton" } } });
+    expect(text).toMatchObject({ kind: "explicit", confidence: "confirmed", name: "Brand video style: text box plain, font anton", source: "brand_detail.video.brand.style (textBox, font)", fields: [`${F_BRAND}.textBox`, `${F_BRAND}.font`] });
+    expect(dropped.filter((d) => (d.fields ?? []).includes(`${F_BRAND}.textBox`))).toEqual([]);
+    // Through retrieval: the shadow is decided by the saved style at confirmed_preference.
+    const pkg = await run(style("plain"));
+    expect(pkg.decisions.find((d) => d.path === "typography.shadow")!.winner).toMatchObject({ rank: "confirmed_preference", value: false, provenance: { entryId: `${F_BRAND}.text` } });
+    expect(pkg.decisions.find((d) => d.path === "typography.background")!.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "none" } });
+  });
+
+  it("a stored none text box (Soft shadow) is no background with the shadow left to the default", async () => {
+    const { preferences } = readExistingStyle(style("none"), WS_A);
+    expect(preferences.find((p) => p.id === `${F_BRAND}.text`)!.value).toEqual({ typography: { background: { kind: "none" }, font: { category: "display", match: "exact", supportedFontId: "anton" } } });
+    const pkg = await run(style("none"));
+    expect(pkg.decisions.find((d) => d.path === "typography.shadow")).toBeUndefined();
   });
 });

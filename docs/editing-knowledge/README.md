@@ -621,12 +621,17 @@ that is a number, formats that are not a list, a source that is null, a sheet ch
   non-empty `identity.type` is kept as the text of the same ranked item (`brand_detail.videoStyle.identity.type`,
   no style value, confirmed when the style is confirmed), not lost.
 - **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
-  text box `plain` (the schema cannot say "no shadow"), the read font's name, and any identity field the reader
-  does not know, and anything in a logo besides its spot and what it is.
+  the read font's name, and any identity field the reader does not know, and anything in a logo besides its spot and
+  what it is.
+- **The text box "None" says no shadow.** A saved brand video style's text box `plain` (the Style tab's "None": no
+  box, no outline, no shadow) is translated to no background and `typography.shadow: false`, in the same item, rank
+  and provenance as the style's font (`brand_detail.video.brand.style.text`). `none` (the Style tab's "Soft shadow")
+  stays no background, with the shadow left to the default.
 - **Confirmed means what the app means.** The app shows a video style as saved when `confirmed_at` is any truthy value
   (`components/brand/VideoStyleCard.tsx`, `lib/videoStyleLoad.ts`), and the reader decides it the same way
-  (`existingStyle.ts appConfirmed`). A truthy value that is not a date (`true`, `1`, an object, words that are not an
-  ISO date) still confirms the style; no date is made up for it, and a confirmed record (B4,
+  (`existingStyle.ts appConfirmed`). The date is an ISO date and time as stored, or a plain ISO date ("2026-11-01"),
+  taken as that day at 00:00 UTC. A truthy value with no readable date (`true`, `1`, an object, other words, a day
+  that does not exist) still confirms the style; no date is made up for it, and a confirmed record (B4,
   `brand_detail.videoStyle.confirmed_at`) says the confirmation date could not be read. An empty string, `0`, `false`
   and null confirm nothing, as in the app.
 - **The brand video style preset** (`video.brand`) holds its style and the frame size it was saved at. A stored size
@@ -652,9 +657,10 @@ with and without competing preferences) gives exactly the package acdc58a0's cod
 `existingStyleReader.test.ts` section 8 asserts equality. This is not exact backward compatibility for every
 well-formed style. What differs: a video style format's name is now readable in the D28 record (acdc58a0 wrote
 `formats [object Object]`); fields acdc58a0 dropped with no record are now named (the read font's name, caption font,
-caption edge, "same as the text", text box `plain`, identity and logo fields the reader does not know, a preset field
-other than style and size); and a `confirmed_at` that is truthy but not words now confirms the style, as in the app
-(above).
+caption edge, "same as the text", identity and logo fields the reader does not know, a preset field other than style
+and size); a saved text box `plain` is now translated (no background and no shadow) where acdc58a0 recorded it as
+untranslated (no case in `existingStyleCompatCases.ts` has one, so the snapshot did not change); and a `confirmed_at`
+that is truthy but not words now confirms the style, as in the app (above).
 
 Tests: `lib/editingKnowledge/existingStyleReader.test.ts` (the review's reproductions; 640 generated malformed
 `brand_detail`s, each field of `video.sheet`, `video.brand` and `videoStyle` in turn, where every stored field the
@@ -664,6 +670,9 @@ value stay or win over a higher one; the snapshot) and `supabase/tests/editingKn
 confirmed video style with a string palette on a real profile, beside a stored explicit preference).
 
 Known limits, left as they are by this fix:
+
+- **A confirmed video style with no readable date** (`confirmed_at` truthy but not a date) is confirmed with no
+  `confirmedAt`, so it loses a same-rank tie-break to a dated preference.
 
 - **The sheet's approval date.** `sanitizeSheet` (`lib/studioClips/style.ts:170`) dates a sheet with no valid
   `at` now, so the evidence and the source say "approved" today and the package changes from run to run. Fixing it

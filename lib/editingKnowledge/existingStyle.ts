@@ -258,7 +258,9 @@ function textBoxStyle(s: EdlStyle): StyleSpec["typography"] {
     case "dark": return { background: { kind: "box", color: "#000000", opacity: 0.72 } };
     case "light": return { background: { kind: "box", color: "#ffffff", opacity: 0.92 } };
     case "accent": return { background: { kind: "box", color: s.accent } };
-    // "plain" (no shadow, no outline) has no translation: the schema cannot say "no shadow" (D22 below).
+    // "plain" is the Style tab's "None": no box, no outline and no shadow. "none" ("Soft shadow") above leaves the
+    // shadow to the default; "plain" says no shadow (typography.shadow, lib/editingKnowledge/style.ts).
+    case "plain": return { background: { kind: "none" }, shadow: false };
     default: return undefined;
   }
 }
@@ -378,6 +380,16 @@ const said = (v: unknown): boolean => !none(v) && v !== "" && !(Array.isArray(v)
 const appConfirmed = (confirmedAt: unknown): boolean => Boolean(confirmedAt);
 /** A confirmation date usable as evidence (lib/editingKnowledge/evidence.ts observedAt). */
 const isoDate = z.string().datetime({ offset: true });
+/**
+ * The confirmation date as evidence can carry it: an ISO date and time as stored, or a plain ISO date ("2026-11-01"),
+ * which a person reads as that day, taken as 00:00 UTC. Anything else is no readable date (null).
+ */
+const readableDate = (v: unknown): string | null => {
+  if (isoDate.safeParse(v).success) return v as string;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? d.toISOString() : null;
+};
 
 function fromVideoStyle(raw: unknown, workspaceId: string, drops: Drops): ExistingPreference[] {
   if (raw == null) return [];
@@ -393,7 +405,7 @@ function fromVideoStyle(raw: unknown, workspaceId: string, drops: Drops): Existi
   const own_ = vs.sources.filter((s) => isObj(s) && s.from === "own").length;
   // Confirmed exactly when the app says it is saved (appConfirmed); the date is used only when it is a date.
   const isConfirmed = appConfirmed(vs.confirmed_at);
-  const confirmedAt = isConfirmed && isoDate.safeParse(vs.confirmed_at).success ? (vs.confirmed_at as string) : null;
+  const confirmedAt = isConfirmed ? readableDate(vs.confirmed_at) : null;
   if (isConfirmed && !confirmedAt) drops.push({ inventory: "B4", field: `${F}.confirmed_at`, confirmed: true, what: `Video style confirmation date ${quote(vs.confirmed_at)}`, reason: "the app shows this video style as saved (any value here confirms it), so it is used as confirmed, but the value is not a date SOCIA can read, so the confirmation date is not known and none is given", fields: [`${F}.confirmed_at`] });
   // What the person sees and corrects in Settings (the identity) is confirmed once they confirmed it.
   const identityConfidence: Confidence = isConfirmed ? "confirmed" : observedConfidence(own_, 1, own_);
