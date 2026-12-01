@@ -468,11 +468,11 @@ must do that before a run (the runners print the same warning).
 | 5. Positive Competitive Editing Intelligence (2 pairs) | knowledge | 4 | 89,425 | $0.28 | $0.70 | $0.73 |
 | 6. Remaining regression: production case (1 pair) | knowledge | 2 | 46,331 | $0.14 | $0.35 | $0.37 |
 | 6. Remaining regression: creative (21) | creative | 21 | 469,557 | $1.49 | $3.67 | $3.83 |
-| Levels 1 to 5 | both | 47 | 1,054,344 | $3.36 | $8.22 | $8.58 |
+| Levels 1 to 5 | both | 47 | 1,054,344 | $3.34 | $8.22 | $8.58 |
 | Everything | both | 70 | 1,570,232 | $4.99 | $12.25 | $12.77 |
 
 Per call: about $0.07 (low) to $0.17 (high); a request is 21,300 to 24,200 characters, of which the knowledge block
-is 856 to 1,985 (P25.5 added 0 to 287 characters a block; before it, 737 to 1,985). "Most with no retry" is every
+is 856 to 1,985 (P25.5 added 0 to 539 characters a block; before it, 737 to 1,985). "Most with no retry" is every
 call at the guard's worst case (2 characters a token, the whole answer limit used); the runners never retry. If the cut
 is pointed at an Opus model every figure doubles.
 
