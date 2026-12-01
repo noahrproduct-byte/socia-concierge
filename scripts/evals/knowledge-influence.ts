@@ -116,7 +116,7 @@ async function main(): Promise<number> {
       const side = (e: JournalEntry | null) => (e ? { status: e.status, at: e.at, model: e.model, request: e.request, response: e.response, answer: e.data, decisions: ok(e) ? decisionsOf(e.data as Raw) : null, usage: e.usage, usd: e.usd, basis: e.basis, error: e.error } : null);
       return { run, without: side(w), with: side(k), score };
     });
-    return { id: c.id, priority: c.priority, kind: c.kind, library: c.library, brand: BRANDS[brandOf(c)].summary, purpose: c.purpose, mayMoveWhat: c.mayMoveWhat, mustNotMoveWhat: c.mustNotMoveWhat, block: { without: r.without.acct.knowledge ?? null, with: r.with.acct.knowledge ?? null }, runs };
+    return { id: c.id, priority: c.priority, kind: c.kind, library: c.library, brand: BRANDS[brandOf(c)].summary, purpose: c.purpose, mayMoveWhat: c.mayMoveWhat, mustNotMoveWhat: c.mustNotMoveWhat, engineInvariants: (c.engineInvariants ?? []).map((e) => e.says), block: { without: r.without.acct.knowledge ?? null, with: r.with.acct.knowledge ?? null }, runs };
   });
   writeFileSync(out, JSON.stringify({
     writtenAt: new Date().toISOString(), model, price, priceWarning: PRICE_WARNING, budgetUsd: budget, journal, ledger,
@@ -130,8 +130,10 @@ async function main(): Promise<number> {
     if (!run.score) { console.log(`${x.id} (p${x.priority}): not scored (without ${run.without?.status ?? "not sent"}, with ${run.with?.status ?? "not sent"})`); continue; }
     const s = run.score;
     const inf = s.influence.of ? `influence: ${s.influence.moved} moved, ${s.influence.already} already so, ${s.influence.notMoved} not moved, ${s.influence.movedAway} moved away, of ${s.influence.of}` : "no relevant change named";
-    console.log(`${x.id} (p${x.priority}): model guards ${s.verdict}; engine guards ${s.engineVerdict}; ${inf}; differs: ${s.changed.join(", ") || "nothing"} (${s.substance})`);
-    for (const m of s.mustHold.filter((m) => !m.with)) console.log(`   ${m.by} guard "${m.says}": ${m.outcome}`);
+    console.log(`${x.id} (p${x.priority}): guards ${s.verdict}; ${inf}; differs: ${s.changed.join(", ") || "nothing"} (${s.substance})`);
+    for (const m of s.mustHold.filter((m) => !m.with)) console.log(`   guard "${m.says}": ${m.outcome}`);
+    // Engine invariants: recorded, not scored, not a model decision. One that does not hold means the editor changed.
+    for (const e of s.engineInvariants.filter((e) => !e.with || !e.without)) console.log(`   engine invariant (not scored) "${e.says}" did not hold: the editor's steps changed; read the cut`);
   }
   console.log(`\nSpent this run: ${money(report.spentThisRunUsd)}; in all: ${money(report.spentUsd)} of ${money(budget)}.${report.stopped ? `\n${report.stopped}` : ""}`);
   console.log(`Results written to ${out}; journal ${journal}. Read both answers' decisions there, not only this table. One sample per condition says little on its own.`);

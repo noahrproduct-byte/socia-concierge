@@ -21,9 +21,11 @@
 // reads knowledge, so nothing here changes what a cut sends (opportunityEdl.parity.test.ts, cutKnowledge.wiring.test.ts).
 //
 // What is scored: decisions in the model's structured answer (which clip opens and closes, the order, segment
-// lengths, the stated length, on-screen lines, the end card, key words) and, apart and labelled "engine", the cut the
-// editor makes from it (lib/studioClips/server.ts shaped, the default theme, personalizeEdl, asNewCut). Never notes,
-// the post caption or the music line: a case cannot pass because the answer repeats the knowledge's words.
+// lengths, the stated length, on-screen lines, the end card, key words). Never notes, the post caption or the music
+// line: a case cannot pass because the answer repeats the knowledge's words. Apart and never scored: engine invariants,
+// facts about the cut the editor makes from an answer (lib/studioClips/server.ts shaped, the default theme,
+// personalizeEdl, asNewCut). They come from deterministic steps on fixed fixtures, so no model answer can make them
+// fail; they are recorded beside the scores and are not evidence of a model decision.
 
 import type { AccountContext, ClipInput } from "../analysis";
 import type { ClipForEdl, RawEdl } from "../edl";
@@ -407,6 +409,14 @@ export type Check =
 
 export type Statement = { says: string; check: Check };
 
+/**
+ * The cut opens on sentence i of a talking clip: its first segment starts no earlier than the end of the sentence
+ * before (so no part of it, a false start included, is in the opening) and no later than 0.1 s into the sentence's
+ * first word.
+ */
+export const opensOnSentence = (clipId: string, sentences: Sentence[], i: number): Check =>
+  ({ kind: "firstStartsIn", clipId, from: i > 0 ? sentences[i - 1].end : 0, to: sentences[i].start + 0.1 });
+
 export type KnowledgeCase = {
   id: string;
   library: Library;
@@ -432,6 +442,12 @@ export type KnowledgeCase = {
   mayMove: Statement[];
   /** Must hold in the "with" answer; checked in "without" too, so a failure the knowledge did not cause is told apart. */
   mustHold: Statement[];
+  /**
+   * Engine invariants: statements about the cut the editor makes (cutStyle, cut). Deterministic steps on fixed
+   * fixtures decide them, so no answer can make them fail. Recorded for both conditions, never scored, never read as a
+   * model decision.
+   */
+  engineInvariants?: Statement[];
 };
 
 // ------------------------------------------------------------ requests ----
@@ -578,8 +594,8 @@ export function holds(check: Check, raw: RawEdl, ctx: CheckContext = {}): boolea
     case "firstStartsIn": return Boolean(s[0]) && s[0].clipId === check.clipId && s[0].in >= check.from && s[0].in <= check.to;
     case "cutsAtBoundaries": {
       const near = (t: number) => check.boundaries.some((b) => Math.abs(b - t) <= check.tolerance);
-      const mine = s.filter((x) => x.clipId === check.clipId);
-      return mine.length > 0 && mine.every((x) => near(x.in) && near(x.out));
+      // Only what it says: no cut inside a sentence. A cut that does not use the clip breaks no sentence and holds.
+      return s.filter((x) => x.clipId === check.clipId).every((x) => near(x.in) && near(x.out));
     }
     case "lines": return lineHolds(check.check, raw);
     case "cutStyle": {
@@ -673,17 +689,19 @@ export function decisionChanges(without: RawEdl, withK: RawEdl): (keyof Decision
 
 export type MayMoveOutcome = "moved" | "already" | "not moved" | "moved away";
 export type MustHoldOutcome = "held" | "broke with the knowledge" | "failed in both" | "held only with the knowledge";
-export type StatementScore = { says: string; by: "model" | "engine"; without: boolean; with: boolean; outcome: MayMoveOutcome | MustHoldOutcome };
+export type StatementScore = { says: string; without: boolean; with: boolean; outcome: MayMoveOutcome | MustHoldOutcome };
+/** An engine invariant as recorded: whether it held for the cut made from each answer. Never scored. */
+export type InvariantRecord = { says: string; without: boolean; with: boolean };
 
 export type PairScore = {
   id: string;
   /**
-   * pass: every model guard holds with the knowledge. fail: one does not, and it held without (the knowledge broke it).
+   * pass: every guard holds with the knowledge. fail: one does not, and it held without (the knowledge broke it).
    * fail in both: one does not hold in either answer, so the knowledge did not cause it (still a failure to read).
    */
   verdict: "pass" | "fail" | "fail in both";
-  /** The same for the engine guards, apart, so the editor's deterministic steps are never read as the model's. */
-  engineVerdict: "pass" | "fail" | "fail in both" | "none";
+  /** Engine invariants, recorded apart and never scored: the editor's deterministic steps are never read as the model's. */
+  engineInvariants: InvariantRecord[];
   /** may-improve: how many relevant changes moved, of how many. Never a pass or a fail. */
   influence: { moved: number; already: number; notMoved: number; movedAway: number; of: number };
   mayMove: StatementScore[];
@@ -703,21 +721,15 @@ const mustHoldOutcome = (w: boolean, k: boolean): MustHoldOutcome => (k && w ? "
 export function scorePair(c: KnowledgeCase, without: RawEdl, withK: RawEdl, cuts: { without?: () => Edl; with?: () => Edl } = {}): PairScore {
   const memo = (f?: () => Edl) => { let v: Edl | undefined; return f ? () => (v ??= f()) : undefined; };
   const ctxW: CheckContext = { cut: memo(cuts.without) }, ctxK: CheckContext = { cut: memo(cuts.with) };
-  const run = (s: Statement) => ({ says: s.says, by: (isEngine(s.check) ? "engine" : "model") as "model" | "engine", without: holds(s.check, without, ctxW), with: holds(s.check, withK, ctxK) });
+  const run = (s: Statement): InvariantRecord => ({ says: s.says, without: holds(s.check, without, ctxW), with: holds(s.check, withK, ctxK) });
   const mayMove = c.mayMove.map(run).map((r) => ({ ...r, outcome: mayMoveOutcome(r.without, r.with) }));
   const mustHold = c.mustHold.map(run).map((r) => ({ ...r, outcome: mustHoldOutcome(r.without, r.with) }));
-  const verdictOf = (rows: StatementScore[]) => {
-    if (!rows.length) return "none" as const;
-    const failed = rows.filter((r) => !r.with);
-    if (!failed.length) return "pass" as const;
-    return failed.some((r) => r.without) ? ("fail" as const) : ("fail in both" as const);
-  };
-  const model = verdictOf(mustHold.filter((r) => r.by === "model"));
+  const failed = mustHold.filter((r) => !r.with);
   const count = (o: MayMoveOutcome) => mayMove.filter((r) => r.outcome === o).length;
   return {
     id: c.id,
-    verdict: model === "none" ? "pass" : model,
-    engineVerdict: verdictOf(mustHold.filter((r) => r.by === "engine")),
+    verdict: !failed.length ? "pass" : failed.some((r) => r.without) ? "fail" : "fail in both",
+    engineInvariants: (c.engineInvariants ?? []).map(run),
     influence: { moved: count("moved"), already: count("already"), notMoved: count("not moved"), movedAway: count("moved away"), of: mayMove.length },
     mayMove, mustHold, changed: decisionChanges(without, withK), substance: substanceOf(decisionChanges(without, withK)),
   };
@@ -743,16 +755,19 @@ export function caseProblems(c: KnowledgeCase): string[] {
     if (OWNER_OF[id] && OWNER_OF[id] !== brandOf(c)) p(`${id} is in the ${OWNER_OF[id]} brand's library, not this footage's (${brandOf(c)}): retrieval would never read it`);
   }
   if (c.kind === "may-improve" && !c.mayMove.length) p("a may-improve case names at least one relevant change");
-  if ((c.kind === "conflict" || c.kind === "ignore") && !c.mustHold.some((s) => !isEngine(s.check))) p("a conflict or ignore case needs a guard on the model's answer");
+  if ((c.kind === "conflict" || c.kind === "ignore") && !c.mustHold.length) p("a conflict or ignore case needs a guard on the model's answer");
   if ((c.kind === "conflict" || c.kind === "ignore") && c.priority !== 1) p("conflict and ignore cases are priority 1");
   if (c.kind === "may-improve" && c.priority !== 2) p("may-improve cases are priority 2");
   if (c.kind === "production" && c.priority !== 3) p("the production case is priority 3");
-  for (const s of [...c.mayMove, ...c.mustHold]) {
+  const says = [...c.mayMove, ...c.mustHold, ...(c.engineInvariants ?? [])].map((s) => s.says);
+  if (new Set(says).size !== says.length) p("two statements say the same words; each needs its own");
+  for (const s of [...c.mayMove, ...c.mustHold, ...(c.engineInvariants ?? [])]) {
     if (!s.says.trim()) p("a statement without words");
     for (const k of bannedIn(s.check)) p(`"${s.says}" uses ${k}, which this evaluation never scores`);
     try { holds(s.check, { segments: [] }, {}); } catch { p(`"${s.says}" has a check that does not run`); }
   }
-  for (const s of c.mayMove) if (isEngine(s.check)) p(`"${s.says}": a relevant change is the model's; engine statements go in mustHold`);
+  for (const s of [...c.mayMove, ...c.mustHold]) if (isEngine(s.check)) p(`"${s.says}" reads the editor's cut, which no answer can fail on fixed fixtures; put it in engineInvariants, recorded and never scored`);
+  for (const s of c.engineInvariants ?? []) if (!isEngine(s.check)) p(`"${s.says}" reads the model's answer; it is a guard, not an engine invariant`);
   return out;
 }
 

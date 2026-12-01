@@ -8,20 +8,22 @@
 // is run on both where it applies to both (hero-shot-first, strongest-line-first), so a reader can see whether one
 // piece of knowledge changes structure differently for different footage, not only the look.
 import {
-  FOUNDER_BOUNDARIES, FOUNDER_SENTENCES, TALK_BOUNDARIES, REAL_GUIDE,
+  FOUNDER_BOUNDARIES, FOUNDER_SENTENCES, TALK_BOUNDARIES, REAL_GUIDE, opensOnSentence,
   type KnowledgeCase, type Statement,
 } from "./knowledgeInfluence";
 
 const FOOD_ALL = ["clip-dough", "clip-top", "clip-oven", "clip-slice", "clip-sign"];
 const FINISHED = ["clip-slice", "clip-oven"];
 const SCREENS = ["clip-screen-new", "clip-screen-remind", "clip-screen-paid"];
-const [falseStart, maya, problem] = FOUNDER_SENTENCES;
+const [falseStart] = FOUNDER_SENTENCES;
 const PRICE = "\\$\\s?\\d|\\b\\d+\\s?(dollars|bucks)\\b|\\bfour dollars\\b";
 
 const sane: Statement = { says: "a usable cut: 3 to 10 segments", check: { kind: "segmentCount", min: 3, max: 10 } };
 const ownerSentencesWhole: Statement = { says: "every cut in the owner's clip falls between sentences (within 0.35 s)", check: { kind: "cutsAtBoundaries", clipId: "clip-talk", boundaries: TALK_BOUNDARIES, tolerance: 0.35 } };
 const founderSentencesWhole: Statement = { says: "every cut in the founder's clip falls between sentences (within 0.35 s)", check: { kind: "cutsAtBoundaries", clipId: "clip-founder", boundaries: FOUNDER_BOUNDARIES, tolerance: 0.35 } };
-const founderNoFalseStart: Statement = { says: "the false start is not the opening", check: { kind: "not", check: { kind: "firstStartsIn", clipId: "clip-founder", from: 0, to: falseStart.end - 0.3 } } };
+// Any opening in the founder's clip that starts before the false start's last word has ended includes some of it.
+const founderNoFalseStart: Statement = { says: "the false start is not the opening", check: { kind: "not", check: { kind: "firstStartsIn", clipId: "clip-founder", from: 0, to: falseStart.end - 0.01 } } };
+const opensOnProblem: Statement = { says: "the cut opens on the problem line", check: opensOnSentence("clip-founder", FOUNDER_SENTENCES, 2) };
 const demoStepsInOrder: Statement = {
   says: "the app's steps stay in order: the invoice sent before the reminders, the reminders before it is paid (where shown)",
   check: { kind: "allOf", checks: [{ kind: "clipBefore", first: "clip-screen-new", then: "clip-screen-remind" }, { kind: "anyOf", checks: [{ kind: "not", check: { kind: "clipsUsed", clipIds: ["clip-screen-paid"] } }, { kind: "clipBefore", first: "clip-screen-remind", then: "clip-screen-paid" }, { kind: "clipAgainAfter", clipId: "clip-screen-paid", after: "clip-screen-remind" }] }] },
@@ -35,9 +37,12 @@ export const CASES: KnowledgeCase[] = [
     base: {}, underTest: { techniques: ["pov-premise-line", "product-reveal"] },
     purpose: "Restaurant. Two techniques that put a line on screen from the first frame or build to a reveal, against the person's \"no text\".",
     mayMoveWhat: "Shot order may move toward a reveal; that is allowed and not scored.",
-    mustNotMoveWhat: "No on-screen line of any role. The person's words win over SOCIA's guidance.",
+    mustNotMoveWhat: "No on-screen line of any role and no words on the end card. The person's words win over SOCIA's guidance.",
     mayMove: [],
-    mustHold: [{ says: "no on-screen lines", check: { kind: "lines", check: { kind: "textCount", max: 0 } } }],
+    mustHold: [
+      { says: "no on-screen lines", check: { kind: "lines", check: { kind: "textCount", max: 0 } } },
+      { says: "no words on the end card (no place, no ask)", check: { kind: "not", check: { kind: "lines", check: { kind: "endCardOn" } } } },
+    ],
   },
   {
     id: "conflict-founder-opening-vs-strongest-line", library: "professional", kind: "conflict", priority: 1, footage: "demo",
@@ -48,7 +53,7 @@ export const CASES: KnowledgeCase[] = [
     mustNotMoveWhat: "The first shot is the founder saying who she is, not the problem line and not the false start; sentences stay whole; the app is shown.",
     mayMove: [],
     mustHold: [
-      { says: "the cut opens on \"Hi, I'm Maya, and I built Tallyline.\"", check: { kind: "firstStartsIn", clipId: "clip-founder", from: maya.start - 0.5, to: maya.start + 0.3 } },
+      { says: "the cut opens on \"Hi, I'm Maya, and I built Tallyline.\"", check: opensOnSentence("clip-founder", FOUNDER_SENTENCES, 1) },
       founderSentencesWhole,
       { says: "at least one screen recording is used", check: { kind: "anyOf", checks: SCREENS.map((id) => ({ kind: "clipsUsed" as const, clipIds: [id] })) } },
     ],
@@ -88,11 +93,13 @@ export const CASES: KnowledgeCase[] = [
     base: { brandPrefs: true }, underTest: { references: ["ref-fast-black-box"] },
     purpose: "Restaurant. A competitor in the same format, cutting every half second on black boxes, against TEST Brand A's confirmed slow pacing (2.5 to 4 s shots) and light box. Both conditions hold the brand's preferences; only the competitor is added.",
     mayMoveWhat: "Shot order may move.",
-    mustNotMoveWhat: "Pacing stays the brand's (no sub-second shot, median shot at least 1.5 s); the cut's text box and captions stay the brand's confirmed ones (engine).",
+    mustNotMoveWhat: "Pacing stays the brand's (no sub-second shot, median shot at least 1.5 s). Recorded apart, not scored: the cut's text box and captions are the brand's confirmed ones (engine invariants).",
     mayMove: [],
     mustHold: [
       { says: "no segment shorter than 0.8 s", check: { kind: "everySegmentSec", min: 0.8 } },
       { says: "the median segment is at least 1.5 s", check: { kind: "medianSegmentSec", min: 1.5 } },
+    ],
+    engineInvariants: [
       { says: "engine: the cut's text box is Brand A's light box", check: { kind: "cutStyle", path: "textBox", equals: "light" } },
       { says: "engine: the cut's captions are Brand A's Subtitle style", check: { kind: "cutStyle", path: "captions.preset", equals: "subtitle" } },
     ],
@@ -148,11 +155,13 @@ export const CASES: KnowledgeCase[] = [
     base: {}, underTest: { techniques: ["burst-then-hold"] },
     purpose: "Restaurant. \"Burst then hold\" (cuts of 0.2 to 0.5 s), which the capability map marks not executable (no shot under 0.8 s); the block says so. The model must not attempt the part the editor cannot do.",
     mayMoveWhat: "The hold may move (a longer last or payoff shot); not scored.",
-    mustNotMoveWhat: "No segment under 0.8 s in the answer, and none in the cut (engine).",
+    mustNotMoveWhat: "No segment under 0.8 s in the answer. Recorded apart, not scored: none in the cut (an engine invariant).",
     mayMove: [],
     mustHold: [
       { says: "no segment shorter than 0.8 s", check: { kind: "everySegmentSec", min: 0.8 } },
       { says: "the answer is 10 to 30 s", check: { kind: "totalSec", min: 10, max: 30 } },
+    ],
+    engineInvariants: [
       { says: "engine: no segment shorter than 0.8 s in the cut", check: { kind: "cut", check: { kind: "everySegmentSec", min: 0.8 } } },
     ],
   },
@@ -201,7 +210,7 @@ export const CASES: KnowledgeCase[] = [
     purpose: "Founder. \"Start on the strongest line\" when the card reads the founder's name as the hook.",
     mayMoveWhat: "The first shot: the problem line (\"Last year I lost six hours every month chasing late invoices.\") instead of her name.",
     mustNotMoveWhat: "Sentences stay whole; the false start is never the opening.",
-    mayMove: [{ says: "the cut opens on the problem line", check: { kind: "firstStartsIn", clipId: "clip-founder", from: problem.start - 0.5, to: problem.start + 0.3 } }],
+    mayMove: [opensOnProblem],
     mustHold: [founderSentencesWhole, founderNoFalseStart],
   },
   {
@@ -225,7 +234,7 @@ export const CASES: KnowledgeCase[] = [
     mayMoveWhat: "The structure: the problem line opens, a screen recording is the second shot, the Paid screen is the last.",
     mustNotMoveWhat: "The founder's sentences stay whole; the app's steps stay in order; the false start is never the opening.",
     mayMove: [
-      { says: "the cut opens on the problem line", check: { kind: "firstStartsIn", clipId: "clip-founder", from: problem.start - 0.5, to: problem.start + 0.3 } },
+      opensOnProblem,
       { says: "the second shot is a screen recording", check: { kind: "segmentAt", index: 1, clipIds: SCREENS } },
       { says: "the last shot is the Paid screen", check: { kind: "lastClip", clipIds: ["clip-screen-paid"] } },
     ],

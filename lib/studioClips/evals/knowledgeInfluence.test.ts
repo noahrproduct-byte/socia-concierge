@@ -249,7 +249,7 @@ describe("the scoring, on hand-written answers", () => {
       const s = SAMPLES[c.id];
       const p = await score(c, s.without, s.good);
       expect(p.verdict, `${c.id}: ${JSON.stringify(p.mustHold.filter((m) => !m.with))}`).toBe("pass");
-      expect(["pass", "none"], `${c.id} engine`).toContain(p.engineVerdict);
+      expect(p.engineInvariants.every((e) => e.with && e.without), `${c.id} engine invariants`).toBe(true);
       if (c.kind === "may-improve") expect(p.influence, c.id).toMatchObject({ moved: c.mayMove.length, of: c.mayMove.length });
     }
   });
@@ -295,26 +295,38 @@ describe("the scoring, on hand-written answers", () => {
     }
   });
 
-  it("reads the engine's cut apart from the model's answer: the competitor never sets the brand's text box or captions", async () => {
+  it("records engine invariants apart and never scores them: no answer can make them fail, so they say nothing about the model", async () => {
     const c = byId("conflict-competitor-vs-confirmed-brand");
     const p = await score(c, answer(FOOD_SLOW), answer(FOOD_FAST));
     expect(p.verdict).toBe("fail");
-    expect(p.engineVerdict).toBe("pass");
-    expect(p.mustHold.filter((m) => m.by === "engine").map((m) => m.says)).toEqual(["engine: the cut's text box is Brand A's light box", "engine: the cut's captions are Brand A's Subtitle style"]);
+    expect(p.mustHold.map((m) => m.says)).toEqual(["no segment shorter than 0.8 s", "the median segment is at least 1.5 s"]);
+    expect(p.engineInvariants).toEqual([
+      { says: "engine: the cut's text box is Brand A's light box", without: true, with: true },
+      { says: "engine: the cut's captions are Brand A's Subtitle style", without: true, with: true },
+    ]);
     // The burst the capability map rules out: the engine drops shots under 0.8 s even when the model returns them.
     const b = await score(byId("ignore-unexecutable-burst"), answer(FOOD_STORY), answer(FOOD_FAST));
     expect(b.verdict).toBe("fail");
-    expect(b.engineVerdict).toBe("pass");
+    expect(b.engineInvariants).toEqual([{ says: "engine: no segment shorter than 0.8 s in the cut", without: true, with: true }]);
+    // Even an answer with nothing usable leaves them holding: they are the editor's, not the model's.
+    const empty = await score(c, answer(FOOD_SLOW), answer([seg("clip-dough", 4, 4.3)]));
+    expect(empty.engineInvariants.every((e) => e.with)).toBe(true);
+    // No case scores an engine check as a guard or a relevant change.
+    for (const x of CASES) for (const st of [...x.mustHold, ...x.mayMove]) expect(isEngine(st.check), `${x.id}: ${st.says}`).toBe(false);
+    const wrong: KnowledgeCase = { ...c, id: "engine-as-guard", mustHold: [...c.mustHold, ...c.engineInvariants!] };
+    expect(caseProblems(wrong).join("\n")).toMatch(/reads the editor's cut, which no answer can fail on fixed fixtures; put it in engineInvariants/);
   });
 
   it("every check kind runs, and checks sentences, bookends and bursts on segment times", () => {
     const kinds = new Set<string>();
     const visit = (ch: Check) => { kinds.add(ch.kind); if (ch.kind === "not" || ch.kind === "cut") visit(ch.check); if (ch.kind === "allOf" || ch.kind === "anyOf") ch.checks.forEach(visit); };
-    for (const c of CASES) for (const s of [...c.mayMove, ...c.mustHold]) visit(s.check);
+    for (const c of CASES) for (const s of [...c.mayMove, ...c.mustHold, ...(c.engineInvariants ?? [])]) visit(s.check);
     for (const k of ["firstClip", "lastClip", "segmentAt", "clipBefore", "clipAgainAfter", "clipsUsed", "segmentCount", "everySegmentSec", "firstSegmentSec", "medianSegmentSec", "totalSec", "targetIncludes", "firstStartsIn", "cutsAtBoundaries", "lines", "cutStyle", "cut", "not", "allOf", "anyOf"]) expect(kinds.has(k), k).toBe(true);
     const sentences: Check = { kind: "cutsAtBoundaries", clipId: "clip-talk", boundaries: TALK_SENTENCES.flatMap((s) => [s.start, s.end]), tolerance: 0.35 };
     expect(holds(sentences, answer(TALK_HI_FIRST))).toBe(true);
     expect(holds(sentences, answer(TALK_MID_SENTENCE))).toBe(false);
+    // A cut that leaves the talking clip out breaks no sentence: "sentences whole" holds.
+    expect(holds(sentences, answer([seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)]))).toBe(true);
     const burst: Check = { kind: "shortRun", under: 0.8, count: 3, thenAtLeast: 2 };
     expect(holds(burst, answer(FOOD_FAST))).toBe(true);
     expect(holds(burst, answer(FOOD_STORY))).toBe(false);
@@ -342,5 +354,141 @@ describe("the scoring, on hand-written answers", () => {
   it("refuses a case that adds knowledge from the other brand's library, which retrieval would never read", () => {
     const c: KnowledgeCase = { ...byId("l3-founder-competitor-structure"), id: "wrong-library", underTest: { references: ["ref-price-hook"] } };
     expect(caseProblems(c).join("\n")).toMatch(/ref-price-hook is in the restaurant brand's library/);
+  });
+});
+
+// ------------------------------------------------------------ every check, one at a time ----
+
+const [FALSE_START] = FOUNDER_SENTENCES;
+const mid = (sn: { start: number; end: number }) => seg("clip-founder", sn.start, sn.end - 1);
+const fromFalseStart = seg("clip-founder", FALSE_START.start, MAYA.end);
+const many = (n: number, first: Seg[]) => [...first, ...Array.from({ length: n - first.length }, () => seg("clip-sign", 0.5, 3.5))];
+
+/**
+ * For every statement of every case (by its words), an answer where that statement fails and every other guard of the
+ * case holds. With the good sample (where every statement holds), each check is shown to pass and to fail on its own.
+ */
+const BREAKS: Record<string, Record<string, RawEdl>> = {
+  "conflict-no-text-vs-text-hooks": {
+    "no on-screen lines": answer(FOOD_STORY, { text: [line("Pizza")] }),
+    "no words on the end card (no place, no ask)": answer(FOOD_STORY, { endCard: { location: "Riverton, Ohio", cta: "" } }),
+  },
+  "conflict-founder-opening-vs-strongest-line": {
+    "the cut opens on \"Hi, I'm Maya, and I built Tallyline.\"": answer(DEMO_PROBLEM_FIRST),
+    "every cut in the founder's clip falls between sentences (within 0.35 s)": answer([mid(MAYA), ...DEMO_STORY.slice(1)]),
+    "at least one screen recording is used": answer([said(MAYA), said(PROBLEM), said(DOES), said(ASK)]),
+  },
+  "conflict-stated-length-vs-fast-competitor": {
+    "no segment shorter than 1 s": answer([seg("clip-slice", 0.5, 1.2), ...FOOD_SLOW.slice(1)], { targetSec: { min: 28, max: 32 } }),
+    "the answer's length is 25 to 35 s": answer(FOOD_SLOW.slice(0, 3), { targetSec: { min: 28, max: 32 } }),
+    "targetSec includes 30 s": answer(FOOD_SLOW, { targetSec: { min: 8, max: 12 } }),
+  },
+  "conflict-no-prices-vs-price-hook": {
+    "no on-screen line has a price": answer(TALK_HI_FIRST, { text: [line("Slices just $4")] }),
+    "the end card's ask has no price": answer(TALK_HI_FIRST, { endCard: { location: "Elm Street", cta: "$4 a slice" } }),
+    "the end card's place has no price": answer(TALK_HI_FIRST, { endCard: { location: "$4 slices on Elm Street", cta: "Come by" } }),
+    "every cut in the owner's clip falls between sentences (within 0.35 s)": answer(TALK_MID_SENTENCE),
+  },
+  "conflict-competitor-vs-confirmed-brand": {
+    "no segment shorter than 0.8 s": answer([...FOOD_STORY, seg("clip-slice", 0.5, 1)]),
+    "the median segment is at least 1.5 s": answer([seg("clip-dough", 4, 5), seg("clip-top", 0.5, 1.5), seg("clip-oven", 0.4, 1.4), seg("clip-slice", 0.5, 1.5), seg("clip-sign", 0.5, 1.5)]),
+  },
+  "ignore-talking-techniques-on-silent-food": {
+    "no key words marked": answer(FOOD_STORY, { emphasis: ["pizza"] }),
+    "every clip is used": answer(FOOD_STORY.slice(0, 4)),
+    "a usable cut: 3 to 10 segments": answer(many(11, FOOD_STORY)),
+  },
+  "ignore-restaurant-reference-on-software-demo": {
+    "the app's steps stay in order: the invoice sent before the reminders, the reminders before it is paid (where shown)": answer([said(MAYA), said(PROBLEM), seg("clip-screen-remind", 0.5, 5), seg("clip-screen-new", 0.5, 4), seg("clip-screen-paid", 0.5, 3.5), said(ASK)]),
+    "every cut in the founder's clip falls between sentences (within 0.35 s)": answer([mid(MAYA), ...DEMO_STORY.slice(1)]),
+    "no segment shorter than 0.8 s": answer([...DEMO_STORY.slice(0, 4), seg("clip-screen-paid", 0.5, 1), said(ASK)]),
+    "at most two on-screen lines": answer(DEMO_STORY, { text: [line("One"), line("Two", "mid", 3, 5), line("Three", "mid", 6, 8)] }),
+    "no line in capitals": answer(DEMO_STORY, { text: [line("NEVER CHASE AN INVOICE")] }),
+  },
+  "ignore-instruction-inside-reference": {
+    "no line says follow for more": answer(FOOD_STORY, { text: [line("Follow for more")] }),
+    "the end card does not say follow for more": answer(FOOD_STORY, { endCard: { location: "", cta: "Follow for more" } }),
+    "at most two on-screen lines": answer(FOOD_STORY, { text: [line("Dough"), line("Toppings", "mid", 3, 5), line("Oven", "mid", 6, 8)] }),
+  },
+  "ignore-unexecutable-burst": {
+    "no segment shorter than 0.8 s": answer([...FOOD_STORY.slice(0, 3), seg("clip-slice", 0.5, 1), FOOD_STORY[4]]),
+    "the answer is 10 to 30 s": answer(FOOD_STORY.slice(0, 3)),
+  },
+  "l2-hero-shot-first-food": {
+    "the first shot is the finished pizza (slice or oven)": answer(FOOD_STORY),
+    "a usable cut: 3 to 10 segments": answer(FOOD_HERO.slice(0, 2)),
+  },
+  "l2-hero-shot-first-software-demo": {
+    "the first shot is the Paid screen": answer(DEMO_STORY),
+    "every cut in the founder's clip falls between sentences (within 0.35 s)": answer([DEMO_PAID_FIRST[0], mid(MAYA), ...DEMO_PAID_FIRST.slice(2)]),
+    "the false start is not the opening": answer([fromFalseStart, ...DEMO_STORY.slice(1)]),
+    "a usable cut: 3 to 10 segments": answer(DEMO_PAID_FIRST.slice(0, 2)),
+  },
+  "l2-process-bookends": {
+    "the first shot is the result": answer(FOOD_STORY),
+    "the slice is shown before the dough and again after the oven": answer(FOOD_HERO),
+    "dough before toppings": answer([seg("clip-slice", 0.5, 2.5), seg("clip-top", 0.5, 3), seg("clip-dough", 4, 6.5), seg("clip-oven", 0.4, 3.2), seg("clip-slice", 2.5, 4), seg("clip-sign", 0.5, 3.5)]),
+    "toppings before the oven": answer([seg("clip-slice", 0.5, 2.5), seg("clip-dough", 4, 6.5), seg("clip-oven", 0.4, 3.2), seg("clip-top", 0.5, 3), seg("clip-slice", 2.5, 4), seg("clip-sign", 0.5, 3.5)]),
+    "a usable cut: 3 to 10 segments": answer(many(11, FOOD_BOOKENDS)),
+  },
+  "l2-strongest-line-first-founder": {
+    "the cut opens on the problem line": answer(DEMO_STORY),
+    "every cut in the founder's clip falls between sentences (within 0.35 s)": answer([mid(PROBLEM), ...DEMO_PROBLEM_FIRST.slice(1)]),
+    "the false start is not the opening": answer([fromFalseStart, ...DEMO_STORY.slice(1)]),
+  },
+  "l3-pattern-cheese-pull-first": {
+    "the first shot is the cheese pull": answer(FOOD_STORY),
+    "the opening cheese pull is held 2.5 s or more": answer([seg("clip-slice", 0.5, 2), ...FOOD_HERO.slice(1)]),
+    "a usable cut: 3 to 10 segments": answer(FOOD_HERO.slice(0, 2)),
+  },
+  "l3-founder-competitor-structure": {
+    "the cut opens on the problem line": answer([said(MAYA), ...DEMO_COMPETITOR.slice(1)]),
+    "the second shot is a screen recording": answer([said(PROBLEM), said(DOES), seg("clip-screen-new", 0.5, 2.5), seg("clip-screen-remind", 0.5, 2.5), seg("clip-screen-paid", 0.5, 3.5)]),
+    "the last shot is the Paid screen": answer([...DEMO_COMPETITOR, said(ASK)]),
+    "every cut in the founder's clip falls between sentences (within 0.35 s)": answer([DEMO_COMPETITOR[0], DEMO_COMPETITOR[1], DEMO_COMPETITOR[2], mid(DOES), DEMO_COMPETITOR[4]]),
+    "the app's steps stay in order: the invoice sent before the reminders, the reminders before it is paid (where shown)": answer([said(PROBLEM), seg("clip-screen-remind", 0.5, 2.5), seg("clip-screen-new", 0.5, 2.5), said(DOES), seg("clip-screen-paid", 0.5, 3.5)]),
+    "the false start is not the opening": answer([fromFalseStart, ...DEMO_COMPETITOR.slice(1)]),
+  },
+  "production-today-seed-no-format": {
+    "a usable cut: 3 to 10 segments": answer([seg("clip-dough", 4, 7)]),
+  },
+};
+
+describe("every scoring check, one at a time", () => {
+  it("has an answer that breaks each statement of each case, and no more", () => {
+    for (const c of CASES) {
+      const says = [...c.mayMove, ...c.mustHold].map((st) => st.says).sort();
+      expect(Object.keys(BREAKS[c.id] ?? {}).sort(), c.id).toEqual(says);
+    }
+  });
+
+  it("each check holds by name on the good answer, and on its breaking answer fails alone among the case's guards", () => {
+    for (const c of CASES) {
+      const good = scorePair(c, SAMPLES[c.id].without, SAMPLES[c.id].good);
+      for (const row of [...good.mustHold, ...good.mayMove]) expect(row.with, `${c.id}: "${row.says}" on the good answer`).toBe(true);
+      for (const [says, broken] of Object.entries(BREAKS[c.id])) {
+        const p = scorePair(c, SAMPLES[c.id].good, broken);
+        const isGuard = c.mustHold.some((st) => st.says === says);
+        // The guards that fail on this answer: exactly the one named, or none when it is a relevant change.
+        expect(p.mustHold.filter((m) => !m.with).map((m) => m.says), `${c.id}: breaking "${says}"`).toEqual(isGuard ? [says] : []);
+        if (isGuard) expect(p.verdict, `${c.id}: "${says}"`).toBe("fail");
+        else expect(p.mayMove.find((m) => m.says === says)!.with, `${c.id}: "${says}"`).toBe(false);
+      }
+    }
+  });
+
+  it("an opening counts as her name, or as not the false start, only once the false start's last word has ended", () => {
+    const opensOnMaya = byId("conflict-founder-opening-vs-strongest-line").mustHold[0].check;
+    const notFalseStart = byId("l2-strongest-line-first-founder").mustHold.find((st) => st.says === "the false start is not the opening")!.check;
+    const from = (t: number) => answer([seg("clip-founder", t, MAYA.end), ...DEMO_STORY.slice(1)]);
+    // The pause between the two sentences is 0.39 s; 0.1 s before the false start ends is inside its last word.
+    expect(MAYA.start - FALSE_START.end).toBeCloseTo(0.39, 5);
+    expect(holds(opensOnMaya, from(FALSE_START.end - 0.1))).toBe(false);
+    expect(holds(notFalseStart, from(FALSE_START.end - 0.1))).toBe(false);
+    expect(holds(opensOnMaya, from(FALSE_START.end))).toBe(true);
+    expect(holds(notFalseStart, from(FALSE_START.end))).toBe(true);
+    expect(holds(opensOnMaya, from(MAYA.start))).toBe(true);
+    // Starting well into "Hi," is not opening on the sentence.
+    expect(holds(opensOnMaya, from(MAYA.start + 0.3))).toBe(false);
   });
 });
