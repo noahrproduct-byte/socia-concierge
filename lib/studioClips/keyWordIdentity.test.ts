@@ -211,10 +211,13 @@ describe("key-word highlighting: nothing this PR adds tells the person about key
   it("no reply or note from any path mentions key words or highlighting unless main's did", () => {
     for (const n of names) expect(keyWordNotes(branch[n]), n).toEqual(keyWordNotes(main.scenarios[n]));
   });
-  it("the only new sentences about key words or highlighting are instructions to the model and the eval's own cases, never shown", () => {
+  it("the only new sentences about key words or highlighting are instructions to the model, the eval's own cases, and one of main's sentences shortened", () => {
     const now = changedFileStrings(root);
     const added = Object.fromEntries(Object.entries(now).map(([f, list]) => [f, list.filter((s) => !(main.strings[f] ?? []).includes(s))]).filter(([, l]) => l.length));
     expect(Object.keys(added).sort()).toEqual([
+      // The Themes panel's house-style line: main's sentence with the opening-line promise taken out (hook themes no
+      // longer write a line). Its words about captions and the key word are main's, unchanged.
+      "components/studio/ThemesPanel.tsx",
       // BRIEF_CUT_RULES, the editing model's brief.
       "lib/studioClips/analysis.ts",
       // The creative-properties eval: paid model checks run by hand (scripts/evals), never in the app.
@@ -225,6 +228,9 @@ describe("key-word highlighting: nothing this PR adds tells the person about key
       // SYSTEM, the model that reads an account's look (the sentence gained weight and width; the key-word part is main's).
       "lib/videoStyleLoad.ts",
     ]);
+    const HOUSE = "Every theme keeps to the house style: captions a few words at a time with the key word coloured, the ask in the post text, and cuts by default outside the fast themes.";
+    expect(added["components/studio/ThemesPanel.tsx"]).toEqual([HOUSE]);
+    expect((main.strings["components/studio/ThemesPanel.tsx"] ?? []).map((s: string) => s.replace(" a line on screen from the first second,", ""))).toContain(HOUSE);
     expect(added["lib/studioClips/analysis.ts"]).toEqual(["- Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others."]);
     expect(added["lib/studioClips/instructModel.ts"]).toHaveLength(2);
     for (const s of added["lib/studioClips/instructModel.ts"]) expect(s).toMatch(/^(- \{"op":"caption_style"|Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties)/);

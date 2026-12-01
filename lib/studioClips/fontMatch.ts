@@ -229,7 +229,7 @@ function sameFace(hit: Supported, w: ReturnType<typeof weightOf>): FontMatch {
  * weight): "Font" when the face is the editor's by name, "Closest editor font" otherwise. A weight that was picked or
  * read is reported as such, and said not to be drawn yet. Pure.
  */
-const FONT_WHERE = "for new edited videos from a brief, when no brand style is set and no reference video is added";
+const FONT_WHERE = "for new edited videos from a brief, when no brand style or approved style sheet is set and no reference video is added";
 export function fontMatchLine(m: FontMatch): string {
   const face = m.face === "exact" ? `Font ${FONT_WHERE}: ${m.label}.` : `Closest editor font ${FONT_WHERE}: ${m.label}.`;
   if (!m.wanted) return face;

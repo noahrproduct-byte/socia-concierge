@@ -157,7 +157,7 @@ export default function ThemesPanel({ edl, sources, ctx, canEdit, busy, onApply,
       )}
       {compare && <p className="ov-source">{motionOk ? "Point at a theme, or tab to it, to play it." : "Each theme is shown on a frame of your cut."}</p>}
       <p className="ov-source">Picking a theme changes the look only. Re-cut to this theme lets the theme edit the cut as well: the strongest line first, pauses out, its own shot length. Undo takes it back.</p>
-      <p className="ov-source">Every theme keeps to the house style: a line on screen from the first second, captions a few words at a time with the key word coloured, the ask in the post text, and cuts by default outside the fast themes.</p>
+      <p className="ov-source">Every theme keeps to the house style: captions a few words at a time with the key word coloured, the ask in the post text, and cuts by default outside the fast themes.</p>
     </div>
   );
 }

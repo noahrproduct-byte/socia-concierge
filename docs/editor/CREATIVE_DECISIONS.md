@@ -257,10 +257,14 @@ it against main path by path). The model suggests words in `emphasis[]`. On a cu
 really said in the cut, then numbers (digits, prices, number words) and names (a capitalised word mid-sentence), at
 most about one for every six spoken words and never a filler word. The caption style decides whether and how the
 stored words are drawn (`CaptionPage` in `components/studio/remotion/ClipComposition.tsx`): when the cut has stored
-words, each caption page colours one word in the highlight colour, the first on the page that is stored, else the
-first with a digit (`emphasisIndex`, `lib/clipper/emphasis.ts`); the motion styles mark it in their own way
-(`emphasisWord`, `lib/studioClips/captionMotion.ts`). With nothing stored, the Script key word style picks its own word on each page
-(the last strong word, `keyWordOf`) and the others colour none. A new cut takes the Clean theme
+words, a caption page colours one word in the highlight colour, the first on the page that is stored, else the
+first with a digit (`emphasisIndex`, `lib/clipper/emphasis.ts`); a page with neither colours none. The motion
+styles choose their word themselves (`emphasisWord`, `lib/studioClips/captionMotion.ts`): the person's pick for that
+caption, else a stored word on the page, else the last word that carries the line, so they mark a word on every
+page whether or not anything is stored, and Punch Captions and Product Callout draw it in the highlight colour
+(`components/studio/remotion/CaptionMotion.tsx`). With nothing stored, the Script key word style picks its own word
+on each page (the last strong word, `keyWordOf`), the motion styles fall back as just described, and the other
+styles colour none. A new cut takes the Clean theme
 (`DEFAULT_THEME_ID`, `lib/studioClips/themes/clean.json`), whose classic captions draw the stored words in
 `#ffd60a`; a brand preset keeps its own caption style and colour. In the editor the "Highlight the key words"
 switch (`components/studio/ClipBuilder.tsx`) clears the stored words, or stores `pickEmphasis`'s numbers and names.
