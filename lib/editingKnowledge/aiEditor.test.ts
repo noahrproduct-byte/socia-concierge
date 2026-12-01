@@ -35,7 +35,7 @@ import { BLOCK_HEADING, BLOCK_MAX, SECTION, editingContextBlock } from "./contex
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, cutRequest, knowledgeForCut } from "./cut";
 import { keyWordsRule, personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext, type RetrievalDeps } from "./retrieve";
-import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, ref, seen, stated } from "./testFixtures";
+import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps, listedTestOwner, pref, ref, seen, stated } from "./testFixtures";
 import type { EditingContextPackage } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -106,14 +106,14 @@ describe("EDITING_KNOWLEDGE", () => {
 
   it("on with a padded value (' 1 ') reads the libraries", async () => {
     vi.stubEnv("EDITING_KNOWLEDGE", " 1 ");
-    expect(await knowledgeForCut(args(WS_A), both())).not.toBeNull();
+    expect(await knowledgeForCut(args(WS_A), both(), { svc: listedTestOwner() })).not.toBeNull();
   });
 
   it("a failure in retrieval never breaks a cut: no knowledge, logged", async () => {
     vi.stubEnv("EDITING_KNOWLEDGE", "1");
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const broken: RetrievalDeps = { ...both(), clock: () => { throw new Error("TEST clock down"); } };
-    expect(await knowledgeForCut(args(WS_A), broken)).toBeNull();
+    expect(await knowledgeForCut(args(WS_A), broken, { svc: listedTestOwner() })).toBeNull();
     expect(log.mock.calls[0].join(" ")).toMatch(/editing-knowledge.*TEST clock down/);
   });
 
@@ -122,10 +122,10 @@ describe("EDITING_KNOWLEDGE", () => {
     expect(CUT_RETRIEVAL_TIMEOUT_MS).toBe(1500);
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const stuck: RetrievalDeps = { ...both(), loadReferences: () => new Promise(() => undefined) };
-    expect(await knowledgeForCut(args(WS_A), stuck, { timeoutMs: 20 })).toBeNull();
+    expect(await knowledgeForCut(args(WS_A), stuck, { timeoutMs: 20, svc: listedTestOwner() })).toBeNull();
     expect(log.mock.calls[0].join(" ")).toMatch(/longer than 20 ms; the cut is made without it/);
     // Under the limit it answers as usual.
-    expect(await knowledgeForCut(args(WS_A), both(), { timeoutMs: 1000 })).not.toBeNull();
+    expect(await knowledgeForCut(args(WS_A), both(), { timeoutMs: 1000, svc: listedTestOwner() })).not.toBeNull();
   });
 
   it("the brief's parts go to retrieval as the cut holds them, with a reference added to what the person chose", () => {
@@ -153,7 +153,7 @@ describe("EDITING_KNOWLEDGE", () => {
 describe("Test I / demonstration 7: what the AI editor's model call receives for TEST Brand A and TEST Brand B", () => {
   async function forBrand(ws: string) {
     vi.stubEnv("EDITING_KNOWLEDGE", "1");
-    const k = (await knowledgeForCut(args(ws), both()))!;
+    const k = (await knowledgeForCut(args(ws), both(), { svc: listedTestOwner() }))!;
     expect(k).not.toBeNull();
     const text = await sentText({ ...FIXTURE_ACCT, knowledge: k.block });
     return { k, text, block: k.block };

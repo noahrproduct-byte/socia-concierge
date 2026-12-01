@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import PageHeader from "@/components/PageHeader";
 import EditingKnowledgeView from "@/components/admin/EditingKnowledgeView";
 import { adminPageAccess, loadEditingKnowledgeAdmin, parseAdminInputs } from "@/lib/editingKnowledge/admin";
-import { editingKnowledgeOn } from "@/lib/editingKnowledge/flag";
+import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 
 export const metadata = { title: "Editing knowledge | SOCIA" };
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export default async function EditingKnowledgePage({ searchParams }: { searchPar
   return (
     <>
       <PageHeader title="Editing knowledge" sub="The AI editor's three libraries, what the editor can do, and what is retrieved for an editing request and why. Read only. Only admins see this page." />
-      <EditingKnowledgeView view={view} inputs={inputs} problems={problems} flagOn={editingKnowledgeOn()} />
+      <EditingKnowledgeView view={view} inputs={inputs} problems={problems} flagOn={editingKnowledgeMasterOn()} />
     </>
   );
 }

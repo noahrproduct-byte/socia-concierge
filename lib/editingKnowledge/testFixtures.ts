@@ -66,3 +66,32 @@ export function deps(o: { prefs?: Preference[]; refs?: ReferenceVideo[]; pattern
     today: () => new Date("2026-11-29T12:00:00.000Z"),
   };
 }
+
+/**
+ * A stand-in for the service-role client, for the account list check only (flag.ts editingKnowledgeFor): `brands` maps
+ * a workspace id to its owner, `listed` is public.editing_knowledge_accounts. `reads` records every table read.
+ */
+export function rolloutClient(o: { listed: string[]; brands: Record<string, string>; fail?: "workspaces" | "editing_knowledge_accounts" }) {
+  const reads: string[] = [];
+  return {
+    reads,
+    from(table: string) {
+      reads.push(table);
+      const eqs: Record<string, unknown> = {};
+      const q = {
+        select: () => q,
+        eq: (c: string, v: unknown) => { eqs[c] = v; return q; },
+        maybeSingle: async () => {
+          if (o.fail === table) return { data: null, error: { message: `TEST ${table} unreadable` } };
+          if (table === "workspaces") { const owner = o.brands[eqs.id as string]; return { data: owner ? { owner_id: owner } : null, error: null }; }
+          if (table === "editing_knowledge_accounts") return { data: o.listed.includes(eqs.user_id as string) ? { user_id: eqs.user_id } : null, error: null };
+          throw new Error(`rolloutClient: no table ${table}`);
+        },
+      };
+      return q;
+    },
+  };
+}
+
+/** The owner the cut tests use ("u-test") with both TEST brands, on the list. */
+export const listedTestOwner = () => rolloutClient({ listed: ["u-test"], brands: { [WS_A]: "u-test", [WS_B]: "u-test" } });

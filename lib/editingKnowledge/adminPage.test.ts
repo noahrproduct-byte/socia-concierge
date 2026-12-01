@@ -44,6 +44,15 @@ describe("who may open the page", () => {
     expect(src.indexOf("loadEditingKnowledgeAdmin(")).toBeGreaterThan(check);
     expect(src.indexOf("createServiceClient(")).toBeGreaterThan(check);
   });
+
+  it("the page shows the master switch, and the view says for the brand inspected whether it is on and why (flag.ts)", () => {
+    const page = readFileSync(join(process.cwd(), "app/(app)/admin/editing-knowledge/page.tsx"), "utf8");
+    expect(page).toContain("flagOn={editingKnowledgeMasterOn()}");
+    const view = readFileSync(join(process.cwd(), "components/admin/EditingKnowledgeView.tsx"), "utf8");
+    expect(view).toContain("{brand.access.on ? \"on\" : \"off\"}");
+    expect(view).toContain("{brand.access.why}");
+    expect(view).toContain("brand.listed.ok");
+  });
 });
 
 const omission = (over: Partial<BudgetOmission>): BudgetOmission => ({

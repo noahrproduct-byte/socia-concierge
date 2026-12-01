@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   deps: null as RetrievalDeps | null,
   seen: [] as CutKnowledgeArgs[],
   got: [] as (CutKnowledge | null)[],
+  rollout: null as unknown,
 }));
 
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -36,7 +37,9 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
     knowledgeForCut: async (a: CutKnowledgeArgs, _d?: unknown, o?: { timeoutMs?: number }) => {
       h.seen.push(a);
       const deps = h.deps ? { ...h.deps, loadPatterns: () => { patternScopes.push(a.patternScope ?? null); return h.deps!.loadPatterns(); } } : null;
-      const k = await real.knowledgeForCut(a, deps, o);
+      // The account list (lib/editingKnowledge/flag.ts): unless a test sets h.rollout, the cut's owner owns the brand and is listed.
+      const { rolloutClient } = await import("@/lib/editingKnowledge/testFixtures");
+      const k = await real.knowledgeForCut(a, deps, { ...o, svc: h.rollout ?? rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
       h.got.push(k);
       return k;
     },
@@ -52,7 +55,7 @@ import type { BriefParts } from "./briefParts";
 import { BLOCK_HEADING, INTRO, INTRO_NO_KEY_WORDS, KEY_WORDS_LINE, contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
 import { everyItem as everyItemOf } from "@/lib/editingKnowledge/budgetChecks";
-import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
+import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, rolloutClient as rolloutFixture, stated } from "@/lib/editingKnowledge/testFixtures";
 import { DEFAULT_STYLE, captionEdgeDrawn } from "./style";
 import type { AccountContext } from "./analysis";
 import type { Edl } from "./types";
@@ -125,7 +128,7 @@ beforeEach(() => {
   h.create.mockReset();
   h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
   h.deps = deps({ prefs: BRAND_A });
-  h.seen.length = 0; h.got.length = 0; patternScopes.length = 0;
+  h.seen.length = 0; h.got.length = 0; patternScopes.length = 0; h.rollout = null;
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -272,6 +275,32 @@ describe("the cut functions with EDITING_KNOWLEDGE off", () => {
     const strip = (r: Row) => ({ ...r, updated_at: "(now)" });
     const out = { params: h.create.mock.calls.map((c) => c[0]), saved: [...a.tables.studio_builds, ...b.tables.studio_builds].map(strip) };
     await expect(JSON.stringify(out, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.flag-off.json");
+  });
+});
+
+describe("the cut functions with EDITING_KNOWLEDGE=1 for an account that is not on the list (lib/editingKnowledge/flag.ts)", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("send the model and save exactly what they do with the switch off, while another account is listed", async () => {
+    // OWNER owns WS_A and is not listed; someone else is.
+    h.rollout = rolloutFixture({ listed: ["u-someone-else"], brands: { [WS_A]: OWNER } });
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null, null]);
+    expect(patternScopes).toEqual([]);
+    const strip = (r: Row) => ({ ...r, updated_at: "(now)" });
+    const out = { params: h.create.mock.calls.map((c) => c[0]), saved: [...a.tables.studio_builds, ...b.tables.studio_builds].map(strip) };
+    await expect(JSON.stringify(out, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.flag-off.json");
+  });
+
+  it("a listed account's id given for a brand it does not own reads nothing", async () => {
+    h.rollout = rolloutFixture({ listed: [OWNER], brands: { [WS_A]: "u-someone-else" } });
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null]);
+    expect(sentTexts()[0]).not.toContain(BLOCK_HEADING);
   });
 });
 

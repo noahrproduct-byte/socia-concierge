@@ -15,6 +15,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
 import { existingStylePreferences, patternForLibrary3, type ExistingPreference, type Library3Pattern } from "./existingStyle";
 import { cutRequest } from "./cut";
+import { editingKnowledgeFor, type EditingKnowledgeAccess } from "./flag";
 import { retrieveEditingContext, storeDeps, type RetrievalDeps } from "./retrieve";
 import { listHistory, listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { FORMATS, PLATFORMS, type ContentFormat, type Platform } from "./style";
@@ -75,6 +76,10 @@ const no = (reason: string): Read<never> => ({ ok: false, reason });
 
 export type AdminBrand = {
   workspace: { id: string; name: string; ownerId: string; isDefault: boolean };
+  /** Whether a cut in this brand reads the editing knowledge, and why (flag.ts editingKnowledgeFor, the cut's own check). */
+  access: EditingKnowledgeAccess;
+  /** Whether the brand's owner is on the account list, whatever the master switch says. */
+  listed: Read<boolean>;
   /** What the cut sends as the brand's industry (its niche), and the niche scan scope its patterns are read from. */
   request: Read<{ industry: string | null; patternScope: string }>;
   preferences: Read<Preference[]>;
@@ -227,6 +232,11 @@ async function loadBrand(svc: Supa, inputs: AdminInputs, sequential: boolean): P
   const row = wsRes.data as { id: string; name: string; owner_id: string; is_default: boolean | null; niche?: string | null; brand_detail: unknown } | null;
   if (!row) return no("No workspace has that id.");
   const isDefault = Boolean(row.is_default);
+  // The cut's own decision for this brand, and the list on its own so the page can say an account is ready before the
+  // master switch is on.
+  const access = await editingKnowledgeFor(svc, { ownerId: row.owner_id, wsId: row.id });
+  const listRes = await svc.from("editing_knowledge_accounts").select("user_id").eq("user_id", row.owner_id).maybeSingle();
+  const listed: Read<boolean> = listRes.error ? no(`The account list could not be read: ${listRes.error.message}`) : ok(Boolean(listRes.data));
   const ctx: BrandCtx = { client: svc, ownerId: row.owner_id, workspace: { id: row.id } };
   // The brand's niche scan scope, as lib/context.ts nicheScopeId gives it to the cut.
   const scope = isDefault ? row.owner_id : `${row.owner_id}:${row.id}`;
@@ -265,6 +275,8 @@ async function loadBrand(svc: Supa, inputs: AdminInputs, sequential: boolean): P
   ] as const);
   return ok({
     workspace: { id: row.id, name: row.name, ownerId: row.owner_id, isDefault },
+    access,
+    listed,
     request: industry.ok ? ok({ industry: industry.data, patternScope: scope }) : no(industry.reason),
     preferences: prefs.ok ? ok(prefs.data) : no(prefs.error),
     existing: detail.ok ? ok(existingStylePreferences(detail.data, row.id)) : no(detail.reason),
