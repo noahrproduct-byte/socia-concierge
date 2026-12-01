@@ -529,7 +529,7 @@ retrieval reads; ids for tests too):
 | B1 | lib/studioClips/style.ts:166 | load | Sheet direction: keys and values must match `^[a-z]{2,16}$`; at most 12 | confirmed | nothing | constraint and item |
 | B2 | lib/studioClips/style.ts:161, :167 | load | Sheet notes: each cut to 200, empty ones removed, at most 8 | confirmed | nothing | constraint and item (notes past the 8th, notes over 200) |
 | B3 | lib/studioClips/style.ts:181-199 | load | Brand style: a missing or invalid field is replaced by a default, which existingStyle then carries as explicit, confirmed (not a drop: a substitution) | stated, confirmed | nothing | a defaulted field (nothing stored) is not carried as the person's: left out of the value and the name, counted; a value the person stored that `sanitizeStyle` refuses: constraint and item, by field (2026-12-01); a style that is not an object: constraint and item |
-| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing | as D23; an identity it lets through that is not a set of fields: named (confirmed) or counted (2026-12-01) |
+| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing | as D23; an identity it lets through that is not a set of fields: named (confirmed) or counted (2026-12-01); a truthy `confirmed_at` that is not a date: the style is confirmed (as in the app) and a confirmed record says its date could not be read |
 | B5 | lib/studioClips/style.ts `sanitizeSheet`; existingStyle.ts `readExistingStyle` | load | "Cut every pause" that is not true or false; a field a sheet does not have; `brand_detail.video` that is not an object (2026-12-01) | confirmed | nothing (the reader threw or dropped it) | constraint and item |
 
 Not in this list because they come at or after the conflicts: `retrieve.ts:688` (the conflicts' input:
@@ -622,7 +622,22 @@ that is a number, formats that are not a list, a source that is null, a sheet ch
   no style value, confirmed when the style is confirmed), not lost.
 - **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
   text box `plain` (the schema cannot say "no shadow"), the read font's name, and any identity field the reader
-  does not know. `confirmed_at` that is an empty string confirms nothing (it did not before either, except for D23).
+  does not know, and anything in a logo besides its spot and what it is.
+- **Confirmed means what the app means.** The app shows a video style as saved when `confirmed_at` is any truthy value
+  (`components/brand/VideoStyleCard.tsx`, `lib/videoStyleLoad.ts`), and the reader decides it the same way
+  (`existingStyle.ts appConfirmed`). A truthy value that is not a date (`true`, `1`, an object, words that are not an
+  ISO date) still confirms the style; no date is made up for it, and a confirmed record (B4,
+  `brand_detail.videoStyle.confirmed_at`) says the confirmation date could not be read. An empty string, `0`, `false`
+  and null confirm nothing, as in the app.
+- **The brand video style preset** (`video.brand`) holds its style and the frame size it was saved at. A stored size
+  that is not one of the editor's sizes (`lib/studioClips/types.ts ASPECTS`) and any other field of the preset are
+  confirmed records by name (B3).
+- **Measurements of a shape the reader does not expect** (`measured` or `measured.own` not a set of named
+  measurements) are counted (D27) like the other malformed measurements: they are SOCIA's reading, not the person's.
+- **Record names have a length limit.** A stored key shown in a record's name or field is kept as it is up to 120
+  characters and shortened past that (`shown`), and a record's name past 300 characters is shortened, saying how long
+  it was (`named`), so a huge stored key or a long list cannot bloat the package. The full path stays in `fields` for
+  the accounting tests.
 - **The call site** (`retrieve.ts`, `readExistingStyle`): if the reader throws all the same, retrieval goes on
   without the existing style and says so (a `missing_data` constraint and a D1 count with `count: null`), exactly as
   for a library that could not be read. Reason: before, the reader ran outside `load()`'s try/catch, so one bad field
@@ -631,10 +646,15 @@ that is a number, formats that are not a list, a source that is null, a sheet ch
 - `ExistingPreference.fields` and `ExistingDrop.fields` list the stored fields each one accounts for. They are for
   the accounting tests and are not put in the package.
 
-A well-formed saved style gives exactly the package it gave before: `existingStyleCompat.snapshot.json` holds the
-packages acdc58a0's code made for every case in `existingStyleCompatCases.ts` (the well-formed saved styles of the
-existing tests, under four requests, with and without competing preferences), captured by running acdc58a0 on a
-scratch copy; `existingStyleReader.test.ts` section 8 asserts equality.
+Every case in `existingStyleCompatCases.ts` (the well-formed saved styles of the existing tests, under four requests,
+with and without competing preferences) gives exactly the package acdc58a0's code made for it:
+`existingStyleCompat.snapshot.json` holds those packages, captured by running acdc58a0 on a scratch copy, and
+`existingStyleReader.test.ts` section 8 asserts equality. This is not exact backward compatibility for every
+well-formed style. What differs: a video style format's name is now readable in the D28 record (acdc58a0 wrote
+`formats [object Object]`); fields acdc58a0 dropped with no record are now named (the read font's name, caption font,
+caption edge, "same as the text", text box `plain`, identity and logo fields the reader does not know, a preset field
+other than style and size); and a `confirmed_at` that is truthy but not words now confirms the style, as in the app
+(above).
 
 Tests: `lib/editingKnowledge/existingStyleReader.test.ts` (the review's reproductions; 640 generated malformed
 `brand_detail`s, each field of `video.sheet`, `video.brand` and `videoStyle` in turn, where every stored field the
@@ -648,8 +668,9 @@ Known limits, left as they are by this fix:
 - **The sheet's approval date.** `sanitizeSheet` (`lib/studioClips/style.ts:170`) dates a sheet with no valid
   `at` now, so the evidence and the source say "approved" today and the package changes from run to run. Fixing it
   is more than one line in the reader, so it was left.
-- **Saved templates** (`video.templates`) are not read, and the brand video style's size (`video.brand.width`,
-  `height`) is not a style value; neither is recorded.
+- **Saved templates** (`video.templates`) are not read and not recorded. The brand video style's size
+  (`video.brand.width`, `height`) is not a style value; a size that is one of the editor's sizes is not recorded (one
+  that is not is, above).
 - **Superseded or removed preferences** are counted (D32), not named.
 - **The rank question** (where a chosen reference and a named technique rank) is open, above.
 - **The pattern store's other-brand rows** are dropped in the loader (D15) and counted, never named.

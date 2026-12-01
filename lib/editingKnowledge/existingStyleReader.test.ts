@@ -6,10 +6,14 @@
 // never stands over a higher-ranked one. In-memory loaders, no database (the PGlite side is
 // supabase/tests/editingKnowledgeSavedStyle.test.ts), no AI call. Every record is synthetic.
 //
-// Sections 1 to 5 fail on 4f60bb46 (the reader before this fix); section 6 is the backward-compatibility snapshot.
+// Sections 1 to 5 fail on 4f60bb46 (the reader before this fix); section 8 is the backward-compatibility snapshot.
+// Sections 9 to 11 and the extended generator in section 6 fail on e0621160 (the review of PR #444: confirmed_at read
+// as the app reads it, extra logo keys, record name limits, malformed measurements, the preset's size and fields).
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { ASPECTS } from "@/lib/studioClips/types";
 import { leaves, rankIndex } from "./conflicts";
 import { readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { compatPackages } from "./existingStyleCompatCases";
@@ -35,7 +39,7 @@ const run = (detail: unknown, over: Partial<RetrieveInput> = {}, prefs: Preferen
 const constraintFor = (pkg: EditingContextPackage, field: string) => pkg.constraints.filter((c) => c.kind === "missing_data" && c.provenance.entryId === field);
 
 /** A confirmed (or read) video style in lib/videoStyle.ts's shape, every field well formed unless `identity` says otherwise. */
-const videoStyle = (confirmed_at: string | null, identity: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
+const videoStyle = (confirmed_at: unknown, identity: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
   version: 1, read_at: "2026-11-20T00:00:00.000Z", confirmed_at, limitations: [],
   sources: [1, 2, 3].map((i) => ({ id: String(i), from: "own", account: "TEST", permalink: null, thumb: null, views: null, multiple: null, seconds: 20 + i })),
   measured: { own: { seconds: 22, cutsPer10s: 2.5, palette: [] } },
@@ -187,6 +191,10 @@ function rng(seed: number) {
 type Rng = ReturnType<typeof rng>;
 
 const HUGE = `TEST ${"huge ".repeat(20_000)}`;
+/** A stored key far longer than any record name should be (A3). */
+const HUGE_KEY = `TESTkey${"k".repeat(5_000)}`;
+/** confirmed_at values: dates, and truthy and falsy values that are not words or not dates. */
+const CONFIRMED_AT: unknown[] = [AT, "2026-11-01", "yes", "", null, 0, false, true, 1, { at: AT }, [], NaN];
 /** Anything JSON can hold, of no particular shape. */
 function junk(r: Rng, depth = 0): unknown {
   switch (r.int(depth > 1 ? 9 : 12)) {
@@ -229,6 +237,10 @@ function genSheet(r: Rng): unknown {
 function genBrand(r: Rng): unknown {
   if (r.chance(0.08)) return junk(r);
   const b: Record<string, unknown> = { width: 1080, height: 1920 };
+  // The preset's size and fields besides its style and size (A3).
+  if (r.chance(0.15)) put(b, "width", r.pick([undefined, null, 720, "1080", junk(r)]));
+  if (r.chance(0.15)) put(b, "height", r.pick([undefined, null, 1280, "1920", junk(r)]));
+  if (r.chance(0.12)) b[r.pick(["name", "updated", "constructor", HUGE_KEY])] = junk(r);
   if (r.chance(0.1)) { b.style = junk(r); return b; }
   const s: Record<string, unknown> = {};
   put(s, "font", field(r, ["anton", "inter", "kaushan", "serif", "montserrat", "playfair"]));
@@ -259,9 +271,10 @@ function genBrand(r: Rng): unknown {
 
 function genVideoStyle(r: Rng): unknown {
   if (r.chance(0.08)) return junk(r);
-  if (r.chance(0.06)) return { version: 2, ...(r.chance(0.5) ? { confirmed_at: AT } : {}) };
-  const confirmed = r.chance(0.6) ? AT : r.pick([null, junk(r)]);
-  if (r.chance(0.1)) return videoStyle(confirmed as string | null, {}, { identity: r.pick([HUGE, 5, ["TEST"], true]) });
+  if (r.chance(0.06)) return { version: 2, ...(r.chance(0.5) ? { confirmed_at: r.pick(CONFIRMED_AT) } : {}) };
+  // confirmed_at: a date, nothing, or any other value the app may treat as saved (truthy) or not (falsy) (A1).
+  const confirmed = r.chance(0.4) ? AT : r.chance(0.7) ? r.pick(CONFIRMED_AT) : junk(r);
+  if (r.chance(0.1)) return videoStyle(confirmed, {}, { identity: r.pick([HUGE, 5, ["TEST"], true]) });
   const id: Record<string, unknown> = {};
   put(id, "background", field(r, ["#111111", ""]));
   put(id, "text", field(r, ["#FFFFFF", "red", ""]));
@@ -272,7 +285,7 @@ function genVideoStyle(r: Rng): unknown {
   put(id, "fontName", r.chance(0.3) ? field(r, ["TEST Grotesk", ""]) : undefined);
   put(id, "fontMatch", r.chance(0.2) ? junk(r) : undefined);
   put(id, "type", field(r, ["Bold condensed capitals", "", HUGE]));
-  put(id, "logo", r.chance(0.2) ? junk(r) : r.chance(0.8) ? (() => { const l: Record<string, unknown> = {}; put(l, "spot", field(r, ["none", "top-left", "top-center", "center", "bottom-right", "middle"])); put(l, "what", field(r, ["TEST logo", ""])); return l; })() : undefined);
+  put(id, "logo", r.chance(0.2) ? junk(r) : r.chance(0.8) ? (() => { const l: Record<string, unknown> = {}; put(l, "spot", field(r, ["none", "top-left", "top-center", "center", "bottom-right", "middle"])); put(l, "what", field(r, ["TEST logo", ""])); if (r.chance(0.3)) l[r.pick(["size", "colour", "constructor", HUGE_KEY])] = field(r, ["TEST big", "", 3]); return l; })() : undefined);
   put(id, "characters", field(r, ["TEST mascot", ""]));
   put(id, "stage", field(r, ["TEST desk", ""]));
   put(id, "formats", field(r, [[], [{ name: "TEST format", made: "mixed", look: "TEST look", spine: "", ids: [] }]]));
@@ -282,7 +295,7 @@ function genVideoStyle(r: Rng): unknown {
   if (r.chance(0.2)) over.measured = r.pick([junk(r), { own: junk(r) }, { own: { seconds: junk(r), cutsPer10s: junk(r), palette: junk(r) }, competitors: junk(r), voice: junk(r) }]);
   if (r.chance(0.15)) over.limitations = junk(r);
   if (r.chance(0.15)) over.structure = junk(r);
-  return { ...videoStyle(confirmed as string | null, {}, over), identity: id };
+  return { ...videoStyle(confirmed, {}, over), identity: id };
 }
 
 function genDetail(r: Rng): unknown {
@@ -301,6 +314,14 @@ function genDetail(r: Rng): unknown {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const none = (v: unknown) => v === undefined || v === null;
+/**
+ * The app's own test of a saved (confirmed) video style, mirrored here rather than imported (the app's is inline in a
+ * component): components/brand/VideoStyleCard.tsx shows "Saved" when `style.confirmed_at` is truthy and the "SOCIA
+ * read this" banner when `!style.confirmed_at`; lib/videoStyleLoad.ts keeps the identity when `prev?.confirmed_at`.
+ */
+const appSaysSaved = (confirmedAt: unknown): boolean => (confirmedAt ? true : false);
+/** A date the package can carry as evidence (lib/editingKnowledge/evidence.ts observedAt). */
+const isoDate = z.string().datetime({ offset: true });
 const said = (v: unknown) => !none(v) && v !== "" && !(Array.isArray(v) && !v.length);
 
 /**
@@ -336,7 +357,13 @@ function personFields(detail: unknown): { path: string; confirmed: boolean }[] {
     const brand = video.brand;
     if (!none(brand)) {
       if (!isObj(brand)) add("brand_detail.video.brand");
-      else if (!none(brand.style)) {
+      else {
+        // The preset: a size that is not one of the editor's sizes, and any field besides its style and size.
+        const sized = ASPECTS.some((a) => a.width === Number(brand.width) && a.height === Number(brand.height));
+        for (const k of ["width", "height"]) if (!none(brand[k]) && !sized) add(`brand_detail.video.brand.${k}`);
+        for (const k of Object.keys(brand)) if (!["style", "width", "height"].includes(k)) add(`brand_detail.video.brand.${k}`);
+      }
+      if (isObj(brand) && !none(brand.style)) {
         if (!isObj(brand.style)) add(F_BRAND);
         else for (const [k, v] of Object.entries(brand.style)) {
           if (none(v) && k !== "captions") continue;
@@ -348,13 +375,19 @@ function personFields(detail: unknown): { path: string; confirmed: boolean }[] {
   }
   const vs = detail.videoStyle;
   if (!none(vs)) {
-    // Confirmed once confirmed_at holds a date in words (an empty one confirms nothing).
-    const confirmed = isObj(vs) && typeof vs.confirmed_at === "string" && vs.confirmed_at !== "";
+    // Confirmed exactly when the app shows the style as saved (appSaysSaved, mirrored from the app).
+    const confirmed = isObj(vs) && appSaysSaved(vs.confirmed_at);
     if (!isObj(vs) || vs.version !== 1 || typeof vs.read_at !== "string" || !vs.identity || !Array.isArray(vs.sources)) { add(F_VS, confirmed); return out; }
+    // Confirmed with a value that is not a date: the person confirmed it, and the missing date is on the record.
+    if (confirmed && !isoDate.safeParse(vs.confirmed_at).success) add(`${F_VS}.confirmed_at`);
     if (!isObj(vs.identity)) { add(`${F_VS}.identity`, confirmed); return out; }
     for (const [k, v] of Object.entries(vs.identity)) {
       if (k === "fontMatch" || !said(v)) continue;
-      if (k === "logo" && isObj(v)) { if (!none(v.spot) && v.spot !== "") add(`${F_VS}.identity.logo.spot`, confirmed); if (said(v.what)) add(`${F_VS}.identity.logo.what`, confirmed); }
+      if (k === "logo" && isObj(v)) {
+        if (!none(v.spot) && v.spot !== "") add(`${F_VS}.identity.logo.spot`, confirmed);
+        // what the logo is, and anything else stored in the logo (A2).
+        for (const [lk, lv] of Object.entries(v)) if (lk !== "spot" && said(lv)) add(`${F_VS}.identity.logo.${lk}`, confirmed);
+      }
       // Every other field of the look, known to the reader or not, is the person's once confirmed.
       else add(`${F_VS}.identity.${k}`, confirmed);
     }
@@ -376,7 +409,7 @@ describe("6. generated shapes: the reader never throws and accounts for every st
 
 async function generatedShapes() {
   {
-    const seen = { confirmedDrops: 0, invalidBrand: 0, malformedIdentity: 0, typeOnly: 0, wholeRefused: 0, huge: 0, prototypeKeys: 0, prefs: 0 };
+    const seen = { confirmedDrops: 0, invalidBrand: 0, malformedIdentity: 0, typeOnly: 0, wholeRefused: 0, huge: 0, prototypeKeys: 0, prefs: 0, confirmedNotWords: 0, unconfirmedFalsy: 0, logoExtra: 0, presetField: 0, malformedMeasured: 0 };
     for (let seed = 1; seed <= 640; seed++) {
       const r = rng(seed);
       const detail = genDetail(r);
@@ -396,7 +429,27 @@ async function generatedShapes() {
       for (const d of dropped) {
         expect(d.reason.length, `${label}: reason`).toBeGreaterThan(10);
         expect(d.what.length, `${label}: what of ${d.field} is shortened`).toBeLessThan(400);
+        expect(d.field.length, `${label}: field ${d.field.slice(0, 80)} is shortened`).toBeLessThan(250);
       }
+
+      // Confirmed-ness of the video style matches the app's own test for the same confirmed_at (A1).
+      const vs = isObj(detail) ? detail.videoStyle : undefined;
+      if (isObj(vs) && isObj(vs.identity) && vs.version === 1 && typeof vs.read_at === "string" && Array.isArray(vs.sources)) {
+        const saved = appSaysSaved(vs.confirmed_at);
+        for (const p of preferences.filter((x) => x.id.startsWith(`${F_VS}.identity`))) {
+          expect(p.kind, `${label}: ${p.id} kind for confirmed_at ${String(vs.confirmed_at)}`).toBe(saved ? "explicit" : "observed");
+          if (saved) expect(p.confidence, `${label}: ${p.id} confidence`).toBe("confirmed");
+          // No date is made up: a date only when the stored one is a date.
+          expect(p.confirmedAt, `${label}: ${p.id} confirmedAt`).toBe(saved && isoDate.safeParse(vs.confirmed_at).success ? vs.confirmed_at : null);
+        }
+        for (const d of dropped.filter((x) => x.field.startsWith(`${F_VS}.identity`))) expect(d.confirmed, `${label}: ${d.field} confirmed`).toBe(saved);
+        if (saved && typeof vs.confirmed_at !== "string") seen.confirmedNotWords++;
+        if (!saved && !none(vs.confirmed_at)) seen.unconfirmedFalsy++;
+        // Measurements of a shape the reader does not expect are counted (A3).
+        if (!none(vs.measured) && !isObj(vs.measured)) { expect(dropped.some((d) => !d.confirmed && covers(d.fields, `${F_VS}.measured`)), `${label}: measured counted`).toBe(true); seen.malformedMeasured++; }
+        if (isObj(vs.identity.logo) && Object.keys(vs.identity.logo).some((k) => k !== "spot" && k !== "what" && said((vs.identity as { logo: Record<string, unknown> }).logo[k]))) seen.logoExtra++;
+      }
+      if (personFields(detail).some((f) => /^brand_detail\.video\.brand\.(?!style)/.test(f.path))) seen.presetField++;
 
       // Through retrieval: a package; each confirmed record by name at confirmed_preference with a constraint; each preference in the package.
       const pkg = await run(detail);
@@ -534,5 +587,137 @@ describe("8. backward compatibility with acdc58a0", () => {
     const now = await compatPackages();
     expect(Object.keys(now).sort()).toEqual(Object.keys(snapshot).sort());
     for (const k of Object.keys(snapshot)) expect(now[k], k).toEqual(snapshot[k]);
+  });
+});
+
+// ===========================================================================
+// 9. confirmed_at: confirmed exactly when the app shows the style as saved (review A1)
+// ===========================================================================
+
+describe("9. confirmed_at the way the app reads it", () => {
+  const TYPE = `${F_VS}.identity.type`;
+  const CASES: [string, unknown, boolean, boolean][] = [
+    // label, stored confirmed_at, the app shows it as saved, it is a usable date
+    ["true", true, true, false], ["1", 1, true, false], ["an object", { at: AT }, true, false], ["words that are not a date", "yes", true, false],
+    ["an ISO date", AT, true, true], ["an empty string", "", false, false], ["0", 0, false, false], ["null", null, false, false], ["false", false, false, false],
+  ];
+
+  it.each(CASES)("confirmed_at %s: confirmed-ness matches the app's own check", (_l, at, saved, dated) => {
+    expect(appSaysSaved(at)).toBe(saved);
+    const { preferences, dropped } = readExistingStyle({ videoStyle: videoStyle(at) }, WS_A);
+    const type = preferences.find((p) => p.id === TYPE)!;
+    expect(type).toMatchObject({ kind: saved ? "explicit" : "observed", confirmedAt: dated ? at : null });
+    if (saved) expect(type.confidence).toBe("confirmed");
+    else expect(type.confidence).not.toBe("confirmed");
+    // No date is made up: evidence carries the date only when the stored one is a date.
+    expect(type.evidence[0]).toMatchObject({ kind: saved ? "confirmed_preference" : "inferred" });
+    expect(type.evidence[0].observedAt).toBe(dated ? at : undefined);
+    // A truthy value that is not a date: the style is confirmed and a confirmed record says the date could not be read.
+    const rec = dropped.filter((d) => d.field === `${F_VS}.confirmed_at`);
+    if (saved && !dated) expect(rec).toEqual([expect.objectContaining({ inventory: "B4", confirmed: true, what: expect.stringMatching(/^Video style confirmation date /), reason: expect.stringContaining("confirmation date is not known") })]);
+    else expect(rec).toEqual([]);
+  });
+
+  it.each(CASES)("confirmed_at %s: an invalid identity field is named (confirmed) or only counted, as the app decides", async (_l, at, saved) => {
+    const pkg = await run({ videoStyle: videoStyle(at, { palette: "#111111, #ffffff" }) });
+    const named = pkg.filtered.items.filter((x) => x.entryId === `${F_VS}.identity.palette`);
+    expect(named).toHaveLength(saved ? 1 : 0);
+    expect(constraintFor(pkg, `${F_VS}.identity.palette`)).toHaveLength(saved ? 1 : 0);
+    if (!saved) expect(pkg.filtered.counts.some((c) => c.inventory === "D25" && c.library === "brand")).toBe(true);
+  });
+
+  it("confirmed_at true through retrieval: the type is the person's, at confirmed_preference, and the missing date is on the record with a constraint", async () => {
+    const pkg = await run({ videoStyle: videoStyle(true) });
+    expect(pkg.decisions.find((d) => d.path === "typography.color")!.winner).toMatchObject({ rank: "confirmed_preference", value: "#ffffff" });
+    expect(pkg.filtered.items.filter((x) => x.entryId === `${F_VS}.confirmed_at`)).toEqual([expect.objectContaining({ inventory: "B4", kind: "confirmed", rank: "confirmed_preference", name: "Video style confirmation date true" })]);
+    expect(constraintFor(pkg, `${F_VS}.confirmed_at`)).toHaveLength(1);
+  });
+
+  it("a style readSavedStyle refuses is recorded as the person's when confirmed_at is truthy and not a string", () => {
+    for (const [at, saved] of [[true, true], [1, true], [{}, true], ["", false], [0, false], [null, false]] as const) {
+      const { dropped } = readExistingStyle({ videoStyle: { version: 2, confirmed_at: at } }, WS_A);
+      expect(dropped.filter((d) => d.inventory === "D23").map((d) => d.confirmed), String(at)).toEqual([saved]);
+    }
+  });
+});
+
+// ===========================================================================
+// 10. Extra keys in a confirmed logo are named (review A2)
+// ===========================================================================
+
+describe("10. a logo with fields besides its spot and what it is", () => {
+  const logo = { spot: "top", what: "TEST logo", size: "big", colour: "#ff0000", constructor: "TEST", empty: "" };
+
+  it("each extra key is named in the D28 record with its value, confirmed when the style is confirmed", () => {
+    for (const [at, saved] of [[AT, true], [null, false]] as const) {
+      const { dropped } = readExistingStyle({ videoStyle: videoStyle(at, { logo }) }, WS_A);
+      const d28 = dropped.filter((d) => d.inventory === "D28" && d.field === `${F_VS}.identity`);
+      expect(d28).toHaveLength(1);
+      expect(d28[0].confirmed).toBe(saved);
+      expect(d28[0].what).toContain('logo colour "#ff0000"');
+      expect(d28[0].what).toContain('logo constructor "TEST"');
+      expect(d28[0].what).toContain('logo size "big"');
+      expect(d28[0].fields).toEqual(expect.arrayContaining([`${F_VS}.identity.logo.size`, `${F_VS}.identity.logo.colour`, `${F_VS}.identity.logo.constructor`]));
+      // An extra key holding nothing says nothing.
+      expect(d28[0].fields).not.toContain(`${F_VS}.identity.logo.empty`);
+    }
+  });
+
+  it("through retrieval, a confirmed logo's extra keys are in package.filtered at confirmed_preference with a constraint", async () => {
+    const pkg = await run({ videoStyle: videoStyle(AT, { logo }) });
+    const hit = pkg.filtered.items.filter((x) => x.entryId === `${F_VS}.identity` && x.name.includes('logo size "big"'));
+    expect(hit).toEqual([expect.objectContaining({ inventory: "D28", kind: "confirmed", rank: "confirmed_preference" })]);
+    expect(constraintFor(pkg, `${F_VS}.identity`).some((c) => c.text.includes('logo size "big"'))).toBe(true);
+    // The spot is still used.
+    expect(pkg.parts.personal_dna.some((i) => i.provenance.entryId === `${F_VS}.identity.logo`)).toBe(true);
+  });
+});
+
+// ===========================================================================
+// 11. Record name limits, malformed measurements, the preset's size and fields (review A3)
+// ===========================================================================
+
+describe("11. small accounting gaps", () => {
+  it("a huge stored key is shortened in the record's name and field, and kept whole in fields", async () => {
+    const detail = {
+      video: { sheet: { direction: { pace: "calm" }, notes: [], at: AT, [HUGE_KEY]: 1 }, brand: { style: { font: "anton", [HUGE_KEY]: 1 }, width: 1080, height: 1920, [HUGE_KEY]: 1 } },
+      videoStyle: videoStyle(AT, { logo: { spot: "top", what: "", [HUGE_KEY]: "TEST" }, [HUGE_KEY]: "TEST" }),
+    };
+    const { dropped } = readExistingStyle(detail, WS_A);
+    const withKey = dropped.filter((d) => (d.fields ?? []).some((f) => f.includes(HUGE_KEY)));
+    // The sheet's, the brand style's and the preset's own records, and the one D28 record naming the identity's and the logo's.
+    expect(withKey.map((d) => d.inventory).sort()).toEqual(["B3", "B3", "B5", "D28"]);
+    expect(withKey.find((d) => d.inventory === "D28")!.fields).toEqual(expect.arrayContaining([`${F_VS}.identity.${HUGE_KEY}`, `${F_VS}.identity.logo.${HUGE_KEY}`]));
+    for (const d of withKey) {
+      expect(d.what.length, d.inventory).toBeLessThan(400);
+      expect(d.field.length, d.inventory).toBeLessThan(250);
+    }
+    const pkg = await run(detail);
+    expect(JSON.stringify(pkg).includes(HUGE_KEY)).toBe(false);
+  });
+
+  it("measurements that are not a set of measurements are counted (D27), not lost", async () => {
+    for (const measured of ["TEST", 5, ["TEST"], { own: "TEST" }]) {
+      const { dropped } = readExistingStyle({ videoStyle: videoStyle(AT, {}, { measured }) }, WS_A);
+      expect(dropped.filter((d) => d.inventory === "D27" && !d.confirmed), JSON.stringify(measured)).toHaveLength(1);
+      const pkg = await run({ videoStyle: videoStyle(AT, {}, { measured }) });
+      expect(pkg.filtered.counts.some((c) => c.inventory === "D27" && c.count === 1)).toBe(true);
+    }
+  });
+
+  it("the preset's size is named when it is not one of the editor's sizes, and any other preset field is named", async () => {
+    const style = { font: "anton" };
+    const { dropped } = readExistingStyle({ video: { brand: { style, width: "wide", height: 1920, label: "TEST" } } }, WS_A);
+    expect(dropped.filter((d) => d.field.startsWith("brand_detail.video.brand.") && !d.field.startsWith(F_BRAND)).map((d) => [d.field, d.what, d.confirmed])).toEqual([
+      ["brand_detail.video.brand.width", 'Brand video style width "wide"', true],
+      ["brand_detail.video.brand.height", "Brand video style height 1920", true],
+      ["brand_detail.video.brand.label", 'Brand video style field label: "TEST"', true],
+    ]);
+    const pkg = await run({ video: { brand: { style, width: "wide", height: 1920, label: "TEST" } } });
+    for (const f of ["width", "height", "label"]) expect(constraintFor(pkg, `brand_detail.video.brand.${f}`), f).toHaveLength(1);
+    // One of the editor's sizes is the frame the style was saved at: not a style value, not recorded.
+    for (const [width, height] of [[1080, 1920], [1920, 1080], ["1080", "1920"]]) {
+      expect(readExistingStyle({ video: { brand: { style, width, height } } }, WS_A).dropped.filter((d) => !d.field.startsWith(F_BRAND))).toEqual([]);
+    }
   });
 });
