@@ -821,6 +821,10 @@ describe("optional test preferences (supabase/editing-knowledge-test-preferences
       expect(caps.size, String(p.name)).toBeGreaterThan(0);
       for (const id of caps.keys()) expect(CAPABILITIES[id as keyof typeof CAPABILITIES]?.status, `${p.name}: ${id}`).toBe("full");
     }
+    // Noah's two proposed test brands, still placeholders and never authorization to change their data.
+    expect(text.replace(/--\s*/g, " ").replace(/\s+/g, " ")).toContain("These are proposed test brands, not authorization to modify their production data.");
+    expect(text).toMatch(/OWNER-ID/);
+    expect(text).not.toMatch(/'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'/i);
     // The two sets differ in substance: shot length, music level and the joins.
     const val = (set: string, cat: string) => stored.find((p) => String(p.name).startsWith(`TEST ${set}:`) && p.category === cat)!.value as StyleSpec;
     expect(val("A", "pacing").pacing!.avgShotSec!.min).toBeGreaterThan(val("B", "pacing").pacing!.avgShotSec!.max);

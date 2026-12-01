@@ -1,5 +1,7 @@
 // The knowledge influence cases (docs/editing-knowledge/EVALUATIONS.md). Each is run twice, without and with the
-// knowledge under test, everything else identical. Priority 1 (conflict, ignore) runs first: there a wrong answer is
+// knowledge under test, everything else identical. Runs go by Noah's six levels (levels.ts: conflict and ignore cases
+// level 1, Library 2 may-improve 4, Library 3 may-improve 5, production 6). Each case states its decisive knowledge
+// (`decisive`), checked to reach the model. Priority 1 (conflict, ignore) is where a wrong answer is
 // a harm. Priority 2 (may improve) records whether a relevant decision moved; not moving is not a failure. Priority 3
 // is the knowledge as a cut gets it today, recorded only. Statements are about decisions, never about notes.
 //
