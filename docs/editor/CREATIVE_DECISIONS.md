@@ -455,7 +455,8 @@ Decided by Noah on 2026-12-01, in his words:
 Where the editor stands on main. The two are not separate settings yet. The shadow is one option of the Text
 background control: Soft shadow (no box, with the shadow), None (no box, no shadow), Outline, and three boxes
 (`components/studio/ClipBuilder.tsx`). What a box does to the shadow depends on the kind of line. An ordinary text
-line swaps the shadow for the box (`presetInStyle`, `lib/textPresets.ts`). A live-type line in a new cut loses the
+line drawn with an outline or a shadow takes the box in their place, and a label keeps its own box
+(`presetInStyle`, `lib/textPresets.ts`). A live-type line in a new cut loses the
 shadow under None or the light box and keeps it under the dark and brand-colour boxes, and a stored cut's
 live-type lines always keep it (`liveTypeLook`, `lib/studioClips/liveType.ts`). For captions, Caption edge has Soft
 shadow, Outline and None; it is not offered while the caption box is on, and a caption in its box draws no shadow
