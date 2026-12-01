@@ -454,10 +454,13 @@ Decided by Noah on 2026-12-01, in his words:
 
 Where the editor stands on main. The two are not separate settings yet. The shadow is one option of the Text
 background control: Soft shadow (no box, with the shadow), None (no box, no shadow), Outline, and three boxes
-(`components/studio/ClipBuilder.tsx`). Picking a box drops the shadow. For captions, Caption edge has Soft shadow,
-Outline and None, and it is not offered while the caption box is on (`captionEdgeChoice`,
-`lib/studioClips/style.ts`). So a person can already get words with no shadow in either case, by picking None or a
-box, but nothing stores "no shadow" as a choice of its own that holds when the background changes.
+(`components/studio/ClipBuilder.tsx`). What a box does to the shadow depends on the kind of line. An ordinary text
+line swaps the shadow for the box (`presetInStyle`, `lib/textPresets.ts`). A live-type line in a new cut loses the
+shadow under None or the light box and keeps it under the dark and brand-colour boxes, and a stored cut's
+live-type lines always keep it (`liveTypeLook`, `lib/studioClips/liveType.ts`). For captions, Caption edge has Soft
+shadow, Outline and None; it is not offered while the caption box is on, and a caption in its box draws no shadow
+(`captionEdgeChoice`, `captionEdgeDrawn`, `lib/studioClips/style.ts`). So there is no one setting that removes the
+shadow in every case, and nothing stores "no shadow" as a choice of its own that holds when the background changes.
 
 What is not built: a request for no shadow in the person's words reaching those settings is the editing model's
 reading (section 11). In stored brand knowledge the shared style schema already has a shadow property beside the
