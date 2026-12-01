@@ -8,10 +8,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OMIT_ROLE, OMIT_STAGE, adminPageAccess, budgetSummary, loadEditingKnowledgeAdmin, omissionRows, parseAdminInputs } from "./admin";
+import {
+  FILTER_KIND, FILTER_STAGE, OMIT_ROLE, OMIT_STAGE, adminPageAccess, budgetSummary, filteredCountRows, filteredItemRows, filteredSummary, loadEditingKnowledgeAdmin,
+  omissionRows, parseAdminInputs,
+} from "./admin";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext } from "./retrieve";
-import type { BudgetOmission, BudgetReport } from "./types";
-import { WS_A, deps } from "./testFixtures";
+import { FILTERED_KINDS, type BudgetOmission, type BudgetReport, type FilterReport } from "./types";
+import { WS_A, deps, pref, stated } from "./testFixtures";
 
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
@@ -128,6 +131,97 @@ describe("left out", () => {
       expect(r.rank).toBe(o.rank ? o.rank.replace(/_/g, " ") : "No rank (below every rank)");
     });
     expect(budgetSummary(pkg.budget).at(-1)).toMatch(/^\d+ left out by a count cap, \d+ by the character budget\.$/);
+  });
+});
+
+describe("filtered before the decisions", () => {
+  const report: FilterReport = {
+    items: [
+      { inventory: "D35", stage: "filter", library: "preferences", kind: "temporary", entryId: "p-1", name: "TEST slow talking head", rank: "project_instruction", reason: "it applies to talking head only and the request named no format" },
+      { inventory: "D30", stage: "filter", library: "request", kind: "instruction", name: "instruction", rank: null, reason: "" },
+    ],
+    counts: [
+      { inventory: "D1", stage: "load", library: "references", what: "TEST references", reason: "the library could not be read", count: null },
+      { inventory: "D32", stage: "filter", library: "preferences", what: "preferences of another brand", reason: "not this brand's.", count: 1200 },
+    ],
+  };
+
+  it("the admin view draws filtered.items and filtered.counts through the helpers, under its own heading", () => {
+    const src = readFileSync(join(process.cwd(), "components/admin/EditingKnowledgeView.tsx"), "utf8");
+    expect(src).toContain(`title="Filtered before the decisions"`);
+    expect(src).toContain("filteredSummary(pkg.filtered)");
+    expect(src).toContain("filteredItemRows(pkg.filtered).map(");
+    expect(src).toContain("filteredCountRows(pkg.filtered).map(");
+    for (const field of ["r.inventory", "r.stage", "r.library", "r.kind", "r.item", "r.id", "r.rank", "r.reason", "r.what", "r.count"]) expect(src).toContain(field);
+    // It sits before the budget's "Left out": the order the package records them in.
+    expect(src.indexOf(`title="Filtered before the decisions"`)).toBeLessThan(src.indexOf(`title="Left out"`));
+    expect(src).not.toMatch(/—|\bwe\b/i);
+  });
+
+  it("every kind and stage has a label, in sentence case, with no em dash", () => {
+    expect(Object.keys(FILTER_KIND).sort()).toEqual([...FILTERED_KINDS].sort());
+    expect(Object.keys(FILTER_STAGE).sort()).toEqual(["filter", "load"]);
+    for (const label of [...Object.values(FILTER_KIND), ...Object.values(FILTER_STAGE)]) {
+      expect(label).toMatch(/^[A-Z][^A-Z]*$/);
+      expect(label).not.toMatch(/—|\bwe\b/i);
+    }
+  });
+
+  it("an item row shows its inventory, stage, library, kind, name, id, real rank or No rank, and the reason", () => {
+    const rows = filteredItemRows(report);
+    expect(rows[0]).toMatchObject({
+      inventory: "D35", stage: "Filter", library: "preferences", kind: "Temporary preference for this project", item: "TEST slow talking head", id: "p-1",
+      rank: "project instruction", reason: "It applies to talking head only and the request named no format.",
+    });
+    // No id and no rank are said so; a missing reason is unavailable, never made up.
+    expect(rows[1]).toMatchObject({ inventory: "D30", kind: "Instruction with no author", id: "No id", rank: "No rank", reason: "Reason unavailable" });
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+  });
+
+  it("a count row shows the number, and a count that cannot be known as Count unavailable, never 0", () => {
+    const rows = filteredCountRows(report);
+    expect(rows[0]).toMatchObject({ inventory: "D1", stage: "Load", library: "references", what: "TEST references", reason: "The library could not be read.", count: "Count unavailable" });
+    expect(rows[1]).toMatchObject({ inventory: "D32", stage: "Filter", reason: "Not this brand's.", count: "1,200" });
+    expect(rows.some((r) => r.count === "0")).toBe(false);
+  });
+
+  it("the summary counts the records and says how many counts could not be known", () => {
+    expect(filteredSummary({ items: [], counts: [] })).toBe("Nothing was dropped before the decisions.");
+    expect(filteredSummary(report)).toBe("2 named items and 2 counts recorded before the decisions; 1 of the counts could not be known. Inventory ids are in docs/editing-knowledge/README.md.");
+    expect(filteredSummary({ items: [report.items[0]], counts: [report.counts[1]] })).toBe("1 named item and 1 count recorded before the decisions. Inventory ids are in docs/editing-knowledge/README.md.");
+  });
+
+  it("a real retrieval with filtered items and counts: one row per record, every field read from it", async () => {
+    // No format in the request: a format-scoped stated preference is filtered by name (D35). A deprecated preference is
+    // counted (D32), and a references library that cannot be read is counted with no number (D1).
+    const scoped = pref(WS_A, { ...stated, category: "captions", name: "TEST upper captions for talking head", value: { captions: { case: "upper" } }, formats: ["talking_head"] });
+    const old = pref(WS_A, { ...stated, category: "pacing", name: "TEST old pace", value: { pacing: { rhythm: "slow" } } }, { status: "deprecated" });
+    const pkg = await retrieveEditingContext(
+      { brandId: WS_A, brief: { prompt: "TEST a video" } },
+      { ...deps({ prefs: [scoped, old], techniques: [] }), loadReferences: async () => { throw new Error("TEST outage"); } },
+    );
+    expect(pkg.filtered.items.length).toBeGreaterThan(0);
+    expect(pkg.filtered.counts.length).toBeGreaterThan(0);
+    const items = filteredItemRows(pkg.filtered);
+    expect(items).toHaveLength(pkg.filtered.items.length);
+    items.forEach((r, n) => {
+      const x = pkg.filtered.items[n];
+      expect(r).toMatchObject({ inventory: x.inventory, stage: FILTER_STAGE[x.stage], library: x.library, kind: FILTER_KIND[x.kind], item: x.name, id: x.entryId ?? "No id", rank: x.rank ? x.rank.replace(/_/g, " ") : "No rank" });
+      expect(r.reason).not.toBe("Reason unavailable");
+    });
+    expect(items).toContainEqual(expect.objectContaining({ inventory: "D35", stage: "Filter", library: "preferences", kind: "Stated preference", item: scoped.name, id: scoped.id, rank: "confirmed preference" }));
+    const counts = filteredCountRows(pkg.filtered);
+    expect(counts).toHaveLength(pkg.filtered.counts.length);
+    counts.forEach((r, n) => {
+      const c = pkg.filtered.counts[n];
+      expect(r.count).toBe(c.count === null ? "Count unavailable" : c.count.toLocaleString("en-US"));
+      expect(r).toMatchObject({ inventory: c.inventory, stage: FILTER_STAGE[c.stage], library: c.library, what: c.what });
+    });
+    expect(counts).toContainEqual(expect.objectContaining({ inventory: "D1", stage: "Load", library: "references", count: "Count unavailable" }));
+    expect(counts).toContainEqual(expect.objectContaining({ inventory: "D32", library: "preferences", what: "preferences that are not active", count: "1" }));
+    const s = filteredSummary(pkg.filtered);
+    expect(s).toMatch(/^\d+ named items? and \d+ counts? recorded before the decisions; \d+ of the counts could not be known\./);
+    expect(s).not.toMatch(/—|\bwe\b/i);
   });
 });
 

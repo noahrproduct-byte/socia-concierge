@@ -10,7 +10,8 @@
 //   - the brand's niche scan scope reaches the pattern loader;
 //   - off, the model call and the saved cut are byte-identical to the code before the integration
 //     (__snapshots__/cutFunctions.flag-off.json, written by this test against main e2db92f6's server.ts,
-//     analysis.ts and brief route; there `h.got` is empty, as main never calls knowledgeForCut).
+//     analysis.ts and brief route, and matched unchanged by main 49936fb6's same three files; there `h.got` is
+//     empty, as main never calls knowledgeForCut).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CutKnowledgeArgs, CutKnowledge } from "@/lib/editingKnowledge/cut";
@@ -238,7 +239,9 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
 
 describe("the cut functions with EDITING_KNOWLEDGE off", () => {
   it("send the model and save exactly what the code before the integration did", async () => {
-    vi.stubEnv("EDITING_KNOWLEDGE", "0");
+    // Off is the variable left unset, as on a server that never set it.
+    delete process.env.EDITING_KNOWLEDGE;
+    expect("EDITING_KNOWLEDGE" in process.env).toBe(false);
     const a = fakeDb();
     await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
     const b = fakeDb();

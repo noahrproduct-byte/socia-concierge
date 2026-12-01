@@ -18,7 +18,10 @@ import { cutRequest } from "./cut";
 import { retrieveEditingContext, storeDeps, type RetrievalDeps } from "./retrieve";
 import { listHistory, listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { FORMATS, PLATFORMS, type ContentFormat, type Platform } from "./style";
-import type { BudgetOmission, BudgetReport, EditingContextPackage, HistoryEntry, PackagePart, Preference, ReferenceVideo, Technique } from "./types";
+import type {
+  BudgetOmission, BudgetReport, EditingContextPackage, FilterReport, FilteredCount, FilteredItem, FilteredKind, HistoryEntry, PackagePart, Preference,
+  ReferenceVideo, Technique,
+} from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -112,6 +115,9 @@ export type OmissionRow = {
   stage: string; reason: string; rank: string; role: string; won: string; chars: number;
 };
 
+/** A recorded reason as a sentence: capital first, full stop last; a missing one is said to be unavailable. */
+const sentence = (r: string): string => (r ? `${r.charAt(0).toUpperCase()}${r.slice(1)}${/[.!?]$/.test(r) ? "" : "."}` : "Reason unavailable");
+
 /** budget.omitted as the admin page's rows, in the order removal recorded them. */
 export function omissionRows(budget: BudgetReport): OmissionRow[] {
   return budget.omitted.map((o, n) => ({
@@ -120,7 +126,7 @@ export function omissionRows(budget: BudgetReport): OmissionRow[] {
     item: o.kind.replace(/_/g, " "),
     detail: `${o.entryId ? `${o.entryId}. ` : ""}${o.source}`,
     stage: OMIT_STAGE[o.stage],
-    reason: o.reason ? `${o.reason.charAt(0).toUpperCase()}${o.reason.slice(1)}${/[.!?]$/.test(o.reason) ? "" : "."}` : "Reason unavailable",
+    reason: sentence(o.reason),
     rank: o.rank ? o.rank.replace(/_/g, " ") : "No rank (below every rank)",
     role: OMIT_ROLE[o.role],
     won: o.wins.length ? o.wins.join(", ") : "None",
@@ -139,6 +145,62 @@ export function budgetSummary(budget: BudgetReport): string[] {
   const cut = budget.omitted.length - capped;
   lines.push(budget.omitted.length === 0 ? "Nothing was left out." : `${capped} left out by a count cap, ${cut} by the character budget.`);
   return lines;
+}
+
+/** How each stage before the decisions reads on the admin page (FilteredItem["stage"]). */
+export const FILTER_STAGE: Record<FilteredItem["stage"], string> = { load: "Load", filter: "Filter" };
+/** How each kind of item dropped before the decisions reads on the admin page; every kind in types.ts FILTERED_KINDS. */
+export const FILTER_KIND: Record<FilteredKind, string> = {
+  stated: "Stated preference",
+  temporary: "Temporary preference for this project",
+  confirmed: "Confirmed by the person",
+  rejection: "Rejection",
+  project_overrides: "Settings for this project",
+  chosen_reference: "Chosen reference",
+  named_technique: "Named technique",
+  instruction: "Instruction with no author",
+  observed: "Observed preference",
+  inferred: "Inferred preference",
+};
+
+/** One row of the "Filtered before the decisions" items table, read from filtered.items; nothing is estimated. */
+export type FilteredItemRow = { key: string; inventory: string; stage: string; library: string; kind: string; item: string; id: string; rank: string; reason: string };
+/** One row of the "Filtered before the decisions" counts table, read from filtered.counts. */
+export type FilteredCountRow = { key: string; inventory: string; stage: string; library: string; what: string; reason: string; count: string };
+
+/** filtered.items as the admin page's rows, in the package's order. */
+export function filteredItemRows(f: FilterReport): FilteredItemRow[] {
+  return f.items.map((x, n) => ({
+    key: `${x.inventory}-${x.entryId ?? "none"}-${n}`,
+    inventory: x.inventory,
+    stage: FILTER_STAGE[x.stage],
+    library: x.library,
+    kind: FILTER_KIND[x.kind],
+    item: x.name,
+    id: x.entryId ?? "No id",
+    rank: x.rank ? x.rank.replace(/_/g, " ") : "No rank",
+    reason: sentence(x.reason),
+  }));
+}
+
+/** filtered.counts as the admin page's rows. A count that cannot be known is said so, never shown as 0. */
+export function filteredCountRows(f: FilterReport): FilteredCountRow[] {
+  return f.counts.map((c: FilteredCount, n) => ({
+    key: `${c.inventory}-${c.library}-${n}`,
+    inventory: c.inventory,
+    stage: FILTER_STAGE[c.stage],
+    library: c.library,
+    what: c.what,
+    reason: sentence(c.reason),
+    count: c.count === null ? "Count unavailable" : c.count.toLocaleString("en-US"),
+  }));
+}
+
+/** The sentence above the "Filtered before the decisions" tables. */
+export function filteredSummary(f: FilterReport): string {
+  if (!f.items.length && !f.counts.length) return "Nothing was dropped before the decisions.";
+  const unknown = f.counts.filter((c) => c.count === null).length;
+  return `${f.items.length} named ${f.items.length === 1 ? "item" : "items"} and ${f.counts.length} ${f.counts.length === 1 ? "count" : "counts"} recorded before the decisions${unknown ? `; ${unknown} of the counts could not be known` : ""}. Inventory ids are in docs/editing-knowledge/README.md.`;
 }
 
 /** Runs the reads together, or one after another for a client that runs one statement at a time (the PGlite test client). */

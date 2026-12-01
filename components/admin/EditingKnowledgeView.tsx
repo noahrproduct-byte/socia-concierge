@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { Button, Card, CardGrid, CardHeader, CardSource, Chip, Field, Input, Select, StatusPill, TableWrap, Unavailable } from "@/components/system";
 import { editingContextBlock } from "@/lib/editingKnowledge/contextBlock";
-import { budgetSummary, omissionRows, type AdminInputs, type AdminView, type Read } from "@/lib/editingKnowledge/admin";
+import { budgetSummary, filteredCountRows, filteredItemRows, filteredSummary, omissionRows, type AdminInputs, type AdminView, type Read } from "@/lib/editingKnowledge/admin";
 import { FORMATS, PLATFORMS } from "@/lib/editingKnowledge/style";
 import { PACKAGE_PARTS, type EditingContextPackage, type PackagePart, type Provenance } from "@/lib/editingKnowledge/types";
 
@@ -102,6 +102,48 @@ function Retrieval({ pkg }: { pkg: EditingContextPackage }) {
                   <td>{show(d.winner.value)}<span className="sub">{d.winner.rank.replace(/_/g, " ")}</span><Prov p={d.winner.provenance} /></td>
                   <td>{d.rule}<span className="sub">{d.why}</span></td>
                   <td className="num">{d.losers.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+
+      <CardHeader as="h3" title="Filtered before the decisions" />
+      <p>{filteredSummary(pkg.filtered)}</p>
+      {pkg.filtered.items.length > 0 && (
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Inventory</th><th>Stage</th><th>Library</th><th>Kind</th><th>Item</th><th>Rank</th><th>Reason</th></tr></thead>
+            <tbody>
+              {filteredItemRows(pkg.filtered).map((r) => (
+                <tr key={r.key}>
+                  <td className="id">{r.inventory}</td>
+                  <td>{r.stage}</td>
+                  <td>{r.library}</td>
+                  <td>{r.kind}</td>
+                  <td>{r.item}<span className="sub">{r.id}</span></td>
+                  <td>{r.rank}</td>
+                  <td>{r.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      {pkg.filtered.counts.length > 0 && (
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Inventory</th><th>Stage</th><th>Library</th><th>What</th><th>Reason</th><th className="num">Count</th></tr></thead>
+            <tbody>
+              {filteredCountRows(pkg.filtered).map((r) => (
+                <tr key={r.key}>
+                  <td className="id">{r.inventory}</td>
+                  <td>{r.stage}</td>
+                  <td>{r.library}</td>
+                  <td>{r.what}</td>
+                  <td>{r.reason}</td>
+                  <td className="num">{r.count}</td>
                 </tr>
               ))}
             </tbody>
