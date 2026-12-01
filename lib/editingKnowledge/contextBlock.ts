@@ -26,10 +26,12 @@
 // Size: never over BLOCK_MAX characters, 2,000. Interim for Phase 2 (Noah, 2026-12-01: approved "for Phase 2 ...
 // an interim context budget, not a permanent knowledge scaling solution"): knowledge scales by retrieval and ranking
 // (retrieve.ts, the package budget), not by a larger block. The cut reads it as CUT_LIMITS.blockChars (cut.ts).
-// Measured 2026-12-01 for the TEST brands of aiEditor.test.ts, the block a cut sends, with and without typed words and
-// a chosen reference: Brand A 1,878 to 1,996 (1,996 with a chosen reference and its resolved conflict line), Brand B
-// 1,966 to 1,967; unbudgeted they are 2,480 to 2,780, so lower guidance lines and constraints are left out and named,
-// and no library is crowded out. The margin is small: a longer introduction or key-words line costs Brand A's
+// Re-measured 2026-12-01 after P25.5's fuller lines, for the TEST brands and references of aiEditor.test.ts, the block a
+// cut sends (cutRequest, retrieveEditingContext, keyWordsRule, CUT_LIMITS.blockChars), typed words or chosen settings
+// only, each with and without a chosen reference video: Brand A 1,962 to 2,000 (1,878 to 1,962 at the fixed cut, before
+// lines grow), Brand B 1,978 to 1,985 (1,966 to 1,973 before); unbudgeted, 2,486 to 2,627 at the fixed cut and 3,394 to
+// 3,544 with every line whole. So lower guidance lines and constraints are left out and named (4 or 5 a block), and no
+// library is crowded out. The margin is small: a longer introduction or key-words line costs Brand A's
 // conflict line first (aiEditor.test.ts would fail). Which lines are kept is decided with each line cut to a fixed
 // length (a technique 95 characters, a data line 130); then a technique or data line takes a fuller form where the
 // block has room (P25.5, below: "Lines in full where there is room"). Lines are kept by priority: confirmed
@@ -55,6 +57,9 @@
 // the 2,000 characters, the priority order and what is left out do not change; then, highest priority first, each
 // kept line takes its fullest form that still fits the block. A line kept in anything shorter than its whole text is
 // in the record (BlockShortening) with why: the line's own limit, or the block's room.
+// Known limit, left for a later phase: lines grow only after the kept lines are chosen, so a kept line of a lower
+// priority (a constraint, say) keeps the room it was chosen with while a higher-priority technique line can stay cut
+// mid-statement for want of room (docs/editing-knowledge/EVALUATIONS.md, case 16).
 
 import { RANK_RULE } from "./conflicts";
 import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
@@ -303,10 +308,10 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
   return contextBlock(pkg, opts).text;
 }
 
-/** The block and what it left out for length, with the stage, priority and reason of each (BlockOmission). */
 /**
- * `fullerLines: false` sends every line at its fixed cut, as before P25.5 (for the tests that compare the two: the kept
- * and omitted lines must be the same).
+ * The block and what it left out for length, with the stage, priority and reason of each (BlockOmission), and the kept
+ * lines sent shorter than whole (BlockShortening). `fullerLines: false` sends every line at its fixed cut, as before
+ * P25.5 (for the tests that compare the two: the kept and omitted lines must be the same).
  */
 export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;

@@ -43,6 +43,7 @@ describe("technique and data lines in full where there is room", () => {
 
   it("keeps the same lines and leaves out the same lines as the fixed cut, within the block, and records every line sent shorter than whole", async () => {
     // Many techniques and references: the block's limit bites, and some lines can grow, some cannot.
+    const seen = { cut: 0, form: 0 };
     for (const n of [3, 8, 20]) {
       const refs = Array.from({ length: n }, (_, i) => reference(100 + i, [`TEST observation ${i} ${"of a long and careful shot ".repeat(1 + (i % 4))}`, `TEST second observation ${i}`]));
       const pkg = await retrieveEditingContext(req(null), deps({ techniques: seedTechniques().slice(0, n), refs }));
@@ -57,11 +58,20 @@ describe("technique and data lines in full where there is room", () => {
       // Every line sent is either whole or in the record, with its reason and its whole text.
       for (const s of b.shortened) {
         expect(b.text, `${n}`).toContain(s.text);
-        expect(s.whole.length, `${n}`).toBeGreaterThan(s.text.length - 1);
+        // Sent shorter than its whole text, and only shortened: a line cut mid-statement ("…") is the start of its whole
+        // text; a fuller form (no "…") is made of the whole text's statements, each one in it.
+        expect(s.text.length, `${n}`).toBeLessThan(s.whole.length);
+        const at = s.text.lastIndexOf("…");
+        seen[at >= 0 ? "cut" : "form"]++;
+        if (at >= 0) expect(s.whole.startsWith(s.text.slice(0, at)), `${n}: ${s.text}`).toBe(true);
+        else for (const part of s.text.replace(/^- |"$/g, "").split(/(?<=[.:;])\s+|"/).filter((x) => x.trim().length > 3)) expect(s.whole, `${n}: ${part}`).toContain(part.replace(/[.;]$/, ""));
         expect(s.reason.length).toBeGreaterThan(20);
         expect(["line", "block"]).toContain(s.limit);
       }
     }
+    // Both kinds of shortening were checked.
+    expect(seen.cut).toBeGreaterThan(0);
+    expect(seen.form).toBeGreaterThan(0);
   });
 
   it("when the block has no room, a line stays at its fixed cut and the record says the block's room decided it", async () => {
