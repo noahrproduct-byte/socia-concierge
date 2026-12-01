@@ -70,9 +70,11 @@ export type ExistingPreference = {
 export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string };
 type Drops = ExistingDrop[];
 
+// A section with nothing in it is no value: a brand video style whose captions (or text) fields were all defaulted
+// (B3) must not become an empty preference carried as the person's confirmed choice.
 const valid = (v: StyleSpec): StyleSpec | null => {
   const p = styleSpec.safeParse(v);
-  return p.success && Object.keys(p.data).length ? p.data : null;
+  return p.success && Object.keys(p.data).length && Object.values(p.data).every((x) => x && typeof x === "object" && Object.keys(x).length) ? p.data : null;
 };
 
 // ---------------------------------------------------------------------------

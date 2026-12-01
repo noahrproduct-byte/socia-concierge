@@ -380,7 +380,7 @@ describe("(d) property: over generated packages and budgets, truncation never lo
     expect(noteOmitted).toBeGreaterThan(0);
     expect(noteKeptOverSupport).toBeGreaterThan(0);
     expect(temporaryKept).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------

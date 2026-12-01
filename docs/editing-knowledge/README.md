@@ -425,10 +425,18 @@ Choices made here (each says why):
   out of the value and the name, and counted.
 - **A bare instruction with a brief (D31)**: a `missing_data` constraint and a record say it was ignored
   because the brief was given.
+- **Order.** `filtered.items`, `filtered.counts` and the constraints made in stage 1 do not depend on the order the
+  loaders return rows in: preferences and techniques are filtered in id order and the records are sorted at the end.
 - **Patterns are not on the ladder.** Code and header now agree: patterns lend no style value and are
   supporting text (below every rank); `competitive_pattern` (rank 7) is a reference that lends values. The
   header of `conflicts.ts` said "reference videos and patterns"; it was fixed, not the code, because a
   pattern carries no value to compete with and ranking it would change what removal keeps.
+
+Tests: `retrieveAccounting.test.ts` (regressions 1a to 1f, a test per recording place, and a 520-case property from
+the loaders to the package: every loaded item is kept, omitted, filtered with its real rank, or counted, and the
+counts reconcile per library) and `supabase/tests/editingKnowledgeAccounting.test.ts` (the same through the store
+loaders on PGlite: a deprecated named technique, an outdated chosen reference, the pattern cap after the platform
+filter, a context with no brand).
 
 ### Every place something is dropped or shortened before the conflicts (inventory at 32d860e0)
 

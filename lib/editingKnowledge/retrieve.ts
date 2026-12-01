@@ -521,7 +521,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     }
     return true;
   };
-  const applying = prefs.filter(prefApplies);
+  // In id order, so the records and constraints made here do not depend on the order the loader returned rows in.
+  const applying = [...prefs].sort((a, b) => a.origin.localeCompare(b.origin) || a.id.localeCompare(b.id)).filter(prefApplies);
   const rejected = applying.filter((p) => p.kind === "rejected").sort((a, b) => a.id.localeCompare(b.id));
   // A rejection with no style value decides no path, but it is still the customer's rejection (D38): an avoid constraint.
   // (One with an empty value is a Rejection below, and conflicts.ts names it in its own avoid constraint.)
@@ -543,7 +544,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const scored: Scored[] = [];
   let leftOutForFormat = 0;
   let leftOutForPlatform = 0;
-  for (const t of techniques) {
+  // In id order, so the records and constraints made here do not depend on the order the loader returned rows in.
+  for (const t of [...techniques].sort((a, b) => a.id.localeCompare(b.id))) {
     // Naming is checked first, so a technique the person named and that cannot be used is said by name (D39, D40).
     const named = namedBy(personText, t);
     const notActive = t.status !== "active";
@@ -926,6 +928,12 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     businessObjective: parts.business_objectives.length ? { status: "filled", items: parts.business_objectives } : { status: "empty", items: [], emptyReason: "The request gave no business objective." },
     editingExecution: { status: "empty", items: [], emptyReason: "Phase 2 chooses no editing operations. The decisions say which value wins for each style path; applying them is the editor's step (PR 4)." },
   };
+
+  // The records are made in the order the loaders returned rows; sorted, so any loader order gives the same package.
+  const invKey = (id: string) => `${id[0]}${id.slice(1).padStart(3, "0")}`;
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  filtered.items.sort((a, b) => cmp(invKey(a.inventory), invKey(b.inventory)) || cmp(a.library, b.library) || cmp(a.entryId ?? "", b.entryId ?? "") || cmp(a.name, b.name) || cmp(a.reason, b.reason));
+  filtered.counts.sort((a, b) => cmp(invKey(a.inventory), invKey(b.inventory)) || cmp(a.library, b.library) || cmp(a.stage, b.stage) || cmp(a.what, b.what) || cmp(a.reason, b.reason));
 
   const returned = final.reduce((n, u) => n + 1 + u.attached.length, 0);
   const chars = final.reduce((n, u) => n + u.chars, 0);
