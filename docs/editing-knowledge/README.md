@@ -831,7 +831,9 @@ code before the integration.
       in the record's `editorValue`); where it draws nothing (a caption style that draws its own edge, or the caption
       box on) it is recorded as not applied, and why. When a look was chosen for the cut (a reference video or a
       chosen style), personalisation does not run and none of this is applied; the package's own record of the saved
-      edge therefore promises nothing about a cut, and points to the cut's personalisation record. A no-shadow from the lines' text box applies to the lines only
+      edge therefore promises nothing about a cut. Known limit: a cut keeps the changes that were made (in its
+      note) but not the reasons for steps that were not applied (`skipped`); those exist only while the cut is being
+      built and in tests. A no-shadow from the lines' text box applies to the lines only
       when a caption edge was saved, and to both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
       unless the saved caption edge ranks as high or higher (equal rank: the more specific caption edge stands); this
       project's instruction outranks it. A part not applied is in `skipped` with the reason.

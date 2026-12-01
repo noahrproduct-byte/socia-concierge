@@ -79,7 +79,7 @@ export type ExistingPreference = {
  * false when SOCIA only read it or the value was a default nobody chose. `fields`: the stored fields it accounts for
  * (full paths; a path covers everything under it). Not put in the package.
  */
-/** `editorValue`: an editor setting with no place in the schema, carried as stored so the editor can apply it to a cut (the caption edge); whether it did is in the cut's personalisation record. */
+/** `editorValue`: an editor setting with no place in the schema, carried as stored so the editor can apply it to a cut (the caption edge). */
 export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string; fields?: string[]; editorValue?: { field: string; value: unknown } };
 type Drops = ExistingDrop[];
 
@@ -351,10 +351,12 @@ function fromBrandPreset(raw: unknown, workspaceId: string, drops: Drops): Exist
   // no edge or shadow), so it is a record of its own, by field, carrying the stored value as the editor's own setting:
   // personalisation may apply it to a cut's captions at this style's rank (personalize.ts "captions.edge"), and a
   // no-shadow from the lines' text box (BRAND_TEXT_ID) never overrides it. Whether it was applied to a given cut is
-  // decided and recorded there, not here: it is not applied when a look was chosen for the cut, when the caption box
-  // is on, when the caption style draws its own edge, or when a shadow choice of a higher rank decides the edge. So
-  // the reason below promises nothing about any one cut.
-  if (set.has("captions.textBox")) drops.push({ inventory: "D22", field: BRAND_CAPTION_EDGE_ID, confirmed: true, what: `Brand video style caption edge ${s.captions.textBox}`, reason: "the shared style schema has no caption edge, so it is not a style value in this package; it is carried as the editor's own setting for a cut's captions, and whether it was applied to a given cut, or why not, is in that cut's personalisation record", fields: [BRAND_CAPTION_EDGE_ID], editorValue: { field: "style.captions.textBox", value: s.captions.textBox } });
+  // decided there, not here: it is not applied when a look was chosen for the cut (personalisation does not run),
+  // when the caption box is on, or when the caption style draws its own edge; and a shadow choice of a higher rank
+  // is applied after it and overrides it. A cut keeps the changes that were made in its note; the reasons for steps
+  // that were not applied (personalize.ts `skipped`) are not kept on the cut. So the reason below promises nothing
+  // about any one cut and points to no record.
+  if (set.has("captions.textBox")) drops.push({ inventory: "D22", field: BRAND_CAPTION_EDGE_ID, confirmed: true, what: `Brand video style caption edge ${s.captions.textBox}`, reason: "the shared style schema has no caption edge, so it is not a style value in this package; it is carried as the editor's own setting for a cut's captions. The editor can apply it only when personalisation runs on a cut and the captions draw an edge of their own; this record says nothing about any one cut, and a cut keeps no record of a setting that was not applied", fields: [BRAND_CAPTION_EDGE_ID], editorValue: { field: "style.captions.textBox", value: s.captions.textBox } });
   if (untranslated.length) drops.push({ inventory: "D22", field: F, confirmed: true, what: `Brand video style ${untranslated.map(([, w]) => w).join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package", fields: untranslated.map(([f]) => `${F}.${f}`) });
   const typoWords = [boxSet ? `text box ${s.textBox}` : null, set.has("font") ? `font ${s.font}` : null].filter(Boolean).join(", ");
   const capWords = [set.has("captions.preset") ? `${s.captions.preset} captions` : "captions", set.has("captions.box") ? `box ${s.captions.box ? "on" : "off"}` : null].filter(Boolean).join(", ");
