@@ -1,9 +1,9 @@
 // With EDITING_KNOWLEDGE off, what the editing model is sent for a cut is
 // byte-identical to before the editing knowledge integration (PR 4 of Phase 2).
-// The snapshot file was written by this test run against main e2db92f6's
-// server.ts, analysis.ts and brief route (no integration), and main 49936fb6's
-// same three files match it unchanged; the test now proves the changed code
-// still sends exactly that. @/lib/anthropic is
+// The snapshot file was written by this test run against main 43e49e7c's own
+// server.ts, analysis.ts and brief route (no integration), put in place with
+// `git show 43e49e7c:<path>`; the test now proves the changed code still sends
+// exactly that. @/lib/anthropic is
 // mocked: no model is called.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

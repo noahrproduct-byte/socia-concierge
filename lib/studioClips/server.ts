@@ -828,7 +828,11 @@ export async function buildFromBrief(client: Supa, args: {
   edl.brief = brief;
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
-  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null)), lookKept ? null : knowledge, forEdl), { brief: asked }));
+  const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
+  const mine = personalized(themed, lookKept ? null : knowledge, forEdl);
+  Object.assign(edl, asNewCut(mine, { brief: asked }));
+  // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
+  if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -972,7 +976,7 @@ export function withDefaultTheme(edl: Edl, forEdl: ClipForEdl[], keepStyle?: Edl
  * (EDITING_KNOWLEDGE=1). After the theme, because the theme replaces the whole style, and before
  * asNewCut, which stays last (lib/studioClips/newCut.ts) so the captions' look it pins follows the
  * personalised style. One note says what changed. Without knowledge, or with nothing changed, the
- * cut is returned as it came. Not run when the person chose this cut's look (a reference video, a
+ * same object is returned, so the caller can tell nothing was applied. Not run when the person chose this cut's look (a reference video, a
  * ready-made style): their choice for this cut outranks the brand's standing preferences (conflict
  * rule 2 over 4), and the editor's look cannot be put back into the shared style schema without loss,
  * so it is kept as is rather than passed to retrieval. A "make it again" keeps the cut's look and is
@@ -1036,7 +1040,11 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
   edl.cleanSound = true;
-  Object.assign(edl, asNewCut(personalized(withDefaultTheme(edl, forEdl), knowledge, forEdl)));
+  const themed = withDefaultTheme(edl, forEdl);
+  const mine = personalized(themed, knowledge, forEdl);
+  Object.assign(edl, asNewCut(mine));
+  // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
+  if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;

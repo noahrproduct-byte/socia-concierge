@@ -9,9 +9,9 @@
 //   - a look the person chose for this cut (a reference video, a ready-made style) is not overridden;
 //   - the brand's niche scan scope reaches the pattern loader;
 //   - off, the model call and the saved cut are byte-identical to the code before the integration
-//     (__snapshots__/cutFunctions.flag-off.json, written by this test against main e2db92f6's server.ts,
-//     analysis.ts and brief route, and matched unchanged by main 49936fb6's same three files; there `h.got` is
-//     empty, as main never calls knowledgeForCut).
+//     (__snapshots__/cutFunctions.flag-off.json, written by this test against main 43e49e7c's own server.ts,
+//     analysis.ts and brief route, put in place with `git show 43e49e7c:<path>`; there `h.got` is empty, as
+//     main never calls knowledgeForCut, and that one assertion was relaxed for the run).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CutKnowledgeArgs, CutKnowledge } from "@/lib/editingKnowledge/cut";
@@ -137,7 +137,10 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     const edl = saved(tables);
     expect(edl.style).toMatchObject({ textBox: "none", font: "montserrat", captions: { box: false } });
     expect(edl.emphasis).toBeUndefined();
-    expect(edl.notes.at(-1)).toBe("SOCIA used the editing choices confirmed for this brand: font Montserrat (CapCut Classic); text background Clean shadow; captions without a box; no key words highlighted.");
+    // Since main 43e49e7c (PR #439) the typed words no longer switch the cut's graphics, so it starts from the clean
+    // default, which already has Brand A's font, text background and box-less captions; the note names only what
+    // changed (the field-by-field changes are in lib/editingKnowledge/aiEditor.test.ts).
+    expect(edl.notes.at(-1)).toBe("SOCIA used the editing choices confirmed for this brand: no key words highlighted.");
     // The brand's niche scan scope reached the pattern loader; the industry is the niche.
     expect(patternScopes).toEqual([SCOPE]);
     expect(h.seen[0]).toMatchObject({ wsId: WS_A, industry: "TEST cafe", patternScope: SCOPE, projectId: project.id });
@@ -214,9 +217,17 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     // As the brief route sends it: a style the person picked goes with the settings they chose.
     await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, chosen: lines, reference: null, knowledge: { lookChosen: true, patternScope: SCOPE } });
     const edl = saved(tables);
-    expect(edl.style?.textBox).not.toBe("none");
-    expect(edl.style?.font).not.toBe("montserrat");
+    // Since main 43e49e7c (PR #439) a style's lines no longer change the cut's graphics (only the control or a chosen
+    // style preset does), so this cut has the clean default, which shares Brand A's font and text background. What
+    // shows the preferences were not applied: the cut is the one made with the switch off, key words included
+    // (Brand A says none).
+    expect(edl.emphasis?.length).toBeGreaterThan(0);
     expect(edl.notes.join(" ")).not.toContain("confirmed for this brand");
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    const off = fakeDb();
+    await buildFromBrief(off.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, chosen: lines, reference: null, knowledge: { lookChosen: true, patternScope: SCOPE } });
+    const plain = saved(off.tables);
+    expect({ style: edl.style, theme: edl.theme, emphasis: edl.emphasis, notes: edl.notes }).toEqual({ style: plain.style, theme: plain.theme, emphasis: plain.emphasis, notes: plain.notes });
     expect(h.seen[0].brief).toMatchObject({ prompt: TYPED, guide: null, chosen: expect.stringContaining(`${template.label} style`) });
   });
 

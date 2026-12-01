@@ -65,7 +65,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 // text background names are the Style tab's, components/studio/ClipBuilder.tsx), so a note reads like the editor.
 const fontLabel = (id: FontId): string => FONTS.find((f) => f.id === id)?.label ?? id;
 const captionStyleLabel = (id: string): string => CAPTION_STYLES.find((c) => c.id === id)?.label ?? id;
-export const TEXT_BOX_LABEL: Record<TextBox, string> = { none: "Clean shadow", outline: "Outline (CapCut)", dark: "Dark box", light: "Light box", accent: "Brand colour" };
+// "plain" (added on main by PR #439) is never set here (textBoxFor does not return it); its label is the Style tab's.
+export const TEXT_BOX_LABEL: Record<TextBox, string> = { none: "Soft shadow", outline: "Outline (CapCut)", dark: "Dark box", light: "Light box", accent: "Brand colour", plain: "None" };
 const confirmedAt = (c: Ctx, path: string) => {
   const d = c.decisions.get(path);
   return d && APPLIED_RANKS.includes(d.winner.rank) && d.winner.provenance.confidence === "confirmed" ? d.winner.value : undefined;

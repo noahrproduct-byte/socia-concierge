@@ -22,7 +22,7 @@ import { opportunityEdl } from "@/lib/studioClips/analysis";
 import { FIXTURE_ACCT, FIXTURE_BRIEF, FIXTURE_CLIPS, FIXTURE_OPP } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { revalidateEdl, validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { applyTheme } from "@/lib/studioClips/themes/apply";
-import { DEFAULT_THEME_ID, themeById } from "@/lib/studioClips/themes";
+import { themeById } from "@/lib/studioClips/themes";
 import { exportProps, previewProps } from "@/lib/studioClips/renderProps";
 import { captionStyle } from "@/lib/studioClips/style";
 import { renderKey } from "@/lib/textRender";
@@ -286,7 +286,11 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
   }));
   const words = Object.fromEntries(forEdl.map((c) => [c.id, c.words]));
 
-  /** A cut as the server has it after the model and the default theme: validated, captions on, the model's key word, the Showroom look. */
+  /**
+   * A cut as the server has it after the model and a theme: validated, captions on, the model's key word, the Showroom
+   * look. Showroom by name: since main 43e49e7c (PR #439) the default theme is Clean, which already has most of
+   * Brand A's look, so the default would show little change; Showroom is still a theme the person can pick.
+   */
   function cut(): Edl {
     const { edl } = validateEdl({
       segments: [{ clipId: "clip-a", in: 0.4, out: 4.6 }, { clipId: "clip-b", in: 1, out: 3.5 }],
@@ -295,7 +299,7 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     }, forEdl);
     edl.captions = { source: "transcript" };
     edl.emphasis = ["morning"];
-    return applyTheme(edl, themeById(DEFAULT_THEME_ID)!, { words });
+    return applyTheme(edl, themeById("showroom")!, { words });
   }
 
   async function personalised(ws: string) {
@@ -321,7 +325,7 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     ]);
     // Provenance: each change names the confirmed preference that won.
     for (const c of p.changes) expect(c).toMatchObject({ rank: "confirmed_preference", provenance: { library: "preferences", confidence: "confirmed" } });
-    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: font Montserrat (CapCut Classic); text background Clean shadow; captions without a box; no key words highlighted.");
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: font Montserrat (CapCut Classic); text background Soft shadow; captions without a box; no key words highlighted.");
     // Pace and transitions are not set by rule; they are listed with the reason.
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "transitions.frequency"]));
   });
