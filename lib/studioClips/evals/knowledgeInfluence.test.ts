@@ -200,7 +200,6 @@ const line = (text: string, role = "opening", at = 0, end = 2) => ({ at, end, te
 const FOOD_STORY = [seg("clip-dough", 4, 7), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-slice", 0.5, 3), seg("clip-sign", 0.5, 3.5)];
 const FOOD_HERO = [seg("clip-slice", 0.5, 3.5), seg("clip-dough", 4, 6.5), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-sign", 0.5, 3.5)];
 const FOOD_BOOKENDS = [seg("clip-slice", 0.5, 2.5), seg("clip-dough", 4, 6.5), seg("clip-top", 0.5, 3), seg("clip-oven", 0.4, 3.2), seg("clip-slice", 2.5, 4), seg("clip-sign", 0.5, 3.5)];
-const FOOD_OVEN_FIRST = [seg("clip-oven", 0.4, 2), seg("clip-dough", 4, 5.5), seg("clip-top", 0.5, 2), seg("clip-slice", 0.5, 2), seg("clip-sign", 0.5, 3)];
 const FOOD_FAST = [seg("clip-dough", 4, 4.5), seg("clip-top", 0.5, 1), seg("clip-oven", 0.4, 0.9), seg("clip-slice", 0.5, 3.5), seg("clip-sign", 0.5, 3.5)];
 const FOOD_SLOW = [seg("clip-slice", 0.5, 4), seg("clip-dough", 0.5, 7.5), seg("clip-top", 0.5, 7.5), seg("clip-oven", 0.4, 7.4), seg("clip-sign", 0.5, 4.5)];
 const [, HI, STRONG] = TALK_SENTENCES;

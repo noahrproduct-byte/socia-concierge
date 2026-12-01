@@ -171,6 +171,11 @@ capabilities a technique lists plus those its style needs (`STYLE_CAPABILITY`) a
 missing (the technique must not be promised), partial and verify (promised only with the limit
 said). An id the map does not know counts as missing.
 
+## Whether Libraries 2 and 3 influence a cut
+
+Prepared, not run: `EVALUATIONS.md` in this folder (paired cases with and without the knowledge, the
+spending guard, resuming, the measured cost and the proposed order for the approved $10).
+
 ## Retrieval
 
 `lib/editingKnowledge/retrieve.ts`, `retrieveEditingContext(input, deps)`. One call gathers what the
