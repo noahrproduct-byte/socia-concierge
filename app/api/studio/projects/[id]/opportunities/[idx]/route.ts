@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AI_UNAVAILABLE_COPY } from "@/lib/aiStatus";
-import { brandWorkspace } from "@/lib/context";
+import { brandWorkspace, nicheScopeId } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { getProjectRow, clipRows, loadBuild, buildOpportunity, accountContext, guideOnly } from "@/lib/studioClips/server";
 import { AnalysisError } from "@/lib/studioClips/analysis";
@@ -63,7 +63,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const limited = await perUserLimit(ctx.ownerId, "clip_edl", 40, "video edits");
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    const build = await buildOpportunity(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project: l.project, idx: l.idx, acct });
+    const build = await buildOpportunity(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project: l.project, idx: l.idx, acct, knowledge: { patternScope: nicheScopeId(ctx) } });
     return NextResponse.json(guideOnly(build));
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

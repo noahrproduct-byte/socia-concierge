@@ -1,0 +1,182 @@
+// The editing knowledge for one cut the AI editor makes (Phase 2 plan,
+// "Integration"). Server only.
+//
+// Why here, called by the cut functions in lib/studioClips/server.ts
+// (buildFromBrief, buildOpportunity), and not inside accountContext:
+// accountContext is shared by every Studio route (understand, style learn,
+// voiceover, the animated script writer), none of which reads the block, and it
+// knows nothing of the request. The cut functions know the brand (the
+// workspace the caller's context resolved, never a value from the request
+// body), what the person typed, and they are the only place the block is read
+// (opportunityEdl) and the only place a cut is personalised. So only making a
+// cut pays for the reads.
+//
+// What the request is made of (CREATIVE_DECISIONS.md R1, R7, R9):
+//   - brand: the workspace id from the caller's context; owner: its owner.
+//   - the brief: the cut's own BriefParts (lib/studioClips/briefParts.ts), as
+//     the brief route kept them apart. The person's words are `prompt` and
+//     their choices `chosen` (a ready-made style, the style sheet they
+//     approved, plus a reference video to follow, added here), the two parts
+//     askedOf reads; these become customer instructions. `expanded` (SOCIA's
+//     fuller version of the prompt) and `guide` (SOCIA's own guidance, such as
+//     the style it read from the account) go as SOCIA guidance only, never as
+//     the person's words (retrieve.ts).
+//   - the content format: only when the request names one. No screen sends one
+//     yet, so today it is null and no format is assumed; the brand's niche is
+//     passed as its industry, which only orders what is listed and never sets
+//     the format (R9).
+//   - the pattern scope: the brand's niche scan scope (lib/context.ts
+//     nicheScopeId), so the brand's own scan patterns are read
+//     (patternStore.ts loadBrandPatterns); without it only the study patterns.
+//   - the brand's existing style: the brand_detail the cut already read
+//     (accountContext, which reads the profile for a default brand and the
+//     workspace for the others), so no second read and no wrong row.
+// The admin page builds its debug request with cutRequest too, so it shows
+// what a cut gets.
+//
+// Never breaks or slows a cut much: with the switch off nothing runs; a failure
+// or a retrieval slower than CUT_RETRIEVAL_TIMEOUT_MS is logged and the cut is
+// made without knowledge, exactly as with the switch off.
+
+import { createServiceClient } from "@/lib/supabase/service";
+import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
+import { editingKnowledgeOn } from "./flag";
+import { keyWordsRule, type KeyWordsRule } from "./personalize";
+import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
+import type { BriefParts } from "@/lib/studioClips/briefParts";
+import type { ContentFormat, Platform } from "./style";
+import type { EditingContextPackage } from "./types";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Supa = any;
+
+/**
+ * The production limits a cut uses, in one place: the package's character budget (retrieval's removal step) and the
+ * block's (contextBlock.ts). Interim for Phase 2 (Noah, 2026-12-01: "an interim context budget, not a permanent
+ * knowledge scaling solution"); knowledge scales by retrieval and ranking, not by a larger block. Every
+ * demonstration and wiring test reads them from here (productionLimits.test.ts checks that none passes its own).
+ */
+export const CUT_LIMITS = { packageChars: DEFAULT_MAX_CHARS, blockChars: BLOCK_MAX } as const;
+
+/** How long a cut waits for its editing knowledge before it is made without it. */
+export const CUT_RETRIEVAL_TIMEOUT_MS = 1500;
+
+/**
+ * What a cut's caller adds for the editing knowledge, beyond the brief's parts
+ * the cut function already holds. Optional on the cut functions; absent, the
+ * brand's look is applied and only the study patterns are read.
+ */
+export type CutKnowledgeInputs = {
+  /**
+   * The person chose this cut's look (a ready-made style). The brand's
+   * preferences are then not applied over it (server.ts personalized); a
+   * reference video counts the same and is known to the cut function itself.
+   */
+  lookChosen?: boolean;
+  /** The brand's niche scan scope (lib/context.ts nicheScopeId). */
+  patternScope?: string | null;
+};
+
+export type CutKnowledgeArgs = {
+  client: Supa;
+  ownerId: string;
+  /** The brand: the caller's workspace (ctx.workspace.id). */
+  wsId: string | null;
+  /** The brief's parts, kept apart by who wrote them. Null: nothing was asked in words. */
+  brief?: BriefParts | null;
+  /** The brand's niche (orders what is listed only). */
+  industry?: string | null;
+  /** The brand's brand_detail as the cut read it (AccountContext.brand). */
+  brandDetail?: unknown;
+  /** The brand's niche scan scope (pattern library), when known. */
+  patternScope?: string | null;
+  /** Only when the request names them. */
+  format?: ContentFormat | null;
+  platform?: Platform | null;
+  objective?: string | null;
+  projectId?: string | null;
+};
+
+/**
+ * `keyWords`: who decides the brand's stored "no key words" for this cut, from the brief's parts
+ * (personalize.ts keyWordsRule): "stated" to the model in the block, or "enforced" by the editor.
+ */
+export type CutKnowledge = {
+  pkg: EditingContextPackage;
+  block: string;
+  keyWords: KeyWordsRule;
+  /**
+   * What the block kept and left out for length, line by line (stage "block", priority, reason, where it came from),
+   * beside the package's own records (pkg.budget.omitted, pkg.filtered): the block is a second place lines are left out.
+   */
+  blockRecord: Omit<ContextBlock, "text">;
+};
+
+const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
+
+/**
+ * The brief's parts for retrieval: the cut's own parts, each kept where it
+ * is, with the person's choice to follow a reference video added to what they
+ * chose. Null when no part has text.
+ */
+export function cutBrief(parts: BriefParts | null | undefined, reference: boolean): BriefParts | null {
+  const chosen = [parts?.chosen, reference ? "Follow the reference video they added: its structure, pacing and look." : null].map(text).filter(Boolean).join("\n") || null;
+  const out: BriefParts = { prompt: text(parts?.prompt), expanded: text(parts?.expanded), chosen, guide: text(parts?.guide) };
+  return out.prompt || out.expanded || out.chosen || out.guide ? out : null;
+}
+
+/** Deps over the store for this brand; the brand's style comes from what the cut already read. */
+function depsFor(a: CutKnowledgeArgs): RetrievalDeps | null {
+  const svc = createServiceClient();
+  if (!svc || !a.wsId) return null;
+  const base = storeDeps({ client: a.client, ownerId: a.ownerId, workspace: { id: a.wsId } }, svc, { patternScope: a.patternScope ?? null });
+  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
+}
+
+/** The retrieval request for this cut (also the admin page's debug request). */
+export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
+  if (!a.wsId) return null;
+  return {
+    brandId: a.wsId,
+    brief: a.brief ?? null,
+    industry: a.industry ?? null,
+    format: a.format ?? null,
+    platform: a.platform ?? null,
+    objective: a.objective ?? null,
+    projectId: a.projectId ?? null,
+    maxChars: CUT_LIMITS.packageChars,
+  };
+}
+
+/**
+ * The package and its block for this cut, or null: switch off, no brand,
+ * nothing to show, a failure, or no answer within the time limit (both
+ * logged). `deps` replaces the store in tests.
+ */
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number } = {}): Promise<CutKnowledge | null> {
+  if (!editingKnowledgeOn()) return null;
+  const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
+  const work = (async (): Promise<CutKnowledge | null> => {
+    try {
+      const req = cutRequest(a);
+      const d = deps ?? depsFor(a);
+      if (!req || !d) return null;
+      const pkg = await retrieveEditingContext(req, d);
+      const keyWords = keyWordsRule(a.brief);
+      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
+      return block ? { pkg, block, keyWords, blockRecord } : null;
+    } catch (e) {
+      console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
+      return null;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), limit); });
+  const out = await Promise.race([work, late]);
+  clearTimeout(timer);
+  if (out === "late") {
+    console.error(`[editing-knowledge] retrieval for a cut took longer than ${limit} ms; the cut is made without it.`);
+    return null;
+  }
+  return out;
+}

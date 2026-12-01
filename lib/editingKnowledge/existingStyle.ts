@@ -79,7 +79,8 @@ export type ExistingPreference = {
  * false when SOCIA only read it or the value was a default nobody chose. `fields`: the stored fields it accounts for
  * (full paths; a path covers everything under it). Not put in the package.
  */
-export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string; fields?: string[] };
+/** `editorValue`: an editor setting with no place in the schema, carried as stored so the editor can apply it to a cut (the caption edge). */
+export type ExistingDrop = { inventory: string; field: string; confirmed: boolean; what: string; reason: string; fields?: string[]; editorValue?: { field: string; value: unknown } };
 type Drops = ExistingDrop[];
 
 // A section with nothing in it is no value: a brand video style whose captions (or text) fields were all defaulted
@@ -214,6 +215,14 @@ const EDITOR_FONT_CATEGORY: Record<EdlStyle["font"], FontSpec["category"]> = {
   anton: "display", bebas: "display", playfair: "serif", serif: "serif", spacemono: "mono", kaushan: "script",
 } as Record<EdlStyle["font"], FontSpec["category"]>;
 
+/**
+ * The brand video style's text item: the lines' font and text box (EdlStyle.textBox is the video's text lines; the
+ * captions have their own edge). A shadow in it comes from the lines' text box "None" and is the lines' only.
+ */
+export const BRAND_TEXT_ID = "brand_detail.video.brand.style.text";
+/** The record of the brand video style's own caption edge (a D22 record by field; the schema has no caption edge). */
+export const BRAND_CAPTION_EDGE_ID = "brand_detail.video.brand.style.captions.textBox";
+
 /** The fields of a stored brand video style preset (lib/studioClips/style.ts VideoPresets.brand). */
 const PRESET_FIELDS = ["style", "width", "height"];
 /** Every field of a stored brand video style (lib/studioClips/style.ts EdlStyle), as sanitizeStyle reads it. */
@@ -336,9 +345,18 @@ function fromBrandPreset(raw: unknown, workspaceId: string, drops: Drops): Exist
     set.has("accent") && !(set.has("textBox") && s.textBox === "accent") ? ["accent", `accent ${s.accent}`] : null,
     set.has("captions.font") ? ["captions.font", `caption font ${s.captions.font}`] : null,
     set.has("captions.followFont") ? ["captions.followFont", "captions follow the text font"] : null,
-    set.has("captions.textBox") ? ["captions.textBox", `caption edge ${s.captions.textBox}`] : null,
     set.has("textBox") && !boxSet ? ["textBox", `text box ${s.textBox}`] : null,
   ] as ([string, string] | null)[]).filter((x): x is [string, string] => !!x);
+  // The captions' own edge (Caption edge: Soft shadow, Outline, None) has no place in the shared schema (captions have
+  // no edge or shadow), so it is a record of its own, by field, carrying the stored value as the editor's own setting:
+  // personalisation may apply it to a cut's captions at this style's rank (personalize.ts "captions.edge"), and a
+  // no-shadow from the lines' text box (BRAND_TEXT_ID) never overrides it. Whether it was applied to a given cut is
+  // decided there, not here: it is not applied when a look was chosen for the cut (personalisation does not run),
+  // when the caption box is on, or when the caption style draws its own edge; and a shadow choice of a higher rank
+  // is applied after it and overrides it. A cut keeps the changes that were made in its note; the reasons for steps
+  // that were not applied (personalize.ts `skipped`) are not kept on the cut. So the reason below promises nothing
+  // about any one cut and points to no record.
+  if (set.has("captions.textBox")) drops.push({ inventory: "D22", field: BRAND_CAPTION_EDGE_ID, confirmed: true, what: `Brand video style caption edge ${s.captions.textBox}`, reason: "the shared style schema has no caption edge, so it is not a style value in this package; it is carried as the editor's own setting for a cut's captions. The editor can apply it only when personalisation runs on a cut and the captions draw an edge of their own; this record says nothing about any one cut, and a cut keeps no record of a setting that was not applied", fields: [BRAND_CAPTION_EDGE_ID], editorValue: { field: "style.captions.textBox", value: s.captions.textBox } });
   if (untranslated.length) drops.push({ inventory: "D22", field: F, confirmed: true, what: `Brand video style ${untranslated.map(([, w]) => w).join(", ")}`, reason: "not translated into the shared style schema by existingStyle.ts, so these are not style values in this package", fields: untranslated.map(([f]) => `${F}.${f}`) });
   const typoWords = [boxSet ? `text box ${s.textBox}` : null, set.has("font") ? `font ${s.font}` : null].filter(Boolean).join(", ");
   const capWords = [set.has("captions.preset") ? `${s.captions.preset} captions` : "captions", set.has("captions.box") ? `box ${s.captions.box ? "on" : "off"}` : null].filter(Boolean).join(", ");
@@ -346,7 +364,7 @@ function fromBrandPreset(raw: unknown, workspaceId: string, drops: Drops): Exist
   if (!caps && (set.has("captions.preset") || set.has("captions.box") || set.has("captions.uppercase") || slot)) drops.push({ inventory: "D20", field: `${F}.captions`, confirmed: true, what: `Brand video style ${capWords}`, reason: "the translated value is not valid in the shared style schema", fields: capFields });
   const out: ExistingPreference[] = [];
   const base = { workspaceId, formats: [] as [], platforms: [] as [], kind: "explicit" as const, confidence: "confirmed" as const, confirmedAt: null, text: null };
-  if (typo) out.push({ ...base, id: "brand_detail.video.brand.style.text", category: "typography", name: `Brand video style: ${typoWords}`, value: typo, source: "brand_detail.video.brand.style (textBox, font)", evidence: ev("textBox", typoWords.charAt(0).toUpperCase() + typoWords.slice(1)), fields: typoFields });
+  if (typo) out.push({ ...base, id: BRAND_TEXT_ID, category: "typography", name: `Brand video style: ${typoWords}`, value: typo, source: "brand_detail.video.brand.style (textBox, font)", evidence: ev("textBox", typoWords.charAt(0).toUpperCase() + typoWords.slice(1)), fields: typoFields });
   if (caps) out.push({ ...base, id: "brand_detail.video.brand.style.captions", category: "captions", name: `Brand video style: ${set.has("captions.preset") ? `${s.captions.preset} captions` : "captions"}`, value: caps, source: "brand_detail.video.brand.style.captions", evidence: ev("captions", capWords.charAt(0).toUpperCase() + capWords.slice(1)), fields: capFields });
   return out;
 }

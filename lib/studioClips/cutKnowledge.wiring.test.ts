@@ -1,0 +1,675 @@
+// The editing knowledge wired into the two cut functions (lib/studioClips/server.ts buildFromBrief and
+// buildOpportunity), driven end to end: an in-memory database, @/lib/anthropic mocked (no model is called),
+// signed URLs stubbed, and retrieval run for real over in-memory TEST libraries (the store is the only part
+// replaced). What is checked is what the model was sent and what was saved:
+//   - with EDITING_KNOWLEDGE=1 the model call holds the brand's block and the saved cut carries the brand's
+//     confirmed preferences in the editor's fields;
+//   - the brief's parts (lib/studioClips/briefParts.ts) reach retrieval kept apart: only `prompt` and `chosen` are the
+//     person's; SOCIA's fuller version (`expanded`) and its guidance (`guide`) go as SOCIA guidance;
+//   - a look the person chose for this cut (a reference video, a ready-made style) is not overridden;
+//   - the brand's niche scan scope reaches the pattern loader;
+//   - off, the model call and the saved cut are byte-identical to the code before the integration
+//     (__snapshots__/cutFunctions.flag-off.json, written by this test against main 43e49e7c's own server.ts,
+//     analysis.ts and brief route, put in place with `git show 43e49e7c:<path>`; there `h.got` is empty, as
+//     main never calls knowledgeForCut, and that one assertion was relaxed for the run).
+
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CutKnowledgeArgs, CutKnowledge } from "@/lib/editingKnowledge/cut";
+import type { RetrievalDeps } from "@/lib/editingKnowledge/retrieve";
+
+const h = vi.hoisted(() => ({
+  create: vi.fn(),
+  deps: null as RetrievalDeps | null,
+  seen: [] as CutKnowledgeArgs[],
+  got: [] as (CutKnowledge | null)[],
+}));
+
+vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
+vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
+vi.mock("./storage", async (orig) => ({ ...(await orig<Record<string, unknown>>()), signUrls: vi.fn(async () => ({})) }));
+// The real knowledgeForCut (switch, request, retrieval, block, time limit) over in-memory libraries instead of the store.
+vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
+  const real = await orig<typeof import("@/lib/editingKnowledge/cut")>();
+  return {
+    ...real,
+    knowledgeForCut: async (a: CutKnowledgeArgs, _d?: unknown, o?: { timeoutMs?: number }) => {
+      h.seen.push(a);
+      const deps = h.deps ? { ...h.deps, loadPatterns: () => { patternScopes.push(a.patternScope ?? null); return h.deps!.loadPatterns(); } } : null;
+      const k = await real.knowledgeForCut(a, deps, o);
+      h.got.push(k);
+      return k;
+    },
+  };
+});
+const patternScopes: (string | null)[] = [];
+
+import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
+import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
+import { styleLines, templateById } from "./styleTemplates";
+import type { ReferenceBreakdown } from "./reference";
+import type { BriefParts } from "./briefParts";
+import { BLOCK_HEADING, INTRO, INTRO_NO_KEY_WORDS, KEY_WORDS_LINE, contextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
+import { everyItem as everyItemOf } from "@/lib/editingKnowledge/budgetChecks";
+import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
+import { DEFAULT_STYLE, captionEdgeDrawn } from "./style";
+import type { AccountContext } from "./analysis";
+import type { Edl } from "./types";
+
+type Row = Record<string, unknown>;
+const OWNER = "u-test";
+const SCOPE = `${OWNER}:${WS_A}`;
+
+// TEST Brand A and TEST Brand B (lib/editingKnowledge/testFixtures.ts): each differs from the clean default for a new
+// cut (DEFAULT_STYLE) and from the other in every value personalised. A: Playfair on a light box, Subtitle captions at
+// the top on a box, no key words. B: Anton on a dark box, Highlight captions in the middle, key words in #ff3366.
+const BRAND_A = brandAPrefs();
+const BRAND_B = brandBPrefs();
+
+const ACCT: AccountContext = { niche: "TEST cafe", location: null, goals: null, brand: null, ownerId: OWNER, learned: null, playbook: null, audio: "TEST sound line" };
+const T = "2026-11-29T00:00:00.000Z";
+const project: ProjectRow = {
+  id: "p-test", user_id: OWNER, workspace_id: WS_A, created_by: OWNER, title: "TEST project", status: "ready", progress: null, batch: null,
+  yield: { opportunities: [{ ...FIXTURE_OPP, idx: 0 }] } as never, error: null, created_at: T, updated_at: T,
+};
+const clipRow = (i: number, p: ProjectRow = project): Row => {
+  const c = FIXTURE_CLIPS[i];
+  return {
+    id: c.id, project_id: p.id, user_id: p.user_id, workspace_id: p.workspace_id, position: c.position, fingerprint: `f${i}`, name: c.name, mime: "video/mp4", bytes: 1,
+    duration_s: c.durationSec, width: 1080, height: 1920, recorded_at: null, source_path: null, frames: [], audio_path: null, facts: null,
+    transcript: c.transcript, card: c.card, status: "ready", error: null, expires_at: null, purged_at: null, created_at: T, updated_at: T,
+  };
+};
+
+/** Enough of the query builder for the cut functions: selects filter, inserts and upserts are kept. */
+function fakeDb(p: ProjectRow = project) {
+  const tables: Record<string, Row[]> = { studio_clips: [clipRow(0, p), clipRow(1, p)], studio_builds: [] };
+  const from = (table: string) => {
+    const filters: ((r: Row) => boolean)[] = [];
+    let written: Row | null = null;
+    const result = () => {
+      if (written) return { data: [{ id: "b-test", created_at: T, edl_history: [], ...written }], error: null };
+      return { data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null };
+    };
+    const q: Record<string, unknown> = {
+      select: () => q,
+      insert: (r: Row) => { written = r; (tables[table] ??= []).push(r); return q; },
+      upsert: (r: Row) => { written = r; (tables[table] ??= []).push(r); return q; },
+      eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q; },
+      lte: (c: string, v: number) => { filters.push((r) => (r[c] as number) <= v); return q; },
+      gte: (c: string, v: number) => { filters.push((r) => (r[c] as number) >= v); return q; },
+      order: () => q, limit: () => q, in: () => q, is: () => q, not: () => q,
+      single: async () => ({ data: result().data[0] ?? null, error: null }),
+      maybeSingle: async () => ({ data: result().data[0] ?? null, error: null }),
+      then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad),
+    };
+    return q;
+  };
+  return { client: { from } as never, tables };
+}
+
+/** The model's cut: both clips, an opening line, one key word. */
+const MODEL_EDL = {
+  segments: [{ clipId: "clip-a", in: 0.4, out: 4.6 }, { clipId: "clip-b", in: 1, out: 4.5 }, { clipId: "clip-a", in: 4.6, out: 7.8 }],
+  text: [{ at: 0, end: 2, text: "the morning dish", role: "opening" }], enhance: [], cta: null, music: null, caption: "TEST caption", notes: [], emphasis: ["morning"],
+};
+
+const sentTexts = (): string[] => h.create.mock.calls.map((c) => (c[0] as { messages: { content: { type: string; text?: string }[] }[] }).messages[0].content[0].text!);
+const saved = (tables: Record<string, Row[]>): Edl => tables.studio_builds.at(-1)!.edl as Edl;
+
+const TYPED = "A short video of me explaining our morning dish, then the plate.";
+const SHEET = { direction: { pace: "calm" }, notes: ["TEST sheet note: slow push-ins and small clean words."], cutPauses: false };
+
+beforeEach(() => {
+  h.create.mockReset();
+  h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
+  h.deps = deps({ prefs: BRAND_A });
+  h.seen.length = 0; h.got.length = 0; patternScopes.length = 0;
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("buildFromBrief: the model is sent the brand's block, and the saved cut has the brand's confirmed look", async () => {
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const text = sentTexts()[0];
+    expect(text).toContain(BLOCK_HEADING);
+    expect(text).toContain("TEST Brand A serif lines on a light box");
+    const edl = saved(tables);
+    expect(edl.style).toMatchObject({ textBox: "light", font: "playfair", captions: { box: true, preset: "subtitle", position: "top" } });
+    // The cut starts from the clean default (main 43e49e7c, PR #439); every one of Brand A's values differs from it, so
+    // the note names each change.
+    // The person typed words for this video, so Brand A's "no key words" was stated to the model, not applied: the
+    // model's key word stays and the note does not claim otherwise.
+    expect(h.got[0]!.keyWords).toBe("stated");
+    expect(text).toContain(KEY_WORDS_LINE);
+    expect(edl.emphasis).toContain("morning");
+    expect(edl.notes.at(-1)).toBe("SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box.");
+    // The brand's niche scan scope reached the pattern loader; the industry is the niche.
+    expect(patternScopes).toEqual([SCOPE]);
+    expect(h.seen[0]).toMatchObject({ wsId: WS_A, industry: "TEST cafe", patternScope: SCOPE, projectId: project.id });
+  });
+
+  it("buildOpportunity: the same, with no words of the person's (the post is SOCIA's suggestion)", async () => {
+    const { client, tables } = fakeDb();
+    await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    const text = sentTexts()[0];
+    expect(text).toContain(BLOCK_HEADING);
+    expect(text).toContain("TEST Brand A calm boxed captions at the top");
+    expect(saved(tables).style).toMatchObject({ textBox: "light", font: "playfair", captions: { box: true, preset: "subtitle", position: "top" } });
+    // Brand A turned key words off and nobody typed anything here: the editor removes the model's key word.
+    expect(h.got[0]!.keyWords).toBe("enforced");
+    expect(text).not.toContain(KEY_WORDS_LINE);
+    expect(saved(tables).emphasis).toBeUndefined();
+    expect(h.seen[0].brief).toBeNull();
+    expect(patternScopes).toEqual([SCOPE]);
+  });
+
+  it("finding 1: SOCIA's style lines (the guide) are never the person's words", async () => {
+    const lines = styleLines(SHEET, { name: "The style SOCIA read from this account's videos", hasDirection: false });
+    expect(lines).toContain("TEST sheet note");
+    const { client } = fakeDb();
+    // As the brief route sends it for a style SOCIA read from the account's videos: the lines are its guide.
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, guide: lines, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(h.seen[0].brief).toEqual({ prompt: TYPED, expanded: null, chosen: null, guide: lines.trim() });
+    const pkg = h.got[0]!.pkg;
+    const asked = pkg.parts.customer_instructions;
+    expect(asked.map((i) => i.kind)).toEqual(["customer_instruction"]);
+    expect(asked.some((i) => i.text.includes("TEST sheet note"))).toBe(false);
+    expect(pkg.parts.socia_guidance.some((i) => i.kind === "internal_guidance" && i.text.includes("TEST sheet note"))).toBe(true);
+  });
+
+  it("the brief's four parts: only prompt and chosen reach retrieval as the person's; expanded and guide only as SOCIA guidance", async () => {
+    const parts: BriefParts = {
+      prompt: "TEST-PROMPT-WORDS explain the morning dish",
+      expanded: "TEST-EXPANDED-ZEBRA a fuller version SOCIA wrote",
+      chosen: "TEST-CHOSEN-SETTING pace quick",
+      guide: "TEST-GUIDE-OKAPI show the making in the order it happens",
+    };
+    const { client } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, ...parts, reference: null, knowledge: { patternScope: SCOPE } });
+    const pkg = h.got[0]!.pkg;
+    const asked = pkg.parts.customer_instructions.map((i) => i.text).join("\n");
+    // The person's words and their choices, and nothing of SOCIA's.
+    expect(pkg.parts.customer_instructions.map((i) => i.text)).toEqual([expect.stringMatching(/^The person's own words: .*TEST-PROMPT-WORDS/), expect.stringMatching(/^Settings the person chose for this video: .*TEST-CHOSEN-SETTING/)]);
+    expect(asked).not.toMatch(/TEST-EXPANDED-ZEBRA|TEST-GUIDE-OKAPI/);
+    // SOCIA's fuller version and its guide are there, each as SOCIA guidance, the fuller version labelled as such.
+    const guidance = pkg.parts.socia_guidance.filter((i) => i.kind === "internal_guidance");
+    expect(guidance.find((i) => i.text.includes("TEST-EXPANDED-ZEBRA"))?.text).toMatch(/^SOCIA's fuller version of the person's words/);
+    expect(guidance.find((i) => i.text.includes("TEST-GUIDE-OKAPI"))?.text).toMatch(/^SOCIA's own guidance/);
+    // Nowhere else in the package: every item that holds them is SOCIA guidance.
+    const holders = Object.entries(pkg.parts).flatMap(([part, items]) => (items as { text: string }[]).filter((i) => /TEST-EXPANDED-ZEBRA|TEST-GUIDE-OKAPI/.test(i.text)).map(() => part));
+    expect(holders).toEqual(["socia_guidance", "socia_guidance"]);
+  });
+
+  it("finding 2: a reference video's look is kept; the brand's preferences are not applied over it", async () => {
+    const breakdown: ReferenceBreakdown = {
+      summary: "TEST reference", hook: "a spoken line", pace: "quick", ending: "the plate", beats: [],
+      text: { position: "top", box: "dark", uppercase: true, size: "l", font: "bebas", accent: "#ff3366" }, captions: false, transitions: "hard cuts", textPattern: "per_shot",
+    };
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: { name: "TEST.mp4", breakdown, brief: "TEST reference brief" }, knowledge: { patternScope: SCOPE } });
+    const edl = saved(tables);
+    expect(edl.style).toMatchObject({ font: "bebas", textBox: "dark", captions: { box: true, position: "top" } });
+    expect(edl.notes.join(" ")).not.toContain("confirmed for this brand");
+    // The model still reads the brand's knowledge, and the package records the person's choice to follow the reference.
+    expect(sentTexts()[0]).toContain(BLOCK_HEADING);
+    expect(h.seen[0].brief?.chosen).toMatch(/Follow the reference video they added/);
+    expect(h.got[0]!.pkg.parts.customer_instructions.some((i) => /Settings the person chose.*reference video/.test(i.text))).toBe(true);
+  });
+
+  it("finding 2: a ready-made style the person picked is kept; its lines go as their choice", async () => {
+    const template = templateById("fast")!;
+    const lines = styleLines(template, { name: `${template.label} style`, hasDirection: false });
+    const { client, tables } = fakeDb();
+    // As the brief route sends it: a style the person picked goes with the settings they chose.
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, chosen: lines, reference: null, knowledge: { lookChosen: true, patternScope: SCOPE } });
+    const edl = saved(tables);
+    // Since main 43e49e7c (PR #439) a style's lines no longer change the cut's graphics (only the control or a chosen
+    // style preset does), so this cut has the clean default. What shows the preferences were not applied: the cut is
+    // the one made with the switch off, key words included (Brand A says none), none of Brand A's values set.
+    expect(edl.emphasis?.length).toBeGreaterThan(0);
+    expect(edl.style).toMatchObject({ font: DEFAULT_STYLE.font, textBox: DEFAULT_STYLE.textBox, captions: { preset: DEFAULT_STYLE.captions.preset, position: DEFAULT_STYLE.captions.position, box: false } });
+    expect(edl.notes.join(" ")).not.toContain("confirmed for this brand");
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    const off = fakeDb();
+    await buildFromBrief(off.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, chosen: lines, reference: null, knowledge: { lookChosen: true, patternScope: SCOPE } });
+    const plain = saved(off.tables);
+    expect({ style: edl.style, theme: edl.theme, emphasis: edl.emphasis, notes: edl.notes }).toEqual({ style: plain.style, theme: plain.theme, emphasis: plain.emphasis, notes: plain.notes });
+    expect(h.seen[0].brief).toMatchObject({ prompt: TYPED, guide: null, chosen: expect.stringContaining(`${template.label} style`) });
+  });
+
+  it("finding 5: retrieval slower than the limit gives no block; the cut is made as with the switch off", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.deps = { ...deps({ prefs: BRAND_A }), loadPreferences: () => new Promise(() => undefined) };
+    const { client } = fakeDb();
+    // The real limit (1.5 s), with the clock run forward instead of waited for.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const done = buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      await vi.advanceTimersByTimeAsync(1500);
+      await done;
+    } finally { vi.useRealTimers(); }
+    expect(h.got).toEqual([null]);
+    expect(sentTexts()[0]).not.toContain(BLOCK_HEADING);
+    expect(log.mock.calls.map((c) => c.join(" ")).join("\n")).toMatch(/longer than 1500 ms/);
+  });
+});
+
+describe("the cut functions with EDITING_KNOWLEDGE off", () => {
+  it("send the model and save exactly what the code before the integration did", async () => {
+    // Off is the variable left unset, as on a server that never set it.
+    delete process.env.EDITING_KNOWLEDGE;
+    expect("EDITING_KNOWLEDGE" in process.env).toBe(false);
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null, null]);
+    const strip = (r: Row) => ({ ...r, updated_at: "(now)" });
+    const out = { params: h.create.mock.calls.map((c) => c[0]), saved: [...a.tables.studio_builds, ...b.tables.studio_builds].map(strip) };
+    await expect(JSON.stringify(out, null, 2)).toMatchFileSnapshot("./__snapshots__/cutFunctions.flag-off.json");
+  });
+});
+
+// ===========================================================================
+// Personalisation (Noah, 2026-12-01): "ensure the two test brands have deliberately different, supported editing
+// preferences that cannot both be satisfied by the system defaults." Each of his six points has its own test, named
+// after it. The real build paths (buildOpportunity, buildFromBrief) with the stand-in model client: the same clips,
+// the same model answer and, for buildFromBrief, the same four brief parts for both brands.
+//
+// What test "4." shows is only that with the switch unset both cuts are identical to each other and to the default.
+// That these tests notice when personalisation is broken was checked by hand, not by a test: each change below was made
+// in lib/studioClips/server.ts, this file run, and the change undone.
+//   By the author on 2026-12-01, against this file as it is now (18 tests):
+//   - the `personalized(...)` call removed in both build paths (`const mine = themed`): 10 red;
+//   - the line that removes key words a brand turned off (`if (mine !== themed && !mine.emphasis) delete
+//     edl.emphasis;`) removed in both: 5 red, among them the no-words key-words test;
+//   - personalisation moved after asNewCut in both (`personalized(asNewCut(themed), ...)`): 1 red, "asNewCut runs
+//     last", on its first, observable assertion;
+//   - the key-words rule not passed to personalisation (`keyWords: knowledge.keyWords` removed): 3 red, among them
+//     the typed-words key-words test.
+//   Earlier, against the 17 tests before the key-words rule: 9 red and 7 red for the first two changes.
+//   By the reviewer, on `buildOpportunity` only: 5 red and 5 red for the first two changes, 1 red for the order.
+// ===========================================================================
+
+const WS_C = "cccccccc-1111-4000-8000-000000000003";
+// TEST Brand C: only "no shadow", for the order check (asNewCut last): its captions lose their soft shadow.
+const BRAND_C = [pref(WS_C, { ...stated, category: "typography", name: "TEST Brand C no shadow", value: { typography: { shadow: false } } })];
+const OTHER_OWNER = "u-test-other";
+const PARTS: BriefParts = { prompt: TYPED, expanded: "TEST fuller version SOCIA wrote of the morning dish", chosen: "TEST-CHOSEN keep it short", guide: "TEST SOCIA guide: show the plate last" };
+const projectFor = (ws: string, owner = OWNER, id = `p-${ws.slice(0, 8)}`): ProjectRow => ({ ...project, id, user_id: owner, workspace_id: ws });
+
+/** One cut on the real build path; the package retrieval made for it. */
+async function cutFor(kind: "brief" | "opportunity", ws: string, o: { owner?: string; projectId?: string; parts?: BriefParts; lookChosen?: boolean } = {}) {
+  const p = projectFor(ws, o.owner, o.projectId);
+  const db = fakeDb(p);
+  const before = h.got.length;
+  if (kind === "brief") await buildFromBrief(db.client, { ownerId: p.user_id, wsId: ws, project: p, acct: { ...ACCT, ownerId: p.user_id }, ...(o.parts ?? PARTS), reference: null, knowledge: { patternScope: null, lookChosen: o.lookChosen } });
+  else await buildOpportunity(db.client, { ownerId: p.user_id, wsId: ws, project: p, idx: 0, acct: { ...ACCT, ownerId: p.user_id }, knowledge: { patternScope: null } });
+  return { edl: saved(db.tables), pkg: h.got.length > before ? h.got.at(-1)?.pkg ?? null : null };
+}
+
+/** The supported editing properties a cut is personalised in (lib/editingKnowledge/personalize.ts). */
+const look = (e: Edl) => ({ font: e.style!.font, textBox: e.style!.textBox, captionStyle: e.style!.captions.preset, captionPosition: e.style!.captions.position, captionBox: e.style!.captions.box, highlight: e.style!.captions.highlight, keyWords: e.emphasis ?? null });
+const ids = (ps: { id: string }[]) => ps.map((x) => x.id);
+const decision = (pkg: NonNullable<Awaited<ReturnType<typeof cutFor>>["pkg"]>, path: string) => pkg.decisions.find((d) => d.path === path)!;
+
+describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE=1", () => {
+  beforeEach(() => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    // One store holding every brand's rows: what each brand gets back is retrieval's own filtering.
+    h.deps = deps({ prefs: [...BRAND_A, ...BRAND_B, ...BRAND_C] });
+  });
+
+  it("the two brands' preferences differ from the clean default and from each other in every value personalised", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    const plain = look((await cutFor("opportunity", WS_A)).edl);
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const a = look((await cutFor("opportunity", WS_A)).edl);
+    const b = look((await cutFor("opportunity", WS_B)).edl);
+    // The clean default (DEFAULT_STYLE) is what a new cut has with the switch off.
+    expect(plain).toMatchObject({ font: DEFAULT_STYLE.font, textBox: DEFAULT_STYLE.textBox, captionStyle: DEFAULT_STYLE.captions.preset, captionPosition: DEFAULT_STYLE.captions.position, captionBox: DEFAULT_STYLE.captions.box, highlight: DEFAULT_STYLE.captions.highlight });
+    expect(a).toEqual({ font: "playfair", textBox: "light", captionStyle: "subtitle", captionPosition: "top", captionBox: true, highlight: DEFAULT_STYLE.captions.highlight, keyWords: null });
+    expect(b).toEqual({ font: "anton", textBox: "dark", captionStyle: "highlight", captionPosition: "middle", captionBox: false, highlight: "#ff3366", keyWords: plain.keyWords });
+    // Each brand's own values: none is the default's, none is the other brand's.
+    const setA = ["font", "textBox", "captionStyle", "captionPosition", "captionBox", "keyWords"] as const;
+    const setB = ["font", "textBox", "captionStyle", "captionPosition", "highlight"] as const;
+    for (const k of setA) { expect(a[k], `A ${k} vs default`).not.toEqual(plain[k]); expect(a[k], `A ${k} vs B`).not.toEqual(b[k]); }
+    for (const k of setB) { expect(b[k], `B ${k} vs default`).not.toEqual(plain[k]); expect(b[k], `B ${k} vs A`).not.toEqual(a[k]); }
+  });
+
+  it("1. each brand retrieves its own preferences", async () => {
+    for (const [ws, own, other] of [[WS_A, BRAND_A, BRAND_B], [WS_B, BRAND_B, BRAND_A]] as const) {
+      const { pkg } = await cutFor("opportunity", ws);
+      const dna = pkg!.parts.personal_dna.map((i) => i.provenance.entryId);
+      expect(dna.sort()).toEqual(ids(own).sort());
+      expect(dna.some((x) => ids(other).includes(x!))).toBe(false);
+      expect(h.seen.at(-1)!.wsId).toBe(ws);
+    }
+  });
+
+  it("2. identical footage and instructions produce different supported editing properties", async () => {
+    for (const kind of ["brief", "opportunity"] as const) {
+      const a = await cutFor(kind, WS_A);
+      const b = await cutFor(kind, WS_B);
+      // The same clips in the same order, and the same brief parts sent for both.
+      expect(a.edl.segments).toEqual(b.edl.segments);
+      if (kind === "brief") expect(h.seen.at(-1)!.brief).toEqual(h.seen.at(-2)!.brief);
+      const la = look(a.edl), lb = look(b.edl);
+      // With the person's words in the brief, key words are the model's on both cuts (Brand A's "none" is stated to the
+      // model, not applied), so they are compared only where nobody typed anything.
+      const keys = (Object.keys(la) as (keyof typeof la)[]).filter((k) => kind === "opportunity" || k !== "keyWords");
+      for (const k of keys) expect(la[k], `${kind}: ${k}`).not.toEqual(lb[k]);
+    }
+  });
+
+  it("3. those differences originate from retrieved brand knowledge", async () => {
+    const textBoxOf: Record<string, string> = { "#ffffff": "light", "#000000": "dark" };
+    for (const [ws, own] of [[WS_A, BRAND_A], [WS_B, BRAND_B]] as const) {
+      const { edl, pkg } = await cutFor("brief", ws);
+      const from = (path: string) => {
+        const d = decision(pkg!, path);
+        // Won by the brand's stored preference that holds this path: its id, version and rank, confirmed, and the
+        // preference is in the package's Personal Editing DNA with the same provenance.
+        const holder = own.find((x) => path.split(".").reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], x.value) !== undefined)!;
+        expect(d.winner, `${ws} ${path}`).toMatchObject({ rank: "confirmed_preference", provenance: { library: "preferences", entryId: holder.id, version: holder.version, evidence: "confirmed_preference", confidence: "confirmed" } });
+        expect(pkg!.parts.personal_dna.find((i) => i.provenance.entryId === holder.id)!.provenance).toMatchObject({ entryId: holder.id, source: holder.source });
+        return d.winner.value as Record<string, unknown> & { [k: string]: unknown };
+      };
+      expect(edl.style!.font).toBe(from("typography.font").supportedFontId);
+      expect(edl.style!.textBox).toBe(textBoxOf[from("typography.background").color as string]);
+      expect(edl.style!.captions.preset).toBe(from("captions.style"));
+      expect(edl.style!.captions.position).toBe(from("captions.placement").slot);
+      const hl = from("captions.highlight");
+      if (ws === WS_A) {
+        expect(edl.style!.captions.box).toBe(from("captions.background").kind !== "none");
+        expect(hl.mode).toBe("none");
+        // The person typed words here, so the brand's "none" was stated to the model (the block's key-words line) and
+        // the model's mark stays; the record says so.
+        expect(h.got.at(-1)!.keyWords).toBe("stated");
+        expect(h.got.at(-1)!.block).toContain(KEY_WORDS_LINE);
+        expect(edl.emphasis).toContain("morning");
+      } else {
+        expect(hl.mode).toBe("selective");
+        expect(edl.style!.captions.highlight).toBe(hl.color);
+        expect(edl.emphasis?.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("4. with EDITING_KNOWLEDGE unset, both cuts are identical to each other and to the default", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    for (const kind of ["brief", "opportunity"] as const) {
+      const a = await cutFor(kind, WS_A);
+      const b = await cutFor(kind, WS_B);
+      expect(a.pkg).toBeNull(); expect(b.pkg).toBeNull();
+      expect(a.edl).toEqual(b.edl);
+      // The clean default, with the caption style's own animation written in (the theme does, as on main).
+      expect(a.edl.style).toEqual({ ...DEFAULT_STYLE, captions: { ...DEFAULT_STYLE.captions, animation: "none" } });
+      expect(a.edl.notes.join(" ")).not.toContain("confirmed for this brand");
+    }
+  });
+
+  it("5. no preferences leak between brands, also when both brands belong to the same owner", async () => {
+    const valuesOf = (ps: typeof BRAND_A) => ps.flatMap((x) => [x.id, x.name]);
+    // Same owner, two workspaces (the default here); then Brand B under another owner.
+    for (const ownerB of [OWNER, OTHER_OWNER]) {
+      const a = await cutFor("brief", WS_A);
+      const b = await cutFor("brief", WS_B, { owner: ownerB });
+      const aText = JSON.stringify({ pkg: a.pkg, edl: a.edl, sent: sentTexts().at(-2) });
+      const bText = JSON.stringify({ pkg: b.pkg, edl: b.edl, sent: sentTexts().at(-1) });
+      for (const v of valuesOf(BRAND_B)) expect(aText, `A holds B's ${v}`).not.toContain(v);
+      for (const v of valuesOf(BRAND_A)) expect(bText, `B holds A's ${v}`).not.toContain(v);
+      for (const v of valuesOf(BRAND_C)) { expect(aText).not.toContain(v); expect(bText).not.toContain(v); }
+      // B's values are not on A's cut, and the reverse.
+      expect(a.edl.style).not.toMatchObject({ font: "anton" });
+      expect([a.edl.style!.captions.preset, a.edl.style!.captions.highlight, a.edl.style!.captions.position]).not.toContain("highlight");
+      expect(a.edl.style!.captions.highlight).not.toBe("#ff3366");
+      expect(b.edl.style!.font).not.toBe("playfair");
+      expect([b.edl.style!.textBox, b.edl.style!.captions.preset, b.edl.style!.captions.position]).toEqual(["dark", "highlight", "middle"]);
+    }
+  });
+
+  // What this shows, and only this: an explicit instruction overrides a stored preference for (a) a preference the
+  // person stated for this project only (kind "temporary" with its project, rank project_instruction), and (b) a look
+  // the person chose for this video (a ready-made style; a reference video works the same way, "finding 2" above),
+  // which is not personalised at all. Nothing in the product creates a project-only preference or `projectOverrides`
+  // yet: (a) is the engine's rule, tested with a stored row. Typed words about properties the editor applies by rule
+  // (caption style, fonts, text background) do not override the brand's stored preferences: no rule turns words into
+  // a style value (no keyword detector, by design). The one place typed words do override a stored preference is key
+  // words, which the model marks: "the person's typed words keep the model's key words over the brand's 'none'" below.
+  it("6. explicit customer instructions override ordinary saved preferences", async () => {
+    const forProject = pref(WS_B, { kind: "temporary", confidence: "confirmed", source: "TEST customer instruction for this project", isSynthetic: true, projectId: P1, category: "captions", name: "TEST Brand B captions at the bottom for this video", value: { captions: { placement: { slot: "bottom" } } } });
+    h.deps = deps({ prefs: [...BRAND_A, ...BRAND_B, forProject] });
+    const { edl, pkg } = await cutFor("brief", WS_B, { projectId: P1 });
+    // The cut follows the instruction, not the brand's stored "middle".
+    expect(edl.style!.captions.position).toBe("bottom");
+    const d = decision(pkg!, "captions.placement");
+    expect(d.winner).toMatchObject({ rank: "project_instruction", value: { slot: "bottom" }, provenance: { entryId: forProject.id } });
+    const stored = BRAND_B.find((x) => x.name === "TEST Brand B selective word highlighting")!;
+    expect(d.losers).toEqual([expect.objectContaining({ rank: "confirmed_preference", value: { slot: "middle" }, provenance: expect.objectContaining({ entryId: stored.id }) })]);
+    expect(d.rule).toMatch(/^Rule 2/);
+    // The rest of the brand's stored look still applies, and on another project the stored preference stands.
+    expect(edl.style).toMatchObject({ font: "anton", captions: { preset: "highlight" } });
+    expect((await cutFor("brief", WS_B)).edl.style!.captions.position).toBe("middle");
+    // A look the person chose for this cut wins over the brand's stored look: nothing of it is applied.
+    const chosen = await cutFor("brief", WS_B, { lookChosen: true });
+    expect(look(chosen.edl)).toMatchObject({ font: DEFAULT_STYLE.font, textBox: DEFAULT_STYLE.textBox, captionStyle: DEFAULT_STYLE.captions.preset, highlight: DEFAULT_STYLE.captions.highlight });
+  });
+
+  // A brief with no words of the person's: chosen settings and SOCIA's guide only.
+  const NO_WORDS: BriefParts = { prompt: null, expanded: null, chosen: "TEST-CHOSEN keep it short", guide: "TEST SOCIA guide: show the plate last" };
+
+  it("a brand that turned key words off gets a cut with none when the brief has no words of the person's, on both build paths", async () => {
+    for (const [kind, parts] of [["brief", NO_WORDS], ["opportunity", undefined]] as const) {
+      const { edl, pkg } = await cutFor(kind, WS_A, { parts });
+      expect(MODEL_EDL.emphasis.length).toBeGreaterThan(0);
+      expect(decision(pkg!, "captions.highlight").winner.value).toEqual({ mode: "none" });
+      // Applied by the editor, and the record and the note say so; the block does not ask the model.
+      expect(h.got.at(-1)!.keyWords, kind).toBe("enforced");
+      expect(h.got.at(-1)!.block, kind).not.toContain(KEY_WORDS_LINE);
+      expect(edl.emphasis, kind).toBeUndefined();
+      expect(edl.notes.at(-1), kind).toMatch(/no key words highlighted\.$/);
+    }
+  });
+
+  it("the person's typed words keep the model's key words over the brand's 'none' (B4), with the prompt or SOCIA's version they accepted", async () => {
+    // The model marks "morning" (MODEL_EDL), as it would for "highlight the word morning". The engine reads no words.
+    for (const parts of [{ ...PARTS, prompt: "TEST highlight the word morning" }, { ...NO_WORDS, expanded: "TEST SOCIA's fuller version the person accepted" }]) {
+      const { edl, pkg } = await cutFor("brief", WS_A, { parts });
+      expect(decision(pkg!, "captions.highlight").winner.value).toEqual({ mode: "none" });
+      expect(h.got.at(-1)!.keyWords).toBe("stated");
+      // The block states the preference to the model, as the brand's, with its provenance.
+      expect(h.got.at(-1)!.block).toContain(KEY_WORDS_LINE);
+      expect(sentTexts().at(-1)).toContain(KEY_WORDS_LINE);
+      expect(edl.emphasis).toContain("morning");
+      expect(edl.notes.join(" ")).not.toContain("no key words highlighted");
+      // The rest of Brand A's look is still applied by the editor.
+      expect(look(edl)).toMatchObject({ font: "playfair", textBox: "light", captionStyle: "subtitle", captionPosition: "top", captionBox: true });
+    }
+  });
+
+  it("asNewCut runs last, after personalisation, on both build paths", async () => {
+    // asNewCut pins the captions' face and edge onto the theme from the style it is given. Brand C's "no shadow"
+    // changes the captions' edge, so the saved theme carries "None" only when personalisation ran before asNewCut.
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_C);
+      expect(edl.style!.captions.textBox, kind).toBe("plain");
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("plain");
+      const ty = (edl.theme?.overrides as { typography?: Record<string, unknown> } | undefined)?.typography;
+      expect(ty?.captionTextBox, kind).toBe(edl.style!.captions.textBox);
+      expect(ty?.captionFont, kind).toBe(edl.style!.captions.font);
+      expect(edl.textLook, kind).toBe("clean");
+    }
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_A);
+      const ty = (edl.theme?.overrides as { typography?: Record<string, unknown> } | undefined)?.typography;
+      expect(ty?.captionTextBox).toBe(edl.style!.captions.textBox);
+    }
+    // Second check, on the source: in each build path the personalised cut is what asNewCut is given, and nothing
+    // after it but the removal of turned-off key words.
+    const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+    const steps = src.match(/const mine = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n[^\n]*\n\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
+    expect(steps).toHaveLength(2);
+  });
+});
+
+// ===========================================================================
+// What the person saved for the captions' edge stands (review of d7c11bae, item 1). The brand video style's text box
+// "None" is the lines' (EdlStyle.textBox); the captions have their own edge (Caption edge). A no-shadow from the lines'
+// text box reaches the captions only when no caption edge was saved; a general "no shadow" reaches them unless the
+// saved caption edge ranks as high or higher. Real build paths, switch on.
+// ===========================================================================
+
+describe("the shadow: lines' text box, saved caption edge, general preference", () => {
+  const brandStyle = (style: Record<string, unknown>) => ({ video: { brand: { style, width: 1080, height: 1920 } } });
+  const LINES_NONE_CAPTIONS_SOFT = brandStyle({ font: "montserrat", textBox: "plain", captions: { textBox: "none" } });
+  const LINES_NONE = brandStyle({ font: "montserrat", textBox: "plain" });
+  const CAPTIONS_SOFT = brandStyle({ captions: { textBox: "none" } });
+  const general = (kind: "explicit" | "temporary" | "observed") => pref(WS_A, {
+    kind, confidence: kind === "observed" ? "medium" : "confirmed", source: `TEST ${kind} no shadow`, isSynthetic: true, category: "typography",
+    name: `TEST general no shadow (${kind})`, value: { typography: { shadow: false } }, ...(kind === "temporary" ? { projectId: P1 } : {}),
+  });
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("lines 'None' with a saved caption edge 'Soft shadow': the lines lose the shadow, the captions keep theirs, on both build paths", async () => {
+    h.deps = deps({ detail: LINES_NONE_CAPTIONS_SOFT, detailWorkspace: WS_A });
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_A);
+      expect(edl.style!.textBox, kind).toBe("plain");
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("shadow");
+      expect(edl.notes.at(-1), kind).toContain("the soft shadow removed from the text lines (text background None)");
+      expect(edl.notes.join(" "), kind).not.toMatch(/removed from [^.]*captions/);
+    }
+    // As with the switch off: the caption keeps its soft shadow.
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    expect(captionEdgeDrawn((await cutFor("opportunity", WS_A)).edl.style!)).toBe("shadow");
+  });
+
+  it("lines 'None' with no caption edge saved: the captions follow the lines, both lose the shadow, on both build paths", async () => {
+    h.deps = deps({ detail: LINES_NONE, detailWorkspace: WS_A });
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_A);
+      expect(edl.style!.textBox, kind).toBe("plain");
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("plain");
+      expect(edl.notes.at(-1), kind).toContain("the soft shadow removed from the text lines and the captions (text background None, caption edge None)");
+    }
+  });
+
+  it("a general 'no shadow' over a saved caption 'Soft shadow' of lower rank (this project's instruction): the higher rank wins, recorded", async () => {
+    const p = general("temporary");
+    h.deps = deps({ prefs: [p], detail: CAPTIONS_SOFT, detailWorkspace: WS_A });
+    const { edl, pkg } = await cutFor("brief", WS_A, { projectId: P1 });
+    expect(decision(pkg!, "typography.shadow").winner).toMatchObject({ rank: "project_instruction", value: false, provenance: { entryId: p.id } });
+    expect(pkg!.filtered.items).toContainEqual(expect.objectContaining({ entryId: "brand_detail.video.brand.style.captions.textBox", rank: "confirmed_preference" }));
+    expect(captionEdgeDrawn(edl.style!)).toBe("plain");
+    expect(edl.notes.at(-1)).toContain("the soft shadow removed from the text lines and the captions");
+  });
+
+  it("a general 'no shadow' under a saved caption 'Soft shadow' of the same or higher rank: the caption edge stands, recorded", async () => {
+    for (const kind of ["explicit", "observed"] as const) {
+      const p = general(kind);
+      h.deps = deps({ prefs: [p], detail: CAPTIONS_SOFT, detailWorkspace: WS_A });
+      const { edl } = await cutFor("opportunity", WS_A);
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("shadow");
+      expect(edl.notes.join(" "), kind).not.toMatch(/removed from [^.]*captions/);
+      if (kind === "explicit") {
+        // Same rank: the lines lose their shadow, the more specific caption edge stands.
+        expect(edl.style!.textBox).toBe("plain");
+        expect(edl.notes.at(-1)).toContain("the soft shadow removed from the text lines (text background None)");
+      } else expect(edl.style!.textBox).toBe("none");
+    }
+  });
+});
+
+// ===========================================================================
+// The block on a real cut: its record of what it left out, the protected key-words line, and an introduction that is
+// true in both key-word cases (review of d7c11bae, items 2 to 4). Production limits throughout (CUT_LIMITS).
+// ===========================================================================
+
+describe("the knowledge block on the real cut path", () => {
+  const crowd = (n: number) => Array.from({ length: n }, (_, i) => pref(WS_A, { ...stated, category: "storytelling", name: `TEST Brand A story rule ${i} with a fairly long name`, value: { storytelling: { opening: `TEST opening ${i} ${"in some detail ".repeat(4)}` } } }));
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("a crowded block leaves a record naming each omitted line, where it came from and why; kept plus omitted is every line", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...crowd(30)] });
+    await cutFor("opportunity", WS_A);
+    const k = h.got.at(-1)!;
+    expect(k.blockRecord.maxChars).toBe(CUT_LIMITS.blockChars);
+    expect(k.block.length).toBeLessThanOrEqual(CUT_LIMITS.blockChars);
+    expect(k.blockRecord.omitted.length).toBeGreaterThan(0);
+    const ids = new Set(everyItemOf(k.pkg).map((i) => i.provenance.entryId));
+    for (const o of k.blockRecord.omitted) {
+      expect(o).toMatchObject({ stage: "block", reason: expect.any(String) });
+      expect(Number.isInteger(o.priority)).toBe(true);
+      // Each names its source in the package: an item's entry, a decision's path or a constraint's kind.
+      expect(Boolean((o.from.entryId && ids.has(o.from.entryId)) || o.from.path || o.from.constraint || o.from.part), JSON.stringify(o)).toBe(true);
+      expect(k.block).not.toContain(o.text);
+    }
+    const all = contextBlock(k.pkg, { keyWords: k.keyWords, maxChars: Infinity }); // limit-test: the unlimited count is the reference
+    expect(k.blockRecord.kept.length + k.blockRecord.omitted.length).toBe(all.kept.length);
+  });
+
+  it("the key-words line is kept at the production limit when the person typed words, however crowded the block", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...crowd(30)] });
+    const { edl } = await cutFor("brief", WS_A);
+    const k = h.got.at(-1)!;
+    expect(k.keyWords).toBe("stated");
+    expect(k.blockRecord.omitted.length).toBeGreaterThan(0);
+    expect(k.block).toContain(KEY_WORDS_LINE);
+    expect(k.blockRecord.omitted.some((o) => o.from.path === "captions.highlight")).toBe(false);
+    expect(edl.notes.join(" ")).not.toContain("key words");
+  });
+
+  it("the introduction says who handles key words: the model marks them, or the editor removes them as the brand set none", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...BRAND_B] });
+    await cutFor("brief", WS_A);
+    expect(h.got.at(-1)!.block).toContain(INTRO);
+    expect(INTRO).toContain("You decide cuts and lines and mark key words");
+    await cutFor("opportunity", WS_A);
+    expect(h.got.at(-1)!.keyWords).toBe("enforced");
+    expect(h.got.at(-1)!.block).toContain(INTRO_NO_KEY_WORDS);
+    expect(INTRO_NO_KEY_WORDS).toContain("removes key words as the brand set none");
+    expect(INTRO_NO_KEY_WORDS).not.toContain("mark key words");
+    // A brand with no "none" (Brand B): the model marks them, typed words or not.
+    for (const kind of ["brief", "opportunity"] as const) {
+      await cutFor(kind, WS_B);
+      expect(h.got.at(-1)!.block, kind).toContain(INTRO);
+    }
+  });
+});
+
+// ===========================================================================
+// The saved caption edge is applied (review of 8a55d6b3): whatever the person saved for the captions' edge is what
+// the cut's captions draw, with the lines' text box None or Soft shadow, on both build paths; the note names the
+// caption edge only when it changed what the captions draw.
+// ===========================================================================
+
+describe("the saved caption edge is what the captions draw", () => {
+  const DRAWN: Record<string, string> = { none: "shadow", outline: "outline", plain: "plain", box: "box" };
+  const LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  for (const lines of ["plain", "none"] as const) for (const saved of ["outline", "plain", "none", "box"] as const) {
+    it(`lines ${lines === "plain" ? "None" : "Soft shadow"}, saved caption ${saved === "box" ? "box" : `edge ${LABEL[saved]}`}: drawn as saved, the note true, on both build paths`, async () => {
+      const captions = saved === "box" ? { box: true } : { textBox: saved };
+      h.deps = deps({ detail: { video: { brand: { style: { font: "montserrat", textBox: lines, captions }, width: 1080, height: 1920 } } }, detailWorkspace: WS_A });
+      for (const kind of ["brief", "opportunity"] as const) {
+        const { edl } = await cutFor(kind, WS_A);
+        expect(captionEdgeDrawn(edl.style!), kind).toBe(DRAWN[saved]);
+        const note = edl.notes.join(" ");
+        // The caption edge is named only when it changed what the captions draw (the clean default draws the soft shadow).
+        if (saved === "outline" || saved === "plain") expect(note, kind).toContain(`caption edge ${LABEL[saved]}`);
+        else expect(note, kind).not.toMatch(/caption edge/);
+        if (saved === "box") expect(note, kind).toContain("captions on a box");
+        // The shadow note never claims the captions lost a shadow they did not lose.
+        if (saved !== "plain") expect(note, kind).not.toMatch(/removed from [^.(]*captions/);
+        expect(note, kind).not.toMatch(/keep/);
+      }
+    });
+  }
+});

@@ -620,7 +620,8 @@ that is a number, formats that are not a list, a source that is null, a sheet ch
 - **The words about the type.** When no typography value survives (font and text colour both unusable), a
   non-empty `identity.type` is kept as the text of the same ranked item (`brand_detail.videoStyle.identity.type`,
   no style value, confirmed when the style is confirmed), not lost.
-- **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
+- **Fields the reader knows and did not translate** are named too: caption font, caption edge (its own record,
+  `brand_detail.video.brand.style.captions.textBox`, so personalisation can respect it; PR #445), "same as the text",
   the read font's name, and any identity field the reader does not know, and anything in a logo besides its spot and
   what it is.
 - **The text box "None" says no shadow.** A saved brand video style's text box `plain` (the Style tab's "None": no
@@ -744,6 +745,123 @@ The brief's two examples, as tests:
   project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
   (`retrieve.test.ts` test F).
 
+## The AI editor (PR 4), behind `EDITING_KNOWLEDGE`
+
+Off unless the server has `EDITING_KNOWLEDGE=1` (`lib/editingKnowledge/flag.ts`, read at the moment of
+use). Off, the editing model is sent byte for byte what it was sent before
+(`lib/studioClips/opportunityEdl.parity.test.ts`), and the two cut functions send and save exactly
+what they did before (`lib/studioClips/cutKnowledge.wiring.test.ts`); both snapshots were taken from the
+code before the integration.
+
+- `cut.ts` `knowledgeForCut`: called by the two cut functions in `lib/studioClips/server.ts`
+  (`buildFromBrief`, `buildOpportunity`), not by `accountContext`, which every Studio route shares and
+  which does not know the request. The brand is the caller's workspace. The brief goes as its parts
+  (R1): `brief.prompt` is only what the person typed; the brief route appends SOCIA's style lines to
+  the prompt before the cut, so it hands them over apart (`briefKnowledgeParts`): a ready-made style
+  the person picked or the sheet they approved as `chosen`, a style SOCIA read from the account as
+  `guide`. A caller that cannot tell passes nothing and the whole text goes as `guide`. A cut from a
+  suggested post sends no brief. No format is assumed (no screen sends one yet; the niche is the
+  industry and only orders). The pattern scope is the brand's niche scan scope (`nicheScopeId`), so the
+  brand's scan patterns are read (`patternStore.ts`). The existing style is the `brand_detail` the cut
+  already read (profile for a default brand). A failure, or no answer within 1.5 s
+  (`CUT_RETRIEVAL_TIMEOUT_MS`), is logged and the cut is made without knowledge.
+  Known limit until PR #441 merges: the text the screens send as the prompt can still hold a direction
+  or guide the screen added; the route cannot separate it, so it reaches retrieval as typed.
+- `contextBlock.ts` `editingContextBlock`: the package as a block of at most 2,000 characters (`BLOCK_MAX`, read by
+  the cut as `cut.ts` `CUT_LIMITS.blockChars` beside the package budget `CUT_LIMITS.packageChars`; the TEST brands'
+  blocks measure 1,878 to 1,996). **The margin is thin.** Brand A with a chosen reference, measured as the
+  demonstration builds it (`aiEditor.test.ts` "Brand A's confirmed light box beats its competitor's black box": the
+  cut's request with `referenceIds: [REF_A]`, the brief `FIXTURE_BRIEF`, both TEST brands' rows, the key-words rule
+  the cut uses, `BLOCK_MAX`), is 1,985 of 2,000 characters on 2026-12-01, with its resolved conflict line kept. About
+  15 characters of added copy (the introduction, the key-words line, a preference's line) will drop that conflict line
+  and fail the demonstration: that is the test doing its job, not a reason to raise the limit. **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
+  2026-12-01, raised from 1,500): it is not a way to scale knowledge. The scaling answer is retrieval and ranking (what
+  the package keeps, by rank), not a larger block. Lines go from the bottom of the block's priority order and, once a
+  line does not fit, no lower-priority line is kept (before 2026-12-01 a shorter lower line could be, a priority
+  inversion `productionLimits.test.ts` reproduces); each line left out is recorded with its stage, priority and reason
+  (`contextBlock` `omitted`, each with where it came from) and counted in the block. On a real cut the record travels
+  beside the package's own records: `knowledgeForCut` returns it as `CutKnowledge.blockRecord` (kept and omitted
+  lines), and the admin view lists the omitted lines in its "Left out" section. Nothing is stored on the saved cut
+  (the package is not either), and with the switch off nothing is computed. The introduction says who handles key
+  words (`INTRO`: the model marks them; `INTRO_NO_KEY_WORDS`: the editor removes them as the brand set none), and
+  the key-words line, when the model is the one to follow it, goes before every other line; if even it cannot fit,
+  the record says so. `productionLimits.test.ts` pins Noah's five points at the production limits. Its own
+  section of the cut's text (`AccountContext.knowledge`, `analysis.ts` `knowledgeText`), after the
+  account's lines and before the editing style and the brief. Labelled sections per library, provenance
+  on every line, outside material quoted in a data section, the five decision sections named, what did
+  not fit named with its count. The person's words and SOCIA's guide for the cut are not repeated in it.
+- `personalize.ts` `personalizeEdl`: after the theme, applies only decisions the person confirmed
+  (confirmed preference or this project's instruction) through fields the capability map marks full:
+  `style.textBox`, `style.font`, `style.captions.preset`, `style.captions.position`,
+  `style.captions.box`, `style.captions.textBox` (the caption edge, for the shadow only); and key words in the highlight colour (`emphasis`, `style.captions.highlight`),
+  the supported part of the partial `caption_word_highlight`. Pace, transitions and the rest are listed
+  as skipped. Not run when the person chose the cut's look (a reference video, a ready-made style): their
+  choice for this cut outranks the brand's standing preferences (rule 2 over 4), and the editor's look
+  cannot be put back into the shared schema without loss, so it is kept rather than passed to retrieval
+  as overrides; the model still reads the brand's knowledge, and the package records the choice as the
+  person's setting. A "make it again" keeps the cut's look and is not personalised again. One note on
+  the cut says what changed, in the editor's own names (font and caption style labels, the Style tab's
+  text background names), no ids or colour codes.
+  - **"No background" maps to "Soft shadow", on purpose.** A confirmed `typography.background` of kind `none`
+    becomes the editor's `none` text box, which the Style tab shows as "Soft shadow": no box, with a soft shadow
+    for readability. That is the owner's approved default (Noah, 2026-12-01: "The transparent text background
+    with a soft shadow is approved as a readability default"), so it is not a mistranslation and should not be
+    flagged. The `plain` box ("None": no shadow, no outline) is set only by an explicit "no shadow", below.
+  - **The shadow is independent of the background** (Noah, 2026-12-01: "an explicit request for no shadow must
+    remove the shadow independently of the background"). The shared schema holds it apart
+    (`typography.shadow`, `style.ts`), so a confirmed `shadow: false` sets the editor's own no-shadow choices
+    whatever the background is: Text background "None" (`style.textBox` `plain`) where the lines have the soft
+    shadow, and Caption edge "None" (`style.captions.textBox` `plain`) where the captions have it. For ordinary
+    text lines a filled box (Dark box, Light box, Brand colour) draws no soft shadow (`lib/textPresets.ts`
+    `presetInStyle`), nor does the caption box or an outline (`style.ts` `captionEdgeDrawn`), so they stay. Live-type
+    lines are different: `lib/studioClips/liveType.ts` `liveTypeLook` keeps the soft shadow under the Dark box and
+    the Brand colour box (only "None" and the Light box drop it), so "no shadow" with one of those boxes leaves the
+    live-type lines' shadow in place (known limit, below). `shadow: true` brings the soft shadow back where the
+    lines or captions had none; the editor has no setting for a shadow behind a filled box, so that is skipped
+    with the reason. The note names only what changed, and on what: "the soft shadow removed from the text lines",
+    "... from the captions" or "... from the text lines and the captions". Tests:
+    `lib/editingKnowledge/personalize.test.ts`, `lib/studioClips/cutKnowledge.wiring.test.ts`. The captions schema
+    has no shadow or edge of its own; `typography.shadow` covers both, with this scope:
+    - **What the person saved for the captions stands.** The saved-style reader reads the brand video style's text box
+      "None" (the lines' field, `EdlStyle.textBox`) as `shadow: false` in its text item (`existingStyle.ts`
+      `BRAND_TEXT_ID`), and the captions' own saved edge (`captions.textBox`) as a D22 record of its own
+      (`BRAND_CAPTION_EDGE_ID`), since the schema has no place for it. Personalisation reads both from the package by
+      entry id. The saved caption edge (Soft shadow, Outline, None) is applied to the cut's captions at the saved
+      style's rank and recorded as a change with its source (`personalize.ts` `CAPTION_EDGE_STEP`, the value carried
+      in the record's `editorValue`); where it draws nothing (a caption style that draws its own edge, or the caption
+      box on) it is recorded as not applied, and why. When a look was chosen for the cut (a reference video or a
+      chosen style), personalisation does not run and none of this is applied; the package's own record of the saved
+      edge therefore promises nothing about a cut. Known limit: a cut keeps the changes that were made (in its
+      note) but not the reasons for steps that were not applied (`skipped`); those exist only while the cut is being
+      built and in tests. A no-shadow from the lines' text box applies to the lines only
+      when a caption edge was saved, and to both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
+      unless the saved caption edge ranks as high or higher (equal rank: the more specific caption edge stands); this
+      project's instruction outranks it. A part not applied is in `skipped` with the reason.
+  - **Known limits of "no shadow"**: fixed shadows the setting does not reach stay: the end card's location line
+    (`components/studio/remotion/ClipComposition.tsx:335`), the lower thirds (`:712`, `:740`), the Cinematic Title
+    motion caption (`components/studio/remotion/CaptionMotion.tsx:270`), and live-type lines on a Dark or Brand
+    colour box (`lib/studioClips/liveType.ts:36`).
+  - **Key words: the person's words before the brand's "none"** (Noah, 2026-12-01). A brand's confirmed
+    `captions.highlight {mode:"none"}` is decided in one place from the brief's parts (`personalize.ts`
+    `keyWordsRule`, read by `cut.ts`, so both build paths follow it): when the person typed or accepted text for
+    this video (`prompt` or `expanded`), the block tells the model the brand prefers none and to mark some only if
+    the person's own words ask (`contextBlock.ts` `KEY_WORDS_LINE`), and the editor keeps whatever the model marks;
+    with no such text (a cut from Content Yield, or chosen settings only) the editor removes the cut's key words.
+    No words are read for this (no keyword detector). Which of the two happened is in `CutKnowledge.keyWords` and
+    `Personalized.keyWords`, and a stated one is in `skipped` with its reason; the admin view says which, from what
+    was typed. The note says "no key words highlighted" only when the editor removed them.
+  - **Known limit: key words and unrelated typed instructions (interim, a Phase 6 requirement).** When a brief has any text the
+    person typed or accepted (`prompt` or `expanded`), a saved "no highlighted key words" preference is stated to the
+    editing model rather than enforced by the engine (`personalize.ts` `keyWordsRule`). So a typed instruction about
+    something else, the pacing say, also moves that preference from enforced to model-interpreted: the model is
+    responsible for reading what the instruction is about. Until instruction scope exists
+    (`docs/editor/CREATIVE_DECISIONS.md` section 13), this is the interim behaviour. No keyword detector is used for it.
+- Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
+  the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
+  format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the
+  brand's niche as industry and its niche scan scope, so the page shows what a cut gets; what the
+  admin types goes as `brief.prompt`. Read only, service role after the admin check.
+
 ## Open questions for Noah
 
 - **Where does a chosen reference rank, and a named technique?** (2026-11-30, PR #444 fix step 1.) Taken:
@@ -755,6 +873,5 @@ The brief's two examples, as tests:
 
 ## Future
 
-- PR 4: the context block, the editor wiring behind the flag, and the admin page.
 - Later phases: style extraction, reference analysis jobs (statuses are ready; no job runs now) and
   learning from results. Mandatory brand requirements need a place to be stored before rank 3 can win.

@@ -3,7 +3,7 @@ import { AI_UNAVAILABLE_COPY, aiFailureKind } from "@/lib/aiStatus";
 import { requireFeature, requireUsage } from "@/lib/planGuard";
 import { markCutCounted } from "@/lib/studioClips/cutMeter";
 import { perUserLimit } from "@/lib/rateLimit";
-import { brandWorkspace } from "@/lib/context";
+import { brandWorkspace, nicheScopeId } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMissing } from "@/lib/studioClips/auth";
 import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOnly, wholeFromBrief } from "@/lib/studioClips/server";
 import { wholeAsk } from "@/lib/studioClips/briefIntent";
@@ -120,7 +120,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const guide = joinText(guideSent, theirs ? null : lines);
     const ownLook = edlStyleFromVideoStyle(own);
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
-    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover });
+    // For the editing knowledge (EDITING_KNOWLEDGE=1 only): the look the person chose and the brand's pattern scope.
+    // The brief's parts reach it from buildFromBrief, kept apart as above.
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx) };
+    const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
     await markCutCounted(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, build.id);
