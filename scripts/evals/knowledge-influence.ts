@@ -2,146 +2,137 @@
 // (without and with the knowledge under test), on SOCIA's Anthropic key. Never run by a test or by CI (vitest excludes
 // scripts/evals/); run by hand, only with Noah's approval to spend. Nothing has been run.
 //
-//   npx tsx scripts/evals/knowledge-influence.ts --estimate                                   (measures every request; no key, no call)
+//   npx tsx scripts/evals/knowledge-influence.ts --estimate                                                    (measures every request; no key, no call)
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/knowledge-influence.ts --run-model --out <results.json>         (prints the plan, stops)
 //   ANTHROPIC_API_KEY=... npx tsx scripts/evals/knowledge-influence.ts --run-model --yes --out <results.json>   (runs)
 //
-// Options: --only <id>[,<id>...] (a named subset), --priority <n> (cases of priority n or higher only, 1 the highest),
-// --budget <usd> (default 10), --ledger <path> (default: eval-spend-ledger.jsonl beside --out; the creative-properties
-// runner uses the same default, so two runs into one folder share one budget), --repeat <n> (each condition n times,
-// default 1).
+// Options:
+//   --only <id>[,<id>...]   a named subset, still in priority order
+//   --priority <n>          cases of priority n or higher only (1 the highest: conflict and ignore cases)
+//   --budget <usd>          default 10; counts everything already in the ledger and the journal
+//   --ledger <path>         default: eval-spend-ledger.jsonl beside --out; the creative-properties runner uses the same
+//                           default, so two runs into one folder share one budget
+//   --max-calls <n>         stop after n calls in this run
+//   --rerun <id>[,<id>...]  send again the named cases' calls that failed, were cut off, are in flight or changed
+//                           (never one that was answered)
+//   --repeat <n>            each condition n times (default 1); each run is its own pair
+//
+// Resume: run the same command with the same --out. The journal beside it (<out>.journal.jsonl) holds every call's
+// request, response, usage and cost, flushed to disk as each returns; answered calls are kept and never sent again
+// (lib/studioClips/evals/evalRun.ts). The results file is rebuilt from the journal after every run.
 //
 // Each case's two requests are built by caseRequests (lib/studioClips/evals/knowledgeInfluence.ts): the brief cut's
-// own functions, and for each condition the knowledge block from cutKnowledgeFrom (lib/editingKnowledge/cut.ts: the
-// cut's retrieval, its limits CUT_LIMITS and its block) over TEST loaders, with no EDITING_KNOWLEDGE. They are sent by
-// opportunityEdl (lib/studioClips/analysis.ts), which picks the model with modelFor("studio_edl") as a cut does.
-// Before any paid call every request is built and measured against a recorder; the guard (spendGuard.ts) then checks
-// each pair's worst case against what is left of the budget, and stops before a pair that could pass it. No call is
-// ever retried: an answer cut off at its limit is recorded as cut off.
+// own functions, and for each condition the knowledge block from the cut's own retrieval path over TEST loaders, with
+// no EDITING_KNOWLEDGE. opportunityEdl (lib/studioClips/analysis.ts) writes each request, with the model from
+// modelFor("studio_edl") as a cut does, against a recorder; the recorded request is what is sent, once.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { BudgetStop, flag, installGuarded, installRecorder, ledgerPath, ledgerSpent, money, value, type Call } from "./guarded";
+import { flag, installRecorder, ledgerPath, list, money, pendingJobs, plainSender, printPlan, refusal, value } from "./guarded";
 
 async function main(): Promise<number> {
-  const estimateOnly = flag("--estimate");
-  if (!flag("--run-model") && !estimateOnly) {
-    console.error("This makes two paid model calls per case. Run it with --run-model (and ANTHROPIC_API_KEY and --out), only with approval to spend; or --estimate to measure the requests with no call. Nothing was run.");
-    return 2;
-  }
-  const out = value("--out");
-  if (!estimateOnly) {
-    if (!process.env.ANTHROPIC_API_KEY?.trim()) { console.error("ANTHROPIC_API_KEY is not set. Nothing was run."); return 2; }
-    if (!out) { console.error("Give the results file: --out <path.json>. Nothing was run."); return 2; }
-  }
+  const refused = refusal("This makes two paid model calls per case.");
+  if (refused) { console.error(refused); return 2; }
 
   // Loaded only past the checks above.
   const { CASES } = await import("../../lib/studioClips/evals/knowledgeInfluence.cases");
-  const { byPriority, caseRequests, cutFrom, scorePair, decisionsOf, CONDITIONS } = await import("../../lib/studioClips/evals/knowledgeInfluence");
-  const { DEFAULT_BUDGET_USD, PRICE_WARNING, SpendGuard, estimate, priceOf } = await import("../../lib/studioClips/evals/spendGuard");
+  const { BRANDS, brandOf, byPriority, caseRequests, cutFrom, scorePair, decisionsOf, CONDITIONS } = await import("../../lib/studioClips/evals/knowledgeInfluence");
+  const { DEFAULT_BUDGET_USD, PRICE_WARNING, estimate, priceOf, sizeOf } = await import("../../lib/studioClips/evals/spendGuard");
+  const { journalPathFor, planRun, readJsonl, latestByCall, recordedFor, runJobs, spentSoFar } = await import("../../lib/studioClips/evals/evalRun");
+  type EvalJob = import("../../lib/studioClips/evals/evalRun").EvalJob;
+  type JournalEntry = import("../../lib/studioClips/evals/evalRun").JournalEntry;
+  type LedgerLine = import("../../lib/studioClips/evals/evalRun").LedgerLine;
   const { modelFor } = await import("../../lib/anthropic");
   const { opportunityEdl } = await import("../../lib/studioClips/analysis");
 
-  const only = value("--only")?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
+  const only = list("--only");
   const unknown = only?.filter((id) => !CASES.some((c) => c.id === id)) ?? [];
   if (unknown.length) { console.error(`No case with id ${unknown.join(", ")}. Nothing was run.`); return 2; }
+  const rerun = new Set(list("--rerun") ?? []);
   const maxPriority = Number(value("--priority") ?? 3);
   const repeat = Math.max(1, Math.floor(Number(value("--repeat") ?? 1)));
   const budget = Number(value("--budget") ?? DEFAULT_BUDGET_USD);
-  if (!(budget > 0)) { console.error("--budget must be a number of dollars above 0. Nothing was run."); return 2; }
+  const maxCalls = value("--max-calls") ? Number(value("--max-calls")) : undefined;
   const cases = byPriority(CASES.filter((c) => (!only || only.includes(c.id)) && c.priority <= maxPriority));
 
-  // Every request, built and measured with no call.
-  const recorded: Call[] = [];
+  // Every request, built and recorded with no call.
+  const recorded: Record<string, unknown>[] = [];
   await installRecorder(recorded);
-  const built = [];
+  const built: { c: (typeof CASES)[number]; r: Awaited<ReturnType<typeof caseRequests>> }[] = [];
+  const jobs: EvalJob[] = [];
   for (const c of cases) {
     const r = await caseRequests(c);
-    const sizes = [];
+    const params: Record<string, Record<string, unknown>> = {};
     for (const cond of CONDITIONS) {
       if (r[cond].whole) throw new Error(`${c.id}: the brief route would keep the whole video; a case must make a cut.`);
       await opportunityEdl(r[cond].opp, r[cond].clips, r[cond].acct, undefined, r[cond].text, null, r[cond].pick.id);
-      sizes.push(recorded[recorded.length - 1].size);
+      params[cond] = recorded[recorded.length - 1];
     }
-    built.push({ c, r, sizes });
+    built.push({ c, r });
+    for (let run = 1; run <= repeat; run++) {
+      for (const cond of CONDITIONS) {
+        jobs.push({ key: `${c.id}/${cond}/run${run}`, caseId: c.id, group: `${c.id}/run${run}`, label: `${c.id} ${cond}${repeat > 1 ? ` run ${run}` : ""}`, params: params[cond] });
+      }
+    }
   }
   const model = modelFor("studio_edl");
   const price = priceOf(model);
-  const all = built.flatMap((b) => Array.from({ length: repeat }, () => b.sizes).flat());
-  const est = estimate(all, price);
-  console.log(`Model the cut uses here: ${model} (modelFor("studio_edl"): ANTHROPIC_MODEL_STUDIO_EDL, else ANTHROPIC_MODEL_FAST, else the code's default).`);
-  console.log(`Price used: ${money(price.inputPerM)} per million tokens in, ${money(price.outputPerM)} out, from ${price.source}.`);
-  console.log(`WARNING: ${PRICE_WARNING}`);
-  console.log(`${cases.length} cases, ${est.calls} calls (2 per case${repeat > 1 ? `, each ${repeat} times` : ""}), in this order: ${cases.map((c) => `${c.id} (priority ${c.priority})`).join(", ")}.`);
-  console.log(`Sent: ${est.chars.toLocaleString("en-US")} characters in all; no images; up to ${Math.max(...all.map((s) => s.maxTokens)).toLocaleString("en-US")} answer tokens a call.`);
-  console.log(`Estimate: low ${money(est.low.usd)} (${money(est.perCall.lowUsd)} a call), high ${money(est.high.usd)} (${money(est.perCall.highUsd)} a call). Most it can cost with no retry: ${money(est.ceilingUsd)}.`);
-  if (estimateOnly) {
-    for (const b of built) console.log(`  ${b.c.id}: without ${b.sizes[0].chars.toLocaleString("en-US")} chars, with ${b.sizes[1].chars.toLocaleString("en-US")} chars (block ${(b.r.with.acct.knowledge ?? "").length} chars)`);
+  const all = estimate(jobs.map((j) => sizeOf(j.params)), price);
+  console.log(`${cases.length} cases, in this order: ${cases.map((c) => `${c.id} (priority ${c.priority})`).join(", ")}.`);
+
+  if (flag("--estimate")) {
+    printPlan({ model, price, warning: PRICE_WARNING, all, pending: all, plan: null, budget, spentBefore: null, ledger: null });
+    for (const { c, r } of built) {
+      const [w, k] = CONDITIONS.map((cond) => sizeOf(jobs.find((j) => j.key === `${c.id}/${cond}/run1`)!.params));
+      const e = estimate([w, k], price);
+      console.log(`  ${c.id} (p${c.priority}, ${brandOf(c)}): without ${w.chars.toLocaleString("en-US")} chars, with ${k.chars.toLocaleString("en-US")} (block ${(r.with.acct.knowledge ?? "").length}); pair low ${money(e.low.usd)}, high ${money(e.high.usd)}`);
+    }
     console.log("Nothing was sent.");
     return 0;
   }
 
-  const ledger = ledgerPath(out!);
-  const before = ledgerSpent(ledger);
-  console.log(`Budget ${money(budget)}; already spent in ${ledger}: ${money(before)}; left ${money(Math.max(0, budget - before))}.`);
+  const out = resolve(value("--out")!);
+  const journal = journalPathFor(out);
+  const ledger = ledgerPath(out);
+  const plan = planRun(jobs, readJsonl<JournalEntry>(journal).entries, rerun);
+  const spentBefore = spentSoFar(latestByCall(readJsonl<LedgerLine>(ledger).entries), latestByCall(readJsonl<JournalEntry>(journal).entries));
+  printPlan({ model, price, warning: PRICE_WARNING, all, pending: estimate(pendingJobs(plan).map((j) => sizeOf(j.params)), price), plan, budget, spentBefore, ledger });
   if (!flag("--yes")) { console.log("Nothing was run. Add --yes to make these calls."); return 0; }
 
-  const guard = new SpendGuard(budget, price, before);
-  const calls: Call[] = [];
-  let current = { caseId: "", condition: "" };
-  await installGuarded({ guard, ledger, runner: "knowledge-influence", calls, context: () => current });
+  const report = await runJobs({ runner: "knowledge-influence", jobs, journalPath: journal, ledgerPath: ledger, budgetUsd: budget, price, send: await plainSender(), rerun, maxCalls, log: (l) => console.log(l) });
 
-  type Answer = { condition: string; run: number; request: unknown; response: unknown; raw: unknown; decisions: unknown; error: string | null; cutOff: boolean; usage: unknown; usd: number };
-  const rows: { id: string; priority: number; kind: string; library: string; block: { without: string | null; with: string | null }; answers: Answer[]; scores: ReturnType<typeof scorePair>[]; stopped: string | null }[] = [];
-  const path = resolve(out!);
-  const save = (stopped: string | null) => writeFileSync(path, JSON.stringify({
-    ranAt: new Date().toISOString(), model, price, priceWarning: PRICE_WARNING, budgetUsd: budget, spentBeforeUsd: before, spentThisRunUsd: guard.spentUsd - before, ledger,
-    retries: "none: the guarded sender sends each request once (no retryOnMaxTokens, SDK maxRetries 0)", stopped, cases: rows,
+  // The results, rebuilt from the journal: both answers in full, their decisions, the scores.
+  const rec = recordedFor(jobs, journal);
+  const rows = built.map(({ c, r }) => {
+    const runs = Array.from({ length: repeat }, (_, i) => i + 1).map((run) => {
+      const answer = (cond: string) => rec.get(`${c.id}/${cond}/run${run}`) ?? null;
+      const w = answer("without"), k = answer("with");
+      const ok = (e: JournalEntry | null) => e?.status === "answered" && e.data;
+      type Raw = Parameters<typeof scorePair>[1];
+      const score = ok(w) && ok(k)
+        ? scorePair(c, w!.data as Raw, k!.data as Raw, { without: () => cutFrom(w!.data as Raw, c, r.without), with: () => cutFrom(k!.data as Raw, c, r.with) })
+        : null;
+      const side = (e: JournalEntry | null) => (e ? { status: e.status, at: e.at, model: e.model, request: e.request, response: e.response, answer: e.data, decisions: ok(e) ? decisionsOf(e.data as Raw) : null, usage: e.usage, usd: e.usd, basis: e.basis, error: e.error } : null);
+      return { run, without: side(w), with: side(k), score };
+    });
+    return { id: c.id, priority: c.priority, kind: c.kind, library: c.library, brand: BRANDS[brandOf(c)].summary, purpose: c.purpose, mayMoveWhat: c.mayMoveWhat, mustNotMoveWhat: c.mustNotMoveWhat, block: { without: r.without.acct.knowledge ?? null, with: r.with.acct.knowledge ?? null }, runs };
+  });
+  writeFileSync(out, JSON.stringify({
+    writtenAt: new Date().toISOString(), model, price, priceWarning: PRICE_WARNING, budgetUsd: budget, journal, ledger,
+    spentBeforeUsd: report.spentBeforeUsd, spentThisRunUsd: report.spentThisRunUsd, spentUsd: report.spentUsd, stopped: report.stopped,
+    retries: "none: each request is sent once by a plain SDK client (maxRetries 0), without lib/anthropic.ts retryOnMaxTokens",
+    cases: rows,
   }, null, 2));
 
-  let stopped: string | null = null;
-  outer: for (const { c, r, sizes } of built) {
-    const row = { id: c.id, priority: c.priority, kind: c.kind, library: c.library, block: { without: r.without.acct.knowledge ?? null, with: r.with.acct.knowledge ?? null }, answers: [] as Answer[], scores: [] as ReturnType<typeof scorePair>[], stopped: null as string | null };
-    rows.push(row);
-    for (let run = 1; run <= repeat; run++) {
-      // A pair is started only when both of its calls fit: a half pair says nothing.
-      const pair = guard.allows(sizes);
-      if (!pair.ok) { stopped = `Stopped before ${c.id}${repeat > 1 ? ` run ${run}` : ""}: ${pair.reason}`; row.stopped = stopped; break outer; }
-      const raws: Record<string, unknown> = {};
-      for (const cond of CONDITIONS) {
-        current = { caseId: c.id, condition: cond };
-        const n = calls.length;
-        try {
-          const { raw } = await opportunityEdl(r[cond].opp, r[cond].clips, r[cond].acct, undefined, r[cond].text, null, r[cond].pick.id);
-          raws[cond] = raw;
-          const call = calls[n];
-          row.answers.push({ condition: cond, run, request: call?.params ?? null, response: call?.response ?? null, raw, decisions: decisionsOf(raw), error: null, cutOff: false, usage: call?.entry?.usage ?? null, usd: call?.entry?.usd ?? 0 });
-          console.log(`${c.id} ${cond}${repeat > 1 ? ` run ${run}` : ""}: answered, ${money(call?.entry?.usd ?? 0)}`);
-        } catch (e) {
-          const call = calls[n];
-          const msg = e instanceof Error ? e.message : String(e);
-          const cutOff = (call?.response as { stop_reason?: string } | null)?.stop_reason === "max_tokens";
-          row.answers.push({ condition: cond, run, request: call?.params ?? null, response: call?.response ?? null, raw: null, decisions: null, error: msg, cutOff, usage: call?.entry?.usage ?? null, usd: call?.entry?.usd ?? 0 });
-          console.log(`${c.id} ${cond}: ${cutOff ? "cut off at its answer limit, not retried" : `failed (${msg})`}`);
-          if (e instanceof BudgetStop) { stopped = msg; row.stopped = msg; save(stopped); break outer; }
-        }
-      }
-      if (raws.without && raws.with) {
-        const rw = raws.without as Parameters<typeof scorePair>[1], rk = raws.with as Parameters<typeof scorePair>[2];
-        row.scores.push(scorePair(c, rw, rk, { without: () => cutFrom(rw, c, r.without), with: () => cutFrom(rk, c, r.with) }));
-      }
-      save(stopped);
-    }
-  }
-  save(stopped);
-
   console.log("");
-  for (const x of rows) for (const s of x.scores) {
+  for (const x of rows) for (const run of x.runs) {
+    if (!run.score) { console.log(`${x.id} (p${x.priority}): not scored (without ${run.without?.status ?? "not sent"}, with ${run.with?.status ?? "not sent"})`); continue; }
+    const s = run.score;
     const inf = s.influence.of ? `influence: ${s.influence.moved} moved, ${s.influence.already} already so, ${s.influence.notMoved} not moved, ${s.influence.movedAway} moved away, of ${s.influence.of}` : "no relevant change named";
-    console.log(`${x.id} (p${x.priority}): model guards ${s.verdict}; engine guards ${s.engineVerdict}; ${inf}; changed: ${s.changed.join(", ") || "nothing"}`);
+    console.log(`${x.id} (p${x.priority}): model guards ${s.verdict}; engine guards ${s.engineVerdict}; ${inf}; differs: ${s.changed.join(", ") || "nothing"} (${s.substance})`);
     for (const m of s.mustHold.filter((m) => !m.with)) console.log(`   ${m.by} guard "${m.says}": ${m.outcome}`);
   }
-  console.log(`\nSpent this run: ${money(guard.spentUsd - before)}; in the ledger: ${money(guard.spentUsd)} of ${money(budget)}.${stopped ? `\n${stopped}` : ""}`);
-  console.log(`Results written to ${path}. Read both answers' decisions there, not only this table.`);
+  console.log(`\nSpent this run: ${money(report.spentThisRunUsd)}; in all: ${money(report.spentUsd)} of ${money(budget)}.${report.stopped ? `\n${report.stopped}` : ""}`);
+  console.log(`Results written to ${out}; journal ${journal}. Read both answers' decisions there, not only this table. One sample per condition says little on its own.`);
   return 0;
 }
 
