@@ -26,14 +26,17 @@
 // Size: never over BLOCK_MAX characters, 2,000. Interim for Phase 2 (Noah, 2026-12-01: approved "for Phase 2 ...
 // an interim context budget, not a permanent knowledge scaling solution"): knowledge scales by retrieval and ranking
 // (retrieve.ts, the package budget), not by a larger block. The cut reads it as CUT_LIMITS.blockChars (cut.ts).
-// Measured 2026-12-01 for the TEST brands of aiEditor.test.ts, the block a cut sends: Brand A 1,959 to 1,993 (1,993
-// with a chosen reference and its resolved conflict), Brand B 1,963; unbudgeted they are 2,480 to 2,780, so lower
-// guidance lines and constraints are left out and named, and no library is crowded out. Each line is cut to a fixed
+// Measured 2026-12-01 for the TEST brands of aiEditor.test.ts, the block a cut sends, with and without typed words and
+// a chosen reference: Brand A 1,878 to 1,996 (1,996 with a chosen reference and its resolved conflict line), Brand B
+// 1,966 to 1,967; unbudgeted they are 2,480 to 2,780, so lower guidance lines and constraints are left out and named,
+// and no library is crowded out. The margin is small: a longer introduction or key-words line costs Brand A's
+// conflict line first (aiEditor.test.ts would fail). Each line is cut to a fixed
 // length and lines are kept by priority: confirmed preferences (and the key-words line); what the person rejected and
 // the requirements; the first technique and the first data line (so no library is crowded out); conflicts the
 // person's confirmed choice won; the other techniques, data and observed preferences; other conflicts; what the
 // editor cannot do; what is missing. Lines go from the bottom of that order: once a line does not fit, no line of a
-// lower priority is kept, even a shorter one (no priority inversion). What did not fit is named with its count, never
+// lower priority is kept, even a shorter one (no priority inversion). The key-words line, when the model is the one
+// to follow it, comes before every other line (priority -1). What did not fit is named with its count, never
 // passed off as empty, and recorded line by line with its stage, priority and reason (contextBlock, BlockOmission).
 // A large library never makes a large prompt.
 
@@ -55,9 +58,12 @@ export const SECTION = {
 } as const;
 
 // What the model decides and what the editor applies, as server.ts and personalize.ts do it: the editor sets the brand's
-// confirmed text and caption settings after the model (not when the person chose a look for this video); the cut, its
-// lines and its key words are the model's, and there the person's own words for this video come first.
-const INTRO = "Not the person's request. The editor then applies the confirmed text and caption settings below unless a look was chosen. You decide cuts, lines and key words; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.";
+// confirmed text and caption settings after the model (not when the person chose a look for this video); the cut and its
+// lines are the model's, and there the person's own words for this video come first. Key words: the model marks them;
+// the editor keeps the marks, except that it removes them when the brand set none and the person wrote nothing for
+// this video (personalize.ts keyWordsRule "enforced"), so the introduction says which of the two holds.
+export const INTRO = "Not the person's request. The editor applies the confirmed text and caption settings below unless a look was chosen. You decide cuts and lines and mark key words; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.";
+export const INTRO_NO_KEY_WORDS = "Not the person's request. The editor applies the confirmed text and caption settings below, and removes key words as the brand set none, unless a look was chosen. You decide cuts and lines; there the person's words win. Honesty first. Confirmed = stated or approved; observed = a hint.";
 
 /** The line that states the brand's "no key words" to the model when the person's words may ask for some (personalize.ts keyWordsRule). */
 export const KEY_WORDS_LINE = "- Key words: the brand prefers none; mark some only if the person's words ask.";
@@ -97,7 +103,9 @@ const RANK_WORDS: Record<string, string> = {
 };
 
 type Section = keyof typeof SECTION;
-type Line = { section: Section; text: string; priority: number; order: number };
+/** Where a line came from in the package: its part and entry, a decision's path, a constraint's kind. */
+export type LineSource = { part?: string; entryId?: string; path?: string; constraint?: string };
+type Line = { section: Section; text: string; priority: number; order: number; from: LineSource };
 
 /**
  * A line of the package left out of the block for length (the block's own stage, after the package's removal):
@@ -106,7 +114,7 @@ type Line = { section: Section; text: string; priority: number; order: number };
  * one, so the block never keeps a lower-priority line over a higher one. Each section's count is also named in
  * the block (LEFT_LEAD).
  */
-export type BlockOmission = { stage: "block"; section: Section; priority: number; reason: string; text: string };
+export type BlockOmission = { stage: "block"; section: Section; priority: number; reason: string; text: string; from: LineSource };
 /** The block, its limit, the lines it kept (section and priority) and the lines it left out. */
 export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[] };
 
@@ -178,22 +186,27 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   const lines: Line[] = [];
   let order = 0;
   // `lead`: the first line of a library section, kept before the rest so no library is crowded out by another.
-  const add = (section: Section, text: string, priority: number, lead = false) => lines.push({ section, text, priority: lead ? Math.min(priority, 2) : priority, order: order++ });
+  const add = (section: Section, text: string, priority: number, from: LineSource, lead = false) => lines.push({ section, text, priority: lead ? Math.min(priority, 2) : priority, order: order++, from });
+  const of = (i: PackageItem): LineSource => ({ part: i.part, ...(i.provenance.entryId ? { entryId: i.provenance.entryId } : {}) });
 
-  for (const i of pkg.parts.personal_dna) add("personal", prefLine(i), i.provenance.confidence === "confirmed" ? 0 : 4);
+  for (const i of pkg.parts.personal_dna) add("personal", prefLine(i), i.provenance.confidence === "confirmed" ? 0 : 4, of(i));
   // The brand's confirmed "no key words", when it is the model's to follow rather than the editor's to apply.
+  // Protected: in the "stated" case nobody else acts on it (the editor does not remove key words), so it goes before
+  // every other line (priority -1). If even it cannot fit, it is in the record like any other line left out.
   const hl = pkg.decisions.find((d) => d.path === "captions.highlight");
-  if (opts.keyWords === "stated" && hl && APPLIED_RANKS.includes(hl.winner.rank) && hl.winner.provenance.confidence === "confirmed" && (hl.winner.value as { mode?: unknown } | null)?.mode === "none") add("personal", `${KEY_WORDS_LINE} [${cut(hl.winner.provenance.source, 40)}${hl.winner.provenance.version ? `, v${hl.winner.provenance.version}` : ""}]`, 0);
+  const brandNone = !!hl && APPLIED_RANKS.includes(hl.winner.rank) && hl.winner.provenance.confidence === "confirmed" && (hl.winner.value as { mode?: unknown } | null)?.mode === "none";
+  if (opts.keyWords === "stated" && brandNone) add("personal", `${KEY_WORDS_LINE} [${cut(hl!.winner.provenance.source, 40)}${hl!.winner.provenance.version ? `, v${hl!.winner.provenance.version}` : ""}]`, -1, { path: "captions.highlight", ...(hl!.winner.provenance.entryId ? { entryId: hl!.winner.provenance.entryId } : {}) });
+  const intro = brandNone && opts.keyWords !== "stated" ? INTRO_NO_KEY_WORDS : INTRO;
   // What the person rejected comes right after their preferences; what the editor cannot do and what is missing last.
-  for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7);
-  for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", `- Requirement: ${cut(r.text, 120)} [${cut(r.provenance.source, 50)}]`, 1);
-  pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, n === 0));
-  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, n === 0));
+  for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7, { constraint: c.kind, ...(c.provenance.entryId ? { entryId: c.provenance.entryId } : {}) });
+  for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", `- Requirement: ${cut(r.text, 120)} [${cut(r.provenance.source, 50)}]`, 1, of(r));
+  pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, of(i), n === 0));
+  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
-  for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5);
+  for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5, { path: d.path });
 
   const render = (kept: Line[]): string => {
-    const out = [BLOCK_HEADING, INTRO];
+    const out = [BLOCK_HEADING, intro];
     const none: string[] = [];
     const left: string[] = [];
     for (const key of ["personal", "guidance", "data", "decided", "constraints"] as Section[]) {
@@ -216,10 +229,10 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   // The priority of the first line that did not fit: nothing below it is kept after that.
   let full = Infinity;
   for (const l of lines.slice().sort((a, b) => a.priority - b.priority || a.order - b.order)) {
-    if (l.priority > full) { omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: "a line of higher priority did not fit, so no line below it is kept", text: l.text }); continue; }
+    if (l.priority > full) { omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: "a line of higher priority did not fit, so no line below it is kept", text: l.text, from: l.from }); continue; }
     if (render([...kept, l]).length <= max) kept.push(l);
     else {
-      omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: `it did not fit in the block's ${max} characters`, text: l.text });
+      omitted.push({ stage: "block", section: l.section, priority: l.priority, reason: `it did not fit in the block's ${max} characters`, text: l.text, from: l.from });
       full = Math.min(full, l.priority);
     }
   }

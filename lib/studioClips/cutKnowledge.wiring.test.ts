@@ -49,7 +49,9 @@ import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import { styleLines, templateById } from "./styleTemplates";
 import type { ReferenceBreakdown } from "./reference";
 import type { BriefParts } from "./briefParts";
-import { BLOCK_HEADING, KEY_WORDS_LINE } from "@/lib/editingKnowledge/contextBlock";
+import { BLOCK_HEADING, INTRO, INTRO_NO_KEY_WORDS, KEY_WORDS_LINE, contextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
+import { everyItem as everyItemOf } from "@/lib/editingKnowledge/budgetChecks";
 import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
 import { DEFAULT_STYLE, captionEdgeDrawn } from "./style";
 import type { AccountContext } from "./analysis";
@@ -513,5 +515,130 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
     const steps = src.match(/const mine = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n[^\n]*\n\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
     expect(steps).toHaveLength(2);
+  });
+});
+
+// ===========================================================================
+// What the person saved for the captions' edge stands (review of d7c11bae, item 1). The brand video style's text box
+// "None" is the lines' (EdlStyle.textBox); the captions have their own edge (Caption edge). A no-shadow from the lines'
+// text box reaches the captions only when no caption edge was saved; a general "no shadow" reaches them unless the
+// saved caption edge ranks as high or higher. Real build paths, switch on.
+// ===========================================================================
+
+describe("the shadow: lines' text box, saved caption edge, general preference", () => {
+  const brandStyle = (style: Record<string, unknown>) => ({ video: { brand: { style, width: 1080, height: 1920 } } });
+  const LINES_NONE_CAPTIONS_SOFT = brandStyle({ font: "montserrat", textBox: "plain", captions: { textBox: "none" } });
+  const LINES_NONE = brandStyle({ font: "montserrat", textBox: "plain" });
+  const CAPTIONS_SOFT = brandStyle({ captions: { textBox: "none" } });
+  const general = (kind: "explicit" | "temporary" | "observed") => pref(WS_A, {
+    kind, confidence: kind === "observed" ? "medium" : "confirmed", source: `TEST ${kind} no shadow`, isSynthetic: true, category: "typography",
+    name: `TEST general no shadow (${kind})`, value: { typography: { shadow: false } }, ...(kind === "temporary" ? { projectId: P1 } : {}),
+  });
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("lines 'None' with a saved caption edge 'Soft shadow': the lines lose the shadow, the captions keep theirs, on both build paths", async () => {
+    h.deps = deps({ detail: LINES_NONE_CAPTIONS_SOFT, detailWorkspace: WS_A });
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_A);
+      expect(edl.style!.textBox, kind).toBe("plain");
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("shadow");
+      expect(edl.notes.at(-1), kind).toContain("the soft shadow removed from the text lines (text background None)");
+      expect(edl.notes.join(" "), kind).not.toMatch(/removed from [^.]*captions/);
+    }
+    // As with the switch off: the caption keeps its soft shadow.
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    expect(captionEdgeDrawn((await cutFor("opportunity", WS_A)).edl.style!)).toBe("shadow");
+  });
+
+  it("lines 'None' with no caption edge saved: the captions follow the lines, both lose the shadow, on both build paths", async () => {
+    h.deps = deps({ detail: LINES_NONE, detailWorkspace: WS_A });
+    for (const kind of ["brief", "opportunity"] as const) {
+      const { edl } = await cutFor(kind, WS_A);
+      expect(edl.style!.textBox, kind).toBe("plain");
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("plain");
+      expect(edl.notes.at(-1), kind).toContain("the soft shadow removed from the text lines and the captions (text background None, caption edge None)");
+    }
+  });
+
+  it("a general 'no shadow' over a saved caption 'Soft shadow' of lower rank (this project's instruction): the higher rank wins, recorded", async () => {
+    const p = general("temporary");
+    h.deps = deps({ prefs: [p], detail: CAPTIONS_SOFT, detailWorkspace: WS_A });
+    const { edl, pkg } = await cutFor("brief", WS_A, { projectId: P1 });
+    expect(decision(pkg!, "typography.shadow").winner).toMatchObject({ rank: "project_instruction", value: false, provenance: { entryId: p.id } });
+    expect(pkg!.filtered.items).toContainEqual(expect.objectContaining({ entryId: "brand_detail.video.brand.style.captions.textBox", rank: "confirmed_preference" }));
+    expect(captionEdgeDrawn(edl.style!)).toBe("plain");
+    expect(edl.notes.at(-1)).toContain("the soft shadow removed from the text lines and the captions");
+  });
+
+  it("a general 'no shadow' under a saved caption 'Soft shadow' of the same or higher rank: the caption edge stands, recorded", async () => {
+    for (const kind of ["explicit", "observed"] as const) {
+      const p = general(kind);
+      h.deps = deps({ prefs: [p], detail: CAPTIONS_SOFT, detailWorkspace: WS_A });
+      const { edl } = await cutFor("opportunity", WS_A);
+      expect(captionEdgeDrawn(edl.style!), kind).toBe("shadow");
+      expect(edl.notes.join(" "), kind).not.toMatch(/removed from [^.]*captions/);
+      if (kind === "explicit") {
+        // Same rank: the lines lose their shadow, the more specific caption edge stands.
+        expect(edl.style!.textBox).toBe("plain");
+        expect(edl.notes.at(-1)).toContain("the soft shadow removed from the text lines (text background None)");
+      } else expect(edl.style!.textBox).toBe("none");
+    }
+  });
+});
+
+// ===========================================================================
+// The block on a real cut: its record of what it left out, the protected key-words line, and an introduction that is
+// true in both key-word cases (review of d7c11bae, items 2 to 4). Production limits throughout (CUT_LIMITS).
+// ===========================================================================
+
+describe("the knowledge block on the real cut path", () => {
+  const crowd = (n: number) => Array.from({ length: n }, (_, i) => pref(WS_A, { ...stated, category: "storytelling", name: `TEST Brand A story rule ${i} with a fairly long name`, value: { storytelling: { opening: `TEST opening ${i} ${"in some detail ".repeat(4)}` } } }));
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("a crowded block leaves a record naming each omitted line, where it came from and why; kept plus omitted is every line", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...crowd(30)] });
+    await cutFor("opportunity", WS_A);
+    const k = h.got.at(-1)!;
+    expect(k.blockRecord.maxChars).toBe(CUT_LIMITS.blockChars);
+    expect(k.block.length).toBeLessThanOrEqual(CUT_LIMITS.blockChars);
+    expect(k.blockRecord.omitted.length).toBeGreaterThan(0);
+    const ids = new Set(everyItemOf(k.pkg).map((i) => i.provenance.entryId));
+    for (const o of k.blockRecord.omitted) {
+      expect(o).toMatchObject({ stage: "block", reason: expect.any(String) });
+      expect(Number.isInteger(o.priority)).toBe(true);
+      // Each names its source in the package: an item's entry, a decision's path or a constraint's kind.
+      expect(Boolean((o.from.entryId && ids.has(o.from.entryId)) || o.from.path || o.from.constraint || o.from.part), JSON.stringify(o)).toBe(true);
+      expect(k.block).not.toContain(o.text);
+    }
+    const all = contextBlock(k.pkg, { keyWords: k.keyWords, maxChars: Infinity }); // limit-test: the unlimited count is the reference
+    expect(k.blockRecord.kept.length + k.blockRecord.omitted.length).toBe(all.kept.length);
+  });
+
+  it("the key-words line is kept at the production limit when the person typed words, however crowded the block", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...crowd(30)] });
+    const { edl } = await cutFor("brief", WS_A);
+    const k = h.got.at(-1)!;
+    expect(k.keyWords).toBe("stated");
+    expect(k.blockRecord.omitted.length).toBeGreaterThan(0);
+    expect(k.block).toContain(KEY_WORDS_LINE);
+    expect(k.blockRecord.omitted.some((o) => o.from.path === "captions.highlight")).toBe(false);
+    expect(edl.notes.join(" ")).not.toContain("key words");
+  });
+
+  it("the introduction says who handles key words: the model marks them, or the editor removes them as the brand set none", async () => {
+    h.deps = deps({ prefs: [...BRAND_A, ...BRAND_B] });
+    await cutFor("brief", WS_A);
+    expect(h.got.at(-1)!.block).toContain(INTRO);
+    expect(INTRO).toContain("You decide cuts and lines and mark key words");
+    await cutFor("opportunity", WS_A);
+    expect(h.got.at(-1)!.keyWords).toBe("enforced");
+    expect(h.got.at(-1)!.block).toContain(INTRO_NO_KEY_WORDS);
+    expect(INTRO_NO_KEY_WORDS).toContain("removes key words as the brand set none");
+    expect(INTRO_NO_KEY_WORDS).not.toContain("mark key words");
+    // A brand with no "none" (Brand B): the model marks them, typed words or not.
+    for (const kind of ["brief", "opportunity"] as const) {
+      await cutFor(kind, WS_B);
+      expect(h.got.at(-1)!.block, kind).toContain(INTRO);
+    }
   });
 });

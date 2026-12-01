@@ -3,7 +3,8 @@
 // form that sets the retrieval inputs in the address. Nothing here writes.
 import type { ReactNode } from "react";
 import { Button, Card, CardGrid, CardHeader, CardSource, Chip, Field, Input, Select, StatusPill, TableWrap, Unavailable } from "@/components/system";
-import { editingContextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { SECTION, contextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
 import { keyWordsRule } from "@/lib/editingKnowledge/personalize";
 import { budgetSummary, filteredCountRows, filteredItemRows, filteredSummary, omissionRows, type AdminInputs, type AdminView, type Read } from "@/lib/editingKnowledge/admin";
 import { FORMATS, PLATFORMS } from "@/lib/editingKnowledge/style";
@@ -68,7 +69,8 @@ function DebugForm({ inputs }: { inputs: AdminInputs }) {
 function Retrieval({ pkg, prompt }: { pkg: EditingContextPackage; prompt: string | null }) {
   // The cut decides the brand's "no key words" from the brief's parts (personalize.ts keyWordsRule); here the only part is what was typed.
   const keyWords = keyWordsRule({ prompt });
-  const block = editingContextBlock(pkg, { keyWords });
+  // The block as a cut makes it (cut.ts CUT_LIMITS), with its own record of the lines it left out for length.
+  const { text: block, omitted: blockOmitted, kept: blockKept, maxChars: blockMax } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
   const s = pkg.sections;
   return (
     <>
@@ -170,6 +172,28 @@ function Retrieval({ pkg, prompt }: { pkg: EditingContextPackage; prompt: string
                   <td>{r.rank}<span className="sub">{r.role}</span></td>
                   <td>{r.won}</td>
                   <td className="num">{r.chars.toLocaleString("en-US")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      <p>
+        The block the AI editor reads kept {blockKept.length} of {blockKept.length + blockOmitted.length} lines within its {blockMax.toLocaleString("en-US")} characters
+        {blockOmitted.length ? "; the lines it left out, lowest priority first to go:" : "; it left nothing out."}
+      </p>
+      {blockOmitted.length > 0 && (
+        <TableWrap>
+          <table className="s-table">
+            <thead><tr><th>Block section</th><th>Line</th><th>Stage and reason</th><th className="num">Priority</th><th>From</th></tr></thead>
+            <tbody>
+              {blockOmitted.map((o, n) => (
+                <tr key={`${o.section}-${n}`}>
+                  <td>{SECTION[o.section].replace(/^## /, "")}</td>
+                  <td className="id">{o.text}</td>
+                  <td>block<span className="sub">{o.reason}</span></td>
+                  <td className="num">{o.priority}</td>
+                  <td className="id">{[o.from.part, o.from.entryId, o.from.path, o.from.constraint].filter(Boolean).join(", ")}</td>
                 </tr>
               ))}
             </tbody>

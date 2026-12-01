@@ -66,7 +66,7 @@ describe("the text shadow, independent of the text background", () => {
     expect(saved.style).toMatchObject({ textBox: "plain", captions: { textBox: "plain", box: false } });
     expect(lineDrawn(saved.style!)).toBe("plain");
     expect(captionEdgeDrawn(saved.style!)).toBe("plain");
-    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: the soft shadow removed from the text lines and captions (text background None, caption edge None).");
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: the soft shadow removed from the text lines and the captions (text background None, caption edge None).");
   });
 
   it("no shadow with no background stated: the shadow goes whatever the background is", async () => {

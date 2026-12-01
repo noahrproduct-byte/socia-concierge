@@ -39,7 +39,7 @@
 // made without knowledge, exactly as with the switch off.
 
 import { createServiceClient } from "@/lib/supabase/service";
-import { BLOCK_MAX, editingContextBlock } from "./contextBlock";
+import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
 import { editingKnowledgeOn } from "./flag";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
@@ -101,7 +101,16 @@ export type CutKnowledgeArgs = {
  * `keyWords`: who decides the brand's stored "no key words" for this cut, from the brief's parts
  * (personalize.ts keyWordsRule): "stated" to the model in the block, or "enforced" by the editor.
  */
-export type CutKnowledge = { pkg: EditingContextPackage; block: string; keyWords: KeyWordsRule };
+export type CutKnowledge = {
+  pkg: EditingContextPackage;
+  block: string;
+  keyWords: KeyWordsRule;
+  /**
+   * What the block kept and left out for length, line by line (stage "block", priority, reason, where it came from),
+   * beside the package's own records (pkg.budget.omitted, pkg.filtered): the block is a second place lines are left out.
+   */
+  blockRecord: Omit<ContextBlock, "text">;
+};
 
 const text = (s: string | null | undefined): string | null => (s?.trim() ? s.trim() : null);
 
@@ -154,8 +163,8 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       if (!req || !d) return null;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
-      const block = editingContextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
-      return block ? { pkg, block, keyWords } : null;
+      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
+      return block ? { pkg, block, keyWords, blockRecord } : null;
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
       return null;

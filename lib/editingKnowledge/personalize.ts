@@ -29,6 +29,8 @@ import { pickEmphasis } from "@/lib/studioClips/emphasis";
 import { CAPTION_STYLES, FONTS, captionEdgeDrawn, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
+import { rankIndex } from "./conflicts";
+import { BRAND_CAPTION_EDGE_ID, BRAND_TEXT_ID } from "./existingStyle";
 import type { ConflictRank, EditingContextPackage, Provenance, StyleDecision } from "./types";
 
 /** The ranks whose winner the person confirmed. Nothing weaker is applied. */
@@ -75,8 +77,10 @@ export function keyWordsRule(brief: { prompt?: string | null; expanded?: string 
 /** The reason recorded when the brand's "no key words" is stated to the model instead of applied. */
 export const KEY_WORDS_STATED = "Stated to the model as the brand's preference: the person's own words for this video come first and only the model reads them, so the key words the model marks are kept.";
 
-type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule };
-type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown };
+/** `captionEdge`: the caption edge the person saved in the brand video style (its record in the package), or null. */
+type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule; captionEdge: { rank: ConflictRank } | null };
+/** `alsoSkip`: a part of the decision that was not applied, recorded in `skipped` beside the change. */
+type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown; alsoSkip?: string };
 type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -153,20 +157,40 @@ const MAPPINGS: Record<string, Mapping> = {
     set: (v, c) => {
       if (typeof v !== "boolean") return { skip: "Shadow on or off is not given." };
       if (v && ["dark", "light", "accent"].includes(c.style.textBox)) return { skip: "The editor has no setting for a soft shadow behind a filled text box (Dark box, Light box, Brand colour), so the text keeps its box as it is." };
+      // Whose captions edge it is. A shadow from the brand video style's text item comes from the lines' text box
+      // ("None"), so it is the lines' only: it reaches the captions only when the person saved no caption edge of
+      // their own (the captions then follow the lines, captionBoxOf). Any other "no shadow" is general and reaches the
+      // captions too, unless the caption edge the person saved ranks as high or higher (it is the more specific one).
+      // Read from the package's own data: the winner's entry id and the caption edge's record (existingStyle.ts).
+      const w = c.decisions.get("typography.shadow")!.winner;
+      const linesOnly = w.provenance.library === "brand" && w.provenance.entryId === BRAND_TEXT_ID;
+      const savedEdge = c.captionEdge;
+      const edgeStands = !!savedEdge && (linesOnly || rankIndex(w.rank) >= rankIndex(savedEdge.rank));
       const lines = (s: EdlStyle): TextBox => (v ? (s.textBox === "plain" ? "none" : s.textBox) : (s.textBox === "none" ? "plain" : s.textBox));
       const edge = (s: EdlStyle): TextBox | undefined => {
+        // The captions keep what they draw now: an edge they follow from the lines is written onto them, so the lines'
+        // change does not reach them.
+        if (edgeStands) return s.captions.textBox ?? s.textBox;
         const drawn = captionEdgeDrawn(s);
         if (!v && drawn === "shadow") return "plain";
         if (v && drawn === "plain") return "none";
         return s.captions.textBox;
       };
+      const drawnNow = captionEdgeDrawn(c.style);
+      const edgeWould = (!v && drawnNow === "shadow") || (v && drawnNow === "plain");
+      const linesChange = lines(c.style) !== c.style.textBox;
+      const after: EdlStyle = { ...c.style, textBox: lines(c.style), captions: { ...c.style.captions, textBox: edge(c.style) } };
+      const edgeChange = captionEdgeDrawn(after) !== drawnNow;
+      // The note names only what changes, and on what; the fixed shadows some elements draw are not touched
+      // (docs/editing-knowledge/README.md, known limits), so it claims no more than this.
+      const on = [linesChange ? "the text lines" : null, edgeChange ? "the captions" : null].filter(Boolean).join(" and ");
+      const controls = [linesChange ? `text background ${v ? "Soft shadow" : "None"}` : null, edgeChange ? `caption edge ${v ? "Soft shadow" : "None"}` : null].filter(Boolean).join(", ");
       return {
         field: "style.textBox, style.captions.textBox", to: v ? "soft shadow" : "no shadow",
-        // Only the soft shadow of the text lines and captions; the fixed shadows some elements draw are not touched
-        // (docs/editing-knowledge/README.md, known limits), so the note claims no more than this.
-        what: v ? "the soft shadow on the text lines and captions (text background Soft shadow, caption edge Soft shadow)" : "the soft shadow removed from the text lines and captions (text background None, caption edge None)",
+        what: v ? `the soft shadow on ${on} (${controls})` : `the soft shadow removed from ${on} (${controls})`,
         read: (x) => ({ textBox: x.style.textBox, captionEdge: x.style.captions.textBox ?? null }),
         apply: (x) => { const e = edge(x.style); x.style.textBox = lines(x.style); if (e) x.style.captions.textBox = e; },
+        ...(edgeStands && edgeWould ? { alsoSkip: `The captions keep the caption edge the person saved for them: ${linesOnly ? "this shadow comes from the lines' text box, so it is the lines' only" : `it ranks ${savedEdge!.rank.replace(/_/g, " ")}, as high as or above this ${w.rank.replace(/_/g, " ")}`}.` } : {}),
       };
     },
   },
@@ -193,6 +217,12 @@ const MAPPINGS: Record<string, Mapping> = {
   },
 };
 
+/** The caption edge the person saved in the brand video style: its confirmed record in the package (existingStyle.ts BRAND_CAPTION_EDGE_ID), by entry id. */
+function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
+  const r = pkg.filtered?.items.find((i) => i.entryId === BRAND_CAPTION_EDGE_ID && i.kind === "confirmed" && i.rank);
+  return r?.rank ? { rank: r.rank } : null;
+}
+
 /** The order fields are set in: the background before the caption style, so neither depends on the other's order in the package. */
 // The shadow after both backgrounds: it removes or brings back the shadow of whatever background they left.
 const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", "typography.shadow", "captions.highlight"];
@@ -212,7 +242,7 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
     for (const d of pkg.decisions) skipped.push({ path: d.path, reason: "The cut has no style to change.", provenance: d.winner.provenance });
     return { edl: out, changes, skipped, keyWords };
   }
-  const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {}, keyWords };
+  const c: Ctx = { edl: out, style: { ...base, captions: { ...base.captions } }, decisions: new Map(pkg.decisions.map((d) => [d.path, d])), words: opts.words ?? {}, keyWords, captionEdge: savedCaptionEdge(pkg) };
   const paths = [...ORDER.filter((p) => c.decisions.has(p)), ...pkg.decisions.map((d) => d.path).filter((p) => !ORDER.includes(p))];
 
   for (const path of paths) {
@@ -237,6 +267,7 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
     const from = JSON.parse(JSON.stringify(s.read(c) ?? null));
     s.apply(c);
     const to = s.read(c);
+    if (s.alsoSkip) skipped.push({ path, reason: s.alsoSkip, provenance: prov });
     if (JSON.stringify(from) === JSON.stringify(to)) continue;
     changes.push({ path, field: s.field, from, to, capability: m.capability, rank: d.winner.rank, provenance: prov, what: s.what });
   }

@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { studyPatterns } from "@/lib/editPatterns/seed";
-import { BLOCK_MAX, LEFT_LEAD, SECTION, contextBlock, type ContextBlock } from "./contextBlock";
+import { BLOCK_MAX, KEY_WORDS_LINE, LEFT_LEAD, SECTION, contextBlock, type ContextBlock } from "./contextBlock";
 import { CUT_LIMITS, cutRequest } from "./cut";
 import { MANDATORY_PARTS, everyItem, expectHierarchyKept } from "./budgetChecks";
 import type { BrandPattern } from "./patternStore";
@@ -24,7 +24,8 @@ import { keyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, type RetrievalDeps } from "./retrieve";
 import type { StyleSpec } from "./style";
 import { P1, WS_A, deps, pref, ref, seedTechniques, seen } from "./testFixtures";
-import type { EditingContextPackage, Preference, PreferenceInput, ReferenceVideo, Technique } from "./types";
+import type { ConflictRank, EditingContextPackage, Preference, PreferenceInput, ReferenceVideo, Technique } from "./types";
+import { leaves, rankIndex } from "./conflicts";
 
 /** The request a cut sends (cutRequest, which carries CUT_LIMITS.packageChars). */
 const cutReq = (prompt: string | null = "TEST a video") => cutRequest({ client: null, ownerId: "u-test", wsId: WS_A, brief: prompt ? { prompt } : null, industry: "TEST cafe", brandDetail: null, projectId: P1 })!;
@@ -90,7 +91,10 @@ describe("4. tests use the actual production context limit", () => {
   it("no demonstration or wiring test passes its own number for the package or block limit", () => {
     for (const f of FILES) {
       const lines = readFileSync(new URL(f, import.meta.url), "utf8").split("\n");
-      const own = lines.map((l, n) => [n + 1, l] as const).filter(([, l]) => /maxChars\s*:\s*[-\d.]/.test(l) && !l.includes("limit-test"));
+      // Any limit key at all (maxChars, blockChars, packageChars), whatever its value: a number, a constant of the
+      // test's own, or CUT_LIMITS spread and overridden. The cut's limits come only through cutRequest and
+      // knowledgeForCut, which read CUT_LIMITS.
+      const own = lines.map((l, n) => [n + 1, l] as const).filter(([, l]) => /\b(maxChars|blockChars|packageChars)\b\s*:/.test(l) && !l.includes("limit-test"));
       expect(own.map(([n, l]) => `${f}:${n} ${l.trim()}`), f).toEqual([]);
     }
   });
@@ -127,6 +131,9 @@ const KINDS = ["explicit", "observed", "inferred", "temporary", "rejected"] as c
 
 /** A library of `n` preferences, techniques, references and patterns across the ranks, for brand A. */
 function library(n: number, seed: number): RetrievalDeps {
+  return generated(n, seed).deps;
+}
+function generated(n: number, seed: number) {
   const r = rng(seed);
   const prefs: Preference[] = Array.from({ length: n }, (_, i) => {
     const kind = r.pick(KINDS);
@@ -149,14 +156,65 @@ function library(n: number, seed: number): RetrievalDeps {
   }));
   const study = studyPatterns()[0];
   const patterns = Array.from({ length: n }, (_, i) => ({ ...study, id: `test-lim-pat-${seed}-${i}`, key: `scan:test-lim-${seed}-${i}`, source: "scan", workspaceId: WS_A, technique: `TEST pattern ${seed} ${i}`, evidenceLeftOut: undefined }) as BrandPattern);
-  return { ...deps({ prefs, techniques, refs }), loadPatterns: async () => patterns };
+  return { deps: { ...deps({ prefs, techniques, refs }), loadPatterns: async () => patterns } as RetrievalDeps, prefs, techniques, refs, patterns };
+}
+
+/** A preference's rank, worked out from the item (the rule of docs/editing-knowledge/README.md "rank"). */
+const rankOfPref = (p: Preference): ConflictRank =>
+  p.kind === "temporary" && p.projectId === P1 ? "project_instruction" : p.confidence === "confirmed" ? "confirmed_preference" : p.kind === "inferred" ? "hypothesis" : "observed_preference";
+
+/**
+ * Checked against the generated items alone. Winners: only stated or observed preferences lend values here (the cut
+ * names no format, so no technique is selected; no reference was chosen; patterns carry no style values), so each
+ * path's winner is the value of its highest-ranked preference, never a value the person rejected. Record: every
+ * generated preference, technique, reference and pattern is in the package or recorded as omitted with its stage
+ * and, for a preference, its real rank; a rejected preference is its avoid constraint.
+ */
+function expectOracle(g: ReturnType<typeof generated>, pkg: EditingContextPackage, label: string) {
+  const at = (v: StyleSpec, path: string) => path.split(".").reduce<unknown>((x, k) => (x && typeof x === "object" ? (x as Record<string, unknown>)[k] : undefined), v);
+  const paths = new Set(g.prefs.flatMap((p) => [...leaves(p.value as StyleSpec).keys()]));
+  let checked = 0;
+  const skippedCap: string[] = [];
+  for (const path of paths) {
+    // A rejection (the person's, confirmed_preference) rules a value out at its own rank and below; this project's
+    // instruction ranks above it.
+    const rejected = g.prefs.filter((p) => p.kind === "rejected" && at(p.value as StyleSpec, path) !== undefined).map((p) => ({ v: JSON.stringify(at(p.value as StyleSpec, path)), rank: rankIndex(rankOfPref(p)) }));
+    const ruledOut = (p: Preference) => rejected.some((r) => r.v === JSON.stringify(at(p.value as StyleSpec, path)) && rankIndex(rankOfPref(p)) >= r.rank);
+    const cands = g.prefs.filter((p) => p.kind !== "rejected" && at(p.value as StyleSpec, path) !== undefined && !ruledOut(p));
+    if (!cands.length) continue;
+    const top = Math.min(...cands.map((p) => rankIndex(rankOfPref(p))));
+    const topValues = new Set(cands.filter((p) => rankIndex(rankOfPref(p)) === top).map((p) => JSON.stringify(at(p.value as StyleSpec, path))));
+    const d = pkg.decisions.find((x) => x.path === path);
+    expect(d, `${label}: no decision for ${path}`).toBeDefined();
+    if (d!.winner.rank === "capability_or_security") { skippedCap.push(path); continue; }
+    expect(rankIndex(d!.winner.rank), `${label}: ${path} won at ${d!.winner.rank}`).toBe(top);
+    expect(topValues.has(JSON.stringify(d!.winner.value)), `${label}: ${path} won by ${JSON.stringify(d!.winner.value)}, not one of ${[...topValues].join(", ")}`).toBe(true);
+    checked++;
+  }
+  expect(checked, `${label}: paths checked (${[...paths].join(", ")}; the editor cannot do ${skippedCap.join(", ") || "none"}; decisions ${pkg.decisions.map((x) => `${x.path}:${x.winner.rank}`).join(", ")})`).toBeGreaterThan(2);
+  const kept = new Set(everyItem(pkg).map((i) => i.provenance.entryId));
+  const omitted = new Map(pkg.budget.omitted.filter((o) => o.entryId).map((o) => [o.entryId!, o]));
+  const avoided = new Set(pkg.constraints.filter((c) => c.kind === "avoid").map((c) => c.provenance.entryId ?? ""));
+  for (const p of g.prefs) {
+    if (p.kind === "rejected") { expect(avoided.has(p.id), `${label}: rejection ${p.id} not an avoid constraint`).toBe(true); continue; }
+    if (kept.has(p.id)) continue;
+    const o = omitted.get(p.id);
+    expect(o, `${label}: preference ${p.id} (${p.kind}) neither kept nor recorded`).toBeDefined();
+    expect(o!.rank, `${label}: preference ${p.id} recorded at the wrong rank`).toBe(rankOfPref(p));
+    expect(["cap", "budget"]).toContain(o!.stage);
+  }
+  for (const id of [...g.techniques.map((t) => t.id), ...g.refs.map((r) => r.id), ...g.patterns.map((x) => x.id ?? x.key)]) {
+    if (kept.has(id)) continue;
+    expect(omitted.get(id), `${label}: ${id} neither kept nor recorded`).toBeDefined();
+  }
 }
 
 describe("5. larger knowledge libraries cannot cause silent priority inversions (at the production limits)", () => {
   for (const n of [10, 100, 1000]) {
     it(`${n} preferences, techniques, references and patterns: the same winners as with no limit, nothing kept below anything omitted, every omission recorded`, async () => {
       for (const seed of n === 1000 ? [1] : [1, 2, 3]) {
-        const d = library(n, seed * 101 + n);
+        const g = generated(n, seed * 101 + n);
+        const d = g.deps;
         const req = cutReq();
         const label = `${n} seed ${seed}`;
         const cut = await retrieveEditingContext(req, d);
@@ -170,6 +228,9 @@ describe("5. larger knowledge libraries cannot cause silent priority inversions 
         expect(cut.budget.omitted.length, `${label}: the limit bites`).toBeGreaterThan(0);
         // The block the cut sends from it.
         expectBlockKept(cutBlock(cut), label);
+        // An oracle that does not go through the pipeline (so a cut made before the conflicts, in both runs alike, is
+        // caught): the winners worked out from the generated items, and every generated item kept or recorded.
+        expectOracle(g, cut, label);
       }
     }, 120_000);
   }
@@ -226,6 +287,21 @@ describe("1 to 3 at the production limits", () => {
     }
     // The gap was reached: lines a greedy fill would have kept below an omitted one.
     expect(inverted).toBeGreaterThan(0);
+  });
+
+  it("1. the key-words line, when the model is the one to follow it, goes before every other line; if even it cannot fit, the record says so", async () => {
+    const none = pref(WS_A, { kind: "explicit", confidence: "confirmed", source: "TEST customer instruction", isSynthetic: true, category: "captions", name: "TEST no key words", value: { captions: { highlight: { mode: "none" } } } });
+    const many = Array.from({ length: 40 }, (_, i) => pref(WS_A, { kind: "explicit", confidence: "confirmed", source: "TEST customer instruction", isSynthetic: true, category: "storytelling", name: `TEST story rule ${i} with a fairly long name`, value: { storytelling: { opening: `TEST opening ${i}` } } }));
+    const pkg = await retrieveEditingContext(cutReq(), { ...library(20, 41), loadPreferences: async () => [none, ...many] });
+    const b = cutBlock(pkg);
+    expectBlockKept(b, "crowded, stated");
+    expect(b.omitted.some((o) => o.section === "personal")).toBe(true);
+    expect(b.text).toContain(KEY_WORDS_LINE);
+    expect(b.kept.some((k) => k.priority === -1)).toBe(true);
+    // A block too small for it: it is left out on the record, at its priority, with its source.
+    const tiny = contextBlock(pkg, { keyWords: "stated", maxChars: 400 }); // limit-test: the subject is a limit too small for the line
+    expect(tiny.text).not.toContain(KEY_WORDS_LINE);
+    expect(tiny.omitted).toContainEqual(expect.objectContaining({ priority: -1, from: expect.objectContaining({ path: "captions.highlight" }) }));
   });
 
   it("3. omitted information is recorded: each omission with its stage, rank and reason, for the package and for the block", async () => {

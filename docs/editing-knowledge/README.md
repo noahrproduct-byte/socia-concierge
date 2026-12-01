@@ -620,7 +620,8 @@ that is a number, formats that are not a list, a source that is null, a sheet ch
 - **The words about the type.** When no typography value survives (font and text colour both unusable), a
   non-empty `identity.type` is kept as the text of the same ranked item (`brand_detail.videoStyle.identity.type`,
   no style value, confirmed when the style is confirmed), not lost.
-- **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
+- **Fields the reader knows and did not translate** are named too: caption font, caption edge (its own record,
+  `brand_detail.video.brand.style.captions.textBox`, so personalisation can respect it; PR #445), "same as the text",
   the read font's name, and any identity field the reader does not know, and anything in a logo besides its spot and
   what it is.
 - **The text box "None" says no shadow.** A saved brand video style's text box `plain` (the Style tab's "None": no
@@ -768,13 +769,18 @@ code before the integration.
   or guide the screen added; the route cannot separate it, so it reaches retrieval as typed.
 - `contextBlock.ts` `editingContextBlock`: the package as a block of at most 2,000 characters (`BLOCK_MAX`, read by
   the cut as `cut.ts` `CUT_LIMITS.blockChars` beside the package budget `CUT_LIMITS.packageChars`; the TEST brands'
-  blocks measure 1,959 to 1,993). **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
+  blocks measure 1,878 to 1,996). **The 2,000 is an interim context budget, approved for Phase 2 only** (Noah,
   2026-12-01, raised from 1,500): it is not a way to scale knowledge. The scaling answer is retrieval and ranking (what
   the package keeps, by rank), not a larger block. Lines go from the bottom of the block's priority order and, once a
   line does not fit, no lower-priority line is kept (before 2026-12-01 a shorter lower line could be, a priority
   inversion `productionLimits.test.ts` reproduces); each line left out is recorded with its stage, priority and reason
-  (`contextBlock` `omitted`) and counted in the block. `productionLimits.test.ts` pins Noah's five points at the
-  production limits. Its own
+  (`contextBlock` `omitted`, each with where it came from) and counted in the block. On a real cut the record travels
+  beside the package's own records: `knowledgeForCut` returns it as `CutKnowledge.blockRecord` (kept and omitted
+  lines), and the admin view lists the omitted lines in its "Left out" section. Nothing is stored on the saved cut
+  (the package is not either), and with the switch off nothing is computed. The introduction says who handles key
+  words (`INTRO`: the model marks them; `INTRO_NO_KEY_WORDS`: the editor removes them as the brand set none), and
+  the key-words line, when the model is the one to follow it, goes before every other line; if even it cannot fit,
+  the record says so. `productionLimits.test.ts` pins Noah's five points at the production limits. Its own
   section of the cut's text (`AccountContext.knowledge`, `analysis.ts` `knowledgeText`), after the
   account's lines and before the editing style and the brief. Labelled sections per library, provenance
   on every line, outside material quoted in a data section, the five decision sections named, what did
@@ -807,10 +813,18 @@ code before the integration.
     the Brand colour box (only "None" and the Light box drop it), so "no shadow" with one of those boxes leaves the
     live-type lines' shadow in place (known limit, below). `shadow: true` brings the soft shadow back where the
     lines or captions had none; the editor has no setting for a shadow behind a filled box, so that is skipped
-    with the reason. The note on the cut says only "the soft shadow removed from the text lines and captions".
-    Tests: `lib/editingKnowledge/personalize.test.ts`. The captions schema has no shadow of its own;
-    `typography.shadow` covers both. The saved-style reader (PR #444) reads a saved text box "None" as
-    `shadow: false`.
+    with the reason. The note names only what changed, and on what: "the soft shadow removed from the text lines",
+    "... from the captions" or "... from the text lines and the captions". Tests:
+    `lib/editingKnowledge/personalize.test.ts`, `lib/studioClips/cutKnowledge.wiring.test.ts`. The captions schema
+    has no shadow or edge of its own; `typography.shadow` covers both, with this scope:
+    - **What the person saved for the captions stands.** The saved-style reader reads the brand video style's text box
+      "None" (the lines' field, `EdlStyle.textBox`) as `shadow: false` in its text item (`existingStyle.ts`
+      `BRAND_TEXT_ID`), and the captions' own saved edge (`captions.textBox`) as a D22 record of its own
+      (`BRAND_CAPTION_EDGE_ID`), since the schema has no place for it. Personalisation reads both from the package by
+      entry id: a no-shadow from the lines' text box applies to the lines only when a caption edge was saved, and to
+      both when none was (the captions follow the lines). A general "no shadow" (any other source) applies to both
+      unless the saved caption edge ranks as high or higher (equal rank: the more specific caption edge stands); this
+      project's instruction outranks it. A part not applied is in `skipped` with the reason.
   - **Known limits of "no shadow"**: fixed shadows the setting does not reach stay: the end card's location line
     (`components/studio/remotion/ClipComposition.tsx:335`), the lower thirds (`:712`, `:740`), the Cinematic Title
     motion caption (`components/studio/remotion/CaptionMotion.tsx:270`), and live-type lines on a Dark or Brand
