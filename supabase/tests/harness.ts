@@ -151,7 +151,10 @@ export type Db = PGlite;
  * and plans-and-usage.sql are run-once files by design (re-running them would
  * restore superseded policies), so they are never re-applied.
  */
-export async function freshDatabase(opts: { rerun?: string[]; before?: Record<string, (db: Db) => Promise<void>>; dataDir?: string } = {}): Promise<{ db: Db; applied: string[] }> {
+export async function freshDatabase(opts: { rerun?: string[]; before?: Record<string, (db: Db) => Promise<void>>; dataDir?: string; stopBefore?: string } = {}): Promise<{ db: Db; applied: string[] }> {
+  // stopBefore: apply the migrations up to (not including) this file, so a test
+  // can start from the database as it was before that file ran.
+  if (opts.stopBefore && !MIGRATIONS.includes(opts.stopBefore)) throw new Error(`unknown migration ${opts.stopBefore}`);
   // dataDir: keep the database files in this directory instead of memory, so a
   // test can close it and open it again (openDatabase) like a server restart.
   const db = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
@@ -167,6 +170,7 @@ export async function freshDatabase(opts: { rerun?: string[]; before?: Record<st
     applied.push(`${file}#${round}`);
   };
   for (const file of MIGRATIONS) {
+    if (file === opts.stopBefore) break;
     // Existing data, as production has it before a migration runs.
     if (opts.before?.[file]) await opts.before[file](db);
     await run(file, 1);
