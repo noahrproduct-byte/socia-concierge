@@ -96,6 +96,8 @@ const OL = id("0a0a0a0a", 1), OU = id("0b0b0b0b", 2), S = id("0c0c0c0c", 3);
 const XA = id("1a1a1a1a", 11), XB = id("1b1b1b1b", 12), Z = id("1c1c1c1c", 13), SW = id("1d1d1d1d", 14);
 const ROLES = ["member", "admin"] as const;
 type Role = (typeof ROLES)[number];
+/** Each role, with how a test title names it. */
+const AS_ROLE = [["a Member", "member"], ["an Admin", "admin"]] as const;
 const person = { member: { MX: id("2a2a2a2a", 21), MZ: id("2b2b2b2b", 22), DUAL: id("2c2c2c2c", 23) }, admin: { MX: id("3a3a3a3a", 31), MZ: id("3b3b3b3b", 32), DUAL: id("3c3c3c3c", 33) } };
 const PROJ: Record<string, string> = { [XA]: id("4a4a4a4a", 41), [XB]: id("4b4b4b4b", 42), [Z]: id("4c4c4c4c", 43), [SW]: id("4d4d4d4d", 44) };
 const OWNER_OF: Record<string, string> = { [XA]: OL, [XB]: OL, [Z]: OU, [SW]: S };
@@ -195,6 +197,7 @@ async function opportunityCut(uid: string, projectId: string, naming: string | n
   h.uid = uid;
   const before = h.cuts.length;
   const res = await oppPOST(request(`/api/studio/projects/${projectId}/opportunities/0`, naming, naming ? EXTRAS(naming) : undefined), { params: Promise.resolve({ id: projectId, idx: "0" }) });
+  if (!res) throw new Error("the route answered nothing");
   return { status: res.status, body: (await res.json()) as Row, cuts: h.cuts.slice(before) };
 }
 
@@ -228,7 +231,7 @@ async function setActive(uid: string, ws: string) {
 // ---------------------------------------------------------------------------
 // 1. A member of a listed owner's brand gets that brand's knowledge and no other's
 // ---------------------------------------------------------------------------
-describe.each(ROLES)("1. a %s of the listed owner's brand XA", (role: Role) => {
+describe.each(AS_ROLE)("1. %s of the listed owner's brand XA", (_title: string, role: Role) => {
   const M = person[role].MX;
 
   it("the context resolves to XA, owned by OL, with the role from the membership row", async () => {
@@ -318,7 +321,7 @@ describe("2. a signed-in customer (S) who is not in XA", () => {
 // ---------------------------------------------------------------------------
 // 3. Membership of one brand reaches no other: not the same owner's other brand, not another owner's
 // ---------------------------------------------------------------------------
-describe.each(ROLES)("3. a %s of XA only, and one in XA and in another owner's Z", (role: Role) => {
+describe.each(AS_ROLE)("3. %s of XA only, and one in XA and in another owner's Z", (_title: string, role: Role) => {
   const M = person[role].MX;
   const DUAL = person[role].DUAL;
 
@@ -388,7 +391,7 @@ describe.each(ROLES)("3. a %s of XA only, and one in XA and in another owner's Z
 // ---------------------------------------------------------------------------
 // 4. A brand whose owner is not listed, and the switch off: the cut is what it is with the switch off
 // ---------------------------------------------------------------------------
-describe.each(ROLES)("4. a %s of the unlisted owner's brand Z, and the master switch off", (role: Role) => {
+describe.each(AS_ROLE)("4. %s of the unlisted owner's brand Z, and the master switch off", (_title: string, role: Role) => {
   const M = person[role].MZ;
 
   it.each([["from a brief", briefCut], ["of a suggested post", opportunityCut]] as const)("a cut %s: off, and the model call and the saved cut equal the same cut with EDITING_KNOWLEDGE unset", async (_n, make) => {
@@ -401,7 +404,7 @@ describe.each(ROLES)("4. a %s of the unlisted owner's brand Z, and the master sw
     expect(prefsIn(JSON.stringify(asked.params))).toEqual([]);
   });
 
-  it("XA's member with the master switch unset: off, nothing read", async () => {
+  it("someone in XA with the master switch unset: off, nothing of XA reaches the model", async () => {
     delete process.env.EDITING_KNOWLEDGE;
     const r = await briefCut(person[role].MX, PROJ[XA]);
     expect(r.status).toBe(200);
@@ -413,7 +416,7 @@ describe.each(ROLES)("4. a %s of the unlisted owner's brand Z, and the master sw
 // ---------------------------------------------------------------------------
 // 5. The owner taken off the list: the next cut reads nothing, in the same process, no cache in between
 // ---------------------------------------------------------------------------
-describe.each(ROLES)("5. a %s of XA when OL is removed from the list", (role: Role) => {
+describe.each(AS_ROLE)("5. %s of XA when OL is removed from the list", (_title: string, role: Role) => {
   const M = person[role].MX;
 
   it.each([["from a brief", briefCut], ["of a suggested post", opportunityCut]] as const)("a cut %s: on, then OL's row deleted, the next cut is off and equals the switch-off cut", async (_n, make) => {
@@ -467,7 +470,7 @@ describe("a cut with no active workspace", () => {
 // decision and its reads are made for an identity the routes' context resolved above on the real database (its owner,
 // brand and client), so a member's access decides whether anything of a brand reaches the model. The file is read and
 // compared, never written.
-describe.each(ROLES)("the switch-off snapshot, with the decision made for a %s's resolved identity", (role: Role) => {
+describe.each(AS_ROLE)("the switch-off snapshot, with the decision made for %s's resolved identity", (_title: string, role: Role) => {
   const SNAPSHOT = readFileSync(join(process.cwd(), "lib/studioClips/__snapshots__/cutFunctions.flag-off.json"), "utf8");
   const OWNER = "u-test";
   const T = "2026-11-29T00:00:00.000Z";
@@ -520,12 +523,12 @@ describe.each(ROLES)("the switch-off snapshot, with the decision made for a %s's
     return JSON.stringify({ params: h.create.mock.calls.map((c) => c[0]), saved: [...a.tables.studio_builds, ...b.tables.studio_builds].map(strip) }, null, 2);
   }
 
-  it("a member of the unlisted owner's Z: equal to the snapshot", async () => {
+  it("someone in the unlisted owner's Z: equal to the snapshot", async () => {
     expect(await snapshotCuts(person[role].MZ)).toBe(SNAPSHOT);
     expect(h.cuts.map((c) => [c.ownerId, c.wsId, c.on])).toEqual([[OU, Z, false], [OU, Z, false]]);
   });
 
-  it("a member of XA after OL is removed from the list: equal to the snapshot", async () => {
+  it("someone in XA after OL is removed from the list: equal to the snapshot", async () => {
     try {
       await db.exec(`delete from public.editing_knowledge_accounts where user_id = '${OL}'`);
       expect(await snapshotCuts(person[role].MX)).toBe(SNAPSHOT);
@@ -535,7 +538,7 @@ describe.each(ROLES)("the switch-off snapshot, with the decision made for a %s's
     }
   });
 
-  it("the control: a member of XA while OL is listed is not equal to it (XA's knowledge reached the model)", async () => {
+  it("the control: someone in XA while OL is listed is not equal to it (XA's knowledge reached the model)", async () => {
     const out = await snapshotCuts(person[role].MX);
     expect(h.cuts.map((c) => c.on)).toEqual([true, true]);
     expect(out).not.toBe(SNAPSHOT);
