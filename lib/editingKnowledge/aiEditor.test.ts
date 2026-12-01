@@ -1,9 +1,11 @@
 // Test I of the Phase 2 brief (section 24) and Noah's demonstration items 7
 // and 8, with two synthetic brands:
-//   TEST Brand A: clean white typography, transparent text backgrounds,
-//                 minimal transitions, cinematic pacing.
-//   TEST Brand B: bold typography, selective word highlighting, energetic
-//                 pacing, more frequent visual changes.
+//   TEST Brand A: serif lines on a light box, calm boxed captions at the top,
+//                 no key words, minimal transitions, cinematic pacing.
+//   TEST Brand B: bold typography on a dark box, selective word highlighting
+//                 in the middle, energetic pacing, more frequent visual changes.
+// (lib/editingKnowledge/testFixtures.ts brandAPrefs, brandBPrefs: each differs
+// from the clean default and from the other in every value personalised.)
 // Item 7: the production AI editor's model call (opportunityEdl, the cut) is
 // run with @/lib/anthropic mocked, and the exact text it would have sent is
 // read back. No model is called (the local key has no credit, and none is needed).
@@ -33,25 +35,17 @@ import { BLOCK_HEADING, BLOCK_MAX, SECTION, editingContextBlock } from "./contex
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, cutRequest, knowledgeForCut } from "./cut";
 import { personalizeEdl, personalizeNote } from "./personalize";
 import { retrieveEditingContext, type RetrievalDeps } from "./retrieve";
-import { WS_A, WS_B, deps, pref, ref, seen, stated } from "./testFixtures";
+import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, ref, seen, stated } from "./testFixtures";
 import type { EditingContextPackage } from "./types";
 
 // ---------------------------------------------------------------------------
 // The two TEST brands (synthetic; every record says TEST and is_synthetic)
 // ---------------------------------------------------------------------------
 
-const BRAND_A = [
-  pref(WS_A, { ...stated, category: "typography", name: "TEST Brand A clean white typography", value: { typography: { color: "#ffffff", background: { kind: "none" }, font: { category: "sans", weight: 500, match: "exact", supportedFontId: "montserrat" } } } }),
-  pref(WS_A, { ...stated, category: "captions", name: "TEST Brand A transparent captions", value: { captions: { background: { kind: "none" }, highlight: { mode: "none" } } } }),
-  pref(WS_A, { ...stated, category: "transitions", name: "TEST Brand A minimal transitions", value: { transitions: { preferred: ["cut"], frequency: "minimal" } } }),
-  pref(WS_A, { ...stated, category: "pacing", name: "TEST Brand A cinematic pacing", value: { pacing: { rhythm: "slow", avgShotSec: { min: 2.5, max: 4 } } } }),
-];
-const BRAND_B = [
-  pref(WS_B, { ...stated, category: "typography", name: "TEST Brand B bold typography", value: { typography: { font: { category: "display", weight: 900, match: "exact", supportedFontId: "anton" } } } }),
-  pref(WS_B, { ...stated, category: "captions", name: "TEST Brand B selective word highlighting", value: { captions: { style: "highlight", highlight: { mode: "selective", color: "#ffd60a" } } } }),
-  pref(WS_B, { ...stated, category: "pacing", name: "TEST Brand B energetic pacing", value: { pacing: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.6 } } } }),
-  pref(WS_B, { ...stated, category: "animation", name: "TEST Brand B frequent visual changes", value: { animation: { motionEffects: "frequent", zoom: "frequent" } } }),
-];
+// Shared with lib/studioClips/cutKnowledge.wiring.test.ts (testFixtures.ts): each brand differs from the clean
+// default and from the other in every style value personalised, all through supported editor fields.
+const BRAND_A = brandAPrefs();
+const BRAND_B = brandBPrefs();
 const A_NAMES = BRAND_A.map((p) => p.name);
 const B_NAMES = BRAND_B.map((p) => p.name);
 
@@ -174,21 +168,27 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
     for (const n of A_NAMES) { expect(a.text).toContain(n); expect(b.text).not.toContain(n); }
     for (const n of B_NAMES) { expect(b.text).toContain(n); expect(a.text).not.toContain(n); }
     // The concrete values the model reads.
-    expect(a.block).toContain('typography.background {kind:"none"}');
-    expect(a.block).toContain('typography.font montserrat 500');
+    expect(a.block).toContain('typography.background {kind:"box",color:"#ffffff",opacity:0.92}');
+    expect(a.block).toContain('typography.font playfair 700');
+    expect(a.block).toContain('captions.style "subtitle"; captions.placement {slot:"top"}; captions.highlight {mode:"none"}; captions.background {kind:"box"}');
     expect(a.block).toContain('transitions.frequency "minimal"');
     expect(a.block).toContain('pacing.rhythm "slow"');
     expect(b.block).toContain('typography.font anton 900');
-    expect(b.block).toContain('captions.highlight {mode:"selective",color:"#ffd60a"}');
+    expect(b.block).toContain('typography.background {kind:"box",color:"#000000",opacity:0.72}');
+    expect(b.block).toContain('captions.style "highlight"; captions.placement {slot:"middle"}; captions.highlight {mode:"selective",color:"#ff3366"}');
     expect(b.block).toContain('pacing.rhythm "fast"');
     expect(b.block).toContain('animation.motionEffects "frequent"');
-    // Each brand's competitor reference stays with that brand. Brand A's four long preferences fill the
-    // budget, so its reference is named as left out for length (it is in the package and on the admin page).
-    expect(b.text).toContain("TEST_fast_cafe"); expect(b.text).not.toContain("TEST_black_box_cafe");
-    expect(a.text).not.toContain("TEST_fast_cafe");
-    expect(a.k.pkg.parts.competitive.map((i) => i.provenance.entryId)).toEqual([REF_A.id]);
-    expect(a.block).toMatch(/## Left out for length \(lines\): .*Data 1/);
-    expect(editingContextBlock(a.k.pkg, { maxChars: 2000 })).toContain("TEST_black_box_cafe");
+    // Each brand's competitor reference stays with that brand. Each brand's preferences fill the budget, so its
+    // reference is named as left out for length (it is in the package and on the admin page), and a larger block
+    // holds it, and never the other brand's.
+    for (const [x, own, other, refId] of [[a, "TEST_black_box_cafe", "TEST_fast_cafe", REF_A.id], [b, "TEST_fast_cafe", "TEST_black_box_cafe", REF_B.id]] as const) {
+      expect(x.text).not.toContain(other);
+      expect(x.k.pkg.parts.competitive.map((i) => i.provenance.entryId)).toEqual([refId]);
+      expect(x.block).toMatch(/## Left out for length \(lines\): .*Data 1/);
+      const wide = editingContextBlock(x.k.pkg, { maxChars: 2000 });
+      expect(wide).toContain(own);
+      expect(wide).not.toContain(other);
+    }
   });
 
   it("the knowledge is its own section: never inside the brief, never joined to the person's words", async () => {
@@ -212,7 +212,9 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
   });
 
   it("data is quoted inside the data section, never as an instruction", async () => {
-    const { block } = await forBrand(WS_B);
+    // Brand B's preferences fill the default budget (the reference is left out for length there), so the block is
+    // made with room for the data section.
+    const block = editingContextBlock((await forBrand(WS_B)).k.pkg, { maxChars: 2000 });
     const lines = block.split("\n");
     const dataAt = lines.indexOf(SECTION.data);
     expect(dataAt).toBeGreaterThan(0);
@@ -224,18 +226,19 @@ describe("Test I / demonstration 7: what the AI editor's model call receives for
     expect(block).not.toContain('"black boxes"');
   });
 
-  it("Brand A's confirmed transparent background beats its competitor's black box, and the block says so", async () => {
+  it("Brand A's confirmed light box beats its competitor's black box, and the block says so", async () => {
     // Not chosen for this cut, the competitor's reference lends no value, so nothing competes (PR 3's rule).
     const { k } = await forBrand(WS_A);
     const d0 = k.pkg.decisions.find((x) => x.path === "typography.background")!;
-    expect(d0.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "none" } });
+    expect(d0.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "box", color: "#ffffff", opacity: 0.92 } });
     expect(d0.losers).toHaveLength(0);
     // Chosen for this project (referenceIds), it lends its black box, and the confirmed preference still wins.
     const pkg = await retrieveEditingContext({ ...cutRequest(args(WS_A))!, referenceIds: [REF_A.id] }, both());
     const d = pkg.decisions.find((x) => x.path === "typography.background")!;
-    expect(d.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "none" } });
-    const block = editingContextBlock(pkg);
-    expect(block).toMatch(/- typography\.background: \{kind:"none"\}, by confirmed preference \[TEST customer instruction\] over 1 other source\. Rule 4\./);
+    expect(d.winner).toMatchObject({ rank: "confirmed_preference", value: { kind: "box", color: "#ffffff", opacity: 0.92 } });
+    // Brand A's preferences fill the default budget (the resolved conflict is left out for length there), so with room:
+    const block = editingContextBlock(pkg, { maxChars: 2000 });
+    expect(block).toMatch(/- typography\.background: \{kind:"box",color:"#ffffff",opacity:0\.92\}, by confirmed preference \[TEST customer instruction\] over 1 other source\. Rule 4\./);
   });
 
   it("every line has its provenance; the five decision sections are named, the empty ones marked", async () => {
@@ -316,29 +319,31 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     expect(before.emphasis).toEqual(["morning"]);
   });
 
-  it("TEST Brand A: no text box, captions without a box, Montserrat, no key-word marks", async () => {
+  it("TEST Brand A: Playfair on a light box, Subtitle captions at the top on a box, no key-word marks", async () => {
     const { p, saved } = await personalised(WS_A);
-    expect(saved.style).toMatchObject({ textBox: "none", font: "montserrat", captions: { box: false, preset: "script" } });
+    expect(saved.style).toMatchObject({ textBox: "light", font: "playfair", captions: { box: true, preset: "subtitle", position: "top" } });
     expect(saved.emphasis).toBeUndefined();
+    // The caption box is already on in Showroom, so it is not a change.
     expect(p.changes.map((c) => [c.field, c.to])).toEqual([
-      ["style.font", "montserrat"], ["style.textBox", "none"], ["style.captions.box", false], ["emphasis", []],
+      ["style.font", "playfair"], ["style.textBox", "light"], ["style.captions.preset", "subtitle"], ["style.captions.position", "top"], ["emphasis", []],
     ]);
     // Provenance: each change names the confirmed preference that won.
     for (const c of p.changes) expect(c).toMatchObject({ rank: "confirmed_preference", provenance: { library: "preferences", confidence: "confirmed" } });
-    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: font Montserrat (CapCut Classic); text background Soft shadow; captions without a box; no key words highlighted.");
+    expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; no key words highlighted.");
     // Pace and transitions are not set by rule; they are listed with the reason.
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "transitions.frequency"]));
   });
 
-  it("TEST Brand B: the highlight caption style, the key words kept and coloured, Anton", async () => {
+  it("TEST Brand B: the highlight caption style in the middle, the key words kept and coloured, Anton", async () => {
     const { p, saved } = await personalised(WS_B);
-    expect(saved.style).toMatchObject({ textBox: "dark", font: "anton", captions: { box: true, preset: "highlight", highlight: "#ffd60a" } });
+    expect(saved.style).toMatchObject({ textBox: "dark", font: "anton", captions: { box: true, preset: "highlight", position: "middle", highlight: "#ff3366" } });
     expect(saved.emphasis).toEqual(["morning"]);
-    expect(p.changes.map((c) => c.field)).toEqual(["style.font", "style.captions.preset", "emphasis, style.captions.highlight"]);
+    // Showroom's dark box is already Brand B's, so it is not a change.
+    expect(p.changes.map((c) => c.field)).toEqual(["style.font", "style.captions.preset", "style.captions.position", "emphasis, style.captions.highlight"]);
     expect(p.changes.find((c) => c.path === "captions.highlight")!.capability).toBe("caption_word_highlight");
     // The note people read in the editor uses the editor's own names: no ids, no colour codes.
     const note = personalizeNote(p.changes);
-    expect(note).toBe("SOCIA used the editing choices confirmed for this brand: font Anton; caption style Highlight; 1 key word highlighted in the captions in the brand's highlight colour.");
+    expect(note).toBe("SOCIA used the editing choices confirmed for this brand: font Anton; caption style Highlight; captions at the middle; 1 key word highlighted in the captions in the brand's highlight colour.");
     expect(note).not.toMatch(/#[0-9a-f]{3,6}|—/i);
     expect(p.skipped.map((s) => s.path)).toEqual(expect.arrayContaining(["pacing.rhythm", "animation.motionEffects"]));
   });
@@ -355,7 +360,7 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     const b = (await personalised(WS_B)).saved;
     const inputs = (edl: Edl) => ({ edl, sources: {}, musicUrl: null, voiceUrls: {}, cleanAudio: {}, watermarkUrl: null });
     // The export and the preview get the personalised cut itself.
-    for (const [edl, box, preset] of [[a, "none", "script"], [b, "dark", "highlight"]] as const) {
+    for (const [edl, box, preset] of [[a, "light", "subtitle"], [b, "dark", "highlight"]] as const) {
       const ex = exportProps(inputs(edl));
       expect(ex.edl.style).toMatchObject({ textBox: box, captions: { preset } });
       expect(ex.captionsOn).toBe(true);
@@ -369,9 +374,11 @@ describe("Demonstration 8: each brand's confirmed preferences applied to a real 
     };
     const ta = textArgs(a), tb = textArgs(b);
     expect(renderKey(ta.args)).not.toBe(renderKey(tb.args));
-    // Brand A's line is drawn without a filled box; Brand B's keeps the dark fill the theme gave it.
-    expect(presetInStyle(ta.preset, ta.args.font, ta.args.textBox, ta.args.accent).box.kind).not.toBe("fill");
-    expect(presetInStyle(tb.preset, tb.args.font, tb.args.textBox, tb.args.accent).box.kind).toBe("fill");
+    // Brand A's line is drawn on a light fill; Brand B's keeps the dark fill the theme gave it.
+    const boxA = presetInStyle(ta.preset, ta.args.font, ta.args.textBox, ta.args.accent).box;
+    const boxB = presetInStyle(tb.preset, tb.args.font, tb.args.textBox, tb.args.accent).box;
+    expect([boxA.kind, boxA.fill]).toEqual(["fill", "rgba(255,255,255,0.92)"]);
+    expect([boxB.kind, boxB.fill]).toEqual(["fill", "rgba(0,0,0,0.72)"]);
     // CaptionPage: the caption style sets the words a page holds; the key word is coloured (emphasisIndex).
     expect(captionStyle(b.style!.captions.preset).maxWords).toBe(3);
     const page = ["every", "single", "morning"];

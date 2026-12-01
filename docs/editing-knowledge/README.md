@@ -774,7 +774,7 @@ code before the integration.
 - `personalize.ts` `personalizeEdl`: after the theme, applies only decisions the person confirmed
   (confirmed preference or this project's instruction) through fields the capability map marks full:
   `style.textBox`, `style.font`, `style.captions.preset`, `style.captions.position`,
-  `style.captions.box`; and key words in the highlight colour (`emphasis`, `style.captions.highlight`),
+  `style.captions.box`, `style.captions.textBox` (the caption edge, for the shadow only); and key words in the highlight colour (`emphasis`, `style.captions.highlight`),
   the supported part of the partial `caption_word_highlight`. Pace, transitions and the rest are listed
   as skipped. Not run when the person chose the cut's look (a reference video, a ready-made style): their
   choice for this cut outranks the brand's standing preferences (rule 2 over 4), and the editor's look
@@ -783,6 +783,23 @@ code before the integration.
   person's setting. A "make it again" keeps the cut's look and is not personalised again. One note on
   the cut says what changed, in the editor's own names (font and caption style labels, the Style tab's
   text background names), no ids or colour codes.
+  - **"No background" maps to "Soft shadow", on purpose.** A confirmed `typography.background` of kind `none`
+    becomes the editor's `none` text box, which the Style tab shows as "Soft shadow": no box, with a soft shadow
+    for readability. That is the owner's approved default (Noah, 2026-12-01: "The transparent text background
+    with a soft shadow is approved as a readability default"), so it is not a mistranslation and should not be
+    flagged. The `plain` box ("None": no shadow, no outline) is set only by an explicit "no shadow", below.
+  - **The shadow is independent of the background** (Noah, 2026-12-01: "an explicit request for no shadow must
+    remove the shadow independently of the background"). The shared schema holds it apart
+    (`typography.shadow`, `style.ts`), so a confirmed `shadow: false` sets the editor's own no-shadow choices
+    whatever the background is: Text background "None" (`style.textBox` `plain`) where the lines have the soft
+    shadow, and Caption edge "None" (`style.captions.textBox` `plain`) where the captions have it. A filled box
+    (Dark box, Light box, Brand colour, the caption box) and an outline draw no soft shadow already
+    (`lib/textPresets.ts` `presetInStyle`, `style.ts` `captionEdgeDrawn`), so they stay. `shadow: true` brings the
+    soft shadow back where the lines or captions had none; behind a filled text box the editor has no shadow, so
+    that is skipped with the reason. Tests: `lib/editingKnowledge/personalize.test.ts`. The captions schema has
+    no shadow of its own; `typography.shadow` covers both. Not done here: the saved-style reader
+    (`existingStyle.ts`, PR #444) still records a stored `plain` text box as untranslated, saying the schema
+    cannot say "no shadow"; `typography.shadow` could now carry it.
 - Admin page `app/(app)/admin/editing-knowledge` (`admin.ts`): techniques with versions and history,
   the capability map, one brand by workspace id, and the retrieval debug view (query string: workspace,
   format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the

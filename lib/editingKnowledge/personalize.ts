@@ -26,7 +26,7 @@
 // (style.textBox, style.font, style.captions.*, emphasis).
 
 import { pickEmphasis } from "@/lib/studioClips/emphasis";
-import { CAPTION_STYLES, FONTS, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
+import { CAPTION_STYLES, FONTS, captionEdgeDrawn, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
 import type { ConflictRank, EditingContextPackage, Provenance, StyleDecision } from "./types";
@@ -65,7 +65,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 // text background names are the Style tab's, components/studio/ClipBuilder.tsx), so a note reads like the editor.
 const fontLabel = (id: FontId): string => FONTS.find((f) => f.id === id)?.label ?? id;
 const captionStyleLabel = (id: string): string => CAPTION_STYLES.find((c) => c.id === id)?.label ?? id;
-// "plain" (added on main by PR #439) is never set here (textBoxFor does not return it); its label is the Style tab's.
+// "plain" (added on main by PR #439) is set only by an explicit "no shadow" (typography.shadow), never by a background; its label is the Style tab's.
 export const TEXT_BOX_LABEL: Record<TextBox, string> = { none: "Soft shadow", outline: "Outline (CapCut)", dark: "Dark box", light: "Light box", accent: "Brand colour", plain: "None" };
 const confirmedAt = (c: Ctx, path: string) => {
   const d = c.decisions.get(path);
@@ -122,6 +122,32 @@ const MAPPINGS: Record<string, Mapping> = {
       return { field: "style.font", to: id, what: `font ${fontLabel(id)}`, read: (x) => x.style.font, apply: (x) => { x.style.font = id; } };
     },
   },
+  // The shadow is independent of the background (Noah, 2026-12-01): an explicit "no shadow" removes the soft shadow
+  // whatever the background is, through the editor's own no-shadow choices, the Style tab's Text background "None"
+  // (textBox "plain") for the lines and Caption edge "None" (captions.textBox "plain") for the captions. A filled box
+  // (dark, light, brand colour; the caption box) is drawn with no shadow already (lib/textPresets.ts presetInStyle,
+  // captionEdgeDrawn), so "no shadow" leaves it as it is. An outline draws no soft shadow either. "Shadow" asked for
+  // brings back the soft shadow where the lines or captions have none; the editor has no shadow behind a filled box.
+  "typography.shadow": {
+    capability: "text_background_video_wide",
+    set: (v, c) => {
+      if (typeof v !== "boolean") return { skip: "Shadow on or off is not given." };
+      if (v && ["dark", "light", "accent"].includes(c.style.textBox)) return { skip: "The editor draws no shadow behind a filled text box (Dark box, Light box, Brand colour), so the text keeps its box without one." };
+      const lines = (s: EdlStyle): TextBox => (v ? (s.textBox === "plain" ? "none" : s.textBox) : (s.textBox === "none" ? "plain" : s.textBox));
+      const edge = (s: EdlStyle): TextBox | undefined => {
+        const drawn = captionEdgeDrawn(s);
+        if (!v && drawn === "shadow") return "plain";
+        if (v && drawn === "plain") return "none";
+        return s.captions.textBox;
+      };
+      return {
+        field: "style.textBox, style.captions.textBox", to: v ? "soft shadow" : "no shadow",
+        what: v ? "a soft shadow behind the text and captions (text background Soft shadow, caption edge Soft shadow)" : "no shadow behind the text and captions (text background None, caption edge None)",
+        read: (x) => ({ textBox: x.style.textBox, captionEdge: x.style.captions.textBox ?? null }),
+        apply: (x) => { const e = edge(x.style); x.style.textBox = lines(x.style); if (e) x.style.captions.textBox = e; },
+      };
+    },
+  },
   "captions.highlight": {
     capability: "caption_word_highlight",
     set: (v, c) => {
@@ -145,7 +171,8 @@ const MAPPINGS: Record<string, Mapping> = {
 };
 
 /** The order fields are set in: the background before the caption style, so neither depends on the other's order in the package. */
-const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", "captions.highlight"];
+// The shadow after both backgrounds: it removes or brings back the shadow of whatever background they left.
+const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", "typography.shadow", "captions.highlight"];
 
 /**
  * Applies the package's confirmed decisions to a copy of the cut. The cut
