@@ -2,6 +2,7 @@
 
 Phase 2 of the personalized editor (plan: `docs/plans/personalized-editor/phase-02-plan.md`).
 This folder describes what is built. PR 1 builds the storage, the shared shapes and the data access.
+PR 2 adds the seed and the capability map; PR 3 retrieval and conflict resolution.
 Nothing here is read by the AI editor yet (PR 4 wires it in behind `EDITING_KNOWLEDGE=1`).
 
 ## The three libraries
@@ -170,12 +171,590 @@ capabilities a technique lists plus those its style needs (`STYLE_CAPABILITY`) a
 missing (the technique must not be promised), partial and verify (promised only with the limit
 said). An id the map does not know counts as missing.
 
+## Retrieval
+
+`lib/editingKnowledge/retrieve.ts`, `retrieveEditingContext(input, deps)`. One call gathers what the
+three libraries know for one edit, for one brand, as a labelled package (`EditingContextPackage` in
+`types.ts`). Deterministic: no AI call, no vector store, no new service. The libraries are small, so
+structured filters in TypeScript are enough. Nothing classifies content or picks a style from keywords
+(docs/editor/CREATIVE_DECISIONS.md R7, R9 and section 9).
+
+1. **Filters decide what can apply.** Every per-brand row must belong to the requested brand (the
+   store filters by workspace and owner; retrieval drops any row of another brand again). Preferences
+   and techniques: active; scoped to formats or platforms only when the request names one of them (with
+   no format in the request, everything made for particular formats is left out and a `missing_data`
+   constraint says the format is unknown, counting every kind it left out; the same for the platform);
+   techniques in the asked categories; temporary preferences only for their own project. Everything these
+   filters drop is in `package.filtered` (below). References: not outdated, not made in another format (a reference the person
+   chose is always kept). Patterns: the brand's own or SOCIA's study, for the request's platform or any;
+   the industry orders them and filters none.
+2. **Only a selected technique lends style values.** A technique is selected by structured fit: made
+   for the format the request (or footage understanding) names, made for the request's platform, in a
+   technique category the caller asked for. Or the person's
+   own words (`brief.prompt`, `brief.chosen`) name it: its whole name or its id as words ("product
+   reveal", "hero shot first"), two words at least, as a phrase. That is the narrow R7 case of
+   recognising an explicit instruction; near words ("reveal the product") are not naming it, and a
+   named technique applies whatever its format scope because the person asked for it. Only a selected
+   technique's style values become decision candidates. The objective is free text the request carries
+   (labelled inferred, confidence unknown), not the person's words, so its words never select a technique.
+3. **Only a chosen or same-format reference lends style values.** A reference lends its characteristics
+   only when the person chose it for this project (`referenceIds`), or when its format is known and is
+   the request's known format. Every other reference, and every unchosen one when the format is unknown,
+   is listed as data without values, and its `why` says so.
+4. **Industry and words only order, and only supporting text.** The brand's industry and the words a
+   technique, reference or pattern shares with the person's words, objective, industry and format order
+   supporting text: techniques listed for reference only (shown "Reference only", without their style
+   values, never in the decisions), references listed as data, patterns. They filter nothing: every
+   technique and pattern the structured filters let in is retrieved. The footage description, the
+   audience, SOCIA's guidance and fuller version, transcripts and reference text order nothing and select
+   nothing.
+
+### One pipeline: retrieve, resolve, then remove (Noah, 2026-11-30)
+
+`retrieveEditingContext` runs three stages in this order, and nothing is removed before the last one.
+
+1. **Retrieve everything relevant.** Structured filters only (above): brand, status, format, platform,
+   what the person chose or named, category, project. No caps, no cuts.
+2. **Resolve conflicts over the full retrieved set** (`conflicts.ts`). Which value wins a style path never
+   depends on room, caps or free-text words, and removal never changes a decision.
+3. **Remove, in one place.** `lib/editingKnowledge/removal.ts` `removeFromBottom` is the only code that
+   removes a retrieved item. It receives every unit (an item with what travels with it: a technique's
+   capability notes, a pattern's explanation) in one total order, strongest first, and removes strictly
+   from the bottom.
+
+The total order:
+
+- **Rank first, by what the item is** (its source and confirmation, never its words), on the ladder
+  below. **One rank per item:** the rank an item has for removal is the rank its value competes at in
+  the conflicts, and `removeFromBottom` refuses a unit where the two differ. This video's instructions
+  (the person's words and settings, `projectOverrides`, temporary preferences for this project) and the
+  request's requirements (objective, platform) are mandatory and sit at the top (`project_instruction`).
+  Every preference ranks by kind and confidence, with or without a value (a confirmed preference and its
+  notes rank `confirmed_preference`). A selected technique ranks by its evidence; a reference in the
+  request's format with characteristics ranks `competitive_pattern`. A chosen reference and a named
+  technique: see below. Everything else is supporting text, below every rank.
+- **Then a pinned tie term:** mandatory first, then what the person chose or named, then the library
+  (request, preferences, references, techniques, patterns), then a structured order inside the library (preferences: made for this format
+  first, newer first; techniques: named, then format, platform, category fit, then confidence; references:
+  chosen, same format, same platform, footage reachable, performance, address). The same place in the
+  order is each value's tie-break in the conflicts, so removal and conflicts break ties the same way.
+- **Then the id.**
+
+**A chosen reference and a named technique (2026-11-30, step 1 of the PR #444 fix).** Until d8bcd721 they
+ranked `project_instruction` for removal while their values competed lower, and a winner was lifted to
+the level of what it beat before removal. That let an observed preference or a professional principle
+that beat a chosen reference stay while a confirmed preference and a named technique went. Now each has
+one rank, the rank the conflict rules already give its kind's values:
+
+- A reference the person chose ranks `competitive_pattern`, with or without usable characteristics. Its
+  values are SOCIA's reading of someone else's video, not the person's words (PR #441's rule: what the
+  person chose is theirs; what SOCIA reads out of it is SOCIA's reading). With no characteristics it
+  takes the rank a reference carries, not a lower one, because it is still a reference they chose.
+- A technique the person named ranks by its evidence, as any selected technique: `professional_principle`,
+  or `hypothesis` when its evidence is only a hypothesis or inferred. With no value, the same rank.
+- That they chose or named it is recorded (the item's `why`, the reference's text) and is the first part
+  of the tie term after mandatory: it comes before every unchosen item of its rank, in the conflicts and
+  for removal (a named hypothesis technique comes before an inferred preference; a chosen reference before
+  an unchosen one). It is never supporting text and never removed by a count cap; only the budget removes
+  it, after everything below it.
+- Both are the more cautious reading. Ranking them higher than their values would put the item and its
+  value on two rungs, which is what broke the hierarchy; ranking the person's choice as
+  `project_instruction` would treat SOCIA's reading of a video as the person's instruction.
+
+Because a value competes at its item's rank and the conflicts break ties by the same order, a winner
+always stands before every item whose value it beat. Removing from the bottom then never keeps a losing
+value while its winner goes, and nothing has to be lifted or moved.
+
+- **Supporting text** comes last, by part (footage, transcript, brand fields, techniques for reference,
+  references and patterns as data, SOCIA's guidance last). Only here may free text order things: industry
+  and shared words order the reference-only techniques, data-only references and patterns among
+  themselves. That decides which supporting items fill the room that is left; it never touches a ranked
+  item or a value.
+
+Removal, in two stages:
+
+- **Count caps** (`RETRIEVAL_CAPS`), on supporting text only: 5 techniques listed for reference only, 5
+  references listed as data only, 3 patterns, the lowest in the order going first. Nothing with a rank is
+  capped: preferences, selected or named techniques, chosen or lending references give way only to the
+  budget.
+- **The character budget** (4,000 by default): units go one at a time from the bottom of the order until
+  the rest fits. Mandatory units are never removed; if they alone are over the budget they stay whole,
+  `budget.overBudget` is true and a `missing_data` constraint says so. Constraints (capability limits,
+  rejections, missing data) are outside the budget and never cut.
+
+The function then checks, and throws if broken: no kept item has a real rank below a removed item's (any
+kind, value or not, winner or loser, chosen or not); no mandatory item was removed; no path is won by a
+kept value that ranks below a removed item's value for that path.
+
+**What was left out is recorded.** `package.budget` holds `maxChars`, `invalidMaxChars`, `chars`,
+`mandatoryChars`, `overBudget` and `omitted`: each item removed, with its part, kind, entry id, source,
+its real rank (null for supporting text), role (`winning_value`, `losing_value`, `ranked_note` for a
+ranked item with no value in the decisions, `supporting`, `attached` for notes that travel with an item),
+the paths it won, its size, the `stage` (`cap` or `budget`) and the `reason` in words. Constraints say
+how many records each stage left out. A `maxChars` that is not a finite number of zero or more (NaN,
+negative, infinite) falls back to the default, and the package says so: `budget.invalidMaxChars` holds
+what was given and a `missing_data` constraint names it.
+
+**Nothing ranked is shortened (2026-11-30, step 2 of the PR #444 fix).** Removal is the only way a ranked
+item loses text, and it takes the whole item, on the record. Until d8bcd721 the text of a ranked item was
+cut silently (a confirmed style sheet's notes to 300 characters, the objective to 300). Now kept whole:
+
+- the objective (free text the caller puts in the request, labelled inferred; not the person's words), however long;
+- every preference's text, the style sheet's notes too, and this project's temporary preferences;
+- a selected or named technique's description, every reason to avoid it (not only the first), its
+  capability notes and its `unsupported_capability` constraint text;
+- a chosen reference, or one that lends its values: every observation SOCIA could see or hear (not only
+  four), each quoted whole, and every limitation whole.
+
+The person's words, their settings and `projectOverrides` were already whole. The person's words and
+settings are quoted losslessly as a JSON string (`retrieve.ts` `quoteWhole`): every character survives, line
+breaks as `\n` and quote marks as `\"`, so the quote cannot be closed early and nothing of theirs is
+rewritten. Other quoted text (observations, the audience, the footage summary, a transcript, SOCIA's
+guidance, a pattern's explanation) still collapses runs of white space and turns `"` into `'`; that changes no
+word.
+
+Text may still be shortened only inside supporting items, which have no rank (all in `retrieve.ts`):
+
+- the audience, quoted to 200 characters (brand fields item);
+- the footage summary, to 500; the transcript, to 600 (`TRANSCRIPT_MAX`);
+- SOCIA's fuller version (`brief.expanded`) and SOCIA's guidance (`brief.guide`), to 600 each;
+- a technique listed for reference only: description to 180, only its first reason to avoid it, to 100,
+  capability notes to 220 and its constraint text to 200;
+- a reference listed as data only: at most four observations (`OBSERVATIONS_PER_REFERENCE`), each to
+  160, limitations to 160 each;
+- a pattern: facts to 360, first limitation to 160, explanation to 240.
+
+Text is also bounded before retrieval sees it, by what stores it (the style sheet keeps notes of up to 200
+characters each, `lib/studioClips/style.ts`); retrieval keeps what is stored.
+
+**A chosen reference never vanishes.** A `referenceIds` entry that retrieval cannot use (its analysis is
+outdated, no row with that id belongs to this brand, or the references could not be read) becomes a
+`missing_data` constraint naming the choice and why it could not be used (`provenance.library`
+`references`, `entryId` the id). Constraints are never cut. Another brand's row is not read: it is named
+by the id the person sent, like an unknown one.
+
+**The evidence list follows rank.** `package.evidence` is capped at `RETRIEVAL_CAPS.evidence` (20)
+distinct sources of kept preferences and techniques, taken in the same total order removal uses, so a
+higher-ranked item's sources are never capped while a lower-ranked item's are listed.
+
+Tests: `retrieveRemoval.test.ts` regressions 12 (a 461-character confirmed sheet note, a long objective,
+a long selected technique and chosen reference, kept whole; a data-only reference still shortened), 13
+(an outdated chosen reference, an unknown id, another brand's id, an unreadable library) and 14 (a named
+technique's evidence ahead of 25 inferred preferences'); the 600-case property also checks that every
+kept ranked item holds its source texts whole and the objective is whole.
+
+**Deterministic.** The same input gives the same package whatever order the loaders return rows in: every
+order ends with an id. No free-text word (industry, objective, audience, footage summary, guide, fuller
+version) changes which ranked item is kept or which value wins.
+
+Known effect: because removal takes strictly from the bottom, a large supporting item low in the order
+does not let smaller ones below it stay; the budget removes everything below it first. And the order is
+fixed before the conflicts, so at one rank an entry whose value the customer rejected can come before the
+entry that won that path and stay while the winner goes; the decision and the `avoid` constraint still
+say it lost.
+
+Tests: `retrieveBudget.test.ts` (the reviewer's industry probe, every pair of adjacent ranks, a budget
+only the mandatory items fit, 400 seeded generated cases with style sheet notes and temporary
+preferences, shuffled loaders, the omission record, the two tie-breaking rules, ranked notes over
+supporting text, a temporary preference under a mandatory-only budget, and the budget guard).
+
+### What was dropped before the conflicts is recorded (2026-11-30, step 2 of the inventory fix)
+
+Noah's rule: from the moment an item is loaded, it either reaches the package or it has a record saying
+which stage dropped it and why. `package.filtered` (`FilterReport` in `types.ts`) is that record, the
+sibling of `budget.omitted` (which starts at removal, after the conflicts):
+
+- `filtered.items`: `FilteredItem`, one per item of this brand that the person stated, chose, named or
+  confirmed (explicit, temporary for this project and confirmed preferences and the style sheet's notes,
+  rejections, `projectOverrides`, chosen references, named techniques, the approved or confirmed existing
+  style), and every ranked preference SOCIA holds (observed, inferred) that a scope or category filter
+  dropped. Each has `inventory` (the id below), `stage` (`load` or `filter`), `library`, `kind`, `entryId`,
+  `name`, its real `rank` (the rank it would have competed at; a rejection's is `confirmed_preference`, the
+  rank it strikes at) and the `reason`. Where the person needs to see it in the editor's context too, a
+  constraint says it (named techniques, chosen references, the existing style, a bare instruction, broken
+  `projectOverrides`; rejections as `avoid`).
+- `filtered.counts`: `FilteredCount`, for material with no rank of the person's own and for rows that are
+  not this brand's to name: `inventory`, `stage`, `library`, `what`, `reason`, `count` (null when the number
+  cannot be known: a library that could not be read, a row cap hit).
+- Never named, by design (privacy): rows of another brand or owner and temporary preferences of another
+  project. At most they are counted. Another brand's chosen reference id is named only by the id the person
+  sent, as an unknown one is.
+
+Choices made here (each says why):
+
+- **Format or platform scope the request does not name (D35, D36, D41, D42): left out, with a record, for
+  every kind.** Stated, temporary, confirmed, observed, inferred preferences and rejections all go the same
+  way: out of the decisions, into `filtered.items` with their rank and a reason naming their scope ("applies
+  to talking head only and the request named no format", or "this request is for cinematic"). Keeping them
+  with the scope stated would let a value made for another kind of video decide a path for this one, which
+  R10 forbids. The "format is unknown" constraint now counts every kind it left out (techniques, each
+  preference kind, rejections), and a "platform is unknown" constraint does the same for platforms. A
+  rejection left out because the request named no format (or platform) still stands as an `avoid`
+  constraint with its scope stated, because the video may be one of those formats; it decides no path. A
+  rejection scoped to a format other than the request's known one only has its record: it does not apply.
+- **Category filters (D37, D40)** drop the person's preference or named technique with a record (and, for a
+  named technique, a constraint): the caller asked for other sections.
+- **Named techniques (D8, D39, D40).** Naming is checked before status and category. The store loader for
+  retrieval now reads deprecated techniques too (`storeDeps`, `listTechniques(svc, { includeDeprecated:
+  true })`), and retrieval's own status filter drops them: the smallest change that lets a deprecated
+  technique the person names be seen, with no second query and no change to `listTechniques` for its other
+  callers. A named technique that is deprecated or outside the requested categories gets a
+  `named_technique` record with its rank and a `missing_data` constraint. A technique that is not in the
+  library at all cannot be named (naming matches a loaded technique's name or id), and when the library
+  cannot be read the D1 constraint says nothing from it is in the package.
+- **References (D7).** The loader for retrieval reads outdated references too (`includeOutdated: true`), so a
+  chosen outdated reference says "its analysis is outdated", not "no reference with this id". The
+  reachable-claims constraint of a chosen reference (D49) already stood whether or not the unit is kept,
+  because a chosen reference always has a rank.
+- **Loader caps (D9, D16, D17).** D16's cap of 40 scan patterns is gone: every scan pattern of the brand
+  reaches retrieval, the platform filter runs, and `removeFromBottom` caps patterns at 3 in the one order,
+  each removal in `budget.omitted`. D9 stays the API's row cap (`API_ROW_CAP`, 1000, Supabase's default):
+  a read that returns that many rows gets a constraint and a count with `count: null` (how many lay past it
+  cannot be known without a second count query; none of these libraries is near it). D17 is counted: the
+  study Reels of a study pattern's niches beyond the top 5 by likes (`lib/editPatterns/seed.ts`
+  `studyEvidenceLeftOut`, carried on each study pattern as `evidenceLeftOut`).
+- **No brand in the context (D2, D5, D10, D11).** `storeDeps` throws for the per-brand loaders instead of
+  returning nothing, so the package says each library could not be read (D1). `listPreferences` and
+  `listReferences` are unchanged for their other callers.
+- **Existing style (D18 to D28, B1 to B3).** `existingStyle.ts` `readExistingStyle` returns each value it did
+  not translate as an `ExistingDrop` (inventory id, field, whether the person set or confirmed it, what,
+  why); `existingStylePreferences` is unchanged for its callers. A confirmed one is a `filtered.items`
+  record at `confirmed_preference` and a `missing_data` constraint; one SOCIA only read is counted. The
+  editor font `kaushan` now translates (category `script`). B3: a brand video style field the stored style
+  lacks (sanitizeStyle fills a default) is no longer carried as the person's confirmed choice; it is left
+  out of the value and the name, and counted.
+- **A bare instruction with a brief (D31)**: a `missing_data` constraint and a record say it was ignored
+  because the brief was given.
+- **Order.** `filtered.items`, `filtered.counts` and the constraints made in stage 1 do not depend on the order the
+  loaders return rows in: preferences and techniques are filtered in id order and the records are sorted at the end.
+- **Patterns are not on the ladder.** Code and header now agree: patterns lend no style value and are
+  supporting text (below every rank); `competitive_pattern` (rank 7) is a reference that lends values. The
+  header of `conflicts.ts` said "reference videos and patterns"; it was fixed, not the code, because a
+  pattern carries no value to compete with and ranking it would change what removal keeps.
+
+Tests: `retrieveAccounting.test.ts` (regressions 1a to 1f, a test per recording place, and a 520-case property from
+the loaders to the package: every loaded item is kept, omitted, filtered with its real rank, or counted, and the
+counts reconcile per library) and `supabase/tests/editingKnowledgeAccounting.test.ts` (the same through the store
+loaders on PGlite: a deprecated named technique, an outdated chosen reference, the pattern cap after the platform
+filter, a context with no brand).
+
+### Every place something is dropped or shortened before the conflicts (inventory at 32d860e0)
+
+Built from the code at `32d860e0`, not from the description above: every `filter`, `slice`, `continue`,
+early `return`, `find`, `Set`/`Map`, `short`/`quote`, `safeParse` and SQL `.eq` on the retrieval path
+(`retrieve.ts` up to line 682, where stage 2 starts; the `store.ts` loaders `listPreferences`,
+`listReferences`, `listTechniques`; `patternStore.ts`; `existingStyle.ts`; `performance.ts`;
+`capabilities.ts`; `lib/editPatterns/seed.ts`). Nothing in this list reaches `budget.omitted`: that
+record starts at stage 3. The ids are stable so tests can name them; a fix keeps its id and changes the
+"record" column. The "Record today" column is the state at 32d860e0; "Record now" is what each place
+records after the fix (`items`: `package.filtered.items`; `counts`: `package.filtered.counts`).
+
+Stage: **load** (a loader or what it calls) or **filter** (retrieval's stage 1, including the text an item
+is built with). Record today: **constraint** (a constraint names it), **text** (said inside the item's
+own text or `why`), **nothing**.
+
+Kinds: stated (explicit preference), temporary, confirmed (confirmed preference and the sheet's notes),
+observed/inferred, rejection, projectOverrides, chosen ref, lending ref, data-only ref, named tech,
+selected tech, ref-only tech, pattern, evidence.
+
+| Id | Where | Stage | What it drops | Kinds it can affect | Record today | Record now |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 | retrieve.ts:373-378 | load | A library whose loader throws: all of it | every kind from that library | constraint | constraint; counts (count null); a chosen reference also an item (D1) |
+| D2 | store.ts:175 (brand() :51-53) | load | No workspace or owner in the context: every preference, with no error | stated, temporary, confirmed, observed/inferred, rejection | nothing | `storeDeps` throws for no brand: constraint and count as D1 |
+| D3 | store.ts:176 `.eq(user_id)`, `.eq(workspace_id)` | load | Preferences of another owner or brand (isolation, intended) | all preference kinds | nothing | out of scope by design: another brand's or owner's rows are never read or named |
+| D4 | store.ts:178 `.eq(status, active)` | load | Deprecated and removed preferences | all preference kinds, rejections too | nothing | out of scope by design: a deprecated, superseded or removed preference is withdrawn (the history keeps who and why); not read |
+| D5 | store.ts:270 (brand() :51-53) | load | No workspace or owner: every reference, with no error | chosen ref, lending ref, data-only ref | chosen: constraint (as "no reference with this id"); others: nothing | as D2 |
+| D6 | store.ts:271 `.eq(user_id)`, `.eq(workspace_id)` | load | References of another owner or brand (intended) | chosen ref, data-only ref | chosen: constraint; others: nothing | chosen: constraint and item (by the id sent); others: out of scope (another brand, never read) |
+| D7 | store.ts:278 | load | Outdated references, before retrieval sees them. A chosen outdated reference is named with the wrong reason ("no reference with this id"): the outdated reason at retrieve.ts:500 cannot be reached through `storeDeps` | chosen ref, lending ref, data-only ref | chosen: constraint, wrong reason; others: nothing | loader returns outdated rows; retrieval drops them (stage filter): chosen: constraint with the outdated reason and item; others: counts |
+| D8 | store.ts:342 `.eq(status, active)` | load | Deprecated techniques, also one the person names | named tech, selected tech, ref-only tech | nothing | no longer drops: the retrieval loader reads deprecated techniques; D39 records them |
+| D9 | store.ts:179, :275, :343; patternStore.ts:50 | load | No `.limit`/`.range`, so the API's own row cap applies (Supabase default 1000; not set in this repo, not checked on the project). Past it: the oldest preferences (`updated_at` desc), oldest references (`discovered_at` desc), last techniques by id, oldest patterns | every kind | nothing | constraint and counts (count null) when a read returns `API_ROW_CAP` (1000) rows |
+| D10 | retrieve.ts:204 | load | No workspace or owner: the brand's existing style | confirmed, stated, observed | nothing | `storeDeps` throws: constraint and count as D1 |
+| D11 | retrieve.ts:205, :208 `.eq(id)`, `.eq(owner_id)` | load | Workspace row not found for this owner: the existing style | confirmed, stated, observed | nothing | `storeDeps` throws ("workspace was not found for its owner"): constraint and count as D1 |
+| D12 | retrieve.ts:209-213 | load | Default brand: the workspace row's `brand_detail` is not read, the profile's is (the brandWorkspace seam, intended) | confirmed, stated, observed | nothing | out of scope: not a drop, the default brand's style is read where it lives (brandWorkspace seam) |
+| D13 | patternStore.ts:49 | load | No pattern scope: every scan pattern (study patterns stay) | pattern | nothing | counts (`knownGaps`, count null) |
+| D14 | patternStore.ts:50 `.eq(scope)` | load | Patterns of other scopes (intended) | pattern | nothing | out of scope by design: other scopes are other brands' niche data |
+| D15 | patternStore.ts:53 | load | Rows stored for another brand; with no brand id, every branded row | pattern | nothing | out of scope by design: another brand's rows, dropped in the loader, never named |
+| D16 | patternStore.ts:54 (`MAX_SCANNED` :28) | load | All but the 40 newest scan patterns, before the platform filter (D47), so the request's platform can get fewer than 40 of its own | pattern | nothing | cap removed: every scan pattern reaches retrieval; after the platform filter removal.ts caps patterns at 3, each in `budget.omitted` |
+| D17 | lib/editPatterns/seed.ts:84-86 | load | Study pattern evidence: only rows of its niches with a URL, top 5 by likes (two genres have no niches, so no evidence, yet confidence stays medium) | pattern, evidence | nothing | counts (study Reels past the top 5, summed over study patterns); confidence unchanged |
+| D18 | existingStyle.ts:89 | load | A sheet `sanitizeSheet` rejects: every sheet preference and the notes | confirmed | nothing | constraint and item (confirmed) |
+| D19 | existingStyle.ts:96 | load | A sheet direction key or value not in `DIRECTION_OPTIONS`: dropped, not even carried as words (a known option with no schema place is kept as words, :99) | confirmed | nothing | constraint and item (confirmed) |
+| D20 | existingStyle.ts:58-60 (used :98, :144, :146, :191, :195, :199, :207) | load | A translated value the strict schema refuses, or an empty one: the whole preference (the sheet falls back to words at :99) | stated, confirmed, observed | sheet: text; others: nothing | sheet: text (words); brand video style: constraint and item; videoStyle pacing out of bounds: counts |
+| D21 | existingStyle.ts:143-144 | load | A brand font with no entry in `EDITOR_FONT_CATEGORY` (today `kaushan`, an editor font): the font is left out of the typography value; the name still says the font | stated, confirmed | nothing | `kaushan` translated (script); any other unmapped font: constraint and item |
+| D22 | existingStyle.ts:145-150 | load | Brand caption position `lower` (no slot), and brand style fields never translated: caption size, highlight, animation, accent (except as an accent text box) | stated, confirmed | nothing | constraint and item: position lower; the set fields not translated (size, highlight, animation, accent) in one |
+| D23 | existingStyle.ts:177 | load | A `videoStyle` `readSavedStyle` refuses (not version 1, no `read_at`, ...): every preference read from it | confirmed, stated, observed | nothing | with `confirmed_at`: constraint and item; else counts |
+| D24 | existingStyle.ts:191 | load | A read text colour that is not `#RRGGBB` (and a font missing from `READ_FONT`, which covers every font today) | confirmed, observed | nothing | confirmed: constraint and item; else counts |
+| D25 | existingStyle.ts:194 | load | Palette colours that are not `#RRGGBB`, and all past 8; the evidence note counts the kept ones | confirmed, observed | nothing | confirmed: constraint and item; else counts |
+| D26 | existingStyle.ts:172-173, :198-200 | load | No logo spot: no preference; left or right of a logo spot (`top-left` becomes `top`) | confirmed, observed | nothing | side lost or no slot: confirmed: constraint and item; else counts (no spot is no value, not a drop) |
+| D27 | existingStyle.ts:205-207 | load | Measured pacing that is not a number, negative cuts, zero seconds; values rounded to 0.1 | observed | nothing | counts |
+| D28 | existingStyle.ts:175-213 | load | `videoStyle` fields never read: identity background, accent, key, characters, stage, formats, logo `what`; structure; its own `limitations`; measured palette swatches, competitors, voice | confirmed, observed | nothing | identity fields: confirmed: constraint and item, else counts; structure, limitations, swatches, competitors, voice: counts |
+| D29 | existingStyle.ts:263-269, :275 | filter | A pattern's facts leave out `heroHoldSec`, hooks, on-screen text, text share, asks and notes; its evidence list becomes counts; its contradictions a count | pattern, evidence | nothing | out of scope: patterns are supporting text with no rank; their text is shortened as D59 says |
+| D30 | retrieve.ts:361-363 | filter | An `instruction` with no brief | the request's bare instruction | constraint | constraint and item |
+| D31 | retrieve.ts:361 | filter | An `instruction` sent with a brief: ignored | the request's bare instruction | nothing | constraint and item |
+| D32 | retrieve.ts:402 | filter | Library preferences of another brand or not active (second wall over D3, D4) | all preference kinds | nothing | counts (another brand; not active) |
+| D33 | retrieve.ts:406 | filter | Existing-style preferences whose workspace is not `brandId` (all of them when the context's brand and `brandId` differ) | confirmed, stated, observed | nothing | counts (never named) |
+| D34 | retrieve.ts:412 | filter | Temporary preferences when the request has no project, or for another project | temporary | nothing | counts (never named) |
+| D35 | retrieve.ts:411-414 | filter | Format-scoped preferences: all when the format is unknown, other formats' when it is known. A format-scoped rejection goes too, so its `avoid` constraint is not made. D39's constraint does not count these | all preference kinds, rejections too | nothing | item for every kind, with rank; format-unknown constraint counts every kind; a rejection with no format named also an `avoid` constraint with its scope |
+| D36 | retrieve.ts:415 | filter | Platform-scoped preferences, all when the platform is unknown (the header says "the same holds for platforms"; no constraint says so) | all preference kinds, rejections too | nothing | as D35, with a platform-unknown constraint |
+| D37 | retrieve.ts:416 | filter | Preferences outside `styleCategories` (a preference with no category, such as the sheet's notes, always passes) | all preference kinds, rejections too | nothing | item with rank |
+| D38 | retrieve.ts:420-422, :524 | filter | Rejections leave the item list (they become rejections); a rejection with no value is dropped entirely. Stored rows always have a value (store.ts:74 `?? {}`), so only an injected loader reaches the drop | rejection | nothing | no longer dropped: an `avoid` constraint naming it, deciding no path |
+| D39 | retrieve.ts:436 | filter | Techniques not active, checked before naming, so a named one goes too (second wall over D8) | named tech, selected tech, ref-only tech | nothing | named: item and constraint (naming checked first); others: counts |
+| D40 | retrieve.ts:437 | filter | Techniques outside `techniqueCategories`, checked before naming, so a named one goes too | named tech, selected tech, ref-only tech | nothing | named: item and constraint (naming checked first); others: counts |
+| D41 | retrieve.ts:441, :462-464 | filter | Unnamed format-scoped techniques. Counted only when the format is unknown, and the constraint counts techniques only (not D35, D36, D42) | selected tech, ref-only tech | format unknown: constraint (a count); format known: nothing | counts; format-unknown constraint counts every kind (D35 too) |
+| D42 | retrieve.ts:442 | filter | Unnamed platform-scoped techniques, all when the platform is unknown | selected tech, ref-only tech | nothing | counts; platform-unknown constraint |
+| D43 | retrieve.ts:454 | filter | A technique's shared words in its `why`, after 6 | selected tech, ref-only tech, named tech | nothing | out of scope: every shared word orders (`words`); only the explanation in `why` lists six |
+| D44 | retrieve.ts:470 | filter | References of another brand or outdated (second wall over D6, D7) | chosen ref, lending ref, data-only ref | chosen: constraint (:495-506); others: nothing | chosen: constraint and item; others: counts (another brand never named) |
+| D45 | retrieve.ts:471 | filter | Unchosen references whose known format is not the request's known format | lending ref, data-only ref | nothing | counts |
+| D46 | retrieve.ts:512 | filter | Patterns of another brand (second wall over D15) | pattern | nothing | counts (never named) |
+| D47 | retrieve.ts:513 | filter | Patterns for another platform. Study patterns are all `instagram`, so a TikTok, YouTube or Facebook request gets none | pattern | nothing | counts |
+| D48 | retrieve.ts:552-559 | filter | `projectOverrides` the schema refuses: the whole object, every path, for one bad path | projectOverrides | constraint (names the bad paths) | constraint and item (rank project_instruction); the whole object is still refused |
+| D49 | retrieve.ts:325-340 | filter | A reference's characteristics and observations it could not have seen or heard (no footage: every section but audio, pacing and hooks too) | chosen ref, lending ref, data-only ref | constraint (:644), kept only when the unit is ranked or kept (:732) | unchanged: a chosen reference always has a rank, so its constraint stands whether or not it is kept |
+| D50 | retrieve.ts:604 | filter | A reference-only technique's style values | ref-only tech | text (`why`, :455) | text (unchanged) |
+| D51 | retrieve.ts:620 | filter | A selected or named technique the editor cannot carry out: its values are not a candidate | selected tech, named tech | constraint (`unsupported_capability`, :610) | constraint (unchanged) |
+| D52 | retrieve.ts:629, :639-641 | filter | A data-only reference's characteristics: not lent and not written anywhere in its text | data-only ref | text (`why`) | text (unchanged) |
+| D53 | retrieve.ts:627; performance.ts:79-85 | filter | A stored baseline under 5 posts or with a zero median | chosen ref, lending ref, data-only ref | text (performance line) | text (unchanged) |
+| D54 | performance.ts:114-123 | filter | The performance line leaves out likes, comments, shares, saves, the publish date, a fresh metrics date and the relevance | chosen ref, lending ref, data-only ref | nothing | out of scope: the metrics are SOCIA's reading of someone else's video, not the person's; the line carries relative performance |
+| D55 | retrieve.ts:580 | filter | A preference's platform scope is not in its text (format scope is) | all preference kinds | nothing | fixed: a preference's text says its platform scope |
+| D56 | retrieve.ts:601 | filter | Every technique's text: purpose, use cases, examples, mistakes, evaluation, hook parts, related and conflicting techniques are not in the package | named tech, selected tech, ref-only tech | nothing | out of scope: the item carries name, description and avoid cases; the rest stays in the library by id and version, nothing the person stated |
+| D57 | retrieve.ts:599-601, :609-610 | filter | Reference-only technique shortened: description 180, first avoid case only at 100, capability notes 220, constraint text 200 | ref-only tech | nothing | supporting text shortening, documented above |
+| D58 | retrieve.ts:633, :637 | filter | Data-only reference shortened: 4 observations, each 160; limitations 160 each | data-only ref | nothing | supporting text shortening, documented above |
+| D59 | retrieve.ts:660, :663 | filter | Pattern shortened: explanation 240, facts 360, first limitation only at 160 | pattern | nothing | supporting text shortening, documented above |
+| D60 | retrieve.ts:569 | filter | Audience quoted to 200 | brand fields (supporting) | nothing | supporting text shortening, documented above |
+| D61 | retrieve.ts:668-671 | filter | Footage summary 500, transcript 600, SOCIA's fuller version 600, SOCIA's guidance 600 | supporting text | nothing | supporting text shortening, documented above |
+
+Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
+retrieval reads; ids for tests too):
+
+| Id | Where | Stage | What it does | Kinds | Record today | Record now |
+| --- | --- | --- | --- | --- | --- | --- |
+| B1 | lib/studioClips/style.ts:166 | load | Sheet direction: keys and values must match `^[a-z]{2,16}$`; at most 12 | confirmed | nothing | constraint and item |
+| B2 | lib/studioClips/style.ts:161, :167 | load | Sheet notes: each cut to 200, empty ones removed, at most 8 | confirmed | nothing | constraint and item (notes past the 8th, notes over 200) |
+| B3 | lib/studioClips/style.ts:181-199 | load | Brand style: a missing or invalid field is replaced by a default, which existingStyle then carries as explicit, confirmed (not a drop: a substitution) | stated, confirmed | nothing | a defaulted field (nothing stored) is not carried as the person's: left out of the value and the name, counted; a value the person stored that `sanitizeStyle` refuses: constraint and item, by field (2026-12-01); a style that is not an object: constraint and item |
+| B4 | lib/videoStyle.ts:270-274 | load | `readSavedStyle`: the shape check behind D23 | confirmed, observed | nothing | as D23; an identity it lets through that is not a set of fields: named (confirmed) or counted (2026-12-01); a truthy `confirmed_at` that is not a date: the style is confirmed (as in the app) and a confirmed record says its date could not be read |
+| B5 | lib/studioClips/style.ts `sanitizeSheet`; existingStyle.ts `readExistingStyle` | load | "Cut every pause" that is not true or false; a field a sheet does not have; `brand_detail.video` that is not an object (2026-12-01) | confirmed | nothing (the reader threw or dropped it) | constraint and item |
+
+Not in this list because they come at or after the conflicts: `retrieve.ts:688` (the conflicts' input:
+units with a candidate and a style; a candidate always has one), `conflicts.ts`, `removal.ts` (count caps,
+budget), `retrieve.ts:732` (which constraints stay), `:738`, the evidence cap (`:746-755`) and assets passed
+as id and role only (`:775`).
+
+### What goes where
+
+From docs/editor/CREATIVE_DECISIONS.md section 2:
+
+| Input | Package part | Kind |
+| --- | --- | --- |
+| `brief.prompt` (the person's words) | `customer_instructions` | `customer_instruction` |
+| `brief.chosen` (settings the person chose) | `customer_instructions`, labelled as settings | `customer_instruction` |
+| `projectOverrides` (structured by the caller) | `customer_instructions`, "For this project only" | `customer_instruction` |
+| `brief.expanded`, `brief.guide` (SOCIA's) | `socia_guidance` | `internal_guidance` |
+| `instruction` without `brief` (author unknown) | not used; a `missing_data` constraint says so | |
+| footage summary, transcript | `footage_analysis`, `dialogue`, quoted | `data` |
+| industry, audience | `brand` | `data` |
+| preferences, incl. the existing style | `personal_dna` | `preference` |
+| techniques | `professional` | `technique` |
+| references, patterns, explanations | `competitive`, quoted | `data` |
+| objective, platform | `business_objectives`, `platform_requirements` | `requirement` |
+| what a technique needs that the editor lacks | `capabilities` | `capability` |
+
+`BriefParts` is defined locally with the same shape as `lib/studioClips/briefParts.ts` (PR #441, not
+merged). Words from SOCIA's guidance never order retrieval. `brief.prompt` is the only way in for the
+person's words: a bare `instruction` has no author, so it is never carried as theirs. Nothing reads words into a style: an explicit
+instruction for this project arrives already structured as `projectOverrides`. The content format comes
+from the request (or footage understanding, passed in by the caller); the brand's industry informs
+relevance and never sets the format. Asset roles are passed through and counted nowhere, so alternative
+takes add no weight.
+
+The five decision sections are always present. Phase 2 fills `creativeDirection` (personal,
+professional and competitive items) and `businessObjective` (passed through); `footageUnderstanding`,
+`contentClassification` and `editingExecution` are empty with the reason.
+
+`stats` records `latencyMs`, `considered` (entries examined), `returned` (items in the package) and
+`chars` (their text). Measured in `retrieve.test.ts` test L against 1,025 entries (500 synthetic
+techniques plus the seed, 200 preferences, 300 references): 32 items, 3,815 characters, about 3 ms on a
+laptop run alone (2026-11-30, after step 2 of the PR #444 fix: ranked items are no longer shortened, so
+fewer fit the default budget; it was 33 items, 3,618 characters). Through the store on PGlite (44
+entries): 19 items, 3,616 characters, about 4 ms (was 20 items, 3,971).
+
+A library that cannot be read is a `missing_data` constraint, never an empty silence. `storeDeps(ctx,
+svc, { patternScope })` builds the loaders over the store; tests pass their own. Its `brand_detail`
+loader follows the `brandWorkspace` seam of `lib/context.ts`: a default brand's style is the owner's
+`profiles.brand_detail`, a second brand's is its workspace row's.
+
+### Existing style, read not copied
+
+`lib/editingKnowledge/existingStyle.ts` reads the brand's existing style from `brand_detail` at
+retrieval time, without writing it to `editing_preferences`:
+
+- `video.sheet`: the style sheet the person approved (a sheet is only saved on approval). Its direction
+  choices are translated field to field (pace calm = rhythm slow, transitions cuts = hard cuts, minimal);
+  choices with no place in the schema (music mood, what leads) and the notes are carried as words.
+- `video.brand.style`: the brand's video style, saved by an owner or Admin (text box, font, caption style).
+- `videoStyle`: the look read from the account's own Reels. Its identity (font, text colour, palette,
+  logo) is confirmed only once `confirmed_at` is set; its measured pacing stays an observation.
+
+A style the person approved (the sheet, the brand video style) or confirmed (`videoStyle` with
+`confirmed_at`) is kind `explicit`, confidence `confirmed` (brief section 4: "directly requested or
+confirmed it"). What SOCIA only read (an unconfirmed `videoStyle`, the measured pacing) is kind `observed`
+with the observation rule's lower confidence. The provenance names the field
+(`brand_detail.video.sheet.direction.pace`).
+
+#### Saved styles of any shape (2026-12-01, the narrow fix to the reader)
+
+Until 4f60bb46 a saved style of a shape the reader did not expect made retrieval throw: `readSavedStyle`
+(`lib/videoStyle.ts`) checks only the version, `read_at`, that there is an identity and a list of sources, and
+the reader then called list and text methods on the identity's fields (a palette that is a string, a logo spot
+that is a number, formats that are not a list, a source that is null, a sheet choice named `constructor`).
+`existingStyle.ts` now checks each field before it uses it and never throws:
+
+- **Field by field.** A field of a shape the reader does not expect is an `ExistingDrop` by name (palette and
+  formats not a list, logo or logo spot not words, type not words, an identity that is not a set of fields, sheet
+  choices or notes that are not a set or a list, a note that is not words, "cut every pause" that is not true or
+  false, a field a sheet or the editor's style does not have, `brand_detail.video` or `video.brand` not an object).
+  The rest of the style is still read. Lookups by stored words use own properties only.
+- **Invalid values the owner stored** in the brand video style (any field `sanitizeStyle` refuses: font, accent,
+  text box, caption position, size, box, capitals, style, highlight, animation, caption font, caption edge,
+  "same as the text") are each recorded by name (B3), so retrieval names them in `package.filtered` at
+  `confirmed_preference` with the reason and a constraint, as for every other confirmed drop.
+- **Defaults.** Only a field the person stored nothing in (absent, or null) is "a default nobody chose" and is
+  counted. A value they stored that the editor refused is theirs and is named (above), never counted as a default.
+- **The words about the type.** When no typography value survives (font and text colour both unusable), a
+  non-empty `identity.type` is kept as the text of the same ranked item (`brand_detail.videoStyle.identity.type`,
+  no style value, confirmed when the style is confirmed), not lost.
+- **Fields the reader knows and did not translate** are named too: caption font, caption edge, "same as the text",
+  the read font's name, and any identity field the reader does not know, and anything in a logo besides its spot and
+  what it is.
+- **The text box "None" says no shadow.** A saved brand video style's text box `plain` (the Style tab's "None": no
+  box, no outline, no shadow) is translated to no background and `typography.shadow: false`, in the same item, rank
+  and provenance as the style's font (`brand_detail.video.brand.style.text`). `none` (the Style tab's "Soft shadow")
+  stays no background, with the shadow left to the default.
+- **Confirmed means what the app means.** The app shows a video style as saved when `confirmed_at` is any truthy value
+  (`components/brand/VideoStyleCard.tsx`, `lib/videoStyleLoad.ts`), and the reader decides it the same way
+  (`existingStyle.ts appConfirmed`). The date is an ISO date and time as stored, or a plain ISO date ("2026-11-01"),
+  taken as that day at 00:00 UTC. A truthy value with no readable date (`true`, `1`, an object, other words, a day
+  that does not exist) still confirms the style; no date is made up for it, and a confirmed record (B4,
+  `brand_detail.videoStyle.confirmed_at`) says the confirmation date could not be read. An empty string, `0`, `false`
+  and null confirm nothing, as in the app.
+- **The brand video style preset** (`video.brand`) holds its style and the frame size it was saved at. A stored size
+  that is not one of the editor's sizes (`lib/studioClips/types.ts ASPECTS`) and any other field of the preset are
+  confirmed records by name (B3).
+- **Measurements of a shape the reader does not expect** (`measured` or `measured.own` not a set of named
+  measurements) are counted (D27) like the other malformed measurements: they are SOCIA's reading, not the person's.
+- **Record names have a length limit.** A stored key shown in a record's name or field is kept as it is up to 120
+  characters and shortened past that (`shown`), and a record's name past 300 characters is shortened, saying how long
+  it was (`named`), so a huge stored key or a long list cannot bloat the package. The full path stays in `fields` for
+  the accounting tests.
+- **The call site** (`retrieve.ts`, `readExistingStyle`): if the reader throws all the same, retrieval goes on
+  without the existing style and says so (a `missing_data` constraint and a D1 count with `count: null`), exactly as
+  for a library that could not be read. Reason: before, the reader ran outside `load()`'s try/catch, so one bad field
+  failed the whole request. Test: `existingStyleReader.test.ts` section 5 makes the reader throw (it fails without
+  the guard).
+- `ExistingPreference.fields` and `ExistingDrop.fields` list the stored fields each one accounts for. They are for
+  the accounting tests and are not put in the package.
+
+Every case in `existingStyleCompatCases.ts` (the well-formed saved styles of the existing tests, under four requests,
+with and without competing preferences) gives exactly the package acdc58a0's code made for it:
+`existingStyleCompat.snapshot.json` holds those packages, captured by running acdc58a0 on a scratch copy, and
+`existingStyleReader.test.ts` section 8 asserts equality. This is not exact backward compatibility for every
+well-formed style. What differs: a video style format's name is now readable in the D28 record (acdc58a0 wrote
+`formats [object Object]`); fields acdc58a0 dropped with no record are now named (the read font's name, caption font,
+caption edge, "same as the text", identity and logo fields the reader does not know, a preset field other than style
+and size); a saved text box `plain` is now translated (no background and no shadow) where acdc58a0 recorded it as
+untranslated (no case in `existingStyleCompatCases.ts` has one, so the snapshot did not change); and a `confirmed_at`
+that is truthy but not words now confirms the style, as in the app (above).
+
+Tests: `lib/editingKnowledge/existingStyleReader.test.ts` (the review's reproductions; 640 generated malformed
+`brand_detail`s, each field of `video.sheet`, `video.brand` and `videoStyle` in turn, where every stored field the
+person set is accounted for and every confirmed record reaches `package.filtered` with its rank and a constraint;
+200 cases at 8 budgets from 0 to 1e9 with a saved style present, checking that removal never lets a lower-ranked
+value stay or win over a higher one; the snapshot) and `supabase/tests/editingKnowledgeSavedStyle.test.ts` (a
+confirmed video style with a string palette on a real profile, beside a stored explicit preference).
+
+Known limits, left as they are by this fix:
+
+- **A confirmed video style with no readable date** (`confirmed_at` truthy but not a date) is confirmed with no
+  `confirmedAt`, so it loses a same-rank tie-break to a dated preference.
+
+- **The sheet's approval date.** `sanitizeSheet` (`lib/studioClips/style.ts:170`) dates a sheet with no valid
+  `at` now, so the evidence and the source say "approved" today and the package changes from run to run. Fixing it
+  is more than one line in the reader, so it was left.
+- **Saved templates** (`video.templates`) are not read and not recorded. The brand video style's size
+  (`video.brand.width`, `height`) is not a style value; a size that is one of the editor's sizes is not recorded (one
+  that is not is, above).
+- **Superseded or removed preferences** are counted (D32), not named.
+- **The rank question** (where a chosen reference and a named technique rank) is open, above.
+- **The pattern store's other-brand rows** are dropped in the loader (D15) and counted, never named.
+- **What SOCIA only read** (an unconfirmed video style, the measurements) that is malformed is counted with its
+  reason, as before, not named or put in a constraint: it is not the person's.
+- `identity.fontMatch` is SOCIA's own record (worked out again from the read) and is not read or recorded. A
+  sheet's `sources` are its record, not a choice, and are not recorded.
+
+Patterns come from `lib/editingKnowledge/patternStore.ts` `loadBrandPatterns` (the brand's scan
+patterns and the study patterns). It reads the Phase 2 columns (`id`, `workspace_id`, `contradictions`,
+`explanation`, `explanation_basis`), keeps only rows stored for no brand or for this brand (a scope can
+hold another of the owner's brands' rows), and throws on a read error so the package says so.
+`lib/editPatterns/store.ts` `loadPatterns` is unchanged for its own callers. Each becomes an observed-facts item and, when there is one, a separate explanation item
+labelled as a hypothesis that does not show cause. An explanation stored as "measured" is read as a
+hypothesis.
+
+### Relative performance
+
+`lib/editingKnowledge/performance.ts`. Absolute numbers, relative performance, engagement and recency are
+separate fields. The baseline is the `lib/postResults.ts` rule: the median of the account's own posts,
+at least `MIN_SAMPLE` (5). Above the usual from 1.3 times, below it under 0.7 (the thresholds of
+`lib/postVerdicts.ts`). Without a baseline the class is `unknown` and the limitation is stated. Every
+performance line ends with "How a video performed does not show that any editing choice in it caused the
+result."
+
+## Conflicts
+
+`lib/editingKnowledge/conflicts.ts`. Every source that carries a style value is a candidate with a rank
+on the ladder (`CONFLICT_PRIORITY` in `types.ts`, brief section 15), strongest first:
+
+1. Security, technical feasibility and authorised capabilities (the capability map).
+2. Explicit instructions for this project: `projectOverrides` and temporary preferences for this project.
+3. Mandatory brand requirements (none are stored yet in Phase 2; the rank is kept).
+4. Confirmed preferences: stated by the customer, or approved (the style sheet, a confirmed video style).
+5. Professional principles: Library 2 techniques (a technique whose evidence is only a hypothesis ranks 8).
+6. Observed preferences.
+7. Competitive patterns: the characteristics of reference videos that lend values. Patterns from
+   `edit_patterns` are not on the ladder: they lend no style value and are listed as supporting text.
+8. Unconfirmed hypotheses, including inferred preferences.
+
+Conflicts are resolved one style path at a time (`pacing.rhythm`, `typography.background`), so a
+project can change the pace and keep the brand's text look. Each path records the winner, the losers
+that said something else, the rule and why (`StyleDecision`), so the editor can explain the choice.
+At the same rank the entry scoped to this format comes first, then the newer one.
+
+- A path whose editor capability is `none` (for example `typography.position`, no free text position)
+  has no winner: the decision names the capability and a constraint says it cannot be set.
+- A technique the editor cannot carry out (`canExecute` finds a missing capability) is shown, marked
+  "Not executable", lends no style value, and adds an `unsupported_capability` constraint.
+- A rejected preference is not a candidate. It becomes an `avoid` constraint, and every weaker
+  candidate with the rejected value loses to it. An explicit instruction for this project still wins.
+- A reference SOCIA could not see contributes no visual value, whatever its record claims; a
+  `missing_data` constraint says so.
+
+The brief's two examples, as tests:
+
+- The customer asked for clean white text with no background (a confirmed preference); a competitor's
+  reference uses black caption boxes. `typography.background` goes to the customer's `{kind: "none"}`
+  by rule 4, the reference's box is listed as the loser (`retrieve.test.ts` test E, and through the
+  store in `supabase/tests/editingKnowledgeRetrieve.test.ts`).
+- The customer usually prefers slow cinematic editing but asks for a fast promotional video for this
+  project. `pacing.rhythm` goes to `fast` by rule 2 for this project; the next project is slow again
+  (`retrieve.test.ts` test F).
+
+## Open questions for Noah
+
+- **Where does a chosen reference rank, and a named technique?** (2026-11-30, PR #444 fix step 1.) Taken:
+  the rank of their kind (`competitive_pattern`; the technique's evidence rank), chosen or named first
+  within it. This is the cautious choice. The alternative is a higher rung for the person's choice
+  itself (for example `confirmed_preference` for a chosen reference with its values competing there too),
+  which would let a competitor's look beat an observed preference or a professional principle because
+  the person picked the video. Decide whether choosing or naming should lift the item, and to which rung.
+
 ## Future
 
-- PR 2 (this): the seed and the capability map, above.
-- PR 3: retrieval (`retrieve.ts`), conflict resolution (`conflicts.ts`), relative performance
-  (`performance.ts`), reading the existing style sheet and `videoStyle` as preferences. The conflict
-  order is fixed in `types.ts` (`CONFLICT_PRIORITY`); the conflicts section of this file comes with it.
 - PR 4: the context block, the editor wiring behind the flag, and the admin page.
 - Later phases: style extraction, reference analysis jobs (statuses are ready; no job runs now) and
-  learning from results.
+  learning from results. Mandatory brand requirements need a place to be stored before rank 3 can win.

@@ -79,11 +79,22 @@ const META: Record<HouseGenre, { technique: string; summary: string; appliesTo: 
 
 const rows = viral as ViralRow[];
 
+/** How many study Reels a pattern's evidence lists: the top-liked of its niches. */
+const STUDY_EVIDENCE_MAX = 5;
+const studyRows = (niches: string[]) => rows.filter((r) => niches.includes(r.niche) && typeof r.url === "string");
+
+/**
+ * For each study pattern key, how many study Reels of its niches (with a link) were not listed as its evidence
+ * because only the top 5 by likes are. Read by editing knowledge retrieval, which records the count.
+ */
+export function studyEvidenceLeftOut(): Record<string, number> {
+  return Object.fromEntries((Object.keys(META) as HouseGenre[]).map((g) => [`study:${g}`, Math.max(0, studyRows(META[g].niches).length - STUDY_EVIDENCE_MAX)]));
+}
+
 function evidenceFor(niches: string[]): PatternEvidence[] {
-  return rows
-    .filter((r) => niches.includes(r.niche) && typeof r.url === "string")
+  return studyRows(niches)
     .sort((a, b) => b.likes - a.likes)
-    .slice(0, 5)
+    .slice(0, STUDY_EVIDENCE_MAX)
     .map((r) => ({ url: r.url, account: r.user, platform: "instagram", multiplier: null, views: null, likes: r.likes, basis: "likes (top-liked in its niche when studied)" }));
 }
 

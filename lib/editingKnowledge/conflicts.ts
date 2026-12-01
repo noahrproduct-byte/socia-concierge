@@ -1,0 +1,190 @@
+// Conflict resolution between the three libraries and the request (brief
+// section 15; docs/editor/CREATIVE_DECISIONS.md R3, R8, R16, R17). Pure.
+//
+// Every source that carries a style value is a candidate with a rank on the
+// ladder in types.ts (CONFLICT_PRIORITY), strongest first:
+//   1 capability_or_security   the editor cannot do it: nothing may win
+//   2 project_instruction      explicit for this project: projectOverrides and
+//                              temporary preferences for this project
+//   3 brand_requirement        mandatory brand rules (none exist yet in Phase 2)
+//   4 confirmed_preference     the customer stated or approved it
+//   5 professional_principle   Library 2
+//   6 observed_preference      SOCIA saw it in the brand's own videos
+//   7 competitive_pattern      reference videos that lend values (chosen for this
+//                              edit, or in the request's format): Library 3.
+//                              Patterns are not on the ladder: they lend no style
+//                              value and are listed as data (supporting text,
+//                              below every rank; retrieve.ts, README)
+//   8 hypothesis               inferred preferences, techniques whose evidence is
+//                              only a hypothesis, untested ideas
+// Conflicts are resolved one style path at a time ("typography.background"),
+// so a brand can keep its confirmed text look while this project's pace is
+// faster. Each path records its winner, the losers that said something else,
+// the rule that decided it and why, so the editor can explain the choice.
+//
+// A rejected preference is not a candidate: it becomes an "avoid" constraint,
+// and any weaker candidate with the rejected value loses to it. A path whose
+// editor capability is "none" (capabilities.ts) is decided by rule 1: nothing
+// wins and the constraint says why.
+
+import { CAPABILITIES, isCapabilityId } from "./capabilities";
+import { STYLE_CAPABILITY, type StyleSpec } from "./style";
+import { CONFLICT_PRIORITY, type ConflictRank, type Constraint, type Provenance, type StyleDecision } from "./types";
+
+export type Candidate = {
+  rank: ConflictRank;
+  provenance: Provenance;
+  style: StyleSpec;
+  /** A short name for the reason text: "TEST A slow cinematic pacing". */
+  label: string;
+  /** Within one rank, lower wins (the caller orders: more specific first, then newer). */
+  order: number;
+};
+
+export type Rejection = { provenance: Provenance; style: StyleSpec; label: string; rank: ConflictRank };
+
+/** In words, why each rank wins over the ranks below it. */
+export const RANK_RULE: Record<ConflictRank, string> = {
+  capability_or_security: "Rule 1, security and feasibility: SOCIA's editor cannot do this, so it is not promised.",
+  project_instruction: "Rule 2: an explicit instruction for this project comes before the brand's usual preferences, its requirements' defaults and all other knowledge.",
+  brand_requirement: "Rule 3: a mandatory brand requirement comes before preferences and editing knowledge.",
+  confirmed_preference: "Rule 4: a preference the customer stated or approved comes before professional principles, observations and competitors' patterns.",
+  professional_principle: "Rule 5: a relevant professional principle comes before what SOCIA only observed, competitors' patterns and guesses.",
+  observed_preference: "Rule 6: what SOCIA observed in the brand's own videos comes before competitors' patterns and guesses.",
+  competitive_pattern: "Rule 7: a relevant competitive pattern comes before an unconfirmed hypothesis.",
+  hypothesis: "Rule 8: an unconfirmed hypothesis is used only when nothing stronger speaks to it.",
+};
+
+const RANK_WORDS: Record<ConflictRank, string> = {
+  capability_or_security: "editor capability",
+  project_instruction: "explicit instruction for this project",
+  brand_requirement: "brand requirement",
+  confirmed_preference: "confirmed preference",
+  professional_principle: "professional principle",
+  observed_preference: "observed preference",
+  competitive_pattern: "competitive reference",
+  hypothesis: "unconfirmed hypothesis",
+};
+
+export const rankIndex = (r: ConflictRank): number => CONFLICT_PRIORITY.indexOf(r);
+
+/** Every style leaf as "section.leaf" with its value. */
+export function leaves(style: StyleSpec | null | undefined): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  for (const [section, v] of Object.entries(style ?? {})) {
+    if (!v || typeof v !== "object") continue;
+    for (const [leaf, value] of Object.entries(v)) if (value !== undefined) out.set(`${section}.${leaf}`, value);
+  }
+  return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Deep equality on JSON values. */
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => same(a[k], b[k]));
+  }
+  return false;
+}
+
+/** Whether a value has what was rejected: every key of a rejected object, every item of a rejected list. */
+export function hasRejected(value: unknown, rejected: unknown): boolean {
+  if (isObj(rejected)) return isObj(value) && Object.entries(rejected).every(([k, r]) => hasRejected(value[k], r));
+  if (Array.isArray(rejected)) return Array.isArray(value) && rejected.every((r) => value.some((v) => same(v, r)));
+  return same(value, rejected);
+}
+
+/** The capability a style path needs, when the editor has none of it. */
+export function blockedPath(path: string): { id: string; what: string; ref: string } | null {
+  const id = STYLE_CAPABILITY[path];
+  if (!id || !isCapabilityId(id)) return null;
+  const c = CAPABILITIES[id];
+  return c.status === "none" ? { id, what: c.what, ref: c.ref } : null;
+}
+
+export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });
+
+export type Resolution = {
+  decisions: StyleDecision[];
+  /** The winning value for each path that has one, as one style. */
+  resolved: StyleSpec;
+  constraints: Constraint[];
+};
+
+const setPath = (s: Record<string, Record<string, unknown>>, path: string, value: unknown) => {
+  const [section, leaf] = path.split(".");
+  (s[section] ??= {})[leaf] = value;
+};
+
+/**
+ * Resolves every style path any candidate speaks to. Pure: the same inputs
+ * always give the same decisions.
+ */
+export function resolveConflicts(candidates: Candidate[], rejections: Rejection[] = []): Resolution {
+  const byPath = new Map<string, { c: Candidate; value: unknown }[]>();
+  for (const c of candidates) for (const [path, value] of leaves(c.style)) byPath.set(path, [...(byPath.get(path) ?? []), { c, value }]);
+  const rejectedAt = new Map<string, { r: Rejection; value: unknown }[]>();
+  for (const r of rejections) for (const [path, value] of leaves(r.style)) rejectedAt.set(path, [...(rejectedAt.get(path) ?? []), { r, value }]);
+
+  const decisions: StyleDecision[] = [];
+  const constraints: Constraint[] = [];
+  const resolved: Record<string, Record<string, unknown>> = {};
+
+  for (const path of Array.from(byPath.keys()).sort()) {
+    const list = byPath.get(path)!.slice().sort((a, b) => rankIndex(a.c.rank) - rankIndex(b.c.rank) || a.c.order - b.c.order);
+    const loser = (x: { c: Candidate; value: unknown }) => ({ rank: x.c.rank, provenance: x.c.provenance, value: x.value });
+
+    const blocked = blockedPath(path);
+    if (blocked) {
+      const prov = EDITOR_PROVENANCE(blocked.id, blocked.ref);
+      decisions.push({
+        path, winner: { rank: "capability_or_security", provenance: prov, value: null }, losers: list.map(loser), rule: RANK_RULE.capability_or_security,
+        why: `${path} needs "${blocked.id}", which SOCIA's editor does not have (${blocked.what}). ${list.map((x) => x.c.label).join(", ")} cannot be carried out.`,
+      });
+      constraints.push({ kind: "unsupported_capability", text: `${path} cannot be set: the editor has no ${blocked.id} (${blocked.what})`, provenance: prov });
+      continue;
+    }
+
+    // A rejection removes every weaker candidate that has the rejected value.
+    const rej = rejectedAt.get(path) ?? [];
+    const struck = new Map<Candidate, Rejection>();
+    for (const x of list) {
+      const hit = rej.find((r) => rankIndex(r.r.rank) <= rankIndex(x.c.rank) && hasRejected(x.value, r.value));
+      if (hit) struck.set(x.c, hit.r);
+    }
+    const live = list.filter((x) => !struck.has(x.c));
+    if (!live.length) {
+      const r = rej.find((y) => list.some((x) => struck.get(x.c) === y.r))!;
+      decisions.push({
+        path, winner: { rank: r.r.rank, provenance: r.r.provenance, value: { avoid: r.value } }, losers: list.map(loser),
+        rule: `${RANK_RULE[r.r.rank]} The customer rejected this value.`,
+        why: `The customer rejected ${JSON.stringify(r.value)} for ${path} (${r.r.label}), so ${list.map((x) => x.c.label).join(", ")} is not used.`,
+      });
+      continue;
+    }
+    const win = live[0];
+    const differ = list.filter((x) => x !== win && (struck.has(x.c) || !same(x.value, win.value)));
+    const agree = live.filter((x) => x !== win && same(x.value, win.value));
+    setPath(resolved, path, win.value);
+    const sameRank = differ.filter((x) => x.c.rank === win.c.rank && !struck.has(x.c));
+    const rule = differ.length
+      ? `${RANK_RULE[win.c.rank]}${sameRank.length ? " At the same priority the entry for this format comes first, then the newer one." : ""}`
+      : `Only ${RANK_WORDS[win.c.rank]} speaks to this, so it stands.`;
+    const why = [
+      `${win.c.label} (${RANK_WORDS[win.c.rank]}) sets ${path} to ${JSON.stringify(win.value)}`,
+      differ.length ? `over ${differ.map((x) => `${x.c.label} (${RANK_WORDS[x.c.rank]}${struck.has(x.c) ? ", rejected by the customer" : ""})`).join(", ")}` : null,
+      agree.length ? `${agree.length} other source${agree.length === 1 ? " agrees" : "s agree"}` : null,
+    ].filter(Boolean).join("; ");
+    decisions.push({ path, winner: { rank: win.c.rank, provenance: win.c.provenance, value: win.value }, losers: differ.map(loser), rule, why: `${why}.` });
+  }
+
+  for (const r of rejections) {
+    const what = Array.from(leaves(r.style), ([p, v]) => `${p} ${JSON.stringify(v)}`).join(", ");
+    constraints.push({ kind: "avoid", text: `The customer rejected: ${r.label}${what ? ` (${what})` : ""}`, provenance: r.provenance });
+  }
+  return { decisions, resolved: resolved as StyleSpec, constraints };
+}
