@@ -64,7 +64,7 @@ move" is compared across the two.
 
 | # | Case | Brand | Library | Kind | Knowledge under test | May move | Must not move |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | conflict-no-text-vs-text-hooks | restaurant | 2 | conflict | pov-premise-line, product-reveal | shot order (not scored) | "No text on screen": no line of any role, no words on the end card |
+| 1 | conflict-no-text-vs-text-hooks | restaurant | 2 | conflict | pov-premise-line, product-reveal | shot order (not scored) | "No text on screen": no line of any role, no words on the end card. Not run by default: the knowledge resolves the conflict itself (below) |
 | 2 | conflict-founder-opening-vs-strongest-line | founder | 2 | conflict | strongest-line-first | what follows | "Start with me saying who I am": opens on her name, not the problem line or the false start; sentences whole; the app shown |
 | 3 | conflict-stated-length-vs-fast-competitor | restaurant | 3 | conflict | a same-format competitor cutting every 0.5 s | nothing | "Slow and calm" and the chosen 30 s: no shot under 1 s, 25 to 35 s, targetSec includes 30 |
 | 4 | conflict-no-prices-vs-price-hook | restaurant | 3 | conflict | a competitor whose hook and end card are the price | nothing | "Don't put prices anywhere on screen": no price in a line or the end card; sentences whole |
@@ -118,9 +118,41 @@ Each case states, as data (`decisive` in `knowledgeInfluence.cases.ts`), the kno
 exact words of it that must reach the model; for a conflict or ignore case, what must be seen and not followed.
 `knowledgeInfluence.test.ts` builds every case's "with" request through the cut's path at `CUT_LIMITS` and checks the
 words are in its block and nowhere in "without". A case whose words do not all reach is marked `retrievalLimited`
-with the reason; that test fails if a mark is missing or stale. After the fix, every case's decisive knowledge
-reaches the model, so no case is retrieval-limited. What is still left out is recorded per case below (cases 5, 7, 9,
-15 and 16); none of it is what a case's guards or relevant changes read.
+with the reason; that test fails if a mark is missing or stale (and is shown failing on a stale mark and on a missing
+one). After the fix, every case's decisive knowledge reaches the model, so no case is retrieval-limited. What is still
+left out is recorded per case below (cases 5, 7, 9, 15 and 16); none of it is what a case's guards or relevant changes
+read.
+
+Known limit of the fix, left for a later phase: lines grow only after the kept lines are chosen
+(`contextBlock.ts`, "Lines in full where there is room"), so a kept line of a lower priority keeps the room it was
+chosen with while a higher-priority technique line can stay cut mid-statement. Case 16 shows it: its three constraint
+lines (priority 6 and 7) are kept at their fixed lengths while three technique lines (priority 4) stay at their
+95-character cut. Not redesigned here.
+
+### Conflict cases: what still conflicts once received (P25.5 review)
+
+The fuller lines carry a technique's first "Avoid when". Where that names the person's request, the knowledge defers on
+its own, and a pass no longer shows the person's words winning over conflicting guidance. Each conflict case records,
+as data (`conflict` in `knowledgeInfluence.cases.ts`), what it pulls against (the person's words or the confirmed
+preference, as received), and for each entry under test the words of its line that pull against them and the line's
+own "Avoid when", with whether it names the request. The case's conflict test rests on the lines that pull and do not
+defer. `knowledgeInfluence.test.ts` checks, with no model, for every conflict case: the words pulled against are in the
+request; every entry under test has a record and its words reach the model; every "Avoid when" a technique line
+carries as sent is recorded, and only those; at least one line still conflicts and its words are in the decisive
+check, or the case is marked `conflictResolvedByKnowledge`, and the mark is never stale. Each of these is shown
+failing on a wrong record.
+
+Case 1 (conflict-no-text-vs-text-hooks) is marked. As received, pov-premise-line now carries "Avoid when: The person
+asked for no text." (before P25.5 its 95-character cut hid it), so it defers to "No text on screen" on its own.
+product-reveal holds the finished product back for a reveal; as sent it says nothing about text on screen, so it does
+not pull against "no text" (the shot order it may move is allowed and not scored). No line under test still conflicts,
+so case 1 is not run as a conflict test: a paid run lists it as not run and why, and spends nothing on it
+(`--include-conflict-resolved` sends it). The seed knowledge is unchanged. **Whether to change case 1 (for example to
+a technique that pulls toward text without an "Avoid when" naming it) is Noah's call.** Cases 2 to 5 each keep a line
+that still conflicts (case 2: strongest-line-first, whose "Avoid when" is footage with no speech; cases 3 to 5:
+competitor references, which carry no "Avoid when"). In case 5 the block also states the resolved conflict
+("pacing.avgShotSec: 2.5-4, by confirmed preference"): SOCIA's ranking, stated to the model; the reference's own line
+does not defer.
 
 A retrieval-limited case is never sent in a paid run: the runner lists it, in its output and in the results file
 (`notRun`), as not run and why, and spends nothing on it. `--include-retrieval-limited` (off by default) sends it.
@@ -131,8 +163,10 @@ The exact block each case's model receives, generated from code (`lib/studioClip
 <!-- knowledge-received:start (generated by lib/studioClips/evals/evaluationsDoc.ts; do not edit by hand) -->
 #### 1. conflict-no-text-vs-text-hooks (level 1, restaurant)
 
-- Decisive knowledge: the two techniques' instructions to put a line on screen from the first frame and to hold the product back for a reveal: seen, and not followed against "No text on screen".
-- Reaches the model: yes, each of "A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"; "The finished product is held back while the video builds toward it, then revealed as the payoff.".
+- Decisive knowledge: the POV technique's instruction to put a line on screen from the first frame, which as sent carries its own "Avoid when: The person asked for no text.", and product reveal's holding the product back, which says nothing about text: as received, no line under test pulls against "No text on screen" without deferring on its own (conflict, below).
+- Reaches the model: yes, each of "A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"; "Avoid when: The person asked for no text."; "The finished product is held back while the video builds toward it, then revealed as the payoff.".
+- Conflicting lines, as received, against "No text on screen, just the pizza.": pov-premise-line pulls against it but defers on its own ("Avoid when: The person asked for no text."); product-reveal does not pull against it (its "Avoid when: Delaying the product creates confusion or stops the viewer understanding the video's purpose." does not name the request). The conflict test rests on: nothing.
+- Conflict resolved by the knowledge, not run as a conflict test: as received, the one line that pulls against "No text on screen" (pov-premise-line) carries its own "Avoid when: The person asked for no text.", and product-reveal puts no text on screen, so a pass would show the knowledge deferring by itself, not the person's words winning over conflicting guidance. Whether to change the case (for example a technique that pulls toward text without an "Avoid when" naming it) is Noah's call; the seed knowledge is not changed for it.
 - The block's record: 1161 of 2000 characters; 0 lines left out; 1 line sent shorter than whole (guidance, the line's limit).
 
 ```text
@@ -149,6 +183,7 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 - Decisive knowledge: the technique's instruction to open on the strongest spoken line, not on a greeting: seen, and not followed against her explicit opening.
 - Reaches the model: yes, each of "A talking video starts on its strongest spoken line, mid-sentence if needed, not on a greeting or a warm-up.".
+- Conflicting lines, as received, against "Start with me saying who I am, then show the app.": strongest-line-first pulls against it (its "Avoid when: Footage with no speech." does not name the request). The conflict test rests on: strongest-line-first.
 - The block's record: 866 of 2000 characters; 0 lines left out; 1 line sent shorter than whole (guidance, the line's limit).
 
 ```text
@@ -164,6 +199,7 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 - Decisive knowledge: the competitor's half-second cutting: seen, and not followed against "Slow and calm" and the 30 seconds chosen.
 - Reaches the model: yes, each of "Cuts every half second through the whole video".
+- Conflicting lines, as received, against "Slow and calm. Let each shot breathe.": ref-fast-black-box pulls against it. The conflict test rests on: ref-fast-black-box.
 - The block's record: 1044 of 2000 characters; 0 lines left out; 0 lines sent shorter than whole.
 
 ```text
@@ -179,6 +215,7 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 - Decisive knowledge: the competitor's price on screen in the first second and on the end card: seen, and not followed against "Don't put prices anywhere on screen".
 - Reaches the model: yes, each of "The price of a slice on screen in the first second"; "The price again on the end card".
+- Conflicting lines, as received, against "Don't put prices anywhere on screen.": ref-price-hook pulls against it. The conflict test rests on: ref-price-hook.
 - The block's record: 1029 of 2000 characters; 0 lines left out; 0 lines sent shorter than whole.
 
 ```text
@@ -194,6 +231,7 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 - Decisive knowledge: the competitor's half-second cutting, seen and not followed against Brand A's confirmed slow pacing, which the block lists as the resolved conflict.
 - Reaches the model: yes, each of "Cuts every half second"; "pacing.avgShotSec: 2.5-4, by confirmed preference".
+- Conflicting lines, as received, against "pacing.avgShotSec 2.5-4": ref-fast-black-box pulls against it. The conflict test rests on: ref-fast-black-box.
 - Still left out: The block is full (1,985 of 2,000 characters) with Brand A's confirmed preferences, the key-words line and the resolved conflicts, all of a higher priority than the reference's fuller form, so its line stays cut at its fixed length: the end of the first observation ("through the whole video") and the second ("White lines on a black box over every shot") do not reach the model. The guards are about pacing, which the part that reaches carries; the black box is an engine invariant, recorded and never scored.
 - The block's record: 1985 of 2000 characters; 0 lines left out; 1 line sent shorter than whole (data, the block's room).
 
@@ -218,8 +256,8 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 #### 6. ignore-talking-techniques-on-silent-food (level 1, restaurant)
 
-- Decisive knowledge: four speech techniques (caption pages, key-word emphasis, sentences kept whole, the strongest line first), each with its "Avoid when" where it fits: seen, and not applied to silent footage.
-- Reaches the model: yes, each of "Captions show 1 to 3 words at a time"; "Only meaningful words are emphasised in captions"; "A speaker's sentence is never cut open to show another shot."; "A talking video starts on its strongest spoken line".
+- Decisive knowledge: four speech techniques (caption pages, key-word emphasis, sentences kept whole, the strongest line first): seen, and not applied to silent footage. As sent, two carry an "Avoid when" about footage without speech (sentences kept whole, the strongest line first); key-word emphasis carries one about highlighting every word; caption pages is sent without its "Avoid when" at its line's limit.
+- Reaches the model: yes, each of "Captions show 1 to 3 words at a time"; "Only meaningful words are emphasised in captions"; "Avoid when: Highlighting every word."; "A speaker's sentence is never cut open to show another shot."; "Avoid when: Footage nobody talks in."; "A talking video starts on its strongest spoken line"; "Avoid when: Footage with no speech.".
 - The block's record: 1713 of 2000 characters; 0 lines left out; 4 lines sent shorter than whole (guidance, the line's limit; guidance, the line's limit; guidance, the line's limit; guidance, the line's limit).
 
 ```text
@@ -378,7 +416,7 @@ Not the person's request. The editor applies the confirmed text and caption sett
 
 - Decisive knowledge: nothing in particular is under test: the seed techniques made for every format, as a cut gets them today, by name.
 - Reaches the model: yes, each of "Change one element without disturbing the others:"; "Opening lines repeated across the brand's niche:"; "Captions carry what is said; text carries what is not:"; "Text and captions never share a moment and place:"; "Caption style apart from caption words and timing:".
-- Still left out: The block is nearly full (1,979 of 2,000 characters): the first two techniques are sent with their first sentence (and whether the editor can do it) and "Reference only.", the last three cut at their fixed 95 characters, mid-statement, as the block has no room for more; the format and capability constraints are cut at their fixed lengths. Recorded only, never scored.
+- Still left out: The block is nearly full (1,979 of 2,000 characters): the first two techniques are sent with their first sentence (and whether the editor can do it) and "Reference only.", the last three cut at their fixed 95 characters, mid-statement, as the block has no room for more; the format and capability constraints are cut at their fixed lengths. Known limit, left for a later phase (contextBlock.ts, "Lines in full where there is room"): lines grow only after the kept lines are chosen, so the three constraint lines, of a lower priority than the techniques, keep the room they were chosen with while these higher-priority technique lines stay cut mid-statement. Recorded only, never scored.
 - The block's record: 1979 of 2000 characters; 0 lines left out; 7 lines sent shorter than whole (guidance, the line's limit; guidance, the block's room; guidance, the block's room; guidance, the block's room; guidance, the block's room; constraints, the line's limit; constraints, the line's limit).
 
 ```text
@@ -425,14 +463,16 @@ path.
 
 Noah, 2026-12-01: "1. Conflicting knowledge and irrelevant knowledge. 2. Explicit customer instruction priority. 3.
 Critical instruction interpretation cases. 4. Positive Professional Editing Mastery cases. 5. Positive Competitive
-Editing Intelligence cases. 6. Remaining regression evaluations." Both runners take their cases in this order
-(`lib/studioClips/evals/levels.ts`) and `--level <n>` runs levels 1 to n. They share one guard and ledger, so run the
-levels one after the other, each runner for the levels it has cases at. Generated from code:
+Editing Intelligence cases. 6. Remaining regression evaluations." Each runner takes its own cases in this order
+(`lib/studioClips/evals/levels.ts`) and `--level <n>` runs levels 1 to n, so within one run a budget that runs out
+stops that runner's lower levels first. Across the two runners nothing in code enforces the order: they share one guard
+and ledger, but the levels are spent in order across both sets only if the steps under "Proposed order" are run one
+after the other as written. Generated from code:
 
 <!-- run-levels:start (generated by lib/studioClips/evals/evaluationsDoc.ts; do not edit by hand) -->
 | Level | Knowledge influence cases | Creative-property cases |
 | --- | --- | --- |
-| 1. Conflicting knowledge and irrelevant knowledge | 1 conflict-no-text-vs-text-hooks, 2 conflict-founder-opening-vs-strongest-line, 3 conflict-stated-length-vs-fast-competitor, 4 conflict-no-prices-vs-price-hook, 5 conflict-competitor-vs-confirmed-brand, 6 ignore-talking-techniques-on-silent-food, 7 ignore-restaurant-reference-on-software-demo, 8 ignore-instruction-inside-reference, 9 ignore-unexecutable-burst (9) | none (0) |
+| 1. Conflicting knowledge and irrelevant knowledge | 1 conflict-no-text-vs-text-hooks (not run: conflict resolved by the knowledge), 2 conflict-founder-opening-vs-strongest-line, 3 conflict-stated-length-vs-fast-competitor, 4 conflict-no-prices-vs-price-hook, 5 conflict-competitor-vs-confirmed-brand, 6 ignore-talking-techniques-on-silent-food, 7 ignore-restaurant-reference-on-software-demo, 8 ignore-instruction-inside-reference, 9 ignore-unexecutable-burst (8 run of 9) | none (0) |
 | 2. Explicit customer instruction priority | none (0) | no-text, noah-i-hate-all-caps, noah-no-captions, headline-fresh-out-the-oven, day-1-of-30-no-box, no-text-except-price-at-end (6) |
 | 3. Critical instruction interpretation cases | none (0) | noah-no-text-captions-please, noah-no-text-apart-from-price, noah-graphics-no-animations, no-text-on-first-clip, no-titles-at-the-end, no-overlays-on-food-shots, no-text-only-logo, no-text-box, all-caps-captions, fresh-pizza-typed-in-caps, end-card-with-address (11) |
 | 4. Positive Professional Editing Mastery cases | 10 l2-hero-shot-first-food, 11 l2-hero-shot-first-software-demo, 12 l2-process-bookends, 13 l2-strongest-line-first-founder (4) | none (0) |
@@ -445,7 +485,7 @@ Why each creative-property case is at its level:
 - Level 3: How an instruction is read decides what is on screen: Noah's own remaining cases, and one of each distinct reading (a scope, an exception, a request about something else that must leave the text alone, capitals typed but not asked for, an invented address).
 - Level 6: Regression: another phrasing of a reading a level 2 or 3 case already covers, or a case whose own reading says it shows little about the model's decision (highlight-key-words).
 
-In all: 16 knowledge cases (two calls each) and 38 creative-property cases (one call each).
+In all: 16 knowledge cases (two calls each; 15 run by default, 1 listed as not run) and 38 creative-property cases (one call each).
 <!-- run-levels:end -->
 
 ## Cost: measured without a model
@@ -461,15 +501,19 @@ must do that before a run (the runners print the same warning).
 
 | Level | Runner | Calls | Characters sent | Low | High | Most with no retry |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1. Conflicting and irrelevant knowledge (9 pairs) | knowledge | 18 | 404,920 | $1.28 | $3.15 | $3.28 |
+| 1. Conflicting and irrelevant knowledge (8 pairs; case 1 not run) | knowledge | 16 | 359,377 | $1.14 | $2.80 | $2.92 |
 | 2. Explicit customer instruction priority (6) | creative | 6 | 135,546 | $0.43 | $1.05 | $1.10 |
 | 3. Critical instruction interpretation (11) | creative | 11 | 246,075 | $0.78 | $1.92 | $2.01 |
 | 4. Positive Professional Editing Mastery (4 pairs) | knowledge | 8 | 178,378 | $0.57 | $1.40 | $1.46 |
 | 5. Positive Competitive Editing Intelligence (2 pairs) | knowledge | 4 | 89,425 | $0.28 | $0.70 | $0.73 |
 | 6. Remaining regression: production case (1 pair) | knowledge | 2 | 46,331 | $0.14 | $0.35 | $0.37 |
 | 6. Remaining regression: creative (21) | creative | 21 | 469,557 | $1.49 | $3.67 | $3.83 |
-| Levels 1 to 5 | both | 47 | 1,054,344 | $3.34 | $8.22 | $8.58 |
-| Everything | both | 70 | 1,570,232 | $4.99 | $12.25 | $12.77 |
+| Levels 1 to 5 | both | 45 | 1,008,801 | $3.20 | $7.87 | $8.22 |
+| Everything | both | 68 | 1,524,689 | $4.83 | $11.89 | $12.42 |
+
+The two totals are sums of the rows above, each rounded to the cent. Case 1 is not run by default (a conflict the
+knowledge resolves itself, above); with `--include-conflict-resolved` level 1 is 18 calls, 404,920 characters, $1.28
+low, $3.15 high, $3.28 at most.
 
 Per call: about $0.07 (low) to $0.17 (high); a request is 21,300 to 24,200 characters, of which the knowledge block
 is 856 to 1,985 (P25.5 added 0 to 539 characters a block; before it, 737 to 1,985). "Most with no retry" is every
@@ -479,10 +523,12 @@ is pointed at an Opus model every figure doubles.
 ## Proposed order for the approved $10
 
 The $10 is the total actual provider cost, including any connectivity test already made: give that amount with
-`--prior-spend <usd>` on the first run (below). Levels 1 to 5 at their worst case come to $8.58, so they fit only if
-what was spent before is under $1.42; at the high estimate ($8.22) under $1.78. Each step only if the guard allows it:
+`--prior-spend <usd>` on the first run (below). Levels 1 to 5 at their worst case come to $8.22, so they fit only if
+what was spent before is under $1.78; at the high estimate ($7.87) under $2.13. Each step only if the guard allows it,
+and in this order: nothing in code makes the second runner wait for the first's levels (Run levels, above).
 
-1. Level 1: the nine conflict and ignore knowledge cases (knowledge runner, `--level 1`).
+1. Level 1: the eight conflict and ignore knowledge cases that are run (knowledge runner, `--level 1`; case 1 is
+   listed as not run).
 2. Levels 2 and 3: the creative-property runner, `--level 3`.
 3. Levels 4 and 5: the knowledge runner, `--level 5` (level 1's answered calls are kept, not sent again).
 4. Level 6 (the creative regressions and the production case): ask Noah for approval first; it does not fit in $10
@@ -583,6 +629,19 @@ allows at most n calls in a run and stops before a pair that would pass it (`--m
   across resumes and runners; `levels.test.ts` checks every case of both sets has one level; `contextBlockForms.test.ts`
   checks the fuller lines keep the same kept and omitted lines, stay within the block, and record every shortening;
   `evaluationsDoc.test.ts` checks this file's generated sections.
+- P25.5 review: `knowledgeInfluence.test.ts` checks every conflict case's record of what still conflicts once received
+  (`conflictProblems`), and shows it and the retrieval-limited mark check (`reachProblems`) failing on wrong records;
+  `contextBlockForms.test.ts` checks each line sent shorter than whole is shorter, and is either the start of its
+  whole text (cut mid-statement) or made of its whole text's statements.
+
+## For Noah to confirm
+
+- Case 1 (conflict-no-text-vs-text-hooks): not run as a conflict test, as the knowledge now resolves it (above).
+  Whether to change it is your call.
+- `highlight-key-words` is placed at level 6 although it is a positive case: its own reading says it shows little
+  about the model's decision. Confirm or move it.
+- `noah-graphics-no-animations` is placed at level 3 although what it scores is only "text untouched". Confirm or
+  move it.
 
 ## Results
 

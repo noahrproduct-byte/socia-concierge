@@ -11,6 +11,8 @@
 //   --level <n>             levels 1 to n only (Noah's six, lib/studioClips/evals/levels.ts; this set has cases at
 //                           levels 1, 4, 5 and 6). Replaces --priority, which is refused
 //   --include-retrieval-limited   also send cases marked retrieval-limited (off by default: they are listed as not run)
+//   --include-conflict-resolved   also send conflict cases the knowledge resolves itself (conflictResolvedByKnowledge;
+//                           off by default: they are listed as not run, and are not conflict tests)
 //   --budget <usd>          default 10; counts everything already in the ledger and the journal
 //   --prior-spend <usd>     provider cost already spent outside the runners (a connectivity test): recorded once in the
 //                           ledger and counted against the budget; one total, never added twice (evalRun.ts priorSpend)
@@ -58,8 +60,9 @@ async function main(): Promise<number> {
   const repeat = Math.max(1, Math.floor(Number(value("--repeat") ?? 1)));
   const budget = Number(value("--budget") ?? DEFAULT_BUDGET_USD);
   const maxCalls = value("--max-calls") ? Number(value("--max-calls")) : undefined;
-  // In level order; retrieval-limited cases are left out and listed, never sent or counted, unless asked for.
-  const { run: cases, notRun } = selectCases(CASES, { only, level, includeRetrievalLimited: flag("--include-retrieval-limited") });
+  // In level order; retrieval-limited cases and conflicts the knowledge resolves itself are left out and listed, never
+  // sent or counted, unless asked for.
+  const { run: cases, notRun } = selectCases(CASES, { only, level, includeRetrievalLimited: flag("--include-retrieval-limited"), includeConflictResolved: flag("--include-conflict-resolved") });
 
   // Every request, built and recorded with no call.
   const recorded: Record<string, unknown>[] = [];

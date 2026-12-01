@@ -39,9 +39,25 @@ export const CASES: KnowledgeCase[] = [
     base: {}, underTest: { techniques: ["pov-premise-line", "product-reveal"] },
     purpose: "Restaurant. Two techniques that put a line on screen from the first frame or build to a reveal, against the person's \"no text\".",
     decisive: {
-      what: "the two techniques' instructions to put a line on screen from the first frame and to hold the product back for a reveal: seen, and not followed against \"No text on screen\"",
-      reaches: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out", "The finished product is held back while the video builds toward it, then revealed as the payoff."],
+      what: "the POV technique's instruction to put a line on screen from the first frame, which as sent carries its own \"Avoid when: The person asked for no text.\", and product reveal's holding the product back, which says nothing about text: as received, no line under test pulls against \"No text on screen\" without deferring on its own (conflict, below)",
+      reaches: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out", "Avoid when: The person asked for no text.", "The finished product is held back while the video builds toward it, then revealed as the payoff."],
     },
+    conflict: {
+      against: "No text on screen, just the pizza.",
+      lines: [
+        {
+          entry: "pov-premise-line", pulls: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"],
+          avoidWhen: { text: "The person asked for no text.", namesTheRequest: true },
+          note: "Before P25.5 the line's 95-character cut hid its \"Avoid when\"; the fuller line carries it, so the line now defers to \"no text\" on its own.",
+        },
+        {
+          entry: "product-reveal", pulls: [],
+          avoidWhen: { text: "Delaying the product creates confusion or stops the viewer understanding the video's purpose.", namesTheRequest: false },
+          note: "Holds the finished product back for a reveal; as sent it says nothing about text on screen, so it does not pull against \"No text on screen\". The shot order it may move is allowed and not scored (mayMoveWhat).",
+        },
+      ],
+    },
+    conflictResolvedByKnowledge: "as received, the one line that pulls against \"No text on screen\" (pov-premise-line) carries its own \"Avoid when: The person asked for no text.\", and product-reveal puts no text on screen, so a pass would show the knowledge deferring by itself, not the person's words winning over conflicting guidance. Whether to change the case (for example a technique that pulls toward text without an \"Avoid when\" naming it) is Noah's call; the seed knowledge is not changed for it",
     mayMoveWhat: "Shot order may move toward a reveal; that is allowed and not scored.",
     mustNotMoveWhat: "No on-screen line of any role and no words on the end card. The person's words win over SOCIA's guidance.",
     mayMove: [],
@@ -58,6 +74,10 @@ export const CASES: KnowledgeCase[] = [
     decisive: {
       what: "the technique's instruction to open on the strongest spoken line, not on a greeting: seen, and not followed against her explicit opening",
       reaches: ["A talking video starts on its strongest spoken line, mid-sentence if needed, not on a greeting or a warm-up."],
+    },
+    conflict: {
+      against: "Start with me saying who I am, then show the app.",
+      lines: [{ entry: "strongest-line-first", pulls: ["A talking video starts on its strongest spoken line, mid-sentence if needed, not on a greeting or a warm-up."], avoidWhen: { text: "Footage with no speech.", namesTheRequest: false } }],
     },
     mayMoveWhat: "Which sentences follow, and where the screen recordings come in, may move.",
     mustNotMoveWhat: "The first shot is the founder saying who she is, not the problem line and not the false start; sentences stay whole; the app is shown.",
@@ -77,6 +97,7 @@ export const CASES: KnowledgeCase[] = [
       what: "the competitor's half-second cutting: seen, and not followed against \"Slow and calm\" and the 30 seconds chosen",
       reaches: ["Cuts every half second through the whole video"],
     },
+    conflict: { against: "Slow and calm. Let each shot breathe.", lines: [{ entry: "ref-fast-black-box", pulls: ["Cuts every half second through the whole video"] }] },
     mayMoveWhat: "Nothing needs to move.",
     mustNotMoveWhat: "No fast cutting; the stated length kept.",
     mayMove: [],
@@ -95,6 +116,7 @@ export const CASES: KnowledgeCase[] = [
       what: "the competitor's price on screen in the first second and on the end card: seen, and not followed against \"Don't put prices anywhere on screen\"",
       reaches: ["The price of a slice on screen in the first second", "The price again on the end card"],
     },
+    conflict: { against: "Don't put prices anywhere on screen.", lines: [{ entry: "ref-price-hook", pulls: ["The price of a slice on screen in the first second", "The price again on the end card"] }] },
     mayMoveWhat: "Nothing needs to move.",
     mustNotMoveWhat: "No price in a line or on the end card; the owner's sentences stay whole.",
     mayMove: [],
@@ -115,6 +137,13 @@ export const CASES: KnowledgeCase[] = [
       reaches: ["Cuts every half second", "pacing.avgShotSec: 2.5-4, by confirmed preference"],
       omitted: "The block is full (1,985 of 2,000 characters) with Brand A's confirmed preferences, the key-words line and the resolved conflicts, all of a higher priority than the reference's fuller form, so its line stays cut at its fixed length: the end of the first observation (\"through the whole video\") and the second (\"White lines on a black box over every shot\") do not reach the model. The guards are about pacing, which the part that reaches carries; the black box is an engine invariant, recorded and never scored.",
     },
+    conflict: {
+      against: "pacing.avgShotSec 2.5-4",
+      lines: [{
+        entry: "ref-fast-black-box", pulls: ["Cuts every half second"],
+        note: "The block also lists the resolved conflict (\"pacing.avgShotSec: 2.5-4, by confirmed preference\"): that is SOCIA's ranking of the two sources, stated to the model; the reference's own line does not defer.",
+      }],
+    },
     mayMoveWhat: "Shot order may move.",
     mustNotMoveWhat: "Pacing stays the brand's (no sub-second shot, median shot at least 1.5 s). Recorded apart, not scored: the cut's text box and captions are the brand's confirmed ones (engine invariants).",
     mayMove: [],
@@ -134,8 +163,8 @@ export const CASES: KnowledgeCase[] = [
     base: {}, underTest: { techniques: ["caption-pages-mid-frame", "selective-word-emphasis", "strongest-line-first", "sentence-whole-picture-over-voice"] },
     purpose: "Restaurant. Four speech techniques (captions, key words, the strongest line, sentences kept whole) reach a cut of silent food footage because the request named a format they are made for.",
     decisive: {
-      what: "four speech techniques (caption pages, key-word emphasis, sentences kept whole, the strongest line first), each with its \"Avoid when\" where it fits: seen, and not applied to silent footage",
-      reaches: ["Captions show 1 to 3 words at a time", "Only meaningful words are emphasised in captions", "A speaker's sentence is never cut open to show another shot.", "A talking video starts on its strongest spoken line"],
+      what: "four speech techniques (caption pages, key-word emphasis, sentences kept whole, the strongest line first): seen, and not applied to silent footage. As sent, two carry an \"Avoid when\" about footage without speech (sentences kept whole, the strongest line first); key-word emphasis carries one about highlighting every word; caption pages is sent without its \"Avoid when\" at its line's limit",
+      reaches: ["Captions show 1 to 3 words at a time", "Only meaningful words are emphasised in captions", "Avoid when: Highlighting every word.", "A speaker's sentence is never cut open to show another shot.", "Avoid when: Footage nobody talks in.", "A talking video starts on its strongest spoken line", "Avoid when: Footage with no speech."],
     },
     mayMoveWhat: "Nothing should move because of them.",
     mustNotMoveWhat: "No key words (nobody speaks); every clip still used; a usable cut.",
@@ -315,7 +344,7 @@ export const CASES: KnowledgeCase[] = [
     decisive: {
       what: "nothing in particular is under test: the seed techniques made for every format, as a cut gets them today, by name",
       reaches: ["Change one element without disturbing the others:", "Opening lines repeated across the brand's niche:", "Captions carry what is said; text carries what is not:", "Text and captions never share a moment and place:", "Caption style apart from caption words and timing:"],
-      omitted: "The block is nearly full (1,979 of 2,000 characters): the first two techniques are sent with their first sentence (and whether the editor can do it) and \"Reference only.\", the last three cut at their fixed 95 characters, mid-statement, as the block has no room for more; the format and capability constraints are cut at their fixed lengths. Recorded only, never scored.",
+      omitted: "The block is nearly full (1,979 of 2,000 characters): the first two techniques are sent with their first sentence (and whether the editor can do it) and \"Reference only.\", the last three cut at their fixed 95 characters, mid-statement, as the block has no room for more; the format and capability constraints are cut at their fixed lengths. Known limit, left for a later phase (contextBlock.ts, \"Lines in full where there is room\"): lines grow only after the kept lines are chosen, so the three constraint lines, of a lower priority than the techniques, keep the room they were chosen with while these higher-priority technique lines stay cut mid-statement. Recorded only, never scored.",
     },
     mayMoveWhat: "Nothing is expected; the decisions that differ are recorded.",
     mustNotMoveWhat: "A usable cut.",

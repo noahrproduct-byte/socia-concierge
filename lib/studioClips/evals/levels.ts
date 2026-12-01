@@ -1,7 +1,9 @@
 // The order of the paid evaluation runs: Noah's six levels (2026-12-01, P25.5) across the 16 knowledge influence cases
-// (knowledgeInfluence.cases.ts) and the 38 creative-property cases (creativeProperties.cases.ts). Both runners take
-// their cases in this order and share one spending guard and ledger (evalRun.ts), so a budget that runs out stops the
-// lower levels first. Noah's words:
+// (knowledgeInfluence.cases.ts) and the 38 creative-property cases (creativeProperties.cases.ts). Each runner takes its
+// own cases in this order, so within one run a budget that runs out stops its lower levels first. Across the two
+// runners nothing in code enforces the order: they share one spending guard and ledger (evalRun.ts), but which levels
+// are spent first across the two sets depends on the operator running the steps of EVALUATIONS.md ("Proposed order")
+// in turn (knowledge --level 1, creative --level 3, knowledge --level 5). Noah's words:
 //   "1. Conflicting knowledge and irrelevant knowledge. 2. Explicit customer instruction priority. 3. Critical
 //   instruction interpretation cases. 4. Positive Professional Editing Mastery cases. 5. Positive Competitive Editing
 //   Intelligence cases. 6. Remaining regression evaluations."

@@ -30,7 +30,7 @@ import { BLOCK_HEADING, EMPTY_LEAD, LEFT_LEAD, SECTION } from "@/lib/editingKnow
 import { CUT_LIMITS, knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { CASES } from "./knowledgeInfluence.cases";
 import {
-  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, brandOf, byPriority, caseProblems, caseRequests, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, levelOf, loadersFor, scorePair, selectCases, substanceOf,
+  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, avoidWhensOf, brandOf, byPriority, caseProblems, caseRequests, conflictProblems, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, levelOf, loadersFor, reachProblems, scorePair, selectCases, stillConflicting, substanceOf,
   type Check, type ConditionRequest, type KnowledgeCase, type PairScore,
 } from "./knowledgeInfluence";
 
@@ -185,10 +185,8 @@ describe("the knowledge influence cases", () => {
       expect(k.pkg.budget.maxChars, c.id).toBe(CUT_LIMITS.packageChars);
       expect(k.blockRecord.maxChars, c.id).toBe(CUT_LIMITS.blockChars);
       expect(r.with.acct.knowledge, c.id).toBe(k.block);
-      const missing = c.decisive.reaches.filter((x) => !k.block.includes(x));
       // A case is marked retrieval-limited exactly when some of it does not reach: the mark never goes stale either way.
-      if (c.retrievalLimited) expect(missing.length, `${c.id} is marked retrieval-limited but all of it reaches; remove the mark`).toBeGreaterThan(0);
-      else expect(missing, `${c.id}: the decisive knowledge does not reach the model; fix it or mark the case retrieval-limited`).toEqual([]);
+      expect(reachProblems(c, k.block), c.id).toEqual([]);
       for (const x of c.decisive.reaches) expect(r.without.text.includes(x) || (r.without.acct.knowledge ?? "").includes(x), `${c.id}: "${x}" is in the request without the knowledge`).toBe(false);
       // What the block left out or shortened is in its record; a case that says something is still left out has a
       // shortened or omitted line to show for it.
@@ -196,12 +194,76 @@ describe("the knowledge influence cases", () => {
     }
   });
 
+  it("the retrieval-limited mark check fails on a stale mark and on a missing one", async () => {
+    const c = byId("l3-pattern-cheese-pull-first");
+    const block = (await caseRequests(c)).with.knowledge!.block;
+    expect(reachProblems(c, block)).toEqual([]);
+    // Marked, but every decisive word reaches: stale.
+    expect(reachProblems({ ...c, retrievalLimited: "TEST: a mark left behind" }, block)).toEqual([`${c.id} is marked retrieval-limited but all of it reaches; remove the mark`]);
+    // Not marked, and a decisive word is missing: missing.
+    const missing = { ...c, decisive: { ...c.decisive, reaches: [...c.decisive.reaches, "TEST words no block holds"] } };
+    expect(reachProblems(missing, block)).toEqual([expect.stringMatching(/the decisive knowledge does not reach the model \("TEST words no block holds"\); fix it or mark the case retrieval-limited$/)]);
+    // Marked and missing: right.
+    expect(reachProblems({ ...missing, retrievalLimited: "TEST: the words are cut" }, block)).toEqual([]);
+  });
+
+  it("every conflict case: at least one line that truly conflicts with the person's words reaches the model, or the case is marked resolved by the knowledge; every \"Avoid when\" a line carries is recorded", async () => {
+    const conflicts = CASES.filter((c) => c.kind === "conflict");
+    expect(conflicts.length).toBeGreaterThan(0);
+    for (const c of conflicts) {
+      const r = await caseRequests(c);
+      const block = r.with.knowledge!.block;
+      expect(conflictProblems(c, { text: r.with.text, block }), c.id).toEqual([]);
+      // Run as a conflict test only when a line still conflicts; its words are in the decisive check.
+      if (!c.conflictResolvedByKnowledge) {
+        expect(stillConflicting(c).length, c.id).toBeGreaterThan(0);
+        for (const l of stillConflicting(c)) for (const w of l.pulls) expect(c.decisive.reaches, c.id).toContain(w);
+      }
+    }
+    // Case 1: the POV line carries its own "Avoid when" naming the person's request, and product reveal puts no text on
+    // screen, so nothing still conflicts: it is marked, and not run as a conflict test.
+    const one = byId("conflict-no-text-vs-text-hooks");
+    const oneBlock = (await caseRequests(one)).with.knowledge!.block;
+    expect(avoidWhensOf(oneBlock, "pov-premise-line")).toEqual(["The person asked for no text."]);
+    expect(stillConflicting(one)).toEqual([]);
+    expect(one.conflictResolvedByKnowledge).toBeTruthy();
+    expect(conflicts.filter((c) => !c.conflictResolvedByKnowledge).map((c) => c.id)).toEqual(["conflict-founder-opening-vs-strongest-line", "conflict-stated-length-vs-fast-competitor", "conflict-no-prices-vs-price-hook", "conflict-competitor-vs-confirmed-brand"]);
+  });
+
+  it("the conflict check fails on each way a record can be wrong", async () => {
+    const one = byId("conflict-no-text-vs-text-hooks");
+    const r1 = await caseRequests(one);
+    const req1 = { text: r1.with.text, block: r1.with.knowledge!.block };
+    const [pov, reveal] = one.conflict!.lines;
+    // The mark removed: nothing still conflicts, so the case must be marked.
+    expect(conflictProblems({ ...one, conflictResolvedByKnowledge: undefined }, req1).join("\n")).toMatch(/no line under test still conflicts .* mark the case conflictResolvedByKnowledge/);
+    // The POV line's own "Avoid when" not recorded: the check names it.
+    const { avoidWhen: _drop, ...povBare } = pov;
+    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [povBare, reveal] } }, req1).join("\n")).toMatch(/pov-premise-line: its line carries "Avoid when: The person asked for no text\." as sent, but the case records none/);
+    // Recorded as not naming the request: then it still conflicts, the mark is stale.
+    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [{ ...pov, avoidWhen: { ...pov.avoidWhen!, namesTheRequest: false } }, reveal] } }, req1).join("\n")).toMatch(/marked conflictResolvedByKnowledge, but pov-premise-line still conflicts/);
+    // An entry under test with no record.
+    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [pov] } }, req1).join("\n")).toMatch(/product-reveal needs exactly one record/);
+    // Words against which the model does not receive.
+    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, against: "TEST words nobody typed" } }, req1).join("\n")).toMatch(/is not in the request/);
+    const two = byId("conflict-founder-opening-vs-strongest-line");
+    const r2 = await caseRequests(two);
+    const req2 = { text: r2.with.text, block: r2.with.knowledge!.block };
+    // A still-conflicting line whose words do not reach, or are not in the decisive check.
+    expect(conflictProblems({ ...two, conflict: { ...two.conflict!, lines: [{ ...two.conflict!.lines[0], pulls: ["TEST words no block holds"] }] } }, req2).join("\n")).toMatch(/"TEST words no block holds" does not reach the model/);
+    expect(conflictProblems({ ...two, decisive: { ...two.decisive, reaches: ["The rest follows in whole sentences."] } }, req2).join("\n")).toMatch(/still conflicts, so decisive.reaches must name it/);
+    // Marked resolved while a line still conflicts.
+    expect(conflictProblems({ ...two, conflictResolvedByKnowledge: "TEST" }, req2).join("\n")).toMatch(/marked conflictResolvedByKnowledge, but strongest-line-first still conflicts/);
+    // No record at all.
+    expect(caseProblems({ ...two, conflict: undefined }).join("\n")).toMatch(/a conflict case records which lines conflict/);
+  });
+
   it("selects cases by level, leaves retrieval-limited cases out of paid runs and lists them with why, and sends them only when asked", () => {
     const limited: KnowledgeCase = { ...byId("l3-pattern-cheese-pull-first"), id: "test-limited", retrievalLimited: "TEST: the pattern's hold is cut off" };
     const all = [...CASES, limited];
     const { run, notRun } = selectCases(all);
     expect(run.map((c) => c.id)).not.toContain("test-limited");
-    expect(notRun).toEqual([{ id: "test-limited", level: 5, why: expect.stringMatching(/^retrieval-limited: TEST: the pattern's hold is cut off\. Not sent and not counted/) }]);
+    expect(notRun.filter((n) => n.id === "test-limited")).toEqual([{ id: "test-limited", level: 5, why: expect.stringMatching(/^retrieval-limited: TEST: the pattern's hold is cut off\. Not sent and not counted/) }]);
     expect(selectCases(all, { includeRetrievalLimited: true }).run.map((c) => c.id)).toContain("test-limited");
     // Level order: 1 (conflict and ignore), 4 (Library 2 may-improve), 5 (Library 3 may-improve), 6 (production).
     expect(run.map(levelOf)).toEqual([...run.map(levelOf)].sort((a, b) => a - b));
@@ -211,9 +273,12 @@ describe("the knowledge influence cases", () => {
     expect(run[run.length - 1].kind).toBe("production");
     // --level n: levels 1 to n only; --only keeps level order.
     expect(selectCases(CASES, { level: 4 }).run.map((c) => levelOf(c))).toEqual(expect.not.arrayContaining([5, 6]));
-    expect(selectCases(CASES, { only: ["production-today-seed-no-format", "conflict-no-text-vs-text-hooks"] }).run.map((c) => c.id)).toEqual(["conflict-no-text-vs-text-hooks", "production-today-seed-no-format"]);
-    // No case of the dataset is retrieval-limited after P25.5's fix (the test above keeps that true).
-    expect(selectCases(CASES).notRun).toEqual([]);
+    expect(selectCases(CASES, { only: ["production-today-seed-no-format", "conflict-founder-opening-vs-strongest-line"] }).run.map((c) => c.id)).toEqual(["conflict-founder-opening-vs-strongest-line", "production-today-seed-no-format"]);
+    // No case of the dataset is retrieval-limited after P25.5's fix (the test above keeps that true). Case 1 is left out
+    // as a conflict the knowledge resolves itself, and sent only when asked.
+    expect(selectCases(CASES).notRun).toEqual([{ id: "conflict-no-text-vs-text-hooks", level: 1, why: expect.stringMatching(/^conflict resolved by the knowledge: .*Not run as a conflict test, not sent and not counted; --include-conflict-resolved sends it\.$/) }]);
+    expect(selectCases(CASES, { includeConflictResolved: true }).run.map((c) => c.id)).toContain("conflict-no-text-vs-text-hooks");
+    expect(selectCases(CASES, { includeConflictResolved: true }).notRun).toEqual([]);
   });
 
   it("no test imports the runners", () => {
