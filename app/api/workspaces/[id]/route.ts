@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { setActiveWorkspace, updateWorkspace, deleteWorkspace, getWorkspace, workspacesEnabled } from "@/lib/workspaces";
+import { removeFolder } from "@/lib/studioClips/storage";
+import { researchFolder } from "@/lib/videoWorkspace";
 
 export const runtime = "nodejs";
 
@@ -45,5 +47,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   const res = await deleteWorkspace(supabase, user.id, id);
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+  // What Help me make a video kept for this brand goes with it (lib/videoWorkspace.ts researchFolder).
+  await removeFolder(supabase, researchFolder(user.id, id)).catch(() => false);
   return NextResponse.json({ ok: true });
 }
