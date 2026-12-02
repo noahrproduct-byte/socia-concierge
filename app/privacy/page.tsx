@@ -347,8 +347,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <b>Least privilege</b>: we request read-only permissions wherever a
-          feature allows it, and use a write permission only for an action you
-          explicitly take, such as publishing a post you scheduled, sending a
+          feature allows it (connecting YouTube asks for its publishing
+          permission at the same time, so publishing works without a second
+          step), and use a write permission only for an action you explicitly take, such as publishing a post you scheduled, sending a
           reply you approved, or the automatic replies you turned on.
         </li>
       </ul>
