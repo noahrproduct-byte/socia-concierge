@@ -251,6 +251,42 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   return { ok: true, data: { ...saved, created: !found.data, sameFile: same } };
 }
 
+/**
+ * Lists a video for study without touching anything already read from it.
+ * A new post gets a row (through saveVideo). A post the brand already has a row for keeps its analysis, its
+ * measurements, its observations, its cost and its exclusion; only what the
+ * platform publishes and what the sample decided are refreshed: the post's
+ * link and date, its numbers, its class against the brand's usual, and why the
+ * sample took it. The kind of video is refreshed too, with one rule: a kind the
+ * customer set is never replaced by one SOCIA only observed.
+ */
+export async function planVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<StoreResult<SavedVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const parsed = dnaVideoInput.safeParse(input);
+  if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
+  const v = parsed.data;
+  const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
+  if (found.error) return dbError(found.error);
+  if (!found.data) return saveVideo(ctx, input);
+  const had = toVideo(found.data);
+  const keepFormat = had.formatBasis === "customer" && v.formatBasis !== "customer";
+  // The customer's own marks on a video are theirs: a later sample adds its reasons and never drops them.
+  const mine = had.sampleReasons.filter((r) => r === "customer_favorite" || r === "customer_added");
+  const reasons = Array.from(new Set([...mine, ...v.sampleReasons]));
+  const patch: Record<string, unknown> = {
+    permalink: v.permalink ?? had.permalink, published_at: v.publishedAt ?? had.publishedAt, label: v.label ?? had.label,
+    sample_reasons: reasons, performance: v.performance,
+    ...(Object.keys(v.metrics).length ? { metrics: v.metrics, metrics_at: v.metricsAt } : {}),
+    ...(keepFormat ? {} : v.format ? { format: v.format, format_basis: v.formatBasis } : {}),
+  };
+  const { data, error } = await ctx.client.from("editing_dna_videos").update(patch).eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).single();
+  if (error || !data) return dbError(error);
+  const saved = toVideo(data);
+  // Listing reads no file, so it reports no other holders of one; saveVideo does when the file is read.
+  return { ok: true, data: { ...saved, created: false, sameFile: { sameClass: [], otherClass: [] } } };
+}
+
 export type VideoFilter = { origin?: VideoOrigin };
 
 /**

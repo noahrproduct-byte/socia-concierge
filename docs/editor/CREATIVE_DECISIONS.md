@@ -547,6 +547,22 @@ Decision Engine. 7. Continuous Learning. 8. Evaluation and Optimization." Phase 
 run; its fourteen areas are quoted in `docs/editing-knowledge/ACCEPTANCE-TRACKER.md`. "I will provide the detailed
 Phase 8 implementation brief when we reach that phase."
 
+Added by Noah later on 2026-12-01, in his words:
+
+- "The representative sampling strategy is approved, including limiting high-performing videos to approximately
+  one-third of the sample."
+- "Make sure customers can manually identify their preferred content formats and provide reference videos."
+- "Confirmed content formats should take priority, but SOCIA should eventually be capable of suggesting formats
+  based on actual audiovisual evidence for customer approval."
+- "Do not permanently classify videos using unsupported assumptions."
+- "Keep the Help Me Make a Video redesign as a separate workstream so it does not interfere with the personalized
+  video editor architecture."
+
+How the code holds the format decisions today: a video's kind records who named it. `customer` is a kind the
+customer kept or set; `observed` is SOCIA's read, kept as a suggestion and replaceable; `unknown` is every other
+video. An observed kind never replaces a customer's (`lib/editingDna/store.ts` `planVideo`,
+`lib/editingDna/formats.ts`). Setting a kind and approving a suggestion from a screen are not built yet.
+
 One correction to what was put to Noah before this decision. He approved "the narrow improvement allowing end cards
 to inherit the video's selected font where appropriate". That was already built: since PR #439 a card in the look
 every new cut gets takes the video's font, case and text edge (`lib/studioClips/endCardLook.ts`). The capability

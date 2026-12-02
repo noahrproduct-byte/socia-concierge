@@ -161,8 +161,28 @@ and is safe to run again over itself. It is written for a database that has neve
 drafts lived only on this change's branch and its in-memory test databases, and none was applied anywhere. It is not needed on production until a later change reads these tables; nothing on main
 reads them yet.
 
+## Choosing what to study
+
+`lib/editingDna/sampling.ts` chooses about fifteen of a brand's videos, never more than twenty: the customer's
+favourites, one of every kind of video the brand is known to make, then recent videos, videos that did about as
+well as the brand's usual, and videos that did better, in thirds. Videos chosen only for doing well never fill
+more than a third. A video the customer excluded and a collaborator's post are left out. Every choice carries its
+reasons and every video left out says why; the same videos give the same sample in any order.
+
+`lib/editingDna/samplePlan.ts` turns the sample into rows, holding only what is known before a file is opened.
+`planVideo` lists a row without overwriting anything already read from that video, the customer's marks on it, or
+a kind the customer set.
+
+A video's kind is the customer's when they kept a kind of that name in Settings, a suggestion when only SOCIA's
+read of the Reels names it, and unknown otherwise (`lib/editingDna/formats.ts`). Nothing here classifies a video.
+
+`lib/editingDna/measure.ts` works a video's numbers out of what the existing cut detection reads. When only the
+first seconds were scanned it says so and stretches nothing to the whole video.
+
+None of this has run on a real account, and nothing calls it from the product yet.
+
 ## Not built yet
 
-Sampling, the analysis job, pattern aggregation, the confidence rule for one brand's own videos, format-specific
+The analysis job, pattern aggregation, the confidence rule for one brand's own videos, format-specific
 preferences, the routes and the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

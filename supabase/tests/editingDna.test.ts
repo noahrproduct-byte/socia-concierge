@@ -12,7 +12,8 @@ import { freshDatabase, refused, rowsAs, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideos, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideos, planVideo, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { planSample } from "@/lib/editingDna/samplePlan";
 import { styleAuthority } from "@/lib/editingDna/authority";
 import { COST_KINDS, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
 const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
@@ -401,6 +402,76 @@ describe("every post keeps its row; a file is counted once", () => {
     const refs = await listVideos(brand(U.O, W.W2), { origin: "selected_reference" });
     expect(own.ok && own.data.every((v) => v.origin === "connected")).toBe(true);
     expect(refs.ok && refs.data.map((v) => v.sourceRef)).toEqual(["upload:TESTref-0123456789"]);
+  });
+});
+
+describe("listing a video for study", () => {
+  it("creates a row for a new post and never overwrites what was already read from an old one", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000e";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST plan', false)`, [ws, U.B]);
+    const b = brand(U.B, ws, U.B);
+    const first = await planVideo(b, video("TEST-plan", { availability: unseen, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
+    expect(first.ok && first.data.created).toBe(true);
+    // The analysis reads the file.
+    const read = await saveVideo(b, video("TEST-plan", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, fingerprint: "TESTfp-plan-0123456789", measurements: { durationSec: 14, cutTimes: [3, 8], cuts: 2 }, observations: [{ fromSec: 0, toSec: 3, kind: "shot", text: "TEST opening shot", basis: "measured" }], cost: { vision: 0.02 }, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
+    expect(read.ok).toBe(true);
+    // The next sample lists the same post again, with new numbers and a new reason.
+    const again = await planVideo(b, video("TEST-plan", { availability: unseen, metrics: { views: 450 }, metricsAt: NOW, sampleReasons: ["typical"], performance: "typical" }));
+    if (!again.ok) throw new Error(again.error);
+    expect(again.data.created).toBe(false);
+    expect(again.data.metrics.views).toBe(450);
+    expect(again.data.sampleReasons).toEqual(["typical"]);
+    expect(again.data.performance).toBe("typical");
+    // Everything read from the file is as it was.
+    expect(again.data.analysisStatus).toBe("completed");
+    expect(again.data.access).toBe("audiovisual");
+    expect(again.data.fingerprint).toBe("TESTfp-plan-0123456789");
+    expect(again.data.measurements).toEqual({ durationSec: 14, cutTimes: [3, 8], cuts: 2 });
+    expect(again.data.observations).toHaveLength(1);
+    expect(again.data.cost).toEqual({ vision: 0.02 });
+  });
+
+  it("keeps the customer's own marks: a kind they set, a favourite, an exclusion", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000e";
+    const b = brand(U.B, ws, U.B);
+    const v = await saveVideo(b, video("TEST-marks", { format: "TEST offer of the week", formatBasis: "customer", sampleReasons: ["customer_favorite"] }));
+    if (!v.ok) throw new Error("setup");
+    await setVideoExcluded(b, v.data.id, true);
+    const listed = await planVideo(b, video("TEST-marks", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["recent"] }));
+    if (!listed.ok) throw new Error(listed.error);
+    expect([listed.data.format, listed.data.formatBasis]).toEqual(["TEST offer of the week", "customer"]);
+    expect(listed.data.sampleReasons).toEqual(expect.arrayContaining(["customer_favorite", "recent"]));
+    expect(listed.data.excludedAt).not.toBeNull();
+    // An observed kind may be replaced by another observed one, and by the customer's.
+    const o = await planVideo(b, video("TEST-kind", { format: "TEST talking", formatBasis: "observed" }));
+    const o2 = await planVideo(b, video("TEST-kind", { format: "TEST making of", formatBasis: "observed" }));
+    const c = await planVideo(b, video("TEST-kind", { format: "TEST behind the counter", formatBasis: "customer" }));
+    expect(o.ok && o2.ok && o2.data.format).toBe("TEST making of");
+    expect(c.ok && [c.data.format, c.data.formatBasis]).toEqual(["TEST behind the counter", "customer"]);
+    // A later sample that knows no kind leaves the kind alone rather than blanking it.
+    const blank = await planVideo(b, video("TEST-kind", {}));
+    expect(blank.ok && blank.data.format).toBe("TEST behind the counter");
+  });
+
+  it("a whole sample is listed for the brand it was made for and no other", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000e";
+    const b = brand(U.B, ws, U.B);
+    const media = Array.from({ length: 12 }, (_, i) => ({ id: `TEST-s${i}`, media_type: "VIDEO", media_product_type: "REELS", timestamp: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(), media_url: "https://scontent.cdninstagram.com/v/TEST.mp4", like_count: 10 + i, comments_count: 1, insights: { views: 500 + i * 10 } }));
+    const have = await listVideos(b);
+    if (!have.ok) throw new Error("setup");
+    const plan = planSample({ instagram: media, existing: have.data }, new Date(NOW));
+    for (const v of plan.videos) expect((await planVideo(b, { ...v, isSynthetic: true })).ok, v.sourceRef).toBe(true);
+    expect((await updateProfile(b, { sampling: plan.record })).ok).toBe(true);
+    const mine = await listVideos(b, { origin: "connected" });
+    expect(mine.ok && plan.videos.every((v) => mine.data.some((r) => r.sourceRef === v.sourceRef))).toBe(true);
+    expect((await db.query(`select 1 from public.editing_dna_videos where source_ref like 'TEST-s%' and workspace_id <> $1`, [ws])).rows).toEqual([]);
+    const p = await getProfile(b);
+    expect(p.ok && p.data?.sampling.considered).toBe(12);
+    // Listing through another brand's context writes to that brand, never to this one: the row count here is unchanged.
+    const n = (await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id = $1`, [ws])).rows[0];
+    expect((await planVideo(brand(U.A, W.WA), { ...plan.videos[0], isSynthetic: true })).ok).toBe(true);
+    expect((await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id = $1`, [ws])).rows[0]).toEqual(n);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
   });
 });
 
