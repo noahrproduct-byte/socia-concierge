@@ -160,31 +160,46 @@ create index if not exists editing_dna_videos_samefile_idx on public.editing_dna
 -- ---------------------------------------------------------------------------
 -- 3. What a video may claim, checked for every writer.
 --
---    The database checks exactly these columns of editing_dna_videos, by type
---    as well as by value (the string "true" is not footage; a kind that is a
---    number is not a kind):
---      availability     five booleans, nothing else
---      characteristics  only the twelve style sections, each an object; with
---                       no footage only `audio`, and with no sound or
---                       transcript not that either; `audio` typed key by key,
---                       so no other field fits inside it at any depth
---      measurements     with no footage, only durationSec; a number, not below 0
---      observations     each an object of exactly five fields, with a kind and
---                       a basis from fixed lists, numeric times in order; with
---                       no footage no visual kind, with nothing heard no
---                       speech, music or sound
---      metrics          only views, likes, comments, shares, saves; numbers,
---                       none below 0
---      cost             numbers by kind, none below 0
---    So no structured field of a row can carry a visual fact for a video with
---    no footage.
+--    The database is a backstop for one rule: no visual fact for a video SOCIA
+--    did not see, and no heard fact for one it did not hear. It checks these
+--    six jsonb columns of editing_dna_videos, and in them only what is listed:
+--      availability     an object of exactly five keys, each a boolean (the
+--                       string "true" is not footage)
+--      characteristics  an object whose keys are among the twelve style
+--                       sections, each an object; with no footage only
+--                       `audio`, and with no sound or transcript not that
+--                       either; `audio` holds only its eight keys, each of its
+--                       JSON type, and for energy, soundEffects and voiceover
+--                       a word from their lists
+--      measurements     an object; with no footage only durationSec;
+--                       durationSec, when present, a number not below 0
+--      observations     an array of objects of only the five fields; kind and
+--                       basis from the fixed lists, text a string, the two
+--                       times numbers, fromSec not below 0 and toSec not
+--                       before it; with no footage no visual kind, with
+--                       nothing heard no speech, music or sound
+--      metrics          an object of only views, likes, comments, shares and
+--                       saves, each a number not below 0
+--      cost             an object of only the known kinds, each a number not
+--                       below 0
 --
---    What the database does NOT check, and the store's schema does
---    (lib/editingDna/types.ts): the fields inside a style section other than
---    audio, and the keys of measurements, for a video SOCIA did see; the
---    profile's progress and sampling records beyond being objects. And nobody
---    checks free text: the words of an observation, a label, a limitation or a
---    genre's name are the responsibility of the analyser that writes them.
+--    The rule covers those columns and no others. `format` (the kind of video)
+--    is NOT covered: a row with no footage may carry a kind, because a kind
+--    can come from the customer or from SOCIA's earlier read of the brand's
+--    Reels, and `format_basis` says which of the two it is.
+--
+--    Everything else is checked only by the store's schema
+--    (lib/editingDna/types.ts), which every write made through
+--    lib/editingDna/store.ts passes; a writer that goes round the store is not
+--    held to it. That includes, and is not limited to: the range or sign of a
+--    number the database only types (a tempo, a music volume, the upper bound
+--    of a time or a length); that metrics are whole numbers and come with the
+--    date they were collected; that an observation's text is not empty; the
+--    keys and values of measurements for a video SOCIA did see; the fields
+--    inside a style section other than audio; the profile's progress and
+--    sampling records beyond being objects. And nobody checks free text: the
+--    words of an observation, a label, a limitation or a genre's name are the
+--    responsibility of the analyser that writes them.
 --
 --    The lists are the same as lib/editingDna/types.ts and
 --    lib/editingKnowledge/style.ts (a test compares them). The constraints call

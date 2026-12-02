@@ -36,7 +36,14 @@ export const MEASURE_LIMITS = {
   joins: "Cuts are found where the picture changes sharply. A dissolve or a whip counts as a cut, and a fast camera move can read as one.",
   partial: (sec: number) => `Shot lengths were measured over the first ${sec} seconds only.`,
   noPicture: "The picture could not be scanned, so no cut or shot length was measured.",
+  noLength: "The picture was scanned, but the video's length is not known, so the cuts are kept and no shot length was measured.",
+  manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
+  odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
+  unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
 } as const;
+
+/** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
+const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000 } as const;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pos = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -57,28 +64,44 @@ export function aspectOf(width: number, height: number): string {
  * The measurements of one video, and what could not be measured, in words.
  * Shot numbers come from the scanned part only: the last shot ends where the
  * scan ended, which is the end of the video only when the whole file was scanned.
+ * Never throws: a file that reports something outside what SOCIA records (a
+ * container's nominal 1000 frames a second, a frame larger than any real one)
+ * loses that one number, with the reason, and keeps the rest.
  */
 export function measurementsFrom(raw: RawMeasure): { measurements: Measurements; limitations: string[] } {
   const m: Measurements = {};
   const limitations: string[] = [];
-  const duration = pos(raw.durationSec) ? r2(raw.durationSec) : null;
-  if (duration != null) m.durationSec = duration;
-  if (pos(raw.width) && pos(raw.height)) {
-    m.width = Math.round(raw.width);
-    m.height = Math.round(raw.height);
-    m.aspect = aspectOf(m.width, m.height);
+  let duration: number | null = null;
+  // A length that rounds to nothing is no length.
+  if (pos(raw.durationSec) && r2(raw.durationSec) > 0) {
+    if (raw.durationSec <= MAX.seconds) duration = m.durationSec = r2(raw.durationSec);
+    else limitations.push(MEASURE_LIMITS.odd("length"));
   }
-  if (pos(raw.fps)) m.fps = r2(raw.fps);
+  if (pos(raw.width) && pos(raw.height)) {
+    const w = Math.round(raw.width), h = Math.round(raw.height);
+    if (w >= 1 && h >= 1 && w <= MAX.side && h <= MAX.side) {
+      m.width = w;
+      m.height = h;
+      const aspect = aspectOf(w, h);
+      if (/^\d{1,3}:\d{1,3}$/.test(aspect)) m.aspect = aspect;
+    } else limitations.push(MEASURE_LIMITS.odd("frame size"));
+  }
+  if (pos(raw.fps)) {
+    if (raw.fps >= MAX.fpsMin && raw.fps <= MAX.fpsMax) m.fps = r2(raw.fps);
+    else limitations.push(MEASURE_LIMITS.odd("frame rate"));
+  }
 
   if (raw.cutTimes) {
-    const scanned = pos(raw.scanSec) ? (duration != null ? Math.min(raw.scanSec, duration) : raw.scanSec) : duration;
+    const scan = pos(raw.scanSec) && raw.scanSec <= MAX.seconds ? raw.scanSec : null;
+    const scanned = scan != null ? (duration != null ? Math.min(scan, duration) : scan) : duration;
+    const within = (t: number) => Number.isFinite(t) && t > 0 && t <= MAX.seconds && (scanned == null || t < scanned);
+    const cuts = Array.from(new Set(raw.cutTimes.filter(within).map(r2))).sort((a, b) => a - b);
+    m.cuts = cuts.length;
+    if (cuts.length <= MAX.cutTimes) m.cutTimes = cuts; else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
     if (scanned != null && scanned > 0) {
-      const cuts = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t) && t > 0 && t < scanned).map(r2))).sort((a, b) => a - b);
       const edges = [0, ...cuts, r2(scanned)];
       const shots = edges.slice(1).map((t, i) => r2(t - edges[i])).filter((s) => s > 0);
       const sorted = [...shots].sort((a, b) => a - b);
-      m.cutTimes = cuts;
-      m.cuts = cuts.length;
       if (shots.length) {
         m.avgShotSec = r2(shots.reduce((a, b) => a + b, 0) / shots.length);
         m.medianShotSec = r2(sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
@@ -86,8 +109,8 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
       }
       const partial = duration == null || r2(scanned) < duration;
       if (partial) { m.cutScanSec = r2(scanned); limitations.push(MEASURE_LIMITS.partial(r2(scanned))); }
-      limitations.push(MEASURE_LIMITS.joins);
-    } else limitations.push(MEASURE_LIMITS.noPicture);
+    } else limitations.push(MEASURE_LIMITS.noLength);
+    limitations.push(MEASURE_LIMITS.joins);
   } else limitations.push(MEASURE_LIMITS.noPicture);
 
   if (typeof raw.hasAudio === "boolean") m.hasAudio = raw.hasAudio;
@@ -97,5 +120,7 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     if (share(raw.silenceShare)) m.silenceShare = r2(raw.silenceShare);
     if (typeof raw.musicPresent === "boolean") m.musicPresent = raw.musicPresent;
   }
-  return { measurements: measurements.parse(m), limitations };
+  // The store's schema has the last word. Whatever it would refuse is not kept, and the caller is told, not thrown at.
+  const checked = measurements.safeParse(m);
+  return checked.success ? { measurements: checked.data, limitations } : { measurements: {}, limitations: [...limitations, MEASURE_LIMITS.unrecorded] };
 }

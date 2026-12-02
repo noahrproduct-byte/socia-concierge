@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidatesFromInstagram, candidatesFromPublished } from "./candidates";
+import { candidatesFromInstagram, candidatesFromPublished, comparable } from "./candidates";
 import { sampleVideos } from "./sampling";
 
 const FILE = "https://scontent.cdninstagram.com/v/TEST.mp4";
@@ -12,16 +12,29 @@ describe("what Instagram offers the sample", () => {
     expect(out.every((c) => c.origin === "connected" && c.platform === "instagram")).toBe(true);
   });
 
-  it("uses views when reported, else likes plus comments, and no number when Instagram returned neither", () => {
-    const [views, inter, none, zero] = candidatesFromInstagram([
+  it("uses views when reported, else likes plus comments only when Instagram returned both, and says which number it is", () => {
+    const [views, inter, none, likesOnly, commentsOnly, zero] = candidatesFromInstagram([
       reel("TEST-1", { insights: { views: 4200 } }), reel("TEST-2"),
       reel("TEST-3", { like_count: undefined, comments_count: undefined }),
-      reel("TEST-4", { like_count: 0, comments_count: undefined }),
+      reel("TEST-4", { like_count: 7, comments_count: undefined }),
+      reel("TEST-5", { like_count: undefined, comments_count: 4 }),
+      reel("TEST-6", { like_count: 0, comments_count: 0 }),
     ]);
-    expect(views.metric).toBe(4200);
-    expect(inter.metric).toBe(12);
-    expect(none.metric).toBeNull();
-    expect(zero.metric).toBe(0);
+    expect([views.metric, views.metricKind]).toEqual([4200, "views"]);
+    expect([inter.metric, inter.metricKind]).toEqual([12, "interactions"]);
+    expect([none.metric, none.metricKind]).toEqual([null, null]);
+    // One of the two did not come back: adding the other to nothing would count the missing one as zero.
+    expect([likesOnly.metric, likesOnly.metricKind]).toEqual([null, null]);
+    expect([commentsOnly.metric, commentsOnly.metricKind]).toEqual([null, null]);
+    // A real zero is a number.
+    expect([zero.metric, zero.metricKind]).toEqual([0, "interactions"]);
+  });
+
+  it("a number that is not a count is no number", () => {
+    expect(comparable(Number.NaN, 3, 4)).toEqual({ metric: 7, metricKind: "interactions" });
+    expect(comparable(-1, null, 4)).toEqual({ metric: null, metricKind: null });
+    expect(comparable(undefined, Number.POSITIVE_INFINITY, 4)).toEqual({ metric: null, metricKind: null });
+    expect(comparable(0, 3, 4)).toEqual({ metric: 0, metricKind: "views" });
   });
 
   it("marks a collaborator's post, a favourite, an excluded video and a known kind, and invents none", () => {
@@ -44,7 +57,7 @@ describe("platforms that give no file", () => {
     for (const p of ["youtube", "facebook", "tiktok"] as const) {
       const out = candidatesFromPublished(p, [{ id: "TEST-a", views: 900, publishedAt: "2026-10-01T00:00:00Z" }, { id: "TEST-b", interactions: 40 }, { id: "TEST-c" }]);
       expect(out.every((c) => c.hasFile === false && c.platform === p)).toBe(true);
-      expect(out.map((c) => c.metric)).toEqual([900, 40, null]);
+      expect(out.map((c) => [c.metric, c.metricKind])).toEqual([[900, "views"], [40, "interactions"], [null, null]]);
     }
   });
 

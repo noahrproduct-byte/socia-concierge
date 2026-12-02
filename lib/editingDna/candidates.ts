@@ -15,31 +15,40 @@
 import type { IgMediaItem } from "@/lib/instagramSync";
 import { readableVideo } from "@/lib/nicheScan/frames";
 import type { Platform } from "@/lib/editingKnowledge/style";
-import type { SampleCandidate } from "./sampling";
+import type { MetricKind, SampleCandidate } from "./sampling";
 
 export type CandidateMarks = {
   /** Refs the customer marked as favourites. */
   favorites?: ReadonlySet<string>;
   /** Refs the customer took out of their profile. */
   excluded?: ReadonlySet<string>;
-  /** The kind of each video, in the brand's own confirmed terms (the brand read's kinds); absent = not known. */
+  /** The kind of each video, as far as one is known (SOCIA's read of the Reels, or the customer's own mark on the video); absent = not known. */
   formats?: ReadonlyMap<string, string>;
 };
 
 const isVideo = (m: IgMediaItem) => m.media_product_type === "REELS" || m.media_type === "VIDEO";
 
 /**
- * The account's own Instagram videos. Views when Instagram reported them, else
- * likes plus comments when it reported either, else no number at all: a
- * metric Instagram did not return is never counted as zero.
+ * One comparable number for a post, and which number it is. Views when the
+ * platform reported them. Else interactions, but only when it reported BOTH
+ * likes and comments: adding one that came back to one that did not would
+ * count the missing one as zero. Else no number at all.
  */
+const ok = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+export function comparable(views: number | null | undefined, likes: number | null | undefined, comments: number | null | undefined): { metric: number | null; metricKind: MetricKind | null } {
+  if (ok(views)) return { metric: views, metricKind: "views" };
+  if (ok(likes) && ok(comments)) return { metric: likes + comments, metricKind: "interactions" };
+  return { metric: null, metricKind: null };
+}
+
+/** The account's own Instagram videos. */
 export function candidatesFromInstagram(media: IgMediaItem[], marks: CandidateMarks = {}): SampleCandidate[] {
   return media.filter((m): m is IgMediaItem & { id: string } => Boolean(m.id) && isVideo(m)).map((m) => {
-    const interactions = m.like_count == null && m.comments_count == null ? null : (m.like_count ?? 0) + (m.comments_count ?? 0);
     return {
       ref: m.id, origin: "connected" as const, platform: "instagram" as const, publishedAt: validDate(m.timestamp),
       hasFile: Boolean(readableVideo(m.media_url)),
-      metric: m.insights?.views ?? interactions,
+      ...comparable(m.insights?.views, m.like_count, m.comments_count),
       format: marks.formats?.get(m.id) ?? null,
       favorite: marks.favorites?.has(m.id) ?? false,
       excluded: marks.excluded?.has(m.id) ?? false,
@@ -48,14 +57,20 @@ export function candidatesFromInstagram(media: IgMediaItem[], marks: CandidateMa
   });
 }
 
-/** A post on a platform that gives SOCIA no video file: its published details only. */
+/**
+ * A post on a platform that gives SOCIA no video file: its published details
+ * only. `interactions` is the platform's own total when it reports one; it is
+ * never a sum this code made from parts.
+ */
 export type PublishedPost = { id: string; publishedAt?: string | null; views?: number | null; interactions?: number | null };
 
 /** Facebook, YouTube or TikTok videos: never a file through the platform. */
 export function candidatesFromPublished(platform: Exclude<Platform, "instagram">, posts: PublishedPost[], marks: CandidateMarks = {}): SampleCandidate[] {
   return posts.filter((p) => p.id).map((p) => ({
     ref: p.id, origin: "connected" as const, platform, publishedAt: validDate(p.publishedAt), hasFile: false,
-    metric: p.views ?? p.interactions ?? null,
+    ...(ok(p.views) ? { metric: p.views, metricKind: "views" as const }
+      : ok(p.interactions) ? { metric: p.interactions, metricKind: "interactions" as const }
+      : { metric: null, metricKind: null }),
     format: marks.formats?.get(p.id) ?? null,
     favorite: marks.favorites?.has(p.id) ?? false,
     excluded: marks.excluded?.has(p.id) ?? false,

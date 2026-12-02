@@ -558,10 +558,14 @@ Added by Noah later on 2026-12-01, in his words:
 - "Keep the Help Me Make a Video redesign as a separate workstream so it does not interfere with the personalized
   video editor architecture."
 
-How the code holds the format decisions today: a video's kind records who named it. `customer` is a kind the
-customer kept or set; `observed` is SOCIA's read, kept as a suggestion and replaceable; `unknown` is every other
-video. An observed kind never replaces a customer's (`lib/editingDna/store.ts` `planVideo`,
-`lib/editingDna/formats.ts`). Setting a kind and approving a suggestion from a screen are not built yet.
+How the code holds the format decisions today. Which kinds of video a brand makes is the customer's to say: SOCIA's
+read proposes kinds and the person keeps, renames or drops them. Which kind one video is records who said so.
+`observed` is SOCIA's read: a suggestion, replaced by a newer read and withdrawn when the read no longer names it.
+`customer` is a kind the customer set on that video; nothing SOCIA reads replaces it, and nothing but the
+customer's own action writes it (`lib/editingDna/store.ts` `listVideoForStudy` refuses to). `unknown` is every
+other video. The person keeping a kind is not taken as confirming which videos are of it, so no video's kind is
+made the customer's on an assumption (`lib/editingDna/formats.ts`). Setting a kind on a video, approving a
+suggestion and adding a reference video from a screen are not built yet.
 
 One correction to what was put to Noah before this decision. He approved "the narrow improvement allowing end cards
 to inherit the video's selected font where appropriate". That was already built: since PR #439 a card in the look

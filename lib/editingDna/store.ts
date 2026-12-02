@@ -7,7 +7,7 @@
 // id. Nothing here calls a model or fetches a video.
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
-import { countedOnce, sameFile } from "./evidence";
+import { countedOnce, countedRead, sameFile } from "./evidence";
 import {
   accessOf, analysisProgress, cost as costSchema, dnaVideoInput, samplingRecord,
   type AnalysisProgress, type Cost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
@@ -24,6 +24,43 @@ const dbError = (e: { message?: string } | null | undefined): StoreError => fail
 const zodMessage = (e: { issues: { path: PropertyKey[]; message: string }[] }) =>
   e.issues.map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message)).join("; ");
 const iso = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
+
+// ---------------------------------------------------------------------------
+// Reading every row of a brand
+// ---------------------------------------------------------------------------
+
+const PAGE = 500;
+/** A brand with more rows than this is not read in part: the read fails and says so. */
+export const MAX_BRAND_VIDEOS = 10_000;
+export const TOO_MANY_VIDEOS = "This brand has more than 10,000 videos in its editing profile, which is more than SOCIA reads at once. Nothing was read in part.";
+const EVIDENCE_COLS = "id, origin, fingerprint, excluded_at, created_at, analysis_status";
+
+/**
+ * Every row the brand has, whatever their number, or a failure: never the
+ * first few hundred presented as all of them. Counting a file once, an
+ * exclusion and a customer's mark all depend on seeing every row, so a partial
+ * read would give a wrong answer without saying so. Read page by page in id
+ * order, each page starting after the last id of the one before, until a page
+ * comes back empty; a server that returns fewer rows per request than asked
+ * only means more pages. `cols` must include id.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function everyRow(ctx: BrandCtx, b: { owner: string; ws: string }, cols: string, origin?: VideoOrigin): Promise<StoreResult<any[]>> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows: any[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let q = ctx.client.from("editing_dna_videos").select(cols).eq("user_id", b.owner).eq("workspace_id", b.ws);
+    if (origin) q = q.eq("origin", origin);
+    if (after) q = q.gt("id", after);
+    const { data, error } = await q.order("id", { ascending: true }).limit(PAGE);
+    if (error) return dbError(error);
+    if (!data?.length) return { ok: true, data: rows };
+    rows.push(...data);
+    if (rows.length > MAX_BRAND_VIDEOS) return fail("db", TOO_MANY_VIDEOS);
+    after = data[data.length - 1].id;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The profile
@@ -136,7 +173,9 @@ export const STILL_STUDYING = "SOCIA is still studying this brand's videos. The 
  * Confirming hands the brand's cuts to Personal Editing DNA, so an empty
  * profile is never confirmed. There must be something in it, one of:
  *   - a video SOCIA actually read for this brand (its own or a reference the
- *     customer picked; read in full or in part; not excluded).
+ *     customer picked; read in full or in part) that still counts as evidence
+ *     by the one counting rule (./evidence.ts countedRead): a file the customer
+ *     excluded under any post is out under every post.
  *     A run that finished with no video read is not enough, whatever its status.
  *   - an editing preference the customer chose for the brand: active, stated by
  *     them (kind explicit) and not for one project only. An observation, an
@@ -153,10 +192,10 @@ export async function confirmProfile(ctx: BrandCtx, now = new Date()): Promise<S
   if (!got.ok) return got;
   if (!got.data) return fail("not_found", NOTHING_TO_CONFIRM);
   if (got.data.analysisStatus === "queued" || got.data.analysisStatus === "running") return fail("invalid", STILL_STUDYING);
-  const read = await ctx.client.from("editing_dna_videos").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
-    .in("analysis_status", ["completed", "partial"]).is("excluded_at", null).limit(1);
-  if (read.error) return dbError(read.error);
-  if (!read.data?.length) {
+  const rows = await everyRow(ctx, b, EVIDENCE_COLS);
+  if (!rows.ok) return rows;
+  const read = countedRead(rows.data.map((r) => ({ id: r.id, origin: r.origin, fingerprint: r.fingerprint ?? null, excludedAt: iso(r.excluded_at), createdAt: iso(r.created_at)!, analysisStatus: r.analysis_status })));
+  if (!read.length) {
     const chosen = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
       .eq("status", "active").eq("kind", "explicit").is("project_id", null).limit(1);
     if (chosen.error) return dbError(chosen.error);
@@ -251,57 +290,110 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   return { ok: true, data: { ...saved, created: !found.data, sameFile: same } };
 }
 
+export const KIND_IS_THE_CUSTOMERS = "A video's kind is marked as the customer's only when the customer sets it. Listing a video for study never does.";
+export const LISTING_HOLDS_NO_READING = "Listing a video for study holds only what is known before its file is opened. What is read from the file is saved by the analysis.";
+export const LISTING_BUSY = "This video was being changed at the same moment. Nothing was overwritten; list it again.";
+
 /**
- * Lists a video for study without touching anything already read from it.
- * A new post gets a row (through saveVideo). A post the brand already has a row for keeps its analysis, its
- * measurements, its observations, its cost and its exclusion; only what the
- * platform publishes and what the sample decided are refreshed: the post's
- * link and date, its numbers, its class against the brand's usual, and why the
- * sample took it. The kind of video is refreshed too, with one rule: a kind the
- * customer set is never replaced by one SOCIA only observed.
+ * Lists a video for study without touching anything already read from it or
+ * anything the customer marked on it.
+ *
+ * A listing holds only what is known before a file is opened: the post, its
+ * link, date and label, whether there is a thumbnail, its numbers, its class,
+ * why the sample took it and the kind SOCIA's read gives it. One that carries
+ * anything read from a file (footage, sound or a transcript marked as had, a
+ * fingerprint, an analysis status, a measurement, a characteristic, an
+ * observation, a cost) is refused, so the new-row path and the old-row path
+ * can never differ in what they let through.
+ *
+ * A new post gets a row.
+ * It is inserted only if the post still has no row: when another writer made
+ * the row in the meantime (the analyser, another run), that row is kept whole
+ * and only refreshed as below. It is never replaced.
+ *
+ * A post the brand already has a row for keeps its analysis, its measurements,
+ * its observations, its limitations, its cost, its exclusion, its fingerprint
+ * and what SOCIA could reach of it. Refreshed: the post's link, date and label
+ * (only when the listing brings one), its numbers and their date (only when
+ * the listing brings some), its class against its platform's usual, and why
+ * the sample took it.
+ *
+ * The customer's own marks are theirs and are read from the row, never from
+ * the listing: a favourite or a video they added stays one (and only they can
+ * end it), and a kind they set stays. Otherwise the kind is what this listing
+ * says SOCIA's read gives the video now, so a kind an earlier read observed is
+ * withdrawn when the read no longer names it. A listing cannot mark a kind as
+ * the customer's: that is refused.
+ *
+ * The refresh is written only if the row is still the version that was read
+ * (every write to a row counts its version up in the database). If the
+ * customer or the analyser changed it in between, it is read again and the
+ * refresh recomputed from what is there now, a few times, then given up with
+ * nothing overwritten.
  */
-export async function planVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<StoreResult<SavedVideo>> {
+export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Promise<StoreResult<SavedVideo>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
   const parsed = dnaVideoInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   const v = parsed.data;
-  const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
-  if (found.error) return dbError(found.error);
-  if (!found.data) return saveVideo(ctx, input);
-  const had = toVideo(found.data);
-  const keepFormat = had.formatBasis === "customer" && v.formatBasis !== "customer";
-  // The customer's own marks on a video are theirs: a later sample adds its reasons and never drops them.
-  const mine = had.sampleReasons.filter((r) => r === "customer_favorite" || r === "customer_added");
-  const reasons = Array.from(new Set([...mine, ...v.sampleReasons]));
-  const patch: Record<string, unknown> = {
-    permalink: v.permalink ?? had.permalink, published_at: v.publishedAt ?? had.publishedAt, label: v.label ?? had.label,
-    sample_reasons: reasons, performance: v.performance,
-    ...(Object.keys(v.metrics).length ? { metrics: v.metrics, metrics_at: v.metricsAt } : {}),
-    ...(keepFormat ? {} : v.format ? { format: v.format, format_basis: v.formatBasis } : {}),
-  };
-  const { data, error } = await ctx.client.from("editing_dna_videos").update(patch).eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).single();
-  if (error || !data) return dbError(error);
-  const saved = toVideo(data);
-  // Listing reads no file, so it reports no other holders of one; saveVideo does when the file is read.
-  return { ok: true, data: { ...saved, created: false, sameFile: { sameClass: [], otherClass: [] } } };
+  if (v.formatBasis === "customer") return fail("invalid", KIND_IS_THE_CUSTOMERS);
+  const readFromFile = v.availability.footage || v.availability.audio || v.availability.transcript || v.fingerprint != null
+    || v.analysisStatus !== "pending" || v.analysisVersion !== 0 || v.analyzedAt != null
+    || Object.keys(v.measurements).length > 0 || Object.keys(v.characteristics).length > 0 || v.observations.length > 0 || Object.keys(v.cost).length > 0;
+  if (readFromFile) return fail("invalid", LISTING_HOLDS_NO_READING);
+  const fromSample = v.sampleReasons.filter((r) => !isCustomerMark(r));
+  const noSameFile = { sameClass: [] as string[], otherClass: [] as string[] };
+  const find = () => ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await find();
+    if (found.error) return dbError(found.error);
+    if (!found.data) {
+      // Insert only if the post still has no row; a row made in the meantime is left as it is.
+      const made = await ctx.client.from("editing_dna_videos")
+        .upsert({ ...videoRow({ ...v, sampleReasons: fromSample }), user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref", ignoreDuplicates: true })
+        .select(VIDEO_COLS).maybeSingle();
+      if (made.error) return dbError(made.error);
+      // Listing reads no file, so it reports no other holders of one; saveVideo does when the file is read.
+      if (made.data) return { ok: true, data: { ...toVideo(made.data), created: true, sameFile: noSameFile } };
+      continue;
+    }
+    const had = toVideo(found.data);
+    const reasons = Array.from(new Set([...had.sampleReasons.filter(isCustomerMark), ...fromSample]));
+    const patch: Record<string, unknown> = {
+      permalink: v.permalink ?? had.permalink, published_at: v.publishedAt ?? had.publishedAt, label: v.label ?? had.label,
+      sample_reasons: reasons, performance: v.performance,
+      ...(Object.keys(v.metrics).length ? { metrics: v.metrics, metrics_at: v.metricsAt } : {}),
+      ...(had.formatBasis === "customer" ? {} : { format: v.format, format_basis: v.formatBasis }),
+    };
+    const { data, error } = await ctx.client.from("editing_dna_videos").update(patch)
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (data) return { ok: true, data: { ...toVideo(data), created: false, sameFile: noSameFile } };
+  }
+  return fail("db", LISTING_BUSY);
 }
+
+const isCustomerMark = (r: string): boolean => r === "customer_favorite" || r === "customer_added";
 
 export type VideoFilter = { origin?: VideoOrigin };
 
 /**
  * Every row the brand has, newest post first, exactly as stored: every post,
- * excluded ones included. For screens and for planning the next sample. To
- * count evidence use `evidenceVideos`, which counts each file once.
+ * excluded ones included, and all of them (everyRow above), or a failure. For
+ * screens and for planning the next sample. To count evidence use
+ * `evidenceVideos`, which counts each file once.
  */
 export async function listVideos(ctx: BrandCtx, filter: VideoFilter = {}): Promise<StoreResult<DnaVideo[]>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
-  let q = ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws);
-  if (filter.origin) q = q.eq("origin", filter.origin);
-  const { data, error } = await q.order("published_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(500);
-  if (error) return dbError(error);
-  return { ok: true, data: (data ?? []).map(toVideo) };
+  const rows = await everyRow(ctx, b, VIDEO_COLS, filter.origin);
+  if (!rows.ok) return rows;
+  const at = (v: string | null) => (v ? Date.parse(v) : Number.NEGATIVE_INFINITY);
+  // Newest post first, posts with no date last, then newest stored; the id settles a tie, so the order never varies.
+  const videos = rows.data.map(toVideo).sort((x, y) => at(y.publishedAt) - at(x.publishedAt) || at(y.createdAt) - at(x.createdAt) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  return { ok: true, data: videos };
 }
 
 /**

@@ -41,6 +41,21 @@ export function countedOnce<T extends Row>(rows: T[]): T[] {
   });
 }
 
+/** A row SOCIA actually read, in full or in part. Queued, failed and never-reached rows are not. */
+export const wasRead = (v: Pick<DnaVideo, "analysisStatus">): boolean => v.analysisStatus === "completed" || v.analysisStatus === "partial";
+
+/**
+ * The evidence SOCIA actually read: the counted rows (above) whose file was
+ * read under any of its posts. A file the customer excluded under one post is
+ * not here, however many other posts of it were read. This is what "there is
+ * something in the profile" means (lib/editingDna/store.ts confirmProfile).
+ */
+export function countedRead<T extends Row & Pick<DnaVideo, "analysisStatus">>(rows: T[]): T[] {
+  const read = new Set<string>();
+  for (const r of rows) { const k = fileKey(r); if (k && wasRead(r)) read.add(k); }
+  return countedOnce(rows).filter((r) => { const k = fileKey(r); return wasRead(r) || (k != null && read.has(k)); });
+}
+
 /** The ids of the other rows that hold the same file as `row`, in its class and in the other one. */
 export function sameFile<T extends Row>(row: Pick<Row, "id" | "origin" | "fingerprint">, rows: T[]): { sameClass: string[]; otherClass: string[] } {
   if (!row.fingerprint) return { sameClass: [], otherClass: [] };

@@ -87,6 +87,12 @@ again. A save that does not know the file never erases a fingerprint already sto
 An earlier version of this change stored a duplicate mark and a unique index instead. Two reviews each found a way
 for that mark to be lost; it was removed.
 
+Counting a file once, an exclusion and a customer's mark all depend on seeing every row of the brand. So the store
+reads a brand's rows whole, page by page in id order until a page comes back empty (`listVideos`, `evidenceVideos`
+and the confirmation all use it), and a brand with more than 10,000 rows is not read in part: the read fails and
+says so. An earlier version stopped at the first 500 rows without saying so, which could lose an exclusion on an
+older row; a test now reads a brand of 1,207 rows whole, and then is refused one of more than 10,000.
+
 ## What SOCIA can reach, by platform
 
 | Platform | Reached today | So the profile can hold |
@@ -98,45 +104,32 @@ for that mark to be lost; it was removed.
 A video SOCIA could not see holds no visual characteristic, no visual observation and no measurement of the file;
 one it could not hear holds nothing heard. The store's schema refuses it for every field it has.
 
-The database refuses it too, for every writer, in the columns it checks. `supabase/editing-dna.sql` section 3 lists
-them exactly: availability (five booleans), characteristics (only the twelve style sections, with no footage only
-the audio section, and that typed key by key so no other field fits inside it at any depth), measurements (with no
-footage only the published length), observations (exactly five fields, a kind and a basis from fixed lists, times
-in order), metrics (only views, likes, comments, shares and saves, as numbers) and cost. It checks types as well as
-values: footage that is the word "true" is not footage. So no structured field of a video's row can carry a visual
-fact for a video SOCIA did not see. A test feeds it twenty-five ill-typed look-alikes and seven bad metrics, and
-each is refused.
+The database is a backstop for that one rule, for every writer. `supabase/editing-dna.sql` section 3 lists what it
+checks, and it checks only this, in six columns of a video's row:
 
-What the database does not check, and the store does: the fields inside a style section other than audio, and the
-keys of measurements, for a video SOCIA did see; and the profile's progress and sampling records beyond being
-objects. What nobody checks is free text: the words of an observation, a label, a limitation or a genre's name could
-say something about the picture. Keeping those honest is the job of the analyser that writes them, which is not
-built yet.
+| Column | Checked by the database |
+| --- | --- |
+| availability | exactly five keys, each a boolean (the word "true" is not footage) |
+| characteristics | keys among the twelve style sections, each an object; with no footage only `audio`, with nothing heard not that either; `audio` holds only its eight keys, each of its JSON type, and a listed word for energy, sound effects and voiceover |
+| measurements | with no footage only the published length; the length, when present, a number not below 0 |
+| observations | objects of only the five fields; kind and basis from the fixed lists; text a string; the two times numbers, the first not below 0 and the second not before it; no visual kind without footage, nothing heard without sound or a transcript |
+| metrics | only views, likes, comments, shares and saves, each a number not below 0 |
+| cost | only the known kinds, each a number not below 0 |
 
-`METADATA_ONLY_UNKNOWN` lists, in words for the screen, what metadata alone cannot establish.
+A test feeds it twenty-five ill-typed look-alikes and seven bad metrics, and each is refused.
 
-## Measured, described, interpreted
+The rule covers those columns and no others. The kind of video (`format`) is not covered: a row with no footage
+may carry a kind, because a kind can come from the customer or from SOCIA's earlier read of the brand's Reels, and
+`format_basis` says which.
 
-Every observation says how it is known. `measured`: counted by an analyser. `described`: what is visible or
-audible, in words. `interpreted`: a reading of why. An interpretation is stored as its own basis and is never
-treated as equally certain.
-
-## Progress that is real
-
-A run has the eight steps of the brief. The job that will write them is not built yet; what exists is the shape
-it must write, which holds each step's state as written when the step really starts or ends. The shape refuses a step that runs or finishes before the steps ahead of it, a finished step with no end
-time, a step that finished more than it had, and a skipped or failed step with no reason. "Ready for your review" is true only when the last step is done
-and none is left open.
-
-## Cost is measured before any price is set
-
-No customer credit is charged for analysis. Each video and each run records what it cost by kind: retrieval,
-processing, transcription, vision, profile generation, storage, and the part spent studying a video again. A kind
-that was not measured is absent, never zero. A run's cost is added to the profile's total in one statement in the
-database (`socia_dna_add_cost`), so two runs that finish together both count. A test runs six at once on the test
-database, which has one connection: it proves the adding is one statement, not how separate connections lock. No real figure exists yet, because no analysis runs.
-
-## Security
+Everything else is checked only by the store's schema (`lib/editingDna/types.ts`), which every write made through
+the store passes. A writer that went round the store would not be held to it. That includes, and is not limited to:
+the range or sign of a number the database only types (a tempo, a music volume, the upper bound of a time or a
+length); that metrics are whole numbers and come with the date they were collected; that an observation's text is
+not empty; the keys and values of measurements for a video SOCIA did see; the fields inside a style section other
+than audio; and the profile's progress and sampling records beyond being objects. What nobody checks is free text:
+the words of an observation, a label, a limitation or a genre's name could say something about the picture. Keeping
+those honest is the job of the analyser that writes them, which is not built yet.
 
 Both tables are server only: row level security on, no policy, no privilege for a browser session. A customer
 cannot mark their own profile confirmed, write evidence or change a cost from the browser. The server checks who
@@ -147,12 +140,16 @@ its videos (both tested on the test database).
 ## Confirming a profile
 
 A profile is confirmed by a named person, and only when there is something in it. Either a video SOCIA actually
-read for the brand (in full or in part, not excluded, not a duplicate), or an editing preference the customer
-chose for the brand: active, stated by them, and not for one project only. A run that finished without reading a
+read for the brand, in full or in part, that still counts as evidence by the one counting rule above (`countedRead`
+in `lib/editingDna/evidence.ts`: a file the customer excluded under any post is out under every post), or an
+editing preference the customer chose for the brand: active, stated by them, and not for one project only. A run that finished without reading a
 video is not enough whatever its status, and an observation, an inference, a rejection or a one-project
 instruction does not count. Never while a run is queued or under way, which the write itself checks again.
 Asking never creates a profile, and confirming writes the confirmation and nothing else. Without this an empty profile could be confirmed and would take the brand's cuts away from its existing
 style with nothing to replace it.
+
+One limit: the confirmation looks at the evidence and then writes. A video excluded in the same instant is not
+seen by that look. The write checks the run again, not the evidence. The customer can take a confirmation back.
 
 ## Order to run the SQL
 
@@ -163,23 +160,62 @@ reads them yet.
 
 ## Choosing what to study
 
-`lib/editingDna/sampling.ts` chooses about fifteen of a brand's videos, never more than twenty: the customer's
-favourites, one of every kind of video the brand is known to make, then recent videos, videos that did about as
-well as the brand's usual, and videos that did better, in thirds. Videos chosen only for doing well never fill
-more than a third. A video the customer excluded and a collaborator's post are left out. Every choice carries its
-reasons and every video left out says why; the same videos give the same sample in any order.
+`lib/editingDna/sampling.ts` chooses about fifteen of a brand's videos, never more than twenty. In this order,
+until the sample is full:
 
-`lib/editingDna/samplePlan.ts` turns the sample into rows, holding only what is known before a file is opened.
-`planVideo` lists a row without overwriting anything already read from that video, the customer's marks on it, or
-a kind the customer set.
+1. The customer's favourites that SOCIA can read, newest first. If there are more than one study holds, the newest
+   are taken and each of the others says so.
+2. One video of each kind the brand is known to make, the most common kind first, while there is room. Kinds that
+   did not fit are named in a note. This comes after the favourites, so it is not always every kind.
+3. The most recent third, the third closest to the brand's usual, and the videos furthest above its usual.
+   "Doing well" is the reason for at most a third of the sample, whatever the account looks like. Room left over
+   goes to more of the usual, then more of the recent.
 
-A video's kind is the customer's when they kept a kind of that name in Settings, a suggestion when only SOCIA's
-read of the Reels names it, and unknown otherwise (`lib/editingDna/formats.ts`). Nothing here classifies a video.
+Left out before that: a video the customer excluded, a collaborator's post, and, when SOCIA can read at least one
+file, every video whose file it cannot read (a favourite among them says that it is a favourite and why it was
+left out). Every choice carries its reasons and every video left out says why. The same videos give the same
+sample in any order, and a video offered twice is one video: a mark on either copy counts.
+
+"Better than usual" compares like with like. Each platform and each number (views, or interactions) has its own
+usual, and a group with fewer than five numbers, or whose usual is zero, calls none of its videos better or worse.
+A number the platform did not return is no number: likes and comments are added only when both came back.
+
+`lib/editingDna/samplePlan.ts` turns the sample into rows, holding only what is known before a file is opened. The
+numbers on a row are dated by when they were read from the platform (the Instagram sync's own time), not by when
+the plan is made; with no such date they are not kept and the row says so. The customer's marks are read from the
+brand's stored rows: a favourite, an exclusion (by file, as the evidence is counted, so an excluded upload also
+keeps out the post that holds the same file), and a kind the customer set on a video.
+
+`listVideoForStudy` in the store writes a planned row. It never overwrites anything read from the video, and it
+takes the customer's marks from the row, never from the listing: it refuses a listing that marks a kind as the
+customer's or that carries anything read from a file. A new post is inserted only if it still has no row. An
+existing row is refreshed only if it is still the version that was read; if the customer or the analyser changed
+it in between, it is read again and the refresh worked out afresh, four times at most, then given up with nothing
+overwritten.
+
+The kind of a video (`lib/editingDna/formats.ts`). Two things are kept apart. Which kinds a brand makes: SOCIA's
+read proposes them and the person keeps, renames or drops them in Settings. Which kind one video is: only SOCIA's
+read says that, so every kind it gives a video is stored as `observed`, a suggestion. The person keeping a kind
+has not confirmed that a given video is of it. Once they have kept their kinds, a kind they dropped or renamed is
+put on no video, and a later read can replace or withdraw an observed kind. A video's kind is the customer's only
+when the customer sets it on that video, and then nothing SOCIA reads replaces it. No screen sets it yet.
 
 `lib/editingDna/measure.ts` works a video's numbers out of what the existing cut detection reads. When only the
-first seconds were scanned it says so and stretches nothing to the whole video.
+first seconds were scanned it says so and stretches nothing to the whole video. A file that reports something
+outside what SOCIA records (a container's nominal 1,000 frames a second, a frame larger than any real one) loses
+that one number, with the reason, and keeps the rest; it does not stop the video being measured.
 
-None of this has run on a real account, and nothing calls it from the product yet.
+Known limits of this part:
+
+- None of it has run on a real account, and nothing calls it from the product yet.
+- `saveVideo` saves a whole row. It keeps an exclusion and a stored fingerprint, and nothing else of what was
+  there. The analyser (the next part) must write only what it read, and the customer's marks get their own writes
+  with the routes; until then nothing in the product sets a mark.
+- A video is taken to have a readable file when Instagram gave a link on its own hosts. Such a link can have
+  expired; that is found only when the file is fetched.
+- Posts are told apart by their own id within a brand. Two platforms using the same id for different posts would
+  be read as one; the ids in use today do not overlap.
+- Style variety is not sampled: nothing measures a video's style before it is studied.
 
 ## Not built yet
 

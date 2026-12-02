@@ -12,12 +12,12 @@ import { freshDatabase, refused, rowsAs, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideos, planVideo, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideoForStudy, listVideos, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
 import { planSample } from "@/lib/editingDna/samplePlan";
 import { styleAuthority } from "@/lib/editingDna/authority";
 import { COST_KINDS, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
 const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
-import { NOTHING_TO_CONFIRM, STILL_STUDYING } from "@/lib/editingDna/store";
+import { KIND_IS_THE_CUSTOMERS, LISTING_BUSY, LISTING_HOLDS_NO_READING, MAX_BRAND_VIDEOS, NOTHING_TO_CONFIRM, STILL_STUDYING, TOO_MANY_VIDEOS } from "@/lib/editingDna/store";
 import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
 import { AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
 import { createPreference } from "@/lib/editingKnowledge/store";
@@ -405,18 +405,49 @@ describe("every post keeps its row; a file is counted once", () => {
   });
 });
 
+/**
+ * The service client, with `hook` run just before a write of the given kind to
+ * editing_dna_videos reaches the database: what another writer does between
+ * this code's read and its write. `times` is how many writes it gets in front of.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const interleaved = (kind: "update" | "upsert", hook: () => Promise<unknown>, times = 1): any => {
+  let left = times;
+  return {
+    rpc: svc.rpc.bind(svc),
+    from(table: string) {
+      const b = svc.from(table);
+      if (table !== "editing_dna_videos") return b;
+      const real = b[kind].bind(b);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      b[kind] = (...args: any[]) => {
+        const w = real(...args);
+        const run = w.maybeSingle.bind(w);
+        w.maybeSingle = async () => { if (left > 0) { left--; await hook(); } return run(); };
+        return w;
+      };
+      return b;
+    },
+  };
+};
+
 describe("listing a video for study", () => {
+  const ws = "99999999-1111-4000-8000-00000000000e";
+  const b = () => brand(U.B, ws, U.B);
+  /** A video as a listing holds it: nothing reached but its published details. */
+  const listing = (ref: string, over: Partial<DnaVideoInput> = {}): DnaVideoInput => video(ref, { availability: unseen, ...over });
+  const stored = async (ref: string) => (await db.query<{ format: string | null; format_basis: string; sample_reasons: string[]; analysis_status: string; measurements: unknown; excluded_at: unknown; version: number }>(
+    `select format, format_basis, sample_reasons, analysis_status, measurements, excluded_at, version from public.editing_dna_videos where workspace_id = $1 and source_ref = $2`, [ws, ref])).rows;
+
   it("creates a row for a new post and never overwrites what was already read from an old one", async () => {
-    const ws = "99999999-1111-4000-8000-00000000000e";
     await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST plan', false)`, [ws, U.B]);
-    const b = brand(U.B, ws, U.B);
-    const first = await planVideo(b, video("TEST-plan", { availability: unseen, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
+    const first = await listVideoForStudy(b(), listing("TEST-plan", { availability: unseen, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
     expect(first.ok && first.data.created).toBe(true);
     // The analysis reads the file.
-    const read = await saveVideo(b, video("TEST-plan", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, fingerprint: "TESTfp-plan-0123456789", measurements: { durationSec: 14, cutTimes: [3, 8], cuts: 2 }, observations: [{ fromSec: 0, toSec: 3, kind: "shot", text: "TEST opening shot", basis: "measured" }], cost: { vision: 0.02 }, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
+    const read = await saveVideo(b(), video("TEST-plan", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, fingerprint: "TESTfp-plan-0123456789", measurements: { durationSec: 14, cutTimes: [3, 8], cuts: 2 }, observations: [{ fromSec: 0, toSec: 3, kind: "shot", text: "TEST opening shot", basis: "measured" }], cost: { vision: 0.02 }, metrics: { views: 100 }, metricsAt: NOW, sampleReasons: ["recent"] }));
     expect(read.ok).toBe(true);
     // The next sample lists the same post again, with new numbers and a new reason.
-    const again = await planVideo(b, video("TEST-plan", { availability: unseen, metrics: { views: 450 }, metricsAt: NOW, sampleReasons: ["typical"], performance: "typical" }));
+    const again = await listVideoForStudy(b(), listing("TEST-plan", { availability: unseen, metrics: { views: 450 }, metricsAt: NOW, sampleReasons: ["typical"], performance: "typical" }));
     if (!again.ok) throw new Error(again.error);
     expect(again.data.created).toBe(false);
     expect(again.data.metrics.views).toBe(450);
@@ -429,50 +460,190 @@ describe("listing a video for study", () => {
     expect(again.data.measurements).toEqual({ durationSec: 14, cutTimes: [3, 8], cuts: 2 });
     expect(again.data.observations).toHaveLength(1);
     expect(again.data.cost).toEqual({ vision: 0.02 });
+    // A listing that brings no numbers leaves the stored ones and their date alone.
+    const bare = await listVideoForStudy(b(), listing("TEST-plan", { availability: unseen }));
+    expect(bare.ok && [bare.data.metrics.views, bare.data.metricsAt]).toEqual([450, NOW]);
   });
 
   it("keeps the customer's own marks: a kind they set, a favourite, an exclusion", async () => {
-    const ws = "99999999-1111-4000-8000-00000000000e";
-    const b = brand(U.B, ws, U.B);
-    const v = await saveVideo(b, video("TEST-marks", { format: "TEST offer of the week", formatBasis: "customer", sampleReasons: ["customer_favorite"] }));
+    const v = await saveVideo(b(), video("TEST-marks", { format: "TEST offer of the week", formatBasis: "customer", sampleReasons: ["customer_favorite", "recent"] }));
     if (!v.ok) throw new Error("setup");
-    await setVideoExcluded(b, v.data.id, true);
-    const listed = await planVideo(b, video("TEST-marks", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["recent"] }));
+    await setVideoExcluded(b(), v.data.id, true);
+    for (const again of [listing("TEST-marks", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["typical"] }), listing("TEST-marks")]) {
+      const listed = await listVideoForStudy(b(), again);
+      if (!listed.ok) throw new Error(listed.error);
+      expect([listed.data.format, listed.data.formatBasis]).toEqual(["TEST offer of the week", "customer"]);
+      expect(listed.data.sampleReasons).toContain("customer_favorite");
+      expect(listed.data.sampleReasons).not.toContain("recent");
+      expect(listed.data.excludedAt).not.toBeNull();
+    }
+  });
+
+  it("never marks anything as the customer's: not a kind, not a favourite", async () => {
+    // A kind marked as the customer's is refused outright, on a new post and on an old one, and nothing is written.
+    for (const ref of ["TEST-claim-new", "TEST-marks"]) {
+      const before = await stored(ref);
+      const claimed = await listVideoForStudy(b(), listing(ref, { format: "TEST claimed", formatBasis: "customer" }));
+      expect(claimed.ok).toBe(false);
+      if (!claimed.ok) expect([claimed.code, claimed.error]).toEqual(["invalid", KIND_IS_THE_CUSTOMERS]);
+      expect(await stored(ref)).toEqual(before);
+    }
+    // Nor does a listing carry anything read from a file: each of these is refused whole, new post or old.
+    for (const ref of ["TEST-claim-new", "TEST-marks"]) {
+      const before = await stored(ref);
+      for (const over of [
+        { availability: seen }, { availability: { ...unseen, audio: true } }, { availability: { ...unseen, transcript: true } },
+        { fingerprint: "TESTfp-listing-0123456789" }, { analysisStatus: "completed" as const }, { analysisVersion: 1 }, { analyzedAt: NOW },
+        { measurements: { durationSec: 9 } }, { cost: { vision: 0.01 } },
+        { availability: { ...unseen, audio: true }, characteristics: { audio: { energy: "high" as const } } },
+        { availability: { ...unseen, audio: true }, observations: [{ fromSec: 0, toSec: 1, kind: "music" as const, text: "TEST music", basis: "described" as const }] },
+      ]) {
+        const r = await listVideoForStudy(b(), listing(ref, over));
+        expect(r.ok, JSON.stringify(over)).toBe(false);
+        if (!r.ok) expect(r.error, JSON.stringify(over)).toBe(LISTING_HOLDS_NO_READING);
+      }
+      expect(await stored(ref)).toEqual(before);
+    }
+    // A favourite named by a listing is not one: on a new post it is not stored, on an old one it is not added.
+    const fresh = await listVideoForStudy(b(), listing("TEST-notfav", { sampleReasons: ["customer_favorite", "customer_added", "recent"] }));
+    expect(fresh.ok && fresh.data.sampleReasons).toEqual(["recent"]);
+    const again = await listVideoForStudy(b(), listing("TEST-notfav", { sampleReasons: ["customer_favorite", "typical"] }));
+    expect(again.ok && again.data.sampleReasons).toEqual(["typical"]);
+  });
+
+  it("a kind SOCIA only observed follows the read: replaced by a newer one and withdrawn when the read no longer names it", async () => {
+    const o = await listVideoForStudy(b(), listing("TEST-kind", { format: "TEST talking", formatBasis: "observed" }));
+    expect(o.ok && [o.data.format, o.data.formatBasis]).toEqual(["TEST talking", "observed"]);
+    const o2 = await listVideoForStudy(b(), listing("TEST-kind", { format: "TEST making of", formatBasis: "observed" }));
+    expect(o2.ok && [o2.data.format, o2.data.formatBasis]).toEqual(["TEST making of", "observed"]);
+    const blank = await listVideoForStudy(b(), listing("TEST-kind", {}));
+    expect(blank.ok && [blank.data.format, blank.data.formatBasis]).toEqual([null, "unknown"]);
+  });
+
+  it("a mark the customer sets between the read and the write is not overwritten", async () => {
+    const made = await listVideoForStudy(b(), listing("TEST-race", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["recent"] }));
+    if (!made.ok) throw new Error("setup");
+    // While the listing is between its read and its write, the customer names the kind, marks a favourite and excludes the video.
+    const customer = () => db.query(`update public.editing_dna_videos set format = 'TEST theirs', format_basis = 'customer', sample_reasons = array['customer_favorite']::text[], excluded_at = now(), excluded_by = $2 where id = $1`, [made.data.id, U.B]);
+    const racing = { ...b(), client: interleaved("update", customer) };
+    const listed = await listVideoForStudy(racing, listing("TEST-race", { format: "TEST making of", formatBasis: "observed", sampleReasons: ["typical"], metrics: { views: 9 }, metricsAt: NOW }));
     if (!listed.ok) throw new Error(listed.error);
-    expect([listed.data.format, listed.data.formatBasis]).toEqual(["TEST offer of the week", "customer"]);
-    expect(listed.data.sampleReasons).toEqual(expect.arrayContaining(["customer_favorite", "recent"]));
+    expect([listed.data.format, listed.data.formatBasis]).toEqual(["TEST theirs", "customer"]);
+    expect(listed.data.sampleReasons).toEqual(["customer_favorite", "typical"]);
     expect(listed.data.excludedAt).not.toBeNull();
-    // An observed kind may be replaced by another observed one, and by the customer's.
-    const o = await planVideo(b, video("TEST-kind", { format: "TEST talking", formatBasis: "observed" }));
-    const o2 = await planVideo(b, video("TEST-kind", { format: "TEST making of", formatBasis: "observed" }));
-    const c = await planVideo(b, video("TEST-kind", { format: "TEST behind the counter", formatBasis: "customer" }));
-    expect(o.ok && o2.ok && o2.data.format).toBe("TEST making of");
-    expect(c.ok && [c.data.format, c.data.formatBasis]).toEqual(["TEST behind the counter", "customer"]);
-    // A later sample that knows no kind leaves the kind alone rather than blanking it.
-    const blank = await planVideo(b, video("TEST-kind", {}));
-    expect(blank.ok && blank.data.format).toBe("TEST behind the counter");
+    // The listing's own part still landed, on top of the customer's write.
+    expect(listed.data.metrics.views).toBe(9);
+    expect(listed.data.version).toBe(made.data.version + 2);
+  });
+
+  it("a row the analyser makes between the look and the insert is kept whole, and only refreshed", async () => {
+    const analyser = () => saveVideo(b(), video("TEST-race-new", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, fingerprint: "TESTfp-race-0123456789", measurements: { durationSec: 9, cutTimes: [4], cuts: 1 }, cost: { vision: 0.01 }, sampleReasons: ["recent"] }));
+    const racing = { ...b(), client: interleaved("upsert", analyser) };
+    const listed = await listVideoForStudy(racing, listing("TEST-race-new", { availability: unseen, sampleReasons: ["typical"], metrics: { views: 3 }, metricsAt: NOW }));
+    if (!listed.ok) throw new Error(listed.error);
+    expect(listed.data.created).toBe(false);
+    expect(listed.data.analysisStatus).toBe("completed");
+    expect(listed.data.access).toBe("audiovisual");
+    expect(listed.data.fingerprint).toBe("TESTfp-race-0123456789");
+    expect(listed.data.measurements).toEqual({ durationSec: 9, cutTimes: [4], cuts: 1 });
+    expect(listed.data.cost).toEqual({ vision: 0.01 });
+    expect(listed.data.sampleReasons).toEqual(["typical"]);
+    expect(await stored("TEST-race-new")).toHaveLength(1);
+  });
+
+  it("a row that keeps changing under it is given up on, with nothing overwritten", async () => {
+    const made = await listVideoForStudy(b(), listing("TEST-busy", { sampleReasons: ["recent"] }));
+    if (!made.ok) throw new Error("setup");
+    let n = 0;
+    const other = () => db.query(`update public.editing_dna_videos set label = $2 where id = $1`, [made.data.id, `TEST busy ${++n}`]);
+    const busy = await listVideoForStudy({ ...b(), client: interleaved("update", other, 99) }, listing("TEST-busy", { sampleReasons: ["typical"], format: "TEST talking", formatBasis: "observed" }));
+    expect(busy.ok).toBe(false);
+    if (!busy.ok) expect(busy.error).toBe(LISTING_BUSY);
+    expect(n).toBe(4);
+    const row = (await stored("TEST-busy"))[0];
+    expect([row.sample_reasons, row.format]).toEqual([["recent"], null]);
   });
 
   it("a whole sample is listed for the brand it was made for and no other", async () => {
-    const ws = "99999999-1111-4000-8000-00000000000e";
-    const b = brand(U.B, ws, U.B);
     const media = Array.from({ length: 12 }, (_, i) => ({ id: `TEST-s${i}`, media_type: "VIDEO", media_product_type: "REELS", timestamp: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(), media_url: "https://scontent.cdninstagram.com/v/TEST.mp4", like_count: 10 + i, comments_count: 1, insights: { views: 500 + i * 10 } }));
-    const have = await listVideos(b);
+    const have = await listVideos(b());
     if (!have.ok) throw new Error("setup");
-    const plan = planSample({ instagram: media, existing: have.data }, new Date(NOW));
-    for (const v of plan.videos) expect((await planVideo(b, { ...v, isSynthetic: true })).ok, v.sourceRef).toBe(true);
-    expect((await updateProfile(b, { sampling: plan.record })).ok).toBe(true);
-    const mine = await listVideos(b, { origin: "connected" });
-    expect(mine.ok && plan.videos.every((v) => mine.data.some((r) => r.sourceRef === v.sourceRef))).toBe(true);
+    const plan = planSample({ instagram: { media, collectedAt: NOW }, existing: have.data });
+    for (const v of plan.videos) expect((await listVideoForStudy(b(), { ...v, isSynthetic: true })).ok, v.sourceRef).toBe(true);
+    expect((await updateProfile(b(), { sampling: plan.record })).ok).toBe(true);
+    const mine = await listVideos(b(), { origin: "connected" });
+    expect(mine.ok && plan.videos.every((v) => mine.data.some((r) => r.sourceRef === v.sourceRef && r.metricsAt === NOW))).toBe(true);
     expect((await db.query(`select 1 from public.editing_dna_videos where source_ref like 'TEST-s%' and workspace_id <> $1`, [ws])).rows).toEqual([]);
-    const p = await getProfile(b);
-    expect(p.ok && p.data?.sampling.considered).toBe(12);
+    const p = await getProfile(b());
+    expect(p.ok && [p.data?.sampling.considered, p.data?.sampling.chosenTotal]).toEqual([12, 12]);
     // Listing through another brand's context writes to that brand, never to this one: the row count here is unchanged.
     const n = (await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id = $1`, [ws])).rows[0];
-    expect((await planVideo(brand(U.A, W.WA), { ...plan.videos[0], isSynthetic: true })).ok).toBe(true);
+    expect((await listVideoForStudy(brand(U.A, W.WA), { ...plan.videos[0], isSynthetic: true })).ok).toBe(true);
     expect((await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id = $1`, [ws])).rows[0]).toEqual(n);
     await db.query(`delete from public.workspaces where id = $1`, [ws]);
   });
+});
+
+describe("a brand with more videos than one request returns", () => {
+  const ws = "99999999-1111-4000-8000-0000000000f0";
+  const b = () => brand(U.B, ws, U.B);
+  const fp = "TESTfp-old-file-0123456789";
+  const many = (from: number, to: number) => db.query(
+    `insert into public.editing_dna_videos (user_id, workspace_id, origin, platform, source_ref, published_at, is_synthetic)
+     select $2, $1, 'connected', 'instagram', 'TEST-bulk-' || lpad(i::text, 6, '0'), timestamptz '2026-01-01' + (i || ' minutes')::interval, true from generate_series($3::int, $4::int) i`, [ws, U.B, from, to]);
+
+  it("is read whole: every row is listed, and a file excluded long ago stays out however many newer rows there are", async () => {
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST large', false)`, [ws, U.B]);
+    // The oldest post holds file F and the customer excluded it. 1,205 newer rows follow, then an upload of F.
+    const old = await saveVideo(b(), video("TEST-old", { fingerprint: fp, publishedAt: "2020-01-01T00:00:00.000Z", analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, sampleReasons: ["customer_favorite"] }));
+    if (!old.ok) throw new Error("setup");
+    await setVideoExcluded(b(), old.data.id, true);
+    await many(1, 1205);
+    const upload = await saveVideo(b(), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
+    expect(upload.ok).toBe(true);
+
+    const all = await listVideos(b());
+    if (!all.ok) throw new Error(all.error);
+    expect(all.data).toHaveLength(1207);
+    expect(new Set(all.data.map((v) => v.id)).size).toBe(1207);
+    // Newest post first, the dated ones before the undated, the same order every time.
+    expect(all.data[0].sourceRef).toBe("TEST-bulk-001205");
+    expect(all.data[1205].sourceRef).toBe("TEST-old");
+    expect(all.data[1206].sourceRef).toBe("upload:" + fp);
+    expect((await listVideos(b())).ok && all.data.map((v) => v.id)).toEqual(all.data.map((v) => v.id));
+    expect((await listVideos(b(), { origin: "own_upload" })).ok).toBe(true);
+
+    const counted = await evidenceVideos(b());
+    if (!counted.ok) throw new Error(counted.error);
+    expect(counted.data).toHaveLength(1205);
+    expect(counted.data.some((v) => v.fingerprint === fp)).toBe(false);
+    // The marks the next sample needs are all there, the oldest row's included.
+    expect(all.data.find((v) => v.sourceRef === "TEST-old")?.sampleReasons).toEqual(["customer_favorite"]);
+  }, 120_000);
+
+  it("is not confirmed on the strength of a file the customer excluded", async () => {
+    // Two rows were read, and both hold the excluded file; the 1,205 others were only listed.
+    await updateProfile(b(), { analysisStatus: "completed", analysisFinishedAt: NOW });
+    const refused = await confirmProfile(b());
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toBe(NOTHING_TO_CONFIRM);
+    // One row read far down the list, past any single request, is enough.
+    await db.query(`update public.editing_dna_videos set analysis_status = 'partial' where workspace_id = $1 and source_ref = 'TEST-bulk-000003'`, [ws]);
+    expect((await confirmProfile(b())).ok).toBe(true);
+  }, 120_000);
+
+  it("past the most SOCIA reads at once, the read fails and says so; it never returns a part as the whole", async () => {
+    await many(1206, MAX_BRAND_VIDEOS);
+    for (const r of [await listVideos(b()), await evidenceVideos(b())]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect([r.code, r.error]).toEqual(["db", TOO_MANY_VIDEOS]);
+    }
+    await clearConfirmation(b());
+    const c = await confirmProfile(b());
+    expect(c.ok).toBe(false);
+    if (!c.ok) expect(c.error).toBe(TOO_MANY_VIDEOS);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+  }, 300_000);
 });
 
 describe("excluding a video", () => {
