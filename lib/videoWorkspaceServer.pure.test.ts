@@ -29,6 +29,10 @@ describe("the shared pool, filtered by the idea", () => {
   it("keeps only Reels whose caption names two of the idea's words, as whole words", () => {
     expect(poolForIdea(pool, ["app", "saas", "building", "mrr"]).map((r) => r.title ?? r.line)).toEqual(["Day 3 of building my app", "My SaaS app hit $1k MRR"]);
   });
+  it("matches whole words only, symbols included", () => {
+    expect(poolForIdea([{ title: "Happy apple season, approach", line: null }], ["app", "season"])).toEqual([]);
+    expect(poolForIdea([{ title: "How I hit $10k with my app", line: null }], ["$10k", "app"])).toHaveLength(1);
+  });
   it("never lets general words alone bring a Reel in", () => {
     expect(poolForIdea(pool, ["daily", "progress", "update", "app"])).toEqual([]);
   });

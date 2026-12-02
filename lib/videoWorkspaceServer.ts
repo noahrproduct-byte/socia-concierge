@@ -60,6 +60,8 @@ const OWN_MAX = 40;
 const INSPIRATION_MAX = 3;
 /** The longest a research may run before it stops and gives the credit back (the route allows 300 s). */
 const RESEARCH_BUDGET_MS = 240_000;
+/** Videos that did well a "What did well" lesson must rest on, at least. */
+const RESULTS_FROM = 2;
 /** Reels from the accounts SOCIA reads for other brands, kept only when their caption shares a word with the idea. */
 const POOL_MAX = 25;
 
@@ -116,7 +118,8 @@ const GENERAL = new Set(["challenge", "progress", "daily", "business", "update",
 export function poolForIdea<T extends { title: string | null; line: string | null }>(pool: T[], keywords: string[], max = POOL_MAX): T[] {
   const words = [...new Set(keywords.map((k) => k.toLowerCase().trim()).filter((k) => k.length >= 3 && !GENERAL.has(k)))];
   if (words.length < 2) return [];
-  const res = words.map((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"));
+  // Whole words: "app" is not "apple"; a word starting or ending with a symbol ("$10k") is bounded by what isn't a letter or digit.
+  const res = words.map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu"));
   return pool.filter((r) => { const t = `${r.title ?? ""} ${r.line ?? ""}`; return res.filter((re) => re.test(t)).length >= 2; }).slice(0, max);
 }
 
@@ -148,8 +151,8 @@ const UNDERSTAND_SCHEMA = {
   required: ["dims", "youtube", "instagram", "keywords"],
 } as const;
 
-async function understand(ownerId: string, idea: string, account: string): Promise<IdeaRead> {
-  const out = await callJson(ownerId, "video_workspace_research", UNDERSTAND_SYSTEM, UNDERSTAND_SCHEMA, `${account}\n\nTheir idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, 1200, FAST_MODEL, "low");
+async function understand(ownerId: string, idea: string, account: string, signal?: AbortSignal): Promise<IdeaRead> {
+  const out = await callJson(ownerId, "video_workspace_research", UNDERSTAND_SYSTEM, UNDERSTAND_SCHEMA, `${account}\n\nTheir idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, 1200, FAST_MODEL, "low", signal);
   const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n) : []);
   const d = (out?.dims ?? {}) as Record<string, unknown>;
   return {
@@ -164,12 +167,19 @@ async function understand(ownerId: string, idea: string, account: string): Promi
 async function candidates(client: Supa, viewerId: string, ownerId: string, read: IdeaRead, stage: (s: string) => void): Promise<{ list: Candidate[]; sources: WsSources }> {
   const missed: string[] = [];
   // The shared quotas: a research over a limit goes on without that source and says so.
-  const allowed = async (own: string, ownMax: number, all: string, allMax: number, window: number) =>
-    (await rateHit(`user:${ownerId}:${own}`, 86400, ownMax).catch(() => "unavailable" as const)) === "ok" && (await rateHit(all, window, allMax).catch(() => "unavailable" as const)) === "ok";
-  const ytOk = ytConfigured() && (await allowed("vw_youtube", YT_PER_OWNER_DAY, "global:vw_youtube", YT_ALL_DAY, 86400));
-  const igOk = read.instagram.length > 0 && (await allowed("vw_instagram", IG_PER_OWNER_DAY, "global:vw_instagram", IG_ALL_HOUR, 3600));
-  if (ytConfigured() && !ytOk) missed.push("YouTube search has reached its limit for today, so this research used the other sources.");
-  if (read.instagram.length && !igOk) missed.push("Reading Instagram accounts by name has reached its limit for now.");
+  // SOCIA's own count first, so a refusal there never spends one of the customer's.
+  const allowed = async (own: string, ownMax: number, all: string, allMax: number, window: number): Promise<"ok" | "limited" | "unavailable"> => {
+    const g = await rateHit(all, window, allMax).catch(() => "unavailable" as const);
+    if (g !== "ok") return g;
+    return rateHit(`user:${ownerId}:${own}`, 86400, ownMax).catch(() => "unavailable" as const);
+  };
+  const said = (r: "ok" | "limited" | "unavailable", source: string, limit: string) =>
+    r === "limited" ? `${source} has reached ${limit}, so this research used the other sources.` : r === "unavailable" ? `${source} couldn't be checked just now, so this research used the other sources.` : null;
+  const ytGate = ytConfigured() ? await allowed("vw_youtube", YT_PER_OWNER_DAY, "global:vw_youtube", YT_ALL_DAY, 86400) : "unavailable";
+  const igr = read.instagram.length > 0 ? await allowed("vw_instagram", IG_PER_OWNER_DAY, "global:vw_instagram", IG_ALL_HOUR, 3600) : "ok";
+  const ytOk = ytConfigured() && ytGate === "ok", igOk = read.instagram.length > 0 && igr === "ok";
+  if (ytConfigured()) { const m = said(ytGate, "YouTube search", "its limit for today"); if (m) missed.push(m); }
+  if (read.instagram.length) { const m = said(igr, "Reading Instagram accounts by name", "its limit for now"); if (m) missed.push(m); }
   const doing = [ytOk ? `searching YouTube Shorts (${read.youtube.length} search${read.youtube.length === 1 ? "" : "es"})` : null, igOk ? `reading ${read.instagram.length} Instagram account${read.instagram.length === 1 ? "" : "s"}` : null, "reading the Reels SOCIA follows for you"].filter(Boolean).join(", ");
   stage(doing.charAt(0).toUpperCase() + doing.slice(1));
   const [discover, shorts, igAll, pool, mine] = await Promise.all([
@@ -226,7 +236,7 @@ const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping 
 Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
 
 "refs": up to 10 videos, most relevant first. Relevance comes before performance: a video counts as "direct" only when it matches the idea on subject and audience as well as format or story (a founder's day 1 of a build-in-public series for an app idea, not a progress update about something else). A video from another field may be picked only as "inspiration" for one technique you name in "technique"; at most 3 of those. Never pick a video just because it did well. Fewer, or none, is right when nothing is close. For each: its id, "kind", "technique" ("" for direct), "why" (one sentence: how it matches the idea), "effective" (one sentence: what appears to make it work, from its caption, title and numbers only, worded as a reading, for example "Its title names the day and the target"), "adapt" (two short actions written to "you").
-"learned": what the chosen videos' captions, titles and numbers show, for 3 to 5 of these areas: hook (how the title or first line opens), story (what the caption says the video covers), series (numbering or a repeating format), ending (the ask in the caption), results (which kind did well against the creator's usual). Each: "area", "insight" (under 12 words, about what the captions, titles or numbers show; never about footage, editing or sound, which you haven't seen), "apply" (under 18 words: how you use it in your video), "refKeys" (the ids it is read from, at least one). Only areas the videos actually show; none when nothing was picked.
+"learned": what the chosen videos' captions, titles and numbers show, for 3 to 5 of these areas: hook (how the title or first line opens), story (what the caption says the video covers), series (numbering or a repeating format), ending (the ask in the caption), results (only from videos marked "did well", and only when at least two of them share what you name; never a cause, only what they have in common). Each: "area", "insight" (under 12 words, about what the captions, titles or numbers show; never about footage, editing or sound, which you haven't seen), "apply" (under 18 words: how you use it in your video), "refKeys" (the ids it is read from, at least one). Only areas the videos actually show; none when nothing was picked.
 "directions": exactly three genuinely different ways to make the video (for example a direct talking update, a cinematic story, a fast faceless log), each with an id (A, B, C), a short title, "concept" (one sentence), "why" (one sentence on why it suits this idea and this business), "refKeys" (ids it builds on), "recommended" true for exactly one, and "segments": the whole video left to right, 3 to 6 parts, each with a "title" (one to three words, such as Hook, The plan, Today's work, The goal, Call to action), "from" and "to" in seconds (contiguous, starting at 0, the total suiting the idea), "footage" (what is seen, under 12 words), "edit" (the editing for that part, under 12 words, for example "Talking head, slight punch in, word-synced captions") and "text" (the on-screen words, or ""). Each direction's structure follows from its own approach and this idea: never the same parts in the same order for all three, and never a fixed formula.
 "note": one plain sentence when few or no videos matched, else "".
 Write plainly, no dashes, no hype, no promise of views. Never invent facts, numbers or results about the business.`;
@@ -255,9 +265,9 @@ const DETAILS_SCHEMA = {
   required: ["segments"],
 } as const;
 
-async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, maxTokens: number, model = MODEL, effort: "low" | "medium" | "high" = "medium"): Promise<Record<string, unknown> | null> {
+async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, maxTokens: number, model = MODEL, effort: "low" | "medium" | "high" = "medium", signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = await anthropic.messages.stream({ model, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, effort) }, messages: [{ role: "user", content: user }] } as any).finalMessage();
+  const res = await anthropic.messages.stream({ model, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, effort) }, messages: [{ role: "user", content: user }] } as any, signal ? { signal } : undefined).finalMessage();
   recordAiUsage(ownerId, feature, res);
   // A cut-off answer is not half an answer.
   if (res.stop_reason === "max_tokens") return null;
@@ -268,7 +278,7 @@ async function callJson(ownerId: string, feature: "video_workspace_research" | "
 const fmt = (n: number | null | undefined) => (n == null ? "unknown" : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
 
 /** The details of one direction's segments, written by the faster model; the timeline stands without them if this fails. */
-async function segmentDetails(ownerId: string, account: string, idea: string, dims: string, d: WsDirection, refs: WsRef[]): Promise<WsDirection> {
+async function segmentDetails(ownerId: string, account: string, idea: string, dims: string, d: WsDirection, refs: WsRef[], signal?: AbortSignal): Promise<WsDirection> {
   const used = refs.filter((r) => d.refKeys.includes(r.key));
   const user = [
     account, `Their idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, dims,
@@ -276,7 +286,7 @@ async function segmentDetails(ownerId: string, account: string, idea: string, di
     `The timeline:\n${d.segments.map((g, i) => `${i} | ${g.title} | ${g.from} to ${g.to} s | seen: ${g.footage} | edit: ${g.edit}${g.text ? ` | on screen: "${g.text}"` : ""}`).join("\n")}`,
     used.length ? `Reference videos it builds on (captions only):\n${used.map((r) => `- ${r.creator}: "${(r.caption ?? "").slice(0, 120)}"`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
-  const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, 2500, FAST_MODEL, "low").catch(() => null);
+  const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, 2500, FAST_MODEL, "low", signal).catch(() => null);
   const rows = Array.isArray(out?.segments) ? (out!.segments as Record<string, unknown>[]) : [];
   const segments = sanitizeSegments(d.segments.map((g, i) => ({ ...g, details: rows.find((r) => r.index === i) ?? null })));
   return { ...d, segments };
@@ -284,23 +294,25 @@ async function segmentDetails(ownerId: string, account: string, idea: string, di
 
 /** Stage 1: the real videos that match the idea, what they suggest, and three timelines to make it. */
 export async function researchIdea(args: ResearchArgs): Promise<WsResearch> {
+  // Past the budget the research stops, its model calls are cancelled, and the route gives the credit back.
+  const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("SOCIA couldn't finish this research in time. Nothing was counted; try again.")), RESEARCH_BUDGET_MS); });
-  try { return await Promise.race([research(args), late]); } finally { clearTimeout(timer); }
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => { stop.abort(); no(new Error("SOCIA couldn't finish this research in time. Nothing was counted; try again.")); }, RESEARCH_BUDGET_MS); });
+  try { return await Promise.race([research(args, stop.signal), late]); } finally { clearTimeout(timer); }
 }
 
 type ResearchArgs = { client: Supa; viewerId: string; ownerId: string; idea: string; account: string; onStage?: (stage: string) => void };
 
-async function research(args: ResearchArgs): Promise<WsResearch> {
+async function research(args: ResearchArgs, signal: AbortSignal): Promise<WsResearch> {
   const stage = args.onStage ?? (() => {});
   stage("Reading your idea");
-  const read = await understand(args.ownerId, args.idea, args.account);
+  const read = await understand(args.ownerId, args.idea, args.account, signal);
   const dims = `What the idea is, read on each dimension:\n${Object.entries(read.dims).filter(([, v]) => v).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`;
   const { list: cands, sources } = await candidates(args.client, args.viewerId, args.ownerId, read, stage);
   stage(`Choosing the closest of ${cands.length} videos and laying out three timelines`);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
   const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
-  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 12000);
+  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 12000, MODEL, "medium", signal);
   if (out == null) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
@@ -323,6 +335,9 @@ async function research(args: ResearchArgs): Promise<WsResearch> {
   const refKeys = new Set(refs.map((r) => r.key));
   const learned = (Array.isArray(out?.learned) ? out!.learned as Record<string, unknown>[] : [])
     .map((l) => sanitizeLesson({ ...l, refKeys: toKeys(l.refKeys) }, refKeys)).filter((l): l is WsLesson => l != null && l.refKeys.length > 0)
+    // "What did well" stands only on at least two videos that did well against their usual (anti-slop 7: enough observations).
+    .map((l) => (l.area === "results" ? { ...l, refKeys: l.refKeys.filter((k) => { const r = refs.find((x) => x.key === k); return r != null && provenRef(r); }) } : l))
+    .filter((l) => l.area !== "results" || l.refKeys.length >= RESULTS_FROM)
     .filter((l, i, a) => a.findIndex((x) => x.area === l.area) === i);
   const outline = (Array.isArray(out?.directions) ? out!.directions as Record<string, unknown>[] : [])
     .map((d, i) => sanitizeDirection({ ...d, refKeys: toKeys(d.refKeys) }, i, refKeys))
@@ -331,7 +346,7 @@ async function research(args: ResearchArgs): Promise<WsResearch> {
   if (outline.filter((d) => d.recommended).length > 1) outline.forEach((d, i) => { d.recommended = i === outline.findIndex((x) => x.recommended); });
   if (!outline.length) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
   stage("Writing what to film, say and edit in each part");
-  const directions = await Promise.all(outline.map((d) => segmentDetails(args.ownerId, args.account, args.idea, dims, d, refs).catch(() => d)));
+  const directions = await Promise.all(outline.map((d) => segmentDetails(args.ownerId, args.account, args.idea, dims, d, refs, signal).catch(() => d)));
   const note = typeof out?.note === "string" && out.note.trim() ? out.note.trim().slice(0, 240) : refs.length ? null : "SOCIA didn't find videos close enough to this idea, so the directions build on your idea alone.";
   return { refs, learned, directions, note, sources };
 }

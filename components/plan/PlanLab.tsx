@@ -74,7 +74,7 @@ const research = {
     { area: "story", insight: "Captions cover one day's change, not the whole journey.", apply: "Show only what changed today.", refKeys: ["r4"] },
     { area: "series", insight: "Every title carries the day count.", apply: "Keep the same opening line each day.", refKeys: ["r1", "r3"] },
     { area: "ending", insight: "Captions ask viewers to follow for tomorrow.", apply: "End on Day 2 tomorrow.", refKeys: ["r2"] },
-    { area: "results", insight: "Numbered challenge videos did best against their usual.", apply: "Lead with the challenge, not the product.", refKeys: ["r1", "r5"] },
+    { area: "results", insight: "Both that did well against their usual name a day count.", apply: "Put the day count in your title too.", refKeys: ["r1", "r5"] },
   ],
   directions: [
     { id: "A", title: "Founder challenge", concept: "A direct update to camera that starts the 30 day challenge and shows today's progress.", why: "A numbered series gives viewers a reason to come back.", refKeys: ["r1", "r2"], recommended: true,

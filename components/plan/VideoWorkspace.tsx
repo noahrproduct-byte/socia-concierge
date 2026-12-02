@@ -117,7 +117,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           }
           if (done) break;
         }
-        if (!j) throw new Error("The research stopped before it finished. Try again; if it was counted, it shows in your credits under Settings, Plan and billing.");
+        if (!j) throw new Error("The research stopped before it finished. Try again; if it was counted, it shows in your credits under Settings, Plan & Billing.");
       }
       if (brandNow.current !== forBrand) return;
       setCachedFor(j.cached === true ? s.idea : null);

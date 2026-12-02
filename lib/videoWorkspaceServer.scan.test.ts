@@ -36,6 +36,10 @@ describe("Help me make a video, research server", () => {
   it("only claims lessons the captions, titles and numbers can show", () => {
     expect(researchPrompt).toMatch(/never about footage, editing or sound, which you haven't seen/);
   });
+  it("lets a What did well lesson stand only on videos that did well", () => {
+    expect(src).toMatch(/l\.area !== "results" \|\| l\.refKeys\.length >= RESULTS_FROM/);
+    expect(src).toMatch(/provenRef\(r\)/);
+  });
   it("never lets the three timelines share one formula", () => {
     expect(researchPrompt).toMatch(/never the same parts in the same order for all three, and never a fixed formula/);
   });
