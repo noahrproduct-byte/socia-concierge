@@ -110,13 +110,36 @@ export function withViewerTokens(v: WsResearch, sign: (video: string) => string 
   return { ...v, refs: v.refs.map((r) => { const t = r.video ? sign(r.video) : null; return t ? { ...r, refToken: t } : { ...r, refToken: null }; }) };
 }
 
-/** One kept research file, read back: null when it is malformed or older than a day. */
+/**
+ * A reference as it comes from outside this code (a browser's request, or a kept research file, which the brand
+ * owner's own browser session could also write): only an https link, every field cut to size, the file link kept only
+ * when it is a platform's own media link. The cover image is the platform's https image or nothing.
+ */
+export function sanitizeRef(v: unknown): WsRef | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (typeof o.url !== "string" || !/^https:\/\//.test(o.url)) return null;
+  const s = (x: unknown, n: number) => (typeof x === "string" ? x.slice(0, n) : "");
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return {
+    key: s(o.key, 400) || o.url.slice(0, 400), url: o.url.slice(0, 400), platform: o.platform === "youtube" ? "youtube" : "instagram", creator: s(o.creator, 80),
+    thumb: typeof o.thumb === "string" && /^https:\/\//.test(o.thumb) ? o.thumb.slice(0, 1000) : null,
+    views: n(o.views), multiplier: n(o.multiplier), basis: s(o.basis, 30), format: s(o.format, 30),
+    caption: s(o.caption, 300) || null, why: s(o.why, 300), adapt: Array.isArray(o.adapt) ? o.adapt.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 160)).slice(0, 3) : [],
+    ...(typeof o.video === "string" && /^https:\/\//.test(o.video) ? { video: o.video.slice(0, 2000) } : {}),
+  };
+}
+
+/** One kept research file, read back and cleaned like anything from outside: null when malformed or older than a day. */
 export function keptResearch(raw: unknown, now: number): WsResearch | null {
   const o = (raw ?? {}) as { at?: unknown; v?: unknown };
   const r = (o.v ?? {}) as Partial<WsResearch>;
   if (typeof o.at !== "string" || !Array.isArray(r.refs) || !Array.isArray(r.directions)) return null;
   if (!(now - Date.parse(o.at) < RESEARCH_TTL_MS)) return null;
-  return { refs: r.refs, directions: r.directions, note: typeof r.note === "string" ? r.note : null };
+  const refs = (r.refs as unknown[]).map(sanitizeRef).filter((x): x is WsRef => x != null).slice(0, 6);
+  const keys = new Set(refs.map((x) => x.key));
+  const directions = (r.directions as unknown[]).map((d, i) => sanitizeDirection(d, i, keys)).filter((d): d is WsDirection => d != null).slice(0, 3);
+  if (!directions.length) return null;
+  return { refs, directions, note: typeof r.note === "string" ? r.note.slice(0, 240) : null };
 }
 
 /** A short stable key for the idea under this brand profile (FNV-1a over the normalised text). */
@@ -158,7 +181,7 @@ export function sanitizeDirection(v: unknown, i: number, refKeys: Set<string>): 
   return {
     id: str(o.id, 8) || String.fromCharCode(65 + i), title, concept,
     hook: str(o.hook, 200), seconds: num(o.seconds, 6, 90, 30), filming: str(o.filming, 300), editing: str(o.editing, 300), why: str(o.why, 300),
-    refKeys: list(o.refKeys, 4, 40).filter((k) => refKeys.has(k)), recommended: o.recommended === true,
+    refKeys: list(o.refKeys, 4, 400).filter((k) => refKeys.has(k)), recommended: o.recommended === true,
   };
 }
 

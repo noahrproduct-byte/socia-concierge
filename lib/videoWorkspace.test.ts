@@ -89,6 +89,17 @@ describe("research kept in storage for a day (P27.1)", () => {
     expect(keptResearch({ at: 3, v }, now)).toBeNull();
     expect(keptResearch(null, now)).toBeNull();
   });
+  it("cleans a kept file like anything from a browser: malformed and unsafe entries never reach the page", () => {
+    const file = { at: new Date(now).toISOString(), v: { refs: [null, { url: "javascript:alert(1)" }, { url: "https://www.youtube.com/shorts/A", thumb: "data:x", video: "http://x", adapt: "no" }], directions: [{ title: "T", concept: "C", refKeys: ["https://www.youtube.com/shorts/A", "bad"] }, null], note: 5 } };
+    const r = keptResearch(file, now)!;
+    expect(r.refs).toHaveLength(1);
+    expect(r.refs[0]).toMatchObject({ url: "https://www.youtube.com/shorts/A", thumb: null, adapt: [] });
+    expect(r.refs[0]).not.toHaveProperty("video");
+    expect(r.directions).toHaveLength(1);
+    expect(r.directions[0].refKeys).toEqual(["https://www.youtube.com/shorts/A"]);
+    expect(r.note).toBeNull();
+    expect(keptResearch({ at: new Date(now).toISOString(), v: { refs: [], directions: [{}] } }, now)).toBeNull();
+  });
   it("prunes the stale and everything beyond the newest few", () => {
     const files = Array.from({ length: RESEARCH_KEEP + 3 }, (_, i) => ({ name: `k${i}.json`, at: new Date(now - i * 60_000).toISOString() }));
     files.push({ name: "old.json", at: new Date(now - RESEARCH_TTL_MS - 1).toISOString() }, { name: "undated.json", at: null as unknown as string });
@@ -98,5 +109,13 @@ describe("research kept in storage for a day (P27.1)", () => {
     expect(drop).toContain(`k${RESEARCH_KEEP + 2}.json`);
     expect(drop).not.toContain("k0.json");
     expect(files.length - drop.length).toBe(RESEARCH_KEEP);
+  });
+});
+
+describe("a direction keeps the references it builds on (P27.1)", () => {
+  it("keeps full-length reference links, which are longer than 40 characters", () => {
+    const key = "https://www.instagram.com/reel/DAbCdEfGhIjKlMnOp/";
+    const d = sanitizeDirection({ title: "T", concept: "C", refKeys: [key] }, 0, new Set([key]));
+    expect(d?.refKeys).toEqual([key]);
   });
 });

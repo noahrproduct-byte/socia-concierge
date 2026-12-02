@@ -6,7 +6,7 @@ import { brandContext } from "@/lib/prompt";
 import { requireUsage } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
 import { AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
-import { isPlanChange, researchKey, sanitizeDirection, sanitizePlan, type WsPlan, type WsRef } from "@/lib/videoWorkspace";
+import { isPlanChange, researchKey, sanitizeDirection, sanitizePlan, sanitizeRef, type WsPlan, type WsRef } from "@/lib/videoWorkspace";
 import { keepResearch, planVideo, researchIdea, savedResearch } from "@/lib/videoWorkspaceServer";
 
 export const runtime = "nodejs";
@@ -21,17 +21,6 @@ export const maxDuration = 120;
 // any server; { fresh: true } researches it again and is counted.
 
 const IDEA_MAX = 800;
-
-function sanitizeRef(v: unknown): WsRef | null {
-  const o = (v ?? {}) as Record<string, unknown>;
-  if (typeof o.url !== "string" || !/^https:\/\//.test(o.url)) return null;
-  const s = (x: unknown, n: number) => (typeof x === "string" ? x.slice(0, n) : "");
-  return {
-    key: s(o.key, 400) || o.url, url: o.url.slice(0, 400), platform: o.platform === "youtube" ? "youtube" : "instagram", creator: s(o.creator, 80), thumb: null,
-    views: typeof o.views === "number" ? o.views : null, multiplier: typeof o.multiplier === "number" ? o.multiplier : null, basis: s(o.basis, 30), format: s(o.format, 30),
-    caption: s(o.caption, 300) || null, why: s(o.why, 300), adapt: Array.isArray(o.adapt) ? o.adapt.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 160)).slice(0, 3) : [],
-  };
-}
 
 export async function POST(req: Request) {
   const supabase = await createClient();

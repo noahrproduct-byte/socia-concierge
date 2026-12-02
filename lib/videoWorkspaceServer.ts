@@ -164,8 +164,10 @@ export async function planVideo(args: {
 
 // ---------------------------------------------------------------------------
 // The research kept for a day in SOCIA's private storage under the brand's own folder (lib/videoWorkspace.ts
-// researchFolder), never on the brand's row. Written by the server only, for any team member of the brand; each
-// reference's file link is signed again for whoever reads it.
+// researchFolder), never on the brand's row. The server writes it for any team member of the brand; the storage rules
+// also let the owner's own browser session write their folder, so what is read back is cleaned like anything from a
+// browser (lib/videoWorkspace.ts keptResearch) and each reference's file link is signed again for whoever reads it,
+// only when it is a platform's own media link.
 
 const researchFile = (ctx: Ctx, key: string) => `${researchFolder(ctx.ownerId, ctx.workspace?.id ?? null)}/${key}.json`;
 
