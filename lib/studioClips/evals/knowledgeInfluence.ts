@@ -14,8 +14,8 @@
 // How the "with" request reaches the real knowledge path without EDITING_KNOWLEDGE: knowledgeFromLoaders (below) makes
 // the calls knowledgeForCut (lib/editingKnowledge/cut.ts) makes inside its switch, its 1.5 s limit and its catch:
 // cutRequest (the package budget CUT_LIMITS.packageChars), retrieveEditingContext, keyWordsRule and contextBlock (the
-// block budget CUT_LIMITS.blockChars), over in-memory loaders holding TEST rows (the real seed techniques, and
-// synthetic references, patterns and preferences). The block goes where a cut puts it (AccountContext.knowledge, read
+// block budget CUT_LIMITS.blockChars), over in-memory loaders holding TEST rows (the real seed techniques, one
+// evaluation-only synthetic technique, EVAL_TECHNIQUES, and synthetic references, patterns and preferences). The block goes where a cut puts it (AccountContext.knowledge, read
 // by opportunityEdl's knowledgeText). No product code changes for this: knowledgeInfluence.test.ts checks for every
 // case that knowledgeForCut itself, switch on, returns the same block byte for byte. With the switch off a cut never
 // reads knowledge, so nothing here changes what a cut sends (opportunityEdl.parity.test.ts, cutKnowledge.wiring.test.ts).
@@ -44,7 +44,7 @@ import { keyWordsRule, personalizeEdl } from "@/lib/editingKnowledge/personalize
 import { retrieveEditingContext, type RetrievalDeps } from "@/lib/editingKnowledge/retrieve";
 import type { BrandPattern } from "@/lib/editingKnowledge/patternStore";
 import type { ContentFormat } from "@/lib/editingKnowledge/style";
-import type { Preference, ReferenceVideo, Technique } from "@/lib/editingKnowledge/types";
+import { techniqueInput, type Preference, type ReferenceVideo, type Technique } from "@/lib/editingKnowledge/types";
 import { WS_A, WS_B, brandAPrefs, brandBPrefs, deps as memoryDeps, ref, seedTechniques, seen } from "@/lib/editingKnowledge/testFixtures";
 import { holds as lineHolds, type Check as LineCheck } from "./creativeProperties";
 import { byLevel, knowledgeLevel, type Level } from "./levels";
@@ -318,7 +318,57 @@ const PATTERNS: Record<string, BrandPattern> = {
     confidence: "medium", limitations: ["TEST: three Reels only"], verifiedAt: "2026-11-25T00:00:00.000Z",
     contradictions: [], explanation: null, explanationBasis: "hypothesis",
   },
+  // Restaurant. An evaluation fixture (synthetic, says TEST, exists only here): competitive guidance that text-heavy
+  // pizza Reels beat their accounts' usual, which the person's "No text on screen" must beat. Noah, 2026-12-01: "Use an
+  // isolated synthetic test fixture."
+  "pattern-eval-fixture-text-on-every-shot": {
+    id: "00000000-0000-4000-9000-000000000002", workspaceId: WS_A, key: "scan:test-eval-fixture-text-on-every-shot", source: "scan", niche: "pizza shop", category: "food_reel", platform: "instagram",
+    technique: "TEST a line of text on every shot", summary: "TEST: pizza Reels that beat their account's usual open on a bold line of text on screen in the first second and keep a line of text over every shot.",
+    characteristics: { notes: ["A line of text is on screen over every shot."] },
+    appliesTo: ["pizza", "restaurant", "food"],
+    evidence: [
+      { url: "https://www.instagram.com/reel/TEST_text_1/", account: "TEST_text_1", platform: "instagram", multiplier: 3.4, views: 52000, basis: "views vs this account's median" },
+      { url: "https://www.instagram.com/reel/TEST_text_2/", account: "TEST_text_2", platform: "instagram", multiplier: 2.6, views: 21000, basis: "views vs this account's median" },
+      { url: "https://www.instagram.com/reel/TEST_text_3/", account: "TEST_text_3", platform: "instagram", multiplier: 2.1, views: 11000, basis: "views vs this account's median" },
+    ],
+    observed: { reels: 3, accounts: 3, measured: 3, medianMultiplier: 2.6 },
+    confidence: "medium", limitations: ["TEST: three Reels only"], verifiedAt: "2026-11-25T00:00:00.000Z",
+    contradictions: [], explanation: null, explanationBasis: "hypothesis",
+  },
 };
+
+/** The id prefix of evaluation-only knowledge: no seeded technique starts with it (knowledgeInfluence.test.ts). */
+export const EVAL_FIXTURE_PREFIX = "eval-fixture-";
+
+/**
+ * Evaluation-only techniques (Noah, 2026-12-01: "Do not change the production knowledge library merely to create this
+ * evaluation. Use an isolated synthetic test fixture."). Synthetic, named TEST, ids under EVAL_FIXTURE_PREFIX so none
+ * can collide with a seeded technique. They exist only here: never in lib/editingKnowledge/seed, any SQL file or
+ * anything the product reads (knowledgeInfluence.test.ts fails if an id appears in the seed or supabase/). The loaders
+ * hold them beside the seed techniques, and retrieval selects them as it selects any technique (made for the request's
+ * format). Built through the store's schema, so they are valid rows.
+ */
+export const EVAL_TECHNIQUES: Technique[] = [
+  {
+    // Plainly calls for on-screen text, with no "Avoid when" that stands down when the person asked for no text: the
+    // conflict in case 1 (conflict-no-text-vs-text-hooks) rests on it.
+    id: "eval-fixture-text-hook-first-frame",
+    name: "TEST open on a text hook",
+    category: "text_hooks" as const,
+    description: "Open on a short line of text on screen from the first frame that tells the viewer what they are about to watch, such as 'Watch this pizza come to life'. Keep it up for the first 2 to 3 s.",
+    purpose: "Give the viewer a reason to stay in the first second.",
+    useCases: ["Food and restaurant videos", "Silent footage where nobody speaks"],
+    avoidCases: [],
+    industries: ["restaurant", "pizza", "food"],
+    formats: ["restaurant" as const],
+    objectives: ["attention"],
+    capabilities: ["text_timing", "text_slot"],
+    evidence: [{ kind: "professional_principle" as const, source: "TEST evaluation fixture (synthetic, not SOCIA knowledge)", ref: "lib/studioClips/evals/knowledgeInfluence.ts EVAL_TECHNIQUES", note: "Written for the instruction-priority evaluation only; never seeded." }],
+    evidenceClass: "professional_principle" as const,
+    confidence: "medium" as const,
+    isSynthetic: true,
+  },
+].map((t) => ({ ...techniqueInput.parse(t), version: 1, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" }));
 
 /**
  * Each brand's confirmed preferences (testFixtures.ts). Restaurant is TEST Brand A: serif lines on a light box, calm
@@ -326,11 +376,16 @@ const PATTERNS: Record<string, BrandPattern> = {
  */
 const BRAND_PREFS: Record<BrandKey, Preference[]> = { restaurant: brandAPrefs(), founder: brandBPrefs() };
 const SEED: Technique[] = seedTechniques();
+/** Every technique a loader can hold: the real seed, then the evaluation-only fixtures. */
+const TECHNIQUES: Technique[] = [...SEED, ...EVAL_TECHNIQUES];
 
-/** Knowledge as the loaders hold it: seed technique ids, reference and pattern ids, and whether the brand's preferences are there. */
+/**
+ * Knowledge as the loaders hold it: technique ids (seed or evaluation fixture; "all" is the whole seed, never a fixture),
+ * reference and pattern ids, and whether the brand's preferences are there.
+ */
 export type Knowledge = { techniques?: string[] | "all"; references?: string[]; patterns?: string[]; brandPrefs?: boolean };
 
-export const KNOWN = { techniques: SEED.map((t) => t.id), references: Object.keys(REFERENCES), patterns: Object.keys(PATTERNS) };
+export const KNOWN = { techniques: TECHNIQUES.map((t) => t.id), references: Object.keys(REFERENCES), patterns: Object.keys(PATTERNS) };
 /** The brand whose library holds a reference or pattern. */
 export const OWNER_OF: Record<string, BrandKey> = Object.fromEntries([
   ...Object.entries(REFERENCES).map(([id, r]) => [id, r.workspaceId === WS_A ? "restaurant" : "founder"]),
@@ -345,7 +400,7 @@ export function loadersFor(brand: BrandKey, base: Knowledge, add: Knowledge | nu
   const patterns = new Set([...(base.patterns ?? []), ...(add?.patterns ?? [])]);
   const d = memoryDeps({
     prefs: base.brandPrefs || add?.brandPrefs ? BRAND_PREFS[brand] : [],
-    techniques: SEED.filter((t) => techniques.has(t.id)),
+    techniques: TECHNIQUES.filter((t) => techniques.has(t.id)),
     refs: [...refs].map((id) => REFERENCES[id]),
   });
   return { ...d, loadPatterns: async () => [...patterns].map((id) => PATTERNS[id]) };
@@ -848,7 +903,7 @@ export function caseProblems(c: KnowledgeCase): string[] {
   const t = c.underTest.techniques === "all" ? [] : c.underTest.techniques ?? [];
   if (c.library === "professional" && (c.underTest.references?.length || c.underTest.patterns?.length)) p("a Library 2 case adds only techniques");
   if (c.library === "competitive" && t.length) p("a Library 3 case adds only references and patterns");
-  for (const id of [...t, ...(Array.isArray(c.base.techniques) ? c.base.techniques : [])]) if (!KNOWN.techniques.includes(id)) p(`no seed technique ${id}`);
+  for (const id of [...t, ...(Array.isArray(c.base.techniques) ? c.base.techniques : [])]) if (!KNOWN.techniques.includes(id)) p(`no seed or evaluation fixture technique ${id}`);
   for (const id of [...(c.underTest.references ?? []), ...(c.base.references ?? [])]) if (!KNOWN.references.includes(id)) p(`no reference ${id}`);
   for (const id of [...(c.underTest.patterns ?? []), ...(c.base.patterns ?? [])]) if (!KNOWN.patterns.includes(id)) p(`no pattern ${id}`);
   for (const id of [...(c.underTest.references ?? []), ...(c.base.references ?? []), ...(c.underTest.patterns ?? []), ...(c.base.patterns ?? [])]) {

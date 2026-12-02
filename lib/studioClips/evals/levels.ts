@@ -1,4 +1,4 @@
-// The order of the paid evaluation runs: Noah's six levels (2026-12-01, P25.5) across the 16 knowledge influence cases
+// The order of the paid evaluation runs: Noah's six levels (2026-12-01, P25.5) across the 17 knowledge influence cases
 // (knowledgeInfluence.cases.ts) and the 38 creative-property cases (creativeProperties.cases.ts). Each runner takes its
 // own cases in this order, so within one run a budget that runs out stops its lower levels first. Across the two
 // runners nothing in code enforces the order: they share one spending guard and ledger (evalRun.ts), but which levels

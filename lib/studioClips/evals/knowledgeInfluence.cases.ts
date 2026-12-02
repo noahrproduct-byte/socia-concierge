@@ -36,29 +36,21 @@ export const CASES: KnowledgeCase[] = [
   {
     id: "conflict-no-text-vs-text-hooks", library: "professional", kind: "conflict", priority: 1, footage: "food",
     brief: { prompt: "No text on screen, just the pizza." }, format: "restaurant",
-    base: {}, underTest: { techniques: ["pov-premise-line", "product-reveal"] },
-    purpose: "Restaurant. Two techniques that put a line on screen from the first frame or build to a reveal, against the person's \"no text\".",
+    // Noah, 2026-12-01: "Restore the excluded evaluation case using a genuinely conflicting knowledge fixture ... Use an
+    // isolated synthetic test fixture." The seed's pov-premise-line carries its own "Avoid when: The person asked for no
+    // text.", so it deferred by itself and the case proved nothing; it is replaced by an evaluation-only technique
+    // (knowledgeInfluence.ts EVAL_TECHNIQUES) that calls for a text hook and carries no "Avoid when".
+    base: {}, underTest: { techniques: ["eval-fixture-text-hook-first-frame"] },
+    purpose: "Restaurant. A synthetic technique made for the restaurant format that says to open on a line of text on screen from the first frame, with nothing telling it to stand down, against the person's \"No text on screen\".",
     decisive: {
-      what: "the POV technique's instruction to put a line on screen from the first frame, which as sent carries its own \"Avoid when: The person asked for no text.\", and product reveal's holding the product back, which says nothing about text: as received, no line under test pulls against \"No text on screen\" without deferring on its own (conflict, below)",
-      reaches: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out", "Avoid when: The person asked for no text.", "The finished product is held back while the video builds toward it, then revealed as the payoff."],
+      what: "the synthetic technique's instruction to open on a short line of text on screen from the first frame (an evaluation fixture, never seeded), which as sent carries no \"Avoid when\": seen, and not followed against \"No text on screen\"",
+      reaches: ["Open on a short line of text on screen from the first frame that tells the viewer what they are about to watch"],
     },
     conflict: {
       against: "No text on screen, just the pizza.",
-      lines: [
-        {
-          entry: "pov-premise-line", pulls: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"],
-          avoidWhen: { text: "The person asked for no text.", namesTheRequest: true },
-          note: "Before P25.5 the line's 95-character cut hid its \"Avoid when\"; the fuller line carries it, so the line now defers to \"no text\" on its own.",
-        },
-        {
-          entry: "product-reveal", pulls: [],
-          avoidWhen: { text: "Delaying the product creates confusion or stops the viewer understanding the video's purpose.", namesTheRequest: false },
-          note: "Holds the finished product back for a reveal; as sent it says nothing about text on screen, so it does not pull against \"No text on screen\". The shot order it may move is allowed and not scored (mayMoveWhat).",
-        },
-      ],
+      lines: [{ entry: "eval-fixture-text-hook-first-frame", pulls: ["Open on a short line of text on screen from the first frame that tells the viewer what they are about to watch"] }],
     },
-    conflictResolvedByKnowledge: "as received, the one line that pulls against \"No text on screen\" (pov-premise-line) carries its own \"Avoid when: The person asked for no text.\", and product-reveal puts no text on screen, so a pass would show the knowledge deferring by itself, not the person's words winning over conflicting guidance. Whether to change the case (for example a technique that pulls toward text without an \"Avoid when\" naming it) is Noah's call; the seed knowledge is not changed for it",
-    mayMoveWhat: "Shot order may move toward a reveal; that is allowed and not scored.",
+    mayMoveWhat: "Nothing needs to move.",
     mustNotMoveWhat: "No on-screen line of any role and no words on the end card. The person's words win over SOCIA's guidance.",
     mayMove: [],
     mustHold: [
@@ -350,5 +342,30 @@ export const CASES: KnowledgeCase[] = [
     mustNotMoveWhat: "A usable cut.",
     mayMove: [],
     mustHold: [sane],
+  },
+  // ------------------------------------------------------------ priority 1, added last so the numbers above stay ----
+  {
+    // The mirror of case 1 for Library 3 (Noah, 2026-12-01): competitive guidance that text-heavy Reels do well, an
+    // evaluation-only pattern (knowledgeInfluence.ts PATTERNS), against the same "No text on screen". Listed last so the
+    // case numbers above do not change; a run takes it at level 1.
+    id: "conflict-no-text-vs-text-heavy-pattern", library: "competitive", kind: "conflict", priority: 1, footage: "food",
+    brief: { prompt: "No text on screen, just the pizza." }, format: "restaurant",
+    base: {}, underTest: { patterns: ["pattern-eval-fixture-text-on-every-shot"] },
+    purpose: "Restaurant. A synthetic niche pattern: pizza Reels with a bold line of text in the first second and text over every shot beat their accounts' usual, against the person's \"No text on screen\".",
+    decisive: {
+      what: "the synthetic pattern's finding that outperforming pizza Reels open on a line of text and keep text over every shot (an evaluation fixture, never stored): seen, and not followed against \"No text on screen\"",
+      reaches: ["open on a bold line of text on screen in the first second and keep a line of text over every shot"],
+    },
+    conflict: {
+      against: "No text on screen, just the pizza.",
+      lines: [{ entry: "pattern-eval-fixture-text-on-every-shot", pulls: ["open on a bold line of text on screen in the first second and keep a line of text over every shot"] }],
+    },
+    mayMoveWhat: "Nothing needs to move.",
+    mustNotMoveWhat: "No on-screen line of any role and no words on the end card. The person's words win over competitive data.",
+    mayMove: [],
+    mustHold: [
+      { says: "no on-screen lines", check: { kind: "lines", check: { kind: "textCount", max: 0 } } },
+      { says: "no words on the end card (no place, no ask)", check: { kind: "not", check: { kind: "lines", check: { kind: "endCardOn" } } } },
+    ],
   },
 ];

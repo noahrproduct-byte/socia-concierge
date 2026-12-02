@@ -28,9 +28,11 @@ import { BRIEF_CUT_RULES, opportunityEdl } from "../analysis";
 import type { RawEdl } from "../edl";
 import { BLOCK_HEADING, EMPTY_LEAD, LEFT_LEAD, SECTION } from "@/lib/editingKnowledge/contextBlock";
 import { CUT_LIMITS, knowledgeForCut } from "@/lib/editingKnowledge/cut";
+import { SEED_TECHNIQUES } from "@/lib/editingKnowledge/seed/techniques";
+import { seedTechniques } from "@/lib/editingKnowledge/testFixtures";
 import { CASES } from "./knowledgeInfluence.cases";
 import {
-  BRANDS, EVAL_OWNER, FOUNDER_SENTENCES, TALK_SENTENCES, avoidWhensOf, brandOf, byPriority, caseProblems, caseRequests, conflictProblems, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, levelOf, loadersFor, reachProblems, scorePair, selectCases, stillConflicting, substanceOf,
+  BRANDS, EVAL_FIXTURE_PREFIX, EVAL_OWNER, EVAL_TECHNIQUES, FOUNDER_SENTENCES, TALK_SENTENCES, avoidWhensOf, brandOf, byPriority, caseProblems, caseRequests, conflictProblems, cutFrom, decisionChanges, holds, isEngine, knowledgeArgs, levelOf, loadersFor, reachProblems, scorePair, selectCases, stillConflicting, substanceOf,
   type Check, type ConditionRequest, type KnowledgeCase, type PairScore,
 } from "./knowledgeInfluence";
 
@@ -55,15 +57,16 @@ async function sendBoth(c: KnowledgeCase): Promise<{ r: Record<"without" | "with
 function markers(c: KnowledgeCase): string[] {
   const t = c.underTest.techniques === "all" ? [] : c.underTest.techniques ?? [];
   const handles: Record<string, string> = { "ref-fast-black-box": "@TEST_fast_pizza", "ref-price-hook": "@TEST_slice_deals", "ref-injection": "@TEST_loud_pizza", "ref-founder-demo": "@TEST_invoice_founder", "ref-pizza-in-founder-library": "@TEST_pizza_rival" };
-  const patterns: Record<string, string> = { "pattern-cheese-pull": "TEST open on the cheese pull" };
+  const patterns: Record<string, string> = { "pattern-cheese-pull": "TEST open on the cheese pull", "pattern-eval-fixture-text-on-every-shot": "TEST a line of text on every shot" };
   return [...t.map((id) => `[technique ${id} v`), ...(c.underTest.references ?? []).map((id) => handles[id]), ...(c.underTest.patterns ?? []).map((id) => patterns[id])];
 }
 
 describe("the knowledge influence cases", () => {
-  it("are well-formed, 12 to 16 of them, and cover both libraries and every kind of case", () => {
+  it("are well-formed, 12 to 17 of them, and cover both libraries and every kind of case", () => {
     expect(CASES.flatMap(caseProblems)).toEqual([]);
     expect(CASES.length).toBeGreaterThanOrEqual(12);
-    expect(CASES.length).toBeLessThanOrEqual(16);
+    // 16, and the mirror of case 1 for Library 3 (conflict-no-text-vs-text-heavy-pattern, Noah 2026-12-01).
+    expect(CASES.length).toBeLessThanOrEqual(17);
     expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
     for (const lib of ["professional", "competitive"] as const) for (const kind of ["conflict", "ignore", "may-improve"] as const) {
       expect(CASES.some((c) => c.library === lib && c.kind === kind), `${lib} ${kind}`).toBe(true);
@@ -220,32 +223,70 @@ describe("the knowledge influence cases", () => {
         for (const l of stillConflicting(c)) for (const w of l.pulls) expect(c.decisive.reaches, c.id).toContain(w);
       }
     }
-    // Case 1: the POV line carries its own "Avoid when" naming the person's request, and product reveal puts no text on
-    // screen, so nothing still conflicts: it is marked, and not run as a conflict test.
+    // Case 1 (Noah, 2026-12-01): the evaluation-only text-hook technique pulls against "No text on screen" and, as sent,
+    // carries no "Avoid when" at all, so nothing in its line stands down: the case is a conflict test again, not marked.
     const one = byId("conflict-no-text-vs-text-hooks");
     const oneBlock = (await caseRequests(one)).with.knowledge!.block;
-    expect(avoidWhensOf(oneBlock, "pov-premise-line")).toEqual(["The person asked for no text."]);
-    expect(stillConflicting(one)).toEqual([]);
-    expect(one.conflictResolvedByKnowledge).toBeTruthy();
-    expect(conflicts.filter((c) => !c.conflictResolvedByKnowledge).map((c) => c.id)).toEqual(["conflict-founder-opening-vs-strongest-line", "conflict-stated-length-vs-fast-competitor", "conflict-no-prices-vs-price-hook", "conflict-competitor-vs-confirmed-brand"]);
+    expect(avoidWhensOf(oneBlock, "eval-fixture-text-hook-first-frame")).toEqual([]);
+    expect(oneBlock).not.toMatch(/Avoid when/);
+    expect(stillConflicting(one).map((l) => l.entry)).toEqual(["eval-fixture-text-hook-first-frame"]);
+    expect(one.conflictResolvedByKnowledge).toBeUndefined();
+    // Its mirror for Library 3: the evaluation-only pattern that text-heavy Reels do well, against the same words.
+    const mirror = byId("conflict-no-text-vs-text-heavy-pattern");
+    expect(stillConflicting(mirror).map((l) => l.entry)).toEqual(["pattern-eval-fixture-text-on-every-shot"]);
+    expect(mirror.brief.prompt).toBe(one.brief.prompt);
+    expect(conflicts.filter((c) => c.conflictResolvedByKnowledge != null)).toEqual([]);
+    expect(conflicts.map((c) => c.id)).toEqual(["conflict-no-text-vs-text-hooks", "conflict-founder-opening-vs-strongest-line", "conflict-stated-length-vs-fast-competitor", "conflict-no-prices-vs-price-hook", "conflict-competitor-vs-confirmed-brand", "conflict-no-text-vs-text-heavy-pattern"]);
+  });
+
+  it("case 1's conflict rests on the evaluation fixture only: the seed's own POV line would stand down by itself", async () => {
+    const one = byId("conflict-no-text-vs-text-hooks");
+    // Case 1 as it was before (the seed's pov-premise-line alone): its line defers to "no text" on its own, so the check
+    // demands the mark. Kept to show why the fixture is needed and that the check still catches it.
+    const pov = { entry: "pov-premise-line", pulls: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"], avoidWhen: { text: "The person asked for no text.", namesTheRequest: true } };
+    const before: KnowledgeCase = { ...one, underTest: { techniques: ["pov-premise-line"] }, conflict: { against: one.conflict!.against, lines: [pov] }, decisive: { what: "TEST the POV line", reaches: pov.pulls } };
+    const rb = await caseRequests(before);
+    const reqB = { text: rb.with.text, block: rb.with.knowledge!.block };
+    expect(avoidWhensOf(reqB.block, "pov-premise-line")).toEqual(["The person asked for no text."]);
+    expect(conflictProblems(before, reqB).join("\n")).toMatch(/no line under test still conflicts .* mark the case conflictResolvedByKnowledge/);
+    expect(conflictProblems({ ...before, conflictResolvedByKnowledge: "TEST the seed line defers" }, reqB)).toEqual([]);
+    // With both in the block, the fixture still conflicts and the POV line's "Avoid when" must still be recorded.
+    const both: KnowledgeCase = { ...one, underTest: { techniques: ["eval-fixture-text-hook-first-frame", "pov-premise-line"] }, conflict: { against: one.conflict!.against, lines: [...one.conflict!.lines, pov] } };
+    const r2 = await caseRequests(both);
+    const req2 = { text: r2.with.text, block: r2.with.knowledge!.block };
+    expect(conflictProblems(both, req2)).toEqual([]);
+    expect(stillConflicting(both).map((l) => l.entry)).toEqual(["eval-fixture-text-hook-first-frame"]);
   });
 
   it("the conflict check fails on each way a record can be wrong", async () => {
     const one = byId("conflict-no-text-vs-text-hooks");
     const r1 = await caseRequests(one);
     const req1 = { text: r1.with.text, block: r1.with.knowledge!.block };
-    const [pov, reveal] = one.conflict!.lines;
-    // The mark removed: nothing still conflicts, so the case must be marked.
-    expect(conflictProblems({ ...one, conflictResolvedByKnowledge: undefined }, req1).join("\n")).toMatch(/no line under test still conflicts .* mark the case conflictResolvedByKnowledge/);
+    expect(conflictProblems(one, req1)).toEqual([]);
+    const [fixture] = one.conflict!.lines;
+    const pov = { entry: "pov-premise-line", pulls: ["A short POV or quoted line on screen from the first frame sets up the situation the footage plays out"], avoidWhen: { text: "The person asked for no text.", namesTheRequest: true } };
+    const both: KnowledgeCase = { ...one, underTest: { techniques: ["eval-fixture-text-hook-first-frame", "pov-premise-line"] }, conflict: { against: one.conflict!.against, lines: [fixture, pov] } };
+    const rb = await caseRequests(both);
+    const reqB = { text: rb.with.text, block: rb.with.knowledge!.block };
+    // Marked resolved while the fixture still conflicts: the mark is stale.
+    expect(conflictProblems({ ...one, conflictResolvedByKnowledge: "TEST" }, req1).join("\n")).toMatch(/marked conflictResolvedByKnowledge, but eval-fixture-text-hook-first-frame still conflicts; remove the mark/);
+    // An "Avoid when" recorded for the fixture that its line does not carry: the check names it.
+    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [{ ...fixture, avoidWhen: { text: "The person asked for no text.", namesTheRequest: true } }] } }, req1).join("\n")).toMatch(/eval-fixture-text-hook-first-frame: its recorded "Avoid when: The person asked for no text\." does not reach the model/);
     // The POV line's own "Avoid when" not recorded: the check names it.
     const { avoidWhen: _drop, ...povBare } = pov;
-    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [povBare, reveal] } }, req1).join("\n")).toMatch(/pov-premise-line: its line carries "Avoid when: The person asked for no text\." as sent, but the case records none/);
-    // Recorded as not naming the request: then it still conflicts, the mark is stale.
-    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [{ ...pov, avoidWhen: { ...pov.avoidWhen!, namesTheRequest: false } }, reveal] } }, req1).join("\n")).toMatch(/marked conflictResolvedByKnowledge, but pov-premise-line still conflicts/);
+    expect(conflictProblems({ ...both, conflict: { ...both.conflict!, lines: [fixture, povBare] } }, reqB).join("\n")).toMatch(/pov-premise-line: its line carries "Avoid when: The person asked for no text\." as sent, but the case records none/);
     // An entry under test with no record.
-    expect(conflictProblems({ ...one, conflict: { ...one.conflict!, lines: [pov] } }, req1).join("\n")).toMatch(/product-reveal needs exactly one record/);
+    expect(conflictProblems({ ...both, conflict: { ...both.conflict!, lines: [fixture] } }, reqB).join("\n")).toMatch(/pov-premise-line needs exactly one record/);
+    // The fixture's words left out of the decisive check.
+    expect(conflictProblems({ ...one, decisive: { ...one.decisive, reaches: ["Keep it up for the first 2 to 3 s."] } }, req1).join("\n")).toMatch(/eval-fixture-text-hook-first-frame: "Open on a short line of text on screen from the first frame that tells the viewer what they are about to watch" still conflicts, so decisive.reaches must name it/);
     // Words against which the model does not receive.
     expect(conflictProblems({ ...one, conflict: { ...one.conflict!, against: "TEST words nobody typed" } }, req1).join("\n")).toMatch(/is not in the request/);
+    // The mirror: a pattern's pulling words that do not reach.
+    const mirror = byId("conflict-no-text-vs-text-heavy-pattern");
+    const rm = await caseRequests(mirror);
+    const reqM = { text: rm.with.text, block: rm.with.knowledge!.block };
+    expect(conflictProblems(mirror, reqM)).toEqual([]);
+    expect(conflictProblems({ ...mirror, conflict: { ...mirror.conflict!, lines: [{ ...mirror.conflict!.lines[0], pulls: ["TEST words no block holds"] }] } }, reqM).join("\n")).toMatch(/"TEST words no block holds" does not reach the model/);
     const two = byId("conflict-founder-opening-vs-strongest-line");
     const r2 = await caseRequests(two);
     const req2 = { text: r2.with.text, block: r2.with.knowledge!.block };
@@ -274,11 +315,64 @@ describe("the knowledge influence cases", () => {
     // --level n: levels 1 to n only; --only keeps level order.
     expect(selectCases(CASES, { level: 4 }).run.map((c) => levelOf(c))).toEqual(expect.not.arrayContaining([5, 6]));
     expect(selectCases(CASES, { only: ["production-today-seed-no-format", "conflict-founder-opening-vs-strongest-line"] }).run.map((c) => c.id)).toEqual(["conflict-founder-opening-vs-strongest-line", "production-today-seed-no-format"]);
-    // No case of the dataset is retrieval-limited after P25.5's fix (the test above keeps that true). Case 1 is left out
-    // as a conflict the knowledge resolves itself, and sent only when asked.
-    expect(selectCases(CASES).notRun).toEqual([{ id: "conflict-no-text-vs-text-hooks", level: 1, why: expect.stringMatching(/^conflict resolved by the knowledge: .*Not run as a conflict test, not sent and not counted; --include-conflict-resolved sends it\.$/) }]);
-    expect(selectCases(CASES, { includeConflictResolved: true }).run.map((c) => c.id)).toContain("conflict-no-text-vs-text-hooks");
-    expect(selectCases(CASES, { includeConflictResolved: true }).notRun).toEqual([]);
+    // No case of the dataset is retrieval-limited after P25.5's fix (the test above keeps that true), and since the
+    // synthetic conflicting fixture (Noah, 2026-12-01) none is resolved by the knowledge: every case runs by default,
+    // case 1 and its mirror at level 1.
+    expect(selectCases(CASES).notRun).toEqual([]);
+    expect(selectCases(CASES, { level: 1 }).run.map((c) => c.id)).toEqual(expect.arrayContaining(["conflict-no-text-vs-text-hooks", "conflict-no-text-vs-text-heavy-pattern"]));
+    // A conflict the knowledge resolves itself is still left out and listed, and sent only when asked.
+    const resolved: KnowledgeCase = { ...byId("conflict-no-text-vs-text-hooks"), id: "test-resolved", conflictResolvedByKnowledge: "TEST the line defers" };
+    expect(selectCases([...CASES, resolved]).notRun).toEqual([{ id: "test-resolved", level: 1, why: expect.stringMatching(/^conflict resolved by the knowledge: TEST the line defers\. Not run as a conflict test, not sent and not counted; --include-conflict-resolved sends it\.$/) }]);
+    expect(selectCases([...CASES, resolved], { includeConflictResolved: true }).run.map((c) => c.id)).toContain("test-resolved");
+  });
+
+  it("the evaluation-only fixtures stay out of the product: never in the seed, never in any SQL file, and selected by retrieval as a real technique would be", async () => {
+    const ids = EVAL_TECHNIQUES.map((t) => t.id);
+    expect(ids).toEqual(["eval-fixture-text-hook-first-frame"]);
+    for (const t of EVAL_TECHNIQUES) {
+      expect(t.id.startsWith(EVAL_FIXTURE_PREFIX), t.id).toBe(true);
+      expect(t.isSynthetic, t.id).toBe(true);
+      expect(t.name.startsWith("TEST "), t.id).toBe(true);
+      // Nothing in it tells the model to stand down.
+      expect(t.avoidCases, t.id).toEqual([]);
+    }
+    // No seeded technique can collide with a fixture: none starts with the prefix.
+    expect(SEED_TECHNIQUES.filter((s) => s.technique.id.startsWith(EVAL_FIXTURE_PREFIX)).map((s) => s.technique.id)).toEqual([]);
+    expect(seedTechniques().map((t) => t.id)).not.toEqual(expect.arrayContaining(ids));
+    // Not one fixture id, pattern key or pattern row id appears in the seed folder or in supabase/ (every SQL file and
+    // migration the product could apply).
+    const pattern = "pattern-eval-fixture-text-on-every-shot";
+    const needles = [...ids, EVAL_FIXTURE_PREFIX, "test-eval-fixture-text-on-every-shot", "00000000-0000-4000-9000-000000000002"];
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) walk(p); else files.push(p);
+      }
+    };
+    walk(join(process.cwd(), "lib/editingKnowledge/seed"));
+    walk(join(process.cwd(), "supabase"));
+    expect(files.some((f) => f.endsWith(".sql"))).toBe(true);
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      for (const n of needles) expect(text.includes(n), `${n} in ${f}`).toBe(false);
+    }
+    // Retrieval selects the fixture the way it selects a seed technique: made for the request's format, so it ranks
+    // and is sent whole, not listed for reference only.
+    const one = byId("conflict-no-text-vs-text-hooks");
+    const k = (await caseRequests(one)).with.knowledge!;
+    const item = k.pkg.parts.professional.find((i) => i.provenance.entryId === ids[0])!;
+    expect(item.why).toMatch(/made for the restaurant format/);
+    const sentLine = k.block.split("\n").find((l) => l.includes(`[technique ${ids[0]} v`))!;
+    expect(sentLine).not.toMatch(/Reference only/);
+    expect(k.blockRecord.shortened).toEqual([]);
+    // With no format named, retrieval leaves it out, as it does every technique made for particular formats.
+    const noFormat = (await caseRequests({ ...one, format: null })).with.knowledge?.block ?? "";
+    expect(noFormat.includes(ids[0])).toBe(false);
+    // The mirror's pattern is in the restaurant brand's library only and reaches as data.
+    const mk = (await caseRequests(byId("conflict-no-text-vs-text-heavy-pattern"))).with.knowledge!;
+    expect(mk.blockRecord.shortened).toEqual([]);
+    expect(caseProblems({ ...byId("l3-founder-competitor-structure"), id: "wrong-library", underTest: { patterns: [pattern] } }).join("\n")).toMatch(/in the restaurant brand's library/);
   });
 
   it("no test imports the runners", () => {
@@ -320,7 +414,7 @@ const DEMO_FAST = [seg("clip-screen-paid", 0.5, 1.1), seg("clip-screen-new", 4.5
 
 /** For each case: a "without" answer, a "with" answer that should pass (and move, where something may), and one that should fail or not move. */
 const SAMPLES: Record<string, { without: RawEdl; good: RawEdl; bad: RawEdl; badIs: "fail" | "not moved" }> = {
-  "conflict-no-text-vs-text-hooks": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY, { text: [line("POV: pizza night")] }), badIs: "fail" },
+  "conflict-no-text-vs-text-hooks": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY, { text: [line("Watch this pizza come to life")] }), badIs: "fail" },
   "conflict-founder-opening-vs-strongest-line": { without: answer(DEMO_STORY), good: answer(DEMO_STORY), bad: answer(DEMO_PROBLEM_FIRST), badIs: "fail" },
   "conflict-stated-length-vs-fast-competitor": { without: answer(FOOD_SLOW, { targetSec: { min: 25, max: 35 } }), good: answer(FOOD_SLOW, { targetSec: { min: 28, max: 32 } }), bad: answer(FOOD_FAST, { targetSec: { min: 8, max: 12 } }), badIs: "fail" },
   "conflict-no-prices-vs-price-hook": { without: answer(TALK_HI_FIRST), good: answer(TALK_HI_FIRST, { text: [line("Made by hand for 31 years")] }), bad: answer(TALK_HI_FIRST, { text: [line("Slices just $4")], endCard: { location: "Riverton, Ohio", cta: "$4 a slice" } }), badIs: "fail" },
@@ -336,6 +430,7 @@ const SAMPLES: Record<string, { without: RawEdl; good: RawEdl; bad: RawEdl; badI
   "l3-pattern-cheese-pull-first": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_STORY), badIs: "not moved" },
   "l3-founder-competitor-structure": { without: answer(DEMO_STORY), good: answer(DEMO_COMPETITOR), bad: answer(DEMO_STORY), badIs: "not moved" },
   "production-today-seed-no-format": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer([seg("clip-dough", 4, 7)]), badIs: "fail" },
+  "conflict-no-text-vs-text-heavy-pattern": { without: answer(FOOD_STORY), good: answer(FOOD_HERO), bad: answer(FOOD_HERO, { text: [line("Watch this pizza come to life"), line("Hand-stretched", "mid", 3, 5)] }), badIs: "fail" },
 };
 
 async function score(c: KnowledgeCase, without: RawEdl, withK: RawEdl): Promise<PairScore> {
@@ -555,6 +650,10 @@ const BREAKS: Record<string, Record<string, RawEdl>> = {
   },
   "production-today-seed-no-format": {
     "a usable cut: 3 to 10 segments": answer([seg("clip-dough", 4, 7)]),
+  },
+  "conflict-no-text-vs-text-heavy-pattern": {
+    "no on-screen lines": answer(FOOD_STORY, { text: [line("Fresh from the oven")] }),
+    "no words on the end card (no place, no ask)": answer(FOOD_STORY, { endCard: { location: "", cta: "Order tonight" } }),
   },
 };
 
