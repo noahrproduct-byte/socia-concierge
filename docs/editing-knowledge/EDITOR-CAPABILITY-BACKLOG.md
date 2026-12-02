@@ -1,7 +1,7 @@
 # Editor capability backlog
 
 One list of what SOCIA's editor cannot execute yet, kept so that nothing is lost while testing is deferred. Noah,
-2026-12-02: "These limitations must be addressed in the appropriate implementation phases before final acceptance
+2026-12-01: "These limitations must be addressed in the appropriate implementation phases before final acceptance
 of the complete editor. Do not lose track of them simply because testing is deferred."
 
 How it works with the knowledge libraries. A preference, technique or pattern that needs one of these is stored
@@ -11,7 +11,7 @@ request and the row below moves to "Built".
 
 "Phase" is the phase it is to be addressed in. Where Noah has not assigned one, it says so; it is not guessed.
 
-## Noah's ten (2026-12-02)
+## Noah's ten (2026-12-01)
 
 | # | Capability | What the editor does today | What is missing | Capability map entry | Phase |
 | --- | --- | --- | --- | --- | --- |

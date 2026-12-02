@@ -1,7 +1,7 @@
 # Acceptance tracker: the video editing system, Phases 1 to 8
 
 The one place every acceptance requirement is kept, including the ones whose live checks are deferred. Noah,
-2026-12-02: "Preserve every deferred acceptance requirement from Phases 1 through 8." "Do not mark untested
+2026-12-01: "Preserve every deferred acceptance requirement from Phases 1 through 8." "Do not mark untested
 functionality as verified." "Do not confuse implementation completion with final product acceptance."
 
 Rules for this file:
@@ -14,6 +14,9 @@ Rules for this file:
   "done" here until it was really run.
 - "Est. cost" is the estimated cost of the deferred evaluation in US dollars, or "not estimated".
 - Keybits and Salvo's Pizza, on separate SOCIA accounts, are the test businesses for every live row.
+- Statements about production in the Phase 1 and Phase 2 tables (what was applied, what the live site shows) come
+  from Noah's own SQL results and a read-only look at the live site on 2026-12-01. They are recorded here, not
+  established by any change to this file.
 
 ## Phase 1: instruction boundaries and editor text defaults
 
@@ -25,7 +28,7 @@ Rules for this file:
 
 ## Phase 2: the three editing knowledge libraries
 
-Deferred on 2026-12-02, "not considered passed". Source: `docs/team/projects/P23-phase-2-report.md` in Noah's
+Deferred on 2026-12-01, "not considered passed". Source: `docs/team/projects/P23-phase-2-report.md` in Noah's
 working folder.
 
 | Capability | Expected behaviour | Implementation | Automated tests | Live model | Rendered output | Known limitations | Dependencies | Est. cost |
@@ -60,7 +63,7 @@ folder.
 | 11 | Content-format identification | Formats from evidence; none invented | not started (a video's format records who named it) | `supabase/tests/editingDna.test.ts` | deferred | not needed | No screen sends a format with a cut | 3E | not estimated |
 | 12 | Pattern aggregation | One observation is not a preference | not started | none | not needed | not needed | none yet | 3D | 0 |
 | 13 | Evidence and confidence tracking | "Observed in 12 of 15", with a confidence word | not started | none | not needed | not needed | Phase 2's confidence rule needs three accounts | 3D | 0 |
-| 14 | Customer preference confirmation | Confirming makes it the customer's | built in part: the profile's confirmation | `supabase/tests/editingDna.test.ts` | not needed | not needed | No screen; per-preference confirm not built | 3F | 0 |
+| 14 | Customer preference confirmation | Confirming makes it the customer's | built in part: the profile's confirmation, refused while the profile is empty or a run is under way | `supabase/tests/editingDna.test.ts` | not needed | not needed | No screen; per-preference confirm not built | 3F | 0 |
 | 15 | Customer preference rejection | A rejected value is not used | storage built in Phase 2; no screen | `lib/editingKnowledge/conflicts.test.ts` | not needed | not needed | none yet | 3F | 0 |
 | 16 | Preference editing and persistence | Changes survive sessions, with history | storage built in Phase 2; no caller | `supabase/tests/editing-knowledge.test.ts` | not needed | deferred | none yet | 3F | 0 |
 | 17 | Cold-start onboarding | Uploaded references and chosen styles, kept apart from observed patterns | built in part: a reference is stored apart from own videos | `supabase/tests/editingDna.test.ts` | not needed | not needed | No screen | 3F | 0 |
@@ -70,8 +73,8 @@ folder.
 | 21 | Explicit instruction overrides | The current instruction beats a stored preference | Phase 2's priority order; not re-done | `lib/editingKnowledge/conflicts.test.ts` | deferred | deferred | Typed words about fonts or caption style do not override yet | 3G | not estimated |
 | 22 | Editable timeline output | The cut stays editable | not started | none | not needed | deferred | none yet | 3G | 0 |
 | 23 | Preview and export consistency | The export matches the preview | not started | none | not needed | deferred | Colour grade preview is an approximation | 3G, 3H | not estimated |
-| 24 | Analysis caching | An unchanged video is not studied twice | built in part: one row per post, same file recognised by fingerprint | `supabase/tests/editingDna.test.ts` | not needed | not needed | No analyser yet | 3C | 0 |
-| 25 | Processing cost measurement | Cost recorded by kind, per video and per run | built in part: the record and its arithmetic | `lib/editingDna/types.test.ts`, `supabase/tests/editingDna.test.ts` | deferred: real figures | not needed | No analyser yet, so no real figure | 3C | not estimated |
+| 24 | Analysis caching | An unchanged video is not studied twice | built in part: one row per post; the same file recognised by fingerprint within the brand's own videos or within its references, enforced by a unique index | `supabase/tests/editingDna.test.ts` | not needed | not needed | No analyser yet | 3C | 0 |
+| 25 | Processing cost measurement | Cost recorded by kind, per video and per run | built in part: the record, and an atomic add so concurrent runs all count | `lib/editingDna/types.test.ts`, `supabase/tests/editingDna.test.ts` | deferred: real figures | not needed | No analyser yet, so no real figure | 3C | not estimated |
 | 26 | Failure recovery | A failed step says so and the run can resume | not started (statuses and step states stored) | `lib/editingDna/types.test.ts` | not needed | not needed | none yet | 3C | 0 |
 | 27 | Unsupported capability reporting | What the editor cannot do is stored and reported, never claimed | Phase 2 map; backlog written | `lib/editingKnowledge/capabilities.test.ts` | not needed | not needed | none yet | 3D, 3G | 0 |
 | 28 | Customer deletion and reset behaviour | Remove a reference, reset preferences, delete with the brand | built in part: remove and exclude a video; brand deletion cascades | `supabase/tests/editingDna.test.ts` | not needed | not needed | No reset of preferences; no screen | 3F | 0 |
@@ -95,4 +98,4 @@ Requirements already known for later phases, kept here so they are not lost:
 | 6 | Structured creative instructions | `CREATIVE_DECISIONS.md` section 14 |
 | 6 | `pickStyle` and the separate keyword readers replaced by one decision step | `CREATIVE_DECISIONS.md` section 8 |
 | any | The editor capability backlog | `docs/editing-knowledge/EDITOR-CAPABILITY-BACKLOG.md` |
-| final | One comprehensive evaluation of the complete system on Keybits and Salvo's Pizza | Noah, 2026-12-02 |
+| final | One comprehensive evaluation of the complete system on Keybits and Salvo's Pizza | Noah, 2026-12-01 |

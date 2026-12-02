@@ -28,6 +28,12 @@ const usd = z.number().min(0).max(100_000);
  */
 export const VIDEO_ORIGINS = ["connected", "own_upload", "selected_reference"] as const;
 export type VideoOrigin = (typeof VIDEO_ORIGINS)[number];
+/**
+ * The two classes a video can be: the brand's own published work, or an example
+ * the customer picked. The same file may be both, as two rows; within a class
+ * it is one video however it was reached.
+ */
+export const isReference = (origin: VideoOrigin): boolean => origin === "selected_reference";
 /** The origins that are the brand's own published work. */
 export const OWN_ORIGINS: readonly VideoOrigin[] = ["connected", "own_upload"];
 
@@ -110,7 +116,9 @@ export type Measurements = z.infer<typeof measurements>;
 export const METADATA_MEASUREMENTS: readonly (keyof Measurements)[] = ["durationSec"];
 
 // ---------------------------------------------------------------------------
-// Cost: measured, by kind (Noah, 2026-12-02: measure before any price is set)
+// Cost: measured, by kind. Noah, 2026-12-01: "Do not introduce a new customer
+// credit charge yet. First build the analysis pipeline with proper cost
+// instrumentation." "We will determine customer pricing after measuring actual costs."
 // ---------------------------------------------------------------------------
 
 export const COST_KINDS = ["retrieval", "processing", "transcription", "vision", "profile", "storage"] as const;
@@ -253,6 +261,8 @@ const stepProgress = z.object({
   if (s.done != null && s.total != null && s.done > s.total) ctx.addIssue({ code: "custom", path: ["done"], message: "A step cannot finish more than it has." });
   if (s.state === "done" && !s.endedAt) ctx.addIssue({ code: "custom", path: ["endedAt"], message: "A finished step says when it finished." });
   if (s.state === "waiting" && (s.startedAt || s.endedAt)) ctx.addIssue({ code: "custom", path: ["startedAt"], message: "A waiting step has not started." });
+  if (s.state === "skipped" && !s.note) ctx.addIssue({ code: "custom", path: ["note"], message: "A skipped step says why it was skipped." });
+  if (s.state === "failed" && !s.note) ctx.addIssue({ code: "custom", path: ["note"], message: "A failed step says what went wrong." });
 });
 export type StepProgress = z.infer<typeof stepProgress>;
 

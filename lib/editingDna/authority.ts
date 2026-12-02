@@ -1,4 +1,4 @@
-// Which style system decides the personal side of a cut (Noah, 2026-12-02):
+// Which style system decides the personal side of a cut (Noah, 2026-12-01):
 //   "Preserve existing customer behavior until a customer confirms their new
 //    Personal Editing DNA profile. Once confirmed, use the new Personal Editing
 //    DNA system as the authoritative source of personal editing preferences.

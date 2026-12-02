@@ -102,11 +102,11 @@ export const CAPABILITIES = {
   },
   end_card_style: {
     status: "partial",
-    what: "The ending card (place, ask, website) over the last shot, drawn in the cut's own font, case and text edge, with the brand colour on the ask.",
+    what: "The ending card (place, ask, website) over the last shot. A card in the look every new cut gets is drawn in the cut's own font, case and text edge, with the brand colour on the ask.",
     editorFields: ["endCard.location", "endCard.cta", "endCard.site", "endCard.look"],
-    // Read again at origin/main fad7dde2 (2026-12-02), after PR #439 gave the card a look.
+    // Read again at origin/main fad7dde2 (2026-12-01), after PR #439 gave the card a look.
     ref: "lib/studioClips/types.ts:467; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:299-303",
-    limits: "The card has words only. In the look every new cut gets (endCard.look \"style\", shown as Match the video) it takes the video's font, the captions' case, the text background as its edge and the brand colour on the ask; it cannot have a font of its own, apart from the video's. A card stored before the look existed, or set to Bold capitals, is drawn in Anton, white, upper case with a black outline, and the Showroom theme's lockup keeps its script face.",
+    limits: "The card has words only. In the look every new cut gets (endCard.look \"style\", shown as Match the video) it takes the video's font, the captions' case, the text background as its edge and the brand colour on the ask; it cannot have a font of its own, apart from the video's. A card stored before the look existed, or set to Bold capitals, is drawn in Anton, upper case with a black outline, white unless a theme colours the ask. The Showroom theme's lockup ignores the look: it keeps its script face and never follows the video's font.",
   },
 
   // ---- Captions ----

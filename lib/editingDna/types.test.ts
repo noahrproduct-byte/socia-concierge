@@ -4,7 +4,7 @@ import {
   readyForReview, unseenIssues, type AnalysisProgress, type DnaVideoInput,
 } from "./types";
 
-const NOW = "2026-12-02T10:00:00.000Z";
+const NOW = "2026-12-01T10:00:00.000Z";
 const seen = { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false };
 const unseen = { metadata: true, thumbnail: true, footage: false, audio: false, transcript: false };
 const video = (over: Partial<DnaVideoInput> = {}): DnaVideoInput => ({ origin: "connected", platform: "instagram", sourceRef: "TEST-1", availability: seen, ...over });
@@ -135,6 +135,9 @@ describe("progress the person watches", () => {
     expect(analysisProgress.safeParse({ startedAt: NOW, updatedAt: NOW, steps: skipped }).success).toBe(true);
     expect(readyForReview({ startedAt: NOW, updatedAt: NOW, steps: skipped })).toBe(true);
     expect(readyForReview({ startedAt: NOW, updatedAt: NOW, steps: { ...all, review: { state: "running", startedAt: NOW } } })).toBe(false);
-    expect(readyForReview({ startedAt: NOW, updatedAt: NOW, steps: { ...all, patterns: { state: "failed" } } })).toBe(false);
+    expect(readyForReview({ startedAt: NOW, updatedAt: NOW, steps: { ...all, patterns: { state: "failed", note: "TEST the read stopped" } } })).toBe(false);
+    // A step skipped or failed with no reason is refused: the person is always told why.
+    expect(analysisProgress.safeParse({ startedAt: NOW, updatedAt: NOW, steps: { ...all, audio: { state: "skipped" } } }).success).toBe(false);
+    expect(analysisProgress.safeParse({ startedAt: NOW, updatedAt: NOW, steps: { ...all, review: { state: "failed" } } }).success).toBe(false);
   });
 });

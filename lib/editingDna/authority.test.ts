@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { styleAuthority } from "./authority";
 
-const confirmed = { confirmedAt: "2026-12-02T10:00:00.000Z" };
+const confirmed = { confirmedAt: "2026-12-01T10:00:00.000Z" };
 
 describe("which style system decides the personal side of a cut", () => {
   it("is the existing behaviour for every account the feature is not switched on for, confirmed or not", () => {

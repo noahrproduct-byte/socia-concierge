@@ -52,8 +52,10 @@ create table if not exists public.editing_dna_profiles (
   -- [{videoId, reasons}], skipped: [{ref, reason}]}.
   sampling jsonb not null default '{}'::jsonb,
   -- Measured cost of every run so far, in US dollars by kind:
-  -- {retrieval, processing, transcription, vision, profile, storage, total,
-  --  runs, lastRun: {...}}. Numbers that were measured, never estimated.
+  -- {retrieval, processing, transcription, vision, profile, storage,
+  --  reanalysis, seconds, bytes, runs, lastRun: {...}}. Numbers that were
+  -- measured, never estimated; a kind that was not measured is absent. Added
+  -- to in one statement by socia_dna_add_cost, so two runs never lose a figure.
   cost jsonb not null default '{}'::jsonb,
   -- The customer confirmed the profile. Until then the brand's cuts are made
   -- exactly as before Phase 3 (lib/editingDna/authority.ts).
@@ -144,10 +146,115 @@ comment on table public.editing_dna_videos is
 
 create unique index if not exists editing_dna_videos_brand_ref_idx on public.editing_dna_videos (workspace_id, origin, source_ref);
 create index if not exists editing_dna_videos_brand_idx on public.editing_dna_videos (user_id, workspace_id, analysis_status);
-create index if not exists editing_dna_videos_fingerprint_idx on public.editing_dna_videos (workspace_id, fingerprint) where fingerprint is not null;
+-- The same file is one video per brand and class. The brand's own videos
+-- (connected or uploaded) are one class and the customer's references another:
+-- a file may be both, and is then two rows, one counted as what the brand does
+-- and one as an example the customer picked.
+create unique index if not exists editing_dna_videos_fingerprint_idx on public.editing_dna_videos (workspace_id, (origin = 'selected_reference'), fingerprint) where fingerprint is not null;
 
 -- ---------------------------------------------------------------------------
--- 3. Allowed values (lib/editingDna/types.ts holds the same lists)
+-- 3. What a video may claim, checked for every writer.
+--
+--    Types first: a value of the wrong type is refused, never read as if it
+--    were right (the string "true" is not footage; a kind that is a number is
+--    not a kind). Then the rule: without the picture a video holds no visual
+--    characteristic, no visual observation and no measurement of the file, only
+--    its published length; without the sound or a transcript it holds nothing
+--    heard. An interpretation is never stored as a measurement, because every
+--    observation names its basis from a fixed list.
+--
+--    The lists are the same as lib/editingDna/types.ts and
+--    lib/editingKnowledge/style.ts (a test compares them). The constraint calls
+--    this function, so a later change to the rule applies on a re-run.
+-- ---------------------------------------------------------------------------
+create or replace function public.socia_dna_video_claims_ok(p_availability jsonb, p_characteristics jsonb, p_measurements jsonb, p_observations jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  with a as (
+    select
+      -- Five booleans, all present, nothing else.
+      (jsonb_typeof(p_availability) = 'object'
+        and jsonb_typeof(p_availability -> 'metadata') is not distinct from 'boolean'
+        and jsonb_typeof(p_availability -> 'thumbnail') is not distinct from 'boolean'
+        and jsonb_typeof(p_availability -> 'footage') is not distinct from 'boolean'
+        and jsonb_typeof(p_availability -> 'audio') is not distinct from 'boolean'
+        and jsonb_typeof(p_availability -> 'transcript') is not distinct from 'boolean'
+        and (p_availability - 'metadata' - 'thumbnail' - 'footage' - 'audio' - 'transcript') = '{}'::jsonb) as typed,
+      coalesce(p_availability -> 'footage' = 'true'::jsonb, false) as seen,
+      coalesce(p_availability -> 'audio' = 'true'::jsonb or p_availability -> 'transcript' = 'true'::jsonb, false) as heard
+  )
+  select a.typed
+    and jsonb_typeof(p_characteristics) is not distinct from 'object'
+    and jsonb_typeof(p_measurements) is not distinct from 'object'
+    and jsonb_typeof(p_observations) is not distinct from 'array'
+    -- Characteristics: only the twelve style sections, each an object.
+    and not exists (
+      select 1 from jsonb_each(case when jsonb_typeof(p_characteristics) = 'object' then p_characteristics else '{}'::jsonb end) c
+      where c.key not in ('typography', 'captions', 'pacing', 'shots', 'composition', 'transitions', 'audio', 'color', 'animation', 'storytelling', 'hooks', 'cta')
+         or jsonb_typeof(c.value) <> 'object'
+         -- Without the picture, nothing but the audio section...
+         or (not a.seen and c.key <> 'audio')
+         -- ...and without the sound or a transcript, not that either.
+         or (not a.heard and c.key = 'audio')
+         -- The audio section holds only audio: nothing visual can be put inside it.
+         or (c.key = 'audio' and (c.value - 'musicGenres' - 'tempoBpm' - 'energy' - 'soundEffects' - 'voiceover' - 'musicVolume' - 'beatSync' - 'ducking') <> '{}'::jsonb))
+    -- Measurements: without the picture, only the published length, as a number.
+    and (a.seen or ((p_measurements - 'durationSec') = '{}'::jsonb
+                    and coalesce(jsonb_typeof(p_measurements -> 'durationSec'), 'number') = 'number'))
+    -- Observations: each an object with a known kind and basis and numeric times.
+    and not exists (
+      select 1 from jsonb_array_elements(case when jsonb_typeof(p_observations) = 'array' then p_observations else '[]'::jsonb end) o
+      where jsonb_typeof(o) <> 'object'
+         or jsonb_typeof(o -> 'kind') is distinct from 'string'
+         or jsonb_typeof(o -> 'basis') is distinct from 'string'
+         or jsonb_typeof(o -> 'text') is distinct from 'string'
+         or jsonb_typeof(o -> 'fromSec') is distinct from 'number'
+         or jsonb_typeof(o -> 'toSec') is distinct from 'number'
+         or (o ->> 'basis') not in ('measured', 'described', 'interpreted')
+         or (o ->> 'kind') not in ('shot', 'camera', 'framing', 'text', 'caption', 'transition', 'color', 'product', 'effect', 'speech', 'music', 'sound')
+         or (not a.seen and (o ->> 'kind') not in ('speech', 'music', 'sound'))
+         or (not a.heard and (o ->> 'kind') in ('speech', 'music', 'sound')))
+  from a;
+$$;
+revoke execute on function public.socia_dna_video_claims_ok(jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_video_claims_ok(jsonb, jsonb, jsonb, jsonb) to service_role;
+
+-- A measured cost holds numbers only, none below zero: the kinds, the seconds
+-- and the bytes. A profile's running total also counts its runs and keeps the
+-- last run, itself numbers only.
+create or replace function public.socia_dna_cost_values_ok(p_cost jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select jsonb_typeof(p_cost) is not distinct from 'object' and not exists (
+    select 1 from jsonb_each(case when jsonb_typeof(p_cost) = 'object' then p_cost else '{}'::jsonb end) c
+    where c.key not in ('retrieval', 'processing', 'transcription', 'vision', 'profile', 'storage', 'reanalysis', 'seconds', 'bytes')
+       or case when jsonb_typeof(c.value) = 'number' then (c.value #>> '{}')::numeric < 0 else true end);
+$$;
+revoke execute on function public.socia_dna_cost_values_ok(jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_cost_values_ok(jsonb) to service_role;
+
+create or replace function public.socia_dna_profile_cost_ok(p_cost jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select jsonb_typeof(p_cost) is not distinct from 'object'
+    and public.socia_dna_cost_values_ok(p_cost - 'runs' - 'lastRun')
+    and (not p_cost ? 'runs' or case when jsonb_typeof(p_cost -> 'runs') = 'number' then (p_cost ->> 'runs')::numeric >= 0 else false end)
+    and (not p_cost ? 'lastRun' or public.socia_dna_cost_values_ok(p_cost -> 'lastRun'));
+$$;
+revoke execute on function public.socia_dna_profile_cost_ok(jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_profile_cost_ok(jsonb) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3b. Allowed values (lib/editingDna/types.ts holds the same lists)
 -- ---------------------------------------------------------------------------
 do $$
 begin
@@ -160,6 +267,9 @@ begin
       (progress is null or jsonb_typeof(progress) = 'object')
       and jsonb_typeof(sampling) = 'object' and jsonb_typeof(cost) = 'object'
       and (analysis_error is null or char_length(analysis_error) <= 500));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'editing_dna_profiles_cost_check') then
+    alter table public.editing_dna_profiles add constraint editing_dna_profiles_cost_check check (public.socia_dna_profile_cost_ok(cost));
   end if;
   -- A confirmation names the person, and a profile is never confirmed by nobody.
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_profiles_confirmed_check') then
@@ -179,7 +289,7 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_access_check') then
     alter table public.editing_dna_videos add constraint editing_dna_videos_access_check check (
       access in ('audiovisual', 'metadata_only')
-      and (access = 'audiovisual') = (coalesce(availability ->> 'footage', 'false') = 'true'));
+      and (access = 'audiovisual') = coalesce(availability -> 'footage' = 'true'::jsonb, false));
   end if;
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_performance_check') then
     alter table public.editing_dna_videos add constraint editing_dna_videos_performance_check check (performance in ('outperformer', 'typical', 'underperformer', 'unknown'));
@@ -210,27 +320,14 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_excluded_check') then
     alter table public.editing_dna_videos add constraint editing_dna_videos_excluded_check check ((excluded_at is null) = (excluded_by is null));
   end if;
-  -- No footage, no visual facts (the same rule as reference_videos): without
-  -- the picture a video holds no visual characteristics, no visual
-  -- observations and no measurement of the file, only its published length.
-  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_metadata_only_check') then
-    alter table public.editing_dna_videos add constraint editing_dna_videos_metadata_only_check check (
-      coalesce(availability ->> 'footage', 'false') = 'true'
-      or ((characteristics - 'audio') = '{}'::jsonb
-          and (measurements - 'durationSec') = '{}'::jsonb
-          and not jsonb_path_exists(observations, '$[*] ? (!(@.kind == "speech" || @.kind == "music" || @.kind == "sound"))')));
+  -- No footage, no visual facts; nothing heard without the sound; every
+  -- observation typed and with its basis (socia_dna_video_claims_ok, above).
+  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_claims_check') then
+    alter table public.editing_dna_videos add constraint editing_dna_videos_claims_check check (
+      public.socia_dna_video_claims_ok(availability, characteristics, measurements, observations));
   end if;
-  -- Nothing heard without the sound or a transcript.
-  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_unheard_check') then
-    alter table public.editing_dna_videos add constraint editing_dna_videos_unheard_check check (
-      coalesce(availability ->> 'audio', 'false') = 'true' or coalesce(availability ->> 'transcript', 'false') = 'true'
-      or (not (characteristics ? 'audio')
-          and not jsonb_path_exists(observations, '$[*] ? (@.kind == "speech" || @.kind == "music" || @.kind == "sound")')));
-  end if;
-  -- Every observation says how it is known; an interpretation is never stored as a measurement.
-  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_basis_check') then
-    alter table public.editing_dna_videos add constraint editing_dna_videos_basis_check check (
-      not jsonb_path_exists(observations, '$[*] ? (!(@.basis == "measured" || @.basis == "described" || @.basis == "interpreted"))'));
+  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_cost_check') then
+    alter table public.editing_dna_videos add constraint editing_dna_videos_cost_check check (public.socia_dna_cost_values_ok(cost));
   end if;
 end $$;
 
@@ -272,6 +369,38 @@ begin
     execute format('create trigger dna_a_guard before insert or update on public.%I for each row execute function public.socia_dna_guard()', t);
   end loop;
 end $blk$;
+
+-- ---------------------------------------------------------------------------
+-- 4b. Adding a run's measured cost to a profile, in one statement: the row is
+--     locked while its own current total is read and added to, so two runs
+--     that finish together both count. Returns the new total, or null when the
+--     brand has no profile. Server only.
+-- ---------------------------------------------------------------------------
+create or replace function public.socia_dna_add_cost(p_workspace uuid, p_owner uuid, p_run jsonb)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  result jsonb;
+begin
+  if not public.socia_dna_cost_values_ok(p_run) then
+    raise exception 'A run''s cost holds measured numbers by kind only.' using errcode = '22023';
+  end if;
+  update public.editing_dna_profiles p
+  set cost = (
+        select coalesce(jsonb_object_agg(k, to_jsonb(round(coalesce((p.cost ->> k)::numeric, 0) + coalesce((p_run ->> k)::numeric, 0), 6))), '{}'::jsonb)
+        from unnest(array['retrieval', 'processing', 'transcription', 'vision', 'profile', 'storage', 'reanalysis', 'seconds', 'bytes']) k
+        where p.cost ? k or p_run ? k)
+      || jsonb_build_object('runs', coalesce((p.cost ->> 'runs')::integer, 0) + 1, 'lastRun', p_run)
+  where p.workspace_id = p_workspace and p.user_id = p_owner
+  returning p.cost into result;
+  return result;
+end;
+$$;
+revoke execute on function public.socia_dna_add_cost(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_add_cost(uuid, uuid, jsonb) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 5. Server only

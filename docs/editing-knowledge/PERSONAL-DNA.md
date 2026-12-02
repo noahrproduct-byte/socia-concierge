@@ -1,6 +1,6 @@
 # Personal Editing DNA (Phase 3)
 
-What is built so far, and the rules the rest of Phase 3 is built to. The brief is Noah's of 2026-12-02; his
+What is built so far, and the rules the rest of Phase 3 is built to. The brief is Noah's of 2026-12-01; his
 decisions of the same day are in `docs/editor/CREATIVE_DECISIONS.md` section 16. Nothing here is switched on for
 any customer.
 
@@ -71,6 +71,12 @@ does.
 These videos have a table of their own and are not rows of `reference_videos`, because retrieval reads every row
 there as a competitive reference.
 
+The same file is one video per class. The brand's own videos (connected or uploaded) are one class and the
+customer's references the other. A file reached twice within a class is stored once, by its content fingerprint;
+a file that is both the brand's own video and a reference the customer picked is two rows, each counted as what
+it is, and the one can reuse what was read from the other. A unique index enforces this, so two saves arriving
+together cannot store it twice.
+
 ## What SOCIA can reach, by platform
 
 | Platform | Reached today | So the profile can hold |
@@ -80,7 +86,11 @@ there as a competitive reference.
 | Uploads | The file | The same as Instagram |
 
 A video SOCIA could not see holds no visual characteristic, no visual observation and no measurement of the file;
-one it could not hear holds nothing heard. The store refuses it and so does the database, whoever writes.
+one it could not hear holds nothing heard. The store refuses it and so does the database, whoever writes. The
+database checks types as well as values (`socia_dna_video_claims_ok`): availability is five booleans, every
+observation is an object with a kind and a basis from fixed lists, a characteristic is one of the twelve style
+sections, and the audio section holds only audio. A test feeds it sixteen ill-typed look-alikes (a kind that is a
+number, footage that is the word "true", a visual fact placed inside the audio section) and each is refused.
 `METADATA_ONLY_UNKNOWN` lists, in words for the screen, what metadata alone cannot establish.
 
 ## Measured, described, interpreted
@@ -91,16 +101,18 @@ treated as equally certain.
 
 ## Progress that is real
 
-A run has the eight steps of the brief. Each step's state is written by the job when the step really starts or
-ends. The shape refuses a step that runs or finishes before the steps ahead of it, a finished step with no end
-time, and a step that finished more than it had. "Ready for your review" is true only when the last step is done
+A run has the eight steps of the brief. The job that will write them is not built yet; what exists is the shape
+it must write, which holds each step's state as written when the step really starts or ends. The shape refuses a step that runs or finishes before the steps ahead of it, a finished step with no end
+time, a step that finished more than it had, and a skipped or failed step with no reason. "Ready for your review" is true only when the last step is done
 and none is left open.
 
 ## Cost is measured before any price is set
 
 No customer credit is charged for analysis. Each video and each run records what it cost by kind: retrieval,
 processing, transcription, vision, profile generation, storage, and the part spent studying a video again. A kind
-that was not measured is absent, never zero.
+that was not measured is absent, never zero. A run's cost is added to the profile's total in one statement in the
+database with the row locked (`socia_dna_add_cost`), so two runs that finish together both count; a test runs six
+at once. No real figure exists yet, because no analysis runs.
 
 ## Security
 
@@ -108,7 +120,15 @@ Both tables are server only: row level security on, no policy, no privilege for 
 cannot mark their own profile confirmed, write evidence or change a cost from the browser. The server checks who
 is asking and writes with the service role; the database also checks, for every writer, that a row names a brand
 and the owner of that brand, and that a row never moves. Deleting a brand or an account deletes its profile and
-its videos.
+its videos (both tested on the test database).
+
+## Confirming a profile
+
+A profile is confirmed by a named person, and only when there is something in it: an analysis that finished
+(completed, or partial with what it could read), or at least one active editing preference of the brand's own, for
+a customer with no videos who set preferences by hand. Never while a run is under way, and asking never creates a
+profile. Without this an empty profile could be confirmed and would take the brand's cuts away from its existing
+style with nothing to replace it.
 
 ## Order to run the SQL
 

@@ -8,7 +8,7 @@
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
 import {
-  accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, samplingRecord,
+  accessOf, analysisProgress, cost as costSchema, dnaVideoInput, isReference, samplingRecord,
   type AnalysisProgress, type Cost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
@@ -19,6 +19,8 @@ function brand(ctx: BrandCtx): { owner: string; ws: string } | null {
   return ctx.workspace?.id && ctx.ownerId ? { owner: ctx.ownerId, ws: ctx.workspace.id } : null;
 }
 const dbError = (e: { message?: string } | null | undefined): StoreError => fail("db", `SOCIA couldn't save the editing profile: ${e?.message ?? "unknown error"}`);
+/** Postgres's code for a unique index refusing a second row. */
+const UNIQUE_VIOLATION = "23505";
 const zodMessage = (e: { issues: { path: PropertyKey[]; message: string }[] }) =>
   e.issues.map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message)).join("; ");
 const iso = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
@@ -53,9 +55,9 @@ export async function ensureProfile(ctx: BrandCtx): Promise<StoreResult<DnaProfi
   const got = await getProfile(ctx);
   if (!got.ok) return got;
   if (got.data) return { ok: true, data: got.data };
-  const { error } = await ctx.client.from("editing_dna_profiles").insert({ workspace_id: b.ws, user_id: b.owner });
-  // Two requests can both find none; the second insert meets the first one's row and that is fine.
-  if (error && !/duplicate key|already exists/i.test(error.message ?? "")) return dbError(error);
+  // Two requests can both find none: the second insert meets the first one's row and does nothing.
+  const { error } = await ctx.client.from("editing_dna_profiles").upsert({ workspace_id: b.ws, user_id: b.owner }, { onConflict: "workspace_id", ignoreDuplicates: true });
+  if (error) return dbError(error);
   const again = await getProfile(ctx);
   if (!again.ok) return again;
   return again.data ? { ok: true, data: again.data } : fail("db", "SOCIA couldn't create the editing profile.");
@@ -102,9 +104,11 @@ export async function updateProfile(ctx: BrandCtx, patch: ProfilePatch): Promise
 }
 
 /**
- * Adds one run's measured cost to the profile's running total and keeps it as
- * `lastRun`. Read, add, write: a job runs one at a time per brand, so nothing
- * else adds to the same row meanwhile.
+ * Adds one run's measured cost to the profile's running total, counts the run
+ * and keeps it as `lastRun`. The adding happens in one statement in the
+ * database (socia_dna_add_cost), with the row locked, so two runs that finish
+ * together both count: the figures prices will be set from are never too low
+ * because one write overwrote another.
  */
 export async function addProfileCost(ctx: BrandCtx, run: Cost): Promise<StoreResult<DnaProfile>> {
   const b = brand(ctx);
@@ -113,24 +117,42 @@ export async function addProfileCost(ctx: BrandCtx, run: Cost): Promise<StoreRes
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   const made = await ensureProfile(ctx);
   if (!made.ok) return made;
-  const { runs, lastRun: _last, ...before } = made.data.cost as Cost & { runs?: number; lastRun?: Cost };
-  const next = { ...addCost(before, parsed.data), runs: (runs ?? 0) + 1, lastRun: parsed.data };
-  const { data, error } = await ctx.client.from("editing_dna_profiles").update({ cost: next }).eq("user_id", b.owner).eq("workspace_id", b.ws).select(PROFILE_COLS).single();
-  if (error || !data) return dbError(error);
-  return { ok: true, data: toProfile(data) };
+  const { data, error } = await ctx.client.rpc("socia_dna_add_cost", { p_workspace: b.ws, p_owner: b.owner, p_run: parsed.data });
+  if (error) return dbError(error);
+  if (data == null) return fail("not_found", "This brand has no editing profile to add a cost to.");
+  const after = await getProfile(ctx);
+  if (!after.ok) return after;
+  return after.data ? { ok: true, data: after.data } : fail("not_found", "This brand has no editing profile to add a cost to.");
 }
+
+export const NOTHING_TO_CONFIRM = "There is nothing to confirm yet: SOCIA has not finished studying this brand's videos and no editing preference has been set for it.";
+export const STILL_STUDYING = "SOCIA is still studying this brand's videos. The profile can be confirmed when it is ready for review.";
 
 /**
  * The customer confirms the brand's profile; from the next cut the profile is
  * the source of the brand's personal preferences (./authority.ts). The person
  * is named: `ctx.viewerId`, the signed-in person the server acted for.
+ *
+ * There must be a profile with something in it. Confirming hands the brand's
+ * cuts to Personal Editing DNA, so an empty profile is never confirmed: either
+ * an analysis has finished (completed, or partial with what it could read), or
+ * the brand has at least one active editing preference (a customer with no
+ * videos who set their preferences by hand). Never while a run is under way.
+ * A profile is not created here: there is nothing to confirm in a new one.
  */
 export async function confirmProfile(ctx: BrandCtx, now = new Date()): Promise<StoreResult<DnaProfile>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
   if (!ctx.viewerId) return fail("invalid", "A profile is confirmed by a person; no one was named.");
-  const made = await ensureProfile(ctx);
-  if (!made.ok) return made;
+  const got = await getProfile(ctx);
+  if (!got.ok) return got;
+  if (!got.data) return fail("not_found", NOTHING_TO_CONFIRM);
+  if (got.data.analysisStatus === "queued" || got.data.analysisStatus === "running") return fail("invalid", STILL_STUDYING);
+  if (got.data.analysisStatus !== "completed" && got.data.analysisStatus !== "partial") {
+    const prefs = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws).eq("status", "active").limit(1);
+    if (prefs.error) return dbError(prefs.error);
+    if (!prefs.data?.length) return fail("invalid", NOTHING_TO_CONFIRM);
+  }
   const { data, error } = await ctx.client.from("editing_dna_profiles")
     .update({ confirmed_at: now.toISOString(), confirmed_by: ctx.viewerId }).eq("user_id", b.owner).eq("workspace_id", b.ws).select(PROFILE_COLS).single();
   if (error || !data) return dbError(error);
@@ -177,18 +199,30 @@ export type SavedVideo = DnaVideo & {
   /** True when this call created the row. */
   created: boolean;
   /**
-   * True when the brand already holds this same file under another origin or
-   * post: the existing row is returned unchanged and nothing was written, so
-   * the same video is never studied twice.
+   * True when the brand already holds this same file in the same class (its
+   * own videos, or its references) under another post: the existing row is
+   * returned unchanged and nothing was written, so the same video is never
+   * studied twice.
    */
   duplicate: boolean;
+  /**
+   * The id of a row of the OTHER class that holds the same file, when there is
+   * one: the customer picked one of the brand's own videos as a reference, or
+   * the reverse. Both rows are kept, each counted as what it is; whoever
+   * studies this row may reuse what was read from that one instead of paying
+   * to read the file again.
+   */
+  sameFileId: string | null;
 };
 
 /**
  * Saves one studied video: creates it, or updates the row the brand already
- * has for that origin and post. A video whose content fingerprint the brand
- * already holds under another row is not saved again (see SavedVideo.duplicate).
+ * has for that origin and post. Within a class (the brand's own videos, or the
+ * customer's references) a file the brand already holds is not saved again
+ * (see SavedVideo.duplicate); across the two classes it is kept as two rows.
  * An exclusion the customer made is kept: saving never brings a video back in.
+ * Safe when two saves of the same video arrive together: the second updates,
+ * or is told it is a duplicate, by the database's unique indexes.
  */
 export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<StoreResult<SavedVideo>> {
   const b = brand(ctx);
@@ -197,21 +231,33 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   const v = parsed.data;
   const scope = () => ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws);
+  const reference = isReference(v.origin);
+  /** The brand's rows holding this file, split into this video's class and the other one. */
+  const sameFile = async (): Promise<StoreResult<{ mine: DnaVideo | null; other: DnaVideo | null }>> => {
+    if (!v.fingerprint) return { ok: true, data: { mine: null, other: null } };
+    const { data, error } = await scope().eq("fingerprint", v.fingerprint).limit(10);
+    if (error) return dbError(error);
+    const rows: DnaVideo[] = (data ?? []).map(toVideo);
+    return { ok: true, data: { mine: rows.find((r) => isReference(r.origin) === reference) ?? null, other: rows.find((r) => isReference(r.origin) !== reference) ?? null } };
+  };
+
   const own = await scope().eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
   if (own.error) return dbError(own.error);
-  if (!own.data && v.fingerprint) {
-    const same = await scope().eq("fingerprint", v.fingerprint).limit(1);
-    if (same.error) return dbError(same.error);
-    if (same.data?.[0]) return { ok: true, data: { ...toVideo(same.data[0]), created: false, duplicate: true } };
+  const files = await sameFile();
+  if (!files.ok) return files;
+  const sameFileId = files.data.other?.id ?? null;
+  if (files.data.mine && files.data.mine.id !== own.data?.id) return { ok: true, data: { ...files.data.mine, created: false, duplicate: true, sameFileId } };
+
+  const { data, error } = await ctx.client.from("editing_dna_videos")
+    .upsert({ ...videoRow(v), user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
+  if (error?.code === UNIQUE_VIOLATION) {
+    // Another save of the same file in this class landed between the look and the write.
+    const again = await sameFile();
+    if (!again.ok) return again;
+    if (again.data.mine) return { ok: true, data: { ...again.data.mine, created: false, duplicate: true, sameFileId: again.data.other?.id ?? null } };
   }
-  if (own.data) {
-    const { data, error } = await ctx.client.from("editing_dna_videos").update(videoRow(v)).eq("id", own.data.id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).single();
-    if (error || !data) return dbError(error);
-    return { ok: true, data: { ...toVideo(data), created: false, duplicate: false } };
-  }
-  const { data, error } = await ctx.client.from("editing_dna_videos").insert({ ...videoRow(v), user_id: b.owner, workspace_id: b.ws }).select(VIDEO_COLS).single();
   if (error || !data) return dbError(error);
-  return { ok: true, data: { ...toVideo(data), created: true, duplicate: false } };
+  return { ok: true, data: { ...toVideo(data), created: !own.data, duplicate: false, sameFileId } };
 }
 
 export type VideoFilter = { origin?: VideoOrigin; includeExcluded?: boolean };

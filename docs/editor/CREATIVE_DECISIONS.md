@@ -485,9 +485,9 @@ reading (section 11). In stored brand knowledge the shared style schema already 
 background (`typography.shadow` and `typography.background`, `lib/editingKnowledge/style.ts`); applying it to a cut
 belongs to the editor integration, which is not on main yet (PR #445, open).
 
-## 16. Building first, evaluating at the end (2026-12-02)
+## 16. Building first, evaluating at the end (2026-12-01)
 
-Decided by Noah on 2026-12-02, in his words. The numbering is his.
+Decided by Noah on 2026-12-01, in his words. The numbering is his.
 
 **The strategy.** "We are changing the implementation and testing strategy. Proceed with Phase 3 implementation. We
 will conduct comprehensive live model evaluations, production testing and rendered video quality evaluations after
