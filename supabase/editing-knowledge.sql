@@ -393,19 +393,37 @@ revoke execute on function public.socia_ek_pattern_workspace(text) from public, 
 
 -- The earlier four-argument version did not take the person.
 drop function if exists public.socia_ek_history_write(text, jsonb, text, text);
+-- A brand that is being deleted takes its history with it (workspace_id is ON
+-- DELETE CASCADE), so nothing is written for it: its rows are deleted by the
+-- same cascade, their delete triggers call this, and a row written now would
+-- name a brand that is already gone and stop the whole deletion (a brand or an
+-- account with any editing preference or reference could not be deleted;
+-- fixed 2026-12-01, supabase/editing-knowledge-delete-fix.sql).
 create or replace function public.socia_ek_history_write(p_library text, p_row jsonb, p_change text, p_reason text, p_by text)
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  ws uuid := coalesce(nullif(p_row ->> 'workspace_id', '')::uuid,
+                      case when p_library = 'patterns' then public.socia_ek_pattern_workspace(p_row ->> 'scope') end);
+begin
+  -- The brand is being deleted: nothing to record, its history goes with it.
+  -- Two steps on purpose: the look at workspaces is only prepared when there
+  -- is a brand to look for, so an entry of no brand (a shared technique, the
+  -- seed) takes no lock on that table at all.
+  if ws is not null then
+    if not exists (select 1 from public.workspaces w where w.id = ws) then
+      return;
+    end if;
+  end if;
   insert into public.editing_knowledge_history (library, entry_id, workspace_id, version, snapshot, change, reason, changed_by)
-  values (p_library, p_row ->> 'id',
-          coalesce(nullif(p_row ->> 'workspace_id', '')::uuid,
-                   case when p_library = 'patterns' then public.socia_ek_pattern_workspace(p_row ->> 'scope') end),
+  values (p_library, p_row ->> 'id', ws,
           coalesce((p_row ->> 'version')::integer, 1),
           p_row - 'change_kind' - 'change_reason' - 'change_by', p_change, p_reason,
           coalesce(auth.uid()::text, nullif(p_by, ''), 'service'));
+end;
 $$;
 revoke execute on function public.socia_ek_history_write(text, jsonb, text, text, text) from public, anon, authenticated;
 

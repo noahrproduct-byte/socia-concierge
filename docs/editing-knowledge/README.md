@@ -150,6 +150,14 @@ Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing
 Then `editing-knowledge-rollout.sql` (the account list, "Rollout" below), after `editing-knowledge.sql`. Safe to
 re-run; it never touches the list's rows.
 
+On a database where `editing-knowledge.sql` was applied before 2026-12-01, also run
+`editing-knowledge-delete-fix.sql` once. It replaces one function. Before it, a brand or an account with any
+editing preference or reference video could not be deleted: the record of each deleted row named the brand, which
+was already gone, and the database refused the whole deletion. Now nothing is written to the history for a brand
+that no longer exists (its history is deleted with it anyway), and every other change is recorded as before. The
+file ends with one row that reads `fixed = true`. A database set up from the current `editing-knowledge.sql` does
+not need it. Tests: `supabase/tests/editingKnowledgeDelete.test.ts`.
+
 ## Library 2 seed
 
 `lib/editingKnowledge/seed/techniques.ts` holds SOCIA's first 25 techniques, each citing where it
