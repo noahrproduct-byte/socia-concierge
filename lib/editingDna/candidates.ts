@@ -6,7 +6,8 @@
 // Access, by platform, as the code that fetches really gets it:
 //   Instagram  the account's own Reels come with their video file
 //              (lib/instagramSync.ts media_url), readable only from Instagram's
-//              own hosts (lib/nicheScan/frames.ts readableVideo)
+//              and Facebook's media hosts, cdninstagram.com and fbcdn.net
+//              (lib/nicheScan/frames.ts readableVideo)
 //   Facebook, YouTube, TikTok
 //              only what the platform publishes about a post; never a file.
 //              A video from these is offered as "published details only" and is

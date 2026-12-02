@@ -5,6 +5,10 @@
 // null, never guessed.
 
 export type FileProbe = {
+  /** The kinds of file ffmpeg read it as ("mov", "mp4", ...); empty when the log has no input section. */
+  formats: string[];
+  /** Which of the file's streams the picture is: the first video stream that is not a cover image. The size and rate below are that stream's. */
+  videoIndex: number | null;
   durationSec: number | null;
   /** The picture as it is shown: a file stored sideways with a rotation mark has its sides swapped here. */
   width: number | null;
@@ -15,7 +19,7 @@ export type FileProbe = {
   hasAudio: boolean | null;
 };
 
-const EMPTY: FileProbe = { durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null };
+const EMPTY: FileProbe = { formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null };
 
 export function probeFrom(log: string): FileProbe {
   const start = log.search(/^Input #0,/m);
@@ -31,7 +35,10 @@ export function probeFrom(log: string): FileProbe {
   const lines = input.split("\n");
   const at = lines.findIndex((l) => /^\s*Stream #\d+:\d+.*: Video:/.test(l) && !/attached pic/.test(l));
   let width: number | null = null, height: number | null = null, fps: number | null = null;
+  let videoIndex: number | null = null;
   if (at >= 0) {
+    const index = lines[at].match(/^\s*Stream #\d+:(\d+)/);
+    if (index) videoIndex = Number(index[1]);
     const size = lines[at].match(/,\s*(\d{2,5})x(\d{2,5})(?=[\s,\[]|$)/);
     if (size) { width = Number(size[1]); height = Number(size[2]); }
     const rate = lines[at].match(/,\s*([\d.]+)\s*fps\b/);
@@ -42,7 +49,10 @@ export function probeFrom(log: string): FileProbe {
       if (turn && width != null && height != null && Math.abs(Math.round(Number(turn[1]) / 90)) % 2 === 1) [width, height] = [height, width];
     }
   }
+  const format = input.match(/^Input #0, ([^\s]+), from /m);
   return {
+    formats: format ? format[1].split(",").filter(Boolean) : [],
+    videoIndex,
     durationSec: seconds != null && Number.isFinite(seconds) && seconds > 0 ? seconds : null,
     width, height, fps,
     hasVideo: at >= 0,
@@ -51,13 +61,22 @@ export function probeFrom(log: string): FileProbe {
 }
 
 /**
- * The last position ffmpeg reported reaching ("time=00:00:07.90"), in
- * seconds; null when it reported none or only a negative one (which it prints
- * for a stream it could not place in time). From a pass that copies a stream
- * without decoding it, this is where that stream's data really ends. Pure.
+ * Where a stream's data ends, in seconds, from ffmpeg's list of its packets
+ * (`-c copy -f framecrc`, one stream): the latest moment any packet is shown
+ * until, which is its presentation time plus its length, in the time base the
+ * list states. Read without decoding, so it is where the picture in the file
+ * really ends, to the frame. null when the list states no time base or holds
+ * no packet. Pure.
  */
-export function lastTime(log: string): number | null {
-  let last: number | null = null;
-  for (const m of log.matchAll(/time=(-?)(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/g)) last = m[1] ? null : Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]);
-  return last != null && Number.isFinite(last) ? last : null;
+export function packetsEnd(list: string): number | null {
+  const tb = list.match(/^#tb 0: (\d+)\/(\d+)/m);
+  if (!tb || !(Number(tb[1]) > 0) || !(Number(tb[2]) > 0)) return null;
+  let end: number | null = null;
+  for (const m of list.matchAll(/^0,\s*-?\d+,\s*(-?\d+),\s*(\d+),/gm)) {
+    const until = Number(m[1]) + Number(m[2]);
+    if (end == null || until > end) end = until;
+  }
+  if (end == null || !(end > 0)) return null;
+  const sec = (end * Number(tb[1])) / Number(tb[2]);
+  return Number.isFinite(sec) ? sec : null;
 }

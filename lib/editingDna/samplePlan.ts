@@ -39,7 +39,7 @@ export type SampleSources = {
    * (lib/editingDna/store.ts listVideos, which reads them all or fails). The
    * customer's marks are read from here, so a partial list would lose some.
    */
-  existing: Pick<DnaVideo, "origin" | "sourceRef" | "fingerprint" | "sampleReasons" | "excludedAt" | "format" | "formatBasis">[];
+  existing: Pick<DnaVideo, "origin" | "platform" | "sourceRef" | "fingerprint" | "sampleReasons" | "excludedAt" | "format" | "formatBasis">[];
 };
 
 export type SamplePlan = {
@@ -98,10 +98,12 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
   ];
   const retrieved: SamplePlan["retrieved"] = {};
   for (const c of offered) if (c.platform) retrieved[c.platform] = (retrieved[c.platform] ?? 0) + 1;
-  // A brand's rows are told apart by the post's id, so an id two platforms both use can be one row only. It is taken
-  // from the first platform in that order and the other platform's post is left out, by name, so a row is never put
-  // together from two different posts. The ids in use today do not overlap.
+  // A brand's rows are told apart by the post's id, so an id two platforms both use can be one row only. The
+  // platform that keeps it is the one the brand's stored row for that id already has, else the first in that order;
+  // the other platform's post is left out, by name. So a row is not put together from two different posts, in one
+  // plan or from one plan to the next (the store refuses the same: listVideoForStudy). The ids in use today do not overlap.
   const from = new Map<string, SampleCandidate["platform"]>();
+  for (const v of connected) if (!from.has(v.sourceRef)) from.set(v.sourceRef, v.platform);
   const sharedIds: SamplePlan["sharedIds"] = [];
   for (const c of offered) {
     if (!from.has(c.ref)) from.set(c.ref, c.platform);

@@ -10,7 +10,7 @@ import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/s
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 import { wholeReading } from "./measure";
 import {
-  accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
+  LISTING_NOTES, accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
   type AnalysisProgress, type Cost, type Measurements, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
@@ -295,6 +295,7 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
 
 export const KIND_IS_THE_CUSTOMERS = "A video's kind is marked as the customer's only when the customer sets it. Listing a video for study never does.";
 export const LISTING_HOLDS_NO_READING = "Listing a video for study holds only what is known before its file is opened. What is read from the file is saved by the analysis.";
+export const SAME_ID_OTHER_PLATFORM = "This brand already has a video with this id from another platform, and its videos are told apart by that id. Nothing was changed.";
 export const LISTING_BUSY = "This video was being changed at the same moment. Nothing was overwritten; list it again.";
 
 /**
@@ -352,8 +353,11 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
   const fromSample = v.sampleReasons.filter((r) => !isCustomerMark(r));
   // The only limitations a listing writes are its own notes about the post's numbers (types.ts LISTING_NOTES), and
   // only on a row that holds no numbers once the listing is written: "not kept" is never said beside numbers.
+  // Which note is not taken on trust either: a class with no numbers behind it on the row always carries one, and no
+  // class carries none about a class.
   const bringsNumbers = Object.keys(v.metrics).length > 0;
-  const ownNotes = bringsNumbers ? [] : Array.from(new Set(v.limitations.filter(isListingNote)));
+  const undated = v.limitations.includes(LISTING_NOTES.noNumbersDate);
+  const ownNotes = bringsNumbers ? [] : undated ? [LISTING_NOTES.noNumbersDate] : v.performance !== "unknown" ? [LISTING_NOTES.classNumberNotKept] : [];
   const noSameFile = { sameClass: [] as string[], otherClass: [] as string[] };
   const find = () => ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
 
@@ -371,6 +375,9 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
       continue;
     }
     const had = toVideo(found.data);
+    // A brand's rows are told apart by the post's id. A row for this id that is a post on another platform is
+    // another post: it is not refreshed with this one's details.
+    if (had.platform !== v.platform) return fail("invalid", SAME_ID_OTHER_PLATFORM);
     const reasons = Array.from(new Set([...had.sampleReasons.filter(isCustomerMark), ...fromSample]));
     // A row that holds numbers the listing does not replace keeps them, and with them its class and what was said
     // about them: its class is never re-drawn from numbers that are not on the row beside numbers that are.
@@ -434,9 +441,9 @@ const asInput = (v: DnaVideo): any => ({
  * touched: the customer's marks (favourite, added, excluded), the kind and who
  * named it, why the sample took it, the post's numbers, link, date and label,
  * and any characteristic or observation already on the row all stay, with
- * one exception: when the file under the post is not the file that was read
- * before (a different fingerprint), the characteristics and observations are
- * cleared, because they describe a file this reading did not see.
+ * one exception: unless the row already holds this very file's fingerprint
+ * (it holds another, or none), the characteristics and observations are
+ * cleared, because they describe something this reading did not see.
  *
  * `completed` is accepted only for a whole reading (./measure.ts
  * wholeReading); more than 20 limitations in all are refused, not cut.
@@ -461,8 +468,9 @@ export async function saveReading(ctx: BrandCtx, id: string, reading: ReadingInp
     if (found.error) return dbError(found.error);
     if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
     const had = toVideo(found.data);
-    // A different file under this post: what was described of the old file was not seen in this one, so it goes.
-    const otherFile = had.fingerprint != null && had.fingerprint !== reading.fingerprint;
+    // Not the file this reading saw (another fingerprint, or none on record): what was described before was
+    // described of something this reading cannot vouch for, so it goes.
+    const otherFile = had.fingerprint !== reading.fingerprint;
     const parsed = dnaVideoInput.safeParse({
       ...asInput(had),
       ...(otherFile ? { characteristics: {}, observations: [] } : {}),

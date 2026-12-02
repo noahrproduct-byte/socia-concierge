@@ -7,11 +7,24 @@
 //
 // What it measures: the content fingerprint, the length, the frame's size and
 // rate, where the picture cuts, and the share of the sound that is silence.
-// A number is given only when the tool finished without an error AND what it
-// read covers the video: a file whose picture cannot be decoded to the end is
-// refused, a picture track that stops short of the file's stated length gives
-// shot lengths for the part that is there and says so, and a sound track that
-// does not cover the video gives no share of silence.
+// The length, the frame's size and its rate are what the file states about
+// itself, and are given whenever the file opens. Everything else is given
+// only when the tool finished without an error and what it read covers the
+// video: a file whose picture cannot be decoded to the end is refused; cuts
+// are given only when where the picture ends could be read from the file,
+// and shot lengths are measured to there; a picture that stops short of the
+// stated length by more than an ordinary file's does (./measure.ts covers)
+// makes the reading partial and says for how many seconds; a sound track
+// that does not cover the video gives no share of silence.
+//
+// Only MP4 and MOV files are read. They state their length apart from their
+// data, which is what lets a file cut off part way be told from a whole one;
+// a stream format (MPEG-TS and the like) cut off part way simply looks
+// shorter. Instagram serves MP4.
+//
+// One picture: the first video stream that is not a cover image. Its size
+// and rate are stated, it is the one scanned for cuts, and its packets say
+// where the picture ends. The first sound stream is the one listened to.
 // What it does not: whether someone speaks and whether music plays. The
 // existing estimates of those (lib/voiceRead.ts, lib/audio/features.ts
 // musicLikely) are likelihoods, not measurements, so they are not written
@@ -29,14 +42,12 @@ import { analyzeAudio } from "@/lib/audio/features";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { fingerprintBytes } from "./fingerprint";
-import { measurementsFrom, wholeReading, type RawMeasure } from "./measure";
-import { lastTime, probeFrom } from "./probe";
+import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
+import { packetsEnd, probeFrom } from "./probe";
 import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
 
 export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, listenMs: 30_000, listenMaxSec: 300, rate: 16_000 } as const;
-/** How far short of the video's length a track may stop and still count as covering it: half a second, or 2% of a long video. */
-const covers = (have: number, length: number) => have >= length - Math.max(0.5, length * 0.02);
 
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
@@ -45,7 +56,7 @@ export const READ_NOTES = {
   soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence was measured.`,
   noLengthForSound: "The video's length is not known, so no share of silence was measured.",
   scanStopped: "The scan of the picture did not finish in time, so no cut or shot length was measured.",
-  extentUnknown: "How much of the picture the file holds could not be confirmed, so no cut or shot length was measured.",
+  extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
 } as const;
 
@@ -65,10 +76,10 @@ export type FileReading = {
 };
 
 /** A file that was not read, why, and what the try cost (seconds of work, bytes fetched before it stopped). */
-export type ReadFailure = { ok: false; reason: "not_allowed" | "no_ffmpeg" | "fetch_failed" | "too_large" | "not_a_video" | "undecodable" | "read_failed"; detail: string; cost: Cost };
+export type ReadFailure = { ok: false; reason: "not_allowed" | "no_ffmpeg" | "fetch_failed" | "too_large" | "not_a_video" | "unsupported" | "undecodable" | "read_failed"; detail: string; cost: Cost };
 export type ReadResult = { ok: true; data: FileReading } | ReadFailure;
 
-/** What one run of the tool gave: its output, its log, its exit code (0 for a clean finish; null when it was stopped or could not be run), and whether it was stopped (time or size). */
+/** What one run of the tool gave: its output, its log, its exit code (0 for a clean finish; null when it was stopped or could not be run at all), and whether it was stopped (time or size). */
 export type Ran = { out: Buffer; err: string; code: number | null; stopped: boolean };
 
 export type ReadDeps = {
@@ -162,40 +173,47 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
   try {
     const limitations: string[] = [];
 
-    // Length, size, rate and cuts in one pass: ffmpeg prints what it opened, and the scene filter logs each cut.
-    // -xerror makes any error in decoding end the pass with a failure instead of being skipped over.
-    const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
-    const probe = probeFrom(scan.err);
-    if (!probe.hasVideo) return fail("not_a_video", "The file holds no picture SOCIA can read.");
+    // What the file says about itself. (Given no output to write, the tool prints this and ends; its exit status says nothing here.)
+    const opened = await exec(bin, ["-hide_banner", "-nostdin", "-i", file], L.extentMs, 5_000_000);
+    if (opened.stopped) return fail("read_failed", "The file could not be opened in time.");
+    if (opened.code === null) return fail("read_failed", "The tool that reads video files could not be run.");
+    const probe = probeFrom(opened.err);
+    if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
+    if (!probe.formats.some((f) => f === "mp4" || f === "mov")) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
+    const picture = `0:${probe.videoIndex}`;
+
+    // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure
+    // instead of being skipped over.
+    const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-map", picture, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
     // The picture could not be decoded to the end: nothing is said about a picture SOCIA did not see whole.
     if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
 
     const raw: RawMeasure = { durationSec: probe.durationSec, width: probe.width, height: probe.height, fps: probe.fps, cutTimes: null, hasAudio: probe.hasAudio };
     if (scan.stopped) limitations.push(READ_NOTES.scanStopped);
     else {
-      // How much picture the file really holds, read from its packets without decoding. The cuts found are kept
-      // only when that is known; a picture track that stops short of the stated length is measured as far as it goes.
-      const extent = await exec(bin, ["-hide_banner", "-nostdin", "-i", file, "-map", "0:v:0", "-c", "copy", "-f", "null", "-"], L.extentMs, 5_000_000);
-      const pictureSec = extent.code === 0 ? lastTime(extent.err) : null;
-      if (pictureSec == null || !(pictureSec > 0)) limitations.push(READ_NOTES.extentUnknown);
+      // Where the picture really ends, from the same stream's packets, without decoding. The cuts are kept only when
+      // that could be read, and shot lengths are measured to there, not to the file's stated length.
+      const packets = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-i", file, "-map", picture, "-c", "copy", "-f", "framecrc", "-"], L.extentMs, 30_000_000);
+      const pictureSec = packets.code === 0 ? packetsEnd(packets.out.toString("latin1")) : null;
+      if (pictureSec == null) limitations.push(READ_NOTES.extentUnknown);
       else {
         raw.cutTimes = cutTimes(scan.err);
-        if (probe.durationSec == null || !covers(pictureSec, probe.durationSec)) raw.scanSec = pictureSec;
+        raw.pictureSec = pictureSec;
       }
     }
 
     let heard = false;
     if (probe.hasAudio) {
-      const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(L.listenMaxSec), "-i", file, "-vn", "-ac", "1", "-ar", String(L.rate), "-f", "f32le", "pipe:1"], L.listenMs, L.listenMaxSec * L.rate * 4 + 1_000_000);
+      const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(L.listenMaxSec), "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(L.rate), "-f", "f32le", "pipe:1"], L.listenMs, L.listenMaxSec * L.rate * 4 + 1_000_000);
       const n = Math.floor(pcm.out.length / 4);
       const seconds = Math.round((n / L.rate) * 100) / 100;
       // Anything but a clean finish: an error, or stopped for time or size (which leaves no exit code).
       if (pcm.code !== 0) limitations.push(READ_NOTES.soundNotRead);
       else {
         heard = true;
-        // The whole sound or nothing: a share measured over part of the video is not the video's share.
+        // The share is of sound that covers the video, or it is not given: a share over part of the video is not the video's.
         if (probe.durationSec == null) limitations.push(READ_NOTES.noLengthForSound);
-        else if (probe.durationSec > L.listenMaxSec + 1) limitations.push(READ_NOTES.soundTooLong(L.listenMaxSec));
+        else if (probe.durationSec > L.listenMaxSec) limitations.push(READ_NOTES.soundTooLong(L.listenMaxSec));
         else if (!covers(seconds, probe.durationSec)) limitations.push(READ_NOTES.soundShort(seconds, Math.round(probe.durationSec * 100) / 100));
         else {
           // Copied so the samples start on a 4-byte boundary.

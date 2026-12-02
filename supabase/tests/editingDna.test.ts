@@ -18,6 +18,7 @@ import { styleAuthority } from "@/lib/editingDna/authority";
 import { COST_KINDS, LISTING_NOTES, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
 const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
 import { ROW_BUSY, type ReadingInput } from "@/lib/editingDna/store";
+import { SAME_ID_OTHER_PLATFORM } from "@/lib/editingDna/store";
 import { KIND_IS_THE_CUSTOMERS, LISTING_BUSY, LISTING_HOLDS_NO_READING, MAX_BRAND_VIDEOS, NOTHING_TO_CONFIRM, STILL_STUDYING, TOO_MANY_VIDEOS } from "@/lib/editingDna/store";
 import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
 import { AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
@@ -675,6 +676,27 @@ describe("keeping what was read from a video's file", () => {
     expect([other.data.fingerprint, other.data.observations, other.data.characteristics, other.data.sampleReasons]).toEqual(["8".repeat(64), [], {}, ["customer_favorite"]]);
   });
 
+  it("what a row held before it had any fingerprint is not kept as if it described the file now read", async () => {
+    const row = await saveVideo(b(), video("TEST-read-nofp", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, characteristics: { captions: { placement: { slot: "bottom" } } }, observations: [{ fromSec: 0, toSec: 2, kind: "shot", text: "TEST opening shot", basis: "described" }] }));
+    if (!row.ok) throw new Error(row.error);
+    expect(row.data.fingerprint).toBeNull();
+    const read = await saveReading(b(), row.data.id, reading({ fingerprint: "5".repeat(64) }));
+    expect(read.ok && [read.data.observations, read.data.characteristics, read.data.fingerprint]).toEqual([[], {}, "5".repeat(64)]);
+  });
+
+  it("an id the brand already holds as a post on another platform is not refreshed with a different post's details", async () => {
+    const tiktok = await listVideoForStudy(b(), video("TEST-read-shared", { platform: "tiktok", availability: unseen, metrics: { views: 9 }, metricsAt: NOW, permalink: "https://www.tiktok.com/@test/video/1" }));
+    if (!tiktok.ok) throw new Error(tiktok.error);
+    const before = await getVideo(b(), tiktok.data.id);
+    const instagram = await listVideoForStudy(b(), video("TEST-read-shared", { platform: "instagram", availability: unseen, metrics: { views: 5000 }, metricsAt: NOW, permalink: "https://www.instagram.com/reel/TEST/" }));
+    expect(instagram.ok).toBe(false);
+    if (!instagram.ok) expect([instagram.code, instagram.error]).toEqual(["invalid", SAME_ID_OTHER_PLATFORM]);
+    expect(await getVideo(b(), tiktok.data.id)).toEqual(before);
+    // The same platform's listing still refreshes it.
+    const again = await listVideoForStudy(b(), video("TEST-read-shared", { platform: "tiktok", availability: unseen, metrics: { views: 12 }, metricsAt: NOW }));
+    expect(again.ok && [again.data.platform, again.data.metrics]).toEqual(["tiktok", { views: 12 }]);
+  });
+
   it("never reports another brand's rows as holding the same file", async () => {
     const shared = "6".repeat(64);
     const theirs = await saveVideo(brand(U.A, W.WA), video("TEST-read-theirs", { fingerprint: shared }));
@@ -734,8 +756,22 @@ describe("keeping what was read from a video's file", () => {
     // A new row: only the listing's own notes are written, and none beside numbers.
     const fresh = await listVideoForStudy(b(), video("TEST-read-8b", { availability: unseen, metrics: { views: 5 }, metricsAt: NOW, limitations: [LISTING_NOTES.noNumbersDate, "The file has no sound track."] }));
     expect(fresh.ok && fresh.data.limitations).toEqual([]);
-    const bare = await listVideoForStudy(b(), video("TEST-read-8c", { availability: unseen, limitations: [LISTING_NOTES.classNumberNotKept, "The file has no sound track.", LISTING_NOTES.classNumberNotKept] }));
-    expect(bare.ok && bare.data.limitations).toEqual([LISTING_NOTES.classNumberNotKept]);
+    // Which note a row carries is not taken on trust. A class with no numbers behind it on the row always says so,
+    // whether or not the listing did; no class carries no note about a class; undated numbers say that instead.
+    const classed = await listVideoForStudy(b(), video("TEST-read-8c", { availability: unseen, performance: "typical", limitations: ["The file has no sound track."] }));
+    expect(classed.ok && [classed.data.performance, classed.data.limitations]).toEqual(["typical", [LISTING_NOTES.classNumberNotKept]]);
+    const unclassed = await listVideoForStudy(b(), video("TEST-read-8c", { availability: unseen, limitations: [LISTING_NOTES.classNumberNotKept, LISTING_NOTES.classNumberNotKept] }));
+    expect(unclassed.ok && [unclassed.data.performance, unclassed.data.limitations]).toEqual(["unknown", []]);
+    const undatedNew = await listVideoForStudy(b(), video("TEST-read-8d", { availability: unseen, performance: "outperformer", limitations: [LISTING_NOTES.noNumbersDate] }));
+    expect(undatedNew.ok && undatedNew.data.limitations).toEqual([LISTING_NOTES.noNumbersDate]);
+    // After any listing, a row either holds numbers with their date and no note, or holds none and its class is explained.
+    const rows = await listVideos(b());
+    if (!rows.ok) throw new Error(rows.error);
+    for (const r of rows.data) {
+      const has = Object.keys(r.metrics).length > 0;
+      const notes = r.limitations.filter((l) => (Object.values(LISTING_NOTES) as string[]).includes(l));
+      expect(has ? r.metricsAt !== null && notes.length === 0 : r.performance === "unknown" ? notes.every((n) => n === LISTING_NOTES.noNumbersDate) : notes.length === 1, r.sourceRef).toBe(true);
+    }
     // A failed read keeps the listing's note too.
     const other = await listVideoForStudy(b(), video("TEST-read-9", { availability: unseen, limitations: [LISTING_NOTES.noNumbersDate] }));
     if (!other.ok) throw new Error(other.error);

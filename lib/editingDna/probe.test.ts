@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastTime, probeFrom } from "./probe";
+import { packetsEnd, probeFrom } from "./probe";
 
 const INPUT = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/TEST/video':
   Metadata:
@@ -19,7 +19,7 @@ Output #0, null, to 'pipe:':
 
 describe("what ffmpeg says about a file it opened", () => {
   it("gives the length, the picture's size and rate, and whether there is sound", () => {
-    expect(probeFrom(INPUT + OUTPUT)).toEqual({ durationSec: 74.03, width: 1080, height: 1920, fps: 29.97, hasVideo: true, hasAudio: true });
+    expect(probeFrom(INPUT + OUTPUT)).toEqual({ formats: ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"], videoIndex: 0, durationSec: 74.03, width: 1080, height: 1920, fps: 29.97, hasVideo: true, hasAudio: true });
   });
 
   it("reads the file it opened, not what it was told to write", () => {
@@ -39,24 +39,33 @@ describe("what ffmpeg says about a file it opened", () => {
 
   it("a cover image is not the video", () => {
     const cover = INPUT.replace("  Stream #0:0", "  Stream #0:2[0x0]: Video: mjpeg (Baseline), yuvj420p(pc), 600x600, 90k tbr, 90k tbn (attached pic)\n  Stream #0:0");
-    expect(probeFrom(cover)).toMatchObject({ width: 1080, height: 1920, hasVideo: true });
+    // The picture is the stream after the cover image, and that is the one named for every later pass.
+    expect(probeFrom(cover)).toMatchObject({ width: 1080, height: 1920, hasVideo: true, videoIndex: 0 });
+    const second = INPUT.replace("Stream #0:0[0x1](und): Video", "Stream #0:3[0x1](und): Video").replace("  Stream #0:3", "  Stream #0:0: Video: mjpeg, yuvj420p, 600x600, 90k tbr (attached pic)\n  Stream #0:3");
+    expect(probeFrom(second)).toMatchObject({ width: 1080, height: 1920, videoIndex: 3 });
+    // Two real pictures: the first one, with its own size and rate.
+    const two = INPUT.replace("  Stream #0:1", "  Stream #0:2: Video: h264, yuv420p, 180x320, 25 fps, 25 tbr (default)\n  Stream #0:1");
+    expect(probeFrom(two)).toMatchObject({ width: 1080, height: 1920, fps: 29.97, videoIndex: 0 });
     const onlyCover = "Input #0, mp3, from 'TEST':\n  Duration: 00:00:30.00, start: 0.0\n  Stream #0:0: Audio: mp3, 44100 Hz, stereo\n  Stream #0:1: Video: mjpeg, yuvj420p, 600x600, 90k tbr (attached pic)\n";
-    expect(probeFrom(onlyCover)).toEqual({ durationSec: 30, width: null, height: null, fps: null, hasVideo: false, hasAudio: true });
+    expect(probeFrom(onlyCover)).toEqual({ formats: ["mp3"], videoIndex: null, durationSec: 30, width: null, height: null, fps: null, hasVideo: false, hasAudio: true });
   });
 
   it("says nothing it was not told: a missing rate, size or length is null, and a log with no file is all unknown", () => {
     const bare = "Input #0, matroska,webm, from 'TEST':\n  Duration: N/A, start: 0.000000, bitrate: N/A\n  Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv), 720x1280, SAR 1:1 DAR 9:16, 1k tbr, 1k tbn (default)\n";
-    expect(probeFrom(bare)).toEqual({ durationSec: null, width: 720, height: 1280, fps: null, hasVideo: true, hasAudio: false });
-    expect(probeFrom("TEST: No such file or directory\n")).toEqual({ durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null });
+    expect(probeFrom(bare)).toEqual({ formats: ["matroska", "webm"], videoIndex: 0, durationSec: null, width: 720, height: 1280, fps: null, hasVideo: true, hasAudio: false });
+    expect(probeFrom("TEST: No such file or directory\n")).toEqual({ formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null });
     expect(probeFrom("")).toMatchObject({ hasVideo: null, hasAudio: null });
     expect(probeFrom("Input #0, mov, from 'TEST':\n  Duration: 00:00:00.00, start: 0\n").durationSec).toBeNull();
   });
 
-  it("the last position reached is the last one reported, and a negative or missing one is none", () => {
-    expect(lastTime("frame=    0 fps=0.0 q=-1.0 size=0kB time=-00:00:00.06 bitrate=N/A\rframe=  240 fps=0.0 q=-1.0 Lsize=N/A time=00:00:07.90 bitrate=N/A speed=8e+03x\n")).toBe(7.9);
-    expect(lastTime("time=00:00:03.50 x\rtime=01:02:03.25 y")).toBe(3723.25);
-    expect(lastTime("frame=0 time=00:00:05.00\rframe=0 time=-577014:32:22.77 bitrate=N/A")).toBeNull();
-    expect(lastTime("time=N/A")).toBeNull();
-    expect(lastTime("")).toBeNull();
+  it("where a stream's packets end is the latest moment any of them is shown until, in the list's own time base", () => {
+    const LIST = "#software: Lavf60.3.100\n#tb 0: 1/15360\n#media_type 0: video\n0,      -1024,          0,      512,    24527, 0x369887b5\n0,       -512,       1024,      512,    23166, 0x640f85e2, F=0x0\n0,          0,        512,      512,    23134, 0x091c3ef4, F=0x0\n0,     121344,     122368,      512,    22001, 0xdc9bbb0c, F=0x0\n0,     121856,     121856,      512,    22001, 0xdc9bbb0c, F=0x0\n";
+    // Not the last line: with frames stored out of order, the latest-shown packet is not the last one in the file.
+    expect(packetsEnd(LIST)).toBe(8);
+    expect(packetsEnd("#tb 0: 1/1000\n0, 0, 0, 200, 10, 0x1\n0, 200, 19800, 200, 10, 0x1\n")).toBe(20);
+    expect(packetsEnd("#tb 0: 1/1000\n")).toBeNull();
+    expect(packetsEnd("0, 0, 0, 200, 10, 0x1\n")).toBeNull();
+    expect(packetsEnd("#tb 0: 1/0\n0, 0, 0, 200, 10, 0x1\n")).toBeNull();
+    expect(packetsEnd("")).toBeNull();
   });
 });

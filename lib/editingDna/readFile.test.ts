@@ -35,6 +35,14 @@ beforeAll(() => {
   make("tone.m4a", ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac"]);
   // The same picture with a sound track that stops after 0.3 s.
   make("shortsound.mp4", [...picture, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // Two pictures in one file: a wide grey one first, then the red-to-blue one, which is the one marked as the default.
+  make("twopics.mp4", ["-f", "lavfi", "-i", "color=c=gray:s=320x180:d=4:r=25", ...picture, "-filter_complex", "[1:v][2:v]concat=n=2:v=1:a=0[v]", "-map", "0:v", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-disposition:v:0", "0", "-disposition:v:1", "default"]);
+  // Two seconds of picture under four seconds of sound.
+  make("longsound.mp4", ["-f", "lavfi", "-i", "color=c=red:s=180x320:d=2:r=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // Five frames a second: three seconds of red, three of blue.
+  make("slow.mp4", ["-f", "lavfi", "-i", "color=c=red:s=180x320:d=3:r=5", "-f", "lavfi", "-i", "color=c=blue:s=180x320:d=3:r=5", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+  // The same picture as a stream format, which does not state its length apart from its data.
+  make("stream.ts", [...picture, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mpegts"]);
   // A larger file with its index at the front, then cut off part way, and one whose picture data is blanked.
   make("big.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
   made["cutoff.mp4"] = made["big.mp4"].slice(0, Math.floor(made["big.mp4"].byteLength * 0.45));
@@ -175,6 +183,40 @@ describe("reading a video's file", () => {
     expect([r.data.status, r.data.had, r.data.measurements.cuts]).toEqual(["partial", { footage: true, audio: true }, 1]);
   }, 60_000);
 
+  withFfmpeg("with two pictures in a file, the size, the rate, the cuts and the end are all the first one's", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["twopics.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    // The first picture is grey from start to end: no cut. The red-to-blue one, though marked default, is not read at all.
+    expect(r.data.measurements).toMatchObject({ width: 320, height: 180, aspect: "16:9", fps: 25, cuts: 0, cutTimes: [], openingShotSec: 4, hasAudio: false });
+    expect(r.data.status).toBe("completed");
+  }, 60_000);
+
+  withFfmpeg("a picture shorter than the file is measured to where it ends, and the reading says so", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["longsound.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.data.measurements.durationSec).toBeGreaterThan(3.9);
+    expect(r.data.measurements).toMatchObject({ cuts: 0, cutScanSec: 2, openingShotSec: 2, avgShotSec: 2 });
+    expect(r.data.limitations).toContain(MEASURE_LIMITS.partial(2));
+    expect(r.data.status).toBe("partial");
+  }, 60_000);
+
+  withFfmpeg("a slow frame rate is read like any other: the whole picture, to its real end", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["slow.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.data.measurements).toMatchObject({ durationSec: 6, fps: 5, cutTimes: [3], cuts: 1, openingShotSec: 3, avgShotSec: 3, medianShotSec: 3 });
+    expect("cutScanSec" in r.data.measurements).toBe(false);
+    expect(r.data.limitations.some((l) => /measured over the first/.test(l))).toBe(false);
+    expect(r.data.status).toBe("completed");
+  }, 60_000);
+
+  withFfmpeg("only MP4 and MOV are read: a stream format is refused, since cut off part way it would only look shorter", async () => {
+    for (const body of [made["stream.ts"], made["stream.ts"].slice(0, Math.floor(made["stream.ts"].byteLength / 2 / 188) * 188)]) {
+      const r = await readVideoFile(URL_OK, { fetchImpl: serve(body), bin });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect([r.reason, r.cost.bytes]).toEqual(["unsupported", body.byteLength]);
+    }
+  }, 60_000);
+
   describe("what the tool reports decides what is said", () => {
     type Exec = NonNullable<NonNullable<Parameters<typeof readVideoFile>[1]>["exec"]>;
     type Step = Partial<{ out: Buffer; err: string; code: number | null; stopped: boolean }>;
@@ -182,13 +224,17 @@ describe("reading a video's file", () => {
     const CUTS = "[Parsed_showinfo_1 @ 0x1] n:0 pts:1 pts_time:2.5 duration:1\n[Parsed_showinfo_1 @ 0x1] n:1 pts:2 pts_time:6 duration:1\n";
     const tone = (sec: number) => { const f = new Float32Array(Math.round(sec * READ_LIMITS.rate)); for (let i = 0; i < f.length; i++) f[i] = 0.3 * Math.sin(i / 6); return Buffer.from(f.buffer); };
     const seen: string[][] = [];
-    /** A tool that answers the scan, the extent pass and the listen as told. */
-    const tool = (o: { duration?: string; scan?: Step; extent?: Step; listen?: Step }): Exec => async (_bin, args) => {
+    /** A packet list for a picture that ends at `sec` seconds, with its frames stored out of order. */
+    const packets = (sec: number) => `#tb 0: 1/1000\n0, -66, 0, 33, 100, 0x1\n0, -33, ${Math.round(sec * 1000) - 33}, 33, 100, 0x2\n0, 0, 33, 33, 100, 0x3\n`;
+    /** A tool that answers the opening of the file, the scan, the packet list and the listen as told. */
+    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; listen?: Step }): Exec => async (_bin, args) => {
       seen.push(args);
       const step = (s: Step | undefined, d: Step) => ({ out: Buffer.alloc(0), err: "", code: 0, stopped: false, ...d, ...(s ?? {}) });
       if (args.includes("f32le")) return step(o.listen, { out: tone(10) });
-      if (args.includes("copy")) return step(o.extent, { err: "frame=  300 fps=0.0 q=-1.0 size=0kB time=-00:00:00.06 bitrate=N/A\rframe=  300 fps=0.0 q=-1.0 Lsize=N/A time=00:00:09.96 bitrate=N/A speed=8e+03x\n" });
-      return step(o.scan, { err: header(o.duration ?? "00:00:10.00") + CUTS });
+      if (args.includes("framecrc")) return step(o.extent, { out: Buffer.from(packets(10)) });
+      if (args.includes("-vf")) return step(o.scan, { err: header(o.duration ?? "00:00:10.00") + CUTS });
+      // Opening a file with no output to write always ends with a failure code; the header is what counts.
+      return step(o.open, { err: header(o.duration ?? "00:00:10.00"), code: 1 });
     };
     const read = (o: Parameters<typeof tool>[0]) => readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(5000)), bin: "/TEST/fake", exec: tool(o), limits: { listenMaxSec: 20 } });
     const ok = async (o: Parameters<typeof tool>[0]) => { const r = await read(o); if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`); return r.data; };
@@ -199,48 +245,82 @@ describe("reading a video's file", () => {
       expect(r.measurements).toMatchObject({ durationSec: 10, cutTimes: [2.5, 6], cuts: 2, openingShotSec: 2.5, avgShotSec: 3.33, silenceShare: 0, hasAudio: true });
       expect("cutScanSec" in r.measurements).toBe(false);
       expect(new Set(r.limitations).size).toBe(r.limitations.length);
-      // The listen is told to stop at the most it may hear.
-      expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20")).toBe(true);
+      // The listen is told to stop at the most it may hear, and listens to the first sound stream.
+      expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20" && a[a.indexOf("-map") + 1] === "0:a:0")).toBe(true);
+      // The scan and the packet list are both of the picture the size and rate were read from.
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0"]);
+    });
+
+    it("a file whose picture is not its first stream is still read as one picture: the one the file lists first", async () => {
+      const second = header("00:00:10.00").replace("Stream #0:0: Video", "Stream #0:2: Video");
+      seen.length = 0;
+      const r = await ok({ open: { err: second, code: 1 } });
+      expect(r.status).toBe("completed");
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2"]);
+    });
+
+    it("a file that will not open in time, or a tool that cannot be run, is said to be that, not 'no picture'", async () => {
+      const slow = await read({ open: { stopped: true, code: null } });
+      expect(!slow.ok && [slow.reason, slow.detail]).toEqual(["read_failed", "The file could not be opened in time."]);
+      const none = await read({ open: { code: null } });
+      expect(!none.ok && [none.reason, none.detail]).toEqual(["read_failed", "The tool that reads video files could not be run."]);
+      const garbage = await read({ open: { err: "TEST: Invalid data found when processing input\n", code: 1 } });
+      expect(!garbage.ok && garbage.reason).toBe("not_a_video");
+      const stream = await read({ open: { err: header("00:00:10.00").replace("mov,mp4", "mpegts"), code: 1 } });
+      expect(!stream.ok && stream.reason).toBe("unsupported");
     });
 
     it("a scan that ends in an error is a refusal, whatever its log already holds", async () => {
       for (const code of [1, 69, null]) {
-        const r = await read({ scan: { err: header("00:00:10.00") + CUTS, code } });
+        const r = await read({ scan: { err: CUTS, code } });
         expect(r.ok, String(code)).toBe(false);
         if (!r.ok) expect([r.reason, r.cost.bytes], String(code)).toEqual(["undecodable", 5000]);
       }
     });
 
     it("a scan stopped for time gives no cut, though its log already holds some", async () => {
-      const r = await ok({ scan: { err: header("00:00:10.00") + CUTS, code: null, stopped: true } });
+      const r = await ok({ scan: { err: CUTS, code: null, stopped: true } });
       expect(r.status).toBe("partial");
       expect("cuts" in r.measurements || "cutTimes" in r.measurements || "avgShotSec" in r.measurements).toBe(false);
       expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.scanStopped, MEASURE_LIMITS.noPicture]));
       expect(r.measurements).toMatchObject({ width: 1080, height: 1920, fps: 30, silenceShare: 0 });
     });
 
-    it("a picture track that stops short of the stated length is measured as far as it goes, and says so", async () => {
-      const r = await ok({ extent: { err: "frame=  120 Lsize=N/A time=00:00:04.00 bitrate=N/A\n" } });
+    it("a picture that stops well short of the stated length is measured as far as it goes, and says so", async () => {
+      const r = await ok({ extent: { out: Buffer.from(packets(4)) } });
       expect(r.status).toBe("partial");
       expect(r.measurements).toMatchObject({ cutTimes: [2.5], cuts: 1, cutScanSec: 4, openingShotSec: 2.5, avgShotSec: 2 });
       expect(r.limitations).toContain(MEASURE_LIMITS.partial(4));
     });
 
-    it("when how much picture the file holds cannot be confirmed, no cut is given", async () => {
-      for (const extent of [{ err: "" }, { err: "frame=0 time=-577014:32:22.77 bitrate=N/A\n" }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
+    it("shot lengths end where the picture ends, to the frame, not at the file's stated length", async () => {
+      // The picture ends half a second before the file does: still the whole video, and the last shot is not stretched.
+      const near = await ok({ extent: { out: Buffer.from(packets(9.5)) } });
+      expect(near.status).toBe("completed");
+      expect(near.measurements).toMatchObject({ cuts: 2, avgShotSec: 3.17, medianShotSec: 3.5 });
+      expect("cutScanSec" in near.measurements).toBe(false);
+      // A little more than that, and it is said to stop short.
+      const short = await ok({ extent: { out: Buffer.from(packets(9.4)) } });
+      expect([short.status, short.measurements.cutScanSec]).toEqual(["partial", 9.4]);
+    });
+
+    it("when where the picture ends cannot be read, no cut is given", async () => {
+      for (const extent of [{ out: Buffer.alloc(0) }, { out: Buffer.from("#tb 0: 1/1000\n") }, { out: Buffer.from("0, 0, 0, 33, 1, 0x1\n") }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
         const r = await ok({ extent });
         expect(r.status, JSON.stringify(extent)).toBe("partial");
         expect("cuts" in r.measurements || "avgShotSec" in r.measurements, JSON.stringify(extent)).toBe(false);
         expect(r.limitations, JSON.stringify(extent)).toEqual(expect.arrayContaining([READ_NOTES.extentUnknown, MEASURE_LIMITS.noPicture]));
+        // What the file states about itself is still given.
+        expect(r.measurements).toMatchObject({ durationSec: 10, width: 1080, height: 1920, fps: 30 });
       }
     });
 
     it("a file that does not state its length keeps its cuts over the picture it holds and gives no share of silence", async () => {
       const r = await ok({ duration: "N/A" });
       expect(r.status).toBe("partial");
-      expect(r.measurements).toMatchObject({ cutTimes: [2.5, 6], cuts: 2, cutScanSec: 9.96 });
+      expect(r.measurements).toMatchObject({ cutTimes: [2.5, 6], cuts: 2, cutScanSec: 10 });
       expect("durationSec" in r.measurements || "silenceShare" in r.measurements).toBe(false);
-      expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.noLengthForSound, MEASURE_LIMITS.partial(9.96)]));
+      expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.noLengthForSound, MEASURE_LIMITS.partial(10)]));
     });
 
     it("sound that does not cover the video, that failed, or that was stopped part way gives no share of silence", async () => {
@@ -254,9 +334,17 @@ describe("reading a video's file", () => {
         expect(r.limitations).toContain(READ_NOTES.soundNotRead);
         expect(r.measurements.cuts).toBe(2);
       }
-      const long = await ok({ duration: "00:00:30.00", extent: { err: "time=00:00:29.97\n" }, listen: { out: tone(20) } });
+      const long = await ok({ duration: "00:00:30.00", extent: { out: Buffer.from(packets(30)) }, listen: { out: tone(20) } });
       expect(long.limitations).toContain(READ_NOTES.soundTooLong(20));
       expect("silenceShare" in long.measurements).toBe(false);
+      // Sound may stop short of the video by half a second and still cover it; a little more and it does not.
+      const near = await ok({ listen: { out: tone(9.5) } });
+      expect([near.status, near.measurements.silenceShare]).toEqual(["completed", 0]);
+      const under = await ok({ listen: { out: tone(9.4) } });
+      expect(under.limitations).toContain(READ_NOTES.soundShort(9.4, 10));
+      // A video only just longer than can be heard at once is over the limit, not rounded under it.
+      const over = await ok({ duration: "00:00:20.40", extent: { out: Buffer.from(packets(20.4)) }, listen: { out: tone(20) } });
+      expect(over.limitations).toContain(READ_NOTES.soundTooLong(20));
     });
   });
 
@@ -275,7 +363,7 @@ describe("reading a video's file", () => {
     expect(await readVideoFile(URL_OK, { fetchImpl: boom, bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "fetch_failed" });
     expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(0)), bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "fetch_failed" });
     expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(10)), bin: null })).toMatchObject({ ok: false, reason: "no_ffmpeg" });
-    // A tool that cannot be run reads nothing, so there is no picture to speak of.
-    expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(10)), bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "not_a_video" });
+    // A tool that cannot be run is said to be that.
+    expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(10)), bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "read_failed", detail: "The tool that reads video files could not be run." });
   });
 });
