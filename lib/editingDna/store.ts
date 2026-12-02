@@ -375,7 +375,7 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
     // A row that holds numbers the listing does not replace keeps them, and with them its class and what was said
     // about them: its class is never re-drawn from numbers that are not on the row beside numbers that are.
     const keepsOwnNumbers = !bringsNumbers && Object.keys(had.metrics).length > 0;
-    const limitations = keepsOwnNumbers ? had.limitations : [...had.limitations.filter((n) => !isListingNote(n)).slice(0, 20 - ownNotes.length), ...ownNotes];
+    const limitations = keepsOwnNumbers ? had.limitations : [...had.limitations.filter((n) => !isListingNote(n)), ...ownNotes];
     const patch: Record<string, unknown> = {
       permalink: v.permalink ?? had.permalink, published_at: v.publishedAt ?? had.publishedAt, label: v.label ?? had.label,
       sample_reasons: reasons, limitations,

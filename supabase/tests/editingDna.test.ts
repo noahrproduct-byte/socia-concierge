@@ -761,8 +761,10 @@ describe("keeping what was read from a video's file", () => {
     expect(costly.ok && [costly.data.kept, costly.data.cost, costly.data.analysisStatus]).toEqual([true, { seconds: 7.9, bytes: 4999 }, "completed"]);
     // And once only, when the row changes under it; on a row never read, a write in between does not lose the failure.
     const bump = (id: string) => () => db.query(`update public.editing_dna_videos set label = 'TEST changed' where id = $1`, [id]);
-    const raced = await saveReadFailure({ ...b(), client: interleaved("update", bump(row.id)) }, row.id, { status: "failed", reason: "TEST again", cost: { seconds: 1 } });
-    expect(raced.ok && [raced.data.cost, raced.data.label]).toEqual([{ seconds: 8.9, bytes: 4999 }, "TEST changed"]);
+    // Another failed try lands in between with its own cost: both are counted, neither twice (7.9 + 2 + 1).
+    const another = () => saveReadFailure(b(), row.id, { status: "failed", reason: "TEST in between", cost: { seconds: 2 } });
+    const raced = await saveReadFailure({ ...b(), client: interleaved("update", another) }, row.id, { status: "failed", reason: "TEST again", cost: { seconds: 1 } });
+    expect(raced.ok && [raced.data.cost, raced.data.kept]).toEqual([{ seconds: 10.9, bytes: 4999 }, true]);
     const unread = await planned("TEST-read-7b");
     const racedNew = await saveReadFailure({ ...b(), client: interleaved("update", bump(unread.id)) }, unread.id, { status: "failed", reason: "TEST could not be fetched", cost: { seconds: 1 } });
     expect(racedNew.ok && [racedNew.data.kept, racedNew.data.analysisStatus, racedNew.data.limitations, racedNew.data.cost, racedNew.data.label]).toEqual([false, "failed", ["TEST could not be fetched"], { seconds: 1 }, "TEST changed"]);
