@@ -1,0 +1,687 @@
+// Personal Editing DNA, data foundation (supabase/editing-dna.sql, lib/editingDna/store.ts) on the real migrations
+// (PGlite), with the service-role client SOCIA's server uses and the sessions a browser has.
+//   A    a customer with one brand (WA)
+//   B    another customer (WB)
+//   O    an owner with two brands (W1, W2); AD an Admin of W1; M a Member of W1
+// Every video is synthetic ("TEST", is_synthetic true). No model is called and no video is fetched.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase, refused, rowsAs, type Db } from "./harness";
+import { pgClient } from "./pgClient";
+import { seed, U, W } from "./seed";
+import type { BrandCtx } from "@/lib/editingKnowledge/store";
+import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideos, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { styleAuthority } from "@/lib/editingDna/authority";
+import { COST_KINDS, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
+const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
+import { NOTHING_TO_CONFIRM, STILL_STUDYING } from "@/lib/editingDna/store";
+import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
+import { AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
+import { createPreference } from "@/lib/editingKnowledge/store";
+
+let db: Db;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let svc: any;
+const session = (uid: string) => ({ role: "authenticated" as const, uid });
+const brand = (owner: string, ws: string, viewer?: string): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
+const seen = { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false };
+const unseen = { metadata: true, thumbnail: true, footage: false, audio: false, transcript: false };
+const video = (ref: string, over: Partial<DnaVideoInput> = {}): DnaVideoInput => ({ origin: "connected", platform: "instagram", sourceRef: ref, label: `TEST ${ref}`, availability: seen, isSynthetic: true, ...over });
+const NOW = "2026-12-01T10:00:00.000Z";
+const SQL = () => readFileSync(join(process.cwd(), "supabase", "editing-dna.sql"), "utf8");
+/** Marks a brand's analysis finished, the way a run that read its videos would leave it. */
+const studied = async (owner: string, ws: string) => {
+  const v = await saveVideo(brand(owner, ws), video(`TEST-read-${ws.slice(0, 8)}`, { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, measurements: { durationSec: 12 } }));
+  if (!v.ok) return v;
+  return updateProfile(brand(owner, ws), { analysisStatus: "completed", analysisFinishedAt: NOW, progress: null });
+};
+
+beforeAll(async () => {
+  // The file runs once with every migration and once more on top (re-runnable).
+  ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed }, rerun: ["editing-dna.sql"] }));
+  svc = pgClient(db, { role: "service_role" });
+}, 180_000);
+
+describe("the two tables are server only", () => {
+  it("no customer session and no signed-out visitor can read, add, change or empty either table", async () => {
+    expect((await ensureProfile(brand(U.O, W.W1))).ok).toBe(true);
+    expect((await saveVideo(brand(U.O, W.W1), video("TEST-lock"))).ok).toBe(true);
+    for (const who of [session(U.O), session(U.AD), session(U.M), session(U.A), { role: "anon" as const }]) {
+      for (const t of ["editing_dna_profiles", "editing_dna_videos"]) {
+        expect((await refused(db, who, `select * from public.${t}`)).refused, `${t} select`).toBe(true);
+        expect((await refused(db, who, `update public.${t} set version = version`)).refused, `${t} update`).toBe(true);
+        expect((await refused(db, who, `delete from public.${t}`)).refused, `${t} delete`).toBe(true);
+      }
+      expect((await refused(db, who, `insert into public.editing_dna_profiles (workspace_id, user_id) values ($1, $2)`, [W.WA, U.A])).refused).toBe(true);
+      expect((await refused(db, who, `insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref) values ($1, $2, 'own_upload', 'x')`, [W.WA, U.A])).refused).toBe(true);
+    }
+    // The owner's own browser client cannot confirm its own profile.
+    const own = pgClient(db, session(U.O));
+    expect((await own.from("editing_dna_profiles").update({ confirmed_at: NOW, confirmed_by: U.O }).eq("workspace_id", W.W1)).error).not.toBeNull();
+    expect((await getProfile(brand(U.O, W.W1))).ok && (await getProfile(brand(U.O, W.W1)) as { data: { confirmedAt: string | null } }).data.confirmedAt).toBeNull();
+    await removeVideoByRef(U.O, W.W1, "TEST-lock");
+  });
+
+  it("row level security is on with no policy on both", async () => {
+    for (const t of ["editing_dna_profiles", "editing_dna_videos"]) {
+      const [r] = (await db.query<{ rls: boolean }>(`select relrowsecurity as rls from pg_class where oid = 'public.${t}'::regclass`)).rows;
+      expect(r.rls).toBe(true);
+      expect((await db.query(`select 1 from pg_policies where tablename = '${t}'`)).rows).toEqual([]);
+    }
+  });
+
+  it("re-running the file keeps the tables and their rows", async () => {
+    const before = (await db.query(`select workspace_id, version from public.editing_dna_profiles order by 1`)).rows;
+    await db.exec(readFileSync(join(process.cwd(), "supabase", "editing-dna.sql"), "utf8"));
+    expect((await db.query(`select workspace_id, version from public.editing_dna_profiles order by 1`)).rows).toEqual(before);
+  });
+});
+
+async function removeVideoByRef(owner: string, ws: string, ref: string) {
+  await db.query(`delete from public.editing_dna_videos where user_id = $1 and workspace_id = $2 and source_ref = $3`, [owner, ws, ref]);
+}
+
+describe("a row belongs to its brand and its brand's owner", () => {
+  it("even the server cannot write a row for a brand under someone who does not own it", async () => {
+    const server = { role: "service_role" as const };
+    const p = await refused(db, server, `insert into public.editing_dna_profiles (workspace_id, user_id) values ($1, $2)`, [W.WA, U.B]);
+    expect(p.refused).toBe(true);
+    expect(p.error).toMatch(/owner of that brand/);
+    const v = await refused(db, server, `insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref) values ($1, $2, 'own_upload', 'TEST-x')`, [W.W1, U.A]);
+    expect(v.refused).toBe(true);
+    expect(v.error).toMatch(/owner of that brand/);
+    // The same insert under the brand's real owner is accepted, so the refusal above is the owner check and nothing else.
+    expect((await refused(db, server, `insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref) values ($1, $2, 'own_upload', 'TEST-x')`, [W.W1, U.O])).refused).toBe(false);
+    await removeVideoByRef(U.O, W.W1, "TEST-x");
+    // Through the store: a context that names another customer's brand under this owner writes nothing.
+    const r = await saveVideo(brand(U.A, W.WB), video("TEST-cross"));
+    expect(r.ok).toBe(false);
+    expect((await db.query(`select 1 from public.editing_dna_videos where source_ref = 'TEST-cross'`)).rows).toEqual([]);
+  });
+
+  it("a row never moves to another owner or brand", async () => {
+    const v = await saveVideo(brand(U.O, W.W1), video("TEST-move"));
+    expect(v.ok).toBe(true);
+    await expect(db.query(`update public.editing_dna_videos set workspace_id = $1 where source_ref = 'TEST-move'`, [W.W2])).rejects.toThrow(/cannot move/);
+    await expect(db.query(`update public.editing_dna_videos set user_id = $1 where source_ref = 'TEST-move'`, [U.A])).rejects.toThrow(/cannot move/);
+    await removeVideoByRef(U.O, W.W1, "TEST-move");
+  });
+
+  it("one brand never reads, changes, excludes or removes another brand's videos, including the same owner's other brand", async () => {
+    const mine = await saveVideo(brand(U.O, W.W1), video("TEST-w1"));
+    const theirs = await saveVideo(brand(U.A, W.WA), video("TEST-wa"));
+    if (!mine.ok || !theirs.ok) throw new Error("setup");
+    for (const other of [brand(U.O, W.W2, U.O), brand(U.A, W.WA, U.A), brand(U.B, W.WB, U.B)]) {
+      const list = await listVideos(other);
+      expect(list.ok && list.data.some((x) => x.id === mine.data.id)).toBe(false);
+      expect((await getVideo(other, mine.data.id)).ok).toBe(false);
+      expect((await setVideoExcluded(other, mine.data.id, true)).ok).toBe(false);
+      expect((await removeVideo(other, mine.data.id)).ok).toBe(false);
+    }
+    const still = await getVideo(brand(U.O, W.W1), mine.data.id);
+    expect(still.ok && still.data.excludedAt).toBeNull();
+    // The same post id in two brands is two rows, one each.
+    const same = await saveVideo(brand(U.O, W.W2), video("TEST-w1"));
+    expect(same.ok && same.data.created).toBe(true);
+    expect((await db.query(`select workspace_id from public.editing_dna_videos where source_ref = 'TEST-w1' order by 1`)).rows).toHaveLength(2);
+  });
+
+  it("deleting a brand removes its profile and its videos, and nothing of another brand", async () => {
+    const ws = "99999999-1111-4000-8000-000000000009";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST temp', false)`, [ws, U.B]);
+    expect((await ensureProfile(brand(U.B, ws))).ok).toBe(true);
+    expect((await saveVideo(brand(U.B, ws), video("TEST-temp"))).ok).toBe(true);
+    const others = (await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id <> $1`, [ws])).rows[0];
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+    expect((await db.query(`select 1 from public.editing_dna_profiles where workspace_id = $1`, [ws])).rows).toEqual([]);
+    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1`, [ws])).rows).toEqual([]);
+    expect((await db.query(`select count(*)::int as n from public.editing_dna_videos where workspace_id <> $1`, [ws])).rows[0]).toEqual(others);
+  });
+});
+
+describe("deleting an account", () => {
+  it("removes the profiles and videos of every brand it owned", async () => {
+    const uid = "99999999-0000-4000-8000-00000000000a", ws = "99999999-1111-4000-8000-00000000000a";
+    await db.query(`insert into auth.users (id, email) values ($1, 'TEST-delete@example.test')`, [uid]);
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST gone', true) on conflict (id) do nothing`, [ws, uid]);
+    const [w] = (await db.query<{ id: string }>(`select id from public.workspaces where owner_id = $1 limit 1`, [uid])).rows;
+    expect((await ensureProfile(brand(uid, w.id))).ok).toBe(true);
+    expect((await saveVideo(brand(uid, w.id), video("TEST-gone"))).ok).toBe(true);
+    await db.query(`delete from auth.users where id = $1`, [uid]);
+    expect((await db.query(`select 1 from public.editing_dna_profiles where user_id = $1`, [uid])).rows).toEqual([]);
+    expect((await db.query(`select 1 from public.editing_dna_videos where user_id = $1`, [uid])).rows).toEqual([]);
+  });
+});
+
+describe("what a video may claim", () => {
+  it("the database refuses visual facts, file measurements and heard facts for a video SOCIA could not reach, whoever writes", async () => {
+    const base = `insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, access, availability`;
+    const args = [W.W1, U.O];
+    const meta = `'{"metadata": true, "thumbnail": true, "footage": false, "audio": false, "transcript": false}'::jsonb`;
+    await expect(db.query(`${base}, characteristics) values ($1, $2, 'connected', 'youtube', 'TEST-m1', 'metadata_only', ${meta}, '{"typography": {"color": "#ffffff"}}')`, args)).rejects.toThrow(/claims_check/);
+    await expect(db.query(`${base}, measurements) values ($1, $2, 'connected', 'youtube', 'TEST-m2', 'metadata_only', ${meta}, '{"durationSec": 30, "cuts": 4}')`, args)).rejects.toThrow(/claims_check/);
+    await expect(db.query(`${base}, observations) values ($1, $2, 'connected', 'youtube', 'TEST-m3', 'metadata_only', ${meta}, '[{"fromSec": 0, "toSec": 1, "kind": "caption", "text": "TEST", "basis": "described"}]')`, args)).rejects.toThrow(/claims_check/);
+    await expect(db.query(`${base}, observations) values ($1, $2, 'connected', 'youtube', 'TEST-m4', 'metadata_only', ${meta}, '[{"fromSec": 0, "toSec": 1, "kind": "speech", "text": "TEST", "basis": "described"}]')`, args)).rejects.toThrow(/claims_check/);
+    // Saying "audiovisual" without the footage is refused too.
+    await expect(db.query(`${base}) values ($1, $2, 'connected', 'youtube', 'TEST-m5', 'audiovisual', ${meta})`, args)).rejects.toThrow(/access_check/);
+    // The published length alone is fine.
+    await db.query(`${base}, measurements) values ($1, $2, 'connected', 'youtube', 'TEST-m6', 'metadata_only', ${meta}, '{"durationSec": 30}')`, args);
+    await removeVideoByRef(U.O, W.W1, "TEST-m6");
+  });
+
+  it("an observation must say how it is known; an unknown basis is refused by the database", async () => {
+    await expect(db.query(
+      `insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, access, availability, observations)
+       values ($1, $2, 'connected', 'instagram', 'TEST-b1', 'audiovisual', '{"metadata": true, "thumbnail": true, "footage": true, "audio": true, "transcript": false}', '[{"fromSec": 0, "toSec": 1, "kind": "shot", "text": "TEST", "basis": "certain"}]')`,
+      [W.W1, U.O])).rejects.toThrow(/claims_check/);
+  });
+
+  it("ill-typed values do not get round the rule: the database reads types, not look-alikes", async () => {
+    const meta = { metadata: true, thumbnail: true, footage: false, audio: false, transcript: false };
+    const full = { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false };
+    let n = 0;
+    const insert = (o: { availability: unknown; access?: string; characteristics?: unknown; measurements?: unknown; observations?: unknown }) => db.query(
+      `insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, access, availability, characteristics, measurements, observations)
+       values ($1, $2, 'connected', 'youtube', $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb)`,
+      [W.W1, U.O, `TEST-typed-${n++}`, o.access ?? "metadata_only", JSON.stringify(o.availability), JSON.stringify(o.characteristics ?? {}), JSON.stringify(o.measurements ?? {}), JSON.stringify(o.observations ?? [])]);
+    const obs = (over: Record<string, unknown>) => [{ fromSec: 0, toSec: 1, kind: "speech", text: "TEST", basis: "described", ...over }];
+    const refusedCases: [string, Parameters<typeof insert>[0]][] = [
+      ["a kind that is a number", { availability: meta, observations: obs({ kind: 5 }) }],
+      ["a kind that is true", { availability: meta, observations: obs({ kind: true }) }],
+      ["a kind nobody defined", { availability: full, access: "audiovisual", observations: obs({ kind: "vibe" }) }],
+      ["a basis that is a number", { availability: full, access: "audiovisual", observations: obs({ basis: 1 }) }],
+      ["no basis", { availability: full, access: "audiovisual", observations: [{ fromSec: 0, toSec: 1, kind: "shot", text: "TEST" }] }],
+      ["times that are words", { availability: full, access: "audiovisual", observations: obs({ fromSec: "0" }) }],
+      ["an observation that is not an object", { availability: full, access: "audiovisual", observations: ["a caption in yellow"] }],
+      ["a visual fact hidden in the audio section", { availability: { ...meta, audio: true }, characteristics: { audio: { typography: "big" } } }],
+      ["a visual fact hidden one level down in an audio field", { availability: { ...meta, audio: true }, characteristics: { audio: { voiceover: { typography: { color: "#ffffff" } } } } }],
+      ["an audio field of the wrong type", { availability: { ...meta, audio: true }, characteristics: { audio: { musicGenres: "yellow captions" } } }],
+      ["an audio list holding an object", { availability: { ...meta, audio: true }, characteristics: { audio: { musicGenres: [{ captions: "yellow" }] } } }],
+      ["a tempo carrying another field", { availability: { ...meta, audio: true }, characteristics: { audio: { tempoBpm: { min: 90, max: 120, captions: "yellow" } } } }],
+      ["an audio value nobody defined", { availability: { ...meta, audio: true }, characteristics: { audio: { energy: "captions in yellow" } } }],
+      ["an extra field riding on an observation", { availability: { ...meta, audio: true }, observations: obs({ typography: { color: "#ffffff" } }) }],
+      ["a length below zero", { availability: meta, measurements: { durationSec: -4 } }],
+      ["an observation that ends before it starts", { availability: full, access: "audiovisual", observations: obs({ kind: "shot", fromSec: 5, toSec: 2 }) }],
+      ["an observation before the start", { availability: full, access: "audiovisual", observations: obs({ kind: "shot", fromSec: -1, toSec: 2 }) }],
+      ["a section nobody defined", { availability: full, access: "audiovisual", characteristics: { vibe: { strong: true } } }],
+      ["a section that is not an object", { availability: full, access: "audiovisual", characteristics: { pacing: "fast" } }],
+      ["a file measurement hidden in the length", { availability: meta, measurements: { durationSec: { cuts: 5 } } }],
+      ["footage that is the word true", { availability: { ...meta, footage: "true" }, access: "audiovisual", characteristics: { pacing: { rhythm: "fast" } } }],
+      ["footage that is the word true, said to be metadata only", { availability: { ...meta, footage: "true" } }],
+      ["a missing availability key", { availability: { metadata: true, thumbnail: true, footage: false, audio: false } }],
+      ["an extra availability key", { availability: { ...meta, vision: true } }],
+      ["availability that is a list", { availability: [true] }],
+    ];
+    for (const [name, o] of refusedCases) await expect(insert(o), name).rejects.toThrow(/claims_check|access_check|shape_check/);
+    // Well-typed rows of each kind are accepted, so the refusals above are about the values, not the insert.
+    await insert({ availability: meta, measurements: { durationSec: 30 } });
+    await insert({ availability: { ...meta, transcript: true }, characteristics: { audio: { energy: "high", musicGenres: ["TEST lo-fi"], tempoBpm: { min: 90, max: 120 }, voiceover: "own_voice", soundEffects: "minimal", musicVolume: 0.4, beatSync: true, ducking: false } }, observations: obs({}) });
+    await insert({ availability: full, access: "audiovisual", characteristics: { pacing: { rhythm: "fast" } }, observations: obs({ kind: "shot", basis: "interpreted" }) });
+    await db.query(`delete from public.editing_dna_videos where source_ref like 'TEST-typed-%'`);
+  });
+
+  it("the database's lists are the code's lists", () => {
+    const sql = SQL();
+    /** The quoted values of the first "in (...)" list after an anchor that must be in the file. */
+    const list = (anchor: string) => {
+      const at = sql.indexOf(anchor);
+      expect(at, anchor).toBeGreaterThan(-1);
+      const open = sql.indexOf(" in (", at);
+      return Array.from(sql.slice(open, sql.indexOf(")", open)).matchAll(/'([^']+)'/g)).map((m) => m[1]);
+    };
+    expect(list("c.key not in ('typography'")).toEqual([...STYLE_CATEGORIES]);
+    expect(list("(o ->> 'basis') not in")).toEqual([...OBSERVATION_BASES]);
+    expect(list("(o ->> 'kind') not in ('shot'")).toEqual([...OBSERVATION_KINDS]);
+    expect(list("not a.heard and (o ->> 'kind') in")).toEqual([...AUDIO_OBSERVATION_KINDS]);
+    const audioAt = sql.indexOf("and (a - 'musicGenres'");
+    expect(audioAt).toBeGreaterThan(-1);
+    const audioKeys = Array.from(sql.slice(audioAt, sql.indexOf("= '{}'::jsonb", audioAt)).matchAll(/- '([^']+)'/g)).map((m) => m[1]);
+    expect(audioKeys.sort()).toEqual(Object.keys(audioSection.shape).sort());
+    // Every audio key has its own typed line, and the three lists of words are the schema's.
+    for (const k of Object.keys(audioSection.shape)) expect(sql, k).toContain(`not a ? '${k}' or`);
+    const words = (k: "energy" | "soundEffects" | "voiceover") => [...(audioSection.shape[k].unwrap() as unknown as { options: string[] }).options];
+    expect(list("(a ->> 'energy')")).toEqual(words("energy"));
+    expect(list("(a ->> 'soundEffects')")).toEqual(words("soundEffects"));
+    expect(list("(a ->> 'voiceover')")).toEqual(words("voiceover"));
+    expect(list("c.key not in ('retrieval'").slice(0, COST_KINDS.length)).toEqual([...COST_KINDS]);
+    expect(list("c.key not in ('views'").sort()).toEqual(Object.keys(metricsShape).sort());
+  });
+
+  it("the numbers a platform reports are a closed list of numbers: nothing else can be put in metrics", async () => {
+    const insert = (metrics: unknown) => db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, metrics) values ($1, $2, 'connected', 'youtube', 'TEST-metrics', $3::jsonb)`, [W.W1, U.O, JSON.stringify(metrics)]);
+    for (const bad of [{ captions: { color: "#ffff00" }, cuts: 7 }, { cuts: 7 }, { views: "a lot" }, { views: -3 }, { views: { captions: "yellow" } }, ["views"], { engagementRate: 0.2 }]) {
+      await expect(insert(bad), JSON.stringify(bad)).rejects.toThrow(/metrics_check|shape_check/);
+    }
+    await insert({ views: 1200, likes: 40, comments: 3, shares: 1, saves: 0 });
+    await removeVideoByRef(U.O, W.W1, "TEST-metrics");
+  });
+
+  it("a cost holds measured numbers only", async () => {
+    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, cost) values ($1, $2, 'own_upload', 'TEST-cost', '{"vision": "0.1"}')`, [W.W1, U.O])).rejects.toThrow(/cost_check/);
+    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, cost) values ($1, $2, 'own_upload', 'TEST-cost', '{"vision": -1}')`, [W.W1, U.O])).rejects.toThrow(/cost_check/);
+    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, cost) values ($1, $2, 'own_upload', 'TEST-cost', '{"guess": 1}')`, [W.W1, U.O])).rejects.toThrow(/cost_check/);
+  });
+
+  it("the store saves a metadata-only video with what it could not read, and refuses a visual claim before the database does", async () => {
+    const ok = await saveVideo(brand(U.O, W.W1), video("TEST-yt", { platform: "youtube", availability: unseen, measurements: { durationSec: 41 }, limitations: ["TEST only what YouTube publishes was read"] }));
+    expect(ok.ok && ok.data.access).toBe("metadata_only");
+    const bad = await saveVideo(brand(U.O, W.W1), video("TEST-yt2", { platform: "youtube", availability: unseen, characteristics: { pacing: { rhythm: "fast" } } }));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.code).toBe("invalid");
+    expect((await db.query(`select 1 from public.editing_dna_videos where source_ref = 'TEST-yt2'`)).rows).toEqual([]);
+  });
+
+  it("a connected video names its platform and a format names who said so, in the database too", async () => {
+    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref) values ($1, $2, 'connected', 'TEST-c1')`, [W.W1, U.O])).rejects.toThrow(/connected_check/);
+    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, format) values ($1, $2, 'own_upload', 'TEST-c2', 'TEST kind')`, [W.W1, U.O])).rejects.toThrow(/format_basis_check/);
+  });
+});
+
+describe("every post keeps its row; a file is counted once", () => {
+  it("saving the same post again updates its row and counts a version; it is not a second video", async () => {
+    const first = await saveVideo(brand(U.O, W.W2), video("TEST-once", { analysisStatus: "pending" }));
+    const second = await saveVideo(brand(U.O, W.W2), video("TEST-once", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, measurements: { durationSec: 12, cutTimes: [2, 5], cuts: 2 } }));
+    if (!first.ok || !second.ok) throw new Error("setup");
+    expect(first.data.created).toBe(true);
+    expect(second.data.created).toBe(false);
+    expect(second.data.id).toBe(first.data.id);
+    expect(second.data.version).toBe(first.data.version + 1);
+    expect(second.data.measurements.cuts).toBe(2);
+  });
+
+  it("the same file reached as a post and as an upload is two rows, told about each other, and one piece of evidence", async () => {
+    const fp = "TESTfp-0123456789abcdef";
+    const b = brand(U.O, W.W2);
+    const post = await saveVideo(b, video("TEST-ig-9", { fingerprint: fp }));
+    const upload = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    if (!post.ok || !upload.ok) throw new Error("setup");
+    expect(upload.data.created).toBe(true);
+    expect(upload.data.id).not.toBe(post.data.id);
+    expect(upload.data.sameFile).toEqual({ sameClass: [post.data.id], otherClass: [] });
+    const counted = await evidenceVideos(b);
+    if (!counted.ok) throw new Error("setup");
+    expect(counted.data.filter((v) => v.fingerprint === fp).map((v) => v.id)).toEqual([post.data.id]);
+    // Another brand with the same file keeps its own row and its own count.
+    const other = await saveVideo(brand(U.A, W.WA), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    expect(other.ok && other.data.sameFile).toEqual({ sameClass: [], otherClass: [] });
+  });
+
+  it("a file that is both the brand's own video and a reference the customer picked counts once as each", async () => {
+    const fp = "TESTfp-both-0123456789";
+    const b = brand(U.B, W.WB);
+    const ref = await saveVideo(b, video("upload:" + fp, { origin: "selected_reference", platform: null, fingerprint: fp }));
+    const own = await saveVideo(b, video("TEST-ig-own", { fingerprint: fp }));
+    if (!ref.ok || !own.ok) throw new Error("setup");
+    expect(own.data.origin).toBe("connected");
+    expect(own.data.sameFile).toEqual({ sameClass: [], otherClass: [ref.data.id] });
+    const mine = await evidenceVideos(b, { origin: "connected" });
+    const refs = await evidenceVideos(b, { origin: "selected_reference" });
+    expect(mine.ok && mine.data.map((v) => v.sourceRef)).toEqual(["TEST-ig-own"]);
+    expect(refs.ok && refs.data.map((v) => v.id)).toEqual([ref.data.id]);
+  });
+
+  it("a post saved from its published details, then found to hold a file the brand already has, stays updatable and the file stays counted once through every later save", async () => {
+    const fp = "TESTfp-late-0123456789";
+    const b = brand(U.B, W.WB);
+    const count = async () => { const r = await evidenceVideos(b); if (!r.ok) throw new Error("setup"); return r.data.filter((v) => v.fingerprint === fp || v.sourceRef === "TEST-late-ig").map((v) => v.sourceRef); };
+    const upload = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
+    const post = await saveVideo(b, video("TEST-late-ig", { availability: unseen, metrics: { views: 900 }, metricsAt: NOW }));
+    if (!upload.ok || !post.ok) throw new Error("setup");
+    // Before its file is read the post cannot be known to be the same video: both count.
+    expect(await count()).toHaveLength(2);
+    // The post's file is read: it is the upload's file. The caller gets the row it saved, updated.
+    const read = await saveVideo(b, video("TEST-late-ig", { fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, metrics: { views: 1200 }, metricsAt: NOW }));
+    if (!read.ok) throw new Error("setup");
+    expect([read.data.id, read.data.sourceRef, read.data.analysisStatus, read.data.metrics.views, read.data.fingerprint]).toEqual([post.data.id, "TEST-late-ig", "completed", 1200, fp]);
+    expect(read.data.sameFile.sameClass).toEqual([upload.data.id]);
+    expect(await count()).toEqual(["upload:" + fp]);
+    // The reviewer's case: a later save that carries only new numbers, no fingerprint. Still one.
+    const refresh = await saveVideo(b, video("TEST-late-ig", { metrics: { views: 5 }, metricsAt: NOW }));
+    expect(refresh.ok && refresh.data.fingerprint).toBe(fp);
+    expect(refresh.ok && refresh.data.metrics.views).toBe(5);
+    expect(await count()).toEqual(["upload:" + fp]);
+    // The first holder is removed, then a third copy of the file arrives: still one.
+    await removeVideo(b, upload.data.id);
+    expect(await count()).toEqual(["TEST-late-ig"]);
+    const third = await saveVideo(b, video("upload:third-" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    expect(third.ok && third.data.sameFile.sameClass).toEqual([post.data.id]);
+    expect(await count()).toEqual(["TEST-late-ig"]);
+    // Every post is still there as a row.
+    const all = await listVideos(b);
+    expect(all.ok && all.data.filter((v) => v.fingerprint === fp && v.origin !== "selected_reference").map((v) => v.sourceRef).sort()).toEqual(["TEST-late-ig", "upload:third-" + fp]);
+  });
+
+  it("excluding any post of a file takes the file out, whichever post it came from", async () => {
+    const fp = "TESTfp-excl-0123456789";
+    const b = brand(U.B, W.WB, U.B);
+    const a = await saveVideo(b, video("TEST-excl-a", { fingerprint: fp }));
+    const c = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    if (!a.ok || !c.ok) throw new Error("setup");
+    await setVideoExcluded(b, c.data.id, true);
+    const counted = await evidenceVideos(b);
+    expect(counted.ok && counted.data.some((v) => v.fingerprint === fp)).toBe(false);
+    await setVideoExcluded(b, c.data.id, false);
+    const back = await evidenceVideos(b);
+    expect(back.ok && back.data.filter((v) => v.fingerprint === fp).map((v) => v.id)).toEqual([a.data.id]);
+  });
+
+  it("a later save that does not know the file never erases the stored fingerprint", async () => {
+    const fp = "TESTfp-keep-0123456789";
+    const first = await saveVideo(brand(U.B, W.WB), video("TEST-keep", { fingerprint: fp }));
+    const second = await saveVideo(brand(U.B, W.WB), video("TEST-keep", { label: "TEST keep, saved again" }));
+    expect(first.ok && second.ok && second.data.fingerprint).toBe(fp);
+    expect((await db.query(`select fingerprint from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-keep'`, [W.WB])).rows).toEqual([{ fingerprint: fp }]);
+  });
+
+  it("two saves of the same post arriving together leave one row and no error", async () => {
+    const both = await Promise.all([saveVideo(brand(U.B, W.WB), video("TEST-race")), saveVideo(brand(U.B, W.WB), video("TEST-race", { label: "TEST race again" }))]);
+    expect(both.every((r) => r.ok)).toBe(true);
+    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-race'`, [W.WB])).rows).toHaveLength(1);
+  });
+
+  it("the same file arriving together under two posts is two rows and still one piece of evidence", async () => {
+    const fp = "TESTfp-race-0123456789";
+    const b = brand(U.B, W.WB);
+    const both = await Promise.all([
+      saveVideo(b, video("TEST-race-a", { fingerprint: fp })),
+      saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp })),
+    ]);
+    expect(both.every((r) => r.ok)).toBe(true);
+    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2`, [W.WB, fp])).rows).toHaveLength(2);
+    const counted = await evidenceVideos(b);
+    expect(counted.ok && counted.data.filter((v) => v.fingerprint === fp)).toHaveLength(1);
+  });
+
+  it("a customer's reference is kept apart from the brand's own videos", async () => {
+    const ref = await saveVideo(brand(U.O, W.W2), video("upload:TESTref-0123456789", { origin: "selected_reference", platform: null }));
+    expect(ref.ok).toBe(true);
+    const own = await listVideos(brand(U.O, W.W2), { origin: "connected" });
+    const refs = await listVideos(brand(U.O, W.W2), { origin: "selected_reference" });
+    expect(own.ok && own.data.every((v) => v.origin === "connected")).toBe(true);
+    expect(refs.ok && refs.data.map((v) => v.sourceRef)).toEqual(["upload:TESTref-0123456789"]);
+  });
+});
+
+describe("excluding a video", () => {
+  it("names the person, takes the video out of the list, keeps what was read, and survives a later save", async () => {
+    const v = await saveVideo(brand(U.O, W.W1), video("TEST-ex", { measurements: { durationSec: 9 } }));
+    if (!v.ok) throw new Error("setup");
+    expect((await setVideoExcluded(brand(U.O, W.W1), v.data.id, true)).ok).toBe(false);
+    const ex = await setVideoExcluded(brand(U.O, W.W1, U.AD), v.data.id, true, new Date(NOW));
+    expect(ex.ok && ex.data.excludedBy).toBe(U.AD);
+    const listed = await evidenceVideos(brand(U.O, W.W1));
+    expect(listed.ok && listed.data.some((x) => x.id === v.data.id)).toBe(false);
+    const all = await listVideos(brand(U.O, W.W1));
+    expect(all.ok && all.data.find((x) => x.id === v.data.id)?.measurements.durationSec).toBe(9);
+    // A later analysis run saves the same post again: it stays excluded.
+    const resaved = await saveVideo(brand(U.O, W.W1), video("TEST-ex", { analysisStatus: "completed", analysisVersion: 2, analyzedAt: NOW }));
+    expect(resaved.ok && resaved.data.excludedAt).not.toBeNull();
+    const back = await setVideoExcluded(brand(U.O, W.W1, U.O), v.data.id, false);
+    expect(back.ok && back.data.excludedAt).toBeNull();
+    expect(back.ok && back.data.excludedBy).toBeNull();
+  });
+
+  it("the database refuses an exclusion with no person", async () => {
+    await expect(db.query(`update public.editing_dna_videos set excluded_at = now() where source_ref = 'TEST-ex'`)).rejects.toThrow(/excluded_check/);
+  });
+
+  it("removing a video deletes the row and what was read from it", async () => {
+    const v = await saveVideo(brand(U.O, W.W1), video("TEST-rm"));
+    if (!v.ok) throw new Error("setup");
+    expect((await removeVideo(brand(U.O, W.W1), v.data.id)).ok).toBe(true);
+    expect((await getVideo(brand(U.O, W.W1), v.data.id)).ok).toBe(false);
+    expect((await removeVideo(brand(U.O, W.W1), v.data.id)).ok).toBe(false);
+  });
+});
+
+describe("the profile", () => {
+  it("starts idle and unconfirmed, one per brand, and is created once however often it is asked for", async () => {
+    const a = await ensureProfile(brand(U.A, W.WA));
+    const b = await ensureProfile(brand(U.A, W.WA));
+    if (!a.ok || !b.ok) throw new Error("setup");
+    expect(a.data.analysisStatus).toBe("idle");
+    expect(a.data.confirmedAt).toBeNull();
+    expect(b.data.version).toBe(a.data.version);
+    expect((await db.query(`select 1 from public.editing_dna_profiles where workspace_id = $1`, [W.WA])).rows).toHaveLength(1);
+  });
+
+  it("asked for by several requests at once it is still one row and no error", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000b";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST many', false)`, [ws, U.B]);
+    const all = await Promise.all([1, 2, 3, 4].map(() => ensureProfile(brand(U.B, ws))));
+    expect(all.every((r) => r.ok)).toBe(true);
+    expect((await db.query(`select 1 from public.editing_dna_profiles where workspace_id = $1`, [ws])).rows).toHaveLength(1);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+  });
+
+  it("keeps the run's real progress and refuses progress that claims a step finished out of order", async () => {
+    const p = freshProgress(NOW);
+    const running = { ...p, steps: { ...p.steps, retrieving: { state: "done" as const, startedAt: NOW, endedAt: NOW, done: 14, total: 14 }, sampling: { state: "running" as const, startedAt: NOW } } };
+    const ok = await updateProfile(brand(U.A, W.WA), { analysisStatus: "running", analysisStartedAt: NOW, progress: running });
+    expect(ok.ok && ok.data.progress?.steps.retrieving.done).toBe(14);
+    const jump = { ...p, steps: { ...p.steps, profile: { state: "done" as const, startedAt: NOW, endedAt: NOW } } };
+    const bad = await updateProfile(brand(U.A, W.WA), { progress: jump });
+    expect(bad.ok).toBe(false);
+    const after = await getProfile(brand(U.A, W.WA));
+    expect(after.ok && after.data?.progress?.steps.profile.state).toBe("waiting");
+  });
+
+  it("adds each run's measured cost to the total and keeps the last run apart", async () => {
+    await addProfileCost(brand(U.A, W.WA), { vision: 0.04, transcription: 0.01, seconds: 30 });
+    const two = await addProfileCost(brand(U.A, W.WA), { vision: 0.02, reanalysis: 0.02, seconds: 12 });
+    if (!two.ok) throw new Error("setup");
+    expect(two.data.cost).toMatchObject({ vision: 0.06, transcription: 0.01, reanalysis: 0.02, seconds: 42, runs: 2 });
+    expect((two.data.cost as { lastRun?: unknown }).lastRun).toEqual({ vision: 0.02, reanalysis: 0.02, seconds: 12 });
+    expect("retrieval" in two.data.cost).toBe(false);
+  });
+
+  it("runs that finish together all count: no figure is lost to another write", async () => {
+    const before = await getProfile(brand(U.A, W.WA));
+    if (!before.ok || !before.data) throw new Error("setup");
+    const runs = (before.data.cost as { runs?: number }).runs ?? 0;
+    const all = await Promise.all(Array.from({ length: 6 }, () => addProfileCost(brand(U.A, W.WA), { vision: 0.01, bytes: 100 })));
+    expect(all.every((r) => r.ok)).toBe(true);
+    const after = await getProfile(brand(U.A, W.WA));
+    if (!after.ok || !after.data) throw new Error("setup");
+    expect((after.data.cost as { runs?: number }).runs).toBe(runs + 6);
+    expect(after.data.cost.vision).toBeCloseTo((before.data.cost.vision ?? 0) + 0.06, 6);
+    expect(after.data.cost.bytes).toBe((before.data.cost.bytes ?? 0) + 600);
+  });
+
+  it("the database's own adder refuses anything but measured numbers, and no session may call it", async () => {
+    expect((await svc.rpc("socia_dna_add_cost", { p_workspace: W.WA, p_owner: U.A, p_run: { vision: "0.1" } })).error).not.toBeNull();
+    expect((await svc.rpc("socia_dna_add_cost", { p_workspace: W.WA, p_owner: U.A, p_run: { runs: 50 } })).error).not.toBeNull();
+    await expect(db.query(`update public.editing_dna_profiles set cost = '{"runs": 2.5}' where workspace_id = $1`, [W.WA])).rejects.toThrow(/cost_check/);
+    await expect(db.query(`update public.editing_dna_profiles set cost = '{"runs": 99999999999}' where workspace_id = $1`, [W.WA])).rejects.toThrow(/cost_check/);
+    // Naming a brand under the wrong owner changes nothing.
+    expect((await svc.rpc("socia_dna_add_cost", { p_workspace: W.WA, p_owner: U.B, p_run: { vision: 1 } })).data).toBeNull();
+    for (const who of [session(U.A), { role: "anon" as const }]) {
+      expect((await pgClient(db, who).rpc("socia_dna_add_cost", { p_workspace: W.WA, p_owner: U.A, p_run: { vision: 1 } })).error).not.toBeNull();
+    }
+  });
+
+  it("cannot be confirmed while there is nothing in it, and asking never creates one", async () => {
+    // No profile at all, and no video read (earlier tests left some for this brand).
+    await db.query(`delete from public.editing_dna_videos where workspace_id = $1`, [W.WB]);
+    await db.query(`delete from public.editing_dna_profiles where workspace_id = $1`, [W.WB]);
+    const none = await confirmProfile(brand(U.B, W.WB, U.B));
+    expect(none.ok).toBe(false);
+    if (!none.ok) expect(none.error).toBe(NOTHING_TO_CONFIRM);
+    expect((await db.query(`select 1 from public.editing_dna_profiles where workspace_id = $1`, [W.WB])).rows).toEqual([]);
+    // An empty, idle profile.
+    await ensureProfile(brand(U.B, W.WB));
+    const idle = await confirmProfile(brand(U.B, W.WB, U.B));
+    expect(idle.ok).toBe(false);
+    // A run under way.
+    await updateProfile(brand(U.B, W.WB), { analysisStatus: "running", analysisStartedAt: NOW });
+    const running = await confirmProfile(brand(U.B, W.WB, U.B));
+    expect(running.ok).toBe(false);
+    if (!running.ok) expect(running.error).toBe(STILL_STUDYING);
+    // A failed run with nothing read.
+    await updateProfile(brand(U.B, W.WB), { analysisStatus: "failed", analysisError: "TEST nothing could be read" });
+    expect((await confirmProfile(brand(U.B, W.WB, U.B))).ok).toBe(false);
+    const p = await getProfile(brand(U.B, W.WB));
+    expect(p.ok && p.data?.confirmedAt).toBeNull();
+    expect(styleAuthority({ enabled: true, profile: p.ok ? p.data : null }).governs).toBe("legacy");
+  });
+
+  it("a run that finished without reading a single video is not enough, whatever its status says", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000c";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST empty run', false)`, [ws, U.B]);
+    for (const status of ["completed", "partial"] as const) {
+      await updateProfile(brand(U.B, ws), { analysisStatus: status, analysisFinishedAt: NOW });
+      const r = await confirmProfile(brand(U.B, ws, U.B));
+      expect(r.ok, status).toBe(false);
+      if (!r.ok) expect(r.error).toBe(NOTHING_TO_CONFIRM);
+    }
+    // A video that was only listed, one the customer excluded, and one that failed to read do not count either.
+    await saveVideo(brand(U.B, ws), video("TEST-pending", { analysisStatus: "pending" }));
+    await saveVideo(brand(U.B, ws), video("TEST-failed", { analysisStatus: "failed" }));
+    const gone = await saveVideo(brand(U.B, ws), video("TEST-excluded", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
+    if (!gone.ok) throw new Error("setup");
+    await setVideoExcluded(brand(U.B, ws, U.B), gone.data.id, true);
+    expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(false);
+    // One video actually read, even in part, is something to confirm.
+    await saveVideo(brand(U.B, ws), video("TEST-partly", { analysisStatus: "partial", analysisVersion: 1, analyzedAt: NOW, limitations: ["TEST the sound could not be read"] }));
+    expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(true);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+  });
+
+  it("only a preference the customer chose for the brand counts: not an observation, an inference, a rejection or a one-project instruction", async () => {
+    const ws = "99999999-1111-4000-8000-00000000000d";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST weak prefs', false)`, [ws, U.B]);
+    await ensureProfile(brand(U.B, ws));
+    const owner: BrandCtx = { client: pgClient(db, session(U.B)), ownerId: U.B, workspace: { id: ws } };
+    const base = { category: "captions" as const, value: { captions: { placement: { slot: "bottom" as const } } }, isSynthetic: true };
+    const weak = [
+      { ...base, name: "TEST observed", kind: "observed" as const, confidence: "low" as const, source: "TEST read from Reels" },
+      { ...base, name: "TEST inferred", kind: "inferred" as const, confidence: "low" as const, source: "TEST guess" },
+      { ...base, name: "TEST rejected", kind: "rejected" as const, confidence: "confirmed" as const, source: "TEST customer dislike" },
+    ];
+    for (const w of weak) expect((await createPreference(owner, w, "TEST")).ok, w.name).toBe(true);
+    await db.query(`insert into public.studio_projects (id, user_id, workspace_id, name) values ('99999999-2222-4000-8000-00000000000d', $1, $2, 'TEST project') on conflict do nothing`, [U.B, ws]).catch(() => null);
+    expect((await createPreference(owner, { ...base, name: "TEST one project", kind: "temporary", confidence: "confirmed", source: "TEST this video only", projectId: "99999999-2222-4000-8000-00000000000d" }, "TEST")).ok).toBe(true);
+    const r = await confirmProfile(brand(U.B, ws, U.B));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe(NOTHING_TO_CONFIRM);
+    // A removed choice does not count; a standing one does.
+    const chosen = await createPreference(owner, { ...base, name: "TEST chosen", kind: "explicit", confidence: "confirmed", source: "TEST customer choice" }, "TEST");
+    if (!chosen.ok) throw new Error("setup");
+    await db.query(`update public.editing_preferences set status = 'removed' where id = $1`, [chosen.data.id]);
+    expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(false);
+    await db.query(`update public.editing_preferences set status = 'active' where id = $1`, [chosen.data.id]);
+    expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(true);
+    // A brand with preferences, a confirmed profile and studied videos is deleted whole (the Phase 2 history trigger
+    // used to stop this; fixed in supabase/editing-knowledge.sql, PR #455).
+    expect((await saveVideo(brand(U.B, ws), video("TEST-with-prefs"))).ok).toBe(true);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+    for (const t of ["editing_dna_profiles", "editing_dna_videos", "editing_preferences", "editing_knowledge_history"]) {
+      expect((await db.query(`select 1 from public.${t} where workspace_id = $1`, [ws])).rows, t).toEqual([]);
+    }
+  });
+
+  it("a run that starts between the look and the write is not confirmed: the write checks again", async () => {
+    await clearConfirmation(brand(U.O, W.W2));
+    await studied(U.O, W.W2);
+    let fired = false;
+    // The moment confirmProfile goes on from the profile to its next read, a run is queued for the brand.
+    const racing = { ...svc, from: (t: string) => { if (t === "editing_dna_videos" && !fired) { fired = true; void db.query(`update public.editing_dna_profiles set analysis_status = 'queued' where workspace_id = $1`, [W.W2]); } return svc.from(t); } };
+    const r = await confirmProfile({ client: racing, ownerId: U.O, workspace: { id: W.W2 }, viewerId: U.O });
+    expect(fired).toBe(true);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe(STILL_STUDYING);
+    const after = await getProfile(brand(U.O, W.W2));
+    expect(after.ok && after.data?.confirmedAt).toBeNull();
+    await updateProfile(brand(U.O, W.W2), { analysisStatus: "completed" });
+  });
+
+  it("confirming writes the confirmation and nothing else", async () => {
+    await studied(U.O, W.W2);
+    await updateProfile(brand(U.O, W.W2), { analysisStatus: "partial", analysisError: "TEST two videos could not be read" });
+    const before = await getProfile(brand(U.O, W.W2));
+    const done = await confirmProfile(brand(U.O, W.W2, U.AD), new Date(NOW));
+    if (!before.ok || !before.data || !done.ok) throw new Error("setup");
+    const { confirmedAt, confirmedBy, version, updatedAt, ...rest } = done.data;
+    const { confirmedAt: _a, confirmedBy: _b, version: _v, updatedAt: _u, ...was } = before.data;
+    expect(rest).toEqual(was);
+    expect([confirmedAt, confirmedBy]).toEqual([NOW, U.AD]);
+    expect(version).toBe(before.data.version + 1);
+    expect(updatedAt).not.toBe("");
+    await clearConfirmation(brand(U.O, W.W2));
+  });
+
+  it("a brand with no videos can confirm once it has a preference of its own", async () => {
+    await updateProfile(brand(U.B, W.WB), { analysisStatus: "idle", analysisError: null });
+    await db.query(`delete from public.editing_dna_videos where workspace_id = $1`, [W.WB]);
+    const owner: BrandCtx = { client: pgClient(db, session(U.B)), ownerId: U.B, workspace: { id: W.WB } };
+    const pref = await createPreference(owner, { category: "captions", name: "TEST captions at the bottom", value: { captions: { placement: { slot: "bottom" } } }, kind: "explicit", confidence: "confirmed", source: "TEST customer choice", isSynthetic: true }, "TEST");
+    expect(pref.ok).toBe(true);
+    const ok = await confirmProfile(brand(U.B, W.WB, U.B), new Date(NOW));
+    expect(ok.ok && ok.data.confirmedBy).toBe(U.B);
+    await clearConfirmation(brand(U.B, W.WB));
+  });
+
+  it("is confirmed by a named person, and the database refuses a confirmation by nobody", async () => {
+    expect((await studied(U.A, W.WA)).ok).toBe(true);
+    expect((await confirmProfile(brand(U.A, W.WA))).ok).toBe(false);
+    const c = await confirmProfile(brand(U.A, W.WA, U.A), new Date(NOW));
+    expect(c.ok && c.data.confirmedBy).toBe(U.A);
+    expect(c.ok && c.data.confirmedAt).toBe(NOW);
+    await expect(db.query(`update public.editing_dna_profiles set confirmed_by = null where workspace_id = $1`, [W.WA])).rejects.toThrow(/confirmed_check/);
+  });
+
+  it("updating the analysis never changes the confirmation, and taking the confirmation back touches nothing else", async () => {
+    const before = await getProfile(brand(U.A, W.WA));
+    const upd = await updateProfile(brand(U.A, W.WA), { analysisStatus: "completed", analysisFinishedAt: NOW, progress: null });
+    expect(upd.ok && upd.data.confirmedAt).toBe(NOW);
+    const cleared = await clearConfirmation(brand(U.A, W.WA));
+    expect(cleared.ok && cleared.data?.confirmedAt).toBeNull();
+    expect(cleared.ok && cleared.data?.analysisStatus).toBe("completed");
+    if (!cleared.ok || !before.ok) throw new Error("setup");
+    expect(cleared.data?.cost).toEqual(before.data?.cost);
+  });
+
+  it("one brand's confirmation says nothing about another brand, the same owner's included", async () => {
+    expect((await studied(U.O, W.W1)).ok).toBe(true);
+    expect((await confirmProfile(brand(U.O, W.W1, U.O), new Date(NOW))).ok).toBe(true);
+    const w1 = await getProfile(brand(U.O, W.W1));
+    const w2 = await getProfile(brand(U.O, W.W2));
+    expect(w1.ok && w1.data?.confirmedAt).toBe(NOW);
+    expect(w2.ok && (w2.data?.confirmedAt ?? null)).toBeNull();
+    expect(styleAuthority({ enabled: true, profile: w1.ok ? w1.data : null }).governs).toBe("dna");
+    expect(styleAuthority({ enabled: true, profile: w2.ok ? w2.data : null }).governs).toBe("legacy");
+    expect(styleAuthority({ enabled: false, profile: w1.ok ? w1.data : null }).governs).toBe("legacy");
+    await clearConfirmation(brand(U.O, W.W1));
+  });
+});
+
+describe("nothing existing changes", () => {
+  it("the file creates, alters, indexes and writes only its own two tables, however a name is written", () => {
+    const sql = SQL().replace(/--.*$/gm, "");
+    const OWN = ["editing_dna_profiles", "editing_dna_videos"];
+    // Every statement that names a table to create, change or write, with or without "public." or quotes.
+    const targets = Array.from(sql.matchAll(/\b(create\s+table(?:\s+if\s+not\s+exists)?|alter\s+table(?:\s+if\s+exists)?(?:\s+only)?|drop\s+table(?:\s+if\s+exists)?|truncate(?:\s+table)?|insert\s+into|delete\s+from|update|on|comment\s+on\s+table)\s+(?:public\.)?"?([a-z_][a-z0-9_]*)"?/gi))
+      .map((m) => ({ verb: m[1].toLowerCase().replace(/\s+/g, " "), table: m[2].toLowerCase() }))
+      // "on" also appears in "on delete cascade", "on conflict" and "revoke ... on function"; those name no table.
+      .filter((t) => !(t.verb === "on" && ["delete", "conflict", "function", "public"].includes(t.table)))
+      // "before insert or update on <table>" is a trigger's timing; its table is the "on" match that follows.
+      .filter((t) => !(t.verb === "update" && t.table === "on"));
+    expect(targets.length).toBeGreaterThan(8);
+    const foreign = targets.filter((t) => !OWN.includes(t.table));
+    expect(foreign).toEqual([]);
+    expect(sql).not.toMatch(/\bdrop\s+(table|schema|column|constraint|function|policy)\b|\btruncate\b|\bdelete\s+from\b/i);
+    // Loops write to tables by name through format(): the only names they are given are the two new tables.
+    const looped = Array.from(sql.matchAll(/foreach\s+t\s+in\s+array\s+array\[([^\]]+)\]/gi)).flatMap((m) => Array.from(m[1].matchAll(/'([^']+)'/g)).map((x) => x[1]));
+    expect(looped.length).toBeGreaterThan(0);
+    expect(looped.every((t) => OWN.includes(t))).toBe(true);
+    // The functions it defines are its own.
+    const fns = Array.from(sql.matchAll(/create\s+or\s+replace\s+function\s+public\.([a-z_]+)/gi)).map((m) => m[1]).sort();
+    expect(fns).toEqual(["socia_dna_add_cost", "socia_dna_audio_ok", "socia_dna_cost_values_ok", "socia_dna_guard", "socia_dna_metrics_ok", "socia_dna_profile_cost_ok", "socia_dna_video_claims_ok"]);
+  });
+
+  it("the service role keeps full use of both tables", async () => {
+    expect(await rowsAs(db, { role: "service_role" }, `select count(*)::int as n from public.editing_dna_profiles where workspace_id = $1`, [W.WA])).toEqual([{ n: 1 }]);
+  });
+});

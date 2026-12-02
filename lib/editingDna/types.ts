@@ -1,0 +1,328 @@
+// Personal Editing DNA (Phase 3): the shapes of a brand's editing profile and
+// of the per-video evidence it is built from. The preferences themselves are
+// Phase 2's (lib/editingKnowledge/types.ts preferenceInput); nothing here
+// replaces them. Pure.
+//
+// Shared with the knowledge libraries, not copied: the style schema, the
+// observation kinds, the analysis statuses, the performance classes and the
+// rule that a video SOCIA could not see holds no visual facts.
+
+import { z } from "zod";
+import { PLATFORMS, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { ANALYSIS_STATUSES, AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS, PERFORMANCE_CLASSES, VISUAL_OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const iso = z.string().datetime({ offset: true });
+const count = z.number().int().min(0);
+const usd = z.number().min(0).max(100_000);
+
+// ---------------------------------------------------------------------------
+// Where a video came from, and what SOCIA could reach
+// ---------------------------------------------------------------------------
+
+/**
+ * connected: fetched from the brand's own connected account. own_upload: the
+ * customer uploaded a video the brand published. selected_reference: a video
+ * the customer picked as an example of the style they want; it is never counted
+ * as what the brand does (brief section 22).
+ */
+export const VIDEO_ORIGINS = ["connected", "own_upload", "selected_reference"] as const;
+export type VideoOrigin = (typeof VIDEO_ORIGINS)[number];
+/**
+ * The two classes a video can be: the brand's own published work, or an example
+ * the customer picked. Every post keeps its own row; a file held by several
+ * rows of one class is counted once when the evidence is read (./evidence.ts).
+ */
+export const isReference = (origin: VideoOrigin): boolean => origin === "selected_reference";
+/** The origins that are the brand's own published work. */
+export const OWN_ORIGINS: readonly VideoOrigin[] = ["connected", "own_upload"];
+
+/** audiovisual: SOCIA had the picture. metadata_only: only what the platform publishes about the post. */
+export const VIDEO_ACCESS = ["audiovisual", "metadata_only"] as const;
+export type VideoAccess = (typeof VIDEO_ACCESS)[number];
+
+/**
+ * What metadata alone can never establish (brief section 6). Shown beside a
+ * profile built with metadata-only videos, in these words.
+ */
+export const METADATA_ONLY_UNKNOWN = [
+  "editing pace", "typography", "caption appearance", "transitions", "camera movement",
+  "music synchronization", "visual storytelling", "motion graphics",
+] as const;
+
+/** Why the sample took a video (brief section 5). More than one can hold. */
+export const SAMPLE_REASONS = ["recent", "high_performing", "typical", "format_variety", "style_variety", "customer_favorite", "customer_added"] as const;
+export type SampleReason = (typeof SAMPLE_REASONS)[number];
+
+export const availability = z.object({ metadata: z.boolean(), thumbnail: z.boolean(), footage: z.boolean(), audio: z.boolean(), transcript: z.boolean() }).strict();
+export type Availability = z.infer<typeof availability>;
+
+// ---------------------------------------------------------------------------
+// Observations and measurements
+// ---------------------------------------------------------------------------
+
+/**
+ * How an observation is known (brief section 8). measured: counted by an
+ * analyser. described: what is visible or audible, said in words ("the picture
+ * steps closer at 4.2 s"). interpreted: a reading of why ("the zoom emphasises
+ * the price"). An interpretation is useful and is never as certain as the
+ * other two, so it is stored as its own basis.
+ */
+export const OBSERVATION_BASES = ["measured", "described", "interpreted"] as const;
+export type ObservationBasis = (typeof OBSERVATION_BASES)[number];
+
+export const dnaObservation = z.object({
+  fromSec: z.number().min(0).max(3600),
+  toSec: z.number().min(0).max(3600),
+  kind: z.enum(OBSERVATION_KINDS),
+  text: text(300),
+  basis: z.enum(OBSERVATION_BASES),
+}).strict().refine((o) => o.toSec >= o.fromSec, "toSec must not be before fromSec");
+export type DnaObservation = z.infer<typeof dnaObservation>;
+
+/**
+ * Numbers measured from the file (brief section 7), every one optional: a
+ * number that could not be measured is absent, never guessed. Seconds are
+ * seconds; shares are 0..1 of the video's length. Without the file only
+ * durationSec may be present, because platforms publish it.
+ */
+export const measurements = z.object({
+  durationSec: z.number().min(0).max(36_000).optional(),
+  width: z.number().int().min(1).max(16_384).optional(),
+  height: z.number().int().min(1).max(16_384).optional(),
+  /** "9:16", from width and height. */
+  aspect: z.string().regex(/^\d{1,3}:\d{1,3}$/).optional(),
+  fps: z.number().min(1).max(240).optional(),
+  /** Where the picture changes sharply, seconds from the start, ascending. */
+  cutTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
+  /** Seconds of the file the cut scan covered, when it did not cover all of it. */
+  cutScanSec: z.number().min(0).max(36_000).optional(),
+  cuts: count.optional(),
+  avgShotSec: z.number().min(0).max(36_000).optional(),
+  medianShotSec: z.number().min(0).max(36_000).optional(),
+  openingShotSec: z.number().min(0).max(36_000).optional(),
+  hasAudio: z.boolean().optional(),
+  speechShare: z.number().min(0).max(1).optional(),
+  silenceShare: z.number().min(0).max(1).optional(),
+  musicPresent: z.boolean().optional(),
+  /** How many times the framing or layout changed without a cut, when counted. */
+  compositionChanges: count.optional(),
+}).strict().superRefine((m, ctx) => {
+  if (m.cutTimes && m.cutTimes.some((t, i) => i > 0 && t < m.cutTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["cutTimes"], message: "Cut times are in order." });
+  if (m.cutTimes && m.cuts != null && m.cuts !== m.cutTimes.length) ctx.addIssue({ code: "custom", path: ["cuts"], message: "The number of cuts is the number of cut times." });
+});
+export type Measurements = z.infer<typeof measurements>;
+/** The one measurement a platform publishes without the file. */
+export const METADATA_MEASUREMENTS: readonly (keyof Measurements)[] = ["durationSec"];
+
+// ---------------------------------------------------------------------------
+// Cost: measured, by kind. Noah, 2026-12-01: "Do not introduce a new customer
+// credit charge yet. First build the analysis pipeline with proper cost
+// instrumentation." "We will determine customer pricing after measuring actual costs."
+// ---------------------------------------------------------------------------
+
+export const COST_KINDS = ["retrieval", "processing", "transcription", "vision", "profile", "storage"] as const;
+export type CostKind = (typeof COST_KINDS)[number];
+
+/**
+ * US dollars by kind. A kind is present only when it was measured for this
+ * video or run; an absent kind means "not measured", never zero. `reanalysis`
+ * is the part of the total spent studying a video again.
+ */
+export const cost = z.object({
+  retrieval: usd.optional(), processing: usd.optional(), transcription: usd.optional(), vision: usd.optional(),
+  profile: usd.optional(), storage: usd.optional(), reanalysis: usd.optional(),
+  /** Seconds of compute, wall clock, when timed. */
+  seconds: z.number().min(0).max(86_400).optional(),
+  /** Bytes fetched or stored, when counted. */
+  bytes: z.number().int().min(0).optional(),
+}).strict();
+export type Cost = z.infer<typeof cost>;
+
+/** The sum of the measured kinds. Reanalysis is already inside the kinds it was spent on. Pure. */
+export function costTotal(c: Cost): number {
+  return Math.round(COST_KINDS.reduce((sum, k) => sum + (c[k] ?? 0), 0) * 1e6) / 1e6;
+}
+
+/** Adds one measured cost to another, kind by kind; a kind neither measured stays absent. Pure. */
+export function addCost(a: Cost, b: Cost): Cost {
+  const out: Cost = {};
+  for (const k of [...COST_KINDS, "reanalysis", "seconds", "bytes"] as const) {
+    if (a[k] == null && b[k] == null) continue;
+    out[k] = Math.round(((a[k] ?? 0) + (b[k] ?? 0)) * 1e6) / 1e6;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// A studied video
+// ---------------------------------------------------------------------------
+
+/** The numbers a platform reports for a post. The database holds the same closed list. */
+export const METRIC_KEYS = ["views", "likes", "comments", "shares", "saves"] as const;
+export const metrics = z.object({ views: count.optional(), likes: count.optional(), comments: count.optional(), shares: count.optional(), saves: count.optional() }).strict();
+
+export const FORMAT_BASES = ["customer", "observed", "unknown"] as const;
+
+/**
+ * Everything a video claims that SOCIA could not have seen or heard (the rule
+ * of lib/editingKnowledge/types.ts metadataOnlyIssues, plus measurements).
+ * The database refuses the same things in the columns it checks, which that
+ * file lists exactly (supabase/editing-dna.sql, section 3). Neither reads free
+ * text: what an observation's words say is the analyser's responsibility.
+ */
+export function unseenIssues(v: { availability: Availability; characteristics?: StyleSpec; observations?: DnaObservation[]; measurements?: Measurements }): string[] {
+  const out: string[] = [];
+  const chars = Object.keys(v.characteristics ?? {});
+  const obs = v.observations ?? [];
+  if (!v.availability.footage) {
+    const visual = chars.filter((c) => c !== "audio");
+    if (visual.length) out.push(`Without the footage there are no visual characteristics (${visual.join(", ")}).`);
+    const seen = obs.filter((o) => (VISUAL_OBSERVATION_KINDS as readonly string[]).includes(o.kind));
+    if (seen.length) out.push(`Without the footage there are no visual observations (${Array.from(new Set(seen.map((o) => o.kind))).join(", ")}).`);
+    const measured = Object.keys(v.measurements ?? {}).filter((k) => !(METADATA_MEASUREMENTS as readonly string[]).includes(k));
+    if (measured.length) out.push(`Without the footage nothing is measured from the file (${measured.join(", ")}).`);
+  }
+  if (!v.availability.audio && !v.availability.transcript) {
+    if (chars.includes("audio")) out.push("Without the sound or a transcript there are no audio characteristics.");
+    if (obs.some((o) => (AUDIO_OBSERVATION_KINDS as readonly string[]).includes(o.kind))) out.push("Without the sound or a transcript there are no speech, music or sound observations.");
+  }
+  return out;
+}
+
+export const dnaVideoInput = z.object({
+  origin: z.enum(VIDEO_ORIGINS),
+  platform: z.enum(PLATFORMS).nullable().default(null),
+  /** The platform's own id of the post, or "upload:<fingerprint>". */
+  sourceRef: text(500),
+  fingerprint: z.string().trim().min(8).max(128).nullable().default(null),
+  permalink: z.string().url().max(1000).nullable().default(null),
+  publishedAt: iso.nullable().default(null),
+  label: text(200).nullable().default(null),
+  availability,
+  sampleReasons: z.array(z.enum(SAMPLE_REASONS)).max(SAMPLE_REASONS.length).default([]),
+  /** Only the metrics really available: an absent key means not available, never zero. */
+  metrics: metrics.default({}),
+  metricsAt: iso.nullable().default(null),
+  performance: z.enum(PERFORMANCE_CLASSES).default("unknown"),
+  /** The kind of video in the brand's own words or SOCIA's read; null when not known. Never invented. */
+  format: text(80).nullable().default(null),
+  formatBasis: z.enum(FORMAT_BASES).default("unknown"),
+  analysisStatus: z.enum(ANALYSIS_STATUSES).default("pending"),
+  analysisVersion: count.default(0),
+  analyzedAt: iso.nullable().default(null),
+  measurements: measurements.default({}),
+  characteristics: styleSpec.default({}),
+  observations: z.array(dnaObservation).max(300).default([]),
+  limitations: z.array(text(300)).max(20).default([]),
+  cost: cost.default({}),
+  isSynthetic: z.boolean().default(false),
+}).strict().superRefine((v, ctx) => {
+  if (v.origin === "connected" && !v.platform) ctx.addIssue({ code: "custom", path: ["platform"], message: "A video fetched from a connected account names its platform." });
+  if ((v.format == null) !== (v.formatBasis === "unknown")) ctx.addIssue({ code: "custom", path: ["formatBasis"], message: "A format says who named it; no format has no basis." });
+  if (Object.keys(v.metrics).length && !v.metricsAt) ctx.addIssue({ code: "custom", path: ["metricsAt"], message: "Metrics need the date they were collected." });
+  unseenIssues(v).forEach((message) => ctx.addIssue({ code: "custom", path: ["observations"], message }));
+});
+export type DnaVideoInput = z.input<typeof dnaVideoInput>;
+export type DnaVideo = z.output<typeof dnaVideoInput> & {
+  id: string; userId: string; workspaceId: string;
+  /** audiovisual when SOCIA had the footage; worked out from availability, never set apart from it. */
+  access: VideoAccess;
+  excludedAt: string | null; excludedBy: string | null;
+  version: number; createdAt: string; updatedAt: string;
+};
+export const accessOf = (a: Pick<Availability, "footage">): VideoAccess => (a.footage ? "audiovisual" : "metadata_only");
+
+// ---------------------------------------------------------------------------
+// The profile: the analysis run, its real progress, and the confirmation
+// ---------------------------------------------------------------------------
+
+/** The steps the person watches (brief section 4), in order. */
+export const ANALYSIS_STEPS = ["retrieving", "sampling", "footage", "audio", "patterns", "profile", "recommendations", "review"] as const;
+export type AnalysisStep = (typeof ANALYSIS_STEPS)[number];
+export const ANALYSIS_STEP_LABEL: Record<AnalysisStep, string> = {
+  retrieving: "Retrieving available videos",
+  sampling: "Selecting representative content",
+  footage: "Analyzing footage",
+  audio: "Analyzing audio and speech",
+  patterns: "Identifying editing patterns",
+  profile: "Building the editing profile",
+  recommendations: "Preparing personalized recommendations",
+  review: "Ready for your review",
+};
+
+export const STEP_STATES = ["waiting", "running", "done", "skipped", "failed"] as const;
+export type StepState = (typeof STEP_STATES)[number];
+
+const stepProgress = z.object({
+  state: z.enum(STEP_STATES),
+  /** Units finished and in all (videos, mostly); absent when a step has no count. */
+  done: count.optional(),
+  total: count.optional(),
+  /** What the step found or why it was skipped, in words. */
+  note: text(300).optional(),
+  startedAt: iso.optional(),
+  endedAt: iso.optional(),
+}).strict().superRefine((s, ctx) => {
+  if (s.done != null && s.total != null && s.done > s.total) ctx.addIssue({ code: "custom", path: ["done"], message: "A step cannot finish more than it has." });
+  if (s.state === "done" && !s.endedAt) ctx.addIssue({ code: "custom", path: ["endedAt"], message: "A finished step says when it finished." });
+  if (s.state === "waiting" && (s.startedAt || s.endedAt)) ctx.addIssue({ code: "custom", path: ["startedAt"], message: "A waiting step has not started." });
+  if (s.state === "skipped" && !s.note) ctx.addIssue({ code: "custom", path: ["note"], message: "A skipped step says why it was skipped." });
+  if (s.state === "failed" && !s.note) ctx.addIssue({ code: "custom", path: ["note"], message: "A failed step says what went wrong." });
+});
+export type StepProgress = z.infer<typeof stepProgress>;
+
+/**
+ * The running analysis as the person sees it. Every state here was written by
+ * the job when that step really started or ended; nothing is on a timer.
+ */
+export const analysisProgress = z.object({
+  startedAt: iso,
+  updatedAt: iso,
+  steps: z.object(Object.fromEntries(ANALYSIS_STEPS.map((s) => [s, stepProgress])) as Record<AnalysisStep, typeof stepProgress>).strict(),
+}).strict().superRefine((p, ctx) => {
+  // Order is real: a step is never done while an earlier one is still waiting or running.
+  let open = false;
+  for (const s of ANALYSIS_STEPS) {
+    const st = p.steps[s].state;
+    if (open && (st === "done" || st === "running")) ctx.addIssue({ code: "custom", path: ["steps", s], message: "A step cannot run or finish before the steps ahead of it." });
+    if (st === "waiting" || st === "running" || st === "failed") open = true;
+  }
+});
+export type AnalysisProgress = z.infer<typeof analysisProgress>;
+
+/** A new run: every step waiting. Pure. */
+export function freshProgress(now: string): AnalysisProgress {
+  return { startedAt: now, updatedAt: now, steps: Object.fromEntries(ANALYSIS_STEPS.map((s) => [s, { state: "waiting" }])) as AnalysisProgress["steps"] };
+}
+
+/** Is "Ready for your review" true: every step done or skipped, the last one done. Pure. */
+export function readyForReview(p: AnalysisProgress | null | undefined): boolean {
+  if (!p) return false;
+  return p.steps.review.state === "done" && ANALYSIS_STEPS.every((s) => p.steps[s].state === "done" || p.steps[s].state === "skipped");
+}
+
+export const PROFILE_STATUSES = ["idle", "queued", "running", "partial", "completed", "failed"] as const;
+export type ProfileStatus = (typeof PROFILE_STATUSES)[number];
+
+/** What the sample considered, took and left, with the reason for each (brief section 5). */
+export const samplingRecord = z.object({
+  strategy: text(80).optional(),
+  considered: count.optional(),
+  chosen: z.array(z.object({ ref: text(500), reasons: z.array(z.enum(SAMPLE_REASONS)).min(1) }).strict()).max(60).optional(),
+  skipped: z.array(z.object({ ref: text(500), reason: text(200) }).strict()).max(200).optional(),
+}).strict();
+export type SamplingRecord = z.infer<typeof samplingRecord>;
+
+export type DnaProfile = {
+  workspaceId: string; userId: string;
+  analysisStatus: ProfileStatus;
+  progress: AnalysisProgress | null;
+  analysisStartedAt: string | null; analysisFinishedAt: string | null; analysisError: string | null;
+  sampling: SamplingRecord;
+  cost: Cost & { runs?: number };
+  /** Null until the customer confirms the profile. */
+  confirmedAt: string | null; confirmedBy: string | null;
+  legacyReadAt: string | null;
+  version: number; createdAt: string; updatedAt: string;
+};
