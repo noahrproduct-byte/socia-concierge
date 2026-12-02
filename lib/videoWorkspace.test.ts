@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorPromptOf, planItemOf, sanitizeDirection, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { editorPromptOf, planItemOf, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -62,7 +62,8 @@ describe("kept per brand (P27.1)", () => {
 
 describe("research kept in storage for a day (P27.1)", () => {
   const ref = { key: "r1", url: "https://www.instagram.com/reel/X/", platform: "instagram" as const, creator: "@a", thumb: null, views: 10, multiplier: 3, basis: "views", format: "Reel", caption: "c", why: "w", adapt: [], video: "https://scontent.cdninstagram.com/v.mp4", refToken: "signed-for-viewer-1" };
-  const v: WsResearch = { refs: [ref], directions: [{ id: "A", title: "T", concept: "C", hook: "", seconds: 30, filming: "", editing: "", why: "", refKeys: [], recommended: true }], note: null };
+  const seg = { title: "Hook", from: 0, to: 4, footage: "You to camera", edit: "Punch in", text: "", details: null };
+  const v: WsResearch = { refs: [ref], learned: [], directions: [{ id: "A", title: "T", concept: "C", hook: "", seconds: 4, filming: "", editing: "", why: "", refKeys: [], recommended: true, segments: [seg] }], note: null, sources: null };
   const now = Date.parse("2026-12-01T12:00:00Z");
 
   it("keys the same idea the same way, ignoring case and spaces, and a changed brand profile differently", () => {
@@ -90,7 +91,7 @@ describe("research kept in storage for a day (P27.1)", () => {
     expect(keptResearch(null, now)).toBeNull();
   });
   it("cleans a kept file like anything from a browser: malformed and unsafe entries never reach the page", () => {
-    const file = { at: new Date(now).toISOString(), v: { refs: [null, { url: "javascript:alert(1)" }, { url: "https://www.youtube.com/shorts/A", thumb: "data:x", video: "http://x", adapt: "no" }], directions: [{ title: "T", concept: "C", refKeys: ["https://www.youtube.com/shorts/A", "bad"] }, null], note: 5 } };
+    const file = { at: new Date(now).toISOString(), v: { refs: [null, { url: "javascript:alert(1)" }, { url: "https://www.youtube.com/shorts/A", thumb: "data:x", video: "http://x", adapt: "no" }], directions: [{ title: "T", concept: "C", refKeys: ["https://www.youtube.com/shorts/A", "bad"], segments: [{ title: "Hook", from: 0, to: 3, footage: "You", edit: "" }] }, null], note: 5 } };
     const r = keptResearch(file, now)!;
     expect(r.refs).toHaveLength(1);
     expect(r.refs[0]).toMatchObject({ url: "https://www.youtube.com/shorts/A", thumb: null, adapt: [] });
@@ -117,5 +118,53 @@ describe("a direction keeps the references it builds on (P27.1)", () => {
     const key = "https://www.instagram.com/reel/DAbCdEfGhIjKlMnOp/";
     const d = sanitizeDirection({ title: "T", concept: "C", refKeys: [key] }, 0, new Set([key]));
     expect(d?.refKeys).toEqual([key]);
+  });
+});
+
+describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
+  it("lays segments end to end in time order, each at least a second, at most seven", () => {
+    const g = sanitizeSegments([
+      { title: "Goal", from: 20, to: 30, footage: "Text on black", edit: "Animated type", text: "$10,000 MRR" },
+      { title: "Hook", from: 0, to: 4, footage: "You to camera", edit: "Punch in" },
+      { title: "Plan", from: 4, to: 4, footage: "Notes app", edit: "Screen recording" },
+      { title: "", from: 5, to: 9, footage: "dropped: no title", edit: "" },
+    ]);
+    expect(g.map((x) => [x.title, x.from, x.to])).toEqual([["Hook", 0, 4], ["Plan", 4, 5], ["Goal", 5, 30]]);
+    expect(sanitizeSegments(Array.from({ length: 12 }, (_, i) => ({ title: `P${i}`, from: i, to: i + 1, footage: "x", edit: "" })))).toHaveLength(SEGMENTS_MAX);
+  });
+  it("keeps a segment's details only when it has some, cut to size and without dashes", () => {
+    const [a, b] = sanitizeSegments([
+      { title: "Hook", from: 0, to: 3, footage: "You", edit: "", details: { say: "Day 1 \u2014 here we go", framing: "Chest up" } },
+      { title: "End", from: 3, to: 6, footage: "You", edit: "", details: { say: "" } },
+    ]);
+    expect(a.details).toMatchObject({ say: "Day 1, here we go", framing: "Chest up", film: "" });
+    expect(b.details).toBeNull();
+  });
+  it("takes a direction's length from its timeline", () => {
+    const d = sanitizeDirection({ title: "Founder challenge", concept: "A direct update", seconds: 80, segments: [{ title: "Hook", from: 0, to: 4, footage: "You", edit: "" }, { title: "CTA", from: 4, to: 35, footage: "You", edit: "" }] }, 0, new Set())!;
+    expect(d.seconds).toBe(35);
+    expect(d.hook).toBe("You");
+  });
+  it("keeps lessons only for known areas, with references it knows", () => {
+    expect(sanitizeLesson({ area: "hook", insight: "Open on the day number", apply: "Say it first", refKeys: ["a", "zzz"] }, new Set(["a"]))).toEqual({ area: "hook", insight: "Open on the day number", apply: "Say it first", refKeys: ["a"] });
+    expect(sanitizeLesson({ area: "virality", insight: "x" }, new Set())).toBeNull();
+    expect(sanitizeLesson({ area: "hook", insight: "" }, new Set())).toBeNull();
+  });
+  it("cleans the sources line", () => {
+    expect(sanitizeSources({ youtube: ["a", 3], instagram: ["@x"], followed: 4.6, read: -2, missed: ["YouTube search didn't answer just now."] }))
+      .toEqual({ youtube: ["a"], instagram: ["@x"], followed: 5, read: 0, missed: ["YouTube search didn't answer just now."] });
+    expect(sanitizeSources(null)).toBeNull();
+  });
+  it("marks a reference direct unless it is an inspiration, and as read from its caption unless watched", () => {
+    const base = { url: "https://youtube.com/shorts/x", platform: "youtube" };
+    expect(sanitizeRef(base)).toMatchObject({ kind: "direct", known: "caption", likes: null });
+    expect(sanitizeRef({ ...base, kind: "inspiration", technique: "a countdown", likes: 40 })).toMatchObject({ kind: "inspiration", technique: "a countdown", likes: 40 });
+  });
+  it("researches again rather than show kept research without timelines", () => {
+    const now = Date.parse("2026-12-02T12:00:00Z");
+    const old = { at: "2026-12-02T10:00:00Z", v: { refs: [], directions: [{ id: "A", title: "T", concept: "C" }], note: null } };
+    expect(keptResearch(old, now)).toBeNull();
+    const fresh = { at: "2026-12-02T10:00:00Z", v: { refs: [], learned: [{ area: "hook", insight: "x", apply: "", refKeys: [] }], directions: [{ id: "A", title: "T", concept: "C", segments: [{ title: "Hook", from: 0, to: 4, footage: "You", edit: "" }] }], note: null, sources: { youtube: ["q"], instagram: [], followed: 0, read: 12, missed: [] } } };
+    expect(keptResearch(fresh, now)).toMatchObject({ learned: [{ area: "hook" }], sources: { read: 12 }, directions: [{ seconds: 4 }] });
   });
 });

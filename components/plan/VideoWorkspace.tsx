@@ -11,14 +11,16 @@
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Clapperboard, Copy, ExternalLink, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Clapperboard, Copy, Loader2, Search } from "lucide-react";
+import { Directions, Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, refNumbers, workspaceStoreKey, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
-/** The one key every brand shared before (2026-12-01): its contents can't be told apart by brand, so it is cleared. */
-const OLD_STORE = "socia.videoWorkspace.v1";
+/** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
+const OLD_STORES = ["socia.videoWorkspace.v1"];
+const OLD_PREFIX = "socia.videoWorkspace.v2.";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CHANGE_LABEL: Record<PlanChange, string> = { hook: "Improve the hook", script: "Rewrite the script", engaging: "More engaging", cinematic: "More cinematic", simpler: "Simplify filming", shorter: "Shorten it" };
 
@@ -50,6 +52,8 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const [busy, setBusy] = useState<"research" | "plan" | PlanChange | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** The research stages that have started, as the server streams them. */
+  const [stages, setStages] = useState<string[]>([]);
   const [day, setDay] = useState("Friday");
   const cost = actionCredits("content_ideas");
 
@@ -63,9 +67,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   brandNow.current = brandKey;
   useEffect(() => {
     let v: Saved | null = null;
-    try { window.localStorage.removeItem(OLD_STORE); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
+    try { OLD_STORES.forEach((k) => window.localStorage.removeItem(k)); window.localStorage.removeItem(`${OLD_PREFIX}${brandKey}`); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
     setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
-    setCachedFor(null); setBusy(null); setError(null); setNote(null);
+    setCachedFor(null); setBusy(null); setError(null); setNote(null); setStages([]);
     setLoaded(brandKey);
   }, [brandKey]);
   useEffect(() => { if (loaded !== brandKey) return; try { window.localStorage.setItem(workspaceStoreKey(brandKey), JSON.stringify(s)); } catch { /* not kept */ } }, [s, loaded, brandKey]);
@@ -83,14 +87,41 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   const research = async (fresh = false) => {
     if (busy || s.idea.trim().length < 6) return;
     const forBrand = brandKey;
-    setBusy("research"); setError(null); setNote(null);
+    setBusy("research"); setError(null); setNote(null); setStages([]);
     try {
-      const j = await call({ step: "research", idea: s.idea, ...(fresh ? { fresh: true } : {}) });
+      const res = await fetch("/api/plan/video", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: "research", idea: s.idea, ...(fresh ? { fresh: true } : {}) }) }).catch(() => null);
+      if (!res) throw new Error("SOCIA couldn't be reached. Check your connection and try again.");
+      let j: Record<string, unknown> | null = null;
+      if (!/ndjson/.test(res.headers.get("content-type") ?? "")) {
+        // Kept research, a refusal (credits, limits) or an error: one JSON answer.
+        j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!res.ok || !j || typeof j.error === "string") throw new Error(typeof j?.error === "string" ? j.error : "SOCIA couldn't research that just now. Try again.");
+      } else {
+        // Fresh research: each real stage as it starts, then the result.
+        const reader = res.body!.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+            if (!line) continue;
+            const m = JSON.parse(line) as { stage?: string; done?: Record<string, unknown>; error?: string };
+            if (m.stage && brandNow.current === forBrand) setStages((x) => [...x, m.stage!]);
+            if (m.error) throw new Error(m.error);
+            if (m.done) j = m.done;
+          }
+          if (done) break;
+        }
+        if (!j) throw new Error("The research stopped before it finished. Nothing was counted for it; try again.");
+      }
       if (brandNow.current !== forBrand) return;
       setCachedFor(j.cached === true ? s.idea : null);
-      const r = { refs: (j.refs ?? []) as WsRef[], directions: (j.directions ?? []) as WsDirection[], note: (j.note as string | null) ?? null };
-      setS((x) => ({ ...x, research: r, picked: r.refs.slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
-    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
+      const r: WsResearch = { refs: (j.refs ?? []) as WsResearch["refs"], learned: (j.learned ?? []) as WsResearch["learned"], directions: (j.directions ?? []) as WsResearch["directions"], note: (j.note as string | null) ?? null, sources: (j.sources as WsResearch["sources"]) ?? null };
+      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
+    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) { setBusy(null); setStages([]); } }
   };
   const plan = async (change: PlanChange | null) => {
     if (busy || !chosen) return;
@@ -141,7 +172,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
             {busy === "research" ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {busy === "research" ? "Researching…" : s.research ? "Research again" : "Research it"}
           </button>
-          <small>{cost} credits. SOCIA reads the videos it has found for your brand, searches YouTube Shorts, and picks the ones closest to your idea. About 20 to 40 seconds. The same idea again within a day is free.</small>
+          <small>{cost} credits. SOCIA searches YouTube Shorts, reads Instagram accounts that make this kind of video and the Reels it follows for your brand, picks the closest, and lays out three ways to make yours. About a minute. The same idea again within a day is free.</small>
         </div>
       </form>
       {error && <p className="cbb-err" role="alert">{error}</p>}
@@ -152,69 +183,30 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
         </p>
       )}
 
-      {s.research && (
+      {busy === "research" && stages.length > 0 && <ResearchProgress stages={stages} />}
+
+      {s.research && busy !== "research" && (
         <>
-          <div className="vw-sec">
-            <h3>Videos like your idea</h3>
-            {refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
+          <section className="vw-sec" aria-labelledby="vr-refs-h">
+            <h3 id="vr-refs-h">Videos like your idea{s.research.refs.length ? ` (${s.research.refs.length})` : ""}</h3>
+            {s.research.sources && <SourcesLine sources={s.research.sources} />}
+            {s.research.refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
               <>
-                <p className="vw-muted">Choose the ones to build on. SOCIA knows each by its caption and numbers; it hasn&apos;t watched them, so open one to see it.</p>
-                <ul className="vw-refs">
-                  {refs.map((r) => {
-                    const on = s.picked.includes(r.key);
-                    return (
-                      <li key={r.key} className={on ? "on" : undefined}>
-                        <a className="vw-ref-cover" href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Watch ${r.creator}'s ${r.format} on ${r.platform === "youtube" ? "YouTube" : "Instagram"}`}>
-                          {r.thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={r.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.hidden = true; }} />
-                          ) : null}
-                          <span>{r.platform === "youtube" ? "YouTube" : "Instagram"} {r.format}</span>
-                        </a>
-                        <div className="vw-ref-body">
-                          <b>{r.creator}</b>
-                          <small>{refNumbers(r)}</small>
-                          {r.caption && <small className="vw-cap">Caption: &ldquo;{r.caption.slice(0, 110)}&rdquo;</small>}
-                          <p>{r.why}</p>
-                          {r.adapt.length > 0 && <ul>{r.adapt.map((a) => <li key={a}>{a}</li>)}</ul>}
-                          <div className="vw-ref-acts">
-                            <a className="ov-btn ghost small" href={r.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} aria-hidden /> Watch</a>
-                            <button type="button" className={`ov-btn small ${on ? "primary" : "ghost"}`} aria-pressed={on} onClick={() => setS((x) => ({ ...x, picked: on ? x.picked.filter((k) => k !== r.key) : [...x.picked, r.key] }))}>
-                              {on ? <><Check size={12} aria-hidden /> Using it</> : "Use as reference"}
-                            </button>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {s.research.note && <p className="vw-muted">{s.research.note}</p>}
+                <p className="vw-muted">Choose the ones to build on. Open one to watch it: SOCIA knows each by its caption and numbers only.</p>
+                <RefRow refs={refs} picked={s.picked} onToggle={(k) => setS((x) => ({ ...x, picked: x.picked.includes(k) ? x.picked.filter((y) => y !== k) : [...x.picked, k] }))} />
               </>
             )}
-          </div>
+          </section>
 
-          <div className="vw-sec">
-            <h3>Ways to make it</h3>
-            <div className="vw-dirs" role="radiogroup" aria-label="Direction">
-              {s.research.directions.map((d) => {
-                const on = s.chosen === d.id;
-                return (
-                  <button key={d.id} type="button" role="radio" aria-checked={on} className={`vw-dir${on ? " on" : ""}`} disabled={Boolean(busy)} onClick={() => setS((x) => ({ ...x, chosen: d.id }))}>
-                    <span className="vw-dir-top"><b>{d.title}</b>{d.recommended && <em>SOCIA recommends</em>}</span>
-                    <span>{d.concept}</span>
-                    <small><b>Hook:</b> {d.hook}</small>
-                    <small><b>About {Math.round(d.seconds)} seconds.</b> {d.filming}</small>
-                    <small><b>Editing:</b> {d.editing}</small>
-                    <small className="vw-why">{d.why}</small>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="vw-row">
-              <button type="button" className="ov-btn primary" disabled={!chosen || Boolean(busy)} onClick={() => void plan(null)}>
-                {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing the plan…" : s.plan ? "Write the plan again" : "Write the production plan"}
-              </button>
-              <small>{cost} credits. Hook, script, shot list, editing, sound and caption for {chosen ? `"${chosen.title}"` : "the direction you choose"}{picked.length ? `, built on ${picked.length} reference${picked.length === 1 ? "" : "s"}` : ""}.</small>
-            </div>
+          <Learned learned={s.research.learned ?? []} />
+
+          <Directions directions={s.research.directions} chosen={s.chosen} disabled={Boolean(busy)} onChoose={(id) => setS((x) => ({ ...x, chosen: id }))} />
+          <div className="vw-row">
+            <button type="button" className="ov-btn primary" disabled={!chosen || Boolean(busy)} onClick={() => void plan(null)}>
+              {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing the plan…" : s.plan ? "Write the plan again" : "Write the production plan"}
+            </button>
+            <small>{cost} credits. The full script, shot list, editing, sound and caption for {chosen ? `"${chosen.title}"` : "the way you choose"}{picked.length ? `, built on ${picked.length} reference${picked.length === 1 ? "" : "s"}` : ""}, ready for the video editor.</small>
           </div>
         </>
       )}

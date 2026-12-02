@@ -16,10 +16,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Ctx } from "@/lib/context";
 import { storageClient } from "@/lib/studioClips/storage";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
-import { anthropic, effortFor, MODEL } from "@/lib/anthropic";
+import { anthropic, effortFor, FAST_MODEL, MODEL } from "@/lib/anthropic";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { loadDiscoverData } from "@/lib/discoverData";
 import { youtubeExamples } from "@/lib/research/gather";
+import type { ResearchExample } from "@/lib/research/examples";
+import { trendingPool } from "@/lib/discoverTrending";
+import { researchConnection } from "@/lib/igResearch";
+import { businessDiscovery, type IgDiscoveryAccount } from "@/lib/igBusinessDiscovery";
 import { ytConfigured } from "@/lib/youtube";
 import { signRefUrl } from "@/lib/studioClips/refToken";
 import { isPlatformMediaUrl } from "@/lib/fetchGuard";
@@ -28,92 +32,238 @@ import { interactionsTotal } from "@/lib/engagement";
 import { buildWindows } from "@/lib/postingTimes";
 import { zonedAt } from "@/lib/publishing/timing";
 import type { ProvenReel } from "@/lib/trendSignals";
-import { forKeeping, keptResearch, PLAN_CHANGES, provenRef, PROVEN_VS_USUAL, researchFolder, researchToPrune, sanitizeDirection, sanitizePlan, withViewerTokens, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { forKeeping, keptResearch, LESSON_AREAS, PLAN_CHANGES, provenRef, PROVEN_VS_USUAL, REFS_MAX, researchFolder, researchToPrune, sanitizeDirection, sanitizeLesson, sanitizePlan, sanitizeSegments, SEGMENT_DETAIL_FIELDS, withViewerTokens, type PlanChange, type WsDirection, type WsLesson, type WsPlan, type WsRef, type WsResearch, type WsSources } from "@/lib/videoWorkspace";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
-/** How many candidates the model reads: enough to find the right few, small enough to stay cheap. */
-const CANDIDATES = 60;
+/** How many candidates the choosing model reads: a wide pool, still one short read. */
+const CANDIDATES = 140;
+/** YouTube searches per research: each costs 100 of the 10,000 daily quota units, so three, cached for hours. */
+const YT_QUERIES = 3;
+/** Instagram accounts read by name per research, through SOCIA's research account. */
+const IG_ACCOUNTS = 4;
+/** Reels from the accounts SOCIA reads for other brands, kept only when their caption shares a word with the idea. */
+const POOL_MAX = 25;
 
 type Candidate = Omit<WsRef, "why" | "adapt"> & { line: string | null; source: string };
 
-const fromReel = (r: ProvenReel & { source?: string }, viewerId: string): Candidate => {
+const fromReel = (r: ProvenReel & { source?: string }, viewerId: string, source: string): Candidate => {
   const token = r.refToken ?? (r.video && isPlatformMediaUrl(r.video) ? signRefUrl(viewerId, r.video) : null);
   return {
     key: r.url, url: r.url, platform: r.platform === "youtube" ? "youtube" : "instagram", creator: r.accountHandle ? `@${r.accountHandle}` : r.accountName,
-    thumb: r.thumb, views: r.views, multiplier: r.multiplier, basis: r.basis, format: r.format, caption: r.title, line: r.line,
-    video: r.video ?? null, refToken: token, source: r.source ?? "niche",
+    thumb: r.thumb, views: r.views, likes: r.likes ?? null, comments: r.comments ?? null, multiplier: r.multiplier, basis: r.basis, format: r.format, caption: r.title, line: r.line,
+    video: r.video ?? null, refToken: token, source,
   };
 };
 
-/** Everything worth showing the model, best first, no link twice. */
-async function candidates(client: Supa, viewerId: string, idea: string): Promise<Candidate[]> {
-  const [discover, yt] = await Promise.all([
-    loadDiscoverData(client, { id: viewerId }).catch(() => null),
-    ytConfigured() ? youtubeExamples(idea.slice(0, 100), true, 365).catch(() => []) : Promise.resolve([]),
-  ]);
-  // Only what SOCIA read for this brand: the Reels of competitors to copy, its niche and accounts in its style.
-  const own = [...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? [])].map((r) => fromReel(r as ProvenReel & { source?: string }, viewerId));
-  // Each Short against its channel's average views per video (lib/research/gather.ts), the same comparison Reels get.
-  const shorts: Candidate[] = yt.slice(0, 10).map((x) => ({
-    key: x.url, url: x.url, platform: "youtube", creator: x.creator, thumb: x.thumb, views: x.views, multiplier: x.vsUsual ?? null, basis: x.vsUsual != null ? "channel average" : "views", format: "Short",
-    caption: x.title, line: null, video: null, refToken: null, source: "YouTube search",
-  }));
-  const seen = new Set<string>();
-  return [...own, ...shorts].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
+const median = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * An Instagram account's Reels as candidates, each against the account's own median (views when Meta gives them,
+ * else likes), from at least three of its videos; no comparison otherwise.
+ */
+export function igAccountReels(a: IgDiscoveryAccount, viewerId: string | null): Candidate[] {
+  const vids = a.media.filter((m) => m.mediaType === "VIDEO" && m.permalink);
+  const byViews = vids.map((m) => m.views).filter((v): v is number => v != null && v > 0);
+  const byLikes = vids.map((m) => m.likes).filter((v): v is number => v != null && v > 0);
+  const basis = byViews.length >= 3 ? "views" : byLikes.length >= 3 ? "likes" : null;
+  const usual = basis === "views" ? median(byViews) : basis === "likes" ? median(byLikes) : null;
+  return vids.map((m) => {
+    const own = basis === "views" ? m.views : basis === "likes" ? m.likes : null;
+    const video = m.mediaUrl && isPlatformMediaUrl(m.mediaUrl) ? m.mediaUrl : null;
+    return {
+      key: m.permalink!, url: m.permalink!, platform: "instagram", creator: `@${a.username}`, thumb: m.thumbnailUrl ?? null,
+      views: m.views, likes: m.likes, comments: m.comments,
+      multiplier: usual && own != null ? Math.round((own / usual) * 10) / 10 : null, basis: basis ?? "views", format: "Reel",
+      caption: m.caption ? m.caption.slice(0, 300) : null, line: null, video, refToken: video && viewerId ? signRefUrl(viewerId, video) : null,
+      source: "Instagram account read for this idea",
+    };
+  });
 }
 
-const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". From the list of real videos given, pick the ones that truly match the idea: the same concept, creative format, story structure or presentation (for example a talking-head opening that turns into a product demo), not merely the same topic or words. Match on the subject and the audience as well as the format: a video about a different subject for a different audience is not a match because it shares a broad structure such as "a progress update". Then give two or three distinct directions for making their video. Return JSON only.
+/** Reels from the shared pool kept only when their caption names one of the idea's own words. Pure. */
+export function poolForIdea<T extends { title: string | null; line: string | null }>(pool: T[], keywords: string[], max = POOL_MAX): T[] {
+  const words = keywords.map((k) => k.toLowerCase().trim()).filter((k) => k.length >= 4);
+  if (!words.length) return [];
+  return pool.filter((r) => { const t = `${r.title ?? ""} ${r.line ?? ""}`.toLowerCase(); return words.some((w) => t.includes(w)); }).slice(0, max);
+}
 
-Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Pick 3 to 6 that genuinely match; fewer, or none, is right when the list has nothing close. Prefer ones that did well against the creator's usual. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
+/** The idea read on the dimensions that decide what counts as a similar video, and the searches to run. */
+export type IdeaRead = { dims: Record<string, string>; youtube: string[]; instagram: string[]; keywords: string[] };
 
-"refs": for each pick, its id, "why" (one sentence on how it matches the idea, from what can be read) and "adapt" (two or three things to take from it, as concrete actions written to "you").
-"directions": two or three, clearly different (for example cinematic, fast-paced, behind the scenes), each with an id (A, B, C), a short title, the concept in one or two sentences, the opening hook (what is seen first, and words only if they help), seconds, what filming it takes within your means, the editing style, why SOCIA recommends it, the ids of the picks that support it, and recommended true for exactly one.
-"note": one plain sentence when no video matched, else "".
-Write plainly, no dashes, no hype, no promise of views.`;
+const IDEA_DIMS = ["industry", "subject", "format", "narrative", "concept", "audience", "objective", "platform", "series", "production"] as const;
+
+const UNDERSTAND_SYSTEM = `You plan the search for short videos similar to one person's video idea. Read the idea and their business, then return JSON only.
+
+"dims": the idea in a few words on each of: industry, subject (what the video is about), format (talking head, screen recording, tutorial, montage...), narrative (how it unfolds), concept (the one idea that makes it worth watching), audience, objective (what it should get viewers to do), platform, series (part of a numbered or repeating series, or "none"), production (what filming it takes). Use "" when the idea doesn't say and the business doesn't settle it.
+"youtube": ${YT_QUERIES} different YouTube searches, 3 to 6 words each, written the way someone would search for videos made like this one (the format and the subject together, for example "day 1 building my app in public"), never the business's name.
+"instagram": up to ${IG_ACCOUNTS} usernames of real public Instagram creator or business accounts known for making this kind of video, without the @. Only accounts you are certain exist and are public; [] when unsure.
+"keywords": 6 to 10 lowercase words a matching video's caption would contain.`;
+
+const UNDERSTAND_SCHEMA = {
+  type: "object", additionalProperties: false,
+  properties: {
+    dims: { type: "object", additionalProperties: false, properties: Object.fromEntries(IDEA_DIMS.map((d) => [d, { type: "string" }])), required: [...IDEA_DIMS] },
+    youtube: { type: "array", items: { type: "string" } }, instagram: { type: "array", items: { type: "string" } }, keywords: { type: "array", items: { type: "string" } },
+  },
+  required: ["dims", "youtube", "instagram", "keywords"],
+} as const;
+
+async function understand(ownerId: string, idea: string, account: string): Promise<IdeaRead> {
+  const out = await callJson(ownerId, "video_workspace_research", UNDERSTAND_SYSTEM, UNDERSTAND_SCHEMA, `${account}\n\nTheir idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, 1200, FAST_MODEL, "low");
+  const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n) : []);
+  const d = (out?.dims ?? {}) as Record<string, unknown>;
+  return {
+    dims: Object.fromEntries(IDEA_DIMS.map((k) => [k, typeof d[k] === "string" ? (d[k] as string).slice(0, 120) : ""])),
+    youtube: strs(out?.youtube, YT_QUERIES, 80).length ? strs(out?.youtube, YT_QUERIES, 80) : [idea.slice(0, 80)],
+    instagram: strs(out?.instagram, IG_ACCOUNTS, 30).map((h) => h.replace(/^@/, "")).filter((h) => /^[a-zA-Z0-9._]{1,30}$/.test(h)),
+    keywords: strs(out?.keywords, 10, 30),
+  };
+}
+
+/** Every video worth showing the choosing model, no link twice, with what was searched and what couldn't be. */
+async function candidates(client: Supa, viewerId: string, read: IdeaRead, stage: (s: string) => void): Promise<{ list: Candidate[]; sources: WsSources }> {
+  const missed: string[] = [];
+  stage(`Searching YouTube Shorts (${read.youtube.length} search${read.youtube.length === 1 ? "" : "es"})${read.instagram.length ? ` and reading ${read.instagram.length} Instagram account${read.instagram.length === 1 ? "" : "s"}` : ""}`);
+  const [discover, shorts, ig, pool] = await Promise.all([
+    loadDiscoverData(client, { id: viewerId }).catch(() => null),
+    ytConfigured()
+      ? Promise.all(read.youtube.map((q) => youtubeExamples(q, true, 365).then((v) => ({ q, v })).catch(() => ({ q, v: null as ResearchExample[] | null }))))
+      : Promise.resolve(null),
+    (async () => {
+      if (!read.instagram.length) return [];
+      const conn = await researchConnection().catch(() => null);
+      if (!conn) { missed.push("Instagram accounts couldn't be read by name just now."); return []; }
+      const got = await Promise.all(read.instagram.map((h) => businessDiscovery(conn.igUserId, conn.pageToken, h, 12).catch(() => null)));
+      return got.flatMap((r) => (r?.ok ? [r.account] : []));
+    })(),
+    trendingPool().catch(() => []),
+  ]);
+  if (!shorts) missed.push("YouTube search isn't available right now.");
+  else if (shorts.every((s) => s.v == null)) missed.push("YouTube search didn't answer just now.");
+  // Only what SOCIA read for this brand: the Reels of competitors to copy, its niche and accounts in its style.
+  const own = [...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? [])].map((r) => fromReel(r as ProvenReel, viewerId, "Reel SOCIA reads for your brand"));
+  // Each Short against its channel's average views per video (lib/research/gather.ts), the same comparison Reels get.
+  const yt: Candidate[] = (shorts ?? []).flatMap((s) => (s.v ?? []).slice(0, 15).map((x): Candidate => ({
+    key: x.url, url: x.url, platform: "youtube", creator: x.creator ?? "YouTube channel", thumb: x.thumb, views: x.views, likes: x.likes ?? null, comments: x.comments ?? null,
+    multiplier: x.vsUsual ?? null, basis: x.vsUsual != null ? "channel average" : "views", format: "Short",
+    caption: x.title, line: null, video: null, refToken: null, source: `YouTube search "${s.q}"`,
+  })));
+  const igc = ig.flatMap((a) => igAccountReels(a, viewerId));
+  const shared = poolForIdea(pool, read.keywords).map((r) => fromReel(r, viewerId, "Reel SOCIA reads for another business (only for a technique)"));
+  const seen = new Set<string>();
+  const list = [...own, ...yt, ...igc, ...shared].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
+  return {
+    list,
+    sources: {
+      youtube: shorts ? shorts.filter((s) => s.v != null).map((s) => s.q) : [], instagram: ig.map((a) => `@${a.username}`),
+      followed: own.length, read: list.length, missed,
+    },
+  };
+}
+
+const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". Return JSON only.
+
+Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
+
+"refs": up to 10 videos, most relevant first. Relevance comes before performance: a video counts as "direct" only when it matches the idea on subject and audience as well as format or story (a founder's day 1 of a build-in-public series for an app idea, not a progress update about something else). A video from another field may be picked only as "inspiration" for one technique you name in "technique"; at most 3 of those. Never pick a video just because it did well. Fewer, or none, is right when nothing is close. For each: its id, "kind", "technique" ("" for direct), "why" (one sentence: how it matches the idea), "effective" (one sentence: what appears to make it work, from its caption, title and numbers only, worded as a reading, for example "Its title names the day and the target"), "adapt" (two short actions written to "you").
+"learned": what the chosen videos suggest, for 4 to 7 of these areas: hook, story, visuals, editing, retention, audio, ending. Each: "area", "insight" (under 12 words), "apply" (under 18 words: how you use it in your video), "refKeys" (ids it comes from). Only areas the videos actually support.
+"directions": exactly three genuinely different ways to make the video (for example a direct talking update, a cinematic story, a fast faceless log), each with an id (A, B, C), a short title, "concept" (one sentence), "why" (one sentence on why it suits this idea and this business), "refKeys" (ids it builds on), "recommended" true for exactly one, and "segments": the whole video left to right, 3 to 6 parts, each with a "title" (one to three words, such as Hook, The plan, Today's work, The goal, Call to action), "from" and "to" in seconds (contiguous, starting at 0, the total suiting the idea), "footage" (what is seen, under 12 words), "edit" (the editing for that part, under 12 words, for example "Talking head, slight punch in, word-synced captions") and "text" (the on-screen words, or ""). Each direction's structure follows from its own approach and this idea: never the same parts in the same order for all three, and never a fixed formula.
+"note": one plain sentence when few or no videos matched, else "".
+Write plainly, no dashes, no hype, no promise of views. Never invent facts, numbers or results about the business.`;
 
 const RESEARCH_SCHEMA = {
   type: "object", additionalProperties: false,
   properties: {
-    refs: { type: "array", items: { type: "object", additionalProperties: false, properties: { id: { type: "string" }, why: { type: "string" }, adapt: { type: "array", items: { type: "string" } } }, required: ["id", "why", "adapt"] } },
-    directions: { type: "array", items: { type: "object", additionalProperties: false, properties: { id: { type: "string" }, title: { type: "string" }, concept: { type: "string" }, hook: { type: "string" }, seconds: { type: "number" }, filming: { type: "string" }, editing: { type: "string" }, why: { type: "string" }, refKeys: { type: "array", items: { type: "string" } }, recommended: { type: "boolean" } }, required: ["id", "title", "concept", "hook", "seconds", "filming", "editing", "why", "refKeys", "recommended"] } },
+    refs: { type: "array", items: { type: "object", additionalProperties: false, properties: { id: { type: "string" }, kind: { type: "string", enum: ["direct", "inspiration"] }, technique: { type: "string" }, why: { type: "string" }, effective: { type: "string" }, adapt: { type: "array", items: { type: "string" } } }, required: ["id", "kind", "technique", "why", "effective", "adapt"] } },
+    learned: { type: "array", items: { type: "object", additionalProperties: false, properties: { area: { type: "string", enum: [...LESSON_AREAS] }, insight: { type: "string" }, apply: { type: "string" }, refKeys: { type: "array", items: { type: "string" } } }, required: ["area", "insight", "apply", "refKeys"] } },
+    directions: { type: "array", items: { type: "object", additionalProperties: false, properties: {
+      id: { type: "string" }, title: { type: "string" }, concept: { type: "string" }, why: { type: "string" }, refKeys: { type: "array", items: { type: "string" } }, recommended: { type: "boolean" },
+      segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { title: { type: "string" }, from: { type: "number" }, to: { type: "number" }, footage: { type: "string" }, edit: { type: "string" }, text: { type: "string" } }, required: ["title", "from", "to", "footage", "edit", "text"] } },
+    }, required: ["id", "title", "concept", "why", "refKeys", "recommended", "segments"] } },
     note: { type: "string" },
   },
-  required: ["refs", "directions", "note"],
+  required: ["refs", "learned", "directions", "note"],
 } as const;
 
-async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, maxTokens: number): Promise<Record<string, unknown> | null> {
+const DETAILS_SYSTEM = `You are the producer for one short vertical video for a business. For each part of the chosen direction's timeline, write its production details so the person can film and edit it. Everything is read by them: address them as "you", never "the owner". Return JSON only.
+
+For every segment, by its index: "say" (the words spoken on camera, or ""), "film" (what to film), "framing" (shot size and angle), "voiceover" (words spoken over the footage, or ""), "text" (on-screen words, or ""), "captions" (how captions look and sync, or ""), "editing" (cuts, zooms, pacing), "animation" (motion graphics or text animation, or ""), "audio" (music and sound effects). Each under 20 words. Spoken lines are natural English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no dashes. Never invent facts, prices, numbers or claims about the business: where a number belongs and isn't given, write [your number]. Reference videos are known only by their captions: borrow their approach, never their words.`;
+
+const DETAILS_SCHEMA = {
+  type: "object", additionalProperties: false,
+  properties: { segments: { type: "array", items: { type: "object", additionalProperties: false, properties: { index: { type: "number" }, ...Object.fromEntries(SEGMENT_DETAIL_FIELDS.map(([k]) => [k, { type: "string" }])) }, required: ["index", ...SEGMENT_DETAIL_FIELDS.map(([k]) => k)] } } },
+  required: ["segments"],
+} as const;
+
+async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, maxTokens: number, model = MODEL, effort: "low" | "medium" | "high" = "medium"): Promise<Record<string, unknown> | null> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = await anthropic.messages.stream({ model: MODEL, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(MODEL, "medium") }, messages: [{ role: "user", content: user }] } as any).finalMessage();
+  const res = await anthropic.messages.stream({ model, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, effort) }, messages: [{ role: "user", content: user }] } as any).finalMessage();
   recordAiUsage(ownerId, feature, res);
   const block = res.content.find((b) => b.type === "text");
   try { return JSON.parse(block && "text" in block ? block.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim() : "") as Record<string, unknown>; } catch { return null; }
 }
 
-const fmt = (n: number | null) => (n == null ? "unknown" : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
+const fmt = (n: number | null | undefined) => (n == null ? "unknown" : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
 
-/** Stage 1: the real videos that match the idea, and the directions to take it. */
-export async function researchIdea(args: { client: Supa; viewerId: string; ownerId: string; idea: string; account: string }): Promise<WsResearch> {
-  const cands = await candidates(args.client, args.viewerId, args.idea);
+/** The details of one direction's segments, written by the faster model; the timeline stands without them if this fails. */
+async function segmentDetails(ownerId: string, account: string, idea: string, dims: string, d: WsDirection, refs: WsRef[]): Promise<WsDirection> {
+  const used = refs.filter((r) => d.refKeys.includes(r.key));
+  const user = [
+    account, `Their idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, dims,
+    `The direction: ${d.title}. ${d.concept}`,
+    `The timeline:\n${d.segments.map((g, i) => `${i} | ${g.title} | ${g.from} to ${g.to} s | seen: ${g.footage} | edit: ${g.edit}${g.text ? ` | on screen: "${g.text}"` : ""}`).join("\n")}`,
+    used.length ? `Reference videos it builds on (captions only):\n${used.map((r) => `- ${r.creator}: "${(r.caption ?? "").slice(0, 120)}"`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+  const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, 2500, FAST_MODEL, "low").catch(() => null);
+  const rows = Array.isArray(out?.segments) ? (out!.segments as Record<string, unknown>[]) : [];
+  const segments = sanitizeSegments(d.segments.map((g, i) => ({ ...g, details: rows.find((r) => r.index === i) ?? null })));
+  return { ...d, segments };
+}
+
+/** Stage 1: the real videos that match the idea, what they suggest, and three timelines to make it. */
+export async function researchIdea(args: { client: Supa; viewerId: string; ownerId: string; idea: string; account: string; onStage?: (stage: string) => void }): Promise<WsResearch> {
+  const stage = args.onStage ?? (() => {});
+  stage("Reading your idea");
+  const read = await understand(args.ownerId, args.idea, args.account);
+  const dims = `What the idea is, read on each dimension:\n${Object.entries(read.dims).filter(([, v]) => v).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`;
+  const { list: cands, sources } = await candidates(args.client, args.viewerId, read, stage);
+  stage(`Choosing the closest of ${cands.length} videos and laying out three timelines`);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
-  const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
-  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 3000);
+  const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
+  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 5000);
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
     if (!c) return [];
     const { line: _l, source: _s, ...base } = c; void _l; void _s;
-    return [{ ...base, why: typeof r.why === "string" ? r.why.slice(0, 300) : "", adapt: Array.isArray(r.adapt) ? r.adapt.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 160)).slice(0, 3) : [] }];
-  }).slice(0, 6);
+    const s = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s*[—–]\s*/g, ", ").slice(0, n) : "");
+    return [{
+      ...base, kind: r.kind === "inspiration" ? "inspiration" as const : "direct" as const, technique: s(r.technique, 120), known: "caption" as const,
+      why: s(r.why, 300), effective: s(r.effective, 240),
+      adapt: Array.isArray(r.adapt) ? r.adapt.filter((x): x is string => typeof x === "string").map((x) => s(x, 160)).slice(0, 3) : [],
+    }];
+  }).filter((r, i, a) => a.findIndex((x) => x.key === r.key) === i).slice(0, REFS_MAX);
   const keyOf = new Map([...ids].map(([id, c]) => [id, c.key]));
+  const toKeys = (v: unknown) => (Array.isArray(v) ? v : []).map((k) => keyOf.get(String(k)) ?? String(k));
   const refKeys = new Set(refs.map((r) => r.key));
-  const directions = (Array.isArray(out?.directions) ? out!.directions as Record<string, unknown>[] : [])
-    .map((d, i) => sanitizeDirection({ ...d, refKeys: (Array.isArray(d.refKeys) ? d.refKeys : []).map((k) => keyOf.get(String(k)) ?? String(k)) }, i, refKeys))
-    .filter((d): d is WsDirection => d != null).slice(0, 3);
-  if (directions.length && !directions.some((d) => d.recommended)) directions[0].recommended = true;
-  if (!directions.length) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
+  const learned = (Array.isArray(out?.learned) ? out!.learned as Record<string, unknown>[] : [])
+    .map((l) => sanitizeLesson({ ...l, refKeys: toKeys(l.refKeys) }, refKeys)).filter((l): l is WsLesson => l != null)
+    .filter((l, i, a) => a.findIndex((x) => x.area === l.area) === i);
+  const outline = (Array.isArray(out?.directions) ? out!.directions as Record<string, unknown>[] : [])
+    .map((d, i) => sanitizeDirection({ ...d, refKeys: toKeys(d.refKeys) }, i, refKeys))
+    .filter((d): d is WsDirection => d != null && d.segments.length > 0).slice(0, 3);
+  if (outline.length && !outline.some((d) => d.recommended)) outline[0].recommended = true;
+  if (outline.filter((d) => d.recommended).length > 1) outline.forEach((d, i) => { d.recommended = i === outline.findIndex((x) => x.recommended); });
+  if (!outline.length) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
+  stage("Writing what to film, say and edit in each part");
+  const directions = await Promise.all(outline.map((d) => segmentDetails(args.ownerId, args.account, args.idea, dims, d, refs).catch(() => d)));
   const note = typeof out?.note === "string" && out.note.trim() ? out.note.trim().slice(0, 240) : refs.length ? null : "SOCIA didn't find videos close enough to this idea, so the directions build on your idea alone.";
-  return { refs, directions, note };
+  return { refs, learned, directions, note, sources };
 }
 
 const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the person chose, in their brand's voice and within their means. Everything you write is read by them: address them as "you", never "the owner". Return JSON only.
@@ -151,7 +301,8 @@ export async function planVideo(args: {
   const user = [
     args.account,
     `Their idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>`,
-    `The direction they chose: ${args.direction.title}. ${args.direction.concept} Hook: ${args.direction.hook}. About ${args.direction.seconds} seconds. Filming: ${args.direction.filming}. Editing: ${args.direction.editing}.`,
+    `The direction they chose: ${args.direction.title}. ${args.direction.concept} About ${args.direction.seconds} seconds.${args.direction.filming ? ` Filming: ${args.direction.filming}.` : ""}${args.direction.editing ? ` Editing: ${args.direction.editing}.` : ""}`,
+    args.direction.segments.length ? `Its timeline, which the shot list follows part by part and second by second:\n${args.direction.segments.map((g) => `- ${g.from} to ${g.to} s, ${g.title}: ${g.footage}. Edit: ${g.edit}.${g.text ? ` On screen: "${g.text}".` : ""}${g.details?.say ? ` Say: "${g.details.say}".` : ""}${g.details?.voiceover ? ` Voiceover: "${g.details.voiceover}".` : ""}`).join("\n")}` : `Hook: ${args.direction.hook}.`,
     refsText ? `Reference videos they chose:\n${refsText}` : "No reference videos were chosen.",
     args.change && args.current ? `The current plan:\n${JSON.stringify(args.current)}\n\nChange asked for: ${PLAN_CHANGES[args.change]} Keep every other part exactly as it is.` : "",
   ].filter(Boolean).join("\n\n");
