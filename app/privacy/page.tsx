@@ -70,10 +70,10 @@ export default function PrivacyPage() {
           your channel details, your videos and your own YouTube analytics
           (views, watch time, subscriber changes and the age breakdown of your
           viewers), solely to show them back to you in SOCIA and base
-          recommendations on them. Only if you turn on YouTube publishing do we
-          ask for the <code>youtube</code> permission, and we use it only to
-          upload a video you schedule, set its details and add it to a playlist
-          you choose.
+          recommendations on them. When you connect we also ask for
+          the <code>youtube</code> permission, and we use it only to upload a video
+          you schedule, set its details, add it to a playlist you choose, and
+          delete a video when you ask SOCIA to.
         </li>
         <li>
           <b>TikTok</b>: when you connect a TikTok account, TikTok gives us
@@ -347,7 +347,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <b>Least privilege</b>: we request read-only permissions wherever a
-          feature allows it, and use a write permission only for an action you
+          feature allows it (connecting YouTube asks for its publishing
+          permission at the same time, so publishing works without a second
+          step), and use a write permission only for an action you
           explicitly take, such as publishing a post you scheduled, sending a
           reply you approved, or the automatic replies you turned on.
         </li>

@@ -20,9 +20,8 @@ export async function GET(req: Request) {
   // Where to land after the callback: settings (default) or onboarding, carried
   // through Google in the second half of the state value.
   const dest = url.searchParams.get("next") === "onboarding" ? "onboarding" : "settings";
-  // Opt-in publishing: only this path requests the write scope, so an ordinary
-  // analytics connect asks for read access alone.
-  const write = url.searchParams.get("publish") === "1";
+  // One step: every connect asks for reading and publishing together (lib/youtubeAuth.ts).
+  // An old "?publish=1" link still works and means the same thing.
 
   if (!ytAuthConfigured()) {
     return NextResponse.redirect(`${origin}/${dest}?yt=notconfigured`);
@@ -39,7 +38,7 @@ export async function GET(req: Request) {
   // PKCE: an intercepted code is useless without the verifier in this browser's cookie.
   const nonce = crypto.randomUUID();
   const { verifier, challenge } = await pkcePair();
-  const res = NextResponse.redirect(ytAuthUrl(`${nonce}.${dest}`, ytRedirectUri(origin), { write, challenge }));
+  const res = NextResponse.redirect(ytAuthUrl(`${nonce}.${dest}`, ytRedirectUri(origin), { challenge }));
   const cookie = {
     httpOnly: true,
     sameSite: "lax" as const,

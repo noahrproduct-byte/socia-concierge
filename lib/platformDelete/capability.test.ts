@@ -108,7 +108,7 @@ describe("resolveDeleteCapability: YouTube", () => {
   it("says exactly how to fix a read-only connection", () => {
     const c = resolveDeleteCapability(yt(["https://www.googleapis.com/auth/youtube.readonly"]));
     expect(c).toMatchObject({ canDelete: false, action: "reconnect_youtube" });
-    if (!c.canDelete) expect(c.reason).toBe("Reconnect YouTube with the broader permission (Settings, Enable uploads) to delete videos from SOCIA. Until then, delete it on YouTube.");
+    if (!c.canDelete) expect(c.reason).toBe("Reconnect YouTube in Settings to delete videos from SOCIA. Until then, delete it on YouTube.");
   });
 
   it("refuses another channel's video and a missing connection", () => {
