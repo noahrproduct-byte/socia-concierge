@@ -11,12 +11,17 @@
 //      are more than the sample holds, the newest are taken and the rest are
 //      told why.
 //   2. One video of each kind the brand is known to make, the most common kind
-//      first, while there is room. Kinds that did not fit are named in a note.
+//      first, while it can come in. Kinds that could not are named in a note.
 //   3. The most recent third, the third closest to the brand's usual, and the
-//      videos furthest above usual, which are never more than a third of the
-//      sample ("high_performing" is on at most that many). Room left over goes
-//      to more of the usual, then more of the recent, so a video that did well
-//      can still come in for being recent, and then says "recent".
+//      videos furthest above usual. Room left over goes to more of the usual,
+//      then more of the recent.
+// Videos that did better than usual are limited to a share of the sample (a
+// third by default), whatever they are in it for: once the sample holds that
+// many, another one is not taken as recent, for its kind or for anything else.
+// Two things only go past that share, and the sample says so in a note when
+// they do: the customer's own favourites, which are taken whatever they did,
+// and the last resort, when an account has no other video left to study and
+// would otherwise be studied short.
 // Left out before any of that: a video the customer excluded, a collaborator's
 // post, and, when SOCIA can read at least one file, every video whose file it
 // cannot read. Every choice carries its reasons and every video left out says
@@ -65,7 +70,7 @@ export type SamplingConfig = {
   floor: number;
   /** Never more than this, whatever is asked. */
   ceiling: number;
-  /** The most of the sample that may be there only for doing well. */
+  /** The most of the sample that may be videos that did better than usual, whatever they are in it for (the customer's favourites and the last resort apart). */
   highShareMax: number;
   /** A video did better than usual at this many times its group's own median. */
   outperformAt: number;
@@ -74,7 +79,7 @@ export type SamplingConfig = {
 };
 
 /**
- * The brief's "approximately 10-20 representative videos". Noah, 2026-12-01: "The representative sampling strategy
+ * The brief's "approximately 10–20 representative videos". Noah, 2026-12-01: "The representative sampling strategy
  * is approved, including limiting high-performing videos to approximately one-third of the sample."
  */
 export const DEFAULT_SAMPLING: SamplingConfig = { target: 15, floor: 10, ceiling: 20, highShareMax: 1 / 3, outperformAt: 1.5, underperformAt: 0.5 };
@@ -204,41 +209,58 @@ export function sampleVideos(all: SampleCandidate[], config: Partial<SamplingCon
   }
   const base = (c: SampleCandidate): Baseline | null => { const g = groupOf(c); return g ? baselines[g] ?? null : null; };
   const klass = (c: SampleCandidate): PerformanceClass => performanceOf(c.metric, base(c), cfg);
+  // Why some or all videos are not called better or worse than usual, said exactly.
+  const why = [
+    ...(tooFew ? [`fewer than ${MIN_SAMPLE} of them share a platform and a kind of number`] : []),
+    ...(zero ? ["the usual on their platform is zero"] : []),
+  ].join(", or ");
   if (pool.length && !Object.keys(baselines).length) {
-    notes.push(zero && !tooFew
-      ? "The usual for these videos is zero, so none is called better or worse than usual."
-      : `Fewer than ${MIN_SAMPLE} of these videos have a number that can be compared like with like, so none is called better or worse than usual.`);
-  } else if (tooFew || zero) {
-    notes.push("Some of these videos are on a platform with too few comparable numbers, so they are not called better or worse than usual.");
+    notes.push(why
+      ? `None of these videos is called better or worse than usual: ${why}.`
+      : "None of these videos is called better or worse than usual: none came with a number to compare.");
+  } else if (why) {
+    notes.push(`Some of these videos are not called better or worse than usual: ${why}.`);
   }
 
   const n = Math.min(target, pool.length);
+  // The most of the sample that may be videos that did better than usual, whatever they are in the sample for.
+  const highCap = Math.floor(n * cfg.highShareMax);
+  const isHigh = (c: SampleCandidate) => klass(c) === "outperformer";
+  let highIn = 0;
   const picked = new Map<string, Set<SampleReason>>();
-  const add = (c: SampleCandidate, reason: SampleReason): boolean => {
+  /**
+   * Takes a video for a reason. One already in gains the reason. A new one is
+   * refused when the sample is full, or when it did better than usual and the
+   * sample already holds its share of those; `always` is for the customer's
+   * own favourites and for the last resort below, which that share never refuses.
+   */
+  const add = (c: SampleCandidate, reason: SampleReason, always = false): boolean => {
     const has = picked.get(c.ref);
     if (has) { has.add(reason); return false; }
     if (picked.size >= n) return false;
+    if (!always && isHigh(c) && highIn >= highCap) return false;
     picked.set(c.ref, new Set([reason]));
+    if (isHigh(c)) highIn++;
     return true;
   };
-  /** The first `count` of a ranked list are in the sample for this reason: one already in gains the reason, another is taken while there is room. */
-  const take = (ranked: SampleCandidate[], reason: SampleReason, count: number) => {
-    for (const c of ranked.slice(0, Math.max(0, Math.floor(count)))) add(c, reason);
+  /** The first `count` of a ranked list are in the sample for this reason, as far as `add` lets them in. */
+  const take = (ranked: SampleCandidate[], reason: SampleReason, count: number, always = false) => {
+    for (const c of ranked.slice(0, Math.max(0, Math.floor(count)))) add(c, reason, always);
   };
   /** Room left over: further down a ranked list, new videos only, until the sample is full. A video already in keeps the reasons it was taken for and gains none. */
-  const fill = (ranked: SampleCandidate[], reason: SampleReason) => {
+  const fill = (ranked: SampleCandidate[], reason: SampleReason, always = false) => {
     for (const c of ranked) {
       if (picked.size >= n) break;
-      if (!picked.has(c.ref)) add(c, reason);
+      if (!picked.has(c.ref)) add(c, reason, always);
     }
   };
 
-  // 1. The customer's favourites, newest first, as many as the sample holds.
+  // 1. The customer's favourites, newest first, as many as the sample holds, whatever they did.
   const favourites = pool.filter((c) => c.favorite).sort(newestFirst);
-  take(favourites, "customer_favorite", n);
+  take(favourites, "customer_favorite", n, true);
   const favouritesLeft = new Set(favourites.filter((c) => !picked.has(c.ref)).map((c) => c.ref));
 
-  // 2. One of each kind the brand is known to make, most common kind first, its newest example, while there is room.
+  // 2. One of each kind the brand is known to make, most common kind first: its newest example that may come in.
   const kinds = new Map<string, SampleCandidate[]>();
   for (const c of pool) if (c.format) kinds.set(c.format, [...(kinds.get(c.format) ?? []), c]);
   if (kinds.size > 1) {
@@ -247,12 +269,12 @@ export function sampleVideos(all: SampleCandidate[], config: Partial<SamplingCon
       const newest = [...list].sort(newestFirst);
       const inAlready = newest.find((c) => picked.has(c.ref));
       if (inAlready) add(inAlready, "format_variety");
-      else if (!add(newest[0], "format_variety")) missed.push(name);
+      else if (!newest.some((c) => add(c, "format_variety"))) missed.push(name);
     }
-    if (missed.length) notes.push(`There was no room for every kind of video: ${missed.length} kind${missed.length === 1 ? " is" : "s are"} not in this sample (${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ", and more" : ""}).`);
+    if (missed.length) notes.push(`Not every kind of video is in this sample: ${missed.length} kind${missed.length === 1 ? " is" : "s are"} left out (${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ", and more" : ""}). The sample was full, or the kind's only videos did better than usual and the sample already held its share of those.`);
   }
 
-  // 3. Thirds: the most recent, the closest to usual, and the furthest above usual. Doing well is never more than its share.
+  // 3. Thirds: the most recent, the closest to usual, and the furthest above usual.
   const third = Math.max(1, Math.ceil(n / 3));
   const recent = [...pool].sort(newestFirst);
   take(recent, "recent", third);
@@ -261,11 +283,18 @@ export function sampleVideos(all: SampleCandidate[], config: Partial<SamplingCon
   take(typical, "typical", third);
   // Ranked by how far above its own group's usual, so a platform with larger numbers does not crowd out another.
   const lift = (c: SampleCandidate) => (c.metric ?? 0) / (base(c)?.median ?? 1);
-  const high = pool.filter((c) => klass(c) === "outperformer").sort((a, b) => lift(b) - lift(a) || newestFirst(a, b));
-  take(high, "high_performing", n * cfg.highShareMax);
-  // Room left: more of the usual, then more of the recent. Never more of the best.
+  const high = pool.filter(isHigh).sort((a, b) => lift(b) - lift(a) || newestFirst(a, b));
+  take(high, "high_performing", highCap);
+  // Room left: more of the usual, then more of the recent, still never past the share of videos that did well.
   fill(typical, "typical");
   fill(recent, "recent");
+  // Last resort: nothing else is left to study. A small account is studied whole rather than left short, and the sample says so.
+  if (picked.size < n) {
+    fill(recent, "recent", true);
+    if (highIn > highCap) notes.push(`${highIn} of the ${picked.size} videos in this sample did better than usual, more than the usual limit of ${highCap}, because there was no other video left to study${favourites.some(isHigh) ? " or the customer marked them as favourites" : ""}.`);
+  } else if (highIn > highCap) {
+    notes.push(`${highIn} of the ${picked.size} videos in this sample did better than usual, more than the usual limit of ${highCap}, because the customer marked them as favourites.`);
+  }
 
   const chosen: Chosen[] = pool.filter((c) => picked.has(c.ref)).sort(newestFirst).map((c) => ({
     ref: c.ref, reasons: order([...picked.get(c.ref)!]), performance: klass(c), hasFile: c.hasFile,

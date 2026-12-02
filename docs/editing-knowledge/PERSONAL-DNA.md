@@ -131,6 +131,31 @@ than audio; and the profile's progress and sampling records beyond being objects
 the words of an observation, a label, a limitation or a genre's name could say something about the picture. Keeping
 those honest is the job of the analyser that writes them, which is not built yet.
 
+`METADATA_ONLY_UNKNOWN` lists, in words for the screen, what metadata alone cannot establish.
+
+## Measured, described, interpreted
+
+Every observation says how it is known. `measured`: counted by an analyser. `described`: what is visible or
+audible, in words. `interpreted`: a reading of why. An interpretation is stored as its own basis and is never
+treated as equally certain.
+
+## Progress that is real
+
+A run has the eight steps of the brief. The job that will write them is not built yet; what exists is the shape
+it must write, which holds each step's state as written when the step really starts or ends. The shape refuses a step that runs or finishes before the steps ahead of it, a finished step with no end
+time, a step that finished more than it had, and a skipped or failed step with no reason. "Ready for your review" is true only when the last step is done
+and none is left open.
+
+## Cost is measured before any price is set
+
+No customer credit is charged for analysis. Each video and each run records what it cost by kind: retrieval,
+processing, transcription, vision, profile generation, storage, and the part spent studying a video again. A kind
+that was not measured is absent, never zero. A run's cost is added to the profile's total in one statement in the
+database (`socia_dna_add_cost`), so two runs that finish together both count. A test runs six at once on the test
+database, which has one connection: it proves the adding is one statement, not how separate connections lock. No real figure exists yet, because no analysis runs.
+
+## Security
+
 Both tables are server only: row level security on, no policy, no privilege for a browser session. A customer
 cannot mark their own profile confirmed, write evidence or change a cost from the browser. The server checks who
 is asking and writes with the service role; the database also checks, for every writer, that a row names a brand
@@ -165,11 +190,17 @@ until the sample is full:
 
 1. The customer's favourites that SOCIA can read, newest first. If there are more than one study holds, the newest
    are taken and each of the others says so.
-2. One video of each kind the brand is known to make, the most common kind first, while there is room. Kinds that
-   did not fit are named in a note. This comes after the favourites, so it is not always every kind.
-3. The most recent third, the third closest to the brand's usual, and the videos furthest above its usual.
-   "Doing well" is the reason for at most a third of the sample, whatever the account looks like. Room left over
-   goes to more of the usual, then more of the recent.
+2. One video of each kind the brand is known to make, the most common kind first, while it can come in. Kinds that
+   could not are named in a note. This comes after the favourites, so it is not always every kind.
+3. The most recent third, the third closest to the brand's usual, and the videos furthest above its usual. Room
+   left over goes to more of the usual, then more of the recent.
+
+Videos that did better than usual are limited to a third of the sample, whatever they are in it for. Once the
+sample holds that many, another one is not taken as recent, for its kind or for anything else, so on an account
+whose recent videos all beat its usual the sample is five of those and ten of the most recent that did not. Two things go past the
+third, and the sample says so in a note when they do: the customer's own favourites, which are taken whatever they
+did, and the last resort, when an account has no other video left to study and would otherwise be studied short
+(twelve videos of which six did well are all studied).
 
 Left out before that: a video the customer excluded, a collaborator's post, and, when SOCIA can read at least one
 file, every video whose file it cannot read (a favourite among them says that it is a favourite and why it was
@@ -184,7 +215,10 @@ A number the platform did not return is no number: likes and comments are added 
 numbers on a row are dated by when they were read from the platform (the Instagram sync's own time), not by when
 the plan is made; with no such date they are not kept and the row says so. The customer's marks are read from the
 brand's stored rows: a favourite, an exclusion (by file, as the evidence is counted, so an excluded upload also
-keeps out the post that holds the same file), and a kind the customer set on a video.
+keeps out the post that holds the same file), and a kind the customer set on a video. An id that two platforms
+both use is taken once, from the first platform that offered it, so a row is never put together from two posts. A
+row's class against its platform's usual can come from a number the row does not keep (a platform's total of
+interactions, or numbers with no date); the row then says so.
 
 `listVideoForStudy` in the store writes a planned row. It never overwrites anything read from the video, and it
 takes the customer's marks from the row, never from the listing: it refuses a listing that marks a kind as the
@@ -198,7 +232,14 @@ read proposes them and the person keeps, renames or drops them in Settings. Whic
 read says that, so every kind it gives a video is stored as `observed`, a suggestion. The person keeping a kind
 has not confirmed that a given video is of it. Once they have kept their kinds, a kind they dropped or renamed is
 put on no video, and a later read can replace or withdraw an observed kind. A video's kind is the customer's only
-when the customer sets it on that video, and then nothing SOCIA reads replaces it. No screen sets it yet.
+when the customer sets it on that video. A listing never replaces such a kind and cannot write one. The whole-row
+save (`saveVideo`) has no such protection: it writes the kind, the basis and the marks it is given, and would
+replace a customer's. Nothing in the product calls either yet, and no function exists yet that only the customer's
+action can call to set a kind or a favourite. Both are owed with the routes, before any screen sets a mark.
+
+A listing with no kind withdraws an observed kind, because today an observed kind can only have come from the read
+of the Reels that the listing carries. When kinds are suggested from the studied picture and sound, that rule has
+to change with it, or a listing would withdraw what the analysis found.
 
 `lib/editingDna/measure.ts` works a video's numbers out of what the existing cut detection reads. When only the
 first seconds were scanned it says so and stretches nothing to the whole video. A file that reports something
@@ -209,8 +250,11 @@ Known limits of this part:
 
 - None of it has run on a real account, and nothing calls it from the product yet.
 - `saveVideo` saves a whole row. It keeps an exclusion and a stored fingerprint, and nothing else of what was
-  there. The analyser (the next part) must write only what it read, and the customer's marks get their own writes
-  with the routes; until then nothing in the product sets a mark.
+  there: it can replace a customer's kind and drop a favourite, and it accepts a kind marked as the customer's from
+  any caller. The analyser (the next part) must write only what it read, and the customer's marks get their own
+  writes with the routes; until then nothing in the product sets a mark.
+- A brand with more than 10,000 rows can be confirmed only on a preference the customer chose, because its videos
+  cannot be read.
 - A video is taken to have a readable file when Instagram gave a link on its own hosts. Such a link can have
   expired; that is found only when the file is fetched.
 - Posts are told apart by their own id within a brand. Two platforms using the same id for different posts would

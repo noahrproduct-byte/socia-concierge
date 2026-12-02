@@ -36,7 +36,7 @@ export const MEASURE_LIMITS = {
   joins: "Cuts are found where the picture changes sharply. A dissolve or a whip counts as a cut, and a fast camera move can read as one.",
   partial: (sec: number) => `Shot lengths were measured over the first ${sec} seconds only.`,
   noPicture: "The picture could not be scanned, so no cut or shot length was measured.",
-  noLength: "The picture was scanned, but the video's length is not known, so the cuts are kept and no shot length was measured.",
+  noLength: "The picture was scanned, but there is no usable length for the video, so the cuts are kept and no shot length was measured.",
   manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
   odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
@@ -91,11 +91,15 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     else limitations.push(MEASURE_LIMITS.odd("frame rate"));
   }
 
-  if (raw.cutTimes) {
+  // A scan that covered no time scanned nothing, whatever cut list came with it.
+  const scannedNothing = typeof raw.scanSec === "number" && !(raw.scanSec > 0);
+  if (raw.cutTimes && !scannedNothing) {
     const scan = pos(raw.scanSec) && raw.scanSec <= MAX.seconds ? raw.scanSec : null;
     const scanned = scan != null ? (duration != null ? Math.min(scan, duration) : scan) : duration;
-    const within = (t: number) => Number.isFinite(t) && t > 0 && t <= MAX.seconds && (scanned == null || t < scanned);
-    const cuts = Array.from(new Set(raw.cutTimes.filter(within).map(r2))).sort((a, b) => a - b);
+    // Rounded first, then kept only strictly inside the scanned part: a cut that rounds onto the start or the end is not a cut.
+    const end = scanned != null ? r2(scanned) : null;
+    const within = (t: number) => t > 0 && t <= MAX.seconds && (end == null || t < end);
+    const cuts = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t)).map(r2).filter(within))).sort((a, b) => a - b);
     m.cuts = cuts.length;
     if (cuts.length <= MAX.cutTimes) m.cutTimes = cuts; else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
     if (scanned != null && scanned > 0) {

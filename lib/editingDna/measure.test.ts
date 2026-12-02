@@ -67,6 +67,22 @@ describe("a video's measured numbers", () => {
     expect(limitations).toContain(MEASURE_LIMITS.manyCuts(2500));
   });
 
+  it("a scan that covered no time measured nothing, and a cut that rounds onto the start or the end is not a cut", () => {
+    for (const scanSec of [0, -3]) {
+      const none = measurementsFrom({ durationSec: 30, cutTimes: [], scanSec });
+      expect("cuts" in none.measurements || "avgShotSec" in none.measurements || "cutTimes" in none.measurements).toBe(false);
+      expect(none.limitations).toEqual([MEASURE_LIMITS.noPicture]);
+    }
+    const edges = measurementsFrom({ durationSec: 10, cutTimes: [0.001, 5, 9.999] }).measurements;
+    expect(edges).toMatchObject({ cutTimes: [5], cuts: 1, openingShotSec: 5, avgShotSec: 5 });
+  });
+
+  it("a length outside what is recorded is said once, and not also called unknown", () => {
+    const { limitations } = measurementsFrom({ durationSec: 90_000, cutTimes: [5] });
+    expect(limitations).toEqual([MEASURE_LIMITS.odd("length"), MEASURE_LIMITS.noLength, MEASURE_LIMITS.joins]);
+    expect(MEASURE_LIMITS.noLength).not.toMatch(/not known/);
+  });
+
   it("whatever it is handed, the result fits what the store accepts", () => {
     const odd = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0, 0.001, 0.4, 1, 59.94, 240, 241, 1000, 16_384, 16_385, 36_000, 36_001, 1e12];
     for (const a of odd) for (const b of odd) {

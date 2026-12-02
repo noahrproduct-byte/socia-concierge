@@ -50,37 +50,77 @@ describe("a representative sample", () => {
   });
 });
 
-describe("doing well is capped at a third", () => {
-  it("on an account with no middle, at most a third is there for doing well and the rest is recent", () => {
-    // Half of this account's videos did far better than its usual. Without the cap they would take every place the recent third left open.
+const outperformers = (s: ReturnType<typeof sampleVideos>) => s.chosen.filter((x) => x.performance === "outperformer");
+
+describe("videos that did well are at most a third of the sample", () => {
+  it("on an account with no middle: five of fifteen did well, whatever they are in the sample for", () => {
+    // Half of this account's videos did far better than its usual. Without the limit they would fill the recent third and every place left open.
     const s = sampleVideos(twoPeaks());
     expect(s.chosen).toHaveLength(15);
     expect(withReason(s, "typical")).toHaveLength(0);
-    expect(withReason(s, "high_performing")).toHaveLength(Math.floor(15 * DEFAULT_SAMPLING.highShareMax));
+    expect(outperformers(s).map((x) => x.ref)).toEqual(["TEST-001", "TEST-003", "TEST-005", "TEST-007", "TEST-009"]);
+    expect(outperformers(s)).toHaveLength(Math.floor(15 * DEFAULT_SAMPLING.highShareMax));
     expect(withReason(s, "high_performing").map((x) => x.ref)).toEqual(["TEST-001", "TEST-003", "TEST-005", "TEST-007", "TEST-009"]);
-    expect(onlyFor(s, "high_performing").map((x) => x.ref)).toEqual(["TEST-005", "TEST-007", "TEST-009"]);
-    // The places the best were not allowed to take went to the next most recent videos, whatever they did, and say "recent".
-    expect(refs(s)).toEqual(Array.from({ length: 15 }, (_, i) => `TEST-${String(i).padStart(3, "0")}`));
-    expect(onlyFor(s, "recent").map((x) => x.ref)).toEqual(["TEST-000", "TEST-002", "TEST-004", "TEST-006", "TEST-008", "TEST-010", "TEST-011", "TEST-012", "TEST-013", "TEST-014"]);
+    // The other ten places went to the most recent videos that did not do well, and say "recent".
+    expect(onlyFor(s, "recent").map((x) => x.ref)).toEqual(["TEST-000", "TEST-002", "TEST-004", "TEST-006", "TEST-008", "TEST-010", "TEST-012", "TEST-014", "TEST-016", "TEST-018"]);
+    expect(s.notes.join(" ")).not.toMatch(/more than the usual limit/);
   });
 
-  it("holds for every size of sample and every share asked for", () => {
+  it("on a growing account, where every recent video beats the account's usual, recent does not mean all of them", () => {
+    // The newer twenty are around 1,000 views, the older twenty around 100: every recent video is an outperformer.
+    const growing = Array.from({ length: 40 }, (_, i) => c(i, { metric: i < 20 ? 1000 + i : 100 + i }));
+    const s = sampleVideos(growing);
+    expect(s.chosen).toHaveLength(15);
+    expect(outperformers(s).map((x) => x.ref)).toEqual(["TEST-000", "TEST-001", "TEST-002", "TEST-003", "TEST-004"]);
+    // The rest are the most recent of the older, ordinary videos.
+    expect(s.chosen.slice(5).map((x) => x.ref)).toEqual(Array.from({ length: 10 }, (_, i) => `TEST-0${20 + i}`));
+    expect(s.skipped.filter((x) => Number(x.ref.slice(5)) < 20)).toHaveLength(15);
+  });
+
+  it("holds for every size of sample and every share asked for, while there is anything else to study", () => {
     for (const target of [1, 2, 3, 4, 7, 10, 15, 20]) {
       for (const share of [0, 0.2, 1 / 3, 0.5, 1]) {
         const s = sampleVideos(twoPeaks(), { target, highShareMax: share });
+        const cap = Math.floor(target * share);
         expect(s.chosen, `${target} at ${share}`).toHaveLength(target);
-        expect(withReason(s, "high_performing").length, `${target} at ${share}`).toBeLessThanOrEqual(Math.floor(target * share));
+        // Fifteen of the thirty did not do well, so only a sample larger than fifteen plus the limit has to go past it.
+        expect(outperformers(s).length, `${target} at ${share}`).toBeLessThanOrEqual(Math.max(cap, target - 15));
+        if (target - 15 > cap) expect(outperformers(s).length, `${target} at ${share}`).toBe(target - 15);
+        expect(withReason(s, "high_performing").length, `${target} at ${share}`).toBeLessThanOrEqual(cap);
+        expect(/more than the usual limit/.test(s.notes.join(" ")), `${target} at ${share}`).toBe(target - 15 > cap);
       }
     }
     // A share above the whole is the whole, and one below nothing is nothing.
     expect(sampleVideos(twoPeaks(), { highShareMax: 7 })).toEqual(sampleVideos(twoPeaks(), { highShareMax: 1 }));
     expect(sampleVideos(twoPeaks(), { highShareMax: -3 })).toEqual(sampleVideos(twoPeaks(), { highShareMax: 0 }));
-    expect(withReason(sampleVideos(twoPeaks(), { highShareMax: 0 }), "high_performing")).toHaveLength(0);
+    expect(outperformers(sampleVideos(twoPeaks(), { highShareMax: 0 }))).toHaveLength(0);
+  });
+
+  it("a small account is studied whole rather than left short, and the sample says it went past the limit", () => {
+    const small = twoPeaks().slice(0, 12);
+    const s = sampleVideos(small);
+    expect(s.chosen).toHaveLength(12);
+    expect(outperformers(s)).toHaveLength(6);
+    // Only the limit's worth are there for doing well; the others came in last, as recent.
+    expect(withReason(s, "high_performing")).toHaveLength(4);
+    expect(s.notes.join(" ")).toMatch(/6 of the 12 videos in this sample did better than usual, more than the usual limit of 4, because there was no other video left to study\./);
+  });
+
+  it("the customer's favourites are taken whatever they did, count towards the limit, and the sample says when they pass it", () => {
+    const all = twoPeaks().map((v, i) => (i % 2 && i < 16 ? { ...v, favorite: true } : v));
+    const s = sampleVideos(all);
+    // Eight favourites that did well: all in. No other video that did well comes in after them.
+    expect(outperformers(s).map((x) => x.ref)).toEqual(["TEST-001", "TEST-003", "TEST-005", "TEST-007", "TEST-009", "TEST-011", "TEST-013", "TEST-015"]);
+    expect(outperformers(s).every((x) => x.reasons[0] === "customer_favorite")).toBe(true);
+    // "Doing well" is still named as a reason on no more than the limit: the five furthest above usual.
+    expect(withReason(s, "high_performing")).toHaveLength(5);
+    expect(s.chosen).toHaveLength(15);
+    expect(s.notes.join(" ")).toMatch(/8 of the 15 videos in this sample did better than usual, more than the usual limit of 5, because the customer marked them as favourites\./);
   });
 
   it("an ordinary account keeps recent and usual videos ahead of its best ones", () => {
     const s = sampleVideos(account());
-    expect(withReason(s, "high_performing").length).toBeLessThanOrEqual(5);
+    expect(outperformers(s)).toHaveLength(5);
     expect(withReason(s, "typical").length).toBeGreaterThanOrEqual(5);
     expect(withReason(s, "recent").length).toBeGreaterThanOrEqual(5);
     expect(s.chosen.filter((x) => x.performance === "outperformer").length).toBeLessThan(s.chosen.filter((x) => x.performance !== "outperformer").length);
@@ -198,7 +238,7 @@ describe("kinds of video", () => {
     expect(kinds).toEqual(new Set(["TEST a", "TEST b", "TEST c", "TEST d", "TEST e", "TEST f"]));
     expect(s.chosen.find((x) => x.ref === all[39].ref)?.reasons).toEqual(["format_variety"]);
     expect(withReason(s, "format_variety")).toHaveLength(6);
-    expect(s.notes.join(" ")).not.toMatch(/no room for every kind/);
+    expect(s.notes.join(" ")).not.toMatch(/Not every kind/);
   });
 
   it("with more kinds than places, says which kinds are not in the sample", () => {
@@ -206,7 +246,7 @@ describe("kinds of video", () => {
     const s = sampleVideos(all);
     expect(s.chosen).toHaveLength(15);
     expect(withReason(s, "format_variety")).toHaveLength(15);
-    expect(s.notes.join(" ")).toMatch(/There was no room for every kind of video: 5 kinds are not in this sample \(TEST kind 15, TEST kind 16, TEST kind 17, TEST kind 18, TEST kind 19\)/);
+    expect(s.notes.join(" ")).toMatch(/Not every kind of video is in this sample: 5 kinds are left out \(TEST kind 15, TEST kind 16, TEST kind 17, TEST kind 18, TEST kind 19\)/);
     // Equally common kinds are taken in name order, so which ones miss out does not depend on the order the videos arrive in.
     for (const seed of [3, 11, 404]) expect(sampleVideos(shuffled(all, seed)), `shuffle ${seed}`).toEqual(s);
     expect(sampleVideos([...all].reverse())).toEqual(s);
@@ -216,7 +256,20 @@ describe("kinds of video", () => {
     const all = account().map((v, i) => ({ ...v, favorite: i < 15, format: i < 15 ? "TEST a" : "TEST b" }));
     const s = sampleVideos(all);
     expect(s.chosen.every((x) => x.reasons.includes("customer_favorite"))).toBe(true);
-    expect(s.notes.join(" ")).toMatch(/1 kind is not in this sample \(TEST b\)/);
+    expect(s.notes.join(" ")).toMatch(/1 kind is left out \(TEST b\)/);
+  });
+
+  it("a kind is shown by its newest video that did not do well once the sample holds its share of those that did", () => {
+    // Three kinds, each with one video that did very well (the newest) and ordinary ones. The limit here is one.
+    const all = [0, 1, 2].flatMap((k) => [c(k, { metric: 9000, format: `TEST ${"abc"[k]}` }), ...Array.from({ length: 3 }, (_, j) => c(10 + k * 3 + j, { format: `TEST ${"abc"[k]}` }))]);
+    const s = sampleVideos(all, { target: 4 });
+    expect(withReason(s, "format_variety").map((x) => x.ref)).toEqual(["TEST-000", "TEST-013", "TEST-016"]);
+    expect(outperformers(s).map((x) => x.ref)).toEqual(["TEST-000"]);
+    // A kind whose only videos did well is left out, and named, when that share is taken.
+    const only = [c(0, { metric: 9000, format: "TEST a" }), c(1, { metric: 9000, format: "TEST b" }), ...Array.from({ length: 10 }, (_, j) => c(10 + j, { format: "TEST c" }))];
+    const t = sampleVideos(only, { target: 4 });
+    expect(outperformers(t).map((x) => x.ref)).toEqual(["TEST-000"]);
+    expect(t.notes.join(" ")).toMatch(/1 kind is left out \(TEST b\)\. The sample was full, or the kind's only videos did better than usual/);
   });
 
   it("names no kind when none is known, and one kind alone is not variety", () => {
@@ -255,7 +308,7 @@ describe("better than usual compares like with like", () => {
     const s = sampleVideos(all.map((v) => ({ ...v, hasFile: false })));
     expect(Object.keys(s.baselines)).toEqual(["instagram:views"]);
     expect(s.chosen.filter((x) => x.ref === "TEST-050" || x.ref === "TEST-051").every((x) => x.performance === "unknown")).toBe(true);
-    expect(s.notes.join(" ")).toMatch(/Some of these videos are on a platform with too few comparable numbers/);
+    expect(s.notes).toContain("Some of these videos are not called better or worse than usual: fewer than 5 of them share a platform and a kind of number.");
   });
 });
 
@@ -298,15 +351,27 @@ describe("thin evidence is said to be thin", () => {
     expect(s.baselines).toEqual({});
     expect(s.chosen.every((x) => x.performance === "unknown")).toBe(true);
     expect(withReason(s, "high_performing")).toHaveLength(0);
-    expect(s.notes.join(" ")).toMatch(/Fewer than 5 of these videos have a number that can be compared/);
+    expect(s.notes).toContain("None of these videos is called better or worse than usual: fewer than 5 of them share a platform and a kind of number.");
   });
 
   it("when the usual is zero the note says zero, not too few", () => {
     const s = sampleVideos([...Array.from({ length: 5 }, (_, i) => c(i, { metric: 0 })), ...Array.from({ length: 3 }, (_, i) => c(10 + i, { metric: 3 }))]);
     expect(s.baselines).toEqual({});
     expect(s.chosen.every((x) => x.performance === "unknown")).toBe(true);
-    expect(s.notes.join(" ")).toMatch(/The usual for these videos is zero/);
-    expect(s.notes.join(" ")).not.toMatch(/Fewer than 5/);
+    expect(s.notes).toContain("None of these videos is called better or worse than usual: the usual on their platform is zero.");
+    expect(s.notes.join(" ")).not.toMatch(/fewer than 5/);
+  });
+
+  it("says both reasons when both hold, and neither when no video came with a number", () => {
+    const zeroes = Array.from({ length: 6 }, (_, i) => c(i, { platform: "youtube", hasFile: false, metric: 0 }));
+    const lone = c(50, { platform: "facebook", hasFile: false, metric: 12, metricKind: "interactions" });
+    expect(sampleVideos([...zeroes, lone]).notes).toContain("None of these videos is called better or worse than usual: fewer than 5 of them share a platform and a kind of number, or the usual on their platform is zero.");
+    const withUsual = Array.from({ length: 6 }, (_, i) => c(60 + i, { hasFile: false, metric: 500 + i }));
+    expect(sampleVideos([...zeroes, lone, ...withUsual]).notes).toContain("Some of these videos are not called better or worse than usual: fewer than 5 of them share a platform and a kind of number, or the usual on their platform is zero.");
+    expect(sampleVideos([...zeroes, ...withUsual]).notes).toContain("Some of these videos are not called better or worse than usual: the usual on their platform is zero.");
+    const none = Array.from({ length: 6 }, (_, i) => c(i, { metric: null, metricKind: null }));
+    expect(sampleVideos(none).notes).toContain("None of these videos is called better or worse than usual: none came with a number to compare.");
+    expect(sampleVideos(account()).notes.join(" ")).not.toMatch(/better or worse than usual/);
   });
 
   it("a video with no number is unknown, never zero", () => {

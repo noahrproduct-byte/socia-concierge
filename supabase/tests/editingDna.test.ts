@@ -633,7 +633,12 @@ describe("a brand with more videos than one request returns", () => {
   }, 120_000);
 
   it("past the most SOCIA reads at once, the read fails and says so; it never returns a part as the whole", async () => {
-    await many(1206, MAX_BRAND_VIDEOS);
+    // Exactly the most: read whole. (1,205 listed rows, the old post and its upload are there already.)
+    await many(1206, MAX_BRAND_VIDEOS - 2);
+    const most = await listVideos(b());
+    expect(most.ok && most.data.length).toBe(MAX_BRAND_VIDEOS);
+    // One more: refused.
+    await many(MAX_BRAND_VIDEOS - 1, MAX_BRAND_VIDEOS - 1);
     for (const r of [await listVideos(b()), await evidenceVideos(b())]) {
       expect(r.ok).toBe(false);
       if (!r.ok) expect([r.code, r.error]).toEqual(["db", TOO_MANY_VIDEOS]);
@@ -642,6 +647,11 @@ describe("a brand with more videos than one request returns", () => {
     const c = await confirmProfile(b());
     expect(c.ok).toBe(false);
     if (!c.ok) expect(c.error).toBe(TOO_MANY_VIDEOS);
+    // A preference the customer chose needs no video, so the brand can still confirm on that.
+    const asOwner: BrandCtx = { client: pgClient(db, session(U.B)), ownerId: U.B, workspace: { id: ws } };
+    const pref = await createPreference(asOwner, { category: "captions", value: { captions: { placement: { slot: "bottom" } } }, isSynthetic: true, name: "TEST chosen", kind: "explicit", confidence: "confirmed", source: "TEST customer choice" }, "TEST");
+    if (!pref.ok) throw new Error(pref.error);
+    expect((await confirmProfile(b())).ok).toBe(true);
     await db.query(`delete from public.workspaces where id = $1`, [ws]);
   }, 300_000);
 });

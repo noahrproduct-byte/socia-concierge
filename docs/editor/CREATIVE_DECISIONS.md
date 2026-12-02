@@ -561,8 +561,10 @@ Added by Noah later on 2026-12-01, in his words:
 How the code holds the format decisions today. Which kinds of video a brand makes is the customer's to say: SOCIA's
 read proposes kinds and the person keeps, renames or drops them. Which kind one video is records who said so.
 `observed` is SOCIA's read: a suggestion, replaced by a newer read and withdrawn when the read no longer names it.
-`customer` is a kind the customer set on that video; nothing SOCIA reads replaces it, and nothing but the
-customer's own action writes it (`lib/editingDna/store.ts` `listVideoForStudy` refuses to). `unknown` is every
+`customer` is a kind the customer set on that video. Listing a video for study never replaces it and cannot write
+one (`lib/editingDna/store.ts` `listVideoForStudy` refuses to). The whole-row save (`saveVideo`) is not protected
+in that way yet: it writes whatever kind and marks it is given. Nothing in the product calls either, and the write
+that only the customer's action can make is owed with the routes, before any screen sets a kind. `unknown` is every
 other video. The person keeping a kind is not taken as confirming which videos are of it, so no video's kind is
 made the customer's on an assumption (`lib/editingDna/formats.ts`). Setting a kind on a video, approving a
 suggestion and adding a reference video from a screen are not built yet.

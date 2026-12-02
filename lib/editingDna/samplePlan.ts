@@ -9,8 +9,10 @@
 // class against its own platform's usual, why the sample took it, and its kind
 // when SOCIA's read of the brand's Reels gives it one. `availability.footage` is false on
 // every planned row: SOCIA has not had the picture yet. The analysis sets it
-// when the file has really been read, and until then the database refuses any
-// visual fact for the row.
+// when the file has really been read. Until then the database refuses a visual
+// characteristic, a visual observation or a file measurement on the row; the
+// kind is not one of those and is not covered by that rule
+// (supabase/editing-dna.sql, section 3).
 
 import type { IgMediaItem } from "@/lib/instagramSync";
 import type { VisualFormat } from "@/lib/intel/reelReadCore";
@@ -50,6 +52,7 @@ export type SamplePlan = {
   retrieved: Partial<Record<Platform, number>>;
 };
 
+export const CLASS_NUMBER_NOT_KEPT = "This post's class against its platform's usual came from a number that is not kept on this row.";
 export const NO_NUMBERS_DATE = "The platform's numbers for this post came with no date they were read on, so they are not kept.";
 
 /**
@@ -84,24 +87,30 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
   };
 
   const ig = src.instagram?.media ?? [];
-  const candidates: SampleCandidate[] = [
+  const offered: SampleCandidate[] = [
     ...candidatesFromInstagram(ig, marks),
     ...(src.published ?? []).flatMap((p) => candidatesFromPublished(p.platform, p.posts, marks)),
   ];
   const retrieved: SamplePlan["retrieved"] = {};
-  for (const c of candidates) if (c.platform) retrieved[c.platform] = (retrieved[c.platform] ?? 0) + 1;
+  for (const c of offered) if (c.platform) retrieved[c.platform] = (retrieved[c.platform] ?? 0) + 1;
+  // A brand's rows are told apart by the post's id, so an id two platforms both use can be one row only. It is taken
+  // from the first platform that offered it (Instagram first, then the others in the order given) and the other post
+  // is not sampled, so a row is never put together from two different posts. The ids in use today do not overlap.
+  const from = new Map<string, SampleCandidate["platform"]>();
+  for (const c of offered) if (!from.has(c.ref)) from.set(c.ref, c.platform);
+  const candidates = offered.filter((c) => from.get(c.ref) === c.platform);
 
   const sample = sampleVideos(candidates, config);
   const igById = new Map(ig.filter((m) => m.id).map((m) => [m.id!, m]));
   const igAt = validDate(src.instagram?.collectedAt);
-  const pubById = new Map((src.published ?? []).flatMap((p) => p.posts.map((x) => [x.id, { platform: p.platform, post: x, at: validDate(p.collectedAt) }] as const)));
+  const pubById = new Map<string, { post: PublishedPost & { permalink?: string | null }; at: string | null }>();
+  for (const p of src.published ?? []) for (const x of p.posts) if (!pubById.has(`${p.platform}:${x.id}`)) pubById.set(`${p.platform}:${x.id}`, { post: x, at: validDate(p.collectedAt) });
   const candidateByRef = new Map(candidates.map((c) => [c.ref, c]));
 
   const videos: DnaVideoInput[] = sample.chosen.map((c) => {
-    const pub = pubById.get(c.ref);
-    // An id both Instagram and another platform use is read as the Instagram post, as the sample read it.
-    const m = igById.get(c.ref);
     const cand = candidateByRef.get(c.ref)!;
+    const m = cand.platform === "instagram" ? igById.get(c.ref) : undefined;
+    const pub = cand.platform === "instagram" ? undefined : pubById.get(`${cand.platform}:${c.ref}`);
     const kind = observed.get(c.ref);
     // Only numbers the platform returned; one it did not return is left out, never written as zero.
     const reported = m
@@ -124,7 +133,8 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
       format: kind?.format ?? null,
       formatBasis: kind ? ("observed" as const) : ("unknown" as const),
       analysisStatus: "pending" as const,
-      limitations: has && !at ? [NO_NUMBERS_DATE] : [],
+      // The class came from a number; when that number is not on the row, the row says so.
+      limitations: has && !at ? [NO_NUMBERS_DATE] : !has && c.performance !== "unknown" ? [CLASS_NUMBER_NOT_KEPT] : [],
     };
   });
   return { sample, videos, record: samplingRecordOf(sample), retrieved };

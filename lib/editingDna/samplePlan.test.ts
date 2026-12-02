@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_NUMBERS_DATE, planSample, type SampleSources } from "./samplePlan";
+import { CLASS_NUMBER_NOT_KEPT, NO_NUMBERS_DATE, planSample, type SampleSources } from "./samplePlan";
 import { SKIP } from "./sampling";
 import { dnaVideoInput, samplingRecord } from "./types";
 
@@ -90,6 +90,38 @@ describe("the numbers on a planned row", () => {
     // A number that is not a whole count is not a count.
     expect(by.get("TEST-002")!.metrics).toEqual({ comments: 3 });
     expect(p.videos.every((v) => dnaVideoInput.safeParse(v).success)).toBe(true);
+  });
+});
+
+describe("a row is one post", () => {
+  it("an id two platforms both use is taken once, from the first that offered it, and never put together from both", () => {
+    const yt = { platform: "youtube" as const, collectedAt: "2026-10-01T00:00:00.000Z", posts: [{ id: "TEST-000", views: 77, publishedAt: "2020-01-01T00:00:00.000Z", permalink: "https://www.youtube.com/shorts/TEST" }, { id: "TEST-y1", views: 5 }] };
+    const p = planSample(src({ instagram: { media: account(3), collectedAt: SYNCED }, published: [yt] }));
+    const row = p.videos.find((v) => v.sourceRef === "TEST-000")!;
+    expect(p.videos.filter((v) => v.sourceRef === "TEST-000")).toHaveLength(1);
+    expect([row.platform, row.publishedAt, row.permalink, row.metrics, row.metricsAt]).toEqual(["instagram", day(0), "https://www.instagram.com/reel/TEST0/", { views: 1000, likes: 40, comments: 3 }, SYNCED]);
+    // Both platforms' offers are still counted as offered.
+    expect(p.retrieved).toEqual({ instagram: 3, youtube: 2 });
+    expect(p.sample.considered).toBe(4);
+    // Between two platforms that give no file, the one listed first has it.
+    const fb = { platform: "facebook" as const, collectedAt: SYNCED, posts: [{ id: "TEST-y1", interactions: 9, permalink: "https://www.facebook.com/TEST" }] };
+    const two = planSample({ instagram: null, existing: [], published: [yt, fb] });
+    const shared = two.videos.find((v) => v.sourceRef === "TEST-y1")!;
+    expect([shared.platform, shared.metrics, shared.permalink]).toEqual(["youtube", { views: 5 }, null]);
+    // And the other way round, the other platform has it, with its own details and nothing of the first's.
+    const turned = planSample({ instagram: null, existing: [], published: [fb, yt] }).videos.find((v) => v.sourceRef === "TEST-y1")!;
+    expect([turned.platform, turned.metrics, turned.permalink, turned.limitations]).toEqual(["facebook", {}, "https://www.facebook.com/TEST", []]);
+  });
+
+  it("a class that came from a number the row does not keep says so", () => {
+    const fb = { platform: "facebook" as const, collectedAt: SYNCED, posts: Array.from({ length: 8 }, (_, i) => ({ id: `TEST-f${i}`, interactions: i === 7 ? 900 : 40 + i })) };
+    const p = planSample({ instagram: null, existing: [], published: [fb] });
+    const best = p.videos.find((v) => v.sourceRef === "TEST-f7")!;
+    expect([best.performance, best.metrics, best.limitations]).toEqual(["outperformer", {}, [CLASS_NUMBER_NOT_KEPT]]);
+    expect(p.videos.every((v) => v.limitations!.length === 1 && dnaVideoInput.safeParse(v).success)).toBe(true);
+    // A post with no number at all has no class and nothing to say about one.
+    const bare = planSample({ instagram: null, existing: [], published: [{ platform: "tiktok", collectedAt: SYNCED, posts: [{ id: "TEST-t1" }] }] });
+    expect([bare.videos[0].performance, bare.videos[0].limitations]).toEqual(["unknown", []]);
   });
 });
 

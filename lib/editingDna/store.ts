@@ -192,14 +192,16 @@ export async function confirmProfile(ctx: BrandCtx, now = new Date()): Promise<S
   if (!got.ok) return got;
   if (!got.data) return fail("not_found", NOTHING_TO_CONFIRM);
   if (got.data.analysisStatus === "queued" || got.data.analysisStatus === "running") return fail("invalid", STILL_STUDYING);
-  const rows = await everyRow(ctx, b, EVIDENCE_COLS);
-  if (!rows.ok) return rows;
-  const read = countedRead(rows.data.map((r) => ({ id: r.id, origin: r.origin, fingerprint: r.fingerprint ?? null, excludedAt: iso(r.excluded_at), createdAt: iso(r.created_at)!, analysisStatus: r.analysis_status })));
-  if (!read.length) {
-    const chosen = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
-      .eq("status", "active").eq("kind", "explicit").is("project_id", null).limit(1);
-    if (chosen.error) return dbError(chosen.error);
-    if (!chosen.data?.length) return fail("invalid", NOTHING_TO_CONFIRM);
+  // The customer's own chosen preference is looked for first: it needs no video, so a brand is not kept from
+  // confirming on it by anything about its videos.
+  const chosen = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
+    .eq("status", "active").eq("kind", "explicit").is("project_id", null).limit(1);
+  if (chosen.error) return dbError(chosen.error);
+  if (!chosen.data?.length) {
+    const rows = await everyRow(ctx, b, EVIDENCE_COLS);
+    if (!rows.ok) return rows;
+    const read = countedRead(rows.data.map((r) => ({ id: r.id, origin: r.origin, fingerprint: r.fingerprint ?? null, excludedAt: iso(r.excluded_at), createdAt: iso(r.created_at)!, analysisStatus: r.analysis_status })));
+    if (!read.length) return fail("invalid", NOTHING_TO_CONFIRM);
   }
   const { data, error } = await ctx.client.from("editing_dna_profiles")
     .update({ confirmed_at: now.toISOString(), confirmed_by: ctx.viewerId }).eq("user_id", b.owner).eq("workspace_id", b.ws)
