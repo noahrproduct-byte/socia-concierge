@@ -1,6 +1,8 @@
 // "Help me make a video", server side (lib/videoWorkspace.ts has the shapes):
 //   research: candidates from what SOCIA has already read for this brand
-//     (Discover's lists) and YouTube Shorts found by the idea, then one model
+//     (Discover's competitor, niche and style Reels; not its Trending or the
+//     related Reels its Recommended list borrows, which come from every brand)
+//     and YouTube Shorts found by the idea, then one model
 //     call picks the few that match the idea's concept and structure and
 //     writes two or three directions. The Reels read across every brand were
 //     handed over unfiltered, most viral first, and an unrelated one got picked
@@ -12,10 +14,8 @@
 // watched the video, and says so. Server only.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Ctx } from "@/lib/context";
-import { brandWorkspace } from "@/lib/context";
-import type { BrandDetail } from "@/lib/profile";
-import { currentDetail, freshDetail } from "@/lib/intel/understandLoad";
-import { updateWorkspace } from "@/lib/workspaces";
+import { storageClient } from "@/lib/studioClips/storage";
+import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 import { anthropic, effortFor, MODEL } from "@/lib/anthropic";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { loadDiscoverData } from "@/lib/discoverData";
@@ -28,7 +28,7 @@ import { interactionsTotal } from "@/lib/engagement";
 import { buildWindows } from "@/lib/postingTimes";
 import { zonedAt } from "@/lib/publishing/timing";
 import type { ProvenReel } from "@/lib/trendSignals";
-import { PLAN_CHANGES, researchFrom, researchInto, sanitizeDirection, sanitizePlan, sanitizeResearchStore, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { forKeeping, keptResearch, PLAN_CHANGES, provenRef, PROVEN_VS_USUAL, researchFolder, researchToPrune, sanitizeDirection, sanitizePlan, withViewerTokens, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -53,7 +53,8 @@ async function candidates(client: Supa, viewerId: string, idea: string): Promise
     loadDiscoverData(client, { id: viewerId }).catch(() => null),
     ytConfigured() ? youtubeExamples(idea.slice(0, 100), true, 365).catch(() => []) : Promise.resolve([]),
   ]);
-  const own = [...(discover?.recommended ?? []), ...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? []), ...(discover?.trending ?? [])].map((r) => fromReel(r as ProvenReel & { source?: string }, viewerId));
+  // Only what SOCIA read for this brand: the Reels of competitors to copy, its niche and accounts in its style.
+  const own = [...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? [])].map((r) => fromReel(r as ProvenReel & { source?: string }, viewerId));
   // Each Short against its channel's average views per video (lib/research/gather.ts), the same comparison Reels get.
   const shorts: Candidate[] = yt.slice(0, 10).map((x) => ({
     key: x.url, url: x.url, platform: "youtube", creator: x.creator, thumb: x.thumb, views: x.views, multiplier: x.vsUsual ?? null, basis: x.vsUsual != null ? "channel average" : "views", format: "Short",
@@ -65,7 +66,7 @@ async function candidates(client: Supa, viewerId: string, idea: string): Promise
 
 const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". From the list of real videos given, pick the ones that truly match the idea: the same concept, creative format, story structure or presentation (for example a talking-head opening that turns into a product demo), not merely the same topic or words. Match on the subject and the audience as well as the format: a video about a different subject for a different audience is not a match because it shares a broad structure such as "a progress update". Then give two or three distinct directions for making their video. Return JSON only.
 
-Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Pick 3 to 6 that genuinely match; fewer, or none, is right when the list has nothing close. Prefer ones that did well against the creator's usual.
+Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Pick 3 to 6 that genuinely match; fewer, or none, is right when the list has nothing close. Prefer ones that did well against the creator's usual. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
 
 "refs": for each pick, its id, "why" (one sentence on how it matches the idea, from what can be read) and "adapt" (two or three things to take from it, as concrete actions written to "you").
 "directions": two or three, clearly different (for example cinematic, fast-paced, behind the scenes), each with an id (A, B, C), a short title, the concept in one or two sentences, the opening hook (what is seen first, and words only if they help), seconds, what filming it takes within your means, the editing style, why SOCIA recommends it, the ids of the picks that support it, and recommended true for exactly one.
@@ -96,7 +97,7 @@ const fmt = (n: number | null) => (n == null ? "unknown" : n >= 1000 ? `${Math.r
 export async function researchIdea(args: { client: Supa; viewerId: string; ownerId: string; idea: string; account: string }): Promise<WsResearch> {
   const cands = await candidates(args.client, args.viewerId, args.idea);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
-  const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
+  const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
   const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 3000);
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
@@ -162,20 +163,30 @@ export async function planVideo(args: {
 }
 
 // ---------------------------------------------------------------------------
-// The research kept on the brand's row (lib/videoWorkspace.ts researchKey), so asking again is free on any server.
+// The research kept for a day in SOCIA's private storage under the brand's own folder (lib/videoWorkspace.ts
+// researchFolder), never on the brand's row. Written by the server only, for any team member of the brand; each
+// reference's file link is signed again for whoever reads it.
 
-export async function savedResearch(ctx: Ctx, key: string, now = Date.now()): Promise<WsResearch | null> {
-  const d = await currentDetail(ctx).catch(() => null);
-  return researchFrom(sanitizeResearchStore((d as { videoResearch?: unknown } | null)?.videoResearch), key, now);
+const researchFile = (ctx: Ctx, key: string) => `${researchFolder(ctx.ownerId, ctx.workspace?.id ?? null)}/${key}.json`;
+
+export async function savedResearch(ctx: Ctx, viewerId: string, key: string, now = Date.now()): Promise<WsResearch | null> {
+  const { data, error } = await storageClient(ctx.client).storage.from(STUDIO_BUCKET).download(researchFile(ctx, key));
+  if (error || !data) return null;
+  const kept = keptResearch(JSON.parse(await data.text()), now);
+  return kept ? withViewerTokens(kept, (video) => (isPlatformMediaUrl(video) ? signRefUrl(viewerId, video) : null)) : null;
 }
 
 export async function keepResearch(ctx: Ctx, key: string, v: WsResearch, now = Date.now()): Promise<void> {
   try {
-    const detail = await freshDetail(ctx);
-    const next = { ...detail, videoResearch: researchInto(sanitizeResearchStore((detail as { videoResearch?: unknown }).videoResearch), key, v, now) } as BrandDetail;
-    const ws = brandWorkspace(ctx);
-    if (ws) { await updateWorkspace(ctx.client, ctx.ownerId, ws.id, { brand_detail: next }); return; }
-    await ctx.client.from("profiles").upsert({ user_id: ctx.ownerId, brand_detail: next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    const st = storageClient(ctx.client).storage.from(STUDIO_BUCKET);
+    const body = Buffer.from(JSON.stringify({ at: new Date(now).toISOString(), v: forKeeping(v) }));
+    const { error } = await st.upload(researchFile(ctx, key), body, { contentType: "application/json", upsert: true });
+    if (error) throw error;
+    // The stale and the oldest beyond the newest few go.
+    const folder = researchFolder(ctx.ownerId, ctx.workspace?.id ?? null);
+    const { data: files } = await st.list(folder, { limit: 100 });
+    const drop = researchToPrune((files ?? []).map((f) => ({ name: f.name, at: f.updated_at ?? f.created_at ?? null })), now);
+    if (drop.length) await st.remove(drop.map((n) => `${folder}/${n}`));
   } catch (e) {
     console.error("[plan/video] research not kept:", (e as Error)?.message ?? e);
   }

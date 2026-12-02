@@ -14,7 +14,17 @@ describe("Help me make a video, research server", () => {
     for (const p of prompts) expect(p.replace(/never "the owner"/g, "")).not.toMatch(/\bthe owner\b|\bowner's\b/i);
     expect(src).not.toMatch(/`The owner's idea/);
   });
-  it("doesn't hand the model the cross-brand viral pool unfiltered", () => {
+  it("doesn't hand the model the cross-brand viral pool unfiltered, directly or through Discover's lists", () => {
     expect(src).not.toMatch(/trendingPool\(/);
+    // Discover's Trending page and its Recommended list (which borrows related Reels from every brand) are both the pool.
+    const cands = src.slice(src.indexOf("async function candidates("), src.indexOf("const RESEARCH_SYSTEM"));
+    expect(cands).not.toMatch(/discover\?\.trending|discover\?\.recommended/);
+    expect(cands).toMatch(/reelsToCopy/);
+  });
+  it("tells the model that only a video that did well against its usual is evidence", () => {
+    expect(prompts[0]).toMatch(/never call it successful, proven, viral/);
+  });
+  it("keeps research off the brand's row", () => {
+    expect(src).not.toMatch(/updateWorkspace|brand_detail: next|videoResearch/);
   });
 });

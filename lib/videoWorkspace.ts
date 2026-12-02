@@ -71,8 +71,8 @@ export type WsResearch = { refs: WsRef[]; directions: WsDirection[]; note: strin
  * A reference counts as evidence that an idea works only when SOCIA has the creator's usual to compare with and it
  * did clearly better (at least 2x). Views alone say how big an account is, not whether this video worked.
  */
-export const PROVEN_AT = 2;
-export const provenRef = (r: Pick<WsRef, "multiplier">): boolean => r.multiplier != null && r.multiplier >= PROVEN_AT;
+export const PROVEN_VS_USUAL = 2;
+export const provenRef = (r: Pick<WsRef, "multiplier">): boolean => r.multiplier != null && r.multiplier >= PROVEN_VS_USUAL;
 
 /** A reference's numbers in words: its views, and how it did against the creator's usual when SOCIA knows that. */
 export function refNumbers(r: Pick<WsRef, "views" | "multiplier" | "basis">): string {
@@ -86,12 +86,38 @@ export function refNumbers(r: Pick<WsRef, "views" | "multiplier" | "basis">): st
 export const workspaceStoreKey = (brandKey: string) => `socia.videoWorkspace.v2.${brandKey}`;
 
 // ---------------------------------------------------------------------------
-// The research kept on the brand's row (brand_detail.videoResearch), so asking again for the same idea is free on any
-// server, and a changed brand profile asks again. At most RESEARCH_KEEP ideas, each for RESEARCH_TTL_MS.
+// The research kept for a day in SOCIA's private storage, one small file per idea under the brand's own folder
+// (lib/videoWorkspaceServer.ts savedResearch, keepResearch), so asking again is free on any server and a changed
+// brand profile asks again. Not on the brand's row: research is several thousand characters and brand details are
+// capped and loaded everywhere (P27.1 review, 2026-12-01). At most RESEARCH_KEEP ideas per brand.
 
 export const RESEARCH_TTL_MS = 24 * 3600_000;
 export const RESEARCH_KEEP = 8;
-export type ResearchStore = Record<string, { at: string; v: WsResearch }>;
+
+/** The brand's research folder: the owner's own folder, then the Brand Workspace (or "default"). */
+export const researchFolder = (ownerId: string, wsId: string | null) => `${ownerId}/plan-research/${wsId ?? "default"}`;
+
+/**
+ * Research as it is kept: the reference links signed for one viewer are dropped (they work only for that person, and
+ * another team member may read it back), and signed again for whoever reads it (withViewerTokens).
+ */
+export function forKeeping(v: WsResearch): WsResearch {
+  return { ...v, refs: v.refs.map(({ refToken: _t, ...r }) => { void _t; return r; }) };
+}
+
+/** Kept research made ready for this viewer: each Reel's file link signed for them, when its file can be served. */
+export function withViewerTokens(v: WsResearch, sign: (video: string) => string | null): WsResearch {
+  return { ...v, refs: v.refs.map((r) => { const t = r.video ? sign(r.video) : null; return t ? { ...r, refToken: t } : { ...r, refToken: null }; }) };
+}
+
+/** One kept research file, read back: null when it is malformed or older than a day. */
+export function keptResearch(raw: unknown, now: number): WsResearch | null {
+  const o = (raw ?? {}) as { at?: unknown; v?: unknown };
+  const r = (o.v ?? {}) as Partial<WsResearch>;
+  if (typeof o.at !== "string" || !Array.isArray(r.refs) || !Array.isArray(r.directions)) return null;
+  if (!(now - Date.parse(o.at) < RESEARCH_TTL_MS)) return null;
+  return { refs: r.refs, directions: r.directions, note: typeof r.note === "string" ? r.note : null };
+}
 
 /** A short stable key for the idea under this brand profile (FNV-1a over the normalised text). */
 export function researchKey(idea: string, account: string): string {
@@ -101,31 +127,12 @@ export function researchKey(idea: string, account: string): string {
   return h.toString(36);
 }
 
-export function sanitizeResearchStore(v: unknown): ResearchStore {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
-  const out: ResearchStore = {};
-  for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
-    const o = (e ?? {}) as { at?: unknown; v?: unknown };
-    const r = (o.v ?? {}) as Partial<WsResearch>;
-    if (typeof o.at !== "string" || !Array.isArray(r.refs) || !Array.isArray(r.directions)) continue;
-    out[k.slice(0, 16)] = { at: o.at, v: { refs: r.refs, directions: r.directions, note: typeof r.note === "string" ? r.note : null } };
-  }
-  return out;
-}
-
-/** The saved research for this key when it is still fresh. */
-export function researchFrom(store: ResearchStore, key: string, now: number): WsResearch | null {
-  const e = store[key];
-  return e && now - Date.parse(e.at) < RESEARCH_TTL_MS ? e.v : null;
-}
-
-/** The store with this research added, the stale and the oldest beyond RESEARCH_KEEP dropped. */
-export function researchInto(store: ResearchStore, key: string, v: WsResearch, now: number): ResearchStore {
-  const fresh = Object.entries({ ...store, [key]: { at: new Date(now).toISOString(), v } })
-    .filter(([, e]) => now - Date.parse(e.at) < RESEARCH_TTL_MS)
-    .sort((a, b) => b[1].at.localeCompare(a[1].at))
-    .slice(0, RESEARCH_KEEP);
-  return Object.fromEntries(fresh);
+/** The kept files to remove: anything older than a day, and beyond the newest RESEARCH_KEEP. */
+export function researchToPrune(files: { name: string; at: string | null }[], now: number): string[] {
+  const dated = files.map((f) => ({ name: f.name, t: f.at ? Date.parse(f.at) : NaN }));
+  const fresh = dated.filter((f) => now - f.t < RESEARCH_TTL_MS).sort((x, y) => y.t - x.t);
+  const keep = new Set(fresh.slice(0, RESEARCH_KEEP).map((f) => f.name));
+  return dated.filter((f) => !keep.has(f.name)).map((f) => f.name);
 }
 
 /** The one change a person can ask of a plan, each rewriting only its part. */

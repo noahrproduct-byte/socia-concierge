@@ -5,7 +5,8 @@
 // video answers from this page: research returns three made-up references (one
 // proven against its usual, a YouTube Short against its channel's average, one with
 // views only) and two directions. ?brand=<name> sets the brand, to check that what
-// the workspace keeps in this browser never crosses brands.
+// the workspace keeps in this browser never crosses brands; the lab's switch
+// button changes it in place, the way the brand switcher does.
 import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
@@ -61,6 +62,14 @@ const research = {
   note: null,
 };
 
+const labPlan = {
+  title: "Day 1 of 30 to $10,000 MRR", objective: "Start a daily series", audience: "Founders building in public", seconds: 35, platform: "Instagram", format: "Reel", direction: "Daily number check in",
+  hook: { visual: "Today's revenue dashboard", say: "", text: "Day 1 of 30", sound: "" },
+  script: "Day one. Here is today's number.",
+  shots: [{ from: 0, to: 3, film: "Phone screen showing today's revenue", angle: "straight on", move: "static", say: "", text: "Day 1 of 30", edit: "hard cut" }, { from: 3, to: 35, film: "You talking to camera", angle: "eye level", move: "static", say: "Day one. Here is today's number.", text: "", edit: "trims" }],
+  editing: "Basic trims", music: "", voiceover: "", caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
+};
+
 export default function PlanLab() {
   const [brandKey, setBrandKey] = useState<string | null>(null);
   useEffect(() => {
@@ -69,7 +78,8 @@ export default function PlanLab() {
     window.fetch = async (url, init) => {
       if (String(url).startsWith("/api/plan/video")) {
         await new Promise((r) => setTimeout(r, 600));
-        return new Response(JSON.stringify(research), { status: 200, headers: { "content-type": "application/json" } });
+        const step = (JSON.parse(String(init?.body ?? "{}")) as { step?: string }).step;
+        return new Response(JSON.stringify(step === "plan" ? { plan: labPlan } : research), { status: 200, headers: { "content-type": "application/json" } });
       }
       return real(url, init);
     };
@@ -78,6 +88,8 @@ export default function PlanLab() {
   if (!brandKey) return null;
   return (
     <div className="s-page">
+      {/* Lab only: change the brand in place, as the brand switcher does (the page stays mounted). */}
+      <button type="button" className="ov-btn ghost small" data-lab-switch onClick={() => setBrandKey((k) => (k === "lab.a" ? "lab.b" : "lab.a"))}>Lab: switch brand ({brandKey})</button>
       <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: null }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[

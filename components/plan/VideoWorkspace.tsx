@@ -9,7 +9,7 @@
 // video editor with the chosen Reel as its reference. Kept in this browser, per
 // brand, so leaving and coming back finds it as it was and switching brands never
 // shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Clapperboard, Copy, ExternalLink, Loader2, Search } from "lucide-react";
 import { actionCredits } from "@/lib/credits/config";
@@ -56,12 +56,16 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   // Back where it was: what was researched and planned for this brand stays in this browser. Nothing is written until
   // this brand's own copy has been read, so switching brands never saves one brand's work under another's key.
   const [loaded, setLoaded] = useState<string | null>(null);
-  const [cached, setCached] = useState(false);
+  /** The idea whose research came back free (kept from earlier); the note shows only while the box still says it. */
+  const [cachedFor, setCachedFor] = useState<string | null>(null);
+  // The brand the screen is showing now: an answer for a brand the person has since switched away from is dropped.
+  const brandNow = useRef(brandKey);
+  brandNow.current = brandKey;
   useEffect(() => {
     let v: Saved | null = null;
     try { window.localStorage.removeItem(OLD_STORE); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
     setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
-    setCached(false);
+    setCachedFor(null); setBusy(null); setError(null); setNote(null);
     setLoaded(brandKey);
   }, [brandKey]);
   useEffect(() => { if (loaded !== brandKey) return; try { window.localStorage.setItem(workspaceStoreKey(brandKey), JSON.stringify(s)); } catch { /* not kept */ } }, [s, loaded, brandKey]);
@@ -76,23 +80,27 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     if (!res?.ok || !j) throw new Error(typeof j?.error === "string" ? j.error : "SOCIA couldn't be reached. Check your connection and try again.");
     return j;
   };
-  const research = async () => {
+  const research = async (fresh = false) => {
     if (busy || s.idea.trim().length < 6) return;
+    const forBrand = brandKey;
     setBusy("research"); setError(null); setNote(null);
     try {
-      const j = await call({ step: "research", idea: s.idea });
-      setCached(j.cached === true);
+      const j = await call({ step: "research", idea: s.idea, ...(fresh ? { fresh: true } : {}) });
+      if (brandNow.current !== forBrand) return;
+      setCachedFor(j.cached === true ? s.idea : null);
       const r = { refs: (j.refs ?? []) as WsRef[], directions: (j.directions ?? []) as WsDirection[], note: (j.note as string | null) ?? null };
       setS((x) => ({ ...x, research: r, picked: r.refs.slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
-    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
   const plan = async (change: PlanChange | null) => {
     if (busy || !chosen) return;
+    const forBrand = brandKey;
     setBusy(change ?? "plan"); setError(null); setNote(null);
     try {
       const j = await call({ step: "plan", idea: s.idea, direction: chosen, refs: picked, ...(change && s.plan ? { change, current: s.plan } : {}) });
+      if (brandNow.current !== forBrand) return;
       setS((x) => ({ ...x, plan: j.plan as WsPlan }));
-    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
   const edit = (patch: Partial<WsPlan>) => setS((x) => (x.plan ? { ...x, plan: { ...x.plan, ...patch } } : x));
 
@@ -114,8 +122,11 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     setNote(`Added to your weekly plan on ${day}. Nothing else in the plan changed.`);
   };
   const copy = async () => { if (!s.plan) return; try { await navigator.clipboard.writeText(briefText(s.plan)); setNote("Filming brief copied."); } catch { setNote("Couldn't copy. Select the plan and copy it."); } };
+  // Until this brand's own copy is read, nothing of the previous brand is shown, not even for one frame.
+  const showing = loaded === brandKey;
   const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); };
 
+  if (!showing) return <section className="vw" aria-busy="true" />;
   return (
     <section className="vw" aria-labelledby="vw-h">
       <div className="vw-head">
@@ -130,11 +141,16 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
           <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
             {busy === "research" ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {busy === "research" ? "Researching…" : s.research ? "Research again" : "Research it"}
           </button>
-          <small>{cost} credits. SOCIA reads the videos it has found for your brand, searches YouTube Shorts, and picks the ones closest to your idea. About 20 to 40 seconds. The same idea again today is free.</small>
+          <small>{cost} credits. SOCIA reads the videos it has found for your brand, searches YouTube Shorts, and picks the ones closest to your idea. About 20 to 40 seconds. The same idea again within a day is free.</small>
         </div>
       </form>
       {error && <p className="cbb-err" role="alert">{error}</p>}
-      {cached && s.research && !busy && <p className="vw-muted" role="status">Your research of this idea from earlier today. Nothing was counted. Change the idea to research something new.</p>}
+      {cachedFor != null && cachedFor === s.idea && s.research && !busy && (
+        <p className="vw-muted" role="status">
+          Your research of this idea from the last day, so nothing was counted.{" "}
+          <button type="button" className="ov-btn ghost small" onClick={() => void research(true)}>Research it again: {cost} credits</button>
+        </p>
+      )}
 
       {s.research && (
         <>

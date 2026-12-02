@@ -17,7 +17,8 @@ export const maxDuration = 120;
 //   POST { step: "plan", idea, direction, refs, change?, current? }   -> { plan, usage }
 // Each stage counts one content idea, given back when it fails. The same
 // idea researched again within a day, for the same brand profile, comes back
-// from the brand's row (lib/videoWorkspace.ts researchKey), free, on any server.
+// from SOCIA's storage (lib/videoWorkspaceServer.ts savedResearch), free, on
+// any server; { fresh: true } researches it again and is counted.
 
 const IDEA_MAX = 800;
 
@@ -48,12 +49,14 @@ export async function POST(req: Request) {
   const account = [
     `The business: ${profile?.brand_name ?? "unnamed"}${profile?.niche ? `, ${profile.niche}` : ""}.`,
     profile?.goals ? `What it wants from its posts: ${profile.goals}` : "",
-    brandContext(profile?.brand_detail) || "",
+    // The brand context speaks of "the owner"; the model writes to the person, so it never reads that word here.
+    (brandContext(profile?.brand_detail) || "").replace(/\bthe owner\b/gi, "the business"),
   ].filter(Boolean).join("\n");
 
   const key = researchKey(idea, account);
   if (step === "research") {
-    const hit = await savedResearch(ctx, key).catch(() => null);
+    // "Research it again" asks for fresh research (and pays for it) even when the same idea was researched today.
+    const hit = body?.fresh === true ? null : await savedResearch(ctx, user.id, key).catch(() => null);
     if (hit) return NextResponse.json({ ...hit, cached: true });
   }
   const limited = await perUserLimit(ctx.ownerId, "video_workspace", 30, "video research and plans");

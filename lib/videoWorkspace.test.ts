@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorPromptOf, planItemOf, sanitizeDirection, sanitizePlan, isPlanChange, provenRef, refNumbers, researchFrom, researchInto, researchKey, sanitizeResearchStore, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { editorPromptOf, planItemOf, sanitizeDirection, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -60,32 +60,43 @@ describe("kept per brand (P27.1)", () => {
   });
 });
 
-describe("research kept on the brand's row (P27.1)", () => {
-  const v: WsResearch = { refs: [], directions: [{ id: "A", title: "T", concept: "C", hook: "", seconds: 30, filming: "", editing: "", why: "", refKeys: [], recommended: true }], note: null };
+describe("research kept in storage for a day (P27.1)", () => {
+  const ref = { key: "r1", url: "https://www.instagram.com/reel/X/", platform: "instagram" as const, creator: "@a", thumb: null, views: 10, multiplier: 3, basis: "views", format: "Reel", caption: "c", why: "w", adapt: [], video: "https://scontent.cdninstagram.com/v.mp4", refToken: "signed-for-viewer-1" };
+  const v: WsResearch = { refs: [ref], directions: [{ id: "A", title: "T", concept: "C", hook: "", seconds: 30, filming: "", editing: "", why: "", refKeys: [], recommended: true }], note: null };
   const now = Date.parse("2026-12-01T12:00:00Z");
 
   it("keys the same idea the same way, ignoring case and spaces, and a changed brand profile differently", () => {
     expect(researchKey("Day 1 of 30  scaling", "Socia")).toBe(researchKey("day 1 of 30 scaling ", "Socia"));
     expect(researchKey("Day 1 of 30", "Socia")).not.toBe(researchKey("Day 1 of 30", "Salvo's Pizza"));
   });
-  it("gives back fresh research, not stale", () => {
-    const store = researchInto({}, "k", v, now);
-    expect(researchFrom(store, "k", now + 3600_000)).toEqual(v);
-    expect(researchFrom(store, "k", now + RESEARCH_TTL_MS + 1)).toBeNull();
-    expect(researchFrom(store, "other", now)).toBeNull();
+  it("keeps each brand in its own folder under the owner", () => {
+    expect(researchFolder("owner-1", "ws-a")).toBe("owner-1/plan-research/ws-a");
+    expect(researchFolder("owner-1", null)).toBe("owner-1/plan-research/default");
+    expect(researchFolder("owner-1", "ws-a")).not.toBe(researchFolder("owner-1", "ws-b"));
   });
-  it("keeps only the newest few and drops the stale", () => {
-    let store = {};
-    for (let i = 0; i < RESEARCH_KEEP + 3; i++) store = researchInto(store, `k${i}`, v, now + i * 1000);
-    expect(Object.keys(store)).toHaveLength(RESEARCH_KEEP);
-    expect(Object.keys(store)).toContain(`k${RESEARCH_KEEP + 2}`);
-    expect(Object.keys(store)).not.toContain("k0");
-    const later = researchInto(store, "new", v, now + RESEARCH_TTL_MS + 10_000);
-    expect(Object.keys(later)).toEqual(["new"]);
+  it("never keeps a link signed for one viewer, and signs it again for whoever reads it", () => {
+    const kept = forKeeping(v);
+    expect(kept.refs[0]).not.toHaveProperty("refToken");
+    expect(kept.refs[0].video).toBe(ref.video);
+    const forTwo = withViewerTokens(kept, (video) => `signed-for-viewer-2:${video.length}`);
+    expect(forTwo.refs[0].refToken).toMatch(/^signed-for-viewer-2/);
+    expect(withViewerTokens(kept, () => null).refs[0].refToken).toBeNull();
   });
-  it("reads only well-formed entries back from the row", () => {
-    expect(sanitizeResearchStore({ a: { at: "2026-12-01T00:00:00Z", v }, b: { at: 3, v }, c: "x" })).toEqual({ a: { at: "2026-12-01T00:00:00Z", v } });
-    expect(sanitizeResearchStore(null)).toEqual({});
-    expect(sanitizeResearchStore([1])).toEqual({});
+  it("reads back fresh research only", () => {
+    const file = { at: new Date(now).toISOString(), v: forKeeping(v) };
+    expect(keptResearch(file, now + 3600_000)?.directions).toHaveLength(1);
+    expect(keptResearch(file, now + RESEARCH_TTL_MS + 1)).toBeNull();
+    expect(keptResearch({ at: 3, v }, now)).toBeNull();
+    expect(keptResearch(null, now)).toBeNull();
+  });
+  it("prunes the stale and everything beyond the newest few", () => {
+    const files = Array.from({ length: RESEARCH_KEEP + 3 }, (_, i) => ({ name: `k${i}.json`, at: new Date(now - i * 60_000).toISOString() }));
+    files.push({ name: "old.json", at: new Date(now - RESEARCH_TTL_MS - 1).toISOString() }, { name: "undated.json", at: null as unknown as string });
+    const drop = researchToPrune(files, now);
+    expect(drop).toContain("old.json");
+    expect(drop).toContain("undated.json");
+    expect(drop).toContain(`k${RESEARCH_KEEP + 2}.json`);
+    expect(drop).not.toContain("k0.json");
+    expect(files.length - drop.length).toBe(RESEARCH_KEEP);
   });
 });
