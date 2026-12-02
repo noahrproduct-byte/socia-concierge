@@ -16,6 +16,7 @@ The files, all in `supabase/`:
 | `editing-knowledge-seed.sql` | Step 3: SOCIA's first 25 techniques | Yes |
 | `editing-knowledge-rollout.sql` | Step 4: the account list (identical to PR #447's file) | Yes |
 | `editing-knowledge-postcheck.sql` | Checks everything landed and nothing else changed | No, read only |
+| `editing-knowledge-delete-fix.sql` | Replaces one function, so a brand or an account that has editing knowledge can be deleted. Needed once on any database where `editing-knowledge.sql` was applied before this fix was merged. Not checked by the precheck or the postcheck: its own last row reads `fixed = true` | One function replaced; no table or row touched |
 | `editing-knowledge-rollback.sql` | Removes only what this pack created after the baseline | Yes |
 | `editing-knowledge-test-preferences.sql` | Optional, later, not part of the rollout | Yes |
 
@@ -79,6 +80,12 @@ If the verdict is `fully applied (steps 1 to 3); step 4 not run yet`, to add jus
 4. The postcheck.
 
 If the verdict is `fully applied`: nothing to apply. Run the postcheck alone.
+
+On either `fully applied` verdict, also run `editing-knowledge-delete-fix.sql` once (any time; it does not depend
+on the steps above). The files that were run by hand hold the function as it was before the fix, and neither the
+precheck nor the postcheck reads a function's body, so a clean postcheck does not show that the fix is in. The
+file's own last row does: `fixed = true`. Without it, deleting a brand or an account that has an editing preference
+or a reference video fails.
 
 Do not re-run `editing-knowledge.sql` here: it is safe, but every run briefly takes an exclusive lock
 on `edit_patterns` ("Locks").
