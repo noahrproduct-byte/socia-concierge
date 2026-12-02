@@ -484,3 +484,69 @@ What is not built: a request for no shadow in the person's words reaching those 
 reading (section 11). In stored brand knowledge the shared style schema already has a shadow property beside the
 background (`typography.shadow` and `typography.background`, `lib/editingKnowledge/style.ts`); applying it to a cut
 belongs to the editor integration, which is not on main yet (PR #445, open).
+
+## 16. Building first, evaluating at the end (2026-12-02)
+
+Decided by Noah on 2026-12-02, in his words. The numbering is his.
+
+**The strategy.** "We are changing the implementation and testing strategy. Proceed with Phase 3 implementation. We
+will conduct comprehensive live model evaluations, production testing and rendered video quality evaluations after
+all eight phases are implemented." "Phase 2's outstanding live acceptance requirements are deferred, not considered
+passed."
+
+**1. One style system.** "Preserve existing customer behavior until a customer confirms their new Personal Editing
+DNA profile." "Once confirmed, use the new Personal Editing DNA system as the authoritative source of personal
+editing preferences." "Do not maintain two competing style decision systems for the same editing request." "Do not
+silently combine conflicting preferences." "Preserve backward compatibility for existing customers and projects."
+"Document how existing observed preferences migrate into the new system." "Competitive recommendations must not
+silently override confirmed personal preferences."
+
+**2. Style discovery.** "Build upon the existing style discovery functionality rather than rebuilding it." It is to
+gain: "Asynchronous background analysis. Actual progress reporting. Representative video sampling. Per-video
+evidence. Structured editing observations. Confidence tracking. Content-format-specific preferences. Customer
+confirmation and correction. Incremental analysis and caching."
+
+**3. Media access.** "Use actual Instagram video footage when authorized and available. For TikTok, Facebook and
+YouTube, use uploaded reference videos when actual audiovisual content cannot be retrieved through authorized
+methods. Clearly distinguish metadata analysis from actual audiovisual analysis. Never fabricate editing
+observations."
+
+**4. Editor capabilities.** "For capabilities the current editor cannot execute, store the knowledge and mark the
+capability as unsupported." "Maintain a consolidated editor capability backlog", with his ten items. "These
+limitations must be addressed in the appropriate implementation phases before final acceptance of the complete
+editor. Do not lose track of them simply because testing is deferred." The backlog is
+`docs/editing-knowledge/EDITOR-CAPABILITY-BACKLOG.md`.
+
+**5. Cost.** "Do not introduce a new customer credit charge yet. First build the analysis pipeline with proper cost
+instrumentation." "Do not assume that deeper analysis will remain free permanently. We will determine customer
+pricing after measuring actual costs."
+
+**6. Testing through development.** Continue: "Automated unit tests. Integration tests. Database tests. Security and
+authorization tests. Cross-account isolation tests. Regression tests. Independent code reviews. Build verification.
+Local deterministic functionality tests." Defer to the final stage: "Paid live model evaluation campaigns.
+Production account activation. Real customer footage evaluation. Comprehensive rendered video comparisons. Editing
+quality benchmarks. Cross-brand personalization comparisons. Full end-to-end production acceptance." "If a later
+phase depends on an earlier capability that cannot be adequately verified without a live test, report that
+dependency and request approval for the smallest necessary test. Do not mark untested functionality as verified."
+
+**7. The final evaluation.** "Preserve every deferred acceptance requirement from Phases 1 through 8." "Maintain a
+centralized acceptance tracker", with his ten columns. It is `docs/editing-knowledge/ACCEPTANCE-TRACKER.md`.
+"Keybits and Salvo's Pizza remain the designated real-world test businesses on separate SOCIA accounts."
+
+**8. Production safety.** "Keep unfinished editing intelligence disabled for customers. Do not globally enable the
+knowledge system. Do not modify existing customer preferences without approval. Do not create or replace my
+Anthropic API key. The unresolved API funding issue can remain deferred until paid testing becomes necessary."
+
+**9.** "Do not confuse implementation completion with final product acceptance."
+
+What this changes in the roadmap of section 8. The phases keep their order and content. What changes is when each is
+accepted: a phase is now built and covered by automated tests and independent review, its live, production and
+rendered checks are written into the tracker as deferred, and the next phase may start. Phase 7 is named in the
+Phase 3 brief as "the complete continuous learning system". Noah speaks of eight phases; what Phase 8 holds has not
+been written down in this repository yet.
+
+One correction to what was put to Noah before this decision. He approved "the narrow improvement allowing end cards
+to inherit the video's selected font where appropriate". That was already built: since PR #439 a card in the look
+every new cut gets takes the video's font, case and text edge (`lib/studioClips/endCardLook.ts`). The capability
+map still described the card as it was before; it is corrected in the same change as this section
+(`lib/editingKnowledge/capabilities.ts`, `end_card_style`). Nothing further was built for it.
