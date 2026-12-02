@@ -311,6 +311,9 @@ export const samplingRecord = z.object({
   considered: count.optional(),
   chosen: z.array(z.object({ ref: text(500), reasons: z.array(z.enum(SAMPLE_REASONS)).min(1) }).strict()).max(60).optional(),
   skipped: z.array(z.object({ ref: text(500), reason: text(200) }).strict()).max(200).optional(),
+  /** How many were chosen and left out in all, when the lists above hold only the first of them. */
+  chosenTotal: count.optional(),
+  skippedTotal: count.optional(),
 }).strict();
 export type SamplingRecord = z.infer<typeof samplingRecord>;
 

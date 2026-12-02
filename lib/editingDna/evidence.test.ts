@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countedOnce, sameFile } from "./evidence";
+import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 
 type Row = Parameters<typeof countedOnce>[0][number];
 const row = (id: string, over: Partial<Row> = {}): Row => ({ id, origin: "connected", fingerprint: null, excludedAt: null, createdAt: `2026-12-01T10:00:0${id.length}.000Z`, ...over });
@@ -54,5 +54,31 @@ describe("which other rows hold the same file", () => {
   });
   it("is nobody for a row whose file SOCIA has not had", () => {
     expect(sameFile(row("n"), rows)).toEqual({ sameClass: [], otherClass: [] });
+  });
+});
+
+describe("the evidence SOCIA actually read", () => {
+  type Read = Parameters<typeof countedRead>[0][number];
+  const r = (id: string, analysisStatus: Read["analysisStatus"], over: Partial<Read> = {}): Read => ({ ...row(id, over), analysisStatus });
+  const read = (rows: Read[]) => countedRead(rows).map((x) => x.id);
+
+  it("is a video read in full or in part, and nothing else", () => {
+    expect(wasRead({ analysisStatus: "completed" })).toBe(true);
+    expect(wasRead({ analysisStatus: "partial" })).toBe(true);
+    for (const s of ["pending", "processing", "failed", "unavailable", "outdated"] as const) expect(wasRead({ analysisStatus: s }), s).toBe(false);
+    expect(read([r("a", "completed"), r("b", "pending"), r("c", "partial"), r("d", "failed")])).toEqual(["a", "c"]);
+  });
+
+  it("a file the customer excluded under one post is not evidence, however many other posts of it were read", () => {
+    const rows = [r("post", "completed", { fingerprint: "F", excludedAt: "2026-12-01T12:00:00.000Z" }), r("upload", "completed", { origin: "own_upload", fingerprint: "F" })];
+    expect(read(rows)).toEqual([]);
+    expect(read([...rows].reverse())).toEqual([]);
+    expect(read([r("alone", "completed", { excludedAt: "2026-12-01T12:00:00.000Z" })])).toEqual([]);
+  });
+
+  it("a file counts as read when any post of it was read, and still counts once", () => {
+    const rows = [r("first", "pending", { fingerprint: "F", createdAt: "2026-12-01T10:00:01.000Z" }), r("later", "completed", { origin: "own_upload", fingerprint: "F", createdAt: "2026-12-01T10:00:09.000Z" })];
+    expect(read(rows)).toEqual(["first"]);
+    expect(read([rows[0]])).toEqual([]);
   });
 });
