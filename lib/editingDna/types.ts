@@ -30,8 +30,8 @@ export const VIDEO_ORIGINS = ["connected", "own_upload", "selected_reference"] a
 export type VideoOrigin = (typeof VIDEO_ORIGINS)[number];
 /**
  * The two classes a video can be: the brand's own published work, or an example
- * the customer picked. The same file may be both, as two rows; within a class
- * it is one video however it was reached.
+ * the customer picked. Every post keeps its own row; a file held by several
+ * rows of one class is counted once when the evidence is read (./evidence.ts).
  */
 export const isReference = (origin: VideoOrigin): boolean => origin === "selected_reference";
 /** The origins that are the brand's own published work. */
@@ -158,13 +158,17 @@ export function addCost(a: Cost, b: Cost): Cost {
 // A studied video
 // ---------------------------------------------------------------------------
 
+/** The numbers a platform reports for a post. The database holds the same closed list. */
+export const METRIC_KEYS = ["views", "likes", "comments", "shares", "saves"] as const;
+export const metrics = z.object({ views: count.optional(), likes: count.optional(), comments: count.optional(), shares: count.optional(), saves: count.optional() }).strict();
+
 export const FORMAT_BASES = ["customer", "observed", "unknown"] as const;
 
 /**
  * Everything a video claims that SOCIA could not have seen or heard (the rule
  * of lib/editingKnowledge/types.ts metadataOnlyIssues, plus measurements).
- * The database refuses every structured form of the same things
- * (supabase/editing-dna.sql socia_dna_video_claims_ok). Neither reads free
+ * The database refuses the same things in the columns it checks, which that
+ * file lists exactly (supabase/editing-dna.sql, section 3). Neither reads free
  * text: what an observation's words say is the analyser's responsibility.
  */
 export function unseenIssues(v: { availability: Availability; characteristics?: StyleSpec; observations?: DnaObservation[]; measurements?: Measurements }): string[] {
@@ -198,7 +202,7 @@ export const dnaVideoInput = z.object({
   availability,
   sampleReasons: z.array(z.enum(SAMPLE_REASONS)).max(SAMPLE_REASONS.length).default([]),
   /** Only the metrics really available: an absent key means not available, never zero. */
-  metrics: z.object({ views: count.optional(), likes: count.optional(), comments: count.optional(), shares: count.optional(), saves: count.optional() }).strict().default({}),
+  metrics: metrics.default({}),
   metricsAt: iso.nullable().default(null),
   performance: z.enum(PERFORMANCE_CLASSES).default("unknown"),
   /** The kind of video in the brand's own words or SOCIA's read; null when not known. Never invented. */
@@ -225,8 +229,6 @@ export type DnaVideo = z.output<typeof dnaVideoInput> & {
   /** audiovisual when SOCIA had the footage; worked out from availability, never set apart from it. */
   access: VideoAccess;
   excludedAt: string | null; excludedBy: string | null;
-  /** The row that holds this file, when this post turned out to be a file the brand already has in the same class. */
-  duplicateOf: string | null;
   version: number; createdAt: string; updatedAt: string;
 };
 export const accessOf = (a: Pick<Availability, "footage">): VideoAccess => (a.footage ? "audiovisual" : "metadata_only");

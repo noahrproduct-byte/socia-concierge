@@ -31,6 +31,11 @@
 -- Run AFTER editing-knowledge.sql (and so after workspaces.sql). Dashboard ->
 -- SQL Editor -> New query -> paste -> Run. Safe to re-run: it creates what is
 -- missing and never touches a row. Nothing existing changes.
+--
+-- Written for a database that has never run any version of this file. Earlier
+-- drafts existed only on the pull request's branch and its in-memory test
+-- databases; none was applied anywhere. Running this file again over itself is
+-- safe; it does not migrate from a draft.
 
 -- ---------------------------------------------------------------------------
 -- 1. editing_dna_profiles: one per brand
@@ -90,7 +95,10 @@ create table if not exists public.editing_dna_videos (
   -- brand and the origin it identifies the video, so it is never studied twice.
   source_ref text not null,
   -- A fingerprint of the file's content when SOCIA had the file, so the same
-  -- video reached two ways is recognised (lib/studioClips/ingest.ts).
+  -- video reached two ways is recognised (lib/studioClips/ingest.ts). Every
+  -- post keeps its own row and its own fingerprint; a file held by several
+  -- rows is counted once when the evidence is read (lib/editingDna/evidence.ts),
+  -- not by anything stored here.
   fingerprint text,
   permalink text,
   published_at timestamptz,
@@ -132,10 +140,6 @@ create table if not exists public.editing_dna_videos (
   limitations text[] not null default '{}',
   -- Measured cost of studying this video, in US dollars by kind.
   cost jsonb not null default '{}'::jsonb,
-  -- Set when this post turned out to be a file the brand already holds in the
-  -- same class (found once its file was read): the row that holds the file.
-  -- This row keeps its post's details but is not counted a second time.
-  duplicate_of uuid references public.editing_dna_videos (id) on delete set null,
   -- The customer took this video out of their profile's evidence.
   excluded_at timestamptz,
   excluded_by uuid,
@@ -150,31 +154,57 @@ comment on table public.editing_dna_videos is
 
 create unique index if not exists editing_dna_videos_brand_ref_idx on public.editing_dna_videos (workspace_id, origin, source_ref);
 create index if not exists editing_dna_videos_brand_idx on public.editing_dna_videos (user_id, workspace_id, analysis_status);
--- The same file is one video per brand and class. The brand's own videos
--- (connected or uploaded) are one class and the customer's references another:
--- a file may be both, and is then two rows, one counted as what the brand does
--- and one as an example the customer picked.
-create unique index if not exists editing_dna_videos_file_idx on public.editing_dna_videos (workspace_id, (origin = 'selected_reference'), fingerprint) where fingerprint is not null;
+-- For finding the brand's other rows that hold the same file. Not unique: each post keeps its row.
+create index if not exists editing_dna_videos_samefile_idx on public.editing_dna_videos (workspace_id, fingerprint) where fingerprint is not null;
 
 -- ---------------------------------------------------------------------------
 -- 3. What a video may claim, checked for every writer.
 --
---    Types first: a value of the wrong type is refused, never read as if it
---    were right (the string "true" is not footage; a kind that is a number is
---    not a kind). No structured field can carry a visual fact for a video with
---    no footage: the only section left is audio, typed key by key, and an
---    observation has exactly five fields. What this cannot read is free text:
---    the words of an observation or a genre's name. Those are checked by nobody
---    but the analyser that writes them. Then the rule: without the picture a video holds no visual
---    characteristic, no visual observation and no measurement of the file, only
---    its published length; without the sound or a transcript it holds nothing
---    heard. An interpretation is never stored as a measurement, because every
---    observation names its basis from a fixed list.
+--    The database checks exactly these columns of editing_dna_videos, by type
+--    as well as by value (the string "true" is not footage; a kind that is a
+--    number is not a kind):
+--      availability     five booleans, nothing else
+--      characteristics  only the twelve style sections, each an object; with
+--                       no footage only `audio`, and with no sound or
+--                       transcript not that either; `audio` typed key by key,
+--                       so no other field fits inside it at any depth
+--      measurements     with no footage, only durationSec; a number, not below 0
+--      observations     each an object of exactly five fields, with a kind and
+--                       a basis from fixed lists, numeric times in order; with
+--                       no footage no visual kind, with nothing heard no
+--                       speech, music or sound
+--      metrics          only views, likes, comments, shares, saves; numbers,
+--                       none below 0
+--      cost             numbers by kind, none below 0
+--    So no structured field of a row can carry a visual fact for a video with
+--    no footage.
+--
+--    What the database does NOT check, and the store's schema does
+--    (lib/editingDna/types.ts): the fields inside a style section other than
+--    audio, and the keys of measurements, for a video SOCIA did see; the
+--    profile's progress and sampling records beyond being objects. And nobody
+--    checks free text: the words of an observation, a label, a limitation or a
+--    genre's name are the responsibility of the analyser that writes them.
 --
 --    The lists are the same as lib/editingDna/types.ts and
---    lib/editingKnowledge/style.ts (a test compares them). The constraint calls
---    this function, so a later change to the rule applies on a re-run.
+--    lib/editingKnowledge/style.ts (a test compares them). The constraints call
+--    these functions, so a later change to a rule applies on a re-run.
 -- ---------------------------------------------------------------------------
+-- The numbers a platform reports for a post: a closed list, numbers only.
+create or replace function public.socia_dna_metrics_ok(m jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select jsonb_typeof(m) is not distinct from 'object' and not exists (
+    select 1 from jsonb_each(case when jsonb_typeof(m) = 'object' then m else '{}'::jsonb end) c
+    where c.key not in ('views', 'likes', 'comments', 'shares', 'saves')
+       or case when jsonb_typeof(c.value) = 'number' then (c.value #>> '{}')::numeric < 0 else true end);
+$$;
+revoke execute on function public.socia_dna_metrics_ok(jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_metrics_ok(jsonb) to service_role;
+
 -- The audio section, key by key and type by type (lib/editingKnowledge/style.ts
 -- `audio`): eight keys, none of which can hold an object of other fields.
 create or replace function public.socia_dna_audio_ok(a jsonb)
@@ -235,9 +265,10 @@ as $$
          or (not a.heard and c.key = 'audio')
          -- The audio section holds only its own eight typed fields: no field of another kind fits inside it at any depth.
          or (c.key = 'audio' and not public.socia_dna_audio_ok(c.value)))
-    -- Measurements: without the picture, only the published length, as a number.
-    and (a.seen or ((p_measurements - 'durationSec') = '{}'::jsonb
-                    and coalesce(jsonb_typeof(p_measurements -> 'durationSec'), 'number') = 'number'))
+    -- Measurements: without the picture, only the published length. The length is a number not below zero, seen or not.
+    and (a.seen or (p_measurements - 'durationSec') = '{}'::jsonb)
+    and (not p_measurements ? 'durationSec'
+         or case when jsonb_typeof(p_measurements -> 'durationSec') = 'number' then (p_measurements ->> 'durationSec')::numeric >= 0 else false end)
     -- Observations: each an object with a known kind and basis and numeric times.
     and not exists (
       select 1 from jsonb_array_elements(case when jsonb_typeof(p_observations) = 'array' then p_observations else '[]'::jsonb end) o
@@ -249,6 +280,9 @@ as $$
          or jsonb_typeof(o -> 'text') is distinct from 'string'
          or jsonb_typeof(o -> 'fromSec') is distinct from 'number'
          or jsonb_typeof(o -> 'toSec') is distinct from 'number'
+         -- Times in order and not before the start (compared only once both are known to be numbers).
+         or case when jsonb_typeof(o -> 'fromSec') = 'number' and jsonb_typeof(o -> 'toSec') = 'number'
+                 then (o ->> 'fromSec')::numeric < 0 or (o ->> 'toSec')::numeric < (o ->> 'fromSec')::numeric else false end
          or (o ->> 'basis') not in ('measured', 'described', 'interpreted')
          or (o ->> 'kind') not in ('shot', 'camera', 'framing', 'text', 'caption', 'transition', 'color', 'product', 'effect', 'speech', 'music', 'sound')
          or (not a.seen and (o ->> 'kind') not in ('speech', 'music', 'sound'))
@@ -354,9 +388,8 @@ begin
       and (fingerprint is null or char_length(fingerprint) between 8 and 128)
       and (permalink is null or char_length(permalink) <= 1000));
   end if;
-  -- A row is never its own duplicate, and a row that points at another does not hold the file itself.
-  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_duplicate_check') then
-    alter table public.editing_dna_videos add constraint editing_dna_videos_duplicate_check check (duplicate_of is null or duplicate_of <> id);
+  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_metrics_check') then
+    alter table public.editing_dna_videos add constraint editing_dna_videos_metrics_check check (public.socia_dna_metrics_ok(metrics));
   end if;
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_excluded_check') then
     alter table public.editing_dna_videos add constraint editing_dna_videos_excluded_check check ((excluded_at is null) = (excluded_by is null));

@@ -71,17 +71,21 @@ does.
 These videos have a table of their own and are not rows of `reference_videos`, because retrieval reads every row
 there as a competitive reference.
 
-The same file is one video per class. The brand's own videos (connected or uploaded) are one class and the
-customer's references the other. A file reached twice within a class is stored once, by its content fingerprint;
-a file that is both the brand's own video and a reference the customer picked is two rows, each counted as what
-it is, and the one can reuse what was read from the other. A unique index enforces this, so two saves arriving
-together cannot store it twice.
+Every post keeps its own row, whatever file it holds. The same video can be reached as an Instagram post and as an
+upload, and both are stored with their own details and their own fingerprint. Nothing stored marks one of them as
+"the duplicate", so there is no such mark to drift out of date.
 
-A post is often saved first from its published details and its file read later. If that file turns out to be one
-the brand already holds in the same class, the post's row is still updated with what was read, and it is marked as
-a duplicate of the row that holds the file (`duplicate_of`). It keeps its post's details and is left out of the
-list that counts evidence, so the file is counted once. A save that does not know the file never erases a
-fingerprint already stored.
+A file is counted once when the evidence is read (`lib/editingDna/evidence.ts` `countedOnce`, used by
+`evidenceVideos`). Within a class, the brand's own videos or the customer's references, rows that hold the same file
+are one video, and the one that counts is the earliest stored, so the answer does not change when a later copy
+arrives. If the customer excluded any post of a file, the file is out under every post. A file that is both the
+brand's own video and a reference the customer picked counts once as each. A row whose file SOCIA has not had is
+counted by itself: it cannot be known to be the same video as another. A save also returns the ids of the brand's
+other rows holding the same file, so whoever studies a row can reuse what was read instead of reading the file
+again. A save that does not know the file never erases a fingerprint already stored.
+
+An earlier version of this change stored a duplicate mark and a unique index instead. Two reviews each found a way
+for that mark to be lost; it was removed.
 
 ## What SOCIA can reach, by platform
 
@@ -92,16 +96,23 @@ fingerprint already stored.
 | Uploads | The file | The same as Instagram |
 
 A video SOCIA could not see holds no visual characteristic, no visual observation and no measurement of the file;
-one it could not hear holds nothing heard. The store refuses it and so does the database, whoever writes. The
-database checks types as well as values (`socia_dna_video_claims_ok`): availability is five booleans, every
-observation is an object with exactly five fields and a kind and a basis from fixed lists, a characteristic is one
-of the twelve style sections, and the audio section is typed key by key so that no other field fits inside it at
-any depth. A test feeds it twenty-two ill-typed look-alikes (a kind that is a number, footage that is the word
-"true", a visual fact placed inside an audio field) and each is refused.
+one it could not hear holds nothing heard. The store's schema refuses it for every field it has.
 
-What neither the store nor the database can read is free text. An observation's words, or a music genre's name,
-could say something about the picture. Keeping those honest is the job of the analyser that writes them, which is
-not built yet.
+The database refuses it too, for every writer, in the columns it checks. `supabase/editing-dna.sql` section 3 lists
+them exactly: availability (five booleans), characteristics (only the twelve style sections, with no footage only
+the audio section, and that typed key by key so no other field fits inside it at any depth), measurements (with no
+footage only the published length), observations (exactly five fields, a kind and a basis from fixed lists, times
+in order), metrics (only views, likes, comments, shares and saves, as numbers) and cost. It checks types as well as
+values: footage that is the word "true" is not footage. So no structured field of a video's row can carry a visual
+fact for a video SOCIA did not see. A test feeds it twenty-five ill-typed look-alikes and seven bad metrics, and
+each is refused.
+
+What the database does not check, and the store does: the fields inside a style section other than audio, and the
+keys of measurements, for a video SOCIA did see; and the profile's progress and sampling records beyond being
+objects. What nobody checks is free text: the words of an observation, a label, a limitation or a genre's name could
+say something about the picture. Keeping those honest is the job of the analyser that writes them, which is not
+built yet.
+
 `METADATA_ONLY_UNKNOWN` lists, in words for the screen, what metadata alone cannot establish.
 
 ## Measured, described, interpreted
@@ -146,7 +157,8 @@ style with nothing to replace it.
 ## Order to run the SQL
 
 `supabase/editing-dna.sql` after `editing-knowledge.sql`. It creates what is missing, changes nothing that exists
-and is safe to run again. It is not needed on production until a later change reads these tables; nothing on main
+and is safe to run again over itself. It is written for a database that has never run any version of it: earlier
+drafts lived only on this change's branch and its in-memory test databases, and none was applied anywhere. It is not needed on production until a later change reads these tables; nothing on main
 reads them yet.
 
 ## Not built yet

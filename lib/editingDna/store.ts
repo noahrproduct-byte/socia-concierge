@@ -7,8 +7,9 @@
 // id. Nothing here calls a model or fetches a video.
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
+import { countedOnce, sameFile } from "./evidence";
 import {
-  accessOf, analysisProgress, cost as costSchema, dnaVideoInput, isReference, samplingRecord,
+  accessOf, analysisProgress, cost as costSchema, dnaVideoInput, samplingRecord,
   type AnalysisProgress, type Cost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
@@ -19,8 +20,7 @@ function brand(ctx: BrandCtx): { owner: string; ws: string } | null {
   return ctx.workspace?.id && ctx.ownerId ? { owner: ctx.ownerId, ws: ctx.workspace.id } : null;
 }
 const dbError = (e: { message?: string } | null | undefined): StoreError => fail("db", `SOCIA couldn't save the editing profile: ${e?.message ?? "unknown error"}`);
-/** Postgres's code for a unique index refusing a second row. */
-const UNIQUE_VIOLATION = "23505";
+
 const zodMessage = (e: { issues: { path: PropertyKey[]; message: string }[] }) =>
   e.issues.map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message)).join("; ");
 const iso = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
@@ -136,7 +136,7 @@ export const STILL_STUDYING = "SOCIA is still studying this brand's videos. The 
  * Confirming hands the brand's cuts to Personal Editing DNA, so an empty
  * profile is never confirmed. There must be something in it, one of:
  *   - a video SOCIA actually read for this brand (its own or a reference the
- *     customer picked; read in full or in part; not excluded, not a duplicate).
+ *     customer picked; read in full or in part; not excluded).
  *     A run that finished with no video read is not enough, whatever its status.
  *   - an editing preference the customer chose for the brand: active, stated by
  *     them (kind explicit) and not for one project only. An observation, an
@@ -154,7 +154,7 @@ export async function confirmProfile(ctx: BrandCtx, now = new Date()): Promise<S
   if (!got.data) return fail("not_found", NOTHING_TO_CONFIRM);
   if (got.data.analysisStatus === "queued" || got.data.analysisStatus === "running") return fail("invalid", STILL_STUDYING);
   const read = await ctx.client.from("editing_dna_videos").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
-    .in("analysis_status", ["completed", "partial"]).is("excluded_at", null).is("duplicate_of", null).limit(1);
+    .in("analysis_status", ["completed", "partial"]).is("excluded_at", null).limit(1);
   if (read.error) return dbError(read.error);
   if (!read.data?.length) {
     const chosen = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
@@ -184,7 +184,7 @@ export async function clearConfirmation(ctx: BrandCtx): Promise<StoreResult<DnaP
 // Studied videos
 // ---------------------------------------------------------------------------
 
-const VIDEO_COLS = "id, user_id, workspace_id, origin, platform, source_ref, fingerprint, permalink, published_at, label, access, availability, sample_reasons, metrics, metrics_at, performance, format, format_basis, analysis_status, analysis_version, analyzed_at, measurements, characteristics, observations, limitations, cost, excluded_at, excluded_by, duplicate_of, is_synthetic, version, created_at, updated_at";
+const VIDEO_COLS = "id, user_id, workspace_id, origin, platform, source_ref, fingerprint, permalink, published_at, label, access, availability, sample_reasons, metrics, metrics_at, performance, format, format_basis, analysis_status, analysis_version, analyzed_at, measurements, characteristics, observations, limitations, cost, excluded_at, excluded_by, is_synthetic, version, created_at, updated_at";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toVideo = (r: any): DnaVideo => ({
@@ -194,7 +194,7 @@ const toVideo = (r: any): DnaVideo => ({
   performance: r.performance, format: r.format ?? null, formatBasis: r.format_basis, analysisStatus: r.analysis_status,
   analysisVersion: r.analysis_version, analyzedAt: iso(r.analyzed_at), measurements: r.measurements ?? {}, characteristics: r.characteristics ?? {},
   observations: r.observations ?? [], limitations: r.limitations ?? [], cost: r.cost ?? {}, excludedAt: iso(r.excluded_at),
-  excludedBy: r.excluded_by ?? null, duplicateOf: r.duplicate_of ?? null, isSynthetic: r.is_synthetic === true, version: r.version, createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!,
+  excludedBy: r.excluded_by ?? null, isSynthetic: r.is_synthetic === true, version: r.version, createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!,
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -210,38 +210,23 @@ export type SavedVideo = DnaVideo & {
   /** True when this call created the row. */
   created: boolean;
   /**
-   * True when the brand already holds this same file in the same class (its
-   * own videos, or its references) under another post. The file is counted
-   * once: `canonicalId` is the row that holds it.
-   *   - A post SOCIA had no row for: nothing is written, and the row returned
-   *     IS the one that holds the file.
-   *   - A post SOCIA already had a row for (it was first saved from its
-   *     published details, and its file was read later): that row is updated
-   *     with what was saved, marked `duplicateOf` the holder, and returned. It
-   *     keeps its post's details and is not counted a second time.
+   * The brand's other rows that hold the same file, by id: in this video's
+   * class (its own videos, or its references) and in the other one. Whoever
+   * studies this row may reuse what was read from one of them instead of
+   * paying to read the file again. Which row counts as evidence is not stored;
+   * it is decided when the evidence is read (./evidence.ts countedOnce).
    */
-  duplicate: boolean;
-  /** The row that counts for this file: this row's own id unless `duplicate`. */
-  canonicalId: string;
-  /**
-   * The id of a row of the OTHER class that holds the same file, when there is
-   * one: the customer picked one of the brand's own videos as a reference, or
-   * the reverse. Both rows are kept, each counted as what it is; whoever
-   * studies this row may reuse what was read from that one instead of paying
-   * to read the file again.
-   */
-  sameFileId: string | null;
+  sameFile: { sameClass: string[]; otherClass: string[] };
 };
 
 /**
  * Saves one studied video: creates it, or updates the row the brand already
- * has for that origin and post. Within a class (the brand's own videos, or the
- * customer's references) a file is counted once (see SavedVideo.duplicate);
- * across the two classes it is kept as two rows.
+ * has for that origin and post. Every post keeps its own row, whatever file it
+ * holds, so a save never refuses, redirects or rewrites another row.
  * Kept across saves: an exclusion the customer made, and a fingerprint already
  * stored (a later save that does not know the file never erases it).
- * Safe when two saves of the same video arrive together: the second updates,
- * or is told it is a duplicate, by the database's unique indexes.
+ * Two saves of the same post arriving together are one row: the write is an
+ * upsert on the brand, the origin and the post.
  */
 export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<StoreResult<SavedVideo>> {
   const b = brand(ctx);
@@ -250,66 +235,49 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
   const v = parsed.data;
   const scope = () => ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws);
-  const reference = isReference(v.origin);
-
   const found = await scope().eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
   if (found.error) return dbError(found.error);
-  const own: DnaVideo | null = found.data ? toVideo(found.data) : null;
-  // The file this save is about: the one it names, else the one already stored for this post.
-  const fingerprint = v.fingerprint ?? own?.fingerprint ?? null;
-
-  /** The brand's other rows holding this file: the one of this video's class, and one of the other class. */
-  const sameFile = async (): Promise<StoreResult<{ holder: DnaVideo | null; other: DnaVideo | null }>> => {
-    if (!fingerprint) return { ok: true, data: { holder: null, other: null } };
-    const { data, error } = await scope().eq("fingerprint", fingerprint).limit(10);
-    if (error) return dbError(error);
-    const rows: DnaVideo[] = (data ?? []).map(toVideo).filter((r: DnaVideo) => r.id !== own?.id);
-    return { ok: true, data: { holder: rows.find((r) => isReference(r.origin) === reference) ?? null, other: rows.find((r) => isReference(r.origin) !== reference) ?? null } };
-  };
-  const files = await sameFile();
-  if (!files.ok) return files;
-  const { holder, other } = files.data;
-  const sameFileId = other?.id ?? null;
-
-  // A post SOCIA has no row for, whose file the brand already holds in this class: nothing new to store.
-  if (holder && !own) return { ok: true, data: { ...holder, created: false, duplicate: true, canonicalId: holder.id, sameFileId } };
-
-  const row = {
-    ...videoRow(v), user_id: b.owner, workspace_id: b.ws,
-    // Another row of this class holds the file: this row points at it and does not hold the file too.
-    fingerprint: holder ? null : fingerprint,
-    duplicate_of: holder ? holder.id : null,
-  };
-  const { data, error } = await ctx.client.from("editing_dna_videos").upsert(row, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
-  if (error?.code === UNIQUE_VIOLATION) {
-    // Another save of the same file in this class landed between the look and the write.
-    const again = await sameFile();
-    if (!again.ok) return again;
-    if (again.data.holder && !own) return { ok: true, data: { ...again.data.holder, created: false, duplicate: true, canonicalId: again.data.holder.id, sameFileId: again.data.other?.id ?? null } };
-    if (again.data.holder) {
-      const marked = await ctx.client.from("editing_dna_videos").upsert({ ...row, fingerprint: null, duplicate_of: again.data.holder.id }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
-      if (marked.error || !marked.data) return dbError(marked.error);
-      return { ok: true, data: { ...toVideo(marked.data), created: false, duplicate: true, canonicalId: again.data.holder.id, sameFileId: again.data.other?.id ?? null } };
-    }
-  }
+  const fingerprint = v.fingerprint ?? found.data?.fingerprint ?? null;
+  const { data, error } = await ctx.client.from("editing_dna_videos")
+    .upsert({ ...videoRow(v), fingerprint, user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
   if (error || !data) return dbError(error);
   const saved = toVideo(data);
-  return { ok: true, data: { ...saved, created: !own, duplicate: Boolean(holder), canonicalId: holder?.id ?? saved.id, sameFileId } };
+  let same = { sameClass: [] as string[], otherClass: [] as string[] };
+  if (saved.fingerprint) {
+    const others = await scope().eq("fingerprint", saved.fingerprint).limit(50);
+    if (others.error) return dbError(others.error);
+    same = sameFile(saved, (others.data ?? []).map(toVideo));
+  }
+  return { ok: true, data: { ...saved, created: !found.data, sameFile: same } };
 }
 
-export type VideoFilter = { origin?: VideoOrigin; includeExcluded?: boolean; /** Posts that turned out to be a file the brand already holds; off by default so a file is counted once. */ includeDuplicates?: boolean };
+export type VideoFilter = { origin?: VideoOrigin };
 
-/** The brand's studied videos, newest post first, each file once. Excluded ones and late-found duplicates only when asked. */
+/**
+ * Every row the brand has, newest post first, exactly as stored: every post,
+ * excluded ones included. For screens and for planning the next sample. To
+ * count evidence use `evidenceVideos`, which counts each file once.
+ */
 export async function listVideos(ctx: BrandCtx, filter: VideoFilter = {}): Promise<StoreResult<DnaVideo[]>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
   let q = ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws);
   if (filter.origin) q = q.eq("origin", filter.origin);
-  if (!filter.includeExcluded) q = q.is("excluded_at", null);
-  if (!filter.includeDuplicates) q = q.is("duplicate_of", null);
   const { data, error } = await q.order("published_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(500);
   if (error) return dbError(error);
   return { ok: true, data: (data ?? []).map(toVideo) };
+}
+
+/**
+ * The brand's videos that count as evidence: each file once, and none the
+ * customer excluded (./evidence.ts). The whole brand is read first, so a file
+ * excluded under one post is out under every post, whatever `origin` is asked for.
+ */
+export async function evidenceVideos(ctx: BrandCtx, filter: VideoFilter = {}): Promise<StoreResult<DnaVideo[]>> {
+  const all = await listVideos(ctx);
+  if (!all.ok) return all;
+  const counted = countedOnce(all.data);
+  return { ok: true, data: filter.origin ? counted.filter((v) => v.origin === filter.origin) : counted };
 }
 
 export async function getVideo(ctx: BrandCtx, id: string): Promise<StoreResult<DnaVideo>> {

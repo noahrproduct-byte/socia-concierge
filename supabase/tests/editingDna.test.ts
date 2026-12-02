@@ -12,9 +12,10 @@ import { freshDatabase, refused, rowsAs, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, getProfile, getVideo, listVideos, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideos, removeVideo, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
 import { styleAuthority } from "@/lib/editingDna/authority";
-import { COST_KINDS, OBSERVATION_BASES, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
+import { COST_KINDS, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
+const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
 import { NOTHING_TO_CONFIRM, STILL_STUDYING } from "@/lib/editingDna/store";
 import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
 import { AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
@@ -113,7 +114,7 @@ describe("a row belongs to its brand and its brand's owner", () => {
     const theirs = await saveVideo(brand(U.A, W.WA), video("TEST-wa"));
     if (!mine.ok || !theirs.ok) throw new Error("setup");
     for (const other of [brand(U.O, W.W2, U.O), brand(U.A, W.WA, U.A), brand(U.B, W.WB, U.B)]) {
-      const list = await listVideos(other, { includeExcluded: true });
+      const list = await listVideos(other);
       expect(list.ok && list.data.some((x) => x.id === mine.data.id)).toBe(false);
       expect((await getVideo(other, mine.data.id)).ok).toBe(false);
       expect((await setVideoExcluded(other, mine.data.id, true)).ok).toBe(false);
@@ -201,6 +202,9 @@ describe("what a video may claim", () => {
       ["a tempo carrying another field", { availability: { ...meta, audio: true }, characteristics: { audio: { tempoBpm: { min: 90, max: 120, captions: "yellow" } } } }],
       ["an audio value nobody defined", { availability: { ...meta, audio: true }, characteristics: { audio: { energy: "captions in yellow" } } }],
       ["an extra field riding on an observation", { availability: { ...meta, audio: true }, observations: obs({ typography: { color: "#ffffff" } }) }],
+      ["a length below zero", { availability: meta, measurements: { durationSec: -4 } }],
+      ["an observation that ends before it starts", { availability: full, access: "audiovisual", observations: obs({ kind: "shot", fromSec: 5, toSec: 2 }) }],
+      ["an observation before the start", { availability: full, access: "audiovisual", observations: obs({ kind: "shot", fromSec: -1, toSec: 2 }) }],
       ["a section nobody defined", { availability: full, access: "audiovisual", characteristics: { vibe: { strong: true } } }],
       ["a section that is not an object", { availability: full, access: "audiovisual", characteristics: { pacing: "fast" } }],
       ["a file measurement hidden in the length", { availability: meta, measurements: { durationSec: { cuts: 5 } } }],
@@ -242,6 +246,16 @@ describe("what a video may claim", () => {
     expect(list("(a ->> 'soundEffects')")).toEqual(words("soundEffects"));
     expect(list("(a ->> 'voiceover')")).toEqual(words("voiceover"));
     expect(list("c.key not in ('retrieval'").slice(0, COST_KINDS.length)).toEqual([...COST_KINDS]);
+    expect(list("c.key not in ('views'").sort()).toEqual(Object.keys(metricsShape).sort());
+  });
+
+  it("the numbers a platform reports are a closed list of numbers: nothing else can be put in metrics", async () => {
+    const insert = (metrics: unknown) => db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, metrics) values ($1, $2, 'connected', 'youtube', 'TEST-metrics', $3::jsonb)`, [W.W1, U.O, JSON.stringify(metrics)]);
+    for (const bad of [{ captions: { color: "#ffff00" }, cuts: 7 }, { cuts: 7 }, { views: "a lot" }, { views: -3 }, { views: { captions: "yellow" } }, ["views"], { engagementRate: 0.2 }]) {
+      await expect(insert(bad), JSON.stringify(bad)).rejects.toThrow(/metrics_check|shape_check/);
+    }
+    await insert({ views: 1200, likes: 40, comments: 3, shares: 1, saves: 0 });
+    await removeVideoByRef(U.O, W.W1, "TEST-metrics");
   });
 
   it("a cost holds measured numbers only", async () => {
@@ -265,7 +279,7 @@ describe("what a video may claim", () => {
   });
 });
 
-describe("studying a video once", () => {
+describe("every post keeps its row; a file is counted once", () => {
   it("saving the same post again updates its row and counts a version; it is not a second video", async () => {
     const first = await saveVideo(brand(U.O, W.W2), video("TEST-once", { analysisStatus: "pending" }));
     const second = await saveVideo(brand(U.O, W.W2), video("TEST-once", { analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, measurements: { durationSec: 12, cutTimes: [2, 5], cuts: 2 } }));
@@ -277,72 +291,80 @@ describe("studying a video once", () => {
     expect(second.data.measurements.cuts).toBe(2);
   });
 
-  it("the same file reached a second way is recognised by its fingerprint and not saved again", async () => {
+  it("the same file reached as a post and as an upload is two rows, told about each other, and one piece of evidence", async () => {
     const fp = "TESTfp-0123456789abcdef";
-    const first = await saveVideo(brand(U.O, W.W2), video("TEST-ig-9", { fingerprint: fp }));
-    const again = await saveVideo(brand(U.O, W.W2), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
-    if (!first.ok || !again.ok) throw new Error("setup");
-    expect(again.data.duplicate).toBe(true);
-    expect(again.data.id).toBe(first.data.id);
-    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2`, [W.W2, fp])).rows).toHaveLength(1);
-    // Another brand with the same file keeps its own row: a fingerprint is recognised inside one brand only.
+    const b = brand(U.O, W.W2);
+    const post = await saveVideo(b, video("TEST-ig-9", { fingerprint: fp }));
+    const upload = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    if (!post.ok || !upload.ok) throw new Error("setup");
+    expect(upload.data.created).toBe(true);
+    expect(upload.data.id).not.toBe(post.data.id);
+    expect(upload.data.sameFile).toEqual({ sameClass: [post.data.id], otherClass: [] });
+    const counted = await evidenceVideos(b);
+    if (!counted.ok) throw new Error("setup");
+    expect(counted.data.filter((v) => v.fingerprint === fp).map((v) => v.id)).toEqual([post.data.id]);
+    // Another brand with the same file keeps its own row and its own count.
     const other = await saveVideo(brand(U.A, W.WA), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
-    expect(other.ok && other.data.created).toBe(true);
+    expect(other.ok && other.data.sameFile).toEqual({ sameClass: [], otherClass: [] });
   });
 
-  it("a file that is both the brand's own video and a reference the customer picked is two rows, each counted as what it is", async () => {
+  it("a file that is both the brand's own video and a reference the customer picked counts once as each", async () => {
     const fp = "TESTfp-both-0123456789";
-    const ref = await saveVideo(brand(U.B, W.WB), video("upload:" + fp, { origin: "selected_reference", platform: null, fingerprint: fp }));
-    const own = await saveVideo(brand(U.B, W.WB), video("TEST-ig-own", { fingerprint: fp }));
+    const b = brand(U.B, W.WB);
+    const ref = await saveVideo(b, video("upload:" + fp, { origin: "selected_reference", platform: null, fingerprint: fp }));
+    const own = await saveVideo(b, video("TEST-ig-own", { fingerprint: fp }));
     if (!ref.ok || !own.ok) throw new Error("setup");
-    expect(own.data.duplicate).toBe(false);
-    expect(own.data.created).toBe(true);
     expect(own.data.origin).toBe("connected");
-    expect(own.data.sameFileId).toBe(ref.data.id);
-    const mine = await listVideos(brand(U.B, W.WB), { origin: "connected" });
+    expect(own.data.sameFile).toEqual({ sameClass: [], otherClass: [ref.data.id] });
+    const mine = await evidenceVideos(b, { origin: "connected" });
+    const refs = await evidenceVideos(b, { origin: "selected_reference" });
     expect(mine.ok && mine.data.map((v) => v.sourceRef)).toEqual(["TEST-ig-own"]);
-    // The other way round on a third copy: saving the reference again finds its own row, never the brand's own video.
-    const again = await saveVideo(brand(U.B, W.WB), video("upload:other-" + fp, { origin: "selected_reference", platform: null, fingerprint: fp }));
-    expect(again.ok && again.data.duplicate).toBe(true);
-    expect(again.ok && again.data.id).toBe(ref.data.id);
-    expect(again.ok && again.data.sameFileId).toBe(own.data.id);
-    expect((await db.query(`select origin from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2 order by 1`, [W.WB, fp])).rows).toEqual([{ origin: "connected" }, { origin: "selected_reference" }]);
+    expect(refs.ok && refs.data.map((v) => v.id)).toEqual([ref.data.id]);
   });
 
-  it("a post first saved from its published details, whose file turns out to be one the brand already holds, is updated and counted once", async () => {
+  it("a post saved from its published details, then found to hold a file the brand already has, stays updatable and the file stays counted once through every later save", async () => {
     const fp = "TESTfp-late-0123456789";
-    const upload = await saveVideo(brand(U.B, W.WB), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
-    const post = await saveVideo(brand(U.B, W.WB), video("TEST-late-ig", { availability: unseen, metrics: { views: 900 }, metricsAt: NOW }));
+    const b = brand(U.B, W.WB);
+    const count = async () => { const r = await evidenceVideos(b); if (!r.ok) throw new Error("setup"); return r.data.filter((v) => v.fingerprint === fp || v.sourceRef === "TEST-late-ig").map((v) => v.sourceRef); };
+    const upload = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
+    const post = await saveVideo(b, video("TEST-late-ig", { availability: unseen, metrics: { views: 900 }, metricsAt: NOW }));
     if (!upload.ok || !post.ok) throw new Error("setup");
-    expect(post.data.duplicate).toBe(false);
-    // The post's file is read: it is the upload's file.
-    const read = await saveVideo(brand(U.B, W.WB), video("TEST-late-ig", { fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, metrics: { views: 1200 }, metricsAt: NOW }));
+    // Before its file is read the post cannot be known to be the same video: both count.
+    expect(await count()).toHaveLength(2);
+    // The post's file is read: it is the upload's file. The caller gets the row it saved, updated.
+    const read = await saveVideo(b, video("TEST-late-ig", { fingerprint: fp, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, metrics: { views: 1200 }, metricsAt: NOW }));
     if (!read.ok) throw new Error("setup");
-    // The caller gets the row it saved, updated, and is told which row counts for the file.
-    expect(read.data.id).toBe(post.data.id);
-    expect(read.data.sourceRef).toBe("TEST-late-ig");
-    expect(read.data.analysisStatus).toBe("completed");
-    expect(read.data.metrics.views).toBe(1200);
-    expect(read.data.duplicate).toBe(true);
-    expect(read.data.duplicateOf).toBe(upload.data.id);
-    expect(read.data.canonicalId).toBe(upload.data.id);
-    expect(read.data.fingerprint).toBeNull();
-    // Later saves of the post keep working, and it stays pointed at the holder.
-    const later = await saveVideo(brand(U.B, W.WB), video("TEST-late-ig", { fingerprint: fp, analysisStatus: "completed", analysisVersion: 2, analyzedAt: NOW, metrics: { views: 1500 }, metricsAt: NOW }));
-    expect(later.ok && later.data.metrics.views).toBe(1500);
-    expect(later.ok && later.data.duplicateOf).toBe(upload.data.id);
-    // Counted once: the list holds the file's row, not the post that duplicates it, unless asked.
-    const counted = await listVideos(brand(U.B, W.WB), { origin: "connected" });
-    expect(counted.ok && counted.data.some((x) => x.id === post.data.id)).toBe(false);
-    const all = await listVideos(brand(U.B, W.WB), { includeDuplicates: true });
-    expect(all.ok && all.data.some((x) => x.id === post.data.id)).toBe(true);
-    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2`, [W.WB, fp])).rows).toHaveLength(1);
-    // The holder is removed: the post is no longer anyone's duplicate, and its next save takes the file.
-    await removeVideo(brand(U.B, W.WB), upload.data.id);
-    const freed = await saveVideo(brand(U.B, W.WB), video("TEST-late-ig", { fingerprint: fp, analysisStatus: "completed", analysisVersion: 2, analyzedAt: NOW }));
-    expect(freed.ok && freed.data.duplicate).toBe(false);
-    expect(freed.ok && freed.data.fingerprint).toBe(fp);
-    expect(freed.ok && freed.data.duplicateOf).toBeNull();
+    expect([read.data.id, read.data.sourceRef, read.data.analysisStatus, read.data.metrics.views, read.data.fingerprint]).toEqual([post.data.id, "TEST-late-ig", "completed", 1200, fp]);
+    expect(read.data.sameFile.sameClass).toEqual([upload.data.id]);
+    expect(await count()).toEqual(["upload:" + fp]);
+    // The reviewer's case: a later save that carries only new numbers, no fingerprint. Still one.
+    const refresh = await saveVideo(b, video("TEST-late-ig", { metrics: { views: 5 }, metricsAt: NOW }));
+    expect(refresh.ok && refresh.data.fingerprint).toBe(fp);
+    expect(refresh.ok && refresh.data.metrics.views).toBe(5);
+    expect(await count()).toEqual(["upload:" + fp]);
+    // The first holder is removed, then a third copy of the file arrives: still one.
+    await removeVideo(b, upload.data.id);
+    expect(await count()).toEqual(["TEST-late-ig"]);
+    const third = await saveVideo(b, video("upload:third-" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    expect(third.ok && third.data.sameFile.sameClass).toEqual([post.data.id]);
+    expect(await count()).toEqual(["TEST-late-ig"]);
+    // Every post is still there as a row.
+    const all = await listVideos(b);
+    expect(all.ok && all.data.filter((v) => v.fingerprint === fp && v.origin !== "selected_reference").map((v) => v.sourceRef).sort()).toEqual(["TEST-late-ig", "upload:third-" + fp]);
+  });
+
+  it("excluding any post of a file takes the file out, whichever post it came from", async () => {
+    const fp = "TESTfp-excl-0123456789";
+    const b = brand(U.B, W.WB, U.B);
+    const a = await saveVideo(b, video("TEST-excl-a", { fingerprint: fp }));
+    const c = await saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
+    if (!a.ok || !c.ok) throw new Error("setup");
+    await setVideoExcluded(b, c.data.id, true);
+    const counted = await evidenceVideos(b);
+    expect(counted.ok && counted.data.some((v) => v.fingerprint === fp)).toBe(false);
+    await setVideoExcluded(b, c.data.id, false);
+    const back = await evidenceVideos(b);
+    expect(back.ok && back.data.filter((v) => v.fingerprint === fp).map((v) => v.id)).toEqual([a.data.id]);
   });
 
   it("a later save that does not know the file never erases the stored fingerprint", async () => {
@@ -350,32 +372,26 @@ describe("studying a video once", () => {
     const first = await saveVideo(brand(U.B, W.WB), video("TEST-keep", { fingerprint: fp }));
     const second = await saveVideo(brand(U.B, W.WB), video("TEST-keep", { label: "TEST keep, saved again" }));
     expect(first.ok && second.ok && second.data.fingerprint).toBe(fp);
-    // So the same file under another post is still recognised.
-    const dup = await saveVideo(brand(U.B, W.WB), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp }));
-    expect(dup.ok && dup.data.duplicate).toBe(true);
-    expect(dup.ok && first.ok && dup.data.canonicalId).toBe(first.ok ? first.data.id : "");
+    expect((await db.query(`select fingerprint from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-keep'`, [W.WB])).rows).toEqual([{ fingerprint: fp }]);
   });
 
-  it("a row is never its own duplicate", async () => {
-    await expect(db.query(`update public.editing_dna_videos set duplicate_of = id where source_ref = 'TEST-keep'`)).rejects.toThrow(/duplicate_check/);
-  });
-
-  it("two saves of the same video arriving together leave one row and no error", async () => {
+  it("two saves of the same post arriving together leave one row and no error", async () => {
     const both = await Promise.all([saveVideo(brand(U.B, W.WB), video("TEST-race")), saveVideo(brand(U.B, W.WB), video("TEST-race", { label: "TEST race again" }))]);
     expect(both.every((r) => r.ok)).toBe(true);
     expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-race'`, [W.WB])).rows).toHaveLength(1);
   });
 
-  it("the same file arriving together under two posts is stored once: the database refuses the second", async () => {
+  it("the same file arriving together under two posts is two rows and still one piece of evidence", async () => {
     const fp = "TESTfp-race-0123456789";
+    const b = brand(U.B, W.WB);
     const both = await Promise.all([
-      saveVideo(brand(U.B, W.WB), video("TEST-race-a", { fingerprint: fp })),
-      saveVideo(brand(U.B, W.WB), video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp })),
+      saveVideo(b, video("TEST-race-a", { fingerprint: fp })),
+      saveVideo(b, video("upload:" + fp, { origin: "own_upload", platform: null, fingerprint: fp })),
     ]);
     expect(both.every((r) => r.ok)).toBe(true);
-    expect(both.filter((r) => r.ok && r.data.duplicate)).toHaveLength(1);
-    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2`, [W.WB, fp])).rows).toHaveLength(1);
-    await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, fingerprint) values ($1, $2, 'own_upload', 'TEST-race-c', $3)`, [W.WB, U.B, fp])).rejects.toThrow(/editing_dna_videos_file_idx/);
+    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and fingerprint = $2`, [W.WB, fp])).rows).toHaveLength(2);
+    const counted = await evidenceVideos(b);
+    expect(counted.ok && counted.data.filter((v) => v.fingerprint === fp)).toHaveLength(1);
   });
 
   it("a customer's reference is kept apart from the brand's own videos", async () => {
@@ -395,9 +411,9 @@ describe("excluding a video", () => {
     expect((await setVideoExcluded(brand(U.O, W.W1), v.data.id, true)).ok).toBe(false);
     const ex = await setVideoExcluded(brand(U.O, W.W1, U.AD), v.data.id, true, new Date(NOW));
     expect(ex.ok && ex.data.excludedBy).toBe(U.AD);
-    const listed = await listVideos(brand(U.O, W.W1));
+    const listed = await evidenceVideos(brand(U.O, W.W1));
     expect(listed.ok && listed.data.some((x) => x.id === v.data.id)).toBe(false);
-    const all = await listVideos(brand(U.O, W.W1), { includeExcluded: true });
+    const all = await listVideos(brand(U.O, W.W1));
     expect(all.ok && all.data.find((x) => x.id === v.data.id)?.measurements.durationSec).toBe(9);
     // A later analysis run saves the same post again: it stays excluded.
     const resaved = await saveVideo(brand(U.O, W.W1), video("TEST-ex", { analysisStatus: "completed", analysisVersion: 2, analyzedAt: NOW }));
@@ -662,7 +678,7 @@ describe("nothing existing changes", () => {
     expect(looped.every((t) => OWN.includes(t))).toBe(true);
     // The functions it defines are its own.
     const fns = Array.from(sql.matchAll(/create\s+or\s+replace\s+function\s+public\.([a-z_]+)/gi)).map((m) => m[1]).sort();
-    expect(fns).toEqual(["socia_dna_add_cost", "socia_dna_audio_ok", "socia_dna_cost_values_ok", "socia_dna_guard", "socia_dna_profile_cost_ok", "socia_dna_video_claims_ok"]);
+    expect(fns).toEqual(["socia_dna_add_cost", "socia_dna_audio_ok", "socia_dna_cost_values_ok", "socia_dna_guard", "socia_dna_metrics_ok", "socia_dna_profile_cost_ok", "socia_dna_video_claims_ok"]);
   });
 
   it("the service role keeps full use of both tables", async () => {
