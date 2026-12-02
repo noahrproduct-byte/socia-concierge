@@ -207,6 +207,9 @@ describe("kinds of video", () => {
     expect(s.chosen).toHaveLength(15);
     expect(withReason(s, "format_variety")).toHaveLength(15);
     expect(s.notes.join(" ")).toMatch(/There was no room for every kind of video: 5 kinds are not in this sample \(TEST kind 15, TEST kind 16, TEST kind 17, TEST kind 18, TEST kind 19\)/);
+    // Equally common kinds are taken in name order, so which ones miss out does not depend on the order the videos arrive in.
+    for (const seed of [3, 11, 404]) expect(sampleVideos(shuffled(all, seed)), `shuffle ${seed}`).toEqual(s);
+    expect(sampleVideos([...all].reverse())).toEqual(s);
   });
 
   it("favourites come before kinds: a kind that did not fit after them is named", () => {
