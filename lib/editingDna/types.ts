@@ -190,6 +190,18 @@ export function unseenIssues(v: { availability: Availability; characteristics?: 
   return out;
 }
 
+/**
+ * What listing a video for study may say about the post's numbers
+ * (./samplePlan.ts). They are the listing's own notes on a row: a later
+ * listing replaces them, and reading the file keeps them beside what the
+ * reading found.
+ */
+export const LISTING_NOTES = {
+  classNumberNotKept: "This post's class against its platform's usual came from a number that is not kept on this row.",
+  noNumbersDate: "The platform's numbers for this post came with no date they were read on, so they are not kept.",
+} as const;
+export const isListingNote = (text: string): boolean => (Object.values(LISTING_NOTES) as string[]).includes(text);
+
 export const dnaVideoInput = z.object({
   origin: z.enum(VIDEO_ORIGINS),
   platform: z.enum(PLATFORMS).nullable().default(null),

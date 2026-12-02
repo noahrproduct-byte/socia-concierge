@@ -261,8 +261,53 @@ Known limits of this part:
   be read as one; the ids in use today do not overlap.
 - Style variety is not sampled: nothing measures a video's style before it is studied.
 
+## Reading a video's file
+
+`lib/editingDna/readFile.ts` fetches one video's file and measures it, with the tools the existing Reels read
+already uses. No model is asked anything.
+
+- Fetched only from an address it may read (by default Instagram's own hosts), with no redirect followed, at most
+  40 MB, never held whole when larger. The file lives in a private temporary folder for the length of the call and
+  is removed before it returns.
+- Measured: the content fingerprint, the length, the frame's size and rate (a file stored sideways is given as it
+  is shown), where the picture cuts and so the shot lengths, whether there is a sound track, and the share of the
+  sound that is silence.
+- Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
+  so they are not written into the measured numbers. Every reading says so.
+- The share of silence is of the whole sound or it is absent: sound longer than 300 seconds, or sound that could
+  not be read, gives no share. A scan of the picture that does not finish in 60 seconds gives no cuts. Either makes
+  the reading `partial` and says why.
+- A file that cannot be fetched, is too large, or holds no picture is a plain refusal with its reason. Nothing
+  throws.
+- What it cost is measured, not estimated: seconds of work and bytes fetched. No dollar figure is made from them.
+
+The fingerprint is worked out exactly as the browser works it out for an upload (`lib/editingDna/fingerprint.ts`,
+held against the browser's function in a test), so the same file reached as an Instagram post and as an upload is
+recognised as one file.
+
+`saveReading` in the store keeps a reading on the row the video already has. It writes the analysis status and
+version, when the file was read, the fingerprint, what SOCIA had of the file, the measurements, what could not be
+measured, and the cost, added to the row's own. It touches nothing else: the customer's marks, the kind, the
+sample's reasons and the post's numbers stay. It writes only if the row is still the version it read, trying four
+times, so a mark set while a file is being read is kept and a cost is never counted twice. `saveReadFailure`
+records a file that could not be read; a row that was already read keeps its reading.
+
+A row's limitations have two authors. The listing writes its own notes about the post's numbers; a reading writes
+what it could not measure. Each replaces only its own, so neither loses the other's.
+
+Known limits of this part:
+
+- It has never read a real Instagram file. The tests read clips made from test patterns with the same ffmpeg the
+  product ships.
+- No job runs it and no route ships ffmpeg for it yet (`next.config.mjs` lists the routes that do), so nothing in
+  the product calls it.
+- Uploads are not read: there is no upload route for a brand's own videos or references yet.
+- The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
+  size with a slightly different threshold. The two can count cuts differently for the same file.
+
 ## Not built yet
 
-The analysis job, pattern aggregation, the confidence rule for one brand's own videos, format-specific
-preferences, the routes and the screen, the editor integration, and feedback recording. The acceptance tracker
+The analysis job that runs the reading over a sample with real progress, anything a model describes or interprets,
+pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
+the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

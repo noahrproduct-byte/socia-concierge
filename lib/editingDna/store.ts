@@ -7,10 +7,10 @@
 // id. Nothing here calls a model or fetches a video.
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
-import { countedOnce, countedRead, sameFile } from "./evidence";
+import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 import {
-  accessOf, analysisProgress, cost as costSchema, dnaVideoInput, samplingRecord,
-  type AnalysisProgress, type Cost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
+  LISTING_NOTES, accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
+  type AnalysisProgress, type Cost, type Measurements, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
 const fail = (code: StoreError["code"], error: string): StoreError => ({ ok: false, code, error });
@@ -314,8 +314,9 @@ export const LISTING_BUSY = "This video was being changed at the same moment. No
  * and only refreshed as below. It is never replaced.
  *
  * A post the brand already has a row for keeps its analysis, its measurements,
- * its observations, its limitations, its cost, its exclusion, its fingerprint
- * and what SOCIA could reach of it. Refreshed: the post's link, date and label
+ * its observations, what a reading said it could not measure, its cost, its
+ * exclusion, its fingerprint and what SOCIA could reach of it. Refreshed: the
+ * listing's own notes about the post's numbers (types.ts LISTING_NOTES), the post's link, date and label
  * (only when the listing brings one), its numbers and their date (only when
  * the listing brings some), its class against its platform's usual, and why
  * the sample took it.
@@ -363,9 +364,14 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
     }
     const had = toVideo(found.data);
     const reasons = Array.from(new Set([...had.sampleReasons.filter(isCustomerMark), ...fromSample]));
+    // The listing's notes about the post's numbers are its own: this listing's replace the last one's, and what a
+    // reading said stays. "Not kept" is said only when the row really holds no numbers after this write.
+    const keepsNumbers = Object.keys(v.metrics).length > 0 || Object.keys(had.metrics).length > 0;
+    const notes = v.limitations.filter(isListingNote).filter((n) => !(keepsNumbers && n === LISTING_NOTES.noNumbersDate));
+    const limitations = Array.from(new Set([...had.limitations.filter((n) => !isListingNote(n)), ...notes])).slice(0, 20);
     const patch: Record<string, unknown> = {
       permalink: v.permalink ?? had.permalink, published_at: v.publishedAt ?? had.publishedAt, label: v.label ?? had.label,
-      sample_reasons: reasons, performance: v.performance,
+      sample_reasons: reasons, performance: v.performance, limitations,
       ...(Object.keys(v.metrics).length ? { metrics: v.metrics, metrics_at: v.metricsAt } : {}),
       ...(had.formatBasis === "customer" ? {} : { format: v.format, format_basis: v.formatBasis }),
     };
@@ -378,6 +384,124 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
 }
 
 const isCustomerMark = (r: string): boolean => r === "customer_favorite" || r === "customer_added";
+
+// ---------------------------------------------------------------------------
+// What was read from a video's file
+// ---------------------------------------------------------------------------
+
+export const ROW_BUSY = "This video was being changed at the same moment. Nothing was overwritten; save the reading again.";
+
+/** What reading a video's file found (lib/editingDna/readFile.ts), ready to keep. */
+export type ReadingInput = {
+  /** completed: everything the reader measures was measured. partial: the file was read, and some of it could not be. */
+  status: "completed" | "partial";
+  /** The file's content fingerprint. */
+  fingerprint: string;
+  /** What SOCIA really had of the file. */
+  had: { footage: boolean; audio: boolean };
+  measurements: Measurements;
+  limitations: string[];
+  /** What this reading cost, measured. It is added to what the row already holds. */
+  cost: Cost;
+  /** The version of the reader, so a later, better reader can tell which rows it has not seen. */
+  analysisVersion: number;
+  /** When the file was read. */
+  at: string;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const asInput = (v: DnaVideo): any => ({
+  origin: v.origin, platform: v.platform, sourceRef: v.sourceRef, fingerprint: v.fingerprint, permalink: v.permalink, publishedAt: v.publishedAt, label: v.label,
+  availability: v.availability, sampleReasons: v.sampleReasons, metrics: v.metrics, metricsAt: v.metricsAt, performance: v.performance, format: v.format,
+  formatBasis: v.formatBasis, analysisStatus: v.analysisStatus, analysisVersion: v.analysisVersion, analyzedAt: v.analyzedAt, measurements: v.measurements,
+  characteristics: v.characteristics, observations: v.observations, limitations: v.limitations, cost: v.cost, isSynthetic: v.isSynthetic,
+});
+
+/**
+ * Keeps what was read from a video's file, on the row that video already has.
+ * Written: the analysis status and version, when it was read, the fingerprint,
+ * what SOCIA had of the file (footage, sound), the measurements, what the
+ * reading could not measure (the listing's own notes about the post's numbers
+ * are kept beside it), and the cost, which is added to the row's own. Nothing else is
+ * touched: the customer's marks (favourite, added, excluded), the kind and who
+ * named it, why the sample took it, the post's numbers, link, date and label,
+ * and any characteristic or observation already on the row all stay.
+ *
+ * The row as it would be after the write must pass the same schema as any
+ * save, so a reading cannot leave a row claiming something it could not have
+ * (a row holding heard observations, read again with no sound, is refused).
+ * Written only if the row is still the version that was read; if it changed
+ * in between it is read again, a few times, then given up with nothing
+ * overwritten and no cost lost or counted twice.
+ */
+export async function saveReading(ctx: BrandCtx, id: string, reading: ReadingInput): Promise<StoreResult<SavedVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const runCost = costSchema.safeParse(reading.cost);
+  if (!runCost.success) return fail("invalid", zodMessage(runCost.error));
+  if (reading.had.footage !== true) return fail("invalid", "A reading is of a file SOCIA had the picture of. A file it could not read is recorded as a failure, not as a reading.");
+  const scope = () => ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await scope().eq("id", id).maybeSingle();
+    if (found.error) return dbError(found.error);
+    if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
+    const had = toVideo(found.data);
+    const parsed = dnaVideoInput.safeParse({
+      ...asInput(had),
+      analysisStatus: reading.status, analysisVersion: reading.analysisVersion, analyzedAt: reading.at, fingerprint: reading.fingerprint,
+      availability: { ...had.availability, footage: reading.had.footage, audio: reading.had.audio },
+      measurements: reading.measurements, cost: addCost(had.cost, runCost.data),
+      // What the listing said about the post's numbers stays; what an earlier reading said is replaced by this one.
+      limitations: Array.from(new Set([...had.limitations.filter(isListingNote), ...reading.limitations])).slice(0, 20),
+    });
+    if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
+    const v = parsed.data;
+    const { data, error } = await ctx.client.from("editing_dna_videos")
+      .update({
+        analysis_status: v.analysisStatus, analysis_version: v.analysisVersion, analyzed_at: v.analyzedAt, fingerprint: v.fingerprint,
+        availability: v.availability, access: accessOf(v.availability), measurements: v.measurements, limitations: v.limitations, cost: v.cost,
+      })
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (!data) continue;
+    const saved = toVideo(data);
+    const others = await scope().eq("fingerprint", saved.fingerprint!).limit(50);
+    if (others.error) return dbError(others.error);
+    return { ok: true, data: { ...saved, created: false, sameFile: sameFile(saved, (others.data ?? []).map(toVideo)) } };
+  }
+  return fail("db", ROW_BUSY);
+}
+
+/**
+ * Records that a video's file could not be read. `unavailable`: there is no
+ * file SOCIA may fetch. `failed`: there was one and reading it went wrong.
+ * A row that was already read keeps its reading untouched: a later failure
+ * does not erase what an earlier read found, and `kept` says so. Otherwise
+ * only the status and the reason are written (the reason replaces what an
+ * earlier failure said; the listing's notes about the post's numbers stay),
+ * plus any measured cost of the try.
+ */
+export async function saveReadFailure(ctx: BrandCtx, id: string, failure: { status: "failed" | "unavailable"; reason: string; cost?: Cost }): Promise<StoreResult<DnaVideo & { kept: boolean }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const reason = failure.reason.trim().slice(0, 300);
+  if (!reason) return fail("invalid", "A reading that failed says why.");
+  const runCost = costSchema.safeParse(failure.cost ?? {});
+  if (!runCost.success) return fail("invalid", zodMessage(runCost.error));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("id", id).maybeSingle();
+    if (found.error) return dbError(found.error);
+    if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
+    const had = toVideo(found.data);
+    if (wasRead(had)) return { ok: true, data: { ...had, kept: true } };
+    const { data, error } = await ctx.client.from("editing_dna_videos")
+      .update({ analysis_status: failure.status, limitations: [...had.limitations.filter(isListingNote), reason], cost: addCost(had.cost, runCost.data) })
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (data) return { ok: true, data: { ...toVideo(data), kept: false } };
+  }
+  return fail("db", ROW_BUSY);
+}
 
 export type VideoFilter = { origin?: VideoOrigin };
 

@@ -20,7 +20,7 @@ import type { Platform } from "@/lib/editingKnowledge/style";
 import { candidatesFromInstagram, candidatesFromPublished, type PublishedPost } from "./candidates";
 import { formatNames, formatsByVideo } from "./formats";
 import { sampleVideos, samplingRecordOf, type Sample, type SampleCandidate, type SamplingConfig } from "./sampling";
-import { isReference, type DnaVideo, type DnaVideoInput, type SamplingRecord } from "./types";
+import { LISTING_NOTES, isReference, type DnaVideo, type DnaVideoInput, type SamplingRecord } from "./types";
 
 export type SampleSources = {
   /**
@@ -52,8 +52,8 @@ export type SamplePlan = {
   retrieved: Partial<Record<Platform, number>>;
 };
 
-export const CLASS_NUMBER_NOT_KEPT = "This post's class against its platform's usual came from a number that is not kept on this row.";
-export const NO_NUMBERS_DATE = "The platform's numbers for this post came with no date they were read on, so they are not kept.";
+export const CLASS_NUMBER_NOT_KEPT = LISTING_NOTES.classNumberNotKept;
+export const NO_NUMBERS_DATE = LISTING_NOTES.noNumbersDate;
 
 /**
  * The sample for a brand, and the rows to list. Pure: the same sources give
