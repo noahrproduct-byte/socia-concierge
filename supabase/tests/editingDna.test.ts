@@ -590,7 +590,7 @@ describe("keeping what was read from a video's file", () => {
   const b = () => brand(U.B, ws, U.B);
   const fp = "a".repeat(64);
   const reading = (over: Partial<ReadingInput> = {}): ReadingInput => ({
-    status: "completed", fingerprint: fp, had: { footage: true, audio: true }, measurements: { durationSec: 12, width: 1080, height: 1920, aspect: "9:16", fps: 30, cutTimes: [3, 7], cuts: 2, hasAudio: true, silenceShare: 0.2 },
+    status: "completed", fingerprint: fp, had: { footage: true, audio: true }, measurements: { durationSec: 12, width: 1080, height: 1920, aspect: "9:16", fps: 30, cutTimes: [3, 7], cuts: 2, avgShotSec: 4, medianShotSec: 4, openingShotSec: 3, hasAudio: true, silenceShare: 0.2 },
     limitations: ["TEST cuts are found where the picture changes sharply"], cost: { seconds: 2.5, bytes: 4000 }, analysisVersion: 1, at: NOW, ...over,
   });
   const planned = async (ref: string) => {
@@ -640,6 +640,13 @@ describe("keeping what was read from a video's file", () => {
     for (const bad of [
       reading({ had: { footage: false, audio: false } }),
       reading({ had: { footage: false, audio: false }, measurements: { durationSec: 12 } }),
+      // "completed" is only for a whole reading: not for one with nothing measured, no shot lengths, a partial scan or no share of silence.
+      reading({ measurements: {} }),
+      reading({ measurements: { durationSec: 12, cutTimes: [3], cuts: 1, hasAudio: false } }),
+      reading({ measurements: { durationSec: 12, cutTimes: [3], cuts: 1, avgShotSec: 3, cutScanSec: 6, hasAudio: false } }),
+      reading({ measurements: { durationSec: 12, cutTimes: [3], cuts: 1, avgShotSec: 6, hasAudio: true } }),
+      // More limitations than a row holds are refused, not cut.
+      reading({ limitations: Array.from({ length: 21 }, (_, i) => `TEST limitation ${i}`) }),
       reading({ measurements: { fps: 1000 } as never }),
       reading({ fingerprint: "short" }),
       reading({ cost: { seconds: -1 } }),
@@ -651,6 +658,31 @@ describe("keeping what was read from a video's file", () => {
       if (!r.ok) expect(r.code).toBe("invalid");
     }
     expect(await getVideo(b(), row.id)).toEqual(before);
+    // The same measurements are kept when they are called what they are.
+    expect((await saveReading(b(), row.id, reading({ status: "partial", fingerprint: "9".repeat(64), measurements: { durationSec: 12, cutTimes: [3], cuts: 1, hasAudio: false } }))).ok).toBe(true);
+  });
+
+  it("what was described of one file does not stay on the row when a different file is read under the same post", async () => {
+    const seenIt = { characteristics: { captions: { placement: { slot: "bottom" as const } } }, observations: [{ fromSec: 0, toSec: 2, kind: "shot" as const, text: "TEST opening shot", basis: "described" as const }] };
+    const row = await saveVideo(b(), video("TEST-read-file", { fingerprint: "7".repeat(64), analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, ...seenIt, sampleReasons: ["customer_favorite"] }));
+    if (!row.ok) throw new Error(row.error);
+    // The same file read again: the description stays.
+    const same = await saveReading(b(), row.data.id, reading({ fingerprint: "7".repeat(64) }));
+    expect(same.ok && [same.data.observations.length, Object.keys(same.data.characteristics)]).toEqual([1, ["captions"]]);
+    // A different file: the description was of the old one and goes; the customer's mark stays.
+    const other = await saveReading(b(), row.data.id, reading({ fingerprint: "8".repeat(64) }));
+    if (!other.ok) throw new Error(other.error);
+    expect([other.data.fingerprint, other.data.observations, other.data.characteristics, other.data.sampleReasons]).toEqual(["8".repeat(64), [], {}, ["customer_favorite"]]);
+  });
+
+  it("never reports another brand's rows as holding the same file", async () => {
+    const shared = "6".repeat(64);
+    const theirs = await saveVideo(brand(U.A, W.WA), video("TEST-read-theirs", { fingerprint: shared }));
+    const mineOther = await saveVideo(brand(U.B, W.WB), video("TEST-read-other-brand", { fingerprint: shared }));
+    expect(theirs.ok && mineOther.ok).toBe(true);
+    const row = await planned("TEST-read-10");
+    const saved = await saveReading(b(), row.id, reading({ fingerprint: shared }));
+    expect(saved.ok && saved.data.sameFile).toEqual({ sameClass: [], otherClass: [] });
   });
 
   it("one brand cannot save a reading on another brand's video, the same owner's other brand included", async () => {
@@ -696,6 +728,14 @@ describe("keeping what was read from a video's file", () => {
     expect(dated.ok && dated.data.limitations).toEqual(["TEST second reading"]);
     const stale = await listVideoForStudy(b(), video("TEST-read-8", { availability: unseen, limitations: [LISTING_NOTES.noNumbersDate, "TEST not a listing note"] }));
     expect(stale.ok && [stale.data.limitations, stale.data.metrics]).toEqual([["TEST second reading"], { views: 4 }]);
+    // A row that holds dated numbers is not re-classed from numbers a listing does not bring: numbers, class and notes stay together.
+    const kept = await listVideoForStudy(b(), video("TEST-read-8", { availability: unseen, performance: "outperformer", limitations: [LISTING_NOTES.noNumbersDate] }));
+    expect(kept.ok && [kept.data.metrics, kept.data.metricsAt, kept.data.performance, kept.data.limitations]).toEqual([{ views: 4 }, NOW, "unknown", ["TEST second reading"]]);
+    // A new row: only the listing's own notes are written, and none beside numbers.
+    const fresh = await listVideoForStudy(b(), video("TEST-read-8b", { availability: unseen, metrics: { views: 5 }, metricsAt: NOW, limitations: [LISTING_NOTES.noNumbersDate, "The file has no sound track."] }));
+    expect(fresh.ok && fresh.data.limitations).toEqual([]);
+    const bare = await listVideoForStudy(b(), video("TEST-read-8c", { availability: unseen, limitations: [LISTING_NOTES.classNumberNotKept, "The file has no sound track.", LISTING_NOTES.classNumberNotKept] }));
+    expect(bare.ok && bare.data.limitations).toEqual([LISTING_NOTES.classNumberNotKept]);
     // A failed read keeps the listing's note too.
     const other = await listVideoForStudy(b(), video("TEST-read-9", { availability: unseen, limitations: [LISTING_NOTES.noNumbersDate] }));
     if (!other.ok) throw new Error(other.error);
@@ -716,6 +756,20 @@ describe("keeping what was read from a video's file", () => {
     const later = await saveReadFailure(b(), row.id, { status: "failed", reason: "TEST the file could not be fetched" });
     if (!later.ok) throw new Error(later.error);
     expect([later.data.kept, later.data.analysisStatus, later.data.measurements.cuts, later.data.limitations]).toEqual([true, "completed", 2, ["TEST cuts are found where the picture changes sharply"]]);
+    // What a failed try cost is counted even though the reading is kept: 0.4 (first failure) + 2.5 (the reading) + 5.
+    const costly = await saveReadFailure(b(), row.id, { status: "failed", reason: "TEST too large", cost: { seconds: 5, bytes: 999 } });
+    expect(costly.ok && [costly.data.kept, costly.data.cost, costly.data.analysisStatus]).toEqual([true, { seconds: 7.9, bytes: 4999 }, "completed"]);
+    // And once only, when the row changes under it; on a row never read, a write in between does not lose the failure.
+    const bump = (id: string) => () => db.query(`update public.editing_dna_videos set label = 'TEST changed' where id = $1`, [id]);
+    const raced = await saveReadFailure({ ...b(), client: interleaved("update", bump(row.id)) }, row.id, { status: "failed", reason: "TEST again", cost: { seconds: 1 } });
+    expect(raced.ok && [raced.data.cost, raced.data.label]).toEqual([{ seconds: 8.9, bytes: 4999 }, "TEST changed"]);
+    const unread = await planned("TEST-read-7b");
+    const racedNew = await saveReadFailure({ ...b(), client: interleaved("update", bump(unread.id)) }, unread.id, { status: "failed", reason: "TEST could not be fetched", cost: { seconds: 1 } });
+    expect(racedNew.ok && [racedNew.data.kept, racedNew.data.analysisStatus, racedNew.data.limitations, racedNew.data.cost, racedNew.data.label]).toEqual([false, "failed", ["TEST could not be fetched"], { seconds: 1 }, "TEST changed"]);
+    let n = 0;
+    const always = () => db.query(`update public.editing_dna_videos set label = $2 where id = $1`, [unread.id, `TEST busy ${++n}`]);
+    const busy = await saveReadFailure({ ...b(), client: interleaved("update", always, 99) }, unread.id, { status: "failed", reason: "TEST", cost: { seconds: 1 } });
+    expect(!busy.ok && busy.error).toBe(ROW_BUSY);
     expect((await saveReadFailure(b(), "99999999-9999-4000-8000-000000000000", { status: "failed", reason: "TEST" })).ok).toBe(false);
     await db.query(`delete from public.workspaces where id = $1`, [ws]);
   });
@@ -952,6 +1006,11 @@ describe("the profile", () => {
     for (const w of weak) expect((await createPreference(owner, w, "TEST")).ok, w.name).toBe(true);
     await db.query(`insert into public.studio_projects (id, user_id, workspace_id, name) values ('99999999-2222-4000-8000-00000000000d', $1, $2, 'TEST project') on conflict do nothing`, [U.B, ws]).catch(() => null);
     expect((await createPreference(owner, { ...base, name: "TEST one project", kind: "temporary", confidence: "confirmed", source: "TEST this video only", projectId: "99999999-2222-4000-8000-00000000000d" }, "TEST")).ok).toBe(true);
+    // The store refuses a stated choice that names a project, and so does the database: the one-project filter in the
+    // confirmation is a second line, which only a row no writer can make would reach.
+    const scoped = await createPreference(owner, { ...base, name: "TEST chosen for one project", kind: "explicit", confidence: "confirmed", source: "TEST customer choice", projectId: "99999999-2222-4000-8000-00000000000d" } as never, "TEST");
+    expect(scoped.ok).toBe(false);
+    expect((await refused(db, { role: "service_role" }, `update public.editing_preferences set kind = 'explicit' where workspace_id = '${ws}' and name = 'TEST one project'`)).refused).toBe(true);
     const r = await confirmProfile(brand(U.B, ws, U.B));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe(NOTHING_TO_CONFIRM);

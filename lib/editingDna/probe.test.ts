@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { probeFrom } from "./probe";
+import { lastTime, probeFrom } from "./probe";
 
 const INPUT = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/TEST/video':
   Metadata:
@@ -50,5 +50,13 @@ describe("what ffmpeg says about a file it opened", () => {
     expect(probeFrom("TEST: No such file or directory\n")).toEqual({ durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null });
     expect(probeFrom("")).toMatchObject({ hasVideo: null, hasAudio: null });
     expect(probeFrom("Input #0, mov, from 'TEST':\n  Duration: 00:00:00.00, start: 0\n").durationSec).toBeNull();
+  });
+
+  it("the last position reached is the last one reported, and a negative or missing one is none", () => {
+    expect(lastTime("frame=    0 fps=0.0 q=-1.0 size=0kB time=-00:00:00.06 bitrate=N/A\rframe=  240 fps=0.0 q=-1.0 Lsize=N/A time=00:00:07.90 bitrate=N/A speed=8e+03x\n")).toBe(7.9);
+    expect(lastTime("time=00:00:03.50 x\rtime=01:02:03.25 y")).toBe(3723.25);
+    expect(lastTime("frame=0 time=00:00:05.00\rframe=0 time=-577014:32:22.77 bitrate=N/A")).toBeNull();
+    expect(lastTime("time=N/A")).toBeNull();
+    expect(lastTime("")).toBeNull();
   });
 });

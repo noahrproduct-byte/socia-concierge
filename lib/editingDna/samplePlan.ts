@@ -16,7 +16,7 @@
 
 import type { IgMediaItem } from "@/lib/instagramSync";
 import type { VisualFormat } from "@/lib/intel/reelReadCore";
-import type { Platform } from "@/lib/editingKnowledge/style";
+import { PLATFORMS, type Platform } from "@/lib/editingKnowledge/style";
 import { candidatesFromInstagram, candidatesFromPublished, type PublishedPost } from "./candidates";
 import { formatNames, formatsByVideo } from "./formats";
 import { sampleVideos, samplingRecordOf, type Sample, type SampleCandidate, type SamplingConfig } from "./sampling";
@@ -50,6 +50,8 @@ export type SamplePlan = {
   record: SamplingRecord;
   /** How many videos each platform offered, before anything was left out: the "Retrieving available videos" step's real count. */
   retrieved: Partial<Record<Platform, number>>;
+  /** Posts left out because another platform's post has the same id: which id, which platform's post was kept, which was left out. Also said in the sample's notes. */
+  sharedIds: { ref: string; kept: Platform | null; leftOut: Platform }[];
 };
 
 export const CLASS_NUMBER_NOT_KEPT = LISTING_NOTES.classNumberNotKept;
@@ -87,24 +89,32 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
   };
 
   const ig = src.instagram?.media ?? [];
+  // Platforms in one fixed order (Instagram, then the list's own order), so nothing below depends on the order
+  // the caller happened to pass them in.
+  const published = [...(src.published ?? [])].sort((x, y) => PLATFORMS.indexOf(x.platform) - PLATFORMS.indexOf(y.platform));
   const offered: SampleCandidate[] = [
     ...candidatesFromInstagram(ig, marks),
-    ...(src.published ?? []).flatMap((p) => candidatesFromPublished(p.platform, p.posts, marks)),
+    ...published.flatMap((p) => candidatesFromPublished(p.platform, p.posts, marks)),
   ];
   const retrieved: SamplePlan["retrieved"] = {};
   for (const c of offered) if (c.platform) retrieved[c.platform] = (retrieved[c.platform] ?? 0) + 1;
   // A brand's rows are told apart by the post's id, so an id two platforms both use can be one row only. It is taken
-  // from the first platform that offered it (Instagram first, then the others in the order given) and the other post
-  // is not sampled, so a row is never put together from two different posts. The ids in use today do not overlap.
+  // from the first platform in that order and the other platform's post is left out, by name, so a row is never put
+  // together from two different posts. The ids in use today do not overlap.
   const from = new Map<string, SampleCandidate["platform"]>();
-  for (const c of offered) if (!from.has(c.ref)) from.set(c.ref, c.platform);
+  const sharedIds: SamplePlan["sharedIds"] = [];
+  for (const c of offered) {
+    if (!from.has(c.ref)) from.set(c.ref, c.platform);
+    else if (from.get(c.ref) !== c.platform && c.platform && !sharedIds.some((x) => x.ref === c.ref && x.leftOut === c.platform)) sharedIds.push({ ref: c.ref, kept: from.get(c.ref)!, leftOut: c.platform });
+  }
   const candidates = offered.filter((c) => from.get(c.ref) === c.platform);
 
   const sample = sampleVideos(candidates, config);
+  if (sharedIds.length) sample.notes.push(`${sharedIds.length} post${sharedIds.length === 1 ? " was" : "s were"} left out because a post on another platform has the same id, and a brand's videos are told apart by that id (${sharedIds.slice(0, 5).map((x) => `${x.ref} on ${x.leftOut}`).join(", ")}${sharedIds.length > 5 ? ", and more" : ""}).`);
   const igById = new Map(ig.filter((m) => m.id).map((m) => [m.id!, m]));
   const igAt = validDate(src.instagram?.collectedAt);
   const pubById = new Map<string, { post: PublishedPost & { permalink?: string | null }; at: string | null }>();
-  for (const p of src.published ?? []) for (const x of p.posts) if (!pubById.has(`${p.platform}:${x.id}`)) pubById.set(`${p.platform}:${x.id}`, { post: x, at: validDate(p.collectedAt) });
+  for (const p of published) for (const x of p.posts) if (!pubById.has(`${p.platform}:${x.id}`)) pubById.set(`${p.platform}:${x.id}`, { post: x, at: validDate(p.collectedAt) });
   const candidateByRef = new Map(candidates.map((c) => [c.ref, c]));
 
   const videos: DnaVideoInput[] = sample.chosen.map((c) => {
@@ -137,7 +147,7 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
       limitations: has && !at ? [NO_NUMBERS_DATE] : !has && c.performance !== "unknown" ? [CLASS_NUMBER_NOT_KEPT] : [],
     };
   });
-  return { sample, videos, record: samplingRecordOf(sample), retrieved };
+  return { sample, videos, record: samplingRecordOf(sample), retrieved, sharedIds };
 }
 
 /** A whole number not below zero, which is what the store keeps as a platform's number. */

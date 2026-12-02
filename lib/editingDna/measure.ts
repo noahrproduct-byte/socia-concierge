@@ -26,7 +26,7 @@ export type RawMeasure = {
   scanSec?: number | null;
   /** Whether the file has a sound track; null when unknown. */
   hasAudio?: boolean | null;
-  /** Share of the length with speech, silence; null when not measured. */
+  /** Share of the video's length with speech, with silence; null when not measured over the whole video. */
   speechShare?: number | null;
   silenceShare?: number | null;
   musicPresent?: boolean | null;
@@ -127,4 +127,17 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
   // The store's schema has the last word. Whatever it would refuse is not kept, and the caller is told, not thrown at.
   const checked = measurements.safeParse(m);
   return checked.success ? { measurements: checked.data, limitations } : { measurements: {}, limitations: [...limitations, MEASURE_LIMITS.unrecorded] };
+}
+
+/**
+ * Whether a reading holds everything a file reading measures, over the whole
+ * video: the cuts and the shot lengths to the end of the file (so the length
+ * was known and the scan was not partial), and, unless the file has no sound
+ * track, the share of silence. The frame's size and rate are not part of it:
+ * a file may not state them. Anything less is a partial reading. Pure.
+ */
+export function wholeReading(m: Measurements): boolean {
+  const picture = m.cuts != null && m.avgShotSec != null && m.cutScanSec == null;
+  const sound = m.hasAudio === false || (m.hasAudio === true && m.silenceShare != null);
+  return picture && sound;
 }

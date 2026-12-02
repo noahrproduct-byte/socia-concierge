@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MEASURE_LIMITS, aspectOf, measurementsFrom } from "./measure";
+import { MEASURE_LIMITS, aspectOf, measurementsFrom, wholeReading } from "./measure";
 import { measurements } from "./types";
 
 describe("a video's measured numbers", () => {
@@ -127,5 +127,25 @@ describe("a video's measured numbers", () => {
     expect(aspectOf(1080, 1350)).toBe("4:5");
     expect(aspectOf(1000, 1000)).toBe("1:1");
     expect(aspectOf(1000, 700)).toBe("10:7");
+  });
+});
+
+describe("a whole reading", () => {
+  const whole = { durationSec: 10, cutTimes: [3], cuts: 1, avgShotSec: 5, medianShotSec: 5, openingShotSec: 3, hasAudio: true, silenceShare: 0.2 };
+  it("holds the cuts and shot lengths to the end of the file and, unless there is no sound, the share of silence", () => {
+    expect(wholeReading(whole)).toBe(true);
+    expect(wholeReading({ ...whole, hasAudio: false, silenceShare: undefined })).toBe(true);
+    // The frame's size and rate are not part of it.
+    expect(wholeReading({ ...whole, width: undefined, fps: undefined })).toBe(true);
+  });
+  it("is not whole when any of them is missing or the scan was partial", () => {
+    expect(wholeReading({})).toBe(false);
+    expect(wholeReading({ ...whole, cuts: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, avgShotSec: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, cutScanSec: 4 })).toBe(false);
+    expect(wholeReading({ ...whole, silenceShare: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, hasAudio: undefined, silenceShare: undefined })).toBe(false);
+    expect(wholeReading(measurementsFrom({ cutTimes: [1, 2] }).measurements)).toBe(false);
+    expect(wholeReading(measurementsFrom({ durationSec: 10, cutTimes: [3], hasAudio: false }).measurements)).toBe(true);
   });
 });

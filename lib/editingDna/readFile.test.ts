@@ -33,6 +33,15 @@ beforeAll(() => {
   make("cut.mp4", [...picture, "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]apad=whole_dur=4[a]", "-map", "[v]", "-map", "[a]", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   make("silent.mp4", [...picture, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   make("tone.m4a", ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac"]);
+  // The same picture with a sound track that stops after 0.3 s.
+  make("shortsound.mp4", [...picture, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // A larger file with its index at the front, then cut off part way, and one whose picture data is blanked.
+  make("big.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
+  made["cutoff.mp4"] = made["big.mp4"].slice(0, Math.floor(made["big.mp4"].byteLength * 0.45));
+  const blank = new Uint8Array(made["big.mp4"]);
+  const at = Buffer.from(blank).indexOf("mdat");
+  blank.fill(0, at + 8);
+  made["blank.mp4"] = blank;
 }, 60_000);
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
@@ -133,33 +142,122 @@ describe("reading a video's file", () => {
     const endless = (async () => new Response(new ReadableStream<Uint8Array>({ pull(c) { sent += 8_000_000; c.enqueue(new Uint8Array(8_000_000)); } }))) as unknown as typeof fetch;
     const streamed = await readVideoFile(URL_OK, { fetchImpl: endless, bin: "/TEST/none" });
     expect(!streamed.ok && streamed.reason).toBe("too_large");
+    // What arrived before it was refused is counted; nothing arrived for the one refused by its stated size.
+    if (!streamed.ok) expect(streamed.cost.bytes).toBeGreaterThan(READ_LIMITS.maxBytes);
+    if (!stated.ok) expect("bytes" in stated.cost).toBe(false);
     expect(sent).toBeLessThanOrEqual(READ_LIMITS.maxBytes + 16_000_000);
   });
 
-  it("a scan stopped part way gives no cut, though the log already holds some, and sound cut off at the limit gives no share", async () => {
-    const LOG = "Input #0, mov,mp4, from 'TEST':\n  Duration: N/A, start: 0.0\n  Stream #0:0: Video: h264, yuv420p, 1080x1920, 30 fps, 30 tbr\n  Stream #0:1: Audio: aac, 44100 Hz, mono\n[Parsed_showinfo_1 @ 0x1] n:0 pts:1 pts_time:2.5 duration:1\n[Parsed_showinfo_1 @ 0x1] n:1 pts:2 pts_time:6 duration:1\n";
-    // A steady tone for exactly as long as the reader listens: with no known length there may be more it did not hear.
-    const tone = (sec: number) => { const f = new Float32Array(sec * READ_LIMITS.rate); for (let i = 0; i < f.length; i++) f[i] = 0.3 * Math.sin(i / 6); return Buffer.from(f.buffer); };
-    const fake = (scanStopped: boolean, soundSec: number): NonNullable<Parameters<typeof readVideoFile>[1]>["exec"] =>
-      async (_bin, args) => (args.includes("f32le") ? { out: tone(soundSec), err: "", stopped: false } : { out: Buffer.alloc(0), err: LOG, stopped: scanStopped });
-    const body = serve(new Uint8Array(5000));
-    const stopped = await readVideoFile(URL_OK, { fetchImpl: body, bin: "/TEST/fake", exec: fake(true, 4), limits: { listenMaxSec: 10 } });
-    if (!stopped.ok) throw new Error(stopped.detail);
-    expect(stopped.data.status).toBe("partial");
-    expect("cuts" in stopped.data.measurements || "cutTimes" in stopped.data.measurements).toBe(false);
-    expect(stopped.data.limitations).toEqual(expect.arrayContaining([READ_NOTES.scanStopped, MEASURE_LIMITS.noPicture]));
-    expect(stopped.data.measurements).toMatchObject({ width: 1080, height: 1920, fps: 30, hasAudio: true, silenceShare: 0 });
-    // The same file scanned to the end keeps its cuts; its length is unknown, so no shot length.
-    const whole = await readVideoFile(URL_OK, { fetchImpl: body, bin: "/TEST/fake", exec: fake(false, 4), limits: { listenMaxSec: 10 } });
-    if (!whole.ok) throw new Error(whole.detail);
-    expect([whole.data.status, whole.data.measurements.cutTimes, whole.data.measurements.cuts]).toEqual(["completed", [2.5, 6], 2]);
-    expect(whole.data.limitations).toContain(MEASURE_LIMITS.noLength);
-    // Sound that ran to the listening limit, in a file of unknown length: no share, and the reading is partial.
-    const cut = await readVideoFile(URL_OK, { fetchImpl: body, bin: "/TEST/fake", exec: fake(false, 10), limits: { listenMaxSec: 10 } });
-    if (!cut.ok) throw new Error(cut.detail);
-    expect(cut.data.status).toBe("partial");
-    expect("silenceShare" in cut.data.measurements).toBe(false);
-    expect(cut.data.limitations).toContain(READ_NOTES.soundTooLong(10));
+  withFfmpeg("a file whose picture cannot be decoded to the end is refused, with what the try cost: nothing is said about a picture not seen whole", async () => {
+    const before = tempFolders();
+    for (const name of ["cutoff.mp4", "blank.mp4"]) {
+      const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin });
+      expect(r.ok, name).toBe(false);
+      if (!r.ok) {
+        expect(r.reason, name).toBe("undecodable");
+        expect(r.cost.bytes, name).toBe(made[name].byteLength);
+        expect(r.cost.seconds, name).toBeGreaterThanOrEqual(0);
+      }
+    }
+    // The whole file it was cut from reads to the end.
+    const whole = await readVideoFile(URL_OK, { fetchImpl: serve(made["big.mp4"]), bin });
+    expect(whole.ok && [whole.data.status, whole.data.measurements.durationSec, whole.data.measurements.hasAudio]).toEqual(["completed", 6, false]);
+    expect(tempFolders()).toBe(before);
+  }, 60_000);
+
+  withFfmpeg("a sound track that does not cover the video gives no share of silence, and says how much there was", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["shortsound.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    expect("silenceShare" in r.data.measurements).toBe(false);
+    expect(r.data.limitations.some((l) => /^The sound that could be read is 0\.\d+ seconds and the video is 4(\.\d+)?, so no share of silence was measured\.$/.test(l))).toBe(true);
+    expect(r.data.limitations).not.toContain(READ_NOTES.soundNotRead);
+    // The sound was read: it is short, not unreadable.
+    expect([r.data.status, r.data.had, r.data.measurements.cuts]).toEqual(["partial", { footage: true, audio: true }, 1]);
+  }, 60_000);
+
+  describe("what the tool reports decides what is said", () => {
+    type Exec = NonNullable<NonNullable<Parameters<typeof readVideoFile>[1]>["exec"]>;
+    type Step = Partial<{ out: Buffer; err: string; code: number | null; stopped: boolean }>;
+    const header = (duration: string) => `Input #0, mov,mp4, from 'TEST':\n  Duration: ${duration}, start: 0.0\n  Stream #0:0: Video: h264, yuv420p, 1080x1920, 30 fps, 30 tbr\n  Stream #0:1: Audio: aac, 44100 Hz, mono\n`;
+    const CUTS = "[Parsed_showinfo_1 @ 0x1] n:0 pts:1 pts_time:2.5 duration:1\n[Parsed_showinfo_1 @ 0x1] n:1 pts:2 pts_time:6 duration:1\n";
+    const tone = (sec: number) => { const f = new Float32Array(Math.round(sec * READ_LIMITS.rate)); for (let i = 0; i < f.length; i++) f[i] = 0.3 * Math.sin(i / 6); return Buffer.from(f.buffer); };
+    const seen: string[][] = [];
+    /** A tool that answers the scan, the extent pass and the listen as told. */
+    const tool = (o: { duration?: string; scan?: Step; extent?: Step; listen?: Step }): Exec => async (_bin, args) => {
+      seen.push(args);
+      const step = (s: Step | undefined, d: Step) => ({ out: Buffer.alloc(0), err: "", code: 0, stopped: false, ...d, ...(s ?? {}) });
+      if (args.includes("f32le")) return step(o.listen, { out: tone(10) });
+      if (args.includes("copy")) return step(o.extent, { err: "frame=  300 fps=0.0 q=-1.0 size=0kB time=-00:00:00.06 bitrate=N/A\rframe=  300 fps=0.0 q=-1.0 Lsize=N/A time=00:00:09.96 bitrate=N/A speed=8e+03x\n" });
+      return step(o.scan, { err: header(o.duration ?? "00:00:10.00") + CUTS });
+    };
+    const read = (o: Parameters<typeof tool>[0]) => readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(5000)), bin: "/TEST/fake", exec: tool(o), limits: { listenMaxSec: 20 } });
+    const ok = async (o: Parameters<typeof tool>[0]) => { const r = await read(o); if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`); return r.data; };
+
+    it("everything finished and covers the video: a whole reading", async () => {
+      const r = await ok({});
+      expect(r.status).toBe("completed");
+      expect(r.measurements).toMatchObject({ durationSec: 10, cutTimes: [2.5, 6], cuts: 2, openingShotSec: 2.5, avgShotSec: 3.33, silenceShare: 0, hasAudio: true });
+      expect("cutScanSec" in r.measurements).toBe(false);
+      expect(new Set(r.limitations).size).toBe(r.limitations.length);
+      // The listen is told to stop at the most it may hear.
+      expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20")).toBe(true);
+    });
+
+    it("a scan that ends in an error is a refusal, whatever its log already holds", async () => {
+      for (const code of [1, 69, null]) {
+        const r = await read({ scan: { err: header("00:00:10.00") + CUTS, code } });
+        expect(r.ok, String(code)).toBe(false);
+        if (!r.ok) expect([r.reason, r.cost.bytes], String(code)).toEqual(["undecodable", 5000]);
+      }
+    });
+
+    it("a scan stopped for time gives no cut, though its log already holds some", async () => {
+      const r = await ok({ scan: { err: header("00:00:10.00") + CUTS, code: null, stopped: true } });
+      expect(r.status).toBe("partial");
+      expect("cuts" in r.measurements || "cutTimes" in r.measurements || "avgShotSec" in r.measurements).toBe(false);
+      expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.scanStopped, MEASURE_LIMITS.noPicture]));
+      expect(r.measurements).toMatchObject({ width: 1080, height: 1920, fps: 30, silenceShare: 0 });
+    });
+
+    it("a picture track that stops short of the stated length is measured as far as it goes, and says so", async () => {
+      const r = await ok({ extent: { err: "frame=  120 Lsize=N/A time=00:00:04.00 bitrate=N/A\n" } });
+      expect(r.status).toBe("partial");
+      expect(r.measurements).toMatchObject({ cutTimes: [2.5], cuts: 1, cutScanSec: 4, openingShotSec: 2.5, avgShotSec: 2 });
+      expect(r.limitations).toContain(MEASURE_LIMITS.partial(4));
+    });
+
+    it("when how much picture the file holds cannot be confirmed, no cut is given", async () => {
+      for (const extent of [{ err: "" }, { err: "frame=0 time=-577014:32:22.77 bitrate=N/A\n" }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
+        const r = await ok({ extent });
+        expect(r.status, JSON.stringify(extent)).toBe("partial");
+        expect("cuts" in r.measurements || "avgShotSec" in r.measurements, JSON.stringify(extent)).toBe(false);
+        expect(r.limitations, JSON.stringify(extent)).toEqual(expect.arrayContaining([READ_NOTES.extentUnknown, MEASURE_LIMITS.noPicture]));
+      }
+    });
+
+    it("a file that does not state its length keeps its cuts over the picture it holds and gives no share of silence", async () => {
+      const r = await ok({ duration: "N/A" });
+      expect(r.status).toBe("partial");
+      expect(r.measurements).toMatchObject({ cutTimes: [2.5, 6], cuts: 2, cutScanSec: 9.96 });
+      expect("durationSec" in r.measurements || "silenceShare" in r.measurements).toBe(false);
+      expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.noLengthForSound, MEASURE_LIMITS.partial(9.96)]));
+    });
+
+    it("sound that does not cover the video, that failed, or that was stopped part way gives no share of silence", async () => {
+      const short = await ok({ listen: { out: tone(3) } });
+      expect([short.status, short.had.audio, "silenceShare" in short.measurements]).toEqual(["partial", true, false]);
+      expect(short.limitations).toContain(READ_NOTES.soundShort(3, 10));
+      // Stopped with most of the sound already out, and ended in an error with all of it out: neither is trusted.
+      for (const listen of [{ out: tone(9.9), stopped: true, code: null }, { out: tone(10), code: 1 }] as Step[]) {
+        const r = await ok({ listen });
+        expect([r.status, r.had.audio, "silenceShare" in r.measurements], JSON.stringify({ ...listen, out: undefined })).toEqual(["partial", false, false]);
+        expect(r.limitations).toContain(READ_NOTES.soundNotRead);
+        expect(r.measurements.cuts).toBe(2);
+      }
+      const long = await ok({ duration: "00:00:30.00", extent: { err: "time=00:00:29.97\n" }, listen: { out: tone(20) } });
+      expect(long.limitations).toContain(READ_NOTES.soundTooLong(20));
+      expect("silenceShare" in long.measurements).toBe(false);
+    });
   });
 
   it("a caller can tighten the reader's limits and never loosen them", async () => {

@@ -49,3 +49,15 @@ export function probeFrom(log: string): FileProbe {
     hasAudio: lines.some((l) => /^\s*Stream #\d+:\d+.*: Audio:/.test(l)),
   };
 }
+
+/**
+ * The last position ffmpeg reported reaching ("time=00:00:07.90"), in
+ * seconds; null when it reported none or only a negative one (which it prints
+ * for a stream it could not place in time). From a pass that copies a stream
+ * without decoding it, this is where that stream's data really ends. Pure.
+ */
+export function lastTime(log: string): number | null {
+  let last: number | null = null;
+  for (const m of log.matchAll(/time=(-?)(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/g)) last = m[1] ? null : Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+  return last != null && Number.isFinite(last) ? last : null;
+}

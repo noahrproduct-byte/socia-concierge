@@ -216,7 +216,8 @@ numbers on a row are dated by when they were read from the platform (the Instagr
 the plan is made; with no such date they are not kept and the row says so. The customer's marks are read from the
 brand's stored rows: a favourite, an exclusion (by file, as the evidence is counted, so an excluded upload also
 keeps out the post that holds the same file), and a kind the customer set on a video. An id that two platforms
-both use is taken once, from the first platform that offered it, so a row is never put together from two posts. A
+both use is taken once, in a fixed order of platforms whatever order they are passed in, so a row is never put
+together from two posts; the post left out is named. A
 row's class against its platform's usual can come from a number the row does not keep (a platform's total of
 interactions, or numbers with no date); the row then says so.
 
@@ -257,8 +258,9 @@ Known limits of this part:
   cannot be read.
 - A video is taken to have a readable file when Instagram gave a link on its own hosts. Such a link can have
   expired; that is found only when the file is fetched.
-- Posts are told apart by their own id within a brand. Two platforms using the same id for different posts would
-  be read as one; the ids in use today do not overlap.
+- Posts are told apart by their own id within a brand. When two platforms use the same id for different posts, one
+  is taken (Instagram first, then TikTok, YouTube, Facebook) and the other is left out and named in the sample's
+  notes. The ids in use today do not overlap.
 - Style variety is not sampled: nothing measures a video's style before it is studied.
 
 ## Reading a video's file
@@ -266,19 +268,30 @@ Known limits of this part:
 `lib/editingDna/readFile.ts` fetches one video's file and measures it, with the tools the existing Reels read
 already uses. No model is asked anything.
 
-- Fetched only from an address it may read (by default Instagram's own hosts), with no redirect followed, at most
-  40 MB, never held whole when larger. The file lives in a private temporary folder for the length of the call and
-  is removed before it returns.
+- Fetched only from an address it may read: by default Instagram's and Facebook's media hosts (`cdninstagram.com`
+  and `fbcdn.net`, `lib/nicheScan/frames.ts`). No redirect is followed. At most 40 MB, never held whole when
+  larger. The file lives in a private temporary folder for the length of the call and is removed before it returns.
 - Measured: the content fingerprint, the length, the frame's size and rate (a file stored sideways is given as it
   is shown), where the picture cuts and so the shot lengths, whether there is a sound track, and the share of the
-  sound that is silence.
+  video that is silence.
 - Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
   so they are not written into the measured numbers. Every reading says so.
-- The share of silence is of the whole sound or it is absent: sound longer than 300 seconds, or sound that could
-  not be read, gives no share. A scan of the picture that does not finish in 60 seconds gives no cuts. Either makes
-  the reading `partial` and says why.
-- A file that cannot be fetched, is too large, or holds no picture is a plain refusal with its reason. Nothing
-  throws.
+- A number is given only when the tool finished cleanly and what it read covers the video:
+  - A file whose picture cannot be decoded to the end (damaged, or cut off part way) is refused. Nothing is said
+    about a picture SOCIA did not see whole.
+  - How much picture the file holds is read from its packets in a second pass. If that cannot be confirmed, no cut
+    is given. If the picture stops short of the file's stated length, the cuts and shot lengths are given for the
+    part that is there, and the reading says for how many seconds.
+  - The share of silence needs the video's length and sound that covers it (to within half a second, or 2% of a
+    long video). Sound that stops short, that is longer than 300 seconds, that failed or was stopped, or a video
+    of unknown length gives no share, with the reason.
+  - A scan of the picture that does not finish in 60 seconds gives no cuts.
+- A reading is `completed` only when it holds the cuts and shot lengths to the end of the file and, unless the
+  file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
+  frame's size and rate are not part of that: a file may not state them. The store refuses `completed` for a
+  reading that is not whole.
+- A file that cannot be fetched, is too large, holds no picture or cannot be decoded is a plain refusal with its
+  reason and with what the try cost. Nothing throws.
 - What it cost is measured, not estimated: seconds of work and bytes fetched. No dollar figure is made from them.
 
 The fingerprint is worked out exactly as the browser works it out for an upload (`lib/editingDna/fingerprint.ts`,
@@ -287,13 +300,19 @@ recognised as one file.
 
 `saveReading` in the store keeps a reading on the row the video already has. It writes the analysis status and
 version, when the file was read, the fingerprint, what SOCIA had of the file, the measurements, what could not be
-measured, and the cost, added to the row's own. It touches nothing else: the customer's marks, the kind, the
-sample's reasons and the post's numbers stay. It writes only if the row is still the version it read, trying four
-times, so a mark set while a file is being read is kept and a cost is never counted twice. `saveReadFailure`
-records a file that could not be read; a row that was already read keeps its reading.
+measured, and the cost, added to the row's own. The customer's marks, the kind, the sample's reasons and the
+post's numbers stay. Characteristics and observations already on the row stay too, unless the file under the post
+is not the file read before (a different fingerprint): then they are cleared, because they describe a file this
+reading did not see. It writes only if the row is still the version it read, trying four times, so a mark set
+while a file is being read is kept and a cost is never counted twice. `saveReadFailure` records a file that could
+not be read. A row that was already read keeps its reading, and the cost of the failed try is still added.
 
 A row's limitations have two authors. The listing writes its own notes about the post's numbers; a reading writes
-what it could not measure. Each replaces only its own, so neither loses the other's.
+what it could not measure. Each replaces only its own. A listing writes nothing else there, on a new row or an old
+one, and its notes only on a row that holds no numbers. A post's numbers, their date, its class against its
+platform's usual and those notes go together: a listing that brings numbers replaces all of them; one that brings
+none leaves a row that holds numbers exactly as it was, so a class is never re-drawn from numbers that are not on
+the row beside numbers that are.
 
 Known limits of this part:
 
