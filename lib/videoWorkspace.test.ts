@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorPromptOf, planItemOf, sanitizeDirection, sanitizePlan, isPlanChange } from "./videoWorkspace";
+import { editorPromptOf, planItemOf, sanitizeDirection, sanitizePlan, isPlanChange, provenRef, refNumbers, researchFrom, researchInto, researchKey, sanitizeResearchStore, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -36,5 +36,56 @@ describe("video workspace", () => {
     expect(sanitizeDirection({ title: "" }, 0, new Set())).toBeNull();
     expect(isPlanChange("hook")).toBe(true);
     expect(isPlanChange("go viral")).toBe(false);
+  });
+});
+
+describe("what a reference's numbers say (P27.1)", () => {
+  it("counts a video as proven only against the creator's usual", () => {
+    expect(provenRef({ multiplier: 15.1 })).toBe(true);
+    expect(provenRef({ multiplier: 1.4 })).toBe(false);
+    expect(provenRef({ multiplier: null })).toBe(false);
+  });
+  it("says when views can't be compared, and names a YouTube channel's average", () => {
+    expect(refNumbers({ views: 1100, multiplier: null, basis: "views" })).toBe("1.1K views, no usual to compare with");
+    expect(refNumbers({ views: 35_700, multiplier: 3.2, basis: "channel average" })).toBe("35.7K views, 3.2x the channel's average");
+    expect(refNumbers({ views: 6_500_000, multiplier: 15.1, basis: "views" })).toBe("6.5M views, 15.1x their usual views");
+    expect(refNumbers({ views: null, multiplier: null, basis: "views" })).toBe("Numbers not shared");
+  });
+});
+
+describe("kept per brand (P27.1)", () => {
+  it("keeps each brand's workspace under its own key", () => {
+    expect(workspaceStoreKey("owner.ws-a")).not.toBe(workspaceStoreKey("owner.ws-b"));
+    expect(workspaceStoreKey("owner.default")).toContain("owner.default");
+  });
+});
+
+describe("research kept on the brand's row (P27.1)", () => {
+  const v: WsResearch = { refs: [], directions: [{ id: "A", title: "T", concept: "C", hook: "", seconds: 30, filming: "", editing: "", why: "", refKeys: [], recommended: true }], note: null };
+  const now = Date.parse("2026-12-01T12:00:00Z");
+
+  it("keys the same idea the same way, ignoring case and spaces, and a changed brand profile differently", () => {
+    expect(researchKey("Day 1 of 30  scaling", "Socia")).toBe(researchKey("day 1 of 30 scaling ", "Socia"));
+    expect(researchKey("Day 1 of 30", "Socia")).not.toBe(researchKey("Day 1 of 30", "Salvo's Pizza"));
+  });
+  it("gives back fresh research, not stale", () => {
+    const store = researchInto({}, "k", v, now);
+    expect(researchFrom(store, "k", now + 3600_000)).toEqual(v);
+    expect(researchFrom(store, "k", now + RESEARCH_TTL_MS + 1)).toBeNull();
+    expect(researchFrom(store, "other", now)).toBeNull();
+  });
+  it("keeps only the newest few and drops the stale", () => {
+    let store = {};
+    for (let i = 0; i < RESEARCH_KEEP + 3; i++) store = researchInto(store, `k${i}`, v, now + i * 1000);
+    expect(Object.keys(store)).toHaveLength(RESEARCH_KEEP);
+    expect(Object.keys(store)).toContain(`k${RESEARCH_KEEP + 2}`);
+    expect(Object.keys(store)).not.toContain("k0");
+    const later = researchInto(store, "new", v, now + RESEARCH_TTL_MS + 10_000);
+    expect(Object.keys(later)).toEqual(["new"]);
+  });
+  it("reads only well-formed entries back from the row", () => {
+    expect(sanitizeResearchStore({ a: { at: "2026-12-01T00:00:00Z", v }, b: { at: 3, v }, c: "x" })).toEqual({ a: { at: "2026-12-01T00:00:00Z", v } });
+    expect(sanitizeResearchStore(null)).toEqual({});
+    expect(sanitizeResearchStore([1])).toEqual({});
   });
 });

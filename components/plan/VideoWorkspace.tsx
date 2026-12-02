@@ -6,23 +6,24 @@
 // directions (one staged request); the person picks references and a
 // direction; SOCIA writes the production plan (a second request), which they
 // edit freely or change one part at a time; then Make this video hands it to the
-// video editor with the chosen Reel as its reference. Kept in this browser so
-// leaving and coming back finds it as it was (lib/videoWorkspace.ts).
+// video editor with the chosen Reel as its reference. Kept in this browser, per
+// brand, so leaving and coming back finds it as it was and switching brands never
+// shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Clapperboard, Copy, ExternalLink, Loader2, Search } from "lucide-react";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, refNumbers, workspaceStoreKey, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
 
-const STORE = "socia.videoWorkspace.v1";
+/** The one key every brand shared before (2026-12-01): its contents can't be told apart by brand, so it is cleared. */
+const OLD_STORE = "socia.videoWorkspace.v1";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CHANGE_LABEL: Record<PlanChange, string> = { hook: "Improve the hook", script: "Rewrite the script", engaging: "More engaging", cinematic: "More cinematic", simpler: "Simplify filming", shorter: "Shorten it" };
 
 type Saved = { idea: string; research: WsResearch | null; picked: string[]; chosen: string | null; plan: WsPlan | null };
 
-const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** An example of a video idea in the business's own world, so the box never shows the same line to everyone. */
@@ -36,8 +37,10 @@ export function ideaExample(niche: string | null): string {
   return "Describe the video you want to make, even if it's just a rough idea.";
 }
 
-export default function VideoWorkspace({ onBack, niche, planId, planItems, onPlanSaved }: {
+export default function VideoWorkspace({ onBack, niche, brandKey, planId, planItems, onPlanSaved }: {
   onBack: () => void; niche: string | null;
+  /** the brand this is for (owner and Brand Workspace): what is kept in this browser is kept per brand */
+  brandKey: string;
   /** the weekly plan the idea can be added to; null when there is none yet */
   planId: string | null; planItems: unknown[] | null;
   onPlanSaved?: (items: unknown[]) => void;
@@ -50,9 +53,18 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
   const [day, setDay] = useState("Friday");
   const cost = actionCredits("content_ideas");
 
-  // Back where it was: what was researched and planned stays in this browser.
-  useEffect(() => { try { const v = window.localStorage.getItem(STORE); if (v) setS(JSON.parse(v) as Saved); } catch { /* none */ } }, []);
-  useEffect(() => { try { window.localStorage.setItem(STORE, JSON.stringify(s)); } catch { /* not kept */ } }, [s]);
+  // Back where it was: what was researched and planned for this brand stays in this browser. Nothing is written until
+  // this brand's own copy has been read, so switching brands never saves one brand's work under another's key.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [cached, setCached] = useState(false);
+  useEffect(() => {
+    let v: Saved | null = null;
+    try { window.localStorage.removeItem(OLD_STORE); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
+    setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
+    setCached(false);
+    setLoaded(brandKey);
+  }, [brandKey]);
+  useEffect(() => { if (loaded !== brandKey) return; try { window.localStorage.setItem(workspaceStoreKey(brandKey), JSON.stringify(s)); } catch { /* not kept */ } }, [s, loaded, brandKey]);
 
   const refs = useMemo(() => s.research?.refs ?? [], [s.research]);
   const picked = useMemo(() => refs.filter((r) => s.picked.includes(r.key)), [refs, s.picked]);
@@ -69,6 +81,7 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
     setBusy("research"); setError(null); setNote(null);
     try {
       const j = await call({ step: "research", idea: s.idea });
+      setCached(j.cached === true);
       const r = { refs: (j.refs ?? []) as WsRef[], directions: (j.directions ?? []) as WsDirection[], note: (j.note as string | null) ?? null };
       setS((x) => ({ ...x, research: r, picked: r.refs.slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
@@ -117,15 +130,16 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
           <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
             {busy === "research" ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {busy === "research" ? "Researching…" : s.research ? "Research again" : "Research it"}
           </button>
-          <small>{cost} credits. SOCIA reads the videos it has found for your brand and other industries, searches YouTube Shorts, and picks the ones that made an idea like yours work. About 20 to 40 seconds.</small>
+          <small>{cost} credits. SOCIA reads the videos it has found for your brand, searches YouTube Shorts, and picks the ones closest to your idea. About 20 to 40 seconds. The same idea again today is free.</small>
         </div>
       </form>
       {error && <p className="cbb-err" role="alert">{error}</p>}
+      {cached && s.research && !busy && <p className="vw-muted" role="status">Your research of this idea from earlier today. Nothing was counted. Change the idea to research something new.</p>}
 
       {s.research && (
         <>
           <div className="vw-sec">
-            <h3>Successful videos like your idea</h3>
+            <h3>Videos like your idea</h3>
             {refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
               <>
                 <p className="vw-muted">Choose the ones to build on. SOCIA knows each by its caption and numbers; it hasn&apos;t watched them, so open one to see it.</p>
@@ -143,7 +157,7 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
                         </a>
                         <div className="vw-ref-body">
                           <b>{r.creator}</b>
-                          <small>{[r.views != null ? `${fmt(r.views)} views` : null, r.multiplier != null ? `${r.multiplier.toFixed(1)}x their usual ${r.basis}` : null].filter(Boolean).join(", ") || "Numbers not shared"}</small>
+                          <small>{refNumbers(r)}</small>
                           {r.caption && <small className="vw-cap">Caption: &ldquo;{r.caption.slice(0, 110)}&rdquo;</small>}
                           <p>{r.why}</p>
                           {r.adapt.length > 0 && <ul>{r.adapt.map((a) => <li key={a}>{a}</li>)}</ul>}

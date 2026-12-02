@@ -6,8 +6,8 @@ import { brandContext } from "@/lib/prompt";
 import { requireUsage } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
 import { AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
-import { isPlanChange, sanitizeDirection, sanitizePlan, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
-import { planVideo, researchIdea } from "@/lib/videoWorkspaceServer";
+import { isPlanChange, researchKey, sanitizeDirection, sanitizePlan, type WsPlan, type WsRef } from "@/lib/videoWorkspace";
+import { keepResearch, planVideo, researchIdea, savedResearch } from "@/lib/videoWorkspaceServer";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -16,11 +16,10 @@ export const maxDuration = 120;
 //   POST { step: "research", idea }                                   -> { refs, directions, note, usage }
 //   POST { step: "plan", idea, direction, refs, change?, current? }   -> { plan, usage }
 // Each stage counts one content idea, given back when it fails. The same
-// research asked again within a few hours comes back from cache, free.
+// idea researched again within a day, for the same brand profile, comes back
+// from the brand's row (lib/videoWorkspace.ts researchKey), free, on any server.
 
 const IDEA_MAX = 800;
-const CACHE_MS = 3 * 3600_000;
-const cache = new Map<string, { at: number; v: WsResearch }>();
 
 function sanitizeRef(v: unknown): WsRef | null {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -45,14 +44,6 @@ export async function POST(req: Request) {
   const step = body?.step === "plan" ? "plan" : "research";
   const wsId = ctx.workspace?.id ?? null;
 
-  const cacheKey = `${ctx.ownerId}|${wsId ?? ""}|${idea.toLowerCase()}`;
-  if (step === "research") {
-    const hit = cache.get(cacheKey);
-    if (hit && Date.now() - hit.at < CACHE_MS) return NextResponse.json({ ...hit.v, cached: true });
-  }
-  const limited = await perUserLimit(ctx.ownerId, "video_workspace", 30, "video research and plans");
-  if (limited) return limited;
-
   const profile = await getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null);
   const account = [
     `The business: ${profile?.brand_name ?? "unnamed"}${profile?.niche ? `, ${profile.niche}` : ""}.`,
@@ -60,12 +51,20 @@ export async function POST(req: Request) {
     brandContext(profile?.brand_detail) || "",
   ].filter(Boolean).join("\n");
 
+  const key = researchKey(idea, account);
+  if (step === "research") {
+    const hit = await savedResearch(ctx, key).catch(() => null);
+    if (hit) return NextResponse.json({ ...hit, cached: true });
+  }
+  const limited = await perUserLimit(ctx.ownerId, "video_workspace", 30, "video research and plans");
+  if (limited) return limited;
+
   const u = await requireUsage(ctx.client, ctx.ownerId, "content_ideas");
   if (u.denied) return u.denied;
   try {
     if (step === "research") {
       const v = await researchIdea({ client: ctx.client, viewerId: user.id, ownerId: ctx.ownerId, idea, account });
-      cache.set(cacheKey, { at: Date.now(), v });
+      await keepResearch(ctx, key, v);
       return NextResponse.json({ ...v, usage: u.usage });
     }
     const refs = (Array.isArray(body?.refs) ? body!.refs : []).map(sanitizeRef).filter((r): r is WsRef => r != null).slice(0, 6);

@@ -67,6 +67,67 @@ export type WsPlan = {
 
 export type WsResearch = { refs: WsRef[]; directions: WsDirection[]; note: string | null };
 
+/**
+ * A reference counts as evidence that an idea works only when SOCIA has the creator's usual to compare with and it
+ * did clearly better (at least 2x). Views alone say how big an account is, not whether this video worked.
+ */
+export const PROVEN_AT = 2;
+export const provenRef = (r: Pick<WsRef, "multiplier">): boolean => r.multiplier != null && r.multiplier >= PROVEN_AT;
+
+/** A reference's numbers in words: its views, and how it did against the creator's usual when SOCIA knows that. */
+export function refNumbers(r: Pick<WsRef, "views" | "multiplier" | "basis">): string {
+  const views = r.views == null ? null : `${r.views >= 1_000_000 ? `${(r.views / 1_000_000).toFixed(1)}M` : r.views >= 1000 ? `${Math.round(r.views / 100) / 10}K` : r.views} views`;
+  const vs = r.multiplier == null ? null : r.basis === "channel average" ? `${r.multiplier.toFixed(1)}x the channel's average` : `${r.multiplier.toFixed(1)}x their usual ${r.basis}`;
+  if (vs) return [views, vs].filter(Boolean).join(", ");
+  return views ? `${views}, no usual to compare with` : "Numbers not shared";
+}
+
+/** Where this browser keeps the workspace for one brand: research and plans never cross brands. */
+export const workspaceStoreKey = (brandKey: string) => `socia.videoWorkspace.v2.${brandKey}`;
+
+// ---------------------------------------------------------------------------
+// The research kept on the brand's row (brand_detail.videoResearch), so asking again for the same idea is free on any
+// server, and a changed brand profile asks again. At most RESEARCH_KEEP ideas, each for RESEARCH_TTL_MS.
+
+export const RESEARCH_TTL_MS = 24 * 3600_000;
+export const RESEARCH_KEEP = 8;
+export type ResearchStore = Record<string, { at: string; v: WsResearch }>;
+
+/** A short stable key for the idea under this brand profile (FNV-1a over the normalised text). */
+export function researchKey(idea: string, account: string): string {
+  const text = `${idea.toLowerCase().replace(/\s+/g, " ").trim()}\u0000${account}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+
+export function sanitizeResearchStore(v: unknown): ResearchStore {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: ResearchStore = {};
+  for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
+    const o = (e ?? {}) as { at?: unknown; v?: unknown };
+    const r = (o.v ?? {}) as Partial<WsResearch>;
+    if (typeof o.at !== "string" || !Array.isArray(r.refs) || !Array.isArray(r.directions)) continue;
+    out[k.slice(0, 16)] = { at: o.at, v: { refs: r.refs, directions: r.directions, note: typeof r.note === "string" ? r.note : null } };
+  }
+  return out;
+}
+
+/** The saved research for this key when it is still fresh. */
+export function researchFrom(store: ResearchStore, key: string, now: number): WsResearch | null {
+  const e = store[key];
+  return e && now - Date.parse(e.at) < RESEARCH_TTL_MS ? e.v : null;
+}
+
+/** The store with this research added, the stale and the oldest beyond RESEARCH_KEEP dropped. */
+export function researchInto(store: ResearchStore, key: string, v: WsResearch, now: number): ResearchStore {
+  const fresh = Object.entries({ ...store, [key]: { at: new Date(now).toISOString(), v } })
+    .filter(([, e]) => now - Date.parse(e.at) < RESEARCH_TTL_MS)
+    .sort((a, b) => b[1].at.localeCompare(a[1].at))
+    .slice(0, RESEARCH_KEEP);
+  return Object.fromEntries(fresh);
+}
+
 /** The one change a person can ask of a plan, each rewriting only its part. */
 export const PLAN_CHANGES = {
   hook: "Improve the hook only: a stronger opening visual and first line. Keep everything else.",

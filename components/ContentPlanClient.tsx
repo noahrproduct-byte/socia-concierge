@@ -84,6 +84,8 @@ import FilmingSessions from "@/components/filming/FilmingSessions";
 export type PlanContext = {
   prefill: GenerateInput;
   autoNotes: Partial<Record<keyof GenerateInput, string>>;
+  /** The brand this page is for (owner and Brand Workspace), so what a browser keeps is kept per brand. */
+  brandKey: string;
   /** Saved in the brand's profile: shown, not asked again (change them in Settings). */
   profile: { niche: string | null; goal: string | null; voice: string | null };
   connected: boolean;
@@ -460,7 +462,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         <section className="cpl-stage">
           {/* One video at a time, above the week (components/plan/ContentIdeas.tsx); Help me make a video takes the week's place until Back. */}
           {videoWs ? (
-            <VideoWorkspace onBack={() => setVideoWs(false)} niche={context.profile.niche} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
+            <VideoWorkspace onBack={() => setVideoWs(false)} niche={context.profile.niche} brandKey={context.brandKey} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
               onPlanSaved={(items) => setResult((r) => (r ? { ...r, data: { ...r.data, weeklyPlan: items as typeof r.data.weeklyPlan } } : r))} />
           ) : <ContentIdeas onMakeVideo={() => { setVideoWs(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
           {videoWs ? null : loading ? (

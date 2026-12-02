@@ -1,18 +1,24 @@
 // "Help me make a video", server side (lib/videoWorkspace.ts has the shapes):
-//   research: candidates from what SOCIA has already read (Discover's lists for
-//     this brand, the Reels read across every brand for other industries) and
-//     YouTube Shorts found by the idea, shortlisted by numbers, then one model
+//   research: candidates from what SOCIA has already read for this brand
+//     (Discover's lists) and YouTube Shorts found by the idea, then one model
 //     call picks the few that match the idea's concept and structure and
-//     writes two or three directions;
+//     writes two or three directions. The Reels read across every brand were
+//     handed over unfiltered, most viral first, and an unrelated one got picked
+//     (Noah, 2026-12-01: a postpartum update for an app revenue series): they
+//     come back only once each is scored against the idea (P27.2);
 //   plan: one model call writes the production plan for the chosen direction,
 //     or changes one part of it.
 // A reference's words are its caption or title: the model is told it hasn't
 // watched the video, and says so. Server only.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Ctx } from "@/lib/context";
+import { brandWorkspace } from "@/lib/context";
+import type { BrandDetail } from "@/lib/profile";
+import { currentDetail, freshDetail } from "@/lib/intel/understandLoad";
+import { updateWorkspace } from "@/lib/workspaces";
 import { anthropic, effortFor, MODEL } from "@/lib/anthropic";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { loadDiscoverData } from "@/lib/discoverData";
-import { trendingPool } from "@/lib/discoverTrending";
 import { youtubeExamples } from "@/lib/research/gather";
 import { ytConfigured } from "@/lib/youtube";
 import { signRefUrl } from "@/lib/studioClips/refToken";
@@ -22,7 +28,7 @@ import { interactionsTotal } from "@/lib/engagement";
 import { buildWindows } from "@/lib/postingTimes";
 import { zonedAt } from "@/lib/publishing/timing";
 import type { ProvenReel } from "@/lib/trendSignals";
-import { PLAN_CHANGES, sanitizeDirection, sanitizePlan, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { PLAN_CHANGES, researchFrom, researchInto, sanitizeDirection, sanitizePlan, sanitizeResearchStore, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -43,27 +49,26 @@ const fromReel = (r: ProvenReel & { source?: string }, viewerId: string): Candid
 
 /** Everything worth showing the model, best first, no link twice. */
 async function candidates(client: Supa, viewerId: string, idea: string): Promise<Candidate[]> {
-  const [discover, pool, yt] = await Promise.all([
+  const [discover, yt] = await Promise.all([
     loadDiscoverData(client, { id: viewerId }).catch(() => null),
-    trendingPool().catch(() => []),
     ytConfigured() ? youtubeExamples(idea.slice(0, 100), true, 365).catch(() => []) : Promise.resolve([]),
   ]);
   const own = [...(discover?.recommended ?? []), ...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? []), ...(discover?.trending ?? [])].map((r) => fromReel(r as ProvenReel & { source?: string }, viewerId));
-  const wide = [...pool].sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0)).slice(0, 40).map((r) => ({ ...fromReel(r, viewerId), source: "other industries" }));
+  // Each Short against its channel's average views per video (lib/research/gather.ts), the same comparison Reels get.
   const shorts: Candidate[] = yt.slice(0, 10).map((x) => ({
-    key: x.url, url: x.url, platform: "youtube", creator: x.creator, thumb: x.thumb, views: x.views, multiplier: null, basis: "views", format: "Short",
+    key: x.url, url: x.url, platform: "youtube", creator: x.creator, thumb: x.thumb, views: x.views, multiplier: x.vsUsual ?? null, basis: x.vsUsual != null ? "channel average" : "views", format: "Short",
     caption: x.title, line: null, video: null, refToken: null, source: "YouTube search",
   }));
   const seen = new Set<string>();
-  return [...own, ...shorts, ...wide].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
+  return [...own, ...shorts].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
 }
 
-const RESEARCH_SYSTEM = `You are a short-form video strategist. A business owner has an idea for one video. From the list of real videos given, pick the ones that truly match the idea: the same concept, creative format, story structure or presentation (for example a talking-head opening that turns into a product demo), not merely the same topic or words. Then give two or three distinct directions for making the owner's video. Return JSON only.
+const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping the person who runs this business with an idea for one of their videos; everything you write is read by them, so address them as "you" and "your", never "the owner". From the list of real videos given, pick the ones that truly match the idea: the same concept, creative format, story structure or presentation (for example a talking-head opening that turns into a product demo), not merely the same topic or words. Match on the subject and the audience as well as the format: a video about a different subject for a different audience is not a match because it shares a broad structure such as "a progress update". Then give two or three distinct directions for making their video. Return JSON only.
 
 Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Pick 3 to 6 that genuinely match; fewer, or none, is right when the list has nothing close. Prefer ones that did well against the creator's usual.
 
-"refs": for each pick, its id, "why" (one sentence on how it matches the idea, from what can be read) and "adapt" (two or three things the owner could take from it, as concrete actions).
-"directions": two or three, clearly different (for example cinematic, fast-paced, behind the scenes), each with an id (A, B, C), a short title, the concept in one or two sentences, the opening hook (what is seen first, and words only if they help), seconds, what filming it takes within the owner's means, the editing style, why SOCIA recommends it, the ids of the picks that support it, and recommended true for exactly one.
+"refs": for each pick, its id, "why" (one sentence on how it matches the idea, from what can be read) and "adapt" (two or three things to take from it, as concrete actions written to "you").
+"directions": two or three, clearly different (for example cinematic, fast-paced, behind the scenes), each with an id (A, B, C), a short title, the concept in one or two sentences, the opening hook (what is seen first, and words only if they help), seconds, what filming it takes within your means, the editing style, why SOCIA recommends it, the ids of the picks that support it, and recommended true for exactly one.
 "note": one plain sentence when no video matched, else "".
 Write plainly, no dashes, no hype, no promise of views.`;
 
@@ -92,7 +97,7 @@ export async function researchIdea(args: { client: Supa; viewerId: string; owner
   const cands = await candidates(args.client, args.viewerId, args.idea);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
   const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
-  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nThe owner's idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 3000);
+  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 3000);
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
     if (!c) return [];
@@ -110,7 +115,7 @@ export async function researchIdea(args: { client: Supa; viewerId: string; owner
   return { refs, directions, note };
 }
 
-const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the owner chose, in their brand's voice and within their means. Return JSON only.
+const PLAN_SYSTEM = `You are the producer for one short vertical video for a business. Write the full production plan for the direction the person chose, in their brand's voice and within their means. Everything you write is read by them: address them as "you", never "the owner". Return JSON only.
 
 The opening must stop the scroll in the first second: say exactly what is seen first, and add spoken words or on-screen text only when they help. The script is natural spoken English for this business: no greetings, no "in this video", no generic AI phrases (unlock, elevate, game-changer, journey, seamless), no repeated points, no forced call to action, no dashes. Never invent facts, prices, numbers, reviews or claims about the business; use only what you are given. The shot list is timed to the seconds given, each shot with what to film, the camera angle, the camera movement, what is said (or ""), on-screen text (or "") and how to edit it. Reference videos are known only by their captions: borrow their structure and approach, never their words. The caption is ready to post with at most five hashtags. postTime is "" (SOCIA fills it from the account's own results).`;
 
@@ -144,7 +149,7 @@ export async function planVideo(args: {
   const refsText = args.refs.map((r) => `- ${r.platform} ${r.format} by ${r.creator}: caption "${(r.caption ?? "").slice(0, 140)}". Take from it: ${r.adapt.join("; ")}`).join("\n");
   const user = [
     args.account,
-    `The owner's idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>`,
+    `Their idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>`,
     `The direction they chose: ${args.direction.title}. ${args.direction.concept} Hook: ${args.direction.hook}. About ${args.direction.seconds} seconds. Filming: ${args.direction.filming}. Editing: ${args.direction.editing}.`,
     refsText ? `Reference videos they chose:\n${refsText}` : "No reference videos were chosen.",
     args.change && args.current ? `The current plan:\n${JSON.stringify(args.current)}\n\nChange asked for: ${PLAN_CHANGES[args.change]} Keep every other part exactly as it is.` : "",
@@ -154,4 +159,24 @@ export async function planVideo(args: {
   if (!plan) throw new Error("SOCIA couldn't write the plan just now. Try again.");
   const when = await bestTime(args.client, args.ownerId, args.wsId, args.tz).catch(() => null);
   return { ...plan, postTime: when ?? "" };
+}
+
+// ---------------------------------------------------------------------------
+// The research kept on the brand's row (lib/videoWorkspace.ts researchKey), so asking again is free on any server.
+
+export async function savedResearch(ctx: Ctx, key: string, now = Date.now()): Promise<WsResearch | null> {
+  const d = await currentDetail(ctx).catch(() => null);
+  return researchFrom(sanitizeResearchStore((d as { videoResearch?: unknown } | null)?.videoResearch), key, now);
+}
+
+export async function keepResearch(ctx: Ctx, key: string, v: WsResearch, now = Date.now()): Promise<void> {
+  try {
+    const detail = await freshDetail(ctx);
+    const next = { ...detail, videoResearch: researchInto(sanitizeResearchStore((detail as { videoResearch?: unknown }).videoResearch), key, v, now) } as BrandDetail;
+    const ws = brandWorkspace(ctx);
+    if (ws) { await updateWorkspace(ctx.client, ctx.ownerId, ws.id, { brand_detail: next }); return; }
+    await ctx.client.from("profiles").upsert({ user_id: ctx.ownerId, brand_detail: next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  } catch (e) {
+    console.error("[plan/video] research not kept:", (e as Error)?.message ?? e);
+  }
 }

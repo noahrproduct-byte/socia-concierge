@@ -1,7 +1,12 @@
 "use client";
 
 // The Planner on a made-up plan, for looking at its layout without an account.
-// Development only (app/dev/plan-lab). Nothing here is real data.
+// Development only (app/dev/plan-lab). Nothing here is real data. Help me make a
+// video answers from this page: research returns three made-up references (one
+// proven against its usual, a YouTube Short against its channel's average, one with
+// views only) and two directions. ?brand=<name> sets the brand, to check that what
+// the workspace keeps in this browser never crosses brands.
+import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
@@ -37,15 +42,43 @@ const data = {
   ],
 } as unknown as Deliverable;
 const context = {
+  brandKey: "lab",
   prefill: { clientHandle: "waslmediaco", niche: "Business", platform: "Instagram", brandVoice: "", recentPosts: "", competitors: "", goal: "" },
   autoNotes: {}, profile: { niche: "Business", goal: null, voice: null }, connected: true, username: "waslmediaco", syncedAgo: "2m ago", postsAnalyzed: 11, engRate: null,
   posts: [], evidence: { posts: 11, competitors: 0, winning: 0 }, strategy: null, mix: { onCamera: 2, animated: 0 }, animatedAllowed: false, competitors: [], canAddCompetitor: false, aboutConfirmed: true,
 } as unknown as PlanContext;
 
+const research = {
+  refs: [
+    { key: "r1", url: "https://www.instagram.com/reel/LAB1/", platform: "instagram", creator: "@founder.lab", thumb: null, views: 412000, multiplier: 9.4, basis: "views", format: "Reel", caption: "Day 12 of building my app in public", why: "A numbered daily build in public series, like yours.", adapt: ["Put the day number on screen in the first second"] },
+    { key: "r2", url: "https://www.youtube.com/shorts/LAB2", platform: "youtube", creator: "Lab Channel", thumb: null, views: 35700, multiplier: 3.2, basis: "channel average", format: "Short", caption: "How to build a $10k/month app", why: "Names the same revenue goal.", adapt: ["Say the goal in the title"] },
+    { key: "r3", url: "https://www.youtube.com/shorts/LAB3", platform: "youtube", creator: "Small Channel", thumb: null, views: 1100, multiplier: null, basis: "views", format: "Short", caption: "Building my SaaS in public, week 1", why: "Same series format.", adapt: ["Keep one fixed opening"] },
+  ],
+  directions: [
+    { id: "A", title: "Daily number check in", concept: "A short update each day built around the real revenue figure.", hook: "Today's real MRR on screen", seconds: 35, filming: "One phone on a stand.", editing: "Basic trims, burned in captions.", why: "A numbered series gives viewers a reason to come back.", refKeys: ["r1"], recommended: true },
+    { id: "B", title: "Faceless build log", concept: "A fast screen recorded log of what you shipped today.", hook: "Screen recording of today's feature", seconds: 25, filming: "Screen recordings and a voiceover.", editing: "Quick cuts, captions synced to the voice.", why: "Keeps the streak alive with no camera.", refKeys: ["r3"], recommended: false },
+  ],
+  note: null,
+};
+
 export default function PlanLab() {
+  const [brandKey, setBrandKey] = useState<string | null>(null);
+  useEffect(() => {
+    setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
+    const real = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      if (String(url).startsWith("/api/plan/video")) {
+        await new Promise((r) => setTimeout(r, 600));
+        return new Response(JSON.stringify(research), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return real(url, init);
+    };
+    return () => { window.fetch = real; };
+  }, []);
+  if (!brandKey) return null;
   return (
     <div className="s-page">
-      <ContentPlanClient context={context} initial={{ data, id: null }} />
+      <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: null }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[
           { index: 0, title: "Over 2 million views for one pizza spot", day: "Tuesday", stage: 1, animated: false },
