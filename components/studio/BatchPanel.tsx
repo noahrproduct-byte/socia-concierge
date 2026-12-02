@@ -411,7 +411,7 @@ export default function BatchPanel({ project, autoBuild }: { project: StudioProj
                       <input type="checkbox" checked={dest.has(k)} disabled={Boolean(why)} onChange={(e) => setDest((s) => { const n = new Set(s); if (e.target.checked) n.add(k); else n.delete(k); return n; })} />
                       <span>{PLATFORM_LABEL[a.platform]} · {a.label}</span>
                     </label>
-                    {why && <small>{why}{av.state === "needs_scope" && a.platform === "youtube" ? <> <a href="/api/auth/youtube/start?publish=1">Enable uploads</a></> : null}</small>}
+                    {why && <small>{why}{av.state === "needs_scope" && a.platform === "youtube" ? <> <a href="/api/auth/youtube/start">Reconnect YouTube</a></> : null}</small>}
                   </li>
                 );
               })}

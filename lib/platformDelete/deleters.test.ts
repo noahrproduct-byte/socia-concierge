@@ -50,10 +50,10 @@ describe("describeGoogleError", () => {
     expect(describeGoogleError(404, { error: { code: 404, errors: [{ reason: "videoNotFound" }] } })).toMatchObject({ ok: false, kind: "not_found" });
   });
 
-  it("asks for the broader permission on a scope error", () => {
+  it("asks to reconnect YouTube on a scope error", () => {
     const a = describeGoogleError(403, { error: { code: 403, errors: [{ reason: "insufficientPermissions" }] } });
     expect(a).toMatchObject({ ok: false, kind: "permission" });
-    if (!a.ok) expect(a.message).toContain("Reconnect YouTube with the broader permission");
+    if (!a.ok) expect(a.message).toContain("Reconnect YouTube in Settings");
   });
 
   it("maps auth and quota errors", () => {

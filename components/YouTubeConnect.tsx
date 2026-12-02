@@ -122,7 +122,7 @@ export default function YouTubeConnect({
       </div>
       {connected && !canUpload && (
         <p className="st2-ig-note">
-          Publishing to YouTube needs an extra permission. <a className="st2-connect" href="/api/auth/youtube/start?publish=1">Enable uploads</a>.
+          This channel was connected before publishing was included. <a className="st2-connect" href="/api/auth/youtube/start">Reconnect YouTube</a> once to post from SOCIA.
         </p>
       )}
       {note && <p className="st2-ig-note">{note}</p>}

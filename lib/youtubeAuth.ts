@@ -12,10 +12,8 @@
 //      URI exactly matches ytRedirectUri() in production and dev.
 //   3. GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the environment.
 
-// Read scopes only: channel + videos (youtube.readonly) and YouTube Analytics
-// (yt-analytics.readonly). These two are registered and VERIFIED on the OAuth
-// project, so connecting a channel shows no "unverified app" warning. This is
-// the default connect, and it powers everything SOCIA reads.
+// Read scopes: channel + videos (youtube.readonly) and YouTube Analytics
+// (yt-analytics.readonly), which power everything SOCIA reads.
 export const YT_READ_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
@@ -23,14 +21,15 @@ export const YT_READ_SCOPES = [
 
 // The `youtube` write scope the composer needs to upload, edit and add to
 // playlists (videos.insert/update, thumbnails.set, playlistItems.insert;
-// youtube.upload alone would not cover update or playlists). Google verified it
-// for the OAuth project on 2026-10-31. It is still requested only on an explicit
-// opt-in (the "enable YouTube publishing" path, /start?publish=1), via
-// incremental auth, so an analytics-only connect asks for read access alone.
+// youtube.upload alone would not cover update or playlists), and to delete a
+// video the person asks SOCIA to delete. Google verified all three scopes for
+// the OAuth project on 2026-10-31, so asking for them shows no "unverified app"
+// warning.
 export const YT_WRITE_SCOPE = "https://www.googleapis.com/auth/youtube";
 
-// Full set (read + write), for the publish-enabled connect. Channels connected
-// with only the read scopes are asked to reconnect via that path before uploading.
+// Connecting a channel is one step (Noah, 2026-12-01): every connect asks for
+// read and write together on one Google screen. Channels connected read-only
+// before then are asked to reconnect once before uploading.
 export const YT_SCOPES = [...YT_READ_SCOPES, YT_WRITE_SCOPE];
 
 // Random per-attempt nonce lives in this cookie and must match the value echoed
@@ -69,14 +68,13 @@ export function ytRedirectUri(reqOrigin: string): string {
 // The Google consent URL. access_type=offline + prompt=consent so Google always
 // returns a refresh token (even when the user reconnects an already-granted
 // channel), which we need to keep reading after the 1-hour access token expires.
-export function ytAuthUrl(state: string, redirectUri: string, opts: { write?: boolean; challenge?: string } = {}): string {
+export function ytAuthUrl(state: string, redirectUri: string, opts: { challenge?: string } = {}): string {
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   u.searchParams.set("client_id", ytClientId()!);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
-  // Default: read scopes only. The write scope is added only when publishing is
-  // explicitly requested.
-  u.searchParams.set("scope", (opts.write ? YT_SCOPES : YT_READ_SCOPES).join(" "));
+  // Read and write in one consent: connecting a channel is a single step.
+  u.searchParams.set("scope", YT_SCOPES.join(" "));
   u.searchParams.set("access_type", "offline");
   u.searchParams.set("prompt", "consent");
   u.searchParams.set("include_granted_scopes", "true");
