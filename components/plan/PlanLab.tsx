@@ -70,12 +70,11 @@ const research = {
     ref("r7", "youtube", "Lab Dev", 4800, 0.8, "My app made $412 this month", "Shows a real revenue screen."),
   ],
   learned: [
-    { area: "hook", insight: "Open on the day number and the goal.", apply: "Say Day 1 of 30 and $10,000 in the first two seconds.", refKeys: ["r1", "r2"] },
-    { area: "story", insight: "One small update, not the whole journey.", apply: "Show only what changed today.", refKeys: ["r4"] },
-    { area: "visuals", insight: "Mix talking to camera with the real screen.", apply: "Cut from your face to your dashboard.", refKeys: ["r1", "r7"] },
-    { area: "editing", insight: "Short cuts, captions on every line.", apply: "Keep each shot under four seconds.", refKeys: ["r5"] },
-    { area: "retention", insight: "The number is the payoff.", apply: "Hold today's revenue until the end.", refKeys: ["r4"] },
-    { area: "ending", insight: "Ask viewers to follow for tomorrow.", apply: "End on Day 2 tomorrow.", refKeys: ["r2"] },
+    { area: "hook", insight: "Titles open on the day number and the goal.", apply: "Say Day 1 of 30 and $10,000 in the first two seconds.", refKeys: ["r1", "r2"] },
+    { area: "story", insight: "Captions cover one day's change, not the whole journey.", apply: "Show only what changed today.", refKeys: ["r4"] },
+    { area: "series", insight: "Every title carries the day count.", apply: "Keep the same opening line each day.", refKeys: ["r1", "r3"] },
+    { area: "ending", insight: "Captions ask viewers to follow for tomorrow.", apply: "End on Day 2 tomorrow.", refKeys: ["r2"] },
+    { area: "results", insight: "Numbered challenge videos did best against their usual.", apply: "Lead with the challenge, not the product.", refKeys: ["r1", "r5"] },
   ],
   directions: [
     { id: "A", title: "Founder challenge", concept: "A direct update to camera that starts the 30 day challenge and shows today's progress.", why: "A numbered series gives viewers a reason to come back.", refKeys: ["r1", "r2"], recommended: true,

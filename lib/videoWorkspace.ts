@@ -46,8 +46,10 @@ export type WsRef = {
   refToken?: string | null;
 };
 
-/** What the research suggests about one part of the video, and how to use it in yours. */
-export const LESSON_AREAS = ["hook", "story", "visuals", "editing", "retention", "audio", "ending"] as const;
+/** What the references' captions, titles and numbers suggest about one part of the video, and how to use it in yours. */
+// Only what a caption, a title and numbers can show: nothing about footage, editing or sound, which SOCIA hasn't seen
+// (P27.6 decides whether references are watched).
+export const LESSON_AREAS = ["hook", "story", "series", "ending", "results"] as const;
 export type LessonArea = (typeof LESSON_AREAS)[number];
 export type WsLesson = { area: LessonArea; insight: string; apply: string; refKeys: string[] };
 
@@ -136,7 +138,7 @@ export function refNumbers(r: Pick<WsRef, "views" | "multiplier" | "basis">): st
   const views = r.views == null ? null : `${r.views >= 1_000_000 ? `${(r.views / 1_000_000).toFixed(1)}M` : r.views >= 1000 ? `${Math.round(r.views / 100) / 10}K` : r.views} views`;
   const vs = r.multiplier == null ? null : r.basis === "channel average" ? `${r.multiplier.toFixed(1)}x the channel's average` : `${r.multiplier.toFixed(1)}x their usual ${r.basis}`;
   if (vs) return [views, vs].filter(Boolean).join(", ");
-  return views ? `${views}, no usual to compare with` : "Numbers not shared";
+  return views ? `${views}, no usual to compare with` : "Views not shared";
 }
 
 /** Where this browser keeps the workspace for one brand: research and plans never cross brands. */
@@ -193,8 +195,10 @@ export function sanitizeLesson(v: unknown, refKeys: Set<string>): WsLesson | nul
   const o = (v ?? {}) as Record<string, unknown>;
   const area = LESSON_AREAS.find((a) => a === o.area);
   const insight = str(o.insight, 160), apply = str(o.apply, 200);
-  if (!area || !insight) return null;
-  return { area, insight, apply, refKeys: list(o.refKeys, 4, 400).filter((k) => refKeys.has(k)) };
+  const keys = list(o.refKeys, 4, 400).filter((k) => refKeys.has(k));
+  // A lesson no found video supports is not a lesson from these videos.
+  if (!area || !insight || !keys.length) return null;
+  return { area, insight, apply, refKeys: keys };
 }
 
 /** The sources line, cut to size. */
@@ -216,7 +220,8 @@ export function keptResearch(raw: unknown, now: number): WsResearch | null {
   const directions = (r.directions as unknown[]).map((d, i) => sanitizeDirection(d, i, keys)).filter((d): d is WsDirection => d != null).slice(0, 3);
   // Research kept before timelines (2026-12-02) is researched again rather than shown without them.
   if (!directions.length || directions.some((d) => !d.segments.length)) return null;
-  const learned = (Array.isArray(r.learned) ? r.learned : []).map((l) => sanitizeLesson(l, keys)).filter((l): l is WsLesson => l != null).slice(0, LESSON_AREAS.length);
+  const learned = (Array.isArray(r.learned) ? r.learned : []).map((l) => sanitizeLesson(l, keys)).filter((l): l is WsLesson => l != null)
+    .filter((l, i, a) => a.findIndex((x) => x.area === l.area) === i).slice(0, LESSON_AREAS.length);
   return { refs, learned, directions, note: typeof r.note === "string" ? r.note.slice(0, 240) : null, sources: sanitizeSources(r.sources) };
 }
 
@@ -254,6 +259,8 @@ const list = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v.map((
 
 /** The most segments a timeline shows: enough for any short video, few enough to read left to right. */
 export const SEGMENTS_MAX = 7;
+/** The longest a direction's timeline runs, in seconds. */
+export const SEGMENT_END_MAX = 90;
 
 function sanitizeDetails(v: unknown): WsSegmentDetails | null {
   if (!v || typeof v !== "object") return null;
@@ -271,13 +278,15 @@ export function sanitizeSegments(v: unknown): WsSegment[] {
     const o = (x ?? {}) as Record<string, unknown>;
     const title = str(o.title, 40), footage = str(o.footage, 160);
     if (!title || !footage) return [];
-    return [{ title, from: num(o.from, 0, 90, 0), to: num(o.to, 0, 90, 0), footage, edit: str(o.edit, 160), text: str(o.text, 80), details: sanitizeDetails(o.details) }];
+    return [{ title, from: num(o.from, 0, 600, 0), to: num(o.to, 0, 600, 0), footage, edit: str(o.edit, 160), text: str(o.text, 80), details: sanitizeDetails(o.details) }];
   }).sort((a, b) => a.from - b.from).slice(0, SEGMENTS_MAX);
   let at = 0;
-  return raw.map((g) => {
-    const from = at, to = Math.min(90, Math.max(from + 1, g.to));
+  // End to end, never past the longest video a direction may be; a part that would start there is dropped.
+  return raw.flatMap((g) => {
+    if (at >= SEGMENT_END_MAX) return [];
+    const from = at, to = Math.min(SEGMENT_END_MAX, Math.max(from + 1, g.to));
     at = to;
-    return { ...g, from, to };
+    return [{ ...g, from, to }];
   });
 }
 

@@ -23,6 +23,8 @@ import { youtubeExamples } from "@/lib/research/gather";
 import type { ResearchExample } from "@/lib/research/examples";
 import { trendingPool } from "@/lib/discoverTrending";
 import { researchConnection } from "@/lib/igResearch";
+import { rateHit } from "@/lib/oauth/runtime";
+import { isOwnAccount, ownAccounts } from "@/lib/ownAccounts";
 import { businessDiscovery, type IgDiscoveryAccount } from "@/lib/igBusinessDiscovery";
 import { ytConfigured } from "@/lib/youtube";
 import { signRefUrl } from "@/lib/studioClips/refToken";
@@ -39,10 +41,25 @@ type Supa = SupabaseClient<any, any, any>;
 
 /** How many candidates the choosing model reads: a wide pool, still one short read. */
 const CANDIDATES = 140;
-/** YouTube searches per research: each costs 100 of the 10,000 daily quota units, so three, cached for hours. */
-const YT_QUERIES = 3;
-/** Instagram accounts read by name per research, through SOCIA's research account. */
-const IG_ACCOUNTS = 4;
+/** YouTube searches per research: each costs about 102 of the shared 10,000 daily quota units (search, videos, channels). */
+const YT_QUERIES = 2;
+/**
+ * Fresh researches that may search YouTube: per customer and across SOCIA each day, so this feature can never use up
+ * the quota YouTube connect and publishing share (sentinel, 2026-12-02). Over either, research goes on without YouTube
+ * and says so.
+ */
+const YT_PER_OWNER_DAY = 8;
+const YT_ALL_DAY = 20;
+/** Instagram accounts read by name per research, through SOCIA's research account, and how often across SOCIA. */
+const IG_ACCOUNTS = 3;
+const IG_PER_OWNER_DAY = 10;
+const IG_ALL_HOUR = 40;
+/** The brand's own Discover Reels handed over at most: the searches made for this idea come first. */
+const OWN_MAX = 40;
+/** References from another field, for one technique each, at most. */
+const INSPIRATION_MAX = 3;
+/** The longest a research may run before it stops and gives the credit back (the route allows 300 s). */
+const RESEARCH_BUDGET_MS = 240_000;
 /** Reels from the accounts SOCIA reads for other brands, kept only when their caption shares a word with the idea. */
 const POOL_MAX = 25;
 
@@ -65,13 +82,16 @@ const median = (xs: number[]): number | null => {
 
 /**
  * An Instagram account's Reels as candidates, each against the account's own median (views when Meta gives them,
- * else likes), from at least three of its videos; no comparison otherwise.
+ * else likes), from at least USUAL_FROM of its videos; no comparison otherwise.
  */
+/** Videos an account's usual is worked out from, at least: fewer is too thin to call one Reel above it. */
+export const USUAL_FROM = 5;
+
 export function igAccountReels(a: IgDiscoveryAccount, viewerId: string | null): Candidate[] {
   const vids = a.media.filter((m) => m.mediaType === "VIDEO" && m.permalink);
   const byViews = vids.map((m) => m.views).filter((v): v is number => v != null && v > 0);
   const byLikes = vids.map((m) => m.likes).filter((v): v is number => v != null && v > 0);
-  const basis = byViews.length >= 3 ? "views" : byLikes.length >= 3 ? "likes" : null;
+  const basis = byViews.length >= USUAL_FROM ? "views" : byLikes.length >= USUAL_FROM ? "likes" : null;
   const usual = basis === "views" ? median(byViews) : basis === "likes" ? median(byLikes) : null;
   return vids.map((m) => {
     const own = basis === "views" ? m.views : basis === "likes" ? m.likes : null;
@@ -86,12 +106,26 @@ export function igAccountReels(a: IgDiscoveryAccount, viewerId: string | null): 
   });
 }
 
-/** Reels from the shared pool kept only when their caption names one of the idea's own words. Pure. */
+/** Words too general to tie a Reel to an idea on their own. */
+const GENERAL = new Set(["challenge", "progress", "daily", "business", "update", "journey", "growth", "tips", "story", "video", "content", "life", "day", "days", "week", "first", "today", "how", "my", "your", "the", "and", "for", "with"]);
+
+/**
+ * Reels from the shared pool kept only when their caption names at least two of the idea's own words, as whole words,
+ * leaving out words too general to mean anything alone. Pure.
+ */
 export function poolForIdea<T extends { title: string | null; line: string | null }>(pool: T[], keywords: string[], max = POOL_MAX): T[] {
-  const words = keywords.map((k) => k.toLowerCase().trim()).filter((k) => k.length >= 4);
-  if (!words.length) return [];
-  return pool.filter((r) => { const t = `${r.title ?? ""} ${r.line ?? ""}`.toLowerCase(); return words.some((w) => t.includes(w)); }).slice(0, max);
+  const words = [...new Set(keywords.map((k) => k.toLowerCase().trim()).filter((k) => k.length >= 3 && !GENERAL.has(k)))];
+  if (words.length < 2) return [];
+  const res = words.map((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"));
+  return pool.filter((r) => { const t = `${r.title ?? ""} ${r.line ?? ""}`; return res.filter((re) => re.test(t)).length >= 2; }).slice(0, max);
 }
+
+/** Business Discovery answers kept a few hours per server, so the same account isn't asked for again and again. */
+const igSeen = new Map<string, { at: number; v: IgDiscoveryAccount | null }>();
+const IG_CACHE_MS = 6 * 3600_000;
+
+/** Where the shared pool's Reels are marked as coming from: another business, so only ever an inspiration. */
+const POOL_SOURCE = "Reel SOCIA reads for another business (only for a technique)";
 
 /** The idea read on the dimensions that decide what counts as a similar video, and the searches to run. */
 export type IdeaRead = { dims: Record<string, string>; youtube: string[]; instagram: string[]; keywords: string[] };
@@ -127,25 +161,41 @@ async function understand(ownerId: string, idea: string, account: string): Promi
 }
 
 /** Every video worth showing the choosing model, no link twice, with what was searched and what couldn't be. */
-async function candidates(client: Supa, viewerId: string, read: IdeaRead, stage: (s: string) => void): Promise<{ list: Candidate[]; sources: WsSources }> {
+async function candidates(client: Supa, viewerId: string, ownerId: string, read: IdeaRead, stage: (s: string) => void): Promise<{ list: Candidate[]; sources: WsSources }> {
   const missed: string[] = [];
-  stage(`Searching YouTube Shorts (${read.youtube.length} search${read.youtube.length === 1 ? "" : "es"})${read.instagram.length ? ` and reading ${read.instagram.length} Instagram account${read.instagram.length === 1 ? "" : "s"}` : ""}`);
-  const [discover, shorts, ig, pool] = await Promise.all([
+  // The shared quotas: a research over a limit goes on without that source and says so.
+  const allowed = async (own: string, ownMax: number, all: string, allMax: number, window: number) =>
+    (await rateHit(`user:${ownerId}:${own}`, 86400, ownMax).catch(() => "unavailable" as const)) === "ok" && (await rateHit(all, window, allMax).catch(() => "unavailable" as const)) === "ok";
+  const ytOk = ytConfigured() && (await allowed("vw_youtube", YT_PER_OWNER_DAY, "global:vw_youtube", YT_ALL_DAY, 86400));
+  const igOk = read.instagram.length > 0 && (await allowed("vw_instagram", IG_PER_OWNER_DAY, "global:vw_instagram", IG_ALL_HOUR, 3600));
+  if (ytConfigured() && !ytOk) missed.push("YouTube search has reached its limit for today, so this research used the other sources.");
+  if (read.instagram.length && !igOk) missed.push("Reading Instagram accounts by name has reached its limit for now.");
+  const doing = [ytOk ? `searching YouTube Shorts (${read.youtube.length} search${read.youtube.length === 1 ? "" : "es"})` : null, igOk ? `reading ${read.instagram.length} Instagram account${read.instagram.length === 1 ? "" : "s"}` : null, "reading the Reels SOCIA follows for you"].filter(Boolean).join(", ");
+  stage(doing.charAt(0).toUpperCase() + doing.slice(1));
+  const [discover, shorts, igAll, pool, mine] = await Promise.all([
     loadDiscoverData(client, { id: viewerId }).catch(() => null),
-    ytConfigured()
+    ytOk
       ? Promise.all(read.youtube.map((q) => youtubeExamples(q, true, 365).then((v) => ({ q, v })).catch(() => ({ q, v: null as ResearchExample[] | null }))))
       : Promise.resolve(null),
     (async () => {
-      if (!read.instagram.length) return [];
+      if (!igOk) return [];
       const conn = await researchConnection().catch(() => null);
       if (!conn) { missed.push("Instagram accounts couldn't be read by name just now."); return []; }
-      const got = await Promise.all(read.instagram.map((h) => businessDiscovery(conn.igUserId, conn.pageToken, h, 12).catch(() => null)));
-      return got.flatMap((r) => (r?.ok ? [r.account] : []));
+      const got = await Promise.all(read.instagram.map(async (h) => {
+        const k = h.toLowerCase(), hit = igSeen.get(k);
+        if (hit && Date.now() - hit.at < IG_CACHE_MS) return hit.v;
+        const r = await businessDiscovery(conn.igUserId, conn.pageToken, h, 12).catch(() => null);
+        const v = r?.ok ? r.account : null;
+        if (r && (r.ok || r.reason === "not_found" || r.reason === "not_business")) { igSeen.set(k, { at: Date.now(), v }); if (igSeen.size > 500) igSeen.delete(igSeen.keys().next().value!); }
+        return v;
+      }));
+      return got.filter((a): a is IgDiscoveryAccount => a != null);
     })(),
     trendingPool().catch(() => []),
+    ownAccounts(client, ownerId).catch(() => null),
   ]);
-  if (!shorts) missed.push("YouTube search isn't available right now.");
-  else if (shorts.every((s) => s.v == null)) missed.push("YouTube search didn't answer just now.");
+  if (!ytConfigured()) missed.push("YouTube search isn't available right now.");
+  else if (shorts && shorts.every((s) => s.v == null)) missed.push("YouTube search didn't answer just now.");
   // Only what SOCIA read for this brand: the Reels of competitors to copy, its niche and accounts in its style.
   const own = [...(discover?.reelsToCopy ?? []), ...(discover?.styleReels ?? []), ...(discover?.nicheReels ?? [])].map((r) => fromReel(r as ProvenReel, viewerId, "Reel SOCIA reads for your brand"));
   // Each Short against its channel's average views per video (lib/research/gather.ts), the same comparison Reels get.
@@ -154,15 +204,19 @@ async function candidates(client: Supa, viewerId: string, read: IdeaRead, stage:
     multiplier: x.vsUsual ?? null, basis: x.vsUsual != null ? "channel average" : "views", format: "Short",
     caption: x.title, line: null, video: null, refToken: null, source: `YouTube search "${s.q}"`,
   })));
+  // Never the brand's own accounts, by name or from the pool.
+  const ig = igAll.filter((a) => !(mine && isOwnAccount(mine, { handle: a.username, name: a.name })));
   const igc = ig.flatMap((a) => igAccountReels(a, viewerId));
-  const shared = poolForIdea(pool, read.keywords).map((r) => fromReel(r, viewerId, "Reel SOCIA reads for another business (only for a technique)"));
+  const shared = poolForIdea(pool.filter((r) => !(mine && isOwnAccount(mine, { handle: r.accountHandle, name: r.accountName }))), read.keywords)
+    .map((r) => ({ ...fromReel(r, viewerId, POOL_SOURCE) }));
+  // What was searched for this idea first, then what SOCIA follows for the brand, then the pool: nothing searched is cut.
   const seen = new Set<string>();
-  const list = [...own, ...yt, ...igc, ...shared].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
+  const list = [...yt, ...igc, ...own.slice(0, OWN_MAX), ...shared].filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true))).slice(0, CANDIDATES);
   return {
     list,
     sources: {
-      youtube: shorts ? shorts.filter((s) => s.v != null).map((s) => s.q) : [], instagram: ig.map((a) => `@${a.username}`),
-      followed: own.length, read: list.length, missed,
+      youtube: shorts ? shorts.filter((s) => s.v != null).map((s) => s.q) : [], instagram: ig.filter((a) => igAccountReels(a, null).length).map((a) => `@${a.username}`),
+      followed: Math.min(own.length, OWN_MAX), read: list.length, missed,
     },
   };
 }
@@ -172,7 +226,7 @@ const RESEARCH_SYSTEM = `You are a short-form video strategist. You are helping 
 Each listed video has only its published caption or title, format and numbers: you have not watched it. Never describe its footage, spoken words or on-screen text as fact; say "its caption" or "its title" when you refer to its words. Only a video marked "did well" has evidence that its approach worked; for any other, never call it successful, proven, viral or say it worked: say what it is, not how it did.
 
 "refs": up to 10 videos, most relevant first. Relevance comes before performance: a video counts as "direct" only when it matches the idea on subject and audience as well as format or story (a founder's day 1 of a build-in-public series for an app idea, not a progress update about something else). A video from another field may be picked only as "inspiration" for one technique you name in "technique"; at most 3 of those. Never pick a video just because it did well. Fewer, or none, is right when nothing is close. For each: its id, "kind", "technique" ("" for direct), "why" (one sentence: how it matches the idea), "effective" (one sentence: what appears to make it work, from its caption, title and numbers only, worded as a reading, for example "Its title names the day and the target"), "adapt" (two short actions written to "you").
-"learned": what the chosen videos suggest, for 4 to 7 of these areas: hook, story, visuals, editing, retention, audio, ending. Each: "area", "insight" (under 12 words), "apply" (under 18 words: how you use it in your video), "refKeys" (ids it comes from). Only areas the videos actually support.
+"learned": what the chosen videos' captions, titles and numbers show, for 3 to 5 of these areas: hook (how the title or first line opens), story (what the caption says the video covers), series (numbering or a repeating format), ending (the ask in the caption), results (which kind did well against the creator's usual). Each: "area", "insight" (under 12 words, about what the captions, titles or numbers show; never about footage, editing or sound, which you haven't seen), "apply" (under 18 words: how you use it in your video), "refKeys" (the ids it is read from, at least one). Only areas the videos actually show; none when nothing was picked.
 "directions": exactly three genuinely different ways to make the video (for example a direct talking update, a cinematic story, a fast faceless log), each with an id (A, B, C), a short title, "concept" (one sentence), "why" (one sentence on why it suits this idea and this business), "refKeys" (ids it builds on), "recommended" true for exactly one, and "segments": the whole video left to right, 3 to 6 parts, each with a "title" (one to three words, such as Hook, The plan, Today's work, The goal, Call to action), "from" and "to" in seconds (contiguous, starting at 0, the total suiting the idea), "footage" (what is seen, under 12 words), "edit" (the editing for that part, under 12 words, for example "Talking head, slight punch in, word-synced captions") and "text" (the on-screen words, or ""). Each direction's structure follows from its own approach and this idea: never the same parts in the same order for all three, and never a fixed formula.
 "note": one plain sentence when few or no videos matched, else "".
 Write plainly, no dashes, no hype, no promise of views. Never invent facts, numbers or results about the business.`;
@@ -205,6 +259,8 @@ async function callJson(ownerId: string, feature: "video_workspace_research" | "
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.stream({ model, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, effort) }, messages: [{ role: "user", content: user }] } as any).finalMessage();
   recordAiUsage(ownerId, feature, res);
+  // A cut-off answer is not half an answer.
+  if (res.stop_reason === "max_tokens") return null;
   const block = res.content.find((b) => b.type === "text");
   try { return JSON.parse(block && "text" in block ? block.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim() : "") as Record<string, unknown>; } catch { return null; }
 }
@@ -227,36 +283,50 @@ async function segmentDetails(ownerId: string, account: string, idea: string, di
 }
 
 /** Stage 1: the real videos that match the idea, what they suggest, and three timelines to make it. */
-export async function researchIdea(args: { client: Supa; viewerId: string; ownerId: string; idea: string; account: string; onStage?: (stage: string) => void }): Promise<WsResearch> {
+export async function researchIdea(args: ResearchArgs): Promise<WsResearch> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("SOCIA couldn't finish this research in time. Nothing was counted; try again.")), RESEARCH_BUDGET_MS); });
+  try { return await Promise.race([research(args), late]); } finally { clearTimeout(timer); }
+}
+
+type ResearchArgs = { client: Supa; viewerId: string; ownerId: string; idea: string; account: string; onStage?: (stage: string) => void };
+
+async function research(args: ResearchArgs): Promise<WsResearch> {
   const stage = args.onStage ?? (() => {});
   stage("Reading your idea");
   const read = await understand(args.ownerId, args.idea, args.account);
   const dims = `What the idea is, read on each dimension:\n${Object.entries(read.dims).filter(([, v]) => v).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`;
-  const { list: cands, sources } = await candidates(args.client, args.viewerId, read, stage);
+  const { list: cands, sources } = await candidates(args.client, args.viewerId, args.ownerId, read, stage);
   stage(`Choosing the closest of ${cands.length} videos and laying out three timelines`);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
   const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
-  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 5000);
+  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 12000);
+  if (out == null) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
     if (!c) return [];
     const { line: _l, source: _s, ...base } = c; void _l; void _s;
     const s = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s*[—–]\s*/g, ", ").slice(0, n) : "");
+    // Another business's Reel from the pool is only ever an inspiration, whatever the model says.
+    const kind = r.kind === "inspiration" || c.source === POOL_SOURCE ? "inspiration" as const : "direct" as const;
     return [{
-      ...base, kind: r.kind === "inspiration" ? "inspiration" as const : "direct" as const, technique: s(r.technique, 120), known: "caption" as const,
+      ...base, kind, technique: s(r.technique, 120), known: "caption" as const,
       why: s(r.why, 300), effective: s(r.effective, 240),
       adapt: Array.isArray(r.adapt) ? r.adapt.filter((x): x is string => typeof x === "string").map((x) => s(x, 160)).slice(0, 3) : [],
     }];
-  }).filter((r, i, a) => a.findIndex((x) => x.key === r.key) === i).slice(0, REFS_MAX);
+  }).filter((r, i, a) => a.findIndex((x) => x.key === r.key) === i)
+    // At most a few from another field, and only with the technique they're borrowed for.
+    .filter((r) => r.kind === "direct" || Boolean(r.technique)).filter((r, i, a) => r.kind === "direct" || a.slice(0, i + 1).filter((x) => x.kind === "inspiration").length <= INSPIRATION_MAX)
+    .slice(0, REFS_MAX);
   const keyOf = new Map([...ids].map(([id, c]) => [id, c.key]));
   const toKeys = (v: unknown) => (Array.isArray(v) ? v : []).map((k) => keyOf.get(String(k)) ?? String(k));
   const refKeys = new Set(refs.map((r) => r.key));
   const learned = (Array.isArray(out?.learned) ? out!.learned as Record<string, unknown>[] : [])
-    .map((l) => sanitizeLesson({ ...l, refKeys: toKeys(l.refKeys) }, refKeys)).filter((l): l is WsLesson => l != null)
+    .map((l) => sanitizeLesson({ ...l, refKeys: toKeys(l.refKeys) }, refKeys)).filter((l): l is WsLesson => l != null && l.refKeys.length > 0)
     .filter((l, i, a) => a.findIndex((x) => x.area === l.area) === i);
   const outline = (Array.isArray(out?.directions) ? out!.directions as Record<string, unknown>[] : [])
     .map((d, i) => sanitizeDirection({ ...d, refKeys: toKeys(d.refKeys) }, i, refKeys))
-    .filter((d): d is WsDirection => d != null && d.segments.length > 0).slice(0, 3);
+    .filter((d): d is WsDirection => d != null && d.segments.length >= 2).slice(0, 3);
   if (outline.length && !outline.some((d) => d.recommended)) outline[0].recommended = true;
   if (outline.filter((d) => d.recommended).length > 1) outline.forEach((d, i) => { d.recommended = i === outline.findIndex((x) => x.recommended); });
   if (!outline.length) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");

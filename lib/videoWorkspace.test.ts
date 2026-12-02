@@ -49,7 +49,7 @@ describe("what a reference's numbers say (P27.1)", () => {
     expect(refNumbers({ views: 1100, multiplier: null, basis: "views" })).toBe("1.1K views, no usual to compare with");
     expect(refNumbers({ views: 35_700, multiplier: 3.2, basis: "channel average" })).toBe("35.7K views, 3.2x the channel's average");
     expect(refNumbers({ views: 6_500_000, multiplier: 15.1, basis: "views" })).toBe("6.5M views, 15.1x their usual views");
-    expect(refNumbers({ views: null, multiplier: null, basis: "views" })).toBe("Numbers not shared");
+    expect(refNumbers({ views: null, multiplier: null, basis: "views" })).toBe("Views not shared");
   });
 });
 
@@ -130,6 +130,8 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
       { title: "", from: 5, to: 9, footage: "dropped: no title", edit: "" },
     ]);
     expect(g.map((x) => [x.title, x.from, x.to])).toEqual([["Hook", 0, 4], ["Plan", 4, 5], ["Goal", 5, 30]]);
+    const long = sanitizeSegments([{ title: "A", from: 0, to: 80, footage: "x", edit: "" }, { title: "B", from: 80, to: 100, footage: "x", edit: "" }, { title: "C", from: 100, to: 120, footage: "x", edit: "" }]);
+    expect(long.map((x) => [x.from, x.to])).toEqual([[0, 80], [80, 90]]);
     expect(sanitizeSegments(Array.from({ length: 12 }, (_, i) => ({ title: `P${i}`, from: i, to: i + 1, footage: "x", edit: "" })))).toHaveLength(SEGMENTS_MAX);
   });
   it("keeps a segment's details only when it has some, cut to size and without dashes", () => {
@@ -147,7 +149,9 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
   });
   it("keeps lessons only for known areas, with references it knows", () => {
     expect(sanitizeLesson({ area: "hook", insight: "Open on the day number", apply: "Say it first", refKeys: ["a", "zzz"] }, new Set(["a"]))).toEqual({ area: "hook", insight: "Open on the day number", apply: "Say it first", refKeys: ["a"] });
-    expect(sanitizeLesson({ area: "virality", insight: "x" }, new Set())).toBeNull();
+    expect(sanitizeLesson({ area: "virality", insight: "x", refKeys: ["a"] }, new Set(["a"]))).toBeNull();
+    expect(sanitizeLesson({ area: "editing", insight: "Short cuts", refKeys: ["a"] }, new Set(["a"]))).toBeNull();
+    expect(sanitizeLesson({ area: "hook", insight: "Opens on the number", refKeys: ["zzz"] }, new Set(["a"]))).toBeNull();
     expect(sanitizeLesson({ area: "hook", insight: "" }, new Set())).toBeNull();
   });
   it("cleans the sources line", () => {
@@ -164,7 +168,9 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
     const now = Date.parse("2026-12-02T12:00:00Z");
     const old = { at: "2026-12-02T10:00:00Z", v: { refs: [], directions: [{ id: "A", title: "T", concept: "C" }], note: null } };
     expect(keptResearch(old, now)).toBeNull();
-    const fresh = { at: "2026-12-02T10:00:00Z", v: { refs: [], learned: [{ area: "hook", insight: "x", apply: "", refKeys: [] }], directions: [{ id: "A", title: "T", concept: "C", segments: [{ title: "Hook", from: 0, to: 4, footage: "You", edit: "" }] }], note: null, sources: { youtube: ["q"], instagram: [], followed: 0, read: 12, missed: [] } } };
-    expect(keptResearch(fresh, now)).toMatchObject({ learned: [{ area: "hook" }], sources: { read: 12 }, directions: [{ seconds: 4 }] });
+    const fresh = { at: "2026-12-02T10:00:00Z", v: { refs: [{ key: "k", url: "https://youtube.com/shorts/k", platform: "youtube" }], learned: [{ area: "hook", insight: "x", apply: "", refKeys: ["k"] }, { area: "hook", insight: "again", apply: "", refKeys: ["k"] }], directions: [{ id: "A", title: "T", concept: "C", segments: [{ title: "Hook", from: 0, to: 4, footage: "You", edit: "" }] }], note: null, sources: { youtube: ["q"], instagram: [], followed: 0, read: 12, missed: [] } } };
+    const kept = keptResearch(fresh, now)!;
+    expect(kept).toMatchObject({ learned: [{ area: "hook", insight: "x" }], sources: { read: 12 }, directions: [{ seconds: 4 }] });
+    expect(kept.learned).toHaveLength(1);
   });
 });

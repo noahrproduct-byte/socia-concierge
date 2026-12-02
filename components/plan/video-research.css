@@ -40,6 +40,7 @@
 .vr-area { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); color: var(--text-primary); }
 .vr-learned p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-primary); }
 .vr-learned small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); }
+.vr-learned .vr-from { color: var(--text-muted); }
 
 /* Directions: three timelines stacked, each read left to right. */
 .vr-dirs { display: flex; flex-direction: column; gap: var(--sp-3); }

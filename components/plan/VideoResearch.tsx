@@ -5,7 +5,7 @@
 // left to right whose parts open to what to film, say and edit. Drawings show the kind of shot a part describes
 // (lib/shotMove.ts, lib/shotProps.ts), never footage; a reference with no cover from its platform says so.
 import { useState } from "react";
-import { BookOpen, Check, ChevronDown, Clapperboard, ExternalLink, Eye, Flag, Loader2, Music, Plus, Scissors, Timer, type LucideIcon } from "lucide-react";
+import { BookOpen, ChartColumn, Check, ChevronDown, ExternalLink, Eye, Flag, ListOrdered, Loader2, Plus, type LucideIcon } from "lucide-react";
 import ShotDiagram from "./ShotDiagram";
 import { shotMove } from "@/lib/shotMove";
 import { shotProps, statedAmount } from "@/lib/shotProps";
@@ -23,7 +23,7 @@ export function ResearchProgress({ stages }: { stages: string[] }) {
     <ol className="vr-progress" aria-live="polite">
       {stages.map((s, i) => {
         const now = i === stages.length - 1;
-        return <li key={s} className={now ? "now" : undefined}>{now ? <Loader2 size={13} className="spin" aria-hidden /> : <Check size={13} aria-hidden />} {s}</li>;
+        return <li key={i} className={now ? "now" : undefined}>{now ? <Loader2 size={13} className="spin" aria-hidden /> : <Check size={13} aria-hidden />} {s}</li>;
       })}
     </ol>
   );
@@ -72,7 +72,7 @@ function RefCard({ r, on, onToggle }: { r: WsRef; on: boolean; onToggle: () => v
       <Cover r={r} />
       <div className="vr-card-body">
         <b className="vr-creator">{r.creator}</b>
-        <small className="vr-nums">{refNumbers(r)}{counts ? `. ${counts}` : ""}</small>
+        <small className="vr-nums">{r.views == null && r.multiplier == null && counts ? counts : `${refNumbers(r)}${counts ? `. ${counts}` : ""}`}</small>
         <small className="vr-kind">{r.kind === "inspiration" ? `Another field, for: ${r.technique || "one technique"}` : "Same kind of video"}</small>
         <p className="vr-why">{r.why}</p>
         <details className="vr-more">
@@ -112,26 +112,30 @@ export function RefRow({ refs, picked, onToggle }: { refs: WsRef[]; picked: stri
 }
 
 const AREA: Record<LessonArea, { label: string; icon: LucideIcon }> = {
-  hook: { label: "Hook", icon: Eye }, story: { label: "Story", icon: BookOpen }, visuals: { label: "Visuals", icon: Clapperboard },
-  editing: { label: "Editing", icon: Scissors }, retention: { label: "Keeping viewers", icon: Timer }, audio: { label: "Sound", icon: Music },
-  ending: { label: "Ending", icon: Flag },
+  hook: { label: "Hook", icon: Eye }, story: { label: "Story", icon: BookOpen }, series: { label: "Series", icon: ListOrdered },
+  ending: { label: "Ending", icon: Flag }, results: { label: "What did well", icon: ChartColumn },
 };
 
 /** What the references suggest, one short line per part of the video, and how to use it in yours. */
-export function Learned({ learned }: { learned: WsLesson[] }) {
-  if (!learned.length) return null;
+export function Learned({ learned, refs }: { learned: WsLesson[]; refs: WsRef[] }) {
+  const known = new Set(refs.map((r) => r.key));
+  const shown = learned.filter((l) => l.refKeys.some((k) => known.has(k)));
+  if (!shown.length) return null;
   return (
     <section className="vw-sec" aria-labelledby="vr-learned-h">
       <h3 id="vr-learned-h">What we learned from these videos</h3>
+      <p className="vw-muted">From their captions, titles and numbers. SOCIA hasn&apos;t watched them.</p>
       <ul className="vr-learned">
-        {learned.map((l) => {
+        {shown.map((l) => {
           const a = AREA[l.area];
+          if (!a) return null;
           const Icon = a.icon;
           return (
             <li key={l.area}>
               <span className="vr-area"><Icon size={14} aria-hidden /> {a.label}</span>
               <p>{l.insight}</p>
               {l.apply && <small>{l.apply}</small>}
+              <small className="vr-from">From {l.refKeys.length} video{l.refKeys.length === 1 ? "" : "s"}</small>
             </li>
           );
         })}
@@ -177,7 +181,7 @@ function Timeline({ d, open, onOpen }: { d: WsDirection; open: number | null; on
               {SEGMENT_DETAIL_FIELDS.filter(([k]) => seg.details![k]).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{seg.details![k]}</dd></div>)}
             </dl>
           ) : (
-            <p className="vw-muted">{seg.footage}. {seg.edit} The full words and shots come with the production plan.</p>
+            <p className="vw-muted">{[seg.footage, seg.edit].filter(Boolean).map((x) => x.replace(/[.\s]+$/, "")).join(". ")}. The full words and shots come with the production plan.</p>
           )}
         </div>
       )}

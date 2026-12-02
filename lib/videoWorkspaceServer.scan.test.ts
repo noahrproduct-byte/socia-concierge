@@ -17,7 +17,9 @@ describe("Help me make a video, research server", () => {
   });
   it("hands the model the cross-brand pool only filtered by the idea's own words, never Discover's cross-brand lists", () => {
     const cands = src.slice(src.indexOf("async function candidates("), src.indexOf("const RESEARCH_SYSTEM"));
-    expect(cands).toMatch(/poolForIdea\(pool, read\.keywords\)/);
+    expect(cands).toMatch(/poolForIdea\(pool\.filter\([\s\S]*?\), read\.keywords\)/);
+    // Another business's Reel is only ever an inspiration.
+    expect(src).toMatch(/c\.source === POOL_SOURCE \? "inspiration"/);
     expect(cands).not.toMatch(/\.\.\.pool\b|discover\?\.trending|discover\?\.recommended/);
     expect(cands).toMatch(/reelsToCopy/);
   });
@@ -25,6 +27,14 @@ describe("Help me make a video, research server", () => {
     expect(researchPrompt).toMatch(/Relevance comes before performance/);
     expect(researchPrompt).toMatch(/only as "inspiration" for one technique you name/);
     expect(researchPrompt).toMatch(/Never pick a video just because it did well/);
+  });
+  it("caps what this feature may take of the shared YouTube and Instagram quotas", () => {
+    expect(src).toMatch(/rateHit\(all, window, allMax\)/);
+    expect(src).toMatch(/"global:vw_youtube", YT_ALL_DAY, 86400/);
+    expect(src).toMatch(/"global:vw_instagram", IG_ALL_HOUR, 3600/);
+  });
+  it("only claims lessons the captions, titles and numbers can show", () => {
+    expect(researchPrompt).toMatch(/never about footage, editing or sound, which you haven't seen/);
   });
   it("never lets the three timelines share one formula", () => {
     expect(researchPrompt).toMatch(/never the same parts in the same order for all three, and never a fixed formula/);

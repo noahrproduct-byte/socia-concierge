@@ -99,23 +99,25 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
       } else {
         // Fresh research: each real stage as it starts, then the result.
         const reader = res.body!.getReader();
+        const lost = () => new Error("The connection dropped during the research. Try again: if it had finished, asking again is free.");
         const dec = new TextDecoder();
         let buf = "";
         for (;;) {
-          const { value, done } = await reader.read();
+          const { value, done } = await reader.read().catch(() => { throw lost(); });
           buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
           let nl: number;
           while ((nl = buf.indexOf("\n")) >= 0) {
             const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
             if (!line) continue;
-            const m = JSON.parse(line) as { stage?: string; done?: Record<string, unknown>; error?: string };
+            let m: { stage?: string; done?: Record<string, unknown>; error?: string };
+            try { m = JSON.parse(line); } catch { throw new Error("SOCIA's answer came back garbled. Try again."); }
             if (m.stage && brandNow.current === forBrand) setStages((x) => [...x, m.stage!]);
             if (m.error) throw new Error(m.error);
             if (m.done) j = m.done;
           }
           if (done) break;
         }
-        if (!j) throw new Error("The research stopped before it finished. Nothing was counted for it; try again.");
+        if (!j) throw new Error("The research stopped before it finished. Try again; if it was counted, it shows in your credits under Settings, Plan and billing.");
       }
       if (brandNow.current !== forBrand) return;
       setCachedFor(j.cached === true ? s.idea : null);
@@ -199,7 +201,7 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
             )}
           </section>
 
-          <Learned learned={s.research.learned ?? []} />
+          <Learned learned={s.research.learned ?? []} refs={refs} />
 
           <Directions directions={s.research.directions} chosen={s.chosen} disabled={Boolean(busy)} onChoose={(id) => setS((x) => ({ ...x, chosen: id }))} />
           <div className="vw-row">
