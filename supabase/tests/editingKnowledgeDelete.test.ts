@@ -40,16 +40,15 @@ beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
 }, 180_000);
 
+// Order matters: everything down to "the fix file" runs on the function exactly as the migrations installed it from
+// supabase/editing-knowledge.sql. Only the last block swaps the function (the old one, then the fix file).
 describe("deleting a brand that has editing knowledge", () => {
-  it("failed before the fix, and the fix file alone repairs a database that has the old function", async () => {
-    const ws = "99999999-1111-4000-8000-0000000000d1";
-    await db.exec(BEFORE_FIX);
-    await brandWithKnowledge(U.B, ws);
-    await expect(db.query(`delete from public.workspaces where id = $1`, [ws])).rejects.toThrow(/editing_knowledge_history_workspace_id_fkey/);
-    expect(await count(`select count(*)::int as n from public.workspaces where id = $1`, [ws])).toBe(1);
-    await db.exec(FIX());
-    await db.query(`delete from public.workspaces where id = $1`, [ws]);
-    expect(await count(`select count(*)::int as n from public.workspaces where id = $1`, [ws])).toBe(0);
+  it("the database under test holds the main file's definition, not the fix file's", async () => {
+    const [f] = (await db.query<{ src: string }>(`select prosrc as src from pg_proc where oid = 'public.socia_ek_history_write(text,jsonb,text,text,text)'::regprocedure`)).rows;
+    const main = readFileSync(join(process.cwd(), "supabase", "editing-knowledge.sql"), "utf8");
+    const at = main.indexOf("create or replace function public.socia_ek_history_write");
+    const body = main.slice(main.indexOf("$$", at) + 2, main.indexOf("$$;", at));
+    expect(f.src.trim()).toBe(body.trim());
   });
 
   it("removes the brand, its preferences, its references and its history, and nothing of another brand", async () => {
@@ -124,5 +123,18 @@ describe("the fix file", () => {
   it("is the same definition the main file holds", () => {
     const body = (s: string) => s.slice(s.indexOf("create or replace function public.socia_ek_history_write"), s.indexOf("revoke execute on function public.socia_ek_history_write")).replace(/\s+/g, " ").trim();
     expect(body(FIX())).toBe(body(readFileSync(join(process.cwd(), "supabase", "editing-knowledge.sql"), "utf8")));
+  });
+});
+
+describe("a database that still has the function as it was", () => {
+  it("failed before the fix, and the fix file alone repairs a database that has the old function", async () => {
+    const ws = "99999999-1111-4000-8000-0000000000d1";
+    await db.exec(BEFORE_FIX);
+    await brandWithKnowledge(U.B, ws);
+    await expect(db.query(`delete from public.workspaces where id = $1`, [ws])).rejects.toThrow(/editing_knowledge_history_workspace_id_fkey/);
+    expect(await count(`select count(*)::int as n from public.workspaces where id = $1`, [ws])).toBe(1);
+    await db.exec(FIX());
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+    expect(await count(`select count(*)::int as n from public.workspaces where id = $1`, [ws])).toBe(0);
   });
 });

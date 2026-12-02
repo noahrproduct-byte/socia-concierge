@@ -16,7 +16,7 @@
 -- This file replaces one function and nothing else. No table, row, policy or
 -- trigger changes. It is the same definition supabase/editing-knowledge.sql now
 -- holds, so a database set up from scratch does not need it. Run it once on a
--- database where editing-knowledge.sql was applied before 2026-12-01:
+-- database where editing-knowledge.sql was applied before this fix was merged:
 -- Dashboard -> SQL Editor -> New query -> paste -> Run. Safe to re-run.
 
 -- A brand that is being deleted takes its history with it (workspace_id is ON
