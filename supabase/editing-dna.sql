@@ -132,6 +132,10 @@ create table if not exists public.editing_dna_videos (
   limitations text[] not null default '{}',
   -- Measured cost of studying this video, in US dollars by kind.
   cost jsonb not null default '{}'::jsonb,
+  -- Set when this post turned out to be a file the brand already holds in the
+  -- same class (found once its file was read): the row that holds the file.
+  -- This row keeps its post's details but is not counted a second time.
+  duplicate_of uuid references public.editing_dna_videos (id) on delete set null,
   -- The customer took this video out of their profile's evidence.
   excluded_at timestamptz,
   excluded_by uuid,
@@ -150,14 +154,18 @@ create index if not exists editing_dna_videos_brand_idx on public.editing_dna_vi
 -- (connected or uploaded) are one class and the customer's references another:
 -- a file may be both, and is then two rows, one counted as what the brand does
 -- and one as an example the customer picked.
-create unique index if not exists editing_dna_videos_fingerprint_idx on public.editing_dna_videos (workspace_id, (origin = 'selected_reference'), fingerprint) where fingerprint is not null;
+create unique index if not exists editing_dna_videos_file_idx on public.editing_dna_videos (workspace_id, (origin = 'selected_reference'), fingerprint) where fingerprint is not null;
 
 -- ---------------------------------------------------------------------------
 -- 3. What a video may claim, checked for every writer.
 --
 --    Types first: a value of the wrong type is refused, never read as if it
 --    were right (the string "true" is not footage; a kind that is a number is
---    not a kind). Then the rule: without the picture a video holds no visual
+--    not a kind). No structured field can carry a visual fact for a video with
+--    no footage: the only section left is audio, typed key by key, and an
+--    observation has exactly five fields. What this cannot read is free text:
+--    the words of an observation or a genre's name. Those are checked by nobody
+--    but the analyser that writes them. Then the rule: without the picture a video holds no visual
 --    characteristic, no visual observation and no measurement of the file, only
 --    its published length; without the sound or a transcript it holds nothing
 --    heard. An interpretation is never stored as a measurement, because every
@@ -167,6 +175,32 @@ create unique index if not exists editing_dna_videos_fingerprint_idx on public.e
 --    lib/editingKnowledge/style.ts (a test compares them). The constraint calls
 --    this function, so a later change to the rule applies on a re-run.
 -- ---------------------------------------------------------------------------
+-- The audio section, key by key and type by type (lib/editingKnowledge/style.ts
+-- `audio`): eight keys, none of which can hold an object of other fields.
+create or replace function public.socia_dna_audio_ok(a jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select jsonb_typeof(a) is not distinct from 'object'
+    and (a - 'musicGenres' - 'tempoBpm' - 'energy' - 'soundEffects' - 'voiceover' - 'musicVolume' - 'beatSync' - 'ducking') = '{}'::jsonb
+    and (not a ? 'musicGenres' or (jsonb_typeof(a -> 'musicGenres') = 'array'
+          and not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(a -> 'musicGenres') = 'array' then a -> 'musicGenres' else '[]'::jsonb end) g where jsonb_typeof(g) <> 'string')))
+    and (not a ? 'tempoBpm' or (jsonb_typeof(a -> 'tempoBpm') = 'object'
+          and ((a -> 'tempoBpm') - 'min' - 'max') = '{}'::jsonb
+          and jsonb_typeof(a #> '{tempoBpm,min}') is not distinct from 'number'
+          and jsonb_typeof(a #> '{tempoBpm,max}') is not distinct from 'number'))
+    and (not a ? 'energy' or (jsonb_typeof(a -> 'energy') = 'string' and (a ->> 'energy') in ('low', 'medium', 'high')))
+    and (not a ? 'soundEffects' or (jsonb_typeof(a -> 'soundEffects') = 'string' and (a ->> 'soundEffects') in ('none', 'minimal', 'moderate', 'frequent')))
+    and (not a ? 'voiceover' or (jsonb_typeof(a -> 'voiceover') = 'string' and (a ->> 'voiceover') in ('none', 'own_voice', 'ai_voice', 'any')))
+    and (not a ? 'musicVolume' or jsonb_typeof(a -> 'musicVolume') = 'number')
+    and (not a ? 'beatSync' or jsonb_typeof(a -> 'beatSync') = 'boolean')
+    and (not a ? 'ducking' or jsonb_typeof(a -> 'ducking') = 'boolean');
+$$;
+revoke execute on function public.socia_dna_audio_ok(jsonb) from public, anon, authenticated;
+grant execute on function public.socia_dna_audio_ok(jsonb) to service_role;
+
 create or replace function public.socia_dna_video_claims_ok(p_availability jsonb, p_characteristics jsonb, p_measurements jsonb, p_observations jsonb)
 returns boolean
 language sql
@@ -199,8 +233,8 @@ as $$
          or (not a.seen and c.key <> 'audio')
          -- ...and without the sound or a transcript, not that either.
          or (not a.heard and c.key = 'audio')
-         -- The audio section holds only audio: nothing visual can be put inside it.
-         or (c.key = 'audio' and (c.value - 'musicGenres' - 'tempoBpm' - 'energy' - 'soundEffects' - 'voiceover' - 'musicVolume' - 'beatSync' - 'ducking') <> '{}'::jsonb))
+         -- The audio section holds only its own eight typed fields: no field of another kind fits inside it at any depth.
+         or (c.key = 'audio' and not public.socia_dna_audio_ok(c.value)))
     -- Measurements: without the picture, only the published length, as a number.
     and (a.seen or ((p_measurements - 'durationSec') = '{}'::jsonb
                     and coalesce(jsonb_typeof(p_measurements -> 'durationSec'), 'number') = 'number'))
@@ -208,6 +242,8 @@ as $$
     and not exists (
       select 1 from jsonb_array_elements(case when jsonb_typeof(p_observations) = 'array' then p_observations else '[]'::jsonb end) o
       where jsonb_typeof(o) <> 'object'
+         -- Exactly the five fields: nothing else can ride along on an observation.
+         or (o - 'fromSec' - 'toSec' - 'kind' - 'text' - 'basis') <> '{}'::jsonb
          or jsonb_typeof(o -> 'kind') is distinct from 'string'
          or jsonb_typeof(o -> 'basis') is distinct from 'string'
          or jsonb_typeof(o -> 'text') is distinct from 'string'
@@ -247,7 +283,8 @@ set search_path = public, pg_temp
 as $$
   select jsonb_typeof(p_cost) is not distinct from 'object'
     and public.socia_dna_cost_values_ok(p_cost - 'runs' - 'lastRun')
-    and (not p_cost ? 'runs' or case when jsonb_typeof(p_cost -> 'runs') = 'number' then (p_cost ->> 'runs')::numeric >= 0 else false end)
+    and (not p_cost ? 'runs' or case when jsonb_typeof(p_cost -> 'runs') = 'number'
+          then (p_cost ->> 'runs')::numeric >= 0 and (p_cost ->> 'runs')::numeric <= 1000000000 and (p_cost ->> 'runs')::numeric = trunc((p_cost ->> 'runs')::numeric) else false end)
     and (not p_cost ? 'lastRun' or public.socia_dna_cost_values_ok(p_cost -> 'lastRun'));
 $$;
 revoke execute on function public.socia_dna_profile_cost_ok(jsonb) from public, anon, authenticated;
@@ -316,6 +353,10 @@ begin
       and (label is null or char_length(label) <= 200)
       and (fingerprint is null or char_length(fingerprint) between 8 and 128)
       and (permalink is null or char_length(permalink) <= 1000));
+  end if;
+  -- A row is never its own duplicate, and a row that points at another does not hold the file itself.
+  if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_duplicate_check') then
+    alter table public.editing_dna_videos add constraint editing_dna_videos_duplicate_check check (duplicate_of is null or duplicate_of <> id);
   end if;
   if not exists (select 1 from pg_constraint where conname = 'editing_dna_videos_excluded_check') then
     alter table public.editing_dna_videos add constraint editing_dna_videos_excluded_check check ((excluded_at is null) = (excluded_by is null));

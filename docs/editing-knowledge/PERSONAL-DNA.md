@@ -77,6 +77,12 @@ a file that is both the brand's own video and a reference the customer picked is
 it is, and the one can reuse what was read from the other. A unique index enforces this, so two saves arriving
 together cannot store it twice.
 
+A post is often saved first from its published details and its file read later. If that file turns out to be one
+the brand already holds in the same class, the post's row is still updated with what was read, and it is marked as
+a duplicate of the row that holds the file (`duplicate_of`). It keeps its post's details and is left out of the
+list that counts evidence, so the file is counted once. A save that does not know the file never erases a
+fingerprint already stored.
+
 ## What SOCIA can reach, by platform
 
 | Platform | Reached today | So the profile can hold |
@@ -88,9 +94,14 @@ together cannot store it twice.
 A video SOCIA could not see holds no visual characteristic, no visual observation and no measurement of the file;
 one it could not hear holds nothing heard. The store refuses it and so does the database, whoever writes. The
 database checks types as well as values (`socia_dna_video_claims_ok`): availability is five booleans, every
-observation is an object with a kind and a basis from fixed lists, a characteristic is one of the twelve style
-sections, and the audio section holds only audio. A test feeds it sixteen ill-typed look-alikes (a kind that is a
-number, footage that is the word "true", a visual fact placed inside the audio section) and each is refused.
+observation is an object with exactly five fields and a kind and a basis from fixed lists, a characteristic is one
+of the twelve style sections, and the audio section is typed key by key so that no other field fits inside it at
+any depth. A test feeds it twenty-two ill-typed look-alikes (a kind that is a number, footage that is the word
+"true", a visual fact placed inside an audio field) and each is refused.
+
+What neither the store nor the database can read is free text. An observation's words, or a music genre's name,
+could say something about the picture. Keeping those honest is the job of the analyser that writes them, which is
+not built yet.
 `METADATA_ONLY_UNKNOWN` lists, in words for the screen, what metadata alone cannot establish.
 
 ## Measured, described, interpreted
@@ -111,8 +122,8 @@ and none is left open.
 No customer credit is charged for analysis. Each video and each run records what it cost by kind: retrieval,
 processing, transcription, vision, profile generation, storage, and the part spent studying a video again. A kind
 that was not measured is absent, never zero. A run's cost is added to the profile's total in one statement in the
-database with the row locked (`socia_dna_add_cost`), so two runs that finish together both count; a test runs six
-at once. No real figure exists yet, because no analysis runs.
+database (`socia_dna_add_cost`), so two runs that finish together both count. A test runs six at once on the test
+database, which has one connection: it proves the adding is one statement, not how separate connections lock. No real figure exists yet, because no analysis runs.
 
 ## Security
 
@@ -124,10 +135,12 @@ its videos (both tested on the test database).
 
 ## Confirming a profile
 
-A profile is confirmed by a named person, and only when there is something in it: an analysis that finished
-(completed, or partial with what it could read), or at least one active editing preference of the brand's own, for
-a customer with no videos who set preferences by hand. Never while a run is under way, and asking never creates a
-profile. Without this an empty profile could be confirmed and would take the brand's cuts away from its existing
+A profile is confirmed by a named person, and only when there is something in it. Either a video SOCIA actually
+read for the brand (in full or in part, not excluded, not a duplicate), or an editing preference the customer
+chose for the brand: active, stated by them, and not for one project only. A run that finished without reading a
+video is not enough whatever its status, and an observation, an inference, a rejection or a one-project
+instruction does not count. Never while a run is queued or under way, which the write itself checks again.
+Asking never creates a profile, and confirming writes the confirmation and nothing else. Without this an empty profile could be confirmed and would take the brand's cuts away from its existing
 style with nothing to replace it.
 
 ## Order to run the SQL

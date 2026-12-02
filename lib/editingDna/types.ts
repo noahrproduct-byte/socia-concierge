@@ -163,7 +163,9 @@ export const FORMAT_BASES = ["customer", "observed", "unknown"] as const;
 /**
  * Everything a video claims that SOCIA could not have seen or heard (the rule
  * of lib/editingKnowledge/types.ts metadataOnlyIssues, plus measurements).
- * The database refuses the same things.
+ * The database refuses every structured form of the same things
+ * (supabase/editing-dna.sql socia_dna_video_claims_ok). Neither reads free
+ * text: what an observation's words say is the analyser's responsibility.
  */
 export function unseenIssues(v: { availability: Availability; characteristics?: StyleSpec; observations?: DnaObservation[]; measurements?: Measurements }): string[] {
   const out: string[] = [];
@@ -223,6 +225,8 @@ export type DnaVideo = z.output<typeof dnaVideoInput> & {
   /** audiovisual when SOCIA had the footage; worked out from availability, never set apart from it. */
   access: VideoAccess;
   excludedAt: string | null; excludedBy: string | null;
+  /** The row that holds this file, when this post turned out to be a file the brand already has in the same class. */
+  duplicateOf: string | null;
   version: number; createdAt: string; updatedAt: string;
 };
 export const accessOf = (a: Pick<Availability, "footage">): VideoAccess => (a.footage ? "audiovisual" : "metadata_only");

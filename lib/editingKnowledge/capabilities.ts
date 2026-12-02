@@ -102,7 +102,7 @@ export const CAPABILITIES = {
   },
   end_card_style: {
     status: "partial",
-    what: "The ending card (place, ask, website) over the last shot. A card in the look every new cut gets is drawn in the cut's own font, case and text edge, with the brand colour on the ask.",
+    what: "The ending card (place, ask, website) over the last shot. A card in the look every new cut gets is drawn in the cut's own font, case and text edge, with the brand colour on the ask (the text colour instead when the cut's text background is a box).",
     editorFields: ["endCard.location", "endCard.cta", "endCard.site", "endCard.look"],
     // Read again at origin/main fad7dde2 (2026-12-01), after PR #439 gave the card a look.
     ref: "lib/studioClips/types.ts:467; lib/studioClips/endCardLook.ts:39; components/studio/remotion/ClipComposition.tsx:299-303",
