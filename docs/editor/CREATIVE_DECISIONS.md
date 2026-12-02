@@ -541,9 +541,11 @@ Anthropic API key. The unresolved API funding issue can remain deferred until pa
 
 What this changes in the roadmap of section 8. The phases keep their order and content. What changes is when each is
 accepted: a phase is now built and covered by automated tests and independent review, its live, production and
-rendered checks are written into the tracker as deferred, and the next phase may start. Phase 7 is named in the
-Phase 3 brief as "the complete continuous learning system". Noah speaks of eight phases; what Phase 8 holds has not
-been written down in this repository yet.
+rendered checks are written into the tracker as deferred, and the next phase may start. The complete roadmap, in Noah's words of 2026-12-01: "1. Editing Engine Fundamentals. 2. Knowledge Architecture.
+3. Personal Editing DNA. 4. Professional Editing Mastery. 5. Competitive Editing Intelligence. 6. Unified Creative
+Decision Engine. 7. Continuous Learning. 8. Evaluation and Optimization." Phase 8 is where the deferred checks are
+run; its fourteen areas are quoted in `docs/editing-knowledge/ACCEPTANCE-TRACKER.md`. "I will provide the detailed
+Phase 8 implementation brief when we reach that phase."
 
 One correction to what was put to Noah before this decision. He approved "the narrow improvement allowing end cards
 to inherit the video's selected font where appropriate". That was already built: since PR #439 a card in the look

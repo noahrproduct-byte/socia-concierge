@@ -557,8 +557,13 @@ describe("the profile", () => {
     expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(false);
     await db.query(`update public.editing_preferences set status = 'active' where id = $1`, [chosen.data.id]);
     expect((await confirmProfile(brand(U.B, ws, U.B))).ok).toBe(true);
-    // The brand is left in place: deleting a brand that has editing preferences fails today in the Phase 2 history
-    // trigger (supabase/editing-knowledge.sql), which is not this file's to change. Recorded in the acceptance tracker.
+    // A brand with preferences, a confirmed profile and studied videos is deleted whole (the Phase 2 history trigger
+    // used to stop this; fixed in supabase/editing-knowledge.sql, PR #455).
+    expect((await saveVideo(brand(U.B, ws), video("TEST-with-prefs"))).ok).toBe(true);
+    await db.query(`delete from public.workspaces where id = $1`, [ws]);
+    for (const t of ["editing_dna_profiles", "editing_dna_videos", "editing_preferences", "editing_knowledge_history"]) {
+      expect((await db.query(`select 1 from public.${t} where workspace_id = $1`, [ws])).rows, t).toEqual([]);
+    }
   });
 
   it("a run that starts between the look and the write is not confirmed: the write checks again", async () => {

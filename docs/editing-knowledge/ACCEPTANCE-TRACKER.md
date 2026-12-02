@@ -40,7 +40,7 @@ working folder.
 | Competitive knowledge influences the model without overriding the customer | As above, and the customer's words win | built (text to the model only) | as above | deferred: levels 1, 2, 5 | not needed | The competitive case is gentler than the professional one | API credit | inside the figure above |
 | Everything, level 6 | Remaining cases | cases built | as above | deferred | not needed | none | API credit | all levels: $5.11 to $12.59 |
 | Account-by-account switch | On only for a listed account while the master switch is on | built; master switch off, list empty on production | `supabase/tests/editingKnowledgeRollout.test.ts`, `editingKnowledgeMembers.test.ts` | not needed | not needed | Listing covers every brand of the owner | Noah sets the switch and lists accounts | 0 |
-| Deleting a brand or account that has editing knowledge | The brand and everything of it is removed | **defect found 2026-12-01**: fails with a foreign key error when the brand has any editing preference or reference, because the history trigger writes a row for the brand while it is being deleted (`supabase/editing-knowledge.sql`). No customer has a preference yet, so nobody is affected today | none; reproduced on the Phase 2 migrations | not needed | not needed | Must be fixed before anything writes a preference for a real brand (Phase 3 part 7, or test preferences for the two test brands) | its own fix and SQL for Noah to run | 0 |
+| Deleting a brand or account that has editing knowledge | The brand and everything of it is removed | built: defect found 2026-12-01 (the history trigger wrote a row for a brand while it was being deleted, and the deletion failed) and fixed in PR #455, merged | `supabase/tests/editingKnowledgeDelete.test.ts`; with a profile and studied videos as well, `supabase/tests/editingDna.test.ts` | not needed | not needed | On production the fix is in only once `editing-knowledge-delete-fix.sql` has been run; the precheck and postcheck cannot show it | Noah runs the fix file once (its last row reads `fixed = true`) | 0 |
 | Admin page | Shows a brand's knowledge and what retrieval returned | built; seen on the live site read only | `lib/editingKnowledge/adminPage.test.ts` | not needed | not needed | Non-admin 404 not yet checked signed in | Keybits login | 0 |
 | Two-brand end-to-end with a rendered video | Each brand gets its own preferences; explicit instruction overrides; no leak across accounts | plan written, not run | none | deferred | deferred | Keybits not identified; no test preferences approved | both accounts listed, footage | not estimated |
 
@@ -86,10 +86,19 @@ comparison.
 
 ## Phases 4 to 8
 
-No brief for these has been received yet. Their rows are added when each brief arrives. From what is written
-down so far: Phase 4 Professional Editing Mastery, Phase 5 Competitive Editing Intelligence, Phase 6 the unified
-creative decision engine (`docs/editor/CREATIVE_DECISIONS.md` sections 8, 13 and 14), Phase 7 "the complete
-continuous learning system" (Phase 3 brief, section 25). Phase 8 has not been described in this repository.
+No detailed brief for these has been received yet. Their rows are added when each brief arrives.
+
+The complete roadmap, as Noah gave it on 2026-12-01: "1. Editing Engine Fundamentals. 2. Knowledge Architecture.
+3. Personal Editing DNA. 4. Professional Editing Mastery. 5. Competitive Editing Intelligence. 6. Unified Creative
+Decision Engine. 7. Continuous Learning. 8. Evaluation and Optimization."
+
+Phase 8, in his words, "will focus on evaluating and optimizing the complete video editing system, including:
+Creative decision accuracy. Instruction adherence. Footage understanding. Personalized editing quality.
+Professional editing quality. Competitive knowledge relevance. Editing operation accuracy. Preview and render
+consistency. Automated quality review and correction. Processing speed. API costs and customer credit
+consumption. Reliability and failure recovery. Real-world video quality benchmarks. Comprehensive end-to-end
+acceptance." "I will provide the detailed Phase 8 implementation brief when we reach that phase." Every row
+marked deferred in this file is evaluated there.
 
 Requirements already known for later phases, kept here so they are not lost:
 
@@ -99,4 +108,4 @@ Requirements already known for later phases, kept here so they are not lost:
 | 6 | Structured creative instructions | `CREATIVE_DECISIONS.md` section 14 |
 | 6 | `pickStyle` and the separate keyword readers replaced by one decision step | `CREATIVE_DECISIONS.md` section 8 |
 | any | The editor capability backlog | `docs/editing-knowledge/EDITOR-CAPABILITY-BACKLOG.md` |
-| final | One comprehensive evaluation of the complete system on Keybits and Salvo's Pizza | Noah, 2026-12-01 |
+| 8 | One comprehensive evaluation and optimisation of the complete system on Keybits and Salvo's Pizza, covering his fourteen areas above | Noah, 2026-12-01 |
