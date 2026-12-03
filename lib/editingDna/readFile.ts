@@ -17,10 +17,13 @@
 // makes the reading partial and says for how many seconds; a sound track
 // that does not cover the video gives no share of silence.
 //
-// Only MP4 and MOV files are read. They state their length apart from their
-// data, which is what lets a file cut off part way be told from a whole one;
-// a stream format (MPEG-TS and the like) cut off part way simply looks
-// shorter. Instagram serves MP4.
+// Only MP4 and MOV files that are not written in fragments are read. Such a
+// file states how long each of its parts is apart from the data itself, so a
+// file cut off part way is told from a whole one before any tool is asked
+// (./probe.ts mp4Layout): its last part runs past the end of what is there.
+// A stream format (MPEG-TS and the like) or a fragmented MP4 cut off between
+// two pieces simply looks shorter to every tool, so neither is read. The
+// files Instagram serves for Reels are whole, unfragmented MP4.
 //
 // One picture: the first video stream that is not a cover image. Its size
 // and rate are stated, it is the one scanned for cuts, and its packets say
@@ -43,7 +46,7 @@ import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { fingerprintBytes } from "./fingerprint";
 import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
-import { packetsEnd, probeFrom } from "./probe";
+import { mp4Layout, packetsEnd, probeFrom } from "./probe";
 import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
 
@@ -180,6 +183,13 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     const probe = probeFrom(opened.err);
     if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
     if (!probe.formats.some((f) => f === "mp4" || f === "mov")) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
+    // Before any measuring: is all of the file here? Its own boxes say how long each part is. A file whose last box
+    // runs past its end is cut off; one with no description of the whole video cannot be measured as a whole; one
+    // written in fragments only ever says how long the fragments that are present are, so it is not read at all.
+    const layout = mp4Layout(bytes);
+    if (!layout.boxes) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
+    if (layout.fragmented) return fail("unsupported", "This file is written in fragments, which does not let a whole file be told from one cut off part way, so it is not read.");
+    if (!layout.whole || !layout.described) return fail("undecodable", "The file is cut off: it is shorter than it says it is, so it was not measured.");
     const picture = `0:${probe.videoIndex}`;
 
     // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure

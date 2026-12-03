@@ -43,6 +43,10 @@ beforeAll(() => {
   make("slow.mp4", ["-f", "lavfi", "-i", "color=c=red:s=180x320:d=3:r=5", "-f", "lavfi", "-i", "color=c=blue:s=180x320:d=3:r=5", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   // The same picture as a stream format, which does not state its length apart from its data.
   make("stream.ts", [...picture, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mpegts"]);
+  // The same picture written in fragments, whole, and cut off just before its second fragment (which every tool reads as a shorter, whole video).
+  make("fragments.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p", "-movflags", "+frag_keyframe+empty_moov"]);
+  const second = (() => { const b = Buffer.from(made["fragments.mp4"]); const a = b.indexOf("moof"); return b.indexOf("moof", a + 4) - 4; })();
+  made["fragments-cut.mp4"] = made["fragments.mp4"].slice(0, second);
   // A larger file with its index at the front, then cut off part way, and one whose picture data is blanked.
   make("big.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
   made["cutoff.mp4"] = made["big.mp4"].slice(0, Math.floor(made["big.mp4"].byteLength * 0.45));
@@ -217,6 +221,13 @@ describe("reading a video's file", () => {
     }
   }, 60_000);
 
+  withFfmpeg("a file written in fragments is not read, whole or cut between two fragments: the two cannot be told apart", async () => {
+    for (const name of ["fragments.mp4", "fragments-cut.mp4"]) {
+      const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin });
+      expect(!r.ok && [r.reason, r.cost.bytes], name).toEqual(["unsupported", made[name].byteLength]);
+    }
+  }, 60_000);
+
   describe("what the tool reports decides what is said", () => {
     type Exec = NonNullable<NonNullable<Parameters<typeof readVideoFile>[1]>["exec"]>;
     type Step = Partial<{ out: Buffer; err: string; code: number | null; stopped: boolean }>;
@@ -236,7 +247,32 @@ describe("reading a video's file", () => {
       // Opening a file with no output to write always ends with a failure code; the header is what counts.
       return step(o.open, { err: header(o.duration ?? "00:00:10.00"), code: 1 });
     };
-    const read = (o: Parameters<typeof tool>[0]) => readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(5000)), bin: "/TEST/fake", exec: tool(o), limits: { listenMaxSec: 20 } });
+    /** 5,000 bytes laid out as a whole MP4: a file-type box, the box that describes the video, and media. Nothing in it is read as media here. */
+    const mp4 = (() => {
+      const b = new Uint8Array(5000);
+      const box = (at: number, size: number, name: string) => { new DataView(b.buffer).setUint32(at, size); for (let i = 0; i < 4; i++) b[at + 4 + i] = name.charCodeAt(i); };
+      box(0, 16, "ftyp"); box(16, 8, "moov"); box(24, 5000 - 24, "mdat");
+      return b;
+    })();
+    const read = (o: Parameters<typeof tool>[0]) => readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec: tool(o), limits: { listenMaxSec: 20 } });
+
+    it("a file whose own layout says part of it is missing, or that it is written in fragments, is refused before anything is measured", async () => {
+      const calls = () => seen.filter((a) => a.includes("-vf") || a.includes("framecrc") || a.includes("f32le")).length;
+      const named = (b: Uint8Array, at: number, name: string) => { const c = new Uint8Array(b); for (let i = 0; i < 4; i++) c[at + 4 + i] = name.charCodeAt(i); return c; };
+      for (const [body, reason] of [
+        [mp4.slice(0, 3000), "undecodable"],           // the media box says 4,976 bytes and 2,976 are there
+        [mp4.slice(0, 20), "undecodable"],             // cut inside the second box's header
+        [named(mp4, 16, "free"), "undecodable"],       // nothing describes the video
+        [named(mp4, 24, "moof"), "unsupported"],       // written in fragments
+        [new Uint8Array(5000), "unsupported"],         // not boxes at all
+      ] as const) {
+        seen.length = 0;
+        const r = await readVideoFile(URL_OK, { fetchImpl: serve(body), bin: "/TEST/fake", exec: tool({}) });
+        expect(!r.ok && [r.reason, r.cost.bytes], reason).toEqual([reason, body.byteLength]);
+        // The tool said the file was fine each time; it was not asked to measure anything.
+        expect(calls()).toBe(0);
+      }
+    });
     const ok = async (o: Parameters<typeof tool>[0]) => { const r = await read(o); if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`); return r.data; };
 
     it("everything finished and covers the video: a whole reading", async () => {

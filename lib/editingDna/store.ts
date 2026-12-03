@@ -11,7 +11,7 @@ import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 import { wholeReading } from "./measure";
 import {
   LISTING_NOTES, accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
-  type AnalysisProgress, type Cost, type Measurements, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
+  type AnalysisProgress, type Cost, type Measurements, type ProfileCost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
 const fail = (code: StoreError["code"], error: string): StoreError => ({ ok: false, code, error });
@@ -152,13 +152,32 @@ export async function updateProfile(ctx: BrandCtx, patch: ProfilePatch): Promise
  * write counts the version up in the database). `data` is null when someone
  * else changed the profile first: nothing was written, and the caller decides
  * what that means. This is how one job takes a run and another finds it taken.
+ * It may also write the profile's cost total, which no unconditional write
+ * may: see below.
  */
-export async function updateProfileAt(ctx: BrandCtx, version: number, patch: ProfilePatch): Promise<StoreResult<DnaProfile | null>> {
+export async function updateProfileAt(ctx: BrandCtx, version: number, patch: ProfilePatch & { cost?: ProfileCost }): Promise<StoreResult<DnaProfile | null>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
-  const built = profileRow(patch);
-  if (!built.ok) return built;
-  const { data, error } = await ctx.client.from("editing_dna_profiles").update(built.row)
+  const { cost: total, ...rest } = patch;
+  const row: Record<string, unknown> = {};
+  if (Object.values(rest).some((v) => v !== undefined)) {
+    const built = profileRow(rest);
+    if (!built.ok) return built;
+    Object.assign(row, built.row);
+  }
+  if (total !== undefined) {
+    // The whole total, worked out by the caller from the profile at this very version: because the write lands only
+    // on that version, it cannot overwrite a total someone else has since added to.
+    const { runs, lastRun, ...kinds } = total;
+    const k = costSchema.safeParse(kinds);
+    const l = costSchema.safeParse(lastRun ?? {});
+    if (!k.success) return fail("invalid", zodMessage(k.error));
+    if (!l.success) return fail("invalid", zodMessage(l.error));
+    if (runs !== undefined && !(Number.isInteger(runs) && runs >= 0)) return fail("invalid", "runs: The number of runs is a whole number not below zero.");
+    row.cost = { ...k.data, ...(runs !== undefined ? { runs } : {}), ...(lastRun !== undefined ? { lastRun: l.data } : {}) };
+  }
+  if (!Object.keys(row).length) return fail("invalid", "Nothing to change.");
+  const { data, error } = await ctx.client.from("editing_dna_profiles").update(row)
     .eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", version).select(PROFILE_COLS).maybeSingle();
   if (error) return dbError(error);
   return { ok: true, data: data ? toProfile(data) : null };
@@ -376,8 +395,10 @@ export async function listVideoForStudy(ctx: BrandCtx, input: DnaVideoInput): Pr
   const fromSample = v.sampleReasons.filter((r) => !isCustomerMark(r));
   // The only limitations a listing writes are its own notes about the post's numbers (types.ts LISTING_NOTES), and
   // only on a row that holds no numbers once the listing is written: "not kept" is never said beside numbers.
-  // Which note is not taken on trust either: a class with no numbers behind it on the row always carries one, and no
-  // class carries none about a class.
+  // The note about a class is not taken on trust: a class with no numbers behind it on the row always carries one,
+  // and no class carries none. The note about numbers that came with no date is the one thing taken from the
+  // listing, because only the listing knows numbers arrived and were dropped; it is still written only on a row
+  // that ends up holding no numbers.
   const bringsNumbers = Object.keys(v.metrics).length > 0;
   const undated = v.limitations.includes(LISTING_NOTES.noNumbersDate);
   const ownNotes = bringsNumbers ? [] : undated ? [LISTING_NOTES.noNumbersDate] : v.performance !== "unknown" ? [LISTING_NOTES.classNumberNotKept] : [];
