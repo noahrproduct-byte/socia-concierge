@@ -22,14 +22,15 @@ export async function GET() {
   // same rule the cut itself is made by (lib/editingDna/cutAuthority.ts): once the customer's confirmed editing
   // profile governs, a read of the Reels that nobody saved is not in force. With Personal Editing DNA not switched on,
   // which is every account today, this is as before and reads nothing more.
-  if (presets.sheet) return NextResponse.json({ ...presets, auto: null });
+  // With an approved sheet the account's own look is not read (as before); which system governs is still said, so the
+  // panel is right the moment the sheet is removed.
   const [read, personal] = await Promise.all([
-    savedVideoStyle(r.ctx).catch(() => null),
-    personalStyleFor(createServiceClient(), { ownerId: r.ctx.ownerId, wsId: r.ctx.workspace?.id ?? null }),
+    presets.sheet ? null : savedVideoStyle(r.ctx).catch(() => null),
+    personalStyleFor(() => createServiceClient(), { ownerId: r.ctx.ownerId, wsId: r.ctx.workspace?.id ?? null }),
   ]);
   // `profileGoverns`: the customer's confirmed editing profile governs their cuts, so the panel can say that instead of
   // a sentence about the account's own style that would no longer be true.
-  return NextResponse.json({ ...presets, auto: sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}) });
+  return NextResponse.json({ ...presets, auto: presets.sheet ? null : sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}) });
 }
 
 export async function POST(req: Request) {

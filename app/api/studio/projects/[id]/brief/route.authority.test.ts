@@ -55,7 +55,9 @@ beforeEach(() => {
 describe("a cut from a brief, and which style system governs it", () => {
   it("is decided once, for the brand the server resolved, and that one answer is handed to the build", async () => {
     expect((await post()).status).toBe(200);
-    expect(personalStyleFor.mock.calls).toEqual([[{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1" }]]);
+    expect(personalStyleFor).toHaveBeenCalledTimes(1);
+    const [access, brand] = personalStyleFor.mock.calls[0] as [() => unknown, unknown];
+    expect([access(), brand]).toEqual([{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1" }]);
     expect(sent().knowledge).toEqual({ lookChosen: false, patternScope: "scope-1", personal: LEGACY });
   });
 

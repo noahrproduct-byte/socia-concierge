@@ -30,7 +30,9 @@ describe("the style the editor is told is in force", () => {
     expect(await auto()).toEqual({ name: "TEST the account's own sheet", from: UNSAVED });
     savedVideoStyle.mockResolvedValue(SAVED);
     expect(await auto()).toEqual({ name: "TEST the account's own sheet", from: SAVED });
-    expect(personalStyleFor.mock.calls[0]).toEqual([{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1" }]);
+    // Asked for the brand the server resolved, with a way to make the server's own access (made only if it is needed).
+    const [access, brand] = personalStyleFor.mock.calls[0] as [() => unknown, unknown];
+    expect([access(), brand]).toEqual([{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1" }]);
   });
 
   it("once the confirmed profile governs: a look nobody saved is not in force, one a person saved still is", async () => {
@@ -50,10 +52,12 @@ describe("the style the editor is told is in force", () => {
     expect((await answer()).profileGoverns).toBe(true);
   });
 
-  it("with an approved sheet there is no automatic style, and nothing more is read to say so", async () => {
+  it("with an approved sheet there is no automatic style and the account's own look is not read; which system governs is still said, so the panel is right the moment the sheet is removed", async () => {
     presets.value = { sheet: { name: "TEST approved" }, brand: null, templates: [] };
-    for (const p of [LEGACY, DNA]) { personalStyleFor.mockResolvedValue(p); expect(await auto()).toBeNull(); }
+    expect(await answer()).toEqual({ sheet: { name: "TEST approved" }, brand: null, templates: [], auto: null });
+    personalStyleFor.mockResolvedValue(DNA);
+    expect(await answer()).toEqual({ sheet: { name: "TEST approved" }, brand: null, templates: [], auto: null, profileGoverns: true });
     expect(savedVideoStyle).not.toHaveBeenCalled();
-    expect(personalStyleFor).not.toHaveBeenCalled();
+    expect(personalStyleFor).toHaveBeenCalledTimes(2);
   });
 });

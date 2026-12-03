@@ -36,11 +36,21 @@ describe("asking which system governs never waits on the database for long", () 
     } finally { vi.useRealTimers(); }
   });
 
-  it("with the server's setting off the answer is at once, with nothing read and no reason about time", async () => {
+  it("with the server's setting off the answer is at once, with nothing read, no reason about time, and no server access even made", async () => {
     vi.stubEnv("EDITING_KNOWLEDGE", "");
     const { svc, calls } = hung();
     const a = await personalStyleFor(svc, brand, { timeoutMs: 60_000 });
     expect([a.governs, a.reason === AUTHORITY_SLOW, calls]).toEqual(["legacy", false, []]);
+    const make = vi.fn(() => svc);
+    expect((await personalStyleFor(make, brand)).governs).toBe("legacy");
+    expect(make).not.toHaveBeenCalled();
+    // With the setting on, the access is made once and used.
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    expect(await personalStyleFor(make, brand, { timeoutMs: 40 })).toEqual({ governs: "legacy", reason: AUTHORITY_SLOW });
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(calls.length).toBeGreaterThan(0);
+    // An access that cannot be made is the plain "not switched on".
+    expect((await personalStyleFor(() => null, brand)).reason).not.toBe(AUTHORITY_SLOW);
   });
 });
 

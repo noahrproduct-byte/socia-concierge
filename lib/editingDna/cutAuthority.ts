@@ -11,7 +11,7 @@
 // brand, a profile that cannot be read, a database that does not answer. With the switch off nothing of Personal Editing DNA is read at all.
 
 import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
-import { editingKnowledgeFor } from "@/lib/editingKnowledge/flag";
+import { editingKnowledgeFor, editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { styleAuthority, type StyleAuthority } from "./authority";
 import { DECISION_SOURCE } from "./decisions";
 import { getProfile } from "./store";
@@ -28,10 +28,14 @@ export const AUTHORITY_SLOW = "The brand's editing profile was not read in time,
  * style panel, up for longer than the knowledge system already could. With the server's setting off the answer is
  * given at once and nothing is read.
  */
-export async function personalStyleFor(svc: Supa | null, brand: { ownerId: string; wsId: string | null | undefined }, opts: { timeoutMs?: number } = {}): Promise<StyleAuthority> {
+export async function personalStyleFor(access: Supa | null | (() => Supa | null), brand: { ownerId: string; wsId: string | null | undefined }, opts: { timeoutMs?: number } = {}): Promise<StyleAuthority> {
   const off = () => styleAuthority({ enabled: false, profile: null });
+  // With the server's setting off nothing is needed: not even the server's own access is made (`access` may be a
+  // function that makes it, called only past this line).
+  if (!editingKnowledgeMasterOn()) return off();
   const decide = async (): Promise<StyleAuthority> => {
     try {
+      const svc: Supa | null = typeof access === "function" ? access() : access;
       if (!svc || !brand.wsId || !brand.ownerId) return off();
       if (!(await editingKnowledgeFor(svc, { ownerId: brand.ownerId, wsId: brand.wsId })).on) return off();
       const got = await getProfile({ client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId } });

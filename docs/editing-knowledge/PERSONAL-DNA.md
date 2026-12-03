@@ -928,12 +928,14 @@ nobody saved is left out.
 - Taking the confirmation back returns the brand to the existing behaviour at the next cut.
 - **Asking never waits long.** The decision has the same time limit as the cut's own knowledge (1.5 seconds). A
   database that does not answer in time is "the existing behaviour", with that reason. With the server's setting
-  off nothing is read. With it on, asking reads the brand's owner and the account list for every cut and every
+  off nothing is read and the server's own access is not even made. With it on, asking reads the brand's owner and the account list for every cut and every
   load of the editor's style panel, and the profile as well on listed accounts.
 - **What the editor's style panel says.** With no ready-made style, no approved sheet and no saved look, the
-  panel used to say SOCIA was still learning the account's style. Once the profile governs it says the confirmed
-  editing style is on and where to change it (`components/studio/BriefPanel.tsx`; the route sends
-  `profileGoverns`).
+  panel says SOCIA is still learning the account's style and uses its own. Once the profile governs that would be
+  false, so it says "Your confirmed editing style is on." and nothing more: there is no screen to send the person
+  to at this point of the work. The sentence is chosen by one tested function
+  (`lib/studioClips/styleInForce.ts`), the route says which system governs whether or not there is an approved
+  sheet, and the panel reads the style again from the server after a sheet is saved or removed.
 - **A cut that gets no knowledge.** The cut's knowledge has its own time limit and can fail to load. Under the
   existing behaviour such a cut still gets the look read from the Reels through the brief. Once the profile
   governs, a cut whose knowledge did not load gets neither the profile's preferences nor the unsaved look: it is

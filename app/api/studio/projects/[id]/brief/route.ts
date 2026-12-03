@@ -114,7 +114,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // nobody has saved it (no confirmed_at, the same test as the brand's Video style card): the two are never combined
     // on one cut. What a person chose is theirs and stays: a ready-made style, the sheet the owner approved, the
     // brand's saved look, and a video style the owner or an Admin saved.
-    const personal = await personalStyleFor(createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null });
+    const personal = await personalStyleFor(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null });
     const read = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
     const own = ownLookFor(personal, read);
     const template = templateById(body?.styleTemplate);

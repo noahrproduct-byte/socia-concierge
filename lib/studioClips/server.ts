@@ -806,7 +806,7 @@ export async function buildFromBrief(client: Supa, args: {
   // Which style system governs the personal side of this cut: decided once, by the route that started it, else here
   // (lib/editingDna/cutAuthority.ts). Until the customer has confirmed their editing profile, what they have set in
   // My Editing Style is not read by the cut, and the package says how much was held back and why.
-  const personal = args.knowledge?.personal ?? (await personalStyleFor(createServiceClient(), { ownerId, wsId }));
+  const personal = args.knowledge?.personal ?? (await personalStyleFor(() => createServiceClient(), { ownerId, wsId }));
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: personal.governs === "dna" ? null : HELD_UNTIL_CONFIRMED });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
@@ -1040,7 +1040,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const pick = styleFor(used, acct, null);
   // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval.
   // The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
-  const personal = await personalStyleFor(createServiceClient(), { ownerId, wsId });
+  const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: personal.governs === "dna" ? null : HELD_UNTIL_CONFIRMED });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick);
