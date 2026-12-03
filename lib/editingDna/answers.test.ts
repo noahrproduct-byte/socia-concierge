@@ -1,14 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
-import { answerFor, answerView, answers } from "./answers";
+import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith, ownBrandWide } from "./answers";
 
-const pace = (over: object = {}, row: object = {}) => pref(WS_A, { ...stated, category: "pacing", name: "TEST A cuts a minute", value: { pacing: { cutsPerMin: { min: 20, max: 30 } } }, ...over }, row);
+const CUTS = { pacing: { cutsPerMin: { min: 20, max: 30 } } };
+/** An answer the customer gave to the cuts-a-minute pattern. */
+const pace = (over: object = {}, row: object = {}) => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "pacing", name: "TEST A cuts a minute", value: CUTS, ...over }, row);
+const no = (over: object = {}, row: object = {}) => pace({ kind: "rejected", source: DECISION_SOURCE.rejected, ...over }, row);
 
-describe("the customer's answer to a pattern is a preference of theirs about exactly that thing", () => {
-  it("a stated or rejected preference for the whole brand that speaks to that path and nothing else", () => {
+describe("an answer to a pattern is a preference made by answering it", () => {
+  it("made by confirming or rejecting what SOCIA found, for the whole brand, about that path and nothing else", () => {
     expect(answers(pace(), "pacing.cutsPerMin")).toBe(true);
-    expect(answers(pace({ kind: "rejected" }), "pacing.cutsPerMin")).toBe(true);
+    expect(answers(no(), "pacing.cutsPerMin")).toBe(true);
     expect(answers(pace(), "pacing.avgShotSec")).toBe(false);
+  });
+
+  it("not a preference the customer added or changed by hand, or stated anywhere else, whatever path it speaks to", () => {
+    for (const source of [DECISION_SOURCE.added, DECISION_SOURCE.changed, "TEST customer instruction", "Stated in the editor"]) {
+      const theirs = pace({ source, value: { pacing: { cutsPerMin: { min: 40, max: 60 } } } });
+      expect(answers(theirs, "pacing.cutsPerMin"), source).toBe(false);
+      expect(ownBrandWide(theirs), source).toBe(true);
+      // Even with the pattern's own value: it was not made by answering the pattern.
+      expect(answers(pace({ source }), "pacing.cutsPerMin"), source).toBe(false);
+    }
   });
 
   it("not one SOCIA only observed or inferred, not one for a project, a format or a platform, not one that is no longer used, not one that says more", () => {
@@ -22,15 +35,80 @@ describe("the customer's answer to a pattern is a preference of theirs about exa
     expect(answers(pace({ value: { pacing: {} } }), "pacing.cutsPerMin")).toBe(false);
   });
 
-  it("of two, the one changed last, the same way whatever order they come in; none is no answer", () => {
+  it("of two, the one changed last is the one a new answer replaces, the same way whatever order they come in", () => {
     const older = pace({}, { updatedAt: "2026-12-01T00:00:00.000Z" });
-    const newer = pace({ kind: "rejected" }, { updatedAt: "2026-12-02T00:00:00.000Z" });
+    const newer = no({}, { updatedAt: "2026-12-02T00:00:00.000Z" });
     const other = pace({ value: { pacing: { avgShotSec: { min: 1, max: 2 } } } });
     for (const list of [[older, newer, other], [other, newer, older]]) expect(answerFor("pacing.cutsPerMin", list)?.id).toBe(newer.id);
+    expect(answersAt("pacing.cutsPerMin", [older, newer, other]).map((p) => p.id).sort()).toEqual([older.id, newer.id].sort());
     const [a, b] = [pace({}, { updatedAt: "2026-12-02T00:00:00.000Z" }), pace({}, { updatedAt: "2026-12-02T00:00:00.000Z" })];
     expect(answerFor("pacing.cutsPerMin", [a, b])?.id).toBe(answerFor("pacing.cutsPerMin", [b, a])?.id);
     expect(answerFor("pacing.cutsPerMin", [other])).toBeNull();
     expect(answerFor("pacing.cutsPerMin", [])).toBeNull();
-    expect([answerView(newer), answerView(older), answerView(null)]).toEqual([{ preferenceId: newer.id, standing: "rejected" }, { preferenceId: older.id, standing: "stated" }, null]);
+  });
+});
+
+describe("what the profile shows as the answer to a pattern as it stands now", () => {
+  const pattern = { path: "pacing.cutsPerMin", value: CUTS };
+  it("the answer, and that it is about the value the pattern has now", () => {
+    const yes = pace();
+    expect(answerTo(pattern, [yes])).toEqual({ preferenceId: yes.id, standing: "stated", matches: true });
+    const nope = no();
+    expect(answerTo(pattern, [nope])).toEqual({ preferenceId: nope.id, standing: "rejected", matches: true });
+    expect(answerTo(pattern, [])).toBeNull();
+  });
+
+  it("an answer given when the pattern's value was different is said to be that, never shown as an answer to the new value", () => {
+    const old = pace({ value: { pacing: { cutsPerMin: { min: 10, max: 15 } } } });
+    expect(answerTo(pattern, [old])).toEqual({ preferenceId: old.id, standing: "stated", matches: false });
+    // A pattern with no usual value has no value an answer could be about.
+    expect(answerTo({ path: "pacing.cutsPerMin", value: null }, [pace()])).toMatchObject({ matches: false });
+  });
+
+  it("a preference the customer wrote themselves is never shown as an answer, with the pattern's value or another", () => {
+    expect(answerTo(pattern, [pace({ source: DECISION_SOURCE.added, value: { pacing: { cutsPerMin: { min: 40, max: 60 } } } })])).toBeNull();
+    expect(answerTo(pattern, [pace({ source: DECISION_SOURCE.added })])).toBeNull();
+  });
+
+  it("stated and rejected for the same value at once (two answers that arrived together): the rejection is shown, because a cut obeys it", () => {
+    const yes = pace({}, { updatedAt: "2026-12-03T00:00:00.000Z" });
+    const nope = no({}, { updatedAt: "2026-12-02T00:00:00.000Z" });
+    for (const list of [[yes, nope], [nope, yes]]) expect(answerTo(pattern, list)).toEqual({ preferenceId: nope.id, standing: "rejected", matches: true });
+    // A matching answer is shown before an older one about another value, whichever changed last.
+    const stale = no({ value: { pacing: { cutsPerMin: { min: 1, max: 2 } } } }, { updatedAt: "2026-12-09T00:00:00.000Z" });
+    expect(answerTo(pattern, [stale, yes])).toEqual({ preferenceId: yes.id, standing: "stated", matches: true });
+  });
+});
+
+describe("what a new preference of the customer's own would collide with", () => {
+  const OTHER = { pacing: { cutsPerMin: { min: 40, max: 60 } } };
+  const added = (over: object = {}, row: object = {}) => pace({ source: DECISION_SOURCE.added, value: OTHER, name: "TEST I want 40 to 60", ...over }, row);
+
+  it("a second stated value for the same thing, whatever the two values are", () => {
+    const mine = added();
+    expect(collidesWith({ kind: "explicit", value: CUTS }, [mine])?.id).toBe(mine.id);
+    expect(collidesWith({ kind: "explicit", value: OTHER }, [mine])?.id).toBe(mine.id);
+    // One that says several things collides on any of them.
+    expect(collidesWith({ kind: "explicit", value: { pacing: { rhythm: "fast", cutsPerMin: { min: 1, max: 2 } } } }, [mine])?.id).toBe(mine.id);
+    expect(collidesWith({ kind: "explicit", value: { pacing: { rhythm: "fast" } } }, [mine])).toBeNull();
+  });
+
+  it("the same value both wanted and not wanted, or the same rejection twice; a rejection of one value beside a stated other value is not one", () => {
+    const mine = added();
+    expect(collidesWith({ kind: "rejected", value: OTHER }, [mine])?.id).toBe(mine.id);
+    expect(collidesWith({ kind: "rejected", value: CUTS }, [mine])).toBeNull();
+    const nope = no();
+    expect(collidesWith({ kind: "explicit", value: CUTS }, [nope])?.id).toBe(nope.id);
+    expect(collidesWith({ kind: "explicit", value: OTHER }, [nope])).toBeNull();
+    expect(collidesWith({ kind: "rejected", value: CUTS }, [nope])?.id).toBe(nope.id);
+    expect(collidesWith({ kind: "rejected", value: OTHER }, [nope])).toBeNull();
+  });
+
+  it("never with the preference being replaced, with SOCIA's, with one for a project, a format or a platform, or with one no longer used", () => {
+    const mine = added();
+    expect(collidesWith({ kind: "explicit", value: CUTS }, [mine], mine.id)).toBeNull();
+    for (const p of [added({ kind: "observed", confidence: "low" }), added({ kind: "temporary", projectId: "11111111-5555-4000-8000-000000000001" }), added({ formats: ["talking_head"] }), added({ platforms: ["instagram"] }), added({}, { status: "removed" })]) {
+      expect(collidesWith({ kind: "explicit", value: CUTS }, [p])).toBeNull();
+    }
   });
 });

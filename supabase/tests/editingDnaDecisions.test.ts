@@ -8,7 +8,7 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { DECISION_NOTES, DECISION_SOURCE, addPreference, changePreference, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
+import { DECISION_NOTES, DECISION_SOURCE, SETTLED, addPreference, changePreference, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
 import { NOTHING_TO_CONFIRM, clearConfirmation, confirmProfile, ensureProfile, getProfile, listVideos, saveVideo, setVideoExcluded } from "@/lib/editingDna/store";
@@ -60,7 +60,7 @@ describe("confirming what SOCIA found", () => {
     expect(done.data.evidence).toEqual([{ kind: "measured", source: "Personal Editing DNA: the brand's own videos", note: "Videos run 15 to 25 seconds in 5 of 5 videos. That was the count when this was confirmed.", observedAt: NOW.toISOString() }]);
     // The profile shows the pattern as answered, and the preference as stated.
     const v = await view(mine());
-    expect(v.patterns.all.find((p) => p.path === "pacing.durationSec")!.answer).toEqual({ preferenceId: done.data.id, standing: "stated" });
+    expect(v.patterns.all.find((p) => p.path === "pacing.durationSec")!.answer).toEqual({ preferenceId: done.data.id, standing: "stated", matches: true });
     expect(v.patterns.all.find((p) => p.path === "pacing.cutsPerMin")!.answer).toBeNull();
     expect(v.preferences.map((p) => [p.name, p.standing])).toEqual([["The length in seconds", "stated"]]);
     // Who decided is in the history.
@@ -80,7 +80,7 @@ describe("confirming what SOCIA found", () => {
     expect([no.data.id, no.data.kind, no.data.source, no.data.observations, no.data.version]).toEqual([before[0].id, "rejected", DECISION_SOURCE.rejected, 4, 2]);
     expect(no.data.evidence[0].note).toMatch(/in 4 of 4 videos\. That was the count when this was rejected\.$/);
     expect((await prefs(mine())).filter((p) => p.name === "The length in seconds")).toHaveLength(1);
-    expect((await view(mine())).patterns.all.find((p) => p.path === "pacing.durationSec")!.answer).toEqual({ preferenceId: before[0].id, standing: "rejected" });
+    expect((await view(mine())).patterns.all.find((p) => p.path === "pacing.durationSec")!.answer).toEqual({ preferenceId: before[0].id, standing: "rejected", matches: true });
     // And back again.
     const yes = await decidePattern(mine(), "pacing.durationSec", "confirm", NOW);
     expect(yes.ok && [yes.data.id, yes.data.kind, yes.data.version]).toEqual([before[0].id, "explicit", 3]);
@@ -173,6 +173,148 @@ describe("a preference of the customer's own", () => {
     }
     const now = await getPreference(mine(), added.data.id);
     expect(now.ok && [now.data.name, now.data.status]).toEqual(["TEST warm", "active"]);
+  });
+});
+
+describe("an answer never touches what the customer wrote themselves, and a brand holds one answer to one question", () => {
+  const CLASH = "99999999-5555-4000-8000-000000000005";
+  const clash = () => brand(U.B, CLASH);
+  const active = async () => (await prefs(clash())).filter((p) => p.status === "active");
+  const pattern = async (path: string) => (await view(clash())).patterns.all.find((p) => p.path === path)!;
+  const WANT = { pacing: { durationSec: { min: 40, max: 60 } } };
+  beforeAll(async () => {
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST clash', false)`, [CLASH, U.B]);
+    // Five videos of about 20 seconds and two of a minute: a usual length that 5 of 7 agree on.
+    for (const secs of [20, 21, 19, 20, 22]) await read(clash(), secs, 2);
+    for (const secs of [60, 62]) await read(clash(), secs, 6);
+  });
+
+  it("a preference the customer added about the same thing is not the pattern's answer, and rejecting the pattern leaves it exactly as it was", async () => {
+    const added = await addPreference(clash(), { category: "pacing", name: "TEST I want 40 to 60 seconds", value: WANT }, NOW);
+    if (!added.ok) throw new Error(added.error);
+    const length = await pattern("pacing.durationSec");
+    // SOCIA found another value, and the customer has said nothing about it.
+    expect([length.usual, length.seen, length.of, length.answer]).toEqual([true, 5, 7, null]);
+    expect(length.value).not.toEqual(WANT);
+    const no = await decidePattern(clash(), "pacing.durationSec", "reject", NOW);
+    if (!no.ok) throw new Error(no.error);
+    expect(no.data.id).not.toBe(added.data.id);
+    expect([no.data.kind, no.data.value, no.data.source]).toEqual(["rejected", length.value, DECISION_SOURCE.rejected]);
+    // What was kept as the count is how many videos had the measure, not how many agreed.
+    expect([no.data.observations, /in 5 of 7 videos\. That was the count when this was rejected\.$/.test(no.data.evidence[0].note)]).toEqual([7, true]);
+    const mine = await getPreference(clash(), added.data.id);
+    expect(mine.ok && [mine.data.status, mine.data.kind, mine.data.name, mine.data.value, mine.data.source, mine.data.version]).toEqual(["active", "explicit", "TEST I want 40 to 60 seconds", WANT, DECISION_SOURCE.added, 1]);
+    const h = await listHistory(svc, "preferences", added.data.id, clash());
+    expect(h.ok && h.data.map((e) => e.change)).toEqual(["create"]);
+    expect((await pattern("pacing.durationSec")).answer).toEqual({ preferenceId: no.data.id, standing: "rejected", matches: true });
+    expect((await active()).length).toBe(2);
+  });
+
+  it("confirming the pattern while the customer holds their own stated value for it is refused, naming theirs, and nothing is written", async () => {
+    const before = JSON.stringify(await prefs(clash()));
+    const yes = await decidePattern(clash(), "pacing.durationSec", "confirm", NOW);
+    expect(yes).toEqual({ ok: false, code: "invalid", error: 'You already have a preference of your own about this ("TEST I want 40 to 60 seconds"). Change or remove that one first.' });
+    expect(JSON.stringify(await prefs(clash()))).toBe(before);
+  });
+
+  it("the customer cannot add a second stated value for one thing, or want what they have rejected; they change the one they have", async () => {
+    const before = JSON.stringify(await prefs(clash()));
+    const length = await pattern("pacing.durationSec");
+    for (const value of [{ pacing: { durationSec: { min: 10, max: 12 } } }, WANT, length.value!, { pacing: { rhythm: "fast" as const, durationSec: { min: 1, max: 2 } } }]) {
+      expect(await addPreference(clash(), { category: "pacing", name: "TEST another", value }, NOW), JSON.stringify(value)).toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(/^You already have a preference of your own about this \("/) });
+    }
+    expect(JSON.stringify(await prefs(clash()))).toBe(before);
+    // Something they have said nothing about is added, once.
+    const shots = await addPreference(clash(), { category: "pacing", name: "TEST shots of 2 to 3 seconds", value: { pacing: { avgShotSec: { min: 2, max: 3 } } } }, NOW);
+    if (!shots.ok) throw new Error(shots.error);
+    expect(await addPreference(clash(), { category: "pacing", name: "TEST shots of 4 to 5", value: { pacing: { avgShotSec: { min: 4, max: 5 } } } }, NOW)).toMatchObject({ ok: false, code: "invalid" });
+    // Changing one of theirs onto a thing another of theirs already speaks to is refused the same way; changing its own value is not.
+    expect(await changePreference(clash(), shots.data.id, { value: WANT }, NOW)).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("TEST I want 40 to 60 seconds") });
+    const moved = await changePreference(clash(), shots.data.id, { value: { pacing: { avgShotSec: { min: 3, max: 4 } } } }, NOW);
+    expect(moved.ok && [moved.data.value, moved.data.source]).toEqual([{ pacing: { avgShotSec: { min: 3, max: 4 } } }, DECISION_SOURCE.added]);
+  });
+
+  it("an answer whose value the customer then sets by hand becomes a preference they wrote: no longer the pattern's answer, and a later answer does not replace it", async () => {
+    const yes = await decidePattern(clash(), "pacing.cutsPerMin", "confirm", NOW);
+    if (!yes.ok) throw new Error(yes.error);
+    expect((await pattern("pacing.cutsPerMin")).answer).toEqual({ preferenceId: yes.data.id, standing: "stated", matches: true });
+    const OWN = { pacing: { cutsPerMin: { min: 50, max: 60 } } };
+    const byHand = await changePreference(clash(), yes.data.id, { value: OWN }, NOW);
+    expect(byHand.ok && [byHand.data.id, byHand.data.kind, byHand.data.value, byHand.data.source]).toEqual([yes.data.id, "explicit", OWN, DECISION_SOURCE.changed]);
+    expect((await pattern("pacing.cutsPerMin")).answer).toBeNull();
+    // Saying no to what SOCIA found is a new answer beside it; saying yes would be a second stated value, and is refused.
+    expect(await decidePattern(clash(), "pacing.cutsPerMin", "confirm", NOW)).toMatchObject({ ok: false, code: "invalid" });
+    const no = await decidePattern(clash(), "pacing.cutsPerMin", "reject", NOW);
+    expect(no.ok && no.data.id).not.toBe(yes.data.id);
+    const kept = await getPreference(clash(), yes.data.id);
+    expect(kept.ok && [kept.data.status, kept.data.value, kept.data.source]).toEqual(["active", OWN, DECISION_SOURCE.changed]);
+    // A new name alone does not change where an answer came from.
+    const renamed = await changePreference(clash(), no.ok ? no.data.id : "", { name: "TEST not that many cuts" }, NOW);
+    expect(renamed.ok && [renamed.data.source, renamed.data.kind]).toEqual([DECISION_SOURCE.rejected, "rejected"]);
+    expect((await pattern("pacing.cutsPerMin")).answer).toMatchObject({ standing: "rejected", matches: true });
+  });
+
+  it("two answers to one pattern at the same moment end as one, and until then the profile shows the one a cut obeys", async () => {
+    const path = "pacing.openingShotSec";
+    const at = async () => (await active()).filter((p) => Object.keys(p.value.pacing ?? {}).join() === "openingShotSec");
+    const p0 = await pattern(path);
+    expect([p0.usual, p0.answer]).toEqual([true, null]);
+    await Promise.all([decidePattern(clash(), path, "confirm", NOW), decidePattern(clash(), path, "reject", NOW)]);
+    expect((await at()).length).toBe(1);
+    const one = (await at())[0];
+    expect((await pattern(path)).answer).toEqual({ preferenceId: one.id, standing: one.kind === "rejected" ? "rejected" : "stated", matches: true });
+    // Two rows that got past (written here directly, as two servers could): the profile shows the rejection, and the next answer leaves one.
+    const twin = await createPreference(clash(), { kind: one.kind === "rejected" ? "explicit" : "rejected", confidence: "confirmed", category: "pacing", name: "TEST twin", value: one.value, source: one.kind === "rejected" ? DECISION_SOURCE.confirmed : DECISION_SOURCE.rejected, isSynthetic: true });
+    if (!twin.ok) throw new Error(twin.error);
+    expect((await at()).length).toBe(2);
+    const rejected = [one, twin.data].find((p) => p.kind === "rejected")!;
+    expect((await pattern(path)).answer).toEqual({ preferenceId: rejected.id, standing: "rejected", matches: true });
+    const settled = await decidePattern(clash(), path, "confirm", new Date("2026-12-04T00:00:00.000Z"));
+    if (!settled.ok) throw new Error(settled.error);
+    const left = await at();
+    expect(left.map((p) => [p.id, p.kind])).toEqual([[settled.data.id, "explicit"]]);
+    expect((await pattern(path)).answer).toEqual({ preferenceId: settled.data.id, standing: "stated", matches: true });
+    const gone = [one, twin.data].find((p) => p.id !== settled.data.id)!;
+    const h = await listHistory(svc, "preferences", gone.id, clash());
+    expect(h.ok && h.data[h.data.length - 1].reason).toBe(SETTLED);
+  });
+
+  it("when the brand's videos change, an old answer is shown as given about another value, and answering again moves that same answer", async () => {
+    const first = await decidePattern(clash(), "pacing.avgShotSec", "reject", NOW);
+    if (!first.ok) throw new Error(first.error);
+    expect((await pattern("pacing.avgShotSec")).answer).toEqual({ preferenceId: first.data.id, standing: "rejected", matches: true });
+    // Fourteen more videos cut twice as fast: what the videos usually do is now something else.
+    for (let i = 0; i < 14; i++) await read(clash(), 20, 1);
+    const now = await pattern("pacing.avgShotSec");
+    expect(now.usual).toBe(true);
+    expect(now.value).not.toEqual(first.data.value);
+    expect(now.answer).toEqual({ preferenceId: first.data.id, standing: "rejected", matches: false });
+    const again = await decidePattern(clash(), "pacing.avgShotSec", "reject", NOW);
+    expect(again.ok && [again.data.id, again.data.value]).toEqual([first.data.id, now.value]);
+    expect((await pattern("pacing.avgShotSec")).answer).toEqual({ preferenceId: first.data.id, standing: "rejected", matches: true });
+  });
+
+  it("changing or resetting is a person's too: a caller that names no one is refused and nothing changes", async () => {
+    const target = (await active())[0];
+    const nobody = brand(U.B, CLASH, "");
+    expect(await changePreference(nobody, target.id, { name: "TEST nobody" })).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.noPerson });
+    expect(await resetPreference(nobody, target.id)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.noPerson });
+    const still = await getPreference(clash(), target.id);
+    expect(still.ok && [still.data.status, still.data.name, still.data.version]).toEqual(["active", target.name, target.version]);
+    // A reset says where it was made.
+    const gone = await resetPreference(clash(), target.id);
+    expect(gone.ok && gone.data.status).toBe("removed");
+    const h = await listHistory(svc, "preferences", target.id, clash());
+    expect(h.ok && h.data[h.data.length - 1].reason).toBe("Reset in My Editing Style");
+  });
+
+  it("a new name alone does not make something SOCIA noticed the customer's: setting its value does", async () => {
+    const seen = await createPreference(clash(), { kind: "observed", confidence: "low", category: "audio", name: "TEST music low", value: { audio: { musicVolume: 0.2 } }, source: "TEST scan", observations: 3, isSynthetic: true });
+    if (!seen.ok) throw new Error(seen.error);
+    const renamed = await changePreference(clash(), seen.data.id, { name: "TEST quiet music" }, NOW);
+    expect(renamed.ok && [renamed.data.name, renamed.data.kind, renamed.data.confidence, renamed.data.source, renamed.data.confirmedAt]).toEqual(["TEST quiet music", "observed", "low", "TEST scan", null]);
+    const set = await changePreference(clash(), seen.data.id, { value: { audio: { musicVolume: 0.3 } } }, NOW);
+    expect(set.ok && [set.data.kind, set.data.confidence, set.data.source]).toEqual(["explicit", "confirmed", DECISION_SOURCE.changed]);
   });
 });
 

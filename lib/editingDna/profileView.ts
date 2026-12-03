@@ -26,7 +26,7 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
-import { answerFor, answerView, type PatternAnswer } from "./answers";
+import { answerTo, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
@@ -73,7 +73,11 @@ export type VideoView = {
 
 export type PatternView = ObservedPattern & {
   support: SupportMark;
-  /** What the customer has said about this for the whole brand: confirmed it as theirs, or rejected it. Null: nothing yet. Never set for a kind's own pattern. */
+  /**
+   * The customer's answer to this pattern for the whole brand (./answers.ts): confirmed as theirs, or rejected, and
+   * whether that answer is about the value the pattern has now. Null: they have not answered it. A preference they
+   * wrote themselves about the same thing is not an answer and is not shown here. Never set for a kind's own pattern.
+   */
   answer: PatternAnswer | null;
 };
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
@@ -119,7 +123,7 @@ export type ProfileView = {
 
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
-const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({ ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerView(answerFor(p.path, preferences)) : null });
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({ ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null });
 
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference): PreferenceView {

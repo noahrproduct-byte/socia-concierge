@@ -835,19 +835,37 @@ made it, is Phase 2's own.
   reject, and the route says so.
 - **Only the brand as a whole.** A pattern of one kind of video cannot be confirmed yet: a brand's own kinds and
   the style schema's ten formats are two different lists, and nothing ties one to the other.
-- **A second answer changes the first.** The customer's answer about a pattern is a preference of theirs, for the
-  whole brand, that speaks to exactly that style path and nothing else (`lib/editingDna/answers.ts`). Answering
-  again changes that one, so a brand does not hold two answers of its own to one question. The profile shows each
-  pattern with the answer it has, if any.
-- **Once the customer changes a preference it is theirs.** Something SOCIA observed or inferred becomes stated and
-  confirmed when the customer sets its name or value, and says it was made theirs here. One that was already the
-  customer's keeps where it came from. A rejection stays a rejection. A preference that belongs to
-  one project is not changed here.
+- **An answer is a preference made by answering.** The customer's answer to a pattern is a preference whose source
+  says it was confirmed or rejected in My Editing Style, for the whole brand, that speaks to exactly that style
+  path and nothing else (`lib/editingDna/answers.ts`). A preference the customer added or changed by hand is
+  theirs and is not an answer, whatever it is about: it is never shown as "you confirmed what SOCIA found", and
+  no answer ever replaces it.
+- **A second answer to the same pattern changes the first**, and only that.
+- **An answer is about the value the pattern had then.** The profile says, for each pattern, whether the answer it
+  has is about the value it has now (`matches`). When a brand's videos change, an old answer is shown as given
+  about another value, never as an answer to the new one; answering again moves that same answer.
+- **Nothing of the customer's own is contradicted or repeated silently.** A decision is refused, naming the
+  customer's preference it collides with, when it would give the brand a second stated value for one thing, want
+  and reject the same value, or reject the same value twice. This holds for confirming, adding and changing. So
+  the customer cannot confirm what SOCIA found while they hold their own value for the same thing: they change or
+  remove theirs first. Rejecting what SOCIA found beside their own, different value is allowed: the two say
+  different things.
+- **Two answers arriving together.** Each can be written before either sees the other. Every answer ends by
+  looking again and keeping the one written last; the other is no longer used and its history says why. Until
+  then, where a brand holds a stated and a rejected answer for the same value, the profile shows the rejection,
+  because that is the one a cut obeys (Phase 2's resolver strikes the stated one).
+- **Changing a preference.** Setting the value of something SOCIA observed or inferred makes it the customer's:
+  stated, confirmed, and it says it was made theirs here. A new name alone renames it and leaves it SOCIA's.
+  Setting the value of an answer makes it a preference the customer wrote by hand, so it stops being the
+  pattern's answer. Anything else that was already the customer's keeps where it came from. A rejection stays a
+  rejection. A preference that belongs to one project is not changed here.
 - **Every decision is a person's.** A caller that names no one is refused.
 - 120 decisions an hour per person. A request from another site is refused first. A request that names a brand,
-  an owner, a kind, a confidence or any other field is refused.
+  an owner, a kind, a confidence or any other field is refused, on every one of these routes; confirming the
+  profile and taking that back take no fields at all.
 - What a person is told when something cannot be done is one of the store's own fixed sentences, or a rule of the
-  style schema about the value they sent. Nothing the database said is passed on.
+  style schema about the value they sent, without the field's name in front. Nothing the database said is passed
+  on.
 
 What a decision does to a cut is not decided here. A stated preference is one of Phase 2's, so on an account the
 knowledge system is switched on for it is used by Phase 2's rules from the moment it is stated, whether or not the
@@ -855,9 +873,10 @@ profile as a whole has been confirmed. Making the confirmed profile the one pers
 editor integration, which is not built (`lib/editingDna/authority.ts` holds the rule and nothing reads it yet).
 
 Not done here: no screen; nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
-handling of a rejected pace was not checked again. Two answers about the same pattern arriving at the same moment
-could both be kept as new preferences; the profile then shows the one changed last, and the next answer changes
-that one.
+handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
+being written at the same moment: keeping one is done by the code after each answer, so between two servers a
+brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
+way; nothing settles those, and the resolver uses the newer.
 
 ## Not built yet
 

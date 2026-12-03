@@ -139,17 +139,64 @@ describe("one preference", () => {
 });
 
 describe("confirming the profile", () => {
-  it("is done for the brand the server resolved, takes nothing from the request, and says only when it was confirmed", async () => {
-    const yes = await confirm.POST(req("POST", { confirmedAt: "1999-01-01T00:00:00.000Z", workspaceId: "ws-2" }));
-    expect(confirmProfile.mock.calls).toEqual([[STORE]]);
-    expect(await yes.json()).toEqual({ confirmedAt: "2026-12-03T10:00:00.000Z" });
+  it("is done for the brand the server resolved, and says only when it was confirmed", async () => {
+    for (const body of [undefined, {}, "", "  "]) {
+      confirmProfile.mockClear();
+      const yes = await confirm.POST(req("POST", body));
+      expect(confirmProfile.mock.calls, JSON.stringify(body)).toEqual([[STORE]]);
+      expect(await yes.json()).toEqual({ confirmedAt: "2026-12-03T10:00:00.000Z" });
+    }
     const back = await confirm.DELETE(req("DELETE"));
     expect(clearConfirmation.mock.calls).toEqual([[STORE]]);
     expect(await back.json()).toEqual({ confirmedAt: null });
   });
+
+  it("a request that names anything is refused and nothing is written: a date, a brand, an owner, a list, words that are not JSON", async () => {
+    confirmProfile.mockClear(); clearConfirmation.mockClear();
+    for (const body of [{ confirmedAt: "1999-01-01T00:00:00.000Z" }, { workspaceId: "ws-2" }, { ownerId: "owner-2" }, [], "not json", 5, null]) {
+      for (const call of [() => confirm.POST(req("POST", body === null ? "null" : body)), () => confirm.DELETE(req("DELETE", body === null ? "null" : body))]) {
+        const res = await call();
+        expect([JSON.stringify(body), res.status, await res.json()]).toEqual([JSON.stringify(body), 400, { error: "Confirming takes no fields: send nothing." }]);
+      }
+    }
+    expect(confirmProfile).not.toHaveBeenCalled();
+    expect(clearConfirmation).not.toHaveBeenCalled();
+  });
+});
+
+describe("the order of the checks past the gate", () => {
+  it("a request over the limit is told so before its id or its body is looked at, on every route", async () => {
+    const limited = () => perUserLimit.mockResolvedValueOnce(new Response(JSON.stringify({ error: "TEST limited" }), { status: 429 }));
+    const tries: [string, () => Promise<Response>][] = [
+      ["decide, a body that is not a decision", () => decide.POST(req("POST", { nothing: 1 }))],
+      ["decide, not JSON", () => decide.POST(req("POST", "not json"))],
+      ["change, an id that is not one", () => one.PATCH(req("PATCH", { name: "TEST" }), at("not-an-id"))],
+      ["change, a body that changes nothing", () => one.PATCH(req("PATCH", {}), at())],
+      ["reset, an id that is not one", () => one.DELETE(req("DELETE"), at("not-an-id"))],
+      ["confirm, a body that names something", () => confirm.POST(req("POST", { workspaceId: "ws-2" }))],
+    ];
+    for (const [name, call] of tries) { limited(); expect([name, (await call()).status]).toEqual([name, 429]); }
+    untouched();
+  });
+
+  it("an id that is not one is answered before the body is read", async () => {
+    const res = await one.PATCH(req("PATCH", "not json"), at("not-an-id"));
+    expect([res.status, await res.json()]).toEqual([404, { error: "That preference is not part of this brand." }]);
+    untouched();
+  });
 });
 
 describe("what a person is told when something cannot be done", () => {
+  it("a rule of the style schema is said without the field's name in front; the store's fixed sentences are passed on as they are", async () => {
+    const { plain } = await import("@/lib/editingDna/routeAnswers");
+    expect(plain("value: The value must describe captions only.")).toBe("The value must describe captions only.");
+    expect(plain("value.captions.style: Invalid option; name: Too long")).toBe("Invalid option; Too long");
+    for (const fixed of ["A decision about a brand's editing style is made by a person; no one was named.", 'You already have a preference of your own about this ("TEST mine: fast"). Change or remove that one first.', "This brand's videos do not agree on that, so there is nothing to confirm or reject."]) expect(plain(fixed)).toBe(fixed);
+    addPreference.mockResolvedValueOnce({ ok: false, code: "invalid", error: "value: The value must describe captions only." });
+    const res = await decide.POST(req("POST", { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } } } }));
+    expect([res.status, await res.json()]).toEqual([400, { error: "The value must describe captions only." }]);
+  });
+
   it("what comes back never holds an owner, a version or where a piece of evidence points", async () => {
     for (const res of [await decide.POST(req("POST", { confirm: "pacing.cutsPerMin" })), await one.PATCH(req("PATCH", { name: "TEST" }), at()), await confirm.POST(req("POST"))]) {
       expect(JSON.stringify(await res.json())).not.toMatch(/userId|owner-1|workspaceId|"version"|TEST internal ref|isSynthetic|"cost"|confirmedBy/);

@@ -16,9 +16,17 @@ export const maxDuration = 30;
 // customer stated) and is refused while a study is under way. Nothing else is
 // written: preferences and videos are not touched. Which system governs a cut
 // once a profile is confirmed is lib/editingDna/authority.ts, which nothing
-// in the editor reads yet.
+// in the editor reads yet. The request says nothing: a body that names
+// anything is refused.
 
 const MEMBER = "Only the workspace owner or an admin can confirm this brand's editing style.";
+const NO_FIELDS = "Confirming takes no fields: send nothing.";
+/** A request that says nothing: no body, or an empty object. Anything named is refused, like on the other routes. */
+async function saysNothing(req: Request): Promise<boolean> {
+  const text = (await req.text().catch(() => "")).trim();
+  if (!text) return true;
+  try { const body: unknown = JSON.parse(text); return !!body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 0; } catch { return false; }
+}
 
 type Allowed = { res: NextResponse } | { who: Extract<DnaRequest, { ok: true }> };
 async function allowed(req: Request): Promise<Allowed> {
@@ -34,6 +42,7 @@ async function allowed(req: Request): Promise<Allowed> {
 export async function POST(req: Request) {
   const a = await allowed(req);
   if ("res" in a) return a.res;
+  if (!(await saysNothing(req))) return NextResponse.json({ error: NO_FIELDS }, { status: 400 });
   const done = await confirmProfile(a.who.store);
   if (!done.ok) return storeFailure("profile not confirmed", done);
   return NextResponse.json({ confirmedAt: done.data.confirmedAt });
@@ -42,6 +51,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const a = await allowed(req);
   if ("res" in a) return a.res;
+  if (!(await saysNothing(req))) return NextResponse.json({ error: NO_FIELDS }, { status: 400 });
   const done = await clearConfirmation(a.who.store);
   if (!done.ok) return storeFailure("confirmation not cleared", done);
   return NextResponse.json({ confirmedAt: null });
