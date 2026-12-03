@@ -29,19 +29,34 @@ export type DnaRequest =
   | { ok: true; ctx: Ctx; brand: Brand; deps: ReturnType<typeof runDeps>; store: BrandCtx }
   | { ok: false; res: NextResponse };
 
-/** Who is asking, for which brand, and whether they may: the response to send when they may not. `memberCopy` says what the Member tried to do. */
-export async function dnaRequest(memberCopy: string): Promise<DnaRequest> {
+/** The same decision as data, for a page as well as a route: who is asking, for which brand, and whether they may. */
+export type DnaAccess =
+  | { state: "signed_out" }
+  | { state: "off" }
+  | { state: "member"; ctx: Ctx }
+  | { state: "ok"; ctx: Ctx; brand: Brand; deps: ReturnType<typeof runDeps>; store: BrandCtx };
+
+export async function dnaAccess(): Promise<DnaAccess> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, res: NextResponse.json({ error: "Not signed in." }, { status: 401 }) };
+  if (!user) return { state: "signed_out" };
   const ctx = await resolveContext(supabase, user.id);
   const svc = createServiceClient();
   const wsId = ctx.workspace?.id;
-  if (!svc || !wsId) return { ok: false, res: DNA_NOT_FOUND() };
+  if (!svc || !wsId) return { state: "off" };
   const brand = { ownerId: ctx.ownerId, wsId };
   const deps = runDeps(svc);
   // Switched off, the answer is the same whoever asks.
-  if (!(await deps.enabled(brand).catch(() => false))) return { ok: false, res: DNA_NOT_FOUND() };
-  if (!can(ctx, "manage_workspace")) return { ok: false, res: NextResponse.json({ error: memberCopy }, { status: 403 }) };
-  return { ok: true, ctx, brand, deps, store: { client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId }, viewerId: ctx.viewerId } };
+  if (!(await deps.enabled(brand).catch(() => false))) return { state: "off" };
+  if (!can(ctx, "manage_workspace")) return { state: "member", ctx };
+  return { state: "ok", ctx, brand, deps, store: { client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId }, viewerId: ctx.viewerId } };
+}
+
+/** Who is asking, for which brand, and whether they may: the response to send when they may not. `memberCopy` says what the Member tried to do. */
+export async function dnaRequest(memberCopy: string): Promise<DnaRequest> {
+  const a = await dnaAccess();
+  if (a.state === "signed_out") return { ok: false, res: NextResponse.json({ error: "Not signed in." }, { status: 401 }) };
+  if (a.state === "off") return { ok: false, res: DNA_NOT_FOUND() };
+  if (a.state === "member") return { ok: false, res: NextResponse.json({ error: memberCopy }, { status: 403 }) };
+  return { ok: true, ctx: a.ctx, brand: a.brand, deps: a.deps, store: a.store };
 }
