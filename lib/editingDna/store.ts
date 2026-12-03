@@ -8,6 +8,7 @@
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
+import { patternsByKind, type PatternsByKind } from "./kindPatterns";
 import { patternsOf, type BrandPatterns } from "./patterns";
 import { wholeReading } from "./measure";
 import {
@@ -660,6 +661,16 @@ export async function brandPatterns(ctx: BrandCtx): Promise<StoreResult<BrandPat
   const all = await listVideos(ctx);
   if (!all.ok) return all;
   return { ok: true, data: patternsOf(all.data) };
+}
+
+/**
+ * The same, for the brand as a whole and for each kind of video its rows name (./kindPatterns.ts), from the rows
+ * as they stand at this moment. Nothing is stored and no video's kind is changed.
+ */
+export async function brandPatternsByKind(ctx: BrandCtx): Promise<StoreResult<PatternsByKind>> {
+  const all = await listVideos(ctx);
+  if (!all.ok) return all;
+  return { ok: true, data: patternsByKind(all.data) };
 }
 
 export async function getVideo(ctx: BrandCtx, id: string): Promise<StoreResult<DnaVideo>> {

@@ -652,10 +652,38 @@ number of examples and the contradicting videos are in every pattern; recency is
 leaving a video whose picture was not scanned to its end out of every measure of pace (its length still counts). Content format and customer feedback are not
 considered yet: every video of the brand is aggregated together.
 
+## Patterns by kind of video
+
+The same aggregation, for the brand as a whole and for each kind of video its rows name
+(`lib/editingDna/kindPatterns.ts`, `brandPatternsByKind` in `store.ts`; brief section 18). Worked out when asked
+for, never stored, reaching no cut, like the brand's patterns.
+
+Nothing is classified here. A video's kind is whatever its row already holds, and the row says on whose word:
+`customer` when the customer said this video is of this kind, `observed` when SOCIA's read grouped it there, which
+is a suggestion. Today every kind on a row is `observed`: listing a video for study never marks a kind as the
+customer's, and the route by which a customer sets one is not built.
+
+- The videos are the same evidence as the brand's patterns: each file once, read, none excluded. A video counts
+  in the kind its counted row names and in the brand as a whole; a video with no kind counts in the whole only,
+  and the result says how many those are.
+- Each kind's result says how many of its videos the customer put there and how many SOCIA's read grouped there.
+  A kind resting only on SOCIA's grouping says so in its first note and is never shown as the customer's.
+- Names that differ only in capitals or spacing are one kind, shown under the customer's own spelling when they
+  named any video of it.
+- A kind is aggregated by the same rule as the whole brand. With fewer than 3 measured videos it has no patterns
+  of its own and says the brand as a whole is what there is for it. The brief: "If the system cannot reliably
+  determine a content format, use the business-wide profile."
+- Where a kind and the brand as a whole both have a usual value for a measure and the two ranges do not meet, the
+  kind is said to differ there. That is the only comparison made; nothing is said about why.
+
+Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
+fixed formats and a brand's own kinds are still two different lists); no route or screen shows them; a customer
+cannot yet set or correct a video's kind.
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
-anything but length and pace, format-specific preferences, the routes for
+anything but length and pace, preferences by kind of video (only the patterns by kind exist), the routes for
 confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
 My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.
