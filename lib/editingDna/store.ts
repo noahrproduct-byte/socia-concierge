@@ -8,6 +8,7 @@
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
+import { patternsOf, type BrandPatterns } from "./patterns";
 import { wholeReading } from "./measure";
 import {
   LISTING_NOTES, accessOf, addCost, costSum, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
@@ -649,6 +650,16 @@ export async function evidenceVideos(ctx: BrandCtx, filter: VideoFilter = {}): P
   if (!all.ok) return all;
   const counted = countedOnce(all.data);
   return { ok: true, data: filter.origin ? counted.filter((v) => v.origin === filter.origin) : counted };
+}
+
+/**
+ * What the brand's own videos have in common, worked out from its rows as they stand at this moment
+ * (./patterns.ts). Nothing is stored: the counts are always those of the videos now in the profile.
+ */
+export async function brandPatterns(ctx: BrandCtx): Promise<StoreResult<BrandPatterns>> {
+  const all = await listVideos(ctx);
+  if (!all.ok) return all;
+  return { ok: true, data: patternsOf(all.data) };
 }
 
 export async function getVideo(ctx: BrandCtx, id: string): Promise<StoreResult<DnaVideo>> {

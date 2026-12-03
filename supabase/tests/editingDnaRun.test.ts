@@ -11,7 +11,8 @@ import type { BrandCtx } from "@/lib/editingKnowledge/store";
 import { RUN, RUN_NOTES, instagramFiles, instagramGone, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { runView } from "@/lib/editingDna/runView";
-import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
+import { PATTERN_NOTES } from "@/lib/editingDna/patterns";
+import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, brandPatterns, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
 import { LISTING_NOTES } from "@/lib/editingDna/types";
 import { analysisProgress, readyForReview, type DnaProfile } from "@/lib/editingDna/types";
 
@@ -178,7 +179,9 @@ describe("picking a run up", () => {
     expect(analysisProgress.safeParse(p.progress).success).toBe(true);
     expect(p.progress!.steps.footage).toMatchObject({ state: "done", done: 15, total: 15, note: "15 of 15 files read." });
     expect(p.progress!.steps.audio).toMatchObject({ state: "done", done: 15, total: 15 });
-    for (const s of ["patterns", "profile", "recommendations"] as const) expect(p.progress!.steps[s]).toMatchObject({ state: "skipped", note: RUN_NOTES.notBuilt });
+    // Patterns were really looked for, in the rows the run had just read, and the step says what was found then.
+    expect(p.progress!.steps.patterns).toEqual({ state: "done", done: 8, total: 8, startedAt: at(3 * 300_000).toISOString(), endedAt: at(3 * 300_000).toISOString(), note: "Looked at 8 measures of length and pace across 15 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    for (const s of ["profile", "recommendations"] as const) expect(p.progress!.steps[s]).toMatchObject({ state: "skipped", note: RUN_NOTES.notBuilt });
     expect(p.progress!.steps.review).toMatchObject({ state: "skipped", note: RUN_NOTES.noReview });
     // Nothing is called ready for review: there is no profile to review yet.
     expect(readyForReview(p.progress)).toBe(false);
@@ -1067,5 +1070,74 @@ describe("what went wrong inside is handed back whether or not the run ends", ()
     const r = reader({ "TEST-r00": (url) => whole(url, { measurements: { durationSec: 12 } }) });
     const s = await runSlice(b, deps(6, r, 300_000));
     expect(s.ok && s.data).toEqual({ ran: true, read: 3, unread: 1, left: 2, ended: false, status: "queued", trouble: [expect.stringMatching(/^reading of [0-9a-f-]{36} not kept: /)] });
+  });
+});
+
+describe("identifying editing patterns is real work or it is not claimed", () => {
+  it("the step counts what it found in the videos as they stood when the run ended; with nothing read it is skipped, saying so", async () => {
+    // Two videos read: too few for any pattern, and the step says that, not that patterns were found.
+    const few = await newBrand("99999999-3333-4000-8300-000000000001");
+    await startRun(few, sources(2), { now: at(0) });
+    await toTheEnd(few, 2, reader());
+    expect((await profile(few)).progress!.steps.patterns).toMatchObject({ state: "done", done: 8, total: 8, note: "Looked at 8 measures of length and pace across 2 videos: 0 with a usual value, 0 that vary, 8 with too few videos to say." });
+    // Nothing could be read: there is nothing to look in.
+    const none = await newBrand("99999999-3333-4000-8300-000000000002");
+    await startRun(none, sources(3), { now: at(0) });
+    const failing = reader(Object.fromEntries(["TEST-r00", "TEST-r01", "TEST-r02"].map((id) => [id, { ok: false, reason: "fetch_failed", detail: "The file could not be fetched (status 403).", cost: { seconds: 0.1 } } as ReadResult])));
+    const { last } = await toTheEnd(none, 3, failing);
+    expect(last.status).toBe("failed");
+    const p = await profile(none);
+    expect(p.progress!.steps.patterns).toMatchObject({ state: "skipped", note: PATTERN_NOTES.noVideos });
+    expect(analysisProgress.safeParse(p.progress).success).toBe(true);
+    expect(readyForReview(p.progress)).toBe(false);
+  });
+
+  it("the step looks in every video of the brand that counts, not only in the ones this run chose", async () => {
+    const b = await newBrand("99999999-3333-4000-8300-000000000005");
+    // A video the brand uploaded was read before this run; the run itself chooses and reads two posts.
+    const up = await saveVideo(b, {
+      origin: "own_upload", sourceRef: "upload:TEST-earlier", fingerprint: "e".repeat(64), label: "TEST earlier upload", isSynthetic: true,
+      availability: { metadata: true, thumbnail: false, footage: true, audio: true, transcript: false },
+      analysisStatus: "partial", analysisVersion: 1, analyzedAt: at(0).toISOString(),
+      measurements: { durationSec: 12, cutTimes: [3, 7], cuts: 2, avgShotSec: 4, medianShotSec: 4, openingShotSec: 3, hasAudio: true },
+    });
+    if (!up.ok) throw new Error(up.error);
+    await startRun(b, sources(2), { now: at(0) });
+    await toTheEnd(b, 2, reader());
+    expect((await profile(b)).progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 8 measures of length and pace across 3 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    // The footage step still counts this run's own two files only.
+    expect((await profile(b)).progress!.steps.footage).toMatchObject({ done: 2, total: 2 });
+  });
+
+  it("a brand's patterns are worked out from its rows as they stand: taking a video out changes the count at once, and another brand's videos are never counted", async () => {
+    const mine = await newBrand("99999999-3333-4000-8300-000000000003");
+    const theirs = await newBrand("99999999-3333-4000-8300-000000000004", U.O);
+    await startRun(mine, sources(5), { now: at(0) });
+    await toTheEnd(mine, 5, reader());
+    await startRun(theirs, sources(9, "TEST-o"), { now: at(0) });
+    await toTheEnd(theirs, 9, reader(), "TEST-o");
+    const before = await brandPatterns(mine);
+    if (!before.ok) throw new Error(before.error);
+    expect(before.data.videos).toBe(5);
+    const length = before.data.patterns.find((x) => x.path === "pacing.durationSec")!;
+    expect([length.seen, length.of, length.confidence, length.says]).toEqual([5, 5, "medium", "Videos run 9 to 15 seconds in 5 of 5 videos."]);
+    expect(length.status).toBe("observed");
+    // The customer takes one out: it is gone from the evidence the next time it is asked for.
+    const rows = await listVideos(mine);
+    if (!rows.ok) throw new Error(rows.error);
+    await setVideoExcluded(mine, rows.data[0].id, true);
+    const after = await brandPatterns(mine);
+    if (!after.ok) throw new Error(after.error);
+    const now = after.data.patterns.find((x) => x.path === "pacing.durationSec")!;
+    expect([after.data.videos, now.seen, now.of, now.confidence]).toEqual([4, 4, 4, "low"]);
+    expect([...now.agreeing, ...now.differing]).not.toContain(rows.data[0].id);
+    // Nothing was stored by asking: no preference row exists for either brand.
+    expect((await db.query(`select count(*)::int as n from public.editing_preferences where workspace_id = any($1)`, [[mine.workspace!.id, theirs.workspace!.id]])).rows).toEqual([{ n: 0 }]);
+    // The other brand's nine are its own.
+    const other = await brandPatterns(theirs);
+    expect(other.ok && other.data.videos).toBe(9);
+    // Someone naming this brand under another owner gets nothing of it.
+    const wrong = await brandPatterns({ client: svc, ownerId: U.A, workspace: { id: mine.workspace!.id } });
+    expect(wrong.ok && wrong.data.videos).toBe(0);
   });
 });
