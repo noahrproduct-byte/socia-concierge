@@ -18,12 +18,14 @@
 // that does not cover the video gives no share of silence.
 //
 // Only MP4 and MOV files that are not written in fragments are read. Such a
-// file states how long each of its parts is apart from the data itself, so a
-// file cut off part way is told from a whole one before any tool is asked
-// (./probe.ts mp4Layout): its last part runs past the end of what is there.
-// A stream format (MPEG-TS and the like) or a fragmented MP4 cut off between
-// two pieces simply looks shorter to every tool, so neither is read. The
-// files Instagram serves for Reels are whole, unfragmented MP4.
+// file states how long each of its parts is and where its media lies, apart
+// from the media itself, so a file cut off part way is told from a whole one
+// before any tool is asked (./probe.ts mp4Layout). A stream format (MPEG-TS
+// and the like) or a fragmented MP4 cut off between two pieces simply looks
+// shorter to every tool, so neither is read. The files Instagram gives for
+// Reels are expected to be whole, unfragmented MP4; that has not been checked
+// against a real file here, and a file that is not will be refused, with the
+// reason, not misread.
 //
 // One picture: the first video stream that is not a cover image. Its size
 // and rate are stated, it is the one scanned for cuts, and its packets say
@@ -183,13 +185,16 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     const probe = probeFrom(opened.err);
     if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
     if (!probe.formats.some((f) => f === "mp4" || f === "mov")) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
-    // Before any measuring: is all of the file here? Its own boxes say how long each part is. A file whose last box
-    // runs past its end is cut off; one with no description of the whole video cannot be measured as a whole; one
-    // written in fragments only ever says how long the fragments that are present are, so it is not read at all.
+    // Before any measuring: is all of the file here? Its own boxes say (./probe.ts mp4Layout). A file written in
+    // fragments only ever says how long the fragments that are present are, and a file whose media "runs to the
+    // end" says nothing about where the end should be, so neither is read at all. A file whose boxes do not account
+    // for every byte, that has no description of the whole video, or whose description points at media that is not
+    // in the file, is not all there.
     const layout = mp4Layout(bytes);
     if (!layout.boxes) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
     if (layout.fragmented) return fail("unsupported", "This file is written in fragments, which does not let a whole file be told from one cut off part way, so it is not read.");
-    if (!layout.whole || !layout.described) return fail("undecodable", "The file is cut off: it is shorter than it says it is, so it was not measured.");
+    if (layout.openEnded) return fail("unsupported", "This file does not say how long its media is, which does not let a whole file be told from one cut off part way, so it is not read.");
+    if (!layout.whole || !layout.described || !layout.media) return fail("undecodable", "The file's own layout does not account for all of it: it is cut off, or holds something that is not part of the video. It was not measured.");
     const picture = `0:${probe.videoIndex}`;
 
     // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure
@@ -204,7 +209,10 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
       // Where the picture really ends, from the same stream's packets, without decoding. The cuts are kept only when
       // that could be read, and shot lengths are measured to there, not to the file's stated length.
       const packets = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-i", file, "-map", picture, "-c", "copy", "-f", "framecrc", "-"], L.extentMs, 30_000_000);
-      const pictureSec = packets.code === 0 ? packetsEnd(packets.out.toString("latin1")) : null;
+      const list = packets.out.toString("latin1");
+      const pictureSec = packets.code === 0 ? packetsEnd(list) : null;
+      // The pass finished cleanly and found no picture data at all: there is no picture in this file to have read.
+      if (packets.code === 0 && !/^0,\s*-?\d+,/m.test(list)) return fail("undecodable", "The file holds no picture data, so it was not measured.");
       if (pictureSec == null) limitations.push(READ_NOTES.extentUnknown);
       else {
         raw.cutTimes = cutTimes(scan.err);

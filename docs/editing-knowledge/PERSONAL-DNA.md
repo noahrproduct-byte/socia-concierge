@@ -275,11 +275,16 @@ already uses. No model is asked anything.
   and `fbcdn.net`, `lib/nicheScan/frames.ts`). No redirect is followed. At most 40 MB, never held whole when
   larger. The file lives in a private temporary folder for the length of the call and is removed before it returns.
 - Only MP4 and MOV files that are not written in fragments are read. Such a file says how long each of its parts
-  is, apart from the data itself, so before any tool is asked the file's own layout is checked (`mp4Layout` in
-  `probe.ts`): a file whose last part runs past the end of what is there, or that has no description of the whole
-  video, is cut off and is refused. A stream format, or an MP4 written in fragments, cut off between two pieces
-  only looks shorter to every tool, so neither is read at all, whole or not. The files Instagram serves for Reels
-  are whole, unfragmented MP4.
+  is and where its media lies, apart from the media itself, so before any tool is asked the file's own layout is
+  checked (`mp4Layout` in `probe.ts`). A file is refused as not all there when its boxes do not account for every
+  byte (the last one runs past the end, or bytes are left over), when it has no description of the whole video,
+  when it has no media, or when its description points at media that is not in the file. A file is not read at
+  all, whole or not, when it is written in fragments (a fragment box, or the mark inside the description that says
+  fragments follow, which is there even when the file was cut before its first fragment), when its media is
+  written as running "to the end of the file", or when it is a stream format: each of those, cut off part way,
+  only looks shorter to every tool.
+- The files Instagram gives for Reels are expected to be whole, unfragmented MP4. That has not been checked against
+  a real file. If it is not so, those files will be refused with the reason, not misread.
 - One picture is read: the first video stream that is not a cover image. Its size and rate are the ones stated, it
   is the one scanned for cuts, and its packets say where the picture ends. The first sound stream is the one
   listened to.
@@ -361,8 +366,10 @@ it yet.
   wrote. So two pick-ups at the same moment cannot both have it, and one that was too slow and lost the run stops
   writing to it.
 - The run's chosen videos are named on the record by id and platform. A row is a chosen video's only when it is
-  that post; a row another platform holds under the same id is not read. A video the customer excludes while a run
-  is under way is not fetched or read and leaves the run's counts.
+  that post; a row another platform holds under the same id is not read.
+- The work list is read again before every file. A video the customer has excluded by then is not fetched, and
+  leaves the run's counts. A video excluded while its own file is being read has had that file fetched already:
+  nothing read from it is kept, and what the try cost is still counted.
 - Progress is a count of rows, taken when it is written: videos found, videos listed, videos no longer waiting,
   files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
   preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
@@ -371,13 +378,15 @@ it yet.
   is a reader or a look-up that throws. When the reading tool is not there at all, the run stops and the videos
   stay waiting: none is called unreadable.
 - How a run ended is told from the videos it chose: `completed` only when every one the customer has not since
-  excluded has a row that was read whole, `failed` when none was read at all, `partial` otherwise. A chosen video
+  excluded has a row that was read whole, `failed` when none was read at all (saying whether every chosen video
+  was excluded or no file could be read), `partial` otherwise. A chosen video
   that could not be listed has no row, so it keeps a run from being called completed. A run with no file it can
   open (no videos, or platforms that give none) ends at once as `failed`, saying which. A run whose chosen videos
   were all read before ends at once too, as its rows stand.
 
 What a crash leaves, and who clears it. A process can stop at any line. What it leaves is a run still `running`
-that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it:
+that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it. A test
+stops the process at each kind of write in turn:
 
 - A start that died before it had listed its sample: the run is closed as `failed`, saying so, with the step it
   stopped in written as failed. It can then be started again.
@@ -390,6 +399,8 @@ What a run cost. Each try at a file adds what it measured to the run's progress 
 about that file, so a try whose reading was then lost is still counted. The run's cost goes onto the profile's
 total in the same write that ends the run: either the run ended and its cost is on the total, or neither happened.
 `socia_dna_add_cost` in the database is not used by a run; it stays for a writer that does not hold the profile.
+A total has no upper bound on any kind, in the store as in the database: one reading has limits, and a brand's
+total over years must not run into them.
 
 Known limits of this part:
 

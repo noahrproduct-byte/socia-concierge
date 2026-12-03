@@ -647,15 +647,24 @@ describe("what a run counts as done", () => {
     // A row that is not one of the chosen videos says nothing about the run.
     expect(outcome(["r5"], rows("completed"))).toBe("failed");
   });
+
+  it("a sample record that names no platform for a chosen video still finds its row", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000046");
+    await startRun(b, sources(2), { now: at(0) });
+    // As a record kept before platforms were named, and one that names none.
+    await db.query(`update public.editing_dna_profiles set sampling = jsonb_set(sampling, '{chosen}', (select jsonb_agg(case when (c->>'ref') = 'TEST-r00' then c - 'platform' else jsonb_set(c, '{platform}', 'null') end) from jsonb_array_elements(sampling->'chosen') c)) where workspace_id = $1`, [b.workspace!.id]);
+    const s = await runSlice(b, deps(2, reader(), 1000));
+    expect(s.ok && s.data).toMatchObject({ read: 2, left: 0, ended: true, status: "completed" });
+  });
 });
 
 describe("a video the customer excludes while a run is under way", () => {
-  it("is not fetched or read, leaves the run's counts, and does not keep the run from ending", async () => {
+  const exclude = async (b: BrandCtx, ref: string) => { const rows = await listVideos(b); if (!rows.ok) throw new Error(rows.error); return setVideoExcluded(b, rows.data.find((v) => v.sourceRef === ref)!.id, true); };
+
+  it("before the pick-up: it is not fetched or read, leaves the run's counts, and does not keep the run from ending", async () => {
     const b = await newBrand("99999999-3333-4000-8000-00000000002d");
     await startRun(b, sources(3), { now: at(0) });
-    const rows = await listVideos(b);
-    if (!rows.ok) throw new Error(rows.error);
-    await setVideoExcluded(b, rows.data.find((v) => v.sourceRef === "TEST-r00")!.id, true);
+    await exclude(b, "TEST-r00");
     const r = reader();
     const s = await runSlice(b, deps(3, r, 1000));
     expect(r.asked.some((u) => u.includes("TEST-r00"))).toBe(false);
@@ -663,6 +672,75 @@ describe("a video the customer excludes while a run is under way", () => {
     expect((await profile(b)).progress!.steps.footage).toMatchObject({ state: "done", done: 2, total: 2 });
     const after = await listVideos(b);
     expect(after.ok && after.data.find((v) => v.sourceRef === "TEST-r00")?.analysisStatus).toBe("pending");
+  });
+
+  it("during the pick-up, while another file is being read: its own file is never fetched", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000040");
+    await startRun(b, sources(4), { now: at(0) });
+    // While the first file is being read, the customer takes the third video out.
+    const r = reader({ "TEST-r00": async (url) => { await exclude(b, "TEST-r02"); return whole(url); } });
+    const s = await runSlice(b, deps(4, r, 1000));
+    expect(r.asked).toEqual([FILE("TEST-r00"), FILE("TEST-r01"), FILE("TEST-r03")]);
+    expect(s.ok && s.data).toEqual({ ran: true, read: 3, unread: 0, left: 0, ended: true, status: "completed" });
+    const rows = await listVideos(b);
+    expect(rows.ok && rows.data.find((v) => v.sourceRef === "TEST-r02")).toMatchObject({ analysisStatus: "pending", fingerprint: null });
+    expect((await profile(b)).progress!.steps.footage).toMatchObject({ done: 3, total: 3 });
+  });
+
+  it("while its own file is being read: nothing read from it is kept, and what the try cost is still counted", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000041");
+    await startRun(b, sources(2), { now: at(0) });
+    const r = reader({ "TEST-r00": async (url) => { await exclude(b, "TEST-r00"); return whole(url); } });
+    const s = await runSlice(b, deps(2, r, 1000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 1, unread: 0, left: 0, ended: true, status: "completed" });
+    const rows = await listVideos(b);
+    const gone = rows.ok ? rows.data.find((v) => v.sourceRef === "TEST-r00")! : null;
+    expect(gone).toMatchObject({ analysisStatus: "pending", fingerprint: null, measurements: {}, cost: {}, access: "metadata_only" });
+    expect(gone!.excludedAt).not.toBeNull();
+    // Both files were fetched and measured, so both tries are on the run's total.
+    expect((await profile(b)).cost).toMatchObject({ seconds: 3, bytes: 2000, runs: 1 });
+  });
+
+  it("every chosen video excluded: the run ends saying that, not that their files could not be read", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000042");
+    await startRun(b, sources(2), { now: at(0) });
+    await exclude(b, "TEST-r00");
+    await exclude(b, "TEST-r01");
+    const r = reader();
+    const s = await runSlice(b, deps(2, r, 1000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 0, unread: 0, left: 0, ended: true, status: "failed" });
+    expect(r.asked).toEqual([]);
+    expect((await profile(b)).analysisError).toBe(RUN_NOTES.allExcluded);
+    // When some were excluded and the rest could not be read, it is the reading that failed.
+    const c = await newBrand("99999999-3333-4000-8000-000000000043");
+    await startRun(c, sources(2), { now: at(0) });
+    await exclude(c, "TEST-r00");
+    await runSlice(c, deps(2, reader({ "TEST-r01": { ok: false, reason: "fetch_failed", detail: "The file could not be fetched.", cost: {} } }), 1000));
+    expect((await profile(c)).analysisError).toBe(RUN_NOTES.noneRead);
+  });
+});
+
+describe("progress while a pick-up is at work", () => {
+  it("after each file the stored progress is the count of rows at that moment, not the count the pick-up began with", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000044");
+    await startRun(b, sources(4), { now: at(0) });
+    const seen: unknown[] = [];
+    const look = async (url: string) => { const p = await profile(b); seen.push([p.analysisStatus, p.progress!.steps.footage.state, p.progress!.steps.footage.done, p.progress!.steps.footage.total, p.progress!.cost?.seconds ?? 0]); return whole(url); };
+    await runSlice(b, deps(4, reader({ "TEST-r": look }), 1000));
+    // Seen as each file's read began: nothing done, then one, two and three done, with each try's cost already on the run.
+    expect(seen).toEqual([["running", "waiting", 0, 4, 0], ["running", "running", 1, 4, 1.5], ["running", "running", 2, 4, 3], ["running", "running", 3, 4, 4.5]]);
+  });
+});
+
+describe("a brand that has been studied for a long time", () => {
+  it("can still end a run when its total passes what one reading may cost", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000045");
+    await startRun(b, sources(2), { now: at(0) });
+    // Its total so far is already more than a day of reading, and more bytes than fit in 32 bits.
+    await db.query(`update public.editing_dna_profiles set cost = $2::jsonb where workspace_id = $1`, [b.workspace!.id, JSON.stringify({ seconds: 86_399.5, bytes: 9_000_000_000, runs: 40, lastRun: { seconds: 90_000 } })]);
+    const s = await runSlice(b, deps(2, reader(), 1000));
+    expect(s.ok && s.data).toMatchObject({ read: 2, ended: true, status: "completed" });
+    expect((await profile(b)).cost).toEqual({ seconds: 86_402.5, bytes: 9_000_002_000, runs: 41, lastRun: { seconds: 3, bytes: 2000 } });
   });
 });
 
@@ -726,6 +804,10 @@ describe("the two writes a run is built on", () => {
     expect(await profile(b)).toEqual(p);
     const landed = await updateProfileAt(b, p.version, { analysisError: "TEST mine", cost: { seconds: 2, runs: 1, lastRun: { seconds: 2 } } });
     expect(landed.ok && landed.data && [landed.data.analysisError, landed.data.cost, landed.data.version]).toEqual(["TEST mine", { seconds: 2, runs: 1, lastRun: { seconds: 2 } }, p.version + 1]);
+    // A total has no upper bound, in what it sums or in the last run it remembers: more than a day of reading is kept as it is.
+    const large = { seconds: 500_000, bytes: 9_000_000_000_000, vision: 250_000, runs: 9000, lastRun: { seconds: 100_000, bytes: 5_000_000_000 } };
+    const kept = await updateProfileAt(b, p.version + 1, { cost: large });
+    expect(kept.ok && kept.data?.cost).toEqual(large);
   });
 
   it("putting a failed video back in line is the brand's own to do, and keeps what the listing said", async () => {
