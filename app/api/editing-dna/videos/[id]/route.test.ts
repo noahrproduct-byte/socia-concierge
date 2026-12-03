@@ -121,7 +121,7 @@ describe("what a request may say", () => {
       setVideoKind.mockClear();
       setVideoKind.mockResolvedValueOnce({ ok: false, code: "invalid", error: KIND_NAME });
       const res = await patch({ kind });
-      expect([kind, res.status, await res.json()]).toEqual([kind, 400, { error: "A kind of video is named in 1 to 80 characters." }]);
+      expect([kind, res.status, await res.json()]).toEqual([kind, 400, { error: "A kind of video needs a name you can see, of 1 to 80 characters." }]);
       expect(setVideoKind.mock.calls).toEqual([[STORE, ID, kind]]);
     }
   });

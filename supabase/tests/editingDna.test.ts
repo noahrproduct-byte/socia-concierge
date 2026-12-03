@@ -1246,10 +1246,26 @@ describe("the customer's own marks on a video", () => {
     const back = await setVideoKind(b(), v.id, null);
     expect(back.ok && [back.data.format, back.data.formatBasis]).toEqual([null, "unknown"]);
     // A name that is empty or too long is refused, and nothing changes.
-    for (const bad of ["", "   ", "x".repeat(81), "\u200B", " \u200B\uFEFF \u2060"]) expect(await setVideoKind(b(), v.id, bad), JSON.stringify(bad)).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
-    // The limit is on the name as it is kept: spaces inside are made one first, and characters that show nothing are dropped.
-    const spaced = await setVideoKind(b(), v.id, `  ${"x".repeat(40)}     ${"y".repeat(39)}\u200B  `);
+    // A name that shows nothing is no name: white space, control characters, and characters that are drawn as nothing.
+    const NOTHING = ["", "   ", "\u200B", " \u200B\uFEFF \u2060", "\u200E", "\u202E", "\u00AD", "\u3164", "\u2061", "\u034F", "\uFE0F", "\u2800", "\u0000\u0007", "\t\n"];
+    for (const bad of [...NOTHING, "x".repeat(81)]) expect(await setVideoKind(b(), v.id, bad), JSON.stringify(bad)).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
+    // The limit is on the name as it is kept: spaces inside are made one first.
+    const spaced = await setVideoKind(b(), v.id, `  ${"x".repeat(40)}     ${"y".repeat(39)}  `);
     expect(spaced.ok && spaced.data.format).toBe(`${"x".repeat(40)} ${"y".repeat(39)}`);
+    // The customer's own word is kept as they wrote it: a joiner inside an emoji or inside a word is part of it.
+    const COOK = "\u{1F469}\u200D\u{1F373} recipes", FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} vlogs", PERSIAN = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645";
+    for (const name of [COOK, FAMILY, PERSIAN, "Caf\u00E9 tours", "\u30EC\u30B7\u30D4"]) {
+      const kept = await setVideoKind(b(), v.id, `  ${name} `);
+      expect(kept.ok && kept.data.format, JSON.stringify(name)).toBe(name);
+    }
+    // One way of writing each accent (the form the patterns group by), and control characters are taken as spaces.
+    const accent = await setVideoKind(b(), v.id, "Cafe\u0301\u0000tours\u0007");
+    expect(accent.ok && accent.data.format).toBe("Caf\u00E9 tours");
+    // 80 characters as the database counts them, not 80 units of storage: 41 emoji are 41 characters.
+    const emoji = await setVideoKind(b(), v.id, "\u{1F355}".repeat(41));
+    expect(emoji.ok && Array.from(emoji.ok ? emoji.data.format ?? "" : "").length).toBe(41);
+    expect((await setVideoKind(b(), v.id, "\u{1F355}".repeat(80))).ok).toBe(true);
+    expect(await setVideoKind(b(), v.id, "\u{1F355}".repeat(81))).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
     expect((await setVideoKind(b(), v.id, "x".repeat(80))).ok).toBe(true);
     // It is a person's mark: a caller that names no one cannot make it.
     expect(await setVideoKind(brand(U.B, ws), v.id, "TEST nobody")).toMatchObject({ ok: false, code: "invalid", error: NO_PERSON });

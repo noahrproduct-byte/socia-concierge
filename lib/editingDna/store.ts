@@ -8,7 +8,7 @@
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
-import { patternsByKind, type PatternsByKind } from "./kindPatterns";
+import { kindName, patternsByKind, type PatternsByKind } from "./kindPatterns";
 import { patternsOf, type BrandPatterns } from "./patterns";
 import { wholeReading } from "./measure";
 import {
@@ -312,8 +312,9 @@ export type SavedVideo = DnaVideo & {
  * Saves one studied video: creates it, or updates the row the brand already
  * has for that origin and post. Every post keeps its own row, whatever file it
  * holds, so a save never refuses, redirects or rewrites another row.
- * Kept across saves: an exclusion the customer made, and a fingerprint already
- * stored (a later save that does not know the file never erases it).
+ * Kept across saves: an exclusion the customer made, a kind the customer set,
+ * their favourite and added marks, and a fingerprint already stored (a later
+ * save that does not know the file never erases it).
  * Two saves of the same post arriving together are one row: the write is an
  * upsert on the brand, the origin and the post.
  */
@@ -714,9 +715,22 @@ export async function setVideoExcluded(ctx: BrandCtx, id: string, excluded: bool
 
 const NOT_THIS_BRANDS = "That video is not in this brand's editing profile.";
 export const NO_PERSON = "This is the customer's own mark, made by a person; no one was named.";
-export const KIND_NAME = "A kind of video is named in 1 to 80 characters.";
-/** A kind's name as it is kept: characters that show nothing removed, spaces at the ends trimmed, runs of spaces made one. */
-export const kindNameOf = (name: string): string => name.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim().replace(/\s+/g, " ");
+export const KIND_NAME = "A kind of video needs a name you can see, of 1 to 80 characters.";
+/**
+ * A kind's name as it is kept: the customer's own word, in the form the patterns group by (./kindPatterns.ts kindName:
+ * one way of writing each accent, the ends trimmed, runs of spaces made one), with control characters taken as spaces.
+ * Nothing else is changed: a joiner inside an emoji or inside a word is part of the word and stays.
+ */
+export const kindNameOf = (name: string): string => kindName(name.replace(/\p{Cc}+/gu, " "));
+/**
+ * Whether a name can be told from the absence of one: it shows something (at least one character that is not white
+ * space, not a control character and not one drawn as nothing: Unicode's default-ignorable characters and the blank
+ * braille pattern) and is 1 to 80 characters long, counted as the database counts them (code points).
+ */
+export const kindNameOk = (kind: string): boolean => {
+  const length = Array.from(kind).length;
+  return length >= 1 && length <= 80 && kind.replace(/[\p{White_Space}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu, "").length > 0;
+};
 
 /**
  * The customer says what kind of video this one is, or takes their word back. This is the only write that marks a
@@ -730,7 +744,7 @@ export async function setVideoKind(ctx: BrandCtx, id: string, name: string | nul
   if (!b) return fail("no_brand", NO_BRAND);
   if (!ctx.viewerId) return fail("invalid", NO_PERSON);
   const kind = typeof name === "string" ? kindNameOf(name) : null;
-  if (name !== null && (typeof name !== "string" || kind!.length < 1 || kind!.length > 80)) return fail("invalid", KIND_NAME);
+  if (name !== null && (typeof name !== "string" || !kindNameOk(kind!))) return fail("invalid", KIND_NAME);
   const { data, error } = await ctx.client.from("editing_dna_videos")
     .update(kind ? { format: kind, format_basis: "customer" } : { format: null, format_basis: "unknown" })
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).maybeSingle();

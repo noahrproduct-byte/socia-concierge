@@ -771,21 +771,31 @@ brand, behind the same gate as the other routes. No screen calls it yet.
 | --- | --- | --- |
 | `excluded` true or false | Takes the video out of the profile's evidence, or puts it back. What SOCIA read stays, so it is not read again; it is only not counted. A run under way stops reading it. Taking out a video that is already out keeps who took it out first and when | `setVideoExcluded` |
 | `kind` a name, or null | Says what kind of video this is, as the customer's own word, replacing SOCIA's suggestion. Null takes their word back and leaves the row with no kind until they or a new read give it one | `setVideoKind` |
-| `favorite` true or false | Marks the video as one the customer likes. The next sample takes favourites first, within the limits below. It says nothing about how the video did | `setVideoFavorite` |
+| `favorite` true or false | Marks the video as one the customer likes. Among the videos the next sample is offered, favourites are taken first; the limits are below. It says nothing about how the video did | `setVideoFavorite` |
 
 What a favourite does and does not do (`sampling.ts`, `samplePlan.ts`):
 
-- The next sample takes the customer's favourites first, newest first. If there are more than one study holds,
-  the newest are taken and the rest are told why.
-- A favourite whose file SOCIA may not read is not taken while other videos can be read, and one the customer
-  also took out is not taken. Each says why in the sample's record.
+- **A sample is made from what the connected account offers at that moment, and from nothing else.** For
+  Instagram that is the latest sync: one page of up to 50 of the account's posts (`lib/instagramSync.ts`). A
+  favourite on a video that is no longer among them is not considered at all, and nothing records that it was
+  left out. As a brand posts more, its older favourites drop out of reach this way. This is the limit most
+  likely to be met.
+- Among the videos offered, the customer's favourites are taken first, newest first. If there are more than one
+  study holds, the newest are taken and the rest are told why.
+- A favourite whose file SOCIA may not read is not taken while other videos can be read; one the customer also
+  took out is not taken; and one posted by another account the brand collaborated with is not taken, as for any
+  such post. Each says why in the sample's record, which keeps the first 200 such reasons.
 - Only a favourite on a video of the connected account is counted. A reference or an uploaded video can carry the
   mark, and the route answers as if it worked, but no sample acts on it. Nothing creates such rows yet.
 
 About a kind:
 
-- The name is kept with characters that show nothing removed, the ends trimmed and runs of spaces made one, and
-  must then be 1 to 80 characters. A name that is not gets the store's own sentence back.
+- The name is kept as the customer wrote it, in the form the patterns group by: one way of writing each accent,
+  the ends trimmed, runs of spaces made one, and control characters taken as spaces. Nothing else is changed; a
+  joiner inside an emoji or inside a word stays.
+- It must show something and be 1 to 80 characters, counted as the database counts them (code points, so an
+  emoji made of several joined parts counts each part). A name of only white space, control characters or
+  characters drawn as nothing is refused. A name that is refused gets the store's own sentence back.
 - The row is written each time, whether or not the name differs from the one it had.
 - Clearing a kind clears the row. Where the same file sits under another post that still has a kind, the patterns
   by kind go on grouping that file under the other post's kind (`kindPatterns.ts`).
