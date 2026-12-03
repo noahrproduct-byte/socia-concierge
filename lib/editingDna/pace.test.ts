@@ -19,6 +19,15 @@ describe("the pace of one video, by part", () => {
     expect(p.parts).toEqual({ opening: { cuts: 0, cutsPerMin: 0 }, middle: { cuts: 1, cutsPerMin: 6 }, ending: { cuts: 1, cutsPerMin: 6 } });
     const near = paceOf({ durationSec: 30, cutTimes: [9.99, 19.99, 29.99], cuts: 3 });
     expect(Object.values(near.parts!).map((x) => x.cuts)).toEqual([1, 1, 1]);
+    // Lengths whose thirds are not whole in binary: a cut exactly on each line still belongs to the later part.
+    for (const d of [6.03, 6.15, 6.78, 6.9, 7.53, 20.01, 599.97]) {
+      const third = Math.round((d * 100) / 3) / 100;
+      const on = paceOf({ durationSec: d, cutTimes: [third, Math.round(third * 200) / 100], cuts: 2 });
+      expect(Object.values(on.parts!).map((x) => x.cuts), String(d)).toEqual([0, 1, 1]);
+      // A hundredth of a second earlier it is in the earlier part.
+      const before = paceOf({ durationSec: d, cutTimes: [Math.round(third * 100 - 1) / 100, Math.round(third * 200 - 1) / 100], cuts: 2 });
+      expect(Object.values(before.parts!).map((x) => x.cuts), String(d)).toEqual([1, 1, 0]);
+    }
   });
 
   it("a video with no cut has a pace of none, which is a measurement and not a gap", () => {
@@ -32,6 +41,8 @@ describe("the pace of one video, by part", () => {
     expect(paceOf({ durationSec: 12, cutTimes: [3, 6, 9], cuts: 3 }).shotLengthCv).toBe(0);
     // Shots of 1, 1 and 4 seconds: mean 2, deviation the root of 2.
     expect(paceOf({ durationSec: 6, cutTimes: [1, 2], cuts: 2 }).shotLengthCv).toBe(0.71);
+    // Of all the shots, not of a sample of them: shots of 2, 4 and 6 give 0.41 (a sample's would be 0.5).
+    expect(paceOf({ durationSec: 12, cutTimes: [2, 6], cuts: 2 }).shotLengthCv).toBe(0.41);
     // Two shots are too few to speak of a spread.
     const two = paceOf({ durationSec: 12, cutTimes: [3], cuts: 1 });
     expect([two.shotLengthCv, two.notes]).toEqual([undefined, [PACE_NOTES.fewShots]]);
@@ -49,9 +60,24 @@ describe("the pace of one video, by part", () => {
     expect(paceOf({ durationSec: 6, cutTimes: [1, 2, 3], cuts: 3 }).parts).toBeDefined();
   });
 
-  it("a cut time at or past the ends is not a cut", () => {
-    const p = paceOf({ durationSec: 12, cutTimes: [0, 4, 12, 13], cuts: 4 });
-    expect([p.cutsPerMin, Object.values(p.parts!).map((x) => x.cuts)]).toEqual([5, [0, 1, 0]]);
+  it("the cuts are the reading's own: where the picture runs past the stated length, a cut after it still counts, in the last part", () => {
+    // What a reading keeps when the picture is 21 seconds and the file states 20.
+    const { measurements } = measurementsFrom({ durationSec: 20, cutTimes: [5, 10, 15, 20.5], pictureSec: 21, scanSec: 21, hasAudio: false });
+    expect([measurements.cuts, measurements.cutTimes]).toEqual([4, [5, 10, 15, 20.5]]);
+    const p = paceOf(measurements);
+    // The same four cuts the reading counted, so cuts a minute agrees with its average shot length.
+    expect([p.cutsPerMin, Object.values(p.parts!).map((x) => x.cuts)]).toEqual([12, [1, 1, 2]]);
+    // Shots of 5, 5, 5 and 5.5 seconds: the last shot ends at the last cut, not before it.
+    expect(p.shotLengthCv).toBe(0.04);
+    // A time of nothing is not a cut.
+    expect(paceOf({ durationSec: 12, cutTimes: [0, 4], cuts: 2 }).cutsPerMin).toBe(5);
+  });
+
+  it("more cuts than a reading keeps one by one: cuts a minute from their number, and nothing by part", () => {
+    const p = paceOf({ durationSec: 600, cuts: 2400, avgShotSec: 0.25 });
+    expect(p).toEqual({ cutsPerMin: 240, notes: [PACE_NOTES.timesNotKept] });
+    expect(paceOf({ durationSec: 600, cuts: 2400, cutScanSec: 300 })).toEqual({ notes: [PACE_NOTES.partScan] });
+    expect(paceOf({ cuts: 2400 })).toEqual({ notes: [PACE_NOTES.noLength] });
   });
 
   it("works on what a real reading keeps, and what it states fits the schema's places for it", () => {

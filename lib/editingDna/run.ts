@@ -39,9 +39,11 @@
 //
 // Progress is what was done. Every count on a step is a count of rows, taken
 // when it is written: videos found, videos chosen, files read, sound heard.
-// Steps this build cannot do yet (finding patterns, building the profile,
-// preparing recommendations, the review) are written as skipped, with that
-// reason, never as done.
+// Finding patterns is done when a run reaches its end, in the brand's rows as
+// they then stand, and the step says what it found; with nothing to look in
+// it is written as skipped, saying why. Steps this build cannot do yet
+// (building the profile, preparing recommendations, the review) are written
+// as skipped, with that reason, never as done.
 
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import type { IgMediaItem } from "@/lib/instagramSync";
@@ -509,7 +511,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   progress = step(progress, "patterns", found.videos
     ? { state: "done", done: MEASURES.length, total: MEASURES.length, startedAt: iso(at), endedAt: iso(at),
         note: `Looked at ${MEASURES.length} measures of length and pace across ${many(found.videos, "video")}: ${usual} with a usual value, ${vary} that vary, ${few} with too few videos to say.` }
-    : { state: "skipped", note: PATTERN_NOTES.noVideos, endedAt: iso(at) });
+    : { state: "skipped", note: found.notes[0] ?? PATTERN_NOTES.noVideos, endedAt: iso(at) });
   for (const s of ["profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
   progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
   const status = outcome(chosen.keys(), rows, last.data.excluded);

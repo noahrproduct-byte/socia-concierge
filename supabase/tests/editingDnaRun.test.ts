@@ -1092,6 +1092,62 @@ describe("identifying editing patterns is real work or it is not claimed", () =>
     expect(readyForReview(p.progress)).toBe(false);
   });
 
+  it("if the brand's rows cannot be read at the very end, nothing is written about patterns and the next pick-up finishes the run", async () => {
+    const b = await newBrand("99999999-3333-4000-8300-000000000010");
+    await startRun(b, sources(3), { now: at(0) });
+    // A client on which the one read of every row of the brand (no origin, no id) fails; every other read and write works.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const wrap = (target: any, st: { select: boolean; write: boolean; narrowed: boolean }): any => new Proxy(target, { get(t, prop) {
+      if (prop === "then") {
+        if (st.select && !st.write && !st.narrowed) return (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "TEST the rows could not be read" } }).then(ok);
+        return typeof t.then === "function" ? t.then.bind(t) : undefined;
+      }
+      const v = t[prop];
+      if (typeof v !== "function") return v;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (...args: any[]) => {
+        if (prop === "select") st.select = true;
+        if (prop === "update" || prop === "upsert" || prop === "insert" || prop === "delete") st.write = true;
+        if (prop === "eq" && (args[0] === "origin" || args[0] === "id")) st.narrowed = true;
+        const r = v.apply(t, args);
+        return r && typeof r === "object" && typeof r.then === "function" ? wrap(r, st) : r;
+      };
+    } });
+    const failing = { rpc: svc.rpc.bind(svc), from: (table: string) => (table === "editing_dna_videos" ? wrap(svc.from(table), { select: false, write: false, narrowed: false }) : svc.from(table)) };
+    const r = reader();
+    const stuck = await runSlice({ ...b, client: failing }, deps(3, r, 300_000));
+    expect(stuck.ok).toBe(false);
+    expect(!stuck.ok && stuck.error).toMatch(/TEST the rows could not be read/);
+    // The files were read and kept; the run has not ended, and nothing was written about patterns.
+    expect(await statuses(b)).toEqual(["completed", "completed", "completed"]);
+    const mid = await profile(b);
+    expect([mid.analysisStatus, mid.analysisFinishedAt, mid.progress!.steps.patterns]).toEqual(["running", null, { state: "waiting" }]);
+    // The next pick-up, after the lease, reads no file again and ends the run with the patterns step done.
+    const done = await runSlice(b, deps(3, r, 600_000));
+    expect(done.ok && done.data).toMatchObject({ ran: true, read: 0, ended: true, status: "completed" });
+    expect(r.asked).toHaveLength(3);
+    const p = await profile(b);
+    expect(p.progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 8 measures of length and pace across 3 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    expect(p.cost.seconds).toBe(4.5);
+  });
+
+  it("every video the run read was then taken out: the step says that, not that none was read", async () => {
+    const b = await newBrand("99999999-3333-4000-8300-000000000011");
+    await startRun(b, sources(2), { now: at(0) });
+    const r = reader();
+    // The customer takes both out while the second file is being read.
+    const read: typeof r.read = async (url) => {
+      const out = await r.read(url);
+      if (url.includes("TEST-r01")) { const rows = await listVideos(b); if (rows.ok) for (const v of rows.data) await setVideoExcluded(b, v.id, true); }
+      return out;
+    };
+    const s = await runSlice(b, { read, fileFor: (v) => FILE(v.sourceRef), now: () => at(300_000) });
+    expect(s.ok && s.data).toMatchObject({ ran: true, ended: true });
+    const p = await profile(b);
+    expect(p.progress!.steps.patterns).toMatchObject({ state: "skipped", note: PATTERN_NOTES.allTakenOut });
+    expect(p.progress!.steps.patterns.note).not.toBe(PATTERN_NOTES.noVideos);
+  });
+
   it("the step looks in every video of the brand that counts, not only in the ones this run chose", async () => {
     const b = await newBrand("99999999-3333-4000-8300-000000000005");
     // A video the brand uploaded was read before this run; the run itself chooses and reads two posts.

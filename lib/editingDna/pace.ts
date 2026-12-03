@@ -8,8 +8,15 @@
 //   - A part is a third of the video's length: opening, middle, ending.
 //   - Cuts a minute in a part is the number of cuts that fall in it, over the
 //     part's length. A cut on the line between two parts belongs to the later.
-//   - shotLengthCv is the standard deviation of the shot lengths divided by
-//     their mean; 0 is every shot the same length.
+//     Which part a cut falls in is worked out in whole hundredths of a second,
+//     the precision a reading keeps, so a cut exactly on a line is on it.
+//   - shotLengthCv is the standard deviation (of all the shots, not of a
+//     sample of them) of the shot lengths divided by their mean; 0 is every
+//     shot the same length.
+//   - The cuts are the reading's own (./measure.ts keeps only cuts strictly
+//     inside the picture it scanned). Where the picture runs a little past the
+//     stated length, a cut after the stated length is still a cut: it counts in
+//     the last part, and the last shot ends where the last cut is.
 //
 // What is not said, and why:
 //   - Nothing by part for a video SOCIA did not scan to its end: the ending
@@ -32,6 +39,7 @@ export const PACE = {
 
 export const PACE_NOTES = {
   noCuts: "The picture was not scanned for cuts, so there is no pace to state.",
+  timesNotKept: "The cuts were counted but there are too many for their times to be kept, so no pace by part and no spread of shot lengths is stated.",
   noLength: "The video's length is not known, so there is no pace to state.",
   partScan: "The picture was scanned for only part of the video, so no pace by part is stated.",
   tooShort: `The video is shorter than ${PACE.minPartsSec} seconds, so no pace by part is stated.`,
@@ -53,21 +61,31 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /** The pace of one video from its measurements. Pure; never throws. */
 export function paceOf(m: Measurements): VideoPace {
   const notes: string[] = [];
-  if (!m.cutTimes) return { notes: [PACE_NOTES.noCuts] };
   const d = m.durationSec;
-  if (!(typeof d === "number" && d > 0)) return { notes: [PACE_NOTES.noLength] };
+  const length = typeof d === "number" && d > 0;
+  if (!m.cutTimes) {
+    // More cuts than a reading keeps one by one: their number is known, their times are not.
+    if (m.cuts == null) return { notes: [PACE_NOTES.noCuts] };
+    if (!length) return { notes: [PACE_NOTES.noLength] };
+    if (m.cutScanSec != null) return { notes: [PACE_NOTES.partScan] };
+    return { cutsPerMin: r2((m.cuts / d) * 60), notes: [PACE_NOTES.timesNotKept] };
+  }
+  if (!length) return { notes: [PACE_NOTES.noLength] };
   // A scan that stopped part way says nothing about the rest of the video.
   if (m.cutScanSec != null) return { notes: [PACE_NOTES.partScan] };
-  const cuts = m.cutTimes.filter((t) => t > 0 && t < d);
+  const cuts = m.cutTimes.filter((t) => t > 0);
   const out: VideoPace = { cutsPerMin: r2((cuts.length / d) * 60), notes };
 
   if (d >= PACE.minPartsSec) {
-    const third = d / 3;
+    // In whole hundredths of a second: three times the cut's time over the length is 1 exactly on the first line.
+    const d100 = Math.round(d * 100);
     const count = [0, 0, 0];
-    for (const t of cuts) count[Math.min(2, Math.floor(t / third))] += 1;
+    for (const t of cuts) count[Math.min(2, Math.floor((3 * Math.round(t * 100)) / d100))] += 1;
+    const third = d / 3;
     out.parts = Object.fromEntries(PACE_PARTS.map((name, i) => [name, { cuts: count[i], cutsPerMin: r2((count[i] / third) * 60) }])) as Record<PacePartName, PartPace>;
   } else notes.push(PACE_NOTES.tooShort);
 
+  // The last shot runs from the last cut to the stated length; when the last cut is past it, the shot before is the last.
   const edges = [0, ...cuts, d];
   const shots = edges.slice(1).map((t, i) => t - edges[i]).filter((s) => s > 0);
   if (shots.length >= PACE.minShotsForSpread) {

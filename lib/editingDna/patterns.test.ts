@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { styleSpec } from "@/lib/editingKnowledge/style";
-import { MEASURES, PATTERN_NOTES, PATTERN_RULE, measuredVideos, patternsOf, type ObservedPattern } from "./patterns";
-import type { DnaVideo, Measurements } from "./types";
+import { MEASURES, PATTERN_NOTES, PATTERN_RULE, measuredVideos, patternsFrom, patternsOf, type ObservedPattern } from "./patterns";
+import { measurementsFrom } from "./measure";
+import type { DnaVideo } from "./types";
 
 type Row = Parameters<typeof patternsOf>[0][number];
 let n = 0;
 const DAY = 86_400_000;
-/** A video of the brand's own, read, `secs` long with a cut every `every` seconds. Synthetic ("TEST"). */
+/**
+ * A video of the brand's own, read, `secs` long with a cut every `every` seconds. Its measurements are what a file
+ * reading keeps of such a video (./measure.ts): two-place cut times, its own shot lengths, sound that was heard.
+ * Synthetic ("TEST").
+ */
 const video = (secs: number, every: number, over: Partial<Row> = {}): Row => {
-  const cutTimes = Array.from({ length: Math.max(0, Math.ceil(secs / every) - 1) }, (_, i) => (i + 1) * every);
+  const cutTimes = Array.from({ length: Math.max(0, Math.ceil(secs / every) - 1) }, (_, i) => Math.round((i + 1) * every * 100) / 100);
   const id = `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
-  const measurements: Measurements = { durationSec: secs, cutTimes, cuts: cutTimes.length, avgShotSec: Math.round((secs / (cutTimes.length + 1)) * 100) / 100, openingShotSec: cutTimes[0] ?? secs };
+  const { measurements } = measurementsFrom({ durationSec: secs, cutTimes, pictureSec: secs, scanSec: secs, hasAudio: true, silenceShare: 0.1 });
   return { id, origin: "connected", fingerprint: `TEST${String(n).padStart(60, "0")}`, excludedAt: null, createdAt: new Date(Date.UTC(2026, 10, 1) + n * 1000).toISOString(), analysisStatus: "completed", measurements, publishedAt: new Date(Date.UTC(2026, 9, 1) + n * DAY).toISOString(), ...over };
 };
 const at = (found: { patterns: ObservedPattern[] }, path: string) => found.patterns.find((p) => p.path === path);
@@ -26,7 +31,7 @@ describe("which videos are counted", () => {
       video(20, 2, { excludedAt: "2026-12-01T00:00:00.000Z" }),
       video(20, 2, { analysisStatus: "pending", measurements: {} }),
       video(20, 2, { analysisStatus: "failed", measurements: {} }),
-      video(20, 2, { origin: "own_upload", analysisStatus: "partial" }),
+      video(20, 2, { origin: "own_upload", analysisStatus: "partial", measurements: { durationSec: 20 } }),
     ];
     expect(measuredVideos(rows).map((v) => v.id)).toEqual([own.id, rows[6].id]);
     expect(patternsOf(rows).videos).toBe(2);
@@ -38,18 +43,43 @@ describe("which videos are counted", () => {
     expect(measuredVideos([a, b])).toEqual([]);
   });
 
-  it("a file read under its later post is one video, with that reading's measurements", () => {
+  it("a file read under its later post is one video, with that reading's measurements and the counted post's own date", () => {
     const first = video(20, 2, { analysisStatus: "pending", measurements: {} });
     const later = { ...video(30, 3), fingerprint: first.fingerprint };
     const got = measuredVideos([first, later]);
-    expect(got.map((v) => [v.id, v.measurements.durationSec])).toEqual([[first.id, 30]]);
+    expect(got.map((v) => [v.id, v.measurements.durationSec, v.publishedAt])).toEqual([[first.id, 30, first.publishedAt]]);
+    // With no date of its own, the counted post takes the date of the post that was read.
+    const undated = { ...first, publishedAt: null };
+    expect(measuredVideos([undated, later])[0].publishedAt).toBe(later.publishedAt);
+  });
+
+  it("of several readings of one file the whole one is used, then the one stored first, whatever order the rows come in", () => {
+    const a = video(20, 2, { analysisStatus: "partial", measurements: { durationSec: 20 } });
+    const b = { ...video(21, 3), fingerprint: a.fingerprint };
+    const c = { ...video(22, 4), fingerprint: a.fingerprint };
+    for (const rows of [[a, b, c], [c, b, a], [b, c, a]]) {
+      // The first row stored is the one counted; its own reading is partial, so the earliest whole reading (b's) is used.
+      expect(measuredVideos(rows).map((v) => [v.id, v.measurements.durationSec, v.measurements.cuts])).toEqual([[a.id, 21, 6]]);
+    }
+    // Two partial readings: the one stored first.
+    const d = video(20, 2, { analysisStatus: "partial", measurements: { durationSec: 20 } });
+    const e = { ...video(25, 2), fingerprint: d.fingerprint, analysisStatus: "partial" as const, measurements: { durationSec: 25 } };
+    for (const rows of [[d, e], [e, d]]) expect(measuredVideos(rows).map((v) => v.measurements.durationSec)).toEqual([20]);
   });
 });
 
 describe("a pattern needs more than one observation", () => {
   it("no video read: nothing is found, and it says so", () => {
     expect(patternsOf([])).toEqual({ videos: 0, patterns: [], notes: [PATTERN_NOTES.noVideos, PATTERN_NOTES.onlyPace] });
-    expect(patternsOf([video(20, 2, { analysisStatus: "pending", measurements: {} })]).patterns).toEqual([]);
+    expect(patternsOf([video(20, 2, { analysisStatus: "pending", measurements: {} })])).toEqual({ videos: 0, patterns: [], notes: [PATTERN_NOTES.noVideos, PATTERN_NOTES.onlyPace] });
+  });
+
+  it("videos that were read and then taken out are not called unread", () => {
+    const out = { excludedAt: "2026-12-01T00:00:00.000Z" };
+    expect(patternsOf([video(20, 2, out), video(21, 2, out)])).toEqual({ videos: 0, patterns: [], notes: [PATTERN_NOTES.allTakenOut, PATTERN_NOTES.onlyPace] });
+    expect(PATTERN_NOTES.allTakenOut).toBe("Every video of the brand that was read has been taken out of the profile, so there is nothing to find a pattern in.");
+    // A reference that was read is not the brand's own video: with only that, none of the brand's own has been read.
+    expect(patternsOf([video(20, 2, { origin: "selected_reference" })]).notes[0]).toBe(PATTERN_NOTES.noVideos);
   });
 
   it("one or two videos make no pattern for any measure, and each measure says why", () => {
@@ -71,8 +101,20 @@ describe("a pattern needs more than one observation", () => {
     expect([at(found, "pacing.durationSec")!.of, at(found, "pacing.cutsPerMin")!.of]).toEqual([5, 3]);
   });
 
+  it("a video with more cuts than a reading keeps one by one still counts for what was measured over all of it", () => {
+    // What a reading keeps of a ten-minute video cut every quarter second (2,399 cuts): their number and the shot
+    // lengths, not their times.
+    const many = () => ({ ...video(600, 300), measurements: measurementsFrom({ durationSec: 600, cutTimes: Array.from({ length: 2399 }, (_, i) => Math.round((i + 1) * 25) / 100), pictureSec: 600, scanSec: 600, hasAudio: false }).measurements });
+    expect(many().measurements).toMatchObject({ cuts: 2399, avgShotSec: 0.25 });
+    expect(many().measurements.cutTimes).toBeUndefined();
+    const found = patternsOf([many(), many(), many()]);
+    expect(found.patterns.map((p) => [p.path, p.of, p.typical])).toEqual([["pacing.durationSec", 3, 600], ["pacing.avgShotSec", 3, 0.25], ["pacing.openingShotSec", 3, 0.25], ["pacing.cutsPerMin", 3, 239.9]]);
+    expect(found.notes).toContain("No video has a measured value for cuts a minute in the opening third, so no pattern is stated for it.");
+  });
+
   it("a scan that stopped part way is no evidence of the pace of the whole video", () => {
-    const partScan = (secs: number) => { const v = video(secs, 2); return { ...v, measurements: { ...v.measurements, cutScanSec: 10 } }; };
+    // What a reading keeps when only the first 10 seconds of the picture could be scanned.
+    const partScan = (secs: number) => ({ ...video(secs, 2), analysisStatus: "partial" as const, measurements: measurementsFrom({ durationSec: secs, cutTimes: [2, 4, 6, 8], pictureSec: secs, scanSec: 10, hasAudio: true }).measurements });
     const found = patternsOf([partScan(40), partScan(40), partScan(40)]);
     expect(found.patterns.map((p) => p.path)).toEqual(["pacing.durationSec"]);
     expect(found.notes).toContain("No video has a measured value for cuts a minute, so no pattern is stated for it.");
@@ -102,6 +144,35 @@ describe("observed in N of M", () => {
     expect([at(found, "pacing.durationSec")!.range, at(found, "pacing.durationSec")!.seen]).toEqual([{ min: 15, max: 25 }, 5]);
     const out = patternsOf([14.99, 20, 20, 20, 25.01].map((s) => video(s, 2)));
     expect(at(out, "pacing.durationSec")!.seen).toBe(3);
+  });
+
+  it("no video more than a quarter away is counted, however the ends of the range round", () => {
+    // Three videos at 0.3 and one each at 0.38 and 0.22, which are 26.7% away: a quarter of 0.3 is 0.225 to 0.375.
+    const cv = (values: number[]) => patternsFrom(values.map((x, i) => ({ id: `TEST-${i}`, publishedAt: null, measurements: { durationSec: x } })));
+    const p = at(cv([0.3, 0.3, 0.3, 0.38, 0.22]), "pacing.durationSec")!;
+    expect([p.range, p.seen, p.of, p.says]).toEqual([{ min: 0.23, max: 0.37 }, 3, 5, "Videos run 0.23 to 0.37 seconds in 3 of 5 videos."]);
+    // Every video inside the range as stated is counted, and none outside it.
+    const q = at(cv([0.3, 0.3, 0.3, 0.37, 0.23]), "pacing.durationSec")!;
+    expect([q.range, q.seen]).toEqual([{ min: 0.23, max: 0.37 }, 5]);
+    // Ends that are whole are not pushed inward by arithmetic: a quarter of 0.28 is exactly 0.21 to 0.35.
+    const r = at(cv([0.28, 0.28, 0.28, 0.21, 0.35]), "pacing.durationSec")!;
+    expect([r.range, r.seen]).toEqual([{ min: 0.21, max: 0.35 }, 5]);
+    // An even count's middle value can have three places; the range is still never wider than a quarter of it.
+    const s = at(cv([0.3, 0.3, 0.31, 0.31, 0.23, 0.38]), "pacing.durationSec")!;
+    expect([s.typical, s.range, s.seen]).toEqual([0.31, { min: 0.23, max: 0.38 }, 6]);
+    for (const values of [[0.3, 0.3, 0.3, 0.38, 0.22], [0.3, 0.3, 0.31, 0.31, 0.23, 0.38], [1.11, 1.13, 1.17, 0.84, 1.41]]) {
+      const sorted = [...values].sort((a, b) => a - b);
+      const middle = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+      const found = at(cv(values), "pacing.durationSec")!;
+      expect(found.seen, String(values)).toBe(values.filter((x) => Math.abs(x - middle) <= middle * 0.25 + 1e-9).length);
+    }
+  });
+
+  it("one video agreeing is said as one", () => {
+    const p = at(patternsOf([8, 12, 20, 21, 55, 90].map((s) => video(s, 2))), "pacing.durationSec")!;
+    expect([p.usual, p.seen]).toEqual([false, 2]);
+    const one = at(patternsOf([8, 12, 20, 30, 90].map((s) => video(s, 2))), "pacing.durationSec")!;
+    expect(one.says).toBe("No usual value for the length in seconds: it ranges from 8 to 90 across 5 videos, and 1 is within a quarter of the middle value (20).");
   });
 
   it("videos that do not agree are not made to: no usual value, no suggested preference, and the lowest and highest are given", () => {
@@ -150,7 +221,7 @@ describe("observed in N of M", () => {
 describe("the pace by part", () => {
   it("a brand that opens fast and slows down is seen as that, not as one pace", () => {
     // 30 seconds: a cut every second for the first ten, then one in the middle, none at the end.
-    const v = (): Row => { const b = video(30, 2); const cutTimes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 15]; return { ...b, measurements: { durationSec: 30, cutTimes, cuts: cutTimes.length, avgShotSec: 2.73, openingShotSec: 1 } }; };
+    const v = (): Row => ({ ...video(30, 2), measurements: measurementsFrom({ durationSec: 30, cutTimes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 15], pictureSec: 30, scanSec: 30, hasAudio: true, silenceShare: 0.1 }).measurements });
     const found = patternsOf([v(), v(), v(), v(), v()]);
     expect(at(found, "pacing.opening")!.typical).toBe(54);
     expect(at(found, "pacing.middle")!.typical).toBe(6);
@@ -169,6 +240,18 @@ describe("recency is shown, not hidden in the count", () => {
     expect([p.seen, p.of, p.recent]).toEqual([6, 9, { seen: 0, of: 3 }]);
     const steady = at(patternsOf([20, 20, 20, 20, 20, 20].map((s) => video(s, 2))), "pacing.durationSec")!;
     expect(steady.recent).toEqual({ seen: 2, of: 2 });
+  });
+
+  it("the newest third is rounded up, and videos published at the same moment are ordered the same way every time", () => {
+    // Seven dated videos, oldest first: the newest third is three (not two), and all three are of 60 seconds.
+    const rows = [20, 20, 20, 20, 60, 60, 60].map((s) => video(s, 2));
+    expect(at(patternsOf(rows), "pacing.durationSec")!.recent).toEqual({ seen: 0, of: 3 });
+    // Six videos published at the same moment: which two count as newest does not depend on the order they come in.
+    const same = "2026-11-01T00:00:00.000Z";
+    const tied = [20, 20, 20, 20, 60, 60].map((s) => video(s, 2, { publishedAt: same }));
+    const a = at(patternsOf(tied), "pacing.durationSec")!.recent;
+    expect(at(patternsOf([...tied].reverse()), "pacing.durationSec")!.recent).toEqual(a);
+    expect(a).toEqual({ seen: 2, of: 2 });
   });
 
   it("without dates nothing is said about recency", () => {

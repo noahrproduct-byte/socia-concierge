@@ -23,7 +23,10 @@
 //     work and are not counted.
 //   - Fewer than PATTERN_RULE.minVideos measured videos: no pattern.
 //   - The usual value is the middle one (the median). A video agrees when its
-//     value is within PATTERN_RULE.tolerance of it, either way.
+//     value is within PATTERN_RULE.tolerance of it, either way. The range that
+//     is stated is that range to two places, rounded inward, and agreement is
+//     tested against the range as stated: no video outside a quarter is ever
+//     counted as agreeing, and every video inside the stated range is.
 //   - "Observed in N of M": M videos had the measure, N of them agree.
 //   - When fewer than PATTERN_RULE.usualShare of them agree there is no usual
 //     value: the pattern says the measure varies, gives the lowest and the
@@ -60,6 +63,9 @@ export type PatternConfidence = keyof typeof PATTERN_CONFIDENCE;
 
 type Range = { min: number; max: number };
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** To two places, never past the number: up for the low end of a range and down for the high end. The small allowance is for 0.1 + 0.2 arithmetic only. */
+const up2 = (n: number) => Math.ceil(n * 100 - 1e-6) / 100 + 0;
+const down2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100 + 0;
 
 type Measure = {
   /** The style path the pattern would become a preference at. */
@@ -75,7 +81,7 @@ type Measure = {
 };
 
 /** Measured over the whole video only: a scan that stopped part way says nothing about the rest. */
-const whole = (m: Measurements): boolean => m.cutTimes != null && m.cutScanSec == null;
+const whole = (m: Measurements): boolean => m.cuts != null && m.cutScanSec == null;
 const part = (name: PacePartName, label: string): Measure => ({
   path: `pacing.${name}`,
   of: (m) => paceOf(m).parts?.[name].cutsPerMin,
@@ -98,6 +104,7 @@ export const PATTERN_NOTES = {
   onlyPace: "Only a video's length and pace are measured from its file today, so only they have patterns. Typography, captions, transitions, sound, colour, hooks and structure have none yet.",
   tooFew: (what: string, n: number) => `${n === 0 ? "No video has" : n === 1 ? "Only 1 video has" : `Only ${n} videos have`} a measured value for ${what}, so no pattern is stated for it.`,
   noVideos: "None of the brand's own videos has been read, so there is nothing to find a pattern in.",
+  allTakenOut: "Every video of the brand that was read has been taken out of the profile, so there is nothing to find a pattern in.",
 } as const;
 
 export type ObservedPattern = {
@@ -143,25 +150,37 @@ function confidenceOf(of: number, share: number): PatternConfidence {
 
 type Row = Pick<DnaVideo, "id" | "origin" | "fingerprint" | "excludedAt" | "createdAt" | "analysisStatus" | "measurements" | "publishedAt">;
 
+const ownRows = <T extends Row>(rows: T[]): T[] => rows.filter((r) => OWN_ORIGINS.includes(r.origin));
+
 /**
  * The brand's own videos that count as evidence, each with the measurements
- * read from its file. A file stored under two posts is one video; its
- * measurements are whichever post's reading holds them.
+ * read from its file. A file stored under two posts is one video. Its
+ * measurements are those of one reading of it, chosen the same way whatever
+ * order the rows come in: a whole reading before a partial one, then the row
+ * stored first. Its date is the counted row's own, else that reading's row's.
  */
 export type MeasuredVideo = { id: string; publishedAt: string | null; measurements: Measurements };
 export function measuredVideos<T extends Row>(rows: T[]): MeasuredVideo[] {
-  const own = rows.filter((r) => OWN_ORIGINS.includes(r.origin));
+  const own = ownRows(rows);
+  const better = (a: T, b: T): T => {
+    const whole = (r: T) => (r.analysisStatus === "completed" ? 0 : 1);
+    if (whole(a) !== whole(b)) return whole(a) < whole(b) ? a : b;
+    return a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id) ? a : b;
+  };
   const readByFile = new Map<string, T>();
-  for (const r of own) if (r.fingerprint && wasRead(r) && !readByFile.has(r.fingerprint)) readByFile.set(r.fingerprint, r);
+  for (const r of own) if (r.fingerprint && wasRead(r)) readByFile.set(r.fingerprint, readByFile.has(r.fingerprint) ? better(readByFile.get(r.fingerprint)!, r) : r);
   return countedRead(own).map((r) => {
-    const source = wasRead(r) ? r : readByFile.get(r.fingerprint ?? "") ?? r;
+    const source = (r.fingerprint ? readByFile.get(r.fingerprint) : undefined) ?? r;
     return { id: r.id, publishedAt: r.publishedAt ?? source.publishedAt ?? null, measurements: source.measurements };
   });
 }
 
 /** The patterns in a brand's own videos, from the rows as they stand. Pure; never throws. */
 export function patternsOf(rows: Row[]): BrandPatterns {
-  return patternsFrom(measuredVideos(rows));
+  const videos = measuredVideos(rows);
+  // With nothing to count, say which it is: nothing was read, or what was read has been taken out.
+  if (!videos.length && ownRows(rows).some(wasRead)) return { videos: 0, patterns: [], notes: [PATTERN_NOTES.allTakenOut, PATTERN_NOTES.onlyPace] };
+  return patternsFrom(videos);
 }
 
 /** The patterns in a set of videos already chosen as evidence (measuredVideos). Pure; never throws. */
@@ -173,8 +192,10 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     const had = videos.flatMap((v) => { const n = measure.of(v.measurements); return typeof n === "number" && Number.isFinite(n) && n >= 0 ? [{ id: v.id, publishedAt: v.publishedAt, n }] : []; });
     if (had.length < PATTERN_RULE.minVideos) { notes.push(PATTERN_NOTES.tooFew(measure.what, had.length)); continue; }
     const sorted = had.map((x) => x.n).sort((a, b) => a - b);
-    const typical = r2(median(sorted));
-    const range = { min: r2(typical * (1 - PATTERN_RULE.tolerance)), max: r2(typical * (1 + PATTERN_RULE.tolerance)) };
+    const middle = median(sorted);
+    const typical = r2(middle);
+    // Rounded inward, and agreement is tested against the range as stated (see the header).
+    const range = { min: up2(middle * (1 - PATTERN_RULE.tolerance)), max: down2(middle * (1 + PATTERN_RULE.tolerance)) };
     const agrees = (n: number) => n >= range.min && n <= range.max;
     const agreeing = had.filter((x) => agrees(x.n));
     const differing = had.filter((x) => !agrees(x.n));
@@ -182,7 +203,7 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     const usual = share >= PATTERN_RULE.usualShare;
     const spread = { min: r2(sorted[0]), max: r2(sorted[sorted.length - 1]) };
     // Recency: the newest third of the measured videos that have a date.
-    const dated = had.filter((x) => x.publishedAt).sort((a, b) => (a.publishedAt! < b.publishedAt! ? 1 : a.publishedAt! > b.publishedAt! ? -1 : 0));
+    const dated = had.filter((x) => x.publishedAt).sort((a, b) => (a.publishedAt! < b.publishedAt! ? 1 : a.publishedAt! > b.publishedAt! ? -1 : a.id < b.id ? -1 : 1));
     const newest = dated.slice(0, Math.ceil(dated.length / 3));
     const recent = dated.length >= 3 ? { seen: newest.filter((x) => agrees(x.n)).length, of: newest.length } : null;
     const count = `${agreeing.length} of ${had.length} videos`;
@@ -198,7 +219,7 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
       recent,
       says: usual
         ? `${measure.usual(range)} in ${count}.`
-        : `No usual value for ${measure.what}: it ranges from ${spread.min} to ${spread.max} across ${had.length} videos, and ${agreeing.length} are within a quarter of the middle value (${typical}).`,
+        : `No usual value for ${measure.what}: it ranges from ${spread.min} to ${spread.max} across ${had.length} videos, and ${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} within a quarter of the middle value (${typical}).`,
     });
   }
   return { videos: videos.length, patterns, notes: [...notes, PATTERN_NOTES.onlyPace] };

@@ -597,19 +597,28 @@ structure is measured from a file, so none of them has a pattern and none is inv
 
 **The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is
 the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the
-later. Not stated: anything by part for a video whose picture was not scanned to its end, or that is shorter than
-6 seconds; a spread for fewer than 3 shots; and no word such as slow or fast, because a word needs a line drawn
-somewhere and these are numbers.
+later, worked out in whole hundredths of a second (the precision a reading keeps), so a cut exactly on a line is
+on it. The spread is the standard deviation of all the shot lengths (not of a sample of them) over their mean.
+The cuts are the reading's own: where the picture runs a little past the stated length, a cut after the stated
+length still counts, in the last part. Not stated: anything by part for a video whose picture was not scanned to
+its end, or that is shorter than 6 seconds; a spread for fewer than 3 shots; anything by part, or a spread, for a
+video with more cuts than a reading keeps one by one (over 2,000: only cuts a minute is stated); and no word such
+as slow or fast, because a word needs a line drawn somewhere and these are numbers.
 
 **The rule, for one measure.**
 
 - The videos counted are the brand's own, each file once, none the customer took out, and only those whose file
-  SOCIA read (`evidence.ts`). A file stored under two posts is one video. References the customer picked are not
-  the brand's work and are not counted.
+  SOCIA read (`evidence.ts`). A file stored under two posts is one video, with the measurements of one reading of
+  it, chosen the same way whatever order the rows come in: a whole reading before a partial one, then the row
+  stored first. References the customer picked are not the brand's work and are not counted.
+- With nothing to count, the result says which it is: none of the brand's own videos has been read, or every one
+  that was read has been taken out of the profile.
 - Fewer than 3 measured videos: no pattern, and the result says for which measure. The brief: "SOCIA should not
   turn a single observation into a permanent editing preference."
 - The usual value is the middle one (the median). A video agrees when its value is within a quarter of it, either
-  way; the ends of that range are in it.
+  way. The range that is stated is that range to two places, rounded inward (the low end up, the high end down),
+  and a video agrees when it is inside the range as stated, ends included. So no video more than a quarter away is
+  ever counted, and the count always matches the range a person reads.
 - "N of M videos": M had the measure, N of them agree. The videos that agree and the ones that do not are named,
   so each can be looked at.
 - Fewer than three in five agreeing: there is no usual value. The pattern says the measure varies, gives the
@@ -618,14 +627,19 @@ somewhere and these are numbers.
 - Confidence is a word from the counts. High: at least 8 measured videos and at least three in four agreeing.
   Medium: at least 5 measured videos and a usual value. Low: fewer videos, or no usual value. It says how many
   videos agree out of how many, nothing about how good the style is.
-- Recency is shown beside the count, not folded into it: of the newest third of the measured videos that have a
-  date, how many agree. With fewer than three dated videos nothing is said.
+- Recency is shown beside the count, not folded into it: of the newest third (rounded up) of the measured videos
+  that have a date, how many agree. With fewer than three dated videos nothing is said.
 - A usual range the style schema has no room for (a video hours long) is still reported, and suggests no
   preference.
 
 The numbers in the rule (a quarter, three, three in five, five, eight, three in four, six seconds) are SOCIA's own.
 They are stated in the code and here, and they were not tuned on real accounts: whether they call the right things
 "usual" for Keybits and Salvo's Pizza is for the Phase 8 evaluation.
+
+One thing here is narrower than a plain reading of "a video the customer took out is out": taking out a row
+that is a reference does not take out the brand's own row of the same file, and the other way round. A file can
+be both an example the customer picked and the brand's own post, and the two are counted apart (`evidence.ts`,
+part 1). Whether that is what Noah wants is his to say.
 
 Of the things the brief asks aggregation to consider (frequency, consistency, recency, number of examples,
 content format, contradictory examples, customer feedback, analysis reliability): frequency, consistency, the
