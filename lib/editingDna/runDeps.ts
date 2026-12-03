@@ -21,9 +21,17 @@ export function runDeps(svc: Supa): JobDeps {
       const ws = (await workspacesByIds(svc, [b.wsId])).get(b.wsId);
       return Boolean(ws && !ws.suspended);
     },
+    // Whether Instagram is connected is asked first and apart, so that "not connected" (null) is never confused
+    // with "could not be loaded" (a throw). The load itself is the product's own (lib/instagramSync.ts getIgSnapshot):
+    // when what SOCIA holds is old it may read the account from Instagram again, which also notes the follower
+    // count for the day, as every such read does.
     instagram: async (b) => {
+      const conn = await svc.from("instagram_connections").select("ig_user_id").eq("user_id", b.ownerId).eq("workspace_id", b.wsId).is("plan_suspended_at", null).limit(1);
+      if (conn.error) throw new Error(`The Instagram connection could not be read: ${conn.error.message}`);
+      if (!conn.data?.length) return null;
       const snap = await getIgSnapshot(svc, b.ownerId, b.wsId);
-      return snap ? { media: snap.media ?? [], collectedAt: snap.last_synced_at ?? null } : null;
+      if (!snap) throw new Error("Instagram is connected, but the account's media could not be loaded.");
+      return { media: snap.media ?? [], collectedAt: snap.last_synced_at ?? null };
     },
     read: (url) => readVideoFile(url),
   };

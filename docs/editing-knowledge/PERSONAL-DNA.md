@@ -387,8 +387,9 @@ call it, both only for an account the switch is on for (see "Starting and pickin
 
 What a crash leaves, and who clears it. A process can stop at any line. What it leaves is a run still `running`
 that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it. A test
-stops the process at every write of a start and its pick-ups, one after the other, and checks that the run still
-ends, that its progress is true to its rows, and that no cost is counted twice:
+stops the process at each of the 18 writes of a three-video start and its one pick-up, one after the other, and
+checks that the run still ends, that its footage step then counts exactly the rows there are, and that no cost is
+counted twice. It does not stop inside a second pick-up, a stop, or a run being closed as too long:
 
 - A start that died before it had listed its sample: the run is closed as `failed`, saying so, with the step it
   stopped in written as failed. It can then be started again.
@@ -426,20 +427,39 @@ Two routes, and one schedule. Nothing in the product's screens links to either r
 The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the master setting on the server and the
 brand's owner on the account list. On production today the master setting is off and the list is empty, so:
 
-- `app/api/editing-dna/run` answers 404, "Not found.", to everyone, signed in or not allowed alike. For an account
-  that is switched on, a Member is refused (403); the owner and Admins may see the study and start it.
+- `app/api/editing-dna/run` answers 401, "Not signed in.", to someone who is not signed in, as every route of the
+  app does, so a signed-out caller can tell the address exists. To everyone signed in it answers 404, "Not found.",
+  whatever their role. For an account that is switched on, a Member is refused (403); the owner and Admins may see
+  the study and start it.
 - `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
 
 With the switch on:
 
-- Starting a run reads no file. It lists the brand's videos to study from the Instagram media SOCIA already holds,
-  then asks the job to pick the run up. A person may start one six times an hour at most.
-- The job picks up at most three waiting runs a call, within 240 seconds, and does not begin one with less than a
-  minute left. A run is waiting when it is queued, or running and not heard from for 280 seconds.
-- The switch is asked again for every brand at every pick-up, before anything of that brand is read. A brand whose
+- Starting a run reads no file. It lists the brand's videos to study from the brand's Instagram media, then asks
+  the job to pick the run up. A person may start one six times an hour at most.
+- The brand's media is loaded the way the rest of the product loads it (`lib/instagramSync.ts` `getIgSnapshot`), at
+  a start and at every pick-up. When what SOCIA holds is old, that load reads the account from Instagram again,
+  which also notes the day's follower count, as every such read does. This happens only for an account that is
+  switched on.
+- "Instagram is not connected" and "the media could not be loaded" are kept apart. Not connected: a start ends at
+  once saying there are no videos to study, and a pick-up records each waiting video as having no file SOCIA may
+  read. Could not be loaded (the connection or the media could not be read, this time): a start is refused with
+  nothing started and says so (503), and a pick-up marks no video and writes no reason about any file. That
+  pick-up is still counted, so a run whose media never loads is stopped in the end as one that went on too long,
+  with its videos still waiting.
+- Time. The job's route may run 300 seconds. One file's timed steps can take up to 150 seconds (the fetch 20,
+  opening it 20, the scan 60, the packet list 20, the listen 30). So the job begins no file, and picks up no run,
+  after the first 120 seconds of a call: a file begun at the last allowed moment still ends with 30 seconds to
+  spare. The time the switch and the media take is counted in those 120 seconds. The job picks up at most three
+  waiting runs a call. A run is waiting when it is queued, or running and not heard from for 280 seconds.
+- The job first reads which runs are waiting, from the profiles' own rows. Then the switch is asked again for
+  every such brand, at every pick-up, before any of that brand's videos, media or files is read. A brand whose
   account is no longer switched on, or is paused by a plan change, has its run stopped, saying so, with what it
   read kept. A switch that cannot be read counts as off.
-- One brand's trouble is that brand's alone: it is recorded and the next brand is picked up.
+- One brand's trouble is that brand's alone: it is reported in the server's log and the next brand is picked up.
+- Nothing the database or the store answered is written where a person is shown it. A start that cannot read the
+  brand's rows ends the run with a plain sentence, and a reading that cannot be kept is recorded on its video in
+  plain words; what was answered goes to the server's log.
 - What a person is shown (`lib/editingDna/runView.ts`) is the stored progress in words: the eight steps with their
   counts and notes, when the run started and ended, why it stopped if it did, and how many videos were looked at
   and chosen. It adds no number of its own and leaves out what the run cost.
@@ -467,6 +487,7 @@ Known limits of this part:
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets,
-pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
-the screen, the editor integration, and feedback recording. The acceptance tracker
+pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes for
+confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
+My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

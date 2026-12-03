@@ -16,7 +16,7 @@ vi.mock("@/lib/context", async (orig) => ({
 const enabled = vi.fn(async () => state.on);
 vi.mock("@/lib/editingDna/runDeps", () => ({ runDeps: (svc: unknown) => ({ svc, enabled, instagram: async () => null, read: async () => { throw new Error("no file is read by this route"); } }) }));
 const startBrandRun = vi.fn();
-vi.mock("@/lib/editingDna/runJob", () => ({ startBrandRun: (...a: unknown[]) => startBrandRun(...a) }));
+vi.mock("@/lib/editingDna/runJob", async (orig) => ({ ...(await orig<typeof import("@/lib/editingDna/runJob")>()), startBrandRun: (...a: unknown[]) => startBrandRun(...a) }));
 const PROFILE = {
   workspaceId: "ws-1", userId: "owner-1", analysisStatus: "queued", analysisStartedAt: "2026-12-02T15:00:00.000Z", analysisFinishedAt: null, analysisError: null,
   progress: null, sampling: { considered: 30, chosenTotal: 15 }, cost: { seconds: 12, runs: 3 }, confirmedAt: null, confirmedBy: null, legacyReadAt: null, version: 4, createdAt: "", updatedAt: "",
@@ -85,7 +85,10 @@ describe("an account Personal Editing DNA is not switched on for", () => {
 describe("a Member of the brand", () => {
   it("may neither see nor start the study", async () => {
     state.role = "member";
-    for (const res of [await GET(), await post()]) expect(res.status).toBe(403);
+    for (const res of [await GET(), await post()]) {
+      // Said as what they tried to do, not as some other setting.
+      expect([res.status, await res.json()]).toEqual([403, { error: "Only the workspace owner or an admin can have SOCIA study this brand's videos." }]);
+    }
     expect(startBrandRun).not.toHaveBeenCalled();
     expect(getProfile).not.toHaveBeenCalled();
   });
@@ -129,6 +132,15 @@ describe("the brand's owner or an Admin", () => {
     // Switched off between the route's check and the start: the same answer as never having been on.
     startBrandRun.mockResolvedValue({ ok: false, code: "off", error: "x" });
     expect((await post()).status).toBe(404);
+    expect(scheduled).toEqual([]);
+  });
+
+  it("media that could not be loaded: nothing is started, and it is said as that, without the reason from inside", async () => {
+    startBrandRun.mockResolvedValue({ ok: false, code: "no_media", error: "The Instagram connection could not be read: TEST permission denied for table instagram_connections" });
+    const res = await post();
+    const body = await res.json();
+    expect([res.status, body]).toEqual([503, { error: "SOCIA could not load this brand's videos just now, so nothing was started. Try again in a few minutes." }]);
+    expect(JSON.stringify(body)).not.toMatch(/permission|instagram_connections/);
     expect(scheduled).toEqual([]);
   });
 

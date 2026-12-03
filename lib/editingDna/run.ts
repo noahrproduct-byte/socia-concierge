@@ -79,6 +79,8 @@ export const RUN_NOTES = {
   stopped: "The run did not finish: it was picked up too many times or ran too long. What was read is kept.",
   startStopped: "The run stopped while it was still choosing the videos to study. Nothing was read. Start it again.",
   noTool: "The tool that reads video files is not available here. The videos not yet read are still waiting.",
+  rowsNotRead: "SOCIA could not read its own list of this brand's videos, so the run stopped before choosing any. Start it again.",
+  notKept: "What was read from this file could not be kept, so it counts as not read.",
   noneRead: "No file could be read for any chosen video that is still in the profile.",
   allExcluded: "Every chosen video has been taken out of the profile, so nothing of this run is left to study.",
 } as const;
@@ -267,7 +269,8 @@ export async function startRun(ctx: BrandCtx, sources: Omit<SampleSources, "exis
   if (!taken.data) return ALREADY;
 
   const existing = await listVideos(ctx);
-  if (!existing.ok) { await run.end(progress, "failed", now, { error: existing.error, failedStep: "retrieving" }); return existing; }
+  // What the database said goes back to the caller, for the server's log. The run a person sees says it in plain words.
+  if (!existing.ok) { await run.end(progress, "failed", now, { error: RUN_NOTES.rowsNotRead, failedStep: "retrieving" }); return existing; }
   // Never more videos than the sample record on the profile can name: every chosen video is on record.
   const config = { ...opts.config, ceiling: Math.min(RUN.maxSample, typeof opts.config?.ceiling === "number" && opts.config.ceiling > 0 ? opts.config.ceiling : DEFAULT_SAMPLING.ceiling) };
   const plan = planSample({ ...sources, existing: existing.data }, config);
@@ -324,8 +327,12 @@ export async function startRun(ctx: BrandCtx, sources: Omit<SampleSources, "exis
 export type RunDeps = {
   /** Reads one file (./readFile.ts readVideoFile). */
   read: (url: string) => Promise<ReadResult>;
-  /** Where a video's file can be fetched from now; null when there is none SOCIA may read. */
-  fileFor: (video: DnaVideo) => string | null | Promise<string | null>;
+  /**
+   * Where a video's file can be fetched from now; null when there is none SOCIA may read. The whole look-up is null
+   * when it could not be loaded at all this time (the brand's media could not be read): the pick-up is still counted
+   * and an over-long run is still stopped, but no video is touched, because nothing is known about any file.
+   */
+  fileFor: ((video: DnaVideo) => string | null | Promise<string | null>) | null;
   now?: () => Date;
   /** Stop starting new files once this much time has passed in this pick-up. */
   budgetMs?: number;
@@ -334,7 +341,7 @@ export type RunDeps = {
 export type SliceResult =
   | { ran: false; reason: "no_run" | "held" }
   /** read: files read in this pick-up. unread: videos of the sample whose file could not be read, in this run so far. left: still waiting. */
-  | { ran: true; read: number; unread: number; left: number; ended: boolean; status: ProfileStatus };
+  | { ran: true; read: number; unread: number; left: number; ended: boolean; status: ProfileStatus; /** What went wrong inside, for the server's log only. Never stored and never shown. */ trouble?: string[] };
 
 /**
  * Picks the brand's run up, reads a few of the files still waiting, and
@@ -398,13 +405,15 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   let rows = first.data.rows;
   /** A save that was refused because the video is no longer the run's to write: taken out by the customer, or gone. Nothing is kept and the run goes on. */
   const notWanted = (r: { ok: false; code: string; error: string }) => r.error === VIDEO_EXCLUDED || r.code === "not_found";
-  for (let n = 0; n < RUN.sliceVideos; n++) {
+  const trouble: string[] = [];
+  const fileFor = deps.fileFor;
+  for (let n = 0; fileFor && n < RUN.sliceVideos; n++) {
     if (deps.budgetMs != null && clock().getTime() - began.getTime() >= deps.budgetMs) break;
     const video = rows.find((r) => r.analysisStatus === "pending");
     if (!video) break;
     let url: string | null = null;
     let lookedUp = true;
-    try { url = await deps.fileFor(video); } catch { lookedUp = false; }
+    try { url = await fileFor(video); } catch { lookedUp = false; }
     if (!url) {
       const saved = await saveReadFailure(ctx, video.id, lookedUp ? { status: "unavailable", reason: RUN_NOTES.noFile } : { status: "failed", reason: RUN_NOTES.lookupFailed });
       if (!saved.ok && !notWanted(saved)) return saved;
@@ -437,7 +446,8 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
         if (kept.ok) read++;
         else if (!notWanted(kept)) {
           // A reading the row cannot hold is recorded as a failed read, with why and with what it cost, rather than lost.
-          const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: `The reading could not be kept: ${kept.error}`.slice(0, 300), cost: r.data.cost });
+          trouble.push(`reading of ${video.id} not kept: ${kept.error}`);
+          const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: RUN_NOTES.notKept, cost: r.data.cost });
           if (!saved.ok && !notWanted(saved)) return saved;
         }
       } else {
@@ -466,7 +476,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
     // Left for the next pick-up: queued means nobody holds it.
     const waiting = await run.write({ analysisStatus: "queued", progress });
     if (!waiting.ok) return waiting;
-    return waiting.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left, ended: false, status: "queued" } } : HELD;
+    return waiting.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left, ended: false, status: "queued", ...(trouble.length ? { trouble } : {}) } } : HELD;
   }
 
   // Every file was tried. Sound is read in the same pass as the picture; the steps after that are not built yet.
@@ -478,5 +488,5 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   const status = outcome(chosen.keys(), rows, last.data.excluded);
   const ended = await run.end(progress, status, at, { error: status === "failed" ? nothingRead(chosen.keys(), last.data.excluded) : null });
   if (!ended.ok) return ended;
-  return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left: 0, ended: true, status } } : HELD;
+  return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left: 0, ended: true, status, ...(trouble.length ? { trouble } : {}) } } : HELD;
 }

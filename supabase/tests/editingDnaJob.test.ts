@@ -8,7 +8,8 @@ import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
-import { RUN, runSlice, startRun, stopRun } from "@/lib/editingDna/run";
+import { READ_LIMITS, READ_MAX_MS } from "@/lib/editingDna/readFile";
+import { RUN, RUN_NOTES, runSlice, startRun, stopRun } from "@/lib/editingDna/run";
 import { JOB, OFF_NOTE, pickUpRuns, startBrandRun, waitingRuns, type Brand, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos } from "@/lib/editingDna/store";
 import { analysisProgress } from "@/lib/editingDna/types";
@@ -30,13 +31,13 @@ const whole = (url: string): ReadResult => ({ ok: true, data: {
 const ctxOf = (b: Brand): BrandCtx => ({ client: svc, ownerId: b.ownerId, workspace: { id: b.wsId } });
 const prefixOf = (b: Brand) => `TEST-${b.wsId.slice(-4)}-`;
 /** Stand-ins: every brand switched on unless named in `off`; each brand's media named after it; a reader that remembers what it was asked. */
-const stand = (ms: number, o: { off?: string[]; videos?: number; noInstagram?: string[]; throwFor?: string[]; clock?: () => Date } = {}) => {
+const stand = (ms: number, o: { off?: string[]; videos?: number; noInstagram?: string[]; mediaThrows?: string[]; throwFor?: string[]; clock?: () => Date } = {}) => {
   const asked: string[] = [];
   const checked: string[] = [];
   const deps: JobDeps = {
     svc,
     enabled: async (b) => { checked.push(b.wsId); if (o.throwFor?.includes(b.wsId)) throw new Error("TEST the switch could not be read"); return !o.off?.includes(b.wsId); },
-    instagram: async (b) => (o.noInstagram?.includes(b.wsId) ? null : { media: media(o.videos ?? 3, prefixOf(b)), collectedAt: new Date(T0 - 60_000).toISOString() }),
+    instagram: async (b) => { if (o.mediaThrows?.includes(b.wsId)) throw new Error("TEST the media could not be loaded"); return o.noInstagram?.includes(b.wsId) ? null : { media: media(o.videos ?? 3, prefixOf(b)), collectedAt: new Date(T0 - 60_000).toISOString() }; },
     read: async (url) => { asked.push(url); return whole(url); },
     now: o.clock ?? (() => at(ms)),
   };
@@ -83,6 +84,15 @@ describe("starting a brand's run for the person who asked", () => {
     expect(started.ok && started.data.started).toBe(true);
     const p = await status(b);
     expect([p?.analysisStatus, p?.analysisError]).toEqual(["failed", "There are no videos to study yet."]);
+  });
+
+  it("media that could not be loaded is not taken for a brand with no videos: nothing is started, and it says so", async () => {
+    const b = await newBrand(6);
+    const s = stand(0, { mediaThrows: [b.wsId] });
+    expect(await startBrandRun(s.deps, b, U.B)).toEqual({ ok: false, code: "no_media", error: "TEST the media could not be loaded" });
+    expect(await status(b)).toBeNull();
+    const rows = await listVideos(ctxOf(b));
+    expect(rows.ok && rows.data).toEqual([]);
   });
 
   it("starts nothing for a brand under someone who does not own it", async () => {
@@ -173,7 +183,7 @@ describe("the job picking runs up", () => {
     const picked = await pickUpRuns(s.deps);
     expect(picked.map((p) => [p.brand.wsId, p.outcome])).toEqual([[bad.wsId, "stopped_off"], [good.wsId, "slice"]]);
     expect(s.asked.every((u) => u.includes(prefixOf(good)))).toBe(true);
-    // Media that cannot be loaded: the run's videos have no file to find, which is recorded video by video.
+    // Instagram no longer connected: the run's videos have no file to find, which is recorded video by video.
     const noMedia = await newBrand(42);
     await startBrandRun(stand(0).deps, noMedia, U.B);
     const t = stand(2000, { noInstagram: [noMedia.wsId] });
@@ -181,6 +191,42 @@ describe("the job picking runs up", () => {
     const mine = again.find((x) => x.brand.wsId === noMedia.wsId);
     expect(mine?.slice && mine.slice.ran && [mine.slice.read, mine.slice.unread, mine.slice.status]).toEqual([0, 3, "failed"]);
     expect(t.asked.some((u) => u.includes(prefixOf(noMedia)))).toBe(false);
+  });
+
+  it("media that could not be loaded: no video is marked and no reason invented; the run waits, and reads when the media loads", async () => {
+    await clear();
+    const [blind, fine] = [await newBrand(43), await newBrand(44)];
+    for (const x of [blind, fine]) await startBrandRun(stand(0).deps, x, U.B);
+    const s = stand(1000, { mediaThrows: [blind.wsId] });
+    const picked = await pickUpRuns(s.deps);
+    expect(picked.map((p) => [p.brand.wsId, p.outcome, p.error ?? null])).toEqual([[blind.wsId, "no_media", "TEST the media could not be loaded"], [fine.wsId, "slice", null]]);
+    expect(picked[0].slice).toEqual({ ran: true, read: 0, unread: 0, left: 3, ended: false, status: "queued" });
+    expect(s.asked.every((u) => u.includes(prefixOf(fine)))).toBe(true);
+    const rows = await listVideos(ctxOf(blind));
+    expect(rows.ok && rows.data.map((v) => [v.analysisStatus, v.limitations])).toEqual(Array(3).fill(["pending", []]));
+    const p = await status(blind);
+    expect([p?.analysisStatus, p?.analysisError, p?.progress?.slices]).toEqual(["queued", null, 1]);
+    // The media loads again: the same run is read to its end.
+    const later = await pickUpRuns(stand(2000).deps);
+    expect(later.map((x) => [x.brand.wsId, x.outcome, x.slice && x.slice.ran && [x.slice.read, x.slice.status]])).toEqual([[blind.wsId, "slice", [3, "completed"]]]);
+  });
+
+  it("media that never loads does not keep a run waiting for ever: it is stopped as one that went on too long, with no video marked", async () => {
+    await clear();
+    const b = await newBrand(47);
+    await startBrandRun(stand(0).deps, b, U.B);
+    let calls = 0;
+    for (; calls < RUN.maxSlices + 2; calls++) {
+      const picked = await pickUpRuns(stand((calls + 1) * 60_000, { mediaThrows: [b.wsId] }).deps);
+      if (!picked.length) break;
+      expect(picked[0].outcome).toBe("no_media");
+    }
+    // As many pick-ups as a run may have, and the one after them, which stops it.
+    expect(calls).toBe(RUN.maxSlices + 1);
+    const p = await status(b);
+    expect([p?.analysisStatus, p?.analysisError]).toEqual(["failed", RUN_NOTES.stopped]);
+    const rows = await listVideos(ctxOf(b));
+    expect(rows.ok && rows.data.map((v) => [v.analysisStatus, v.limitations])).toEqual(Array(3).fill(["pending", []]));
   });
 
   it("an error nobody expected while picking one brand up is recorded for that brand, and the next is still picked up", async () => {
@@ -199,20 +245,61 @@ describe("the job picking runs up", () => {
     expect(again.map((p) => [p.brand.wsId, p.outcome])).toEqual([[first.wsId, "slice"]]);
   });
 
-  it("picks up no more runs than a call may, and begins none with too little time left", async () => {
+  it("picks up no more runs than a call may", async () => {
     await clear();
     const brands = [await newBrand(50), await newBrand(51), await newBrand(52), await newBrand(53), await newBrand(54)];
     for (const x of brands) await startBrandRun(stand(0).deps, x, U.B);
     expect(await pickUpRuns(stand(1000).deps)).toHaveLength(JOB.runs);
     expect(await pickUpRuns(stand(2000).deps, { runs: 1 })).toHaveLength(1);
-    // The clock jumps most of the budget with each look: after the first pick-up too little is left for another.
-    let t = 3000;
-    const hurried = stand(0, { clock: () => at((t += 70_000)) });
-    const picked = await pickUpRuns(hurried.deps, { runs: 5 });
-    expect(picked.length).toBeGreaterThanOrEqual(0);
-    expect(picked.length).toBeLessThan(2);
-    // A call may ask for less time than the job's own budget, never more.
-    expect(await pickUpRuns(stand(900_000).deps, { budgetMs: 1 })).toEqual([]);
+  });
+
+  it("the time a call may take: the longest read begun at the last allowed moment still ends inside the route's limit", () => {
+    expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + 2 * READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.listenMs);
+    expect([READ_MAX_MS, JOB.limitMs, JOB.marginMs, JOB.startWithinMs]).toEqual([150_000, 300_000, 30_000, 120_000]);
+    expect(JOB.startWithinMs + READ_MAX_MS + JOB.marginMs).toBe(JOB.limitMs);
+  });
+
+  it("begins no file after the time allowed, counting the time the switch and the media took, and no run after it either", async () => {
+    await clear();
+    const [a, b] = [await newBrand(55), await newBrand(56)];
+    for (const x of [a, b]) await startBrandRun(stand(0, { videos: 6 }).deps, x, U.B);
+    // A clock the stand-ins move: asking the switch takes 50 s, each file 40 s.
+    let t = 10_000;
+    const began = t;
+    const begun: number[] = [];
+    const s = stand(0, { videos: 6, clock: () => at(t) });
+    const deps: JobDeps = {
+      ...s.deps,
+      enabled: async () => { t += 50_000; return true; },
+      read: async (url) => { begun.push(t - began); t += 40_000; return s.deps.read(url); },
+    };
+    const picked = await pickUpRuns(deps);
+    // 120 s in all. The switch took 50, so the pick-up had 70: files begun at 50 and 90, none at 130. No time is left for the second run.
+    expect(begun).toEqual([50_000, 90_000]);
+    expect(begun.every((ms) => ms < JOB.startWithinMs)).toBe(true);
+    expect(picked.map((p) => [p.brand.wsId, p.outcome, p.slice && p.slice.ran && [p.slice.read, p.slice.left]])).toEqual([[a.wsId, "slice", [2, 4]]]);
+    expect((await status(b))?.analysisStatus).toBe("queued");
+    // A call may ask for less time than the job's own, never more.
+    expect(await pickUpRuns(stand(900_000).deps, { startWithinMs: 0 })).toEqual([]);
+    let u = 0;
+    const slow: number[] = [];
+    const q = stand(0, { videos: 6, clock: () => at(2_000_000 + u) });
+    await pickUpRuns({ ...q.deps, read: async (url) => { slow.push(u); u += 50_000; return q.deps.read(url); } }, { startWithinMs: 10 * JOB.limitMs });
+    expect(slow).toEqual([0, 50_000, 100_000]);
+  });
+
+  it("an account not switched on whose run someone else holds: nothing is stopped, and it is reported as held, not as stopped", async () => {
+    await clear();
+    const b = await newBrand(57);
+    await startBrandRun(stand(0).deps, b, U.B);
+    // Between the job finding the run waiting and asking the switch, another pick-up takes it.
+    const s = stand(1000);
+    const deps: JobDeps = { ...s.deps, enabled: async () => {
+      await db.query(`update public.editing_dna_profiles set analysis_status = 'running', progress = jsonb_set(progress, '{updatedAt}', to_jsonb($2::text)) where workspace_id = $1`, [b.wsId, at(1000).toISOString()]);
+      return false;
+    } };
+    expect((await pickUpRuns(deps)).map((p) => p.outcome)).toEqual(["held"]);
+    expect((await status(b))?.analysisStatus).toBe("running");
   });
 
   it("a run someone else is working on is left to them", async () => {

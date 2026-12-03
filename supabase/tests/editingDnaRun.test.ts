@@ -10,6 +10,7 @@ import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
 import { RUN, RUN_NOTES, instagramFiles, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
+import { runView } from "@/lib/editingDna/runView";
 import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
 import { LISTING_NOTES } from "@/lib/editingDna/types";
 import { analysisProgress, readyForReview, type DnaProfile } from "@/lib/editingDna/types";
@@ -295,7 +296,8 @@ describe("files that cannot be read", () => {
     // The step counts the videos no longer waiting, read or not: four were tried, none was read.
     expect((await profile(b2)).progress!.steps.footage).toMatchObject({ state: "running", done: 4, total: 6 });
     const two = await runSlice(b2, { read: r2.read, fileFor: files, now: () => at(600_000) });
-    expect(two.ok && two.data).toEqual({ ran: true, read: 1, unread: 5, left: 0, ended: true, status: "partial" });
+    // What went wrong inside is handed back for the server's log, and only there.
+    expect(two.ok && two.data).toEqual({ ran: true, read: 1, unread: 5, left: 0, ended: true, status: "partial", trouble: [expect.stringMatching(/^reading of [0-9a-f-]{36} not kept: A reading is completed only when/)] });
     // The post with no file was never asked for.
     expect(r2.asked.some((u) => u.includes("TEST-r00"))).toBe(false);
     const rows = await listVideos(b2);
@@ -306,7 +308,8 @@ describe("files that cannot be read", () => {
     expect(by.get("TEST-r02")!.analysisStatus).toBe("unavailable");
     expect([by.get("TEST-r03")!.analysisStatus, by.get("TEST-r03")!.cost]).toEqual(["failed", { seconds: 2, bytes: 500 }]);
     expect(by.get("TEST-r04")!.analysisStatus).toBe("failed");
-    expect(by.get("TEST-r04")!.limitations[0]).toMatch(/^The reading could not be kept: A reading is completed only when/);
+    // The row says it in plain words; what the store answered is not written on it.
+    expect(by.get("TEST-r04")!.limitations).toEqual([RUN_NOTES.notKept]);
     // The file was read, so what that cost is on its row even though the reading could not be kept.
     expect(by.get("TEST-r04")!.cost).toEqual({ seconds: 1.5, bytes: 1000 });
     expect([by.get("TEST-r05")!.analysisStatus, by.get("TEST-r05")!.availability.audio]).toEqual(["partial", false]);
@@ -810,6 +813,9 @@ describe("the process stopping at any write", () => {
       // An ended run has no step still running or waiting to be picked up half way.
       expect(Object.values(p.progress!.steps).some((x) => x.state === "running"), `write ${k}`).toBe(false);
       expect(await statuses(b), `write ${k}`).toEqual(Array(N).fill("completed"));
+      // True to its rows: the footage step counts exactly the rows there are, all of them no longer waiting.
+      expect(p.progress!.steps.footage, `write ${k}`).toMatchObject({ state: "done", done: N, total: N });
+      expect(p.progress!.steps.footage.note, `write ${k}`).toBe(`${N} of ${N} files read.`);
       // Every try the reader made cost 1.5 s. The total is that sum, less at most the one try whose cost was the
       // very write that died; never more.
       const tries = r.asked.length * 1.5;
@@ -817,8 +823,8 @@ describe("the process stopping at any write", () => {
       expect(total === tries || total === tries - 1.5, `write ${k}: total ${total}, tries ${tries}`).toBe(true);
       ended++;
     }
-    // A start of three videos and its pick-up make well over ten writes; each was stopped once.
-    expect(ended).toBeGreaterThan(10);
+    // A start of three videos and its one pick-up make 18 writes; each was stopped once.
+    expect(ended).toBe(18);
     expect(k).toBe(ended);
   }, 300_000);
 });
@@ -904,6 +910,8 @@ describe("the two writes a run is built on", () => {
     expect((await updateProfileAt(b, p.version - 1, { analysisError: "TEST stale" })).ok && (await profile(b)).analysisError).toBeNull();
     expect((await updateProfileAt(b, p.version, {})).ok).toBe(false);
     for (const cost of [{ seconds: -1 }, { runs: 1.5 }, { runs: -1 }, { lastRun: { seconds: -2 } }, { dollars: 3 } as never]) expect((await updateProfileAt(b, p.version, { cost })).ok, JSON.stringify(cost)).toBe(false);
+    // More runs than a count can be: refused here, by name, before the database is asked.
+    expect(await updateProfileAt(b, p.version, { cost: { runs: 1_000_000_001 } })).toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(/^runs: /) });
     expect(await profile(b)).toEqual(p);
     const landed = await updateProfileAt(b, p.version, { analysisError: "TEST mine", cost: { seconds: 2, runs: 1, lastRun: { seconds: 2 } } });
     expect(landed.ok && landed.data && [landed.data.analysisError, landed.data.cost, landed.data.version]).toEqual(["TEST mine", { seconds: 2, runs: 1, lastRun: { seconds: 2 } }, p.version + 1]);
@@ -945,5 +953,80 @@ describe("one brand's run is that brand's", () => {
     const wrong = brand(U.A, mine.workspace!.id, U.A);
     expect((await runSlice(wrong, deps(3, r, 2000, "TEST-m"))).ok && (await runSlice(wrong, deps(3, r, 2000, "TEST-m")))).toMatchObject({ data: { ran: false, reason: "no_run" } });
     expect((await startRun(wrong, sources(3, "TEST-m"), { now: at(0) })).ok).toBe(false);
+  });
+});
+
+describe("what a person can be shown of a run never holds what the database said", () => {
+  it("a start that cannot read the brand's rows ends the run in plain words, and hands the database's words back to its caller only", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000001");
+    // The profile is written as usual; the read of the brand's videos is refused.
+    const refusing = { rpc: svc.rpc.bind(svc), from: (table: string) => {
+      const q = svc.from(table);
+      if (table !== "editing_dna_videos") return q;
+      const refused = { data: null, error: { message: "permission denied for table editing_dna_videos (TEST internal)" } };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const dead: any = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(refused).then(ok) : () => dead) });
+      return dead;
+    } };
+    const started = await startRun({ ...b, client: refusing }, sources(3), { now: at(0) });
+    expect(started.ok).toBe(false);
+    expect(!started.ok && started.error).toMatch(/permission denied/);
+    const p = await profile(b);
+    expect([p.analysisStatus, p.analysisError]).toEqual(["failed", RUN_NOTES.rowsNotRead]);
+    expect(p.progress!.steps.retrieving).toMatchObject({ state: "failed", note: RUN_NOTES.rowsNotRead });
+    const shown = JSON.stringify(runView(p));
+    expect(shown).not.toMatch(/permission denied|TEST internal|editing_dna_videos|couldn't save/);
+    expect(runView(p).problem).toBe(RUN_NOTES.rowsNotRead);
+  });
+});
+
+describe("a pick-up that cannot look any file up", () => {
+  it("touches no video, is still counted, and the run goes on when the files can be looked up again", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000002");
+    await startRun(b, sources(3), { now: at(0) });
+    const r = reader();
+    const blind = await runSlice(b, { read: r.read, fileFor: null, now: () => at(300_000) });
+    expect(blind.ok && blind.data).toEqual({ ran: true, read: 0, unread: 0, left: 3, ended: false, status: "queued" });
+    expect(r.asked).toEqual([]);
+    const rows = await listVideos(b);
+    expect(rows.ok && rows.data.map((v) => [v.analysisStatus, v.limitations])).toEqual(Array(3).fill(["pending", []]));
+    const p = await profile(b);
+    expect([p.analysisStatus, p.progress!.slices, p.progress!.steps.footage]).toEqual(["queued", 1, { state: "running", done: 0, total: 3, startedAt: at(300_000).toISOString() }]);
+    const seeing = await runSlice(b, deps(3, r, 600_000));
+    expect(seeing.ok && seeing.data).toMatchObject({ ran: true, read: 3, left: 0, ended: true, status: "completed" });
+  });
+
+  it("is not left waiting for ever: the pick-up after as many as a run may have stops it, saying it ran too long", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000003");
+    await startRun(b, sources(3), { now: at(0) });
+    const r = reader();
+    let last: Awaited<ReturnType<typeof runSlice>> | null = null;
+    let n = 0;
+    for (; n < RUN.maxSlices + 2; n++) {
+      last = await runSlice(b, { read: r.read, fileFor: null, now: () => at((n + 1) * 60_000) });
+      if (last.ok && last.data.ran && last.data.ended) break;
+    }
+    // n counts the pick-ups before the one that stopped it.
+    expect(n).toBe(RUN.maxSlices);
+    expect(last?.ok && last.data).toMatchObject({ ran: true, read: 0, left: 3, ended: true, status: "failed" });
+    const p = await profile(b);
+    expect([p.analysisStatus, p.analysisError]).toEqual(["failed", RUN_NOTES.stopped]);
+    expect(r.asked).toEqual([]);
+    expect(await statuses(b)).toEqual(["pending", "pending", "pending"]);
+  });
+});
+
+describe("a video removed from the profile while its file is being read", () => {
+  it("is not an error: nothing is kept for it, what the try cost is counted, and the run goes on to its end", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000004");
+    await startRun(b, sources(3), { now: at(0) });
+    const gone = async () => { await db.query(`delete from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-r00'`, [b.workspace!.id]); };
+    const r = reader();
+    const read: typeof r.read = async (url) => { if (url.includes("TEST-r00")) await gone(); return r.read(url); };
+    const s = await runSlice(b, { read, fileFor: (v) => FILE(v.sourceRef), now: () => at(300_000) });
+    expect(s.ok && s.data).toMatchObject({ ran: true, read: 2, left: 0, ended: true });
+    expect(await statuses(b)).toEqual(["completed", "completed"]);
+    // Three files were fetched and read; all three tries are on the run's cost.
+    expect((await profile(b)).cost.seconds).toBe(4.5);
   });
 });

@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { refuseCrossSite } from "@/lib/crossSite";
-import { resolveContext, can, forbiddenCopy, type Ctx } from "@/lib/context";
+import { resolveContext, can, type Ctx } from "@/lib/context";
 import { perUserLimit } from "@/lib/rateLimit";
 import { scheduleBackground } from "@/lib/background";
 import { appOrigin } from "@/lib/oauth/config";
 import { runDeps } from "@/lib/editingDna/runDeps";
-import { startBrandRun, type Brand } from "@/lib/editingDna/runJob";
+import { MEDIA_NOT_LOADED, startBrandRun, type Brand } from "@/lib/editingDna/runJob";
 import { runView } from "@/lib/editingDna/runView";
 import { getProfile } from "@/lib/editingDna/store";
 
@@ -16,9 +16,11 @@ export const maxDuration = 60;
 
 // A brand's study of its own videos (lib/editingDna/run.ts): how it stands
 // (GET) and starting it (POST). For the brand's owner and Admins, and only for
-// an account Personal Editing DNA is switched on for; for every other account
-// this route does not exist (404). No file is read here: starting only lists
-// the videos to study, and the scheduled job reads them.
+// an account Personal Editing DNA is switched on for. Someone who is not
+// signed in gets 401, as on every route of the app; for anyone signed in whose
+// account is not switched on, this route answers 404, whatever their role. No
+// file is read here: starting only lists the videos to study, and the
+// scheduled job reads them.
 
 const NOT_FOUND = () => NextResponse.json({ error: "Not found." }, { status: 404 });
 
@@ -35,7 +37,7 @@ async function allowed(): Promise<{ ok: true; ctx: Ctx; brand: Brand; deps: Retu
   const deps = runDeps(svc);
   // Switched off, the feature is not there to be found, whoever asks.
   if (!(await deps.enabled(brand).catch(() => false))) return { ok: false, res: NOT_FOUND() };
-  if (!can(ctx, "manage_workspace")) return { ok: false, res: NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 }) };
+  if (!can(ctx, "manage_workspace")) return { ok: false, res: NextResponse.json({ error: "Only the workspace owner or an admin can have SOCIA study this brand's videos." }, { status: 403 }) };
   return { ok: true, ctx, brand, deps };
 }
 
@@ -67,6 +69,7 @@ export async function POST(req: Request) {
   if (!started.ok) {
     if (started.code === "off") return NOT_FOUND();
     console.error("[editing-dna] start failed:", started.error);
+    if (started.code === "no_media") return NextResponse.json({ error: MEDIA_NOT_LOADED }, { status: 503 });
     return NextResponse.json({ error: "SOCIA couldn't start studying your videos just now. Try again in a minute." }, { status: 502 });
   }
   const profile = await getProfile({ client: who.deps.svc, ownerId: who.brand.ownerId, workspace: { id: who.brand.wsId } });

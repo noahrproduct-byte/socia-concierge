@@ -5,12 +5,16 @@
 // Instagram media, the file reader) is passed in, so this is tested on a real
 // database with stand-ins and the routes only supply the real ones.
 //
-// The account switch is asked every time, for every brand, before anything is
-// read: at a start, and again at every pick-up. A brand whose account is no
-// longer switched on has its run stopped, saying so, and no file is fetched.
+// The account switch is asked every time, for every brand: at a start, and
+// again at every pick-up, before any of that brand's videos, media or files
+// is read. (Which runs are waiting is read first, from the profiles' own
+// rows: that is how the job knows which brands to ask about.) A brand whose
+// account is no longer switched on has its run stopped, saying so, and no
+// file is fetched.
 
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import type { IgMediaItem } from "@/lib/instagramSync";
+import { READ_MAX_MS } from "./readFile";
 import { RUN, instagramFiles, runSlice, startRun, stopRun, type RunDeps, type SliceResult, type StartResult } from "./run";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,22 +26,34 @@ export type JobDeps = {
   svc: Supa;
   /** Whether Personal Editing DNA is switched on for this brand's account. Anything that cannot be read is off. */
   enabled: (brand: Brand) => Promise<boolean>;
-  /** The brand's Instagram media as SOCIA holds it, and when it was read from Instagram; null when Instagram is not connected. */
+  /**
+   * The brand's Instagram media as SOCIA holds it, and when it was read from Instagram. Null means one thing only:
+   * Instagram is not connected for this brand. Media that could not be loaded is a throw, never a null and never an
+   * empty list, so that "SOCIA could not read its own records" is never written down as "the platform gave no file".
+   */
   instagram: (brand: Brand) => Promise<{ media: IgMediaItem[]; collectedAt: string | null } | null>;
   /** Reads one file (./readFile.ts readVideoFile). */
   read: RunDeps["read"];
   now?: () => Date;
 };
 
+const LIMIT_MS = 300_000;
+const MARGIN_MS = 30_000;
 export const JOB = {
   /** The most runs one call of the job picks up. */
   runs: 3,
-  /** How long one call of the job may work in all. */
-  budgetMs: 240_000,
-  /** A pick-up is not begun with less than this left: one file can take a while. */
-  minLeftMs: 60_000,
+  /** The job route's own limit (its maxDuration, in ms): the server stops a call there. */
+  limitMs: LIMIT_MS,
+  /** Kept free at the end of a call for its last writes and for what a read does between its timed steps. */
+  marginMs: MARGIN_MS,
+  /**
+   * No file is begun, and no run picked up, after this much of a call. One read's timed steps can take READ_MAX_MS,
+   * so a file begun at the last allowed moment still ends, with the margin, inside the route's limit.
+   */
+  startWithinMs: LIMIT_MS - MARGIN_MS - READ_MAX_MS,
 } as const;
 
+export const MEDIA_NOT_LOADED = "SOCIA could not load this brand's videos just now, so nothing was started. Try again in a few minutes.";
 export const OFF_NOTE = "Personal Editing DNA is not available for this brand right now, so the run was stopped. What was read is kept.";
 
 const ctxOf = (svc: Supa, b: Brand, viewerId?: string): BrandCtx => ({ client: svc, ownerId: b.ownerId, workspace: { id: b.wsId }, ...(viewerId ? { viewerId } : {}) });
@@ -64,33 +80,53 @@ export async function waitingRuns(svc: Supa, now: Date, limit = 50): Promise<Bra
   }
 }
 
-export type PickedUp = { brand: Brand; outcome: "stopped_off" | "slice" | "error"; slice?: SliceResult; error?: string };
+export type PickedUp = {
+  brand: Brand;
+  /**
+   * stopped_off: the account is not switched on, and its run was stopped. held: not switched on, and someone else
+   * holds the run or it has ended, so nothing was stopped here. slice: a pick-up ran. no_media: the brand's media
+   * could not be loaded, so the pick-up was counted and no video was touched. error: something else went wrong.
+   */
+  outcome: "stopped_off" | "held" | "slice" | "no_media" | "error";
+  slice?: SliceResult;
+  error?: string;
+};
 
 /**
  * Picks waiting runs up, one after the other, within the time allowed. One
  * brand's trouble (an account that cannot be checked, media that cannot be
- * loaded, an error) is that brand's alone: it is recorded and the next brand
+ * loaded, an error) is that brand's alone: it is reported and the next brand
  * is picked up.
+ *
+ * Time: nothing is begun after JOB.startWithinMs of the call. The time the
+ * switch and the media take is counted too: what a pick-up may still use is
+ * worked out after them, just before it starts.
  */
-export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; budgetMs?: number } = {}): Promise<PickedUp[]> {
+export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; startWithinMs?: number } = {}): Promise<PickedUp[]> {
   const clock = deps.now ?? (() => new Date());
   const began = clock().getTime();
-  const budget = Math.min(JOB.budgetMs, opts.budgetMs ?? JOB.budgetMs);
+  const within = Math.min(JOB.startWithinMs, opts.startWithinMs ?? JOB.startWithinMs);
+  const left = () => within - (clock().getTime() - began);
   const out: PickedUp[] = [];
   for (const brand of await waitingRuns(deps.svc, clock(), opts.runs ?? JOB.runs)) {
-    const left = budget - (clock().getTime() - began);
-    if (left < JOB.minLeftMs) break;
+    if (left() <= 0) break;
     const ctx = ctxOf(deps.svc, brand);
     try {
       // Asked again at every pick-up: switching an account off stops its run before another file is fetched.
       if (!(await deps.enabled(brand).catch(() => false))) {
         const stopped = await stopRun(ctx, OFF_NOTE, clock());
-        out.push(stopped.ok ? { brand, outcome: "stopped_off" } : { brand, outcome: "error", error: stopped.error });
+        out.push(!stopped.ok ? { brand, outcome: "error", error: stopped.error } : { brand, outcome: stopped.data.stopped ? "stopped_off" : "held" });
         continue;
       }
-      const ig = await deps.instagram(brand).catch(() => null);
-      const slice = await runSlice(ctx, { read: deps.read, fileFor: instagramFiles(ig?.media ?? []), now: clock, budgetMs: Math.max(0, left - JOB.minLeftMs / 2) });
-      out.push(slice.ok ? { brand, outcome: "slice", slice: slice.data } : { brand, outcome: "error", error: slice.error });
+      // Media that cannot be loaded says nothing about any file: the pick-up is counted (so a run that never gets its
+      // media is stopped in the end, as one that went on too long) and no video is marked.
+      let files: RunDeps["fileFor"] = null;
+      let trouble: string | null = null;
+      try { files = instagramFiles((await deps.instagram(brand))?.media ?? []); } catch (e) { trouble = (e as Error)?.message ?? String(e); }
+      const budgetMs = left();
+      if (budgetMs <= 0) break;
+      const slice = await runSlice(ctx, { read: deps.read, fileFor: files, now: clock, budgetMs });
+      out.push(!slice.ok ? { brand, outcome: "error", error: slice.error } : trouble != null ? { brand, outcome: "no_media", slice: slice.data, error: trouble } : { brand, outcome: "slice", slice: slice.data });
     } catch (e) {
       out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
     }
@@ -98,15 +134,19 @@ export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; budgetMs?
   return out;
 }
 
-export type BrandStart = { ok: true; data: StartResult } | { ok: false; code: "off" | "error"; error: string };
+export type BrandStart = { ok: true; data: StartResult } | { ok: false; code: "off" | "no_media" | "error"; error: string };
 
 /**
  * Starts the brand's run for a person who asked. Refused, with nothing read
- * or written, when the account is not switched on. `viewerId` is who asked.
+ * or written, when the account is not switched on, and with nothing started
+ * when the brand's media could not be loaded: a start that took "could not be
+ * loaded" for "has no videos" would end at once with a reason that is not
+ * true. `viewerId` is who asked.
  */
 export async function startBrandRun(deps: JobDeps, brand: Brand, viewerId: string): Promise<BrandStart> {
   if (!(await deps.enabled(brand).catch(() => false))) return { ok: false, code: "off", error: "Personal Editing DNA is not available for this account." };
-  const ig = await deps.instagram(brand).catch(() => null);
+  let ig: Awaited<ReturnType<JobDeps["instagram"]>>;
+  try { ig = await deps.instagram(brand); } catch (e) { return { ok: false, code: "no_media", error: (e as Error)?.message ?? String(e) }; }
   const started: StoreResult<StartResult> = await startRun(ctxOf(deps.svc, brand, viewerId), { instagram: ig }, { now: (deps.now ?? (() => new Date()))() });
   return started.ok ? { ok: true, data: started.data } : { ok: false, code: "error", error: started.error };
 }

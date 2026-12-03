@@ -24,6 +24,14 @@ beforeEach(() => {
   process.env.EDITING_KNOWLEDGE = "1";
 });
 
+describe("the time the job plans against", () => {
+  it("is the limit the server gives this route", async () => {
+    const route = await import("./route");
+    const { JOB } = await vi.importActual<typeof import("@/lib/editingDna/runJob")>("@/lib/editingDna/runJob");
+    expect(route.maxDuration * 1000).toBe(JOB.limitMs);
+  });
+});
+
 describe("the job's door", () => {
   it("opens only to the scheduler's secret", async () => {
     for (const auth of [undefined, "Bearer wrong", "test-cron-secret", "Bearer ", "Basic test-cron-secret"]) {

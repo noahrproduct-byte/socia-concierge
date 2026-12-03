@@ -123,6 +123,8 @@ describe("how an MP4 or MOV file is laid out", () => {
     expect(mp4Layout(join(FTYP, moov([[edge.length - 1]]), box("mdat", zeros(100))))).toMatchObject({ whole: true, media: true });
     // A list of offsets too short to hold even its own count, beside a track that is fine.
     expect(mp4Layout(join(FTYP, box("moov", trak(stco([300])), trak(box("stco", u32(0)))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
+    // The same list as the very last thing in the file, where reading its count would run off the end.
+    expect(mp4Layout(join(FTYP, box("mdat", zeros(1000)), box("moov", trak(stco([300])), trak(box("stco", u32(0))))))).toMatchObject({ whole: true, described: true, media: false });
     // Something inside the description that cannot be followed: what comes after it cannot be relied on, so the
     // file is not taken as having its media, and a fragment mark hidden behind it changes nothing.
     const junk = join(u32(12), Uint8Array.from([0, 1, 2, 3]), zeros(4));

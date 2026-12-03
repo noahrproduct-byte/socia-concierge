@@ -54,6 +54,13 @@ import type { Cost, Measurements } from "./types";
 
 export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, listenMs: 30_000, listenMaxSec: 300, rate: 16_000 } as const;
 
+/**
+ * The longest the timed steps of one read can take in all: the fetch, opening the file, the scan of the picture,
+ * the list of its packets and the listen. What runs between them (writing the file, the fingerprint, the arithmetic
+ * on the sound) is not timed and is short.
+ */
+export const READ_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.extentMs + READ_LIMITS.listenMs;
+
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
   soundNotRead: "The sound could not be read, so nothing about it was measured.",
