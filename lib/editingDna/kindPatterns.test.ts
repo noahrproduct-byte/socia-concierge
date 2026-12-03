@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KIND_NOTES, kindKey, patternsByKind } from "./kindPatterns";
+import { KIND_NOTES, kindKey, kindName, patternsByKind } from "./kindPatterns";
 import { PATTERN_NOTES, patternsOf } from "./patterns";
 import { measurementsFrom } from "./measure";
 
@@ -57,7 +57,9 @@ describe("a brand's patterns by kind of video", () => {
     const found = patternsByKind(rows);
     expect(found.kinds.map((k) => [k.kind, k.byCustomer, k.bySocia])).toEqual([["TEST food", 3, 0], ["TEST talking", 0, 3], ["TEST tour", 1, 2]]);
     expect(kind(found, "TEST talking").notes[0]).toBe(KIND_NOTES.suggested);
-    expect(kind(found, "TEST tour").notes[0]).toBe("1 of the 3 videos of this kind were put there by you; SOCIA's read grouped the others, as a suggestion.");
+    expect(kind(found, "TEST tour").notes[0]).toBe("1 of the 3 videos of this kind was put there by you; SOCIA's read grouped the others, as a suggestion.");
+    expect(KIND_NOTES.mixed(2, 3)).toBe("2 of the 3 videos of this kind were put there by you; SOCIA's read grouped the other, as a suggestion.");
+    expect(KIND_NOTES.mixed(2, 5)).toBe("2 of the 5 videos of this kind were put there by you; SOCIA's read grouped the others, as a suggestion.");
     expect(kind(found, "TEST food").notes).toEqual([PATTERN_NOTES.onlyPace]);
   });
 
@@ -66,15 +68,66 @@ describe("a brand's patterns by kind of video", () => {
     const found = patternsByKind(rows);
     expect(found.kinds.map((k) => [k.kind, k.videos])).toEqual([["TEST Talking", 3], ["TEST talking head", 1]]);
     expect(kindKey("  TEST   Talking ")).toBe("test talking");
-    // With no customer spelling, the first name met is shown.
-    expect(patternsByKind([video(20, 2, "test b", "observed"), video(20, 2, "TEST B", "observed")]).kinds[0].kind).toBe("test b");
+    // The name shown is single-spaced, whatever was stored.
+    expect(patternsByKind([video(20, 2, "TEST  two   words", "customer")]).kinds[0].kind).toBe("TEST two words");
+    // With no customer spelling, the spelling on the video stored first is shown, whatever order the rows come in.
+    const [early, late] = [video(20, 2, "test b", "observed"), video(20, 2, " TEST B ", "observed")];
+    for (const rows of [[early, late], [late, early]]) expect(patternsByKind(rows).kinds.map((k) => [k.kind, k.videos])).toEqual([["test b", 2]]);
+    // Two customer spellings: the one on the video stored first, whatever order the rows come in.
+    const [c1, c2, o] = [video(20, 2, "Test C", "customer"), video(20, 2, "TEST c", "customer"), video(20, 2, "test c", "observed")];
+    for (const rows of [[c1, c2, o], [o, c2, c1], [c2, o, c1]]) expect(patternsByKind(rows).kinds.map((k) => [k.kind, k.byCustomer])).toEqual([["Test C", 2]]);
+    // An accent written as one character or as a letter and a mark is the same name; a name of spaces is no name.
+    expect(patternsByKind([video(20, 2, "TEST caf\u00e9"), video(20, 2, "TEST cafe\u0301")]).kinds.map((k) => k.videos)).toEqual([2]);
+    expect(patternsByKind([video(20, 2, "   ", "observed")]).kinds).toEqual([]);
+    expect([kindName("  TEST   Talking "), kindKey("TEST cafe\u0301")]).toEqual(["TEST Talking", kindKey("TEST caf\u00e9")]);
+  });
+
+  it("a file stored under several posts has one kind: the customer's word on any of them first, then the post stored first", () => {
+    // The post stored first names no kind; the customer said "TEST food" on a later post of the same file.
+    const a = video(20, 2, null);
+    const b = { ...video(20, 2, "TEST food", "customer"), fingerprint: a.fingerprint };
+    for (const rows of [[a, b], [b, a]]) {
+      const found = patternsByKind(rows);
+      expect(found.kinds.map((k) => [k.kind, k.videos, k.byCustomer, k.bySocia])).toEqual([["TEST food", 1, 1, 0]]);
+      expect(found.notes).toEqual([]);
+    }
+    // SOCIA suggested "TEST talk" on the first post and the customer said "TEST food" on a later one: the customer's.
+    const c = video(20, 2, "TEST talk", "observed");
+    const d = { ...video(20, 2, "TEST food", "customer"), fingerprint: c.fingerprint };
+    for (const rows of [[c, d], [d, c]]) expect(patternsByKind(rows).kinds.map((k) => [k.kind, k.byCustomer])).toEqual([["TEST food", 1]]);
+    // Two suggestions: the one on the post stored first. Two words of the customer's: the one on the post stored first.
+    const e = video(20, 2, "TEST one", "observed");
+    const f = { ...video(20, 2, "TEST two", "observed"), fingerprint: e.fingerprint };
+    for (const rows of [[e, f], [f, e]]) expect(patternsByKind(rows).kinds.map((k) => k.kind)).toEqual(["TEST one"]);
+    const g = video(20, 2, "TEST one", "customer");
+    const h = { ...video(20, 2, "TEST two", "customer"), fingerprint: g.fingerprint };
+    for (const rows of [[g, h], [h, g]]) expect(patternsByKind(rows).kinds.map((k) => k.kind)).toEqual(["TEST one"]);
+    // A reference the customer picked that holds the same file does not give the brand's video its kind.
+    const own = video(20, 2, null);
+    const ref = { ...video(20, 2, "TEST reference kind", "customer"), fingerprint: own.fingerprint, origin: "selected_reference" as const };
+    expect(patternsByKind([own, ref]).kinds).toEqual([]);
+    // A post with no fingerprint is its own video with its own kind.
+    expect(patternsByKind([video(20, 2, "TEST loose", "observed", { fingerprint: null, analysisStatus: "completed" })]).kinds.map((k) => k.kind)).toEqual(["TEST loose"]);
+  });
+
+  it("the brand as a whole is exactly the brand's own patterns, also when everything read was taken out", () => {
+    const out = { excludedAt: "2026-12-01T00:00:00.000Z" };
+    const rows = [video(20, 2, "TEST talking", "observed", out), video(21, 2, "TEST talking", "customer", out)];
+    const found = patternsByKind(rows);
+    expect(found.all).toEqual(patternsOf(rows));
+    expect(found.all.notes[0]).toBe(PATTERN_NOTES.allTakenOut);
+    expect([found.kinds, found.notes]).toEqual([[], []]);
+    // For every mix of rows, in any order.
+    const mix = [video(20, 2, "TEST a"), video(60, 6, "TEST b", "customer"), video(30, 3, null), video(20, 2, "TEST a", "observed", out), video(20, 2, null, "unknown", { analysisStatus: "pending", measurements: {} })];
+    for (const order of [mix, [...mix].reverse()]) expect(patternsByKind(order).all).toEqual(patternsOf(order));
   });
 
   it("a kind with too few videos has no patterns of its own and says the brand as a whole is what there is", () => {
     const rows = [...[20, 20, 20, 20].map((s) => video(s, 2, "TEST talking")), video(60, 6, "TEST food"), video(62, 6, "TEST food")];
     const food = kind(patternsByKind(rows), "TEST food");
     expect([food.videos, food.patterns, food.differs]).toEqual([2, [], []]);
-    expect(food.notes.slice(0, 2)).toEqual([KIND_NOTES.suggested, KIND_NOTES.tooFew]);
+    // One sentence about it, not a line for each measure.
+    expect(food.notes).toEqual([KIND_NOTES.suggested, KIND_NOTES.tooFew]);
   });
 
   it("says where a kind differs from the brand as a whole: only where both have a usual value and the ranges do not meet", () => {

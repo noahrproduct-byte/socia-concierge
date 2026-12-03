@@ -649,8 +649,9 @@ part 1). Whether that is what Noah wants is his to say.
 Of the things the brief asks aggregation to consider (frequency, consistency, recency, number of examples,
 content format, contradictory examples, customer feedback, analysis reliability): frequency, consistency, the
 number of examples and the contradicting videos are in every pattern; recency is shown; reliability is handled by
-leaving a video whose picture was not scanned to its end out of every measure of pace (its length still counts). Content format and customer feedback are not
-considered yet: every video of the brand is aggregated together.
+leaving a video whose picture was not scanned to its end out of every measure of pace (its length still counts).
+Content format is considered by working the same patterns out for each kind of video (the next section).
+Customer feedback is not considered yet.
 
 ## Patterns by kind of video
 
@@ -664,17 +665,25 @@ is a suggestion. Today every kind on a row is `observed`: listing a video for st
 customer's, and the route by which a customer sets one is not built.
 
 - The videos are the same evidence as the brand's patterns: each file once, read, none excluded. A video counts
-  in the kind its counted row names and in the brand as a whole; a video with no kind counts in the whole only,
-  and the result says how many those are.
+  in one kind and in the brand as a whole; a video with no kind counts in the whole only, and the result says how
+  many those are. The brand as a whole here is exactly the brand's own patterns, notes included.
+- A file stored under several posts is one video with one kind, chosen the same way whatever order the rows come
+  in: a kind the customer set on any of its posts comes before one SOCIA suggested, and among those the post
+  stored first. The customer's word about a video is not lost because it sits on another post of the same file.
+  Only the brand's own posts are looked at; a reference's kind is not the brand's.
 - Each kind's result says how many of its videos the customer put there and how many SOCIA's read grouped there.
   A kind resting only on SOCIA's grouping says so in its first note and is never shown as the customer's.
-- Names that differ only in capitals or spacing are one kind, shown under the customer's own spelling when they
-  named any video of it.
-- A kind is aggregated by the same rule as the whole brand. With fewer than 3 measured videos it has no patterns
-  of its own and says the brand as a whole is what there is for it. The brief: "If the system cannot reliably
+- Names that differ only in capitals, spacing or the way an accent is written are one kind. It is shown under one
+  spelling, single-spaced, chosen the same way whatever order the rows come in: the customer's own when they named
+  any video of it, else SOCIA's, and among those the spelling on the video stored first. Names that only look alike
+  (a different letter, a character that cannot be seen) are different kinds.
+- A kind is aggregated by the same rule as the whole brand. With too few measured videos for any pattern it has
+  none of its own and says, in one sentence, that the brand as a whole is what there is for it. The brief: "If the system cannot reliably
   determine a content format, use the business-wide profile."
 - Where a kind and the brand as a whole both have a usual value for a measure and the two ranges do not meet, the
-  kind is said to differ there. That is the only comparison made; nothing is said about why.
+  kind is said to differ there. That is the only comparison made; nothing is said about why. The brand as a whole
+  includes the kind's own videos, so a kind that is a large part of the brand can still differ from it: "differs"
+  says only that the two stated ranges do not meet.
 
 Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
 fixed formats and a brand's own kinds are still two different lists); no route or screen shows them; a customer

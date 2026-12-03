@@ -1227,5 +1227,11 @@ describe("a brand's patterns by kind of video, on the database", () => {
     // Another owner naming this brand gets nothing of it.
     const wrong = await brandPatternsByKind({ client: svc, ownerId: U.A, workspace: { id: b.workspace!.id } });
     expect(wrong.ok && [wrong.data.all.videos, wrong.data.kinds]).toEqual([0, []]);
+    // Rows that cannot be read are a failure, not a brand with no kinds.
+    const refused = { rpc: svc.rpc.bind(svc), from: () => { const gone = { data: null, error: { message: "TEST the rows could not be read" } };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const q: any = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(gone).then(ok) : () => q) }); return q; } };
+    expect(await brandPatternsByKind({ ...b, client: refused })).toMatchObject({ ok: false });
+    expect(await brandPatterns({ ...b, client: refused })).toMatchObject({ ok: false });
   });
 });
