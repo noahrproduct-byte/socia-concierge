@@ -690,10 +690,41 @@ Not done here: a kind's patterns are not preferences and are tied to no format o
 fixed formats and a brand's own kinds are still two different lists); no route or screen shows them; a customer
 cannot yet set or correct a video's kind.
 
+## Seeing a brand's profile
+
+`GET app/api/editing-dna/profile` gives the brand's owner or an Admin the profile as a screen would show it
+(`lib/editingDna/profileView.ts`). It only reads: nothing is written, no file is fetched and no model is called.
+No screen calls it yet.
+
+Who may ask is decided in one place for every Personal Editing DNA route (`lib/editingDna/routeGate.ts`), in this
+order: not signed in, 401; signed in on an account the switch is off for, 404 "Not found." whatever the role;
+switched on and a Member, 403. The brand is the one the server resolved for the person; nothing in a request can
+name another owner or brand. On production today the answer is 401 or 404 for everyone.
+
+What is shown:
+
+- How the study stands (the run's own view), when the last one ended, and when the customer confirmed the
+  profile, if they have.
+- Every video row of the brand, newest first: whose it is (the brand's own, or a reference the customer picked),
+  how far SOCIA got with it, whether the customer took it out, its kind and on whose word, why the sample took it,
+  its length, and what could not be read or measured, in words.
+- The patterns in the brand's own videos, as a whole and by kind, each marked observed, with its count, the videos
+  that agree and differ, and what the editor does with that part of a profile today.
+- The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
+  customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
+  editor does with each part of it today.
+
+What is left out: what a run cost, who owns a row, a file's fingerprint, row versions, a post's numbers, and where
+a piece of evidence points inside SOCIA.
+
+Not done here: no screen; nothing can be confirmed, rejected, changed, added, taken out or reset through a route
+yet; visual previews; a single preference's history.
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
 anything but length and pace, preferences by kind of video (only the patterns by kind exist), the routes for
-confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
+confirming, rejecting and changing preferences (the two routes so far start a run, show how it stands and show the
+profile), the
 My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

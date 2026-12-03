@@ -7,7 +7,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
-import type { BrandCtx } from "@/lib/editingKnowledge/store";
+import { createPreference, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
+import { profileView } from "@/lib/editingDna/profileView";
 import { RUN, RUN_NOTES, instagramFiles, instagramGone, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { runView } from "@/lib/editingDna/runView";
@@ -1245,5 +1246,46 @@ describe("a brand's patterns by kind of video, on the database", () => {
       const q: any = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(gone).then(ok) : () => q) }); return q; } };
     expect(await brandPatternsByKind({ ...b, client: refused })).toMatchObject({ ok: false });
     expect(await brandPatterns({ ...b, client: refused })).toMatchObject({ ok: false });
+  });
+});
+
+describe("the profile a person is shown, from the real rows", () => {
+  it("holds this brand's study, videos, patterns and preferences, and nothing of another brand or of the same owner's other brand", async () => {
+    const mine = await newBrand("99999999-3333-4000-8300-000000000007");
+    const sibling = await newBrand("99999999-3333-4000-8300-000000000008");
+    const theirs = await newBrand("99999999-3333-4000-8300-000000000009", U.O);
+    for (const [b, prefix, count] of [[mine, "TEST-m", 5], [sibling, "TEST-s", 3], [theirs, "TEST-t", 4]] as const) {
+      await startRun(b, sources(count, prefix), { now: at(0) });
+      await toTheEnd(b, count, reader(), prefix);
+    }
+    const stated = { kind: "explicit", confidence: "confirmed", source: "TEST customer instruction", isSynthetic: true } as const;
+    expect((await createPreference(mine, { ...stated, category: "captions", name: "TEST mine captions top", value: { captions: { placement: { slot: "top" } } } }, "TEST")).ok).toBe(true);
+    expect((await createPreference(sibling, { ...stated, category: "captions", name: "TEST sibling captions bottom", value: { captions: { placement: { slot: "bottom" } } } }, "TEST")).ok).toBe(true);
+    expect((await createPreference(theirs, { ...stated, category: "pacing", name: "TEST theirs slow", value: { pacing: { rhythm: "slow" } } }, "TEST")).ok).toBe(true);
+    const load = async (b: BrandCtx) => {
+      const [p, v, f] = [await getProfile(b), await listVideos(b), await listPreferences(b)];
+      if (!p.ok || !v.ok || !f.ok) throw new Error("not loaded");
+      return profileView(p.data, v.data, f.data);
+    };
+    const view = await load(mine);
+    expect([view.run.status, view.counts, view.lastStudiedAt != null]).toEqual(["completed", { own: 5, references: 0, read: 5, excluded: 0, counted: 5 }, true]);
+    // The videos shown are exactly this brand's rows, by id, and none of them is a row of either other brand.
+    const idsOf = async (b: BrandCtx) => { const r = await listVideos(b); if (!r.ok) throw new Error(r.error); return r.data.map((x) => x.id).sort(); };
+    const [mineIds, siblingIds, theirIds] = [await idsOf(mine), await idsOf(sibling), await idsOf(theirs)];
+    expect(view.videos.map((x) => x.id).sort()).toEqual(mineIds);
+    expect(mineIds.some((id) => siblingIds.includes(id) || theirIds.includes(id))).toBe(false);
+    for (const pattern of view.patterns.all) for (const id of [...pattern.agreeing, ...pattern.differing]) expect(mineIds).toContain(id);
+    expect(view.patterns.all.find((x) => x.path === "pacing.durationSec")).toMatchObject({ seen: 5, of: 5, status: "observed" });
+    expect(view.preferences.map((x) => [x.name, x.standing, x.support.map((m) => m.level)])).toEqual([["TEST mine captions top", "stated", ["set_by_rule"]]]);
+    const shown = JSON.stringify(view);
+    expect(shown).not.toMatch(/sibling|theirs/);
+    for (const id of [...siblingIds, ...theirIds]) expect(shown.includes(id)).toBe(false);
+    expect(shown).not.toMatch(new RegExp(`${U.B}|${U.O}|${mine.workspace!.id}`));
+    // The other brands see their own.
+    expect((await load(sibling)).counts.own).toBe(3);
+    expect((await load(theirs)).preferences.map((x) => x.name)).toEqual(["TEST theirs slow"]);
+    // Someone naming this brand under another owner is shown an empty profile, not this one.
+    const wrong = await load({ client: svc, ownerId: U.A, workspace: { id: mine.workspace!.id } });
+    expect([wrong.run.status, wrong.videos, wrong.preferences, wrong.counts.counted]).toEqual(["none", [], [], 0]);
   });
 });
