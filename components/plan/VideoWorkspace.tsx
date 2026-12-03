@@ -6,23 +6,26 @@
 // directions (one staged request); the person picks references and a
 // direction; SOCIA writes the production plan (a second request), which they
 // edit freely or change one part at a time; then Make this video hands it to the
-// video editor with the chosen Reel as its reference. Kept in this browser so
-// leaving and coming back finds it as it was (lib/videoWorkspace.ts).
-import { useEffect, useMemo, useState } from "react";
+// video editor with the chosen Reel as its reference. Kept in this browser, per
+// brand, so leaving and coming back finds it as it was and switching brands never
+// shows another brand's research (lib/videoWorkspace.ts workspaceStoreKey).
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Clapperboard, Copy, ExternalLink, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Clapperboard, Copy, Loader2, Search } from "lucide-react";
+import { Directions, Learned, RefRow, ResearchProgress, SourcesLine } from "./VideoResearch";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, type PlanChange, type WsDirection, type WsPlan, type WsRef, type WsResearch } from "@/lib/videoWorkspace";
+import { briefText, editorPromptOf, planItemOf, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
-const STORE = "socia.videoWorkspace.v1";
+/** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
+const OLD_STORES = ["socia.videoWorkspace.v1"];
+const OLD_PREFIX = "socia.videoWorkspace.v2.";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CHANGE_LABEL: Record<PlanChange, string> = { hook: "Improve the hook", script: "Rewrite the script", engaging: "More engaging", cinematic: "More cinematic", simpler: "Simplify filming", shorter: "Shorten it" };
 
 type Saved = { idea: string; research: WsResearch | null; picked: string[]; chosen: string | null; plan: WsPlan | null };
 
-const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** An example of a video idea in the business's own world, so the box never shows the same line to everyone. */
@@ -36,8 +39,10 @@ export function ideaExample(niche: string | null): string {
   return "Describe the video you want to make, even if it's just a rough idea.";
 }
 
-export default function VideoWorkspace({ onBack, niche, planId, planItems, onPlanSaved }: {
+export default function VideoWorkspace({ onBack, niche, brandKey, planId, planItems, onPlanSaved }: {
   onBack: () => void; niche: string | null;
+  /** the brand this is for (owner and Brand Workspace): what is kept in this browser is kept per brand */
+  brandKey: string;
   /** the weekly plan the idea can be added to; null when there is none yet */
   planId: string | null; planItems: unknown[] | null;
   onPlanSaved?: (items: unknown[]) => void;
@@ -47,12 +52,27 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
   const [busy, setBusy] = useState<"research" | "plan" | PlanChange | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** The research stages that have started, as the server streams them. */
+  const [stages, setStages] = useState<string[]>([]);
   const [day, setDay] = useState("Friday");
   const cost = actionCredits("content_ideas");
 
-  // Back where it was: what was researched and planned stays in this browser.
-  useEffect(() => { try { const v = window.localStorage.getItem(STORE); if (v) setS(JSON.parse(v) as Saved); } catch { /* none */ } }, []);
-  useEffect(() => { try { window.localStorage.setItem(STORE, JSON.stringify(s)); } catch { /* not kept */ } }, [s]);
+  // Back where it was: what was researched and planned for this brand stays in this browser. Nothing is written until
+  // this brand's own copy has been read, so switching brands never saves one brand's work under another's key.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  /** The idea whose research came back free (kept from earlier); the note shows only while the box still says it. */
+  const [cachedFor, setCachedFor] = useState<string | null>(null);
+  // The brand the screen is showing now: an answer for a brand the person has since switched away from is dropped.
+  const brandNow = useRef(brandKey);
+  brandNow.current = brandKey;
+  useEffect(() => {
+    let v: Saved | null = null;
+    try { OLD_STORES.forEach((k) => window.localStorage.removeItem(k)); window.localStorage.removeItem(`${OLD_PREFIX}${brandKey}`); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
+    setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
+    setCachedFor(null); setBusy(null); setError(null); setNote(null); setStages([]);
+    setLoaded(brandKey);
+  }, [brandKey]);
+  useEffect(() => { if (loaded !== brandKey) return; try { window.localStorage.setItem(workspaceStoreKey(brandKey), JSON.stringify(s)); } catch { /* not kept */ } }, [s, loaded, brandKey]);
 
   const refs = useMemo(() => s.research?.refs ?? [], [s.research]);
   const picked = useMemo(() => refs.filter((r) => s.picked.includes(r.key)), [refs, s.picked]);
@@ -64,22 +84,56 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
     if (!res?.ok || !j) throw new Error(typeof j?.error === "string" ? j.error : "SOCIA couldn't be reached. Check your connection and try again.");
     return j;
   };
-  const research = async () => {
+  const research = async (fresh = false) => {
     if (busy || s.idea.trim().length < 6) return;
-    setBusy("research"); setError(null); setNote(null);
+    const forBrand = brandKey;
+    setBusy("research"); setError(null); setNote(null); setStages([]);
     try {
-      const j = await call({ step: "research", idea: s.idea });
-      const r = { refs: (j.refs ?? []) as WsRef[], directions: (j.directions ?? []) as WsDirection[], note: (j.note as string | null) ?? null };
-      setS((x) => ({ ...x, research: r, picked: r.refs.slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
-    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+      const res = await fetch("/api/plan/video", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: "research", idea: s.idea, ...(fresh ? { fresh: true } : {}) }) }).catch(() => null);
+      if (!res) throw new Error("SOCIA couldn't be reached. Check your connection and try again.");
+      let j: Record<string, unknown> | null = null;
+      if (!/ndjson/.test(res.headers.get("content-type") ?? "")) {
+        // Kept research, a refusal (credits, limits) or an error: one JSON answer.
+        j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!res.ok || !j || typeof j.error === "string") throw new Error(typeof j?.error === "string" ? j.error : "SOCIA couldn't research that just now. Try again.");
+      } else {
+        // Fresh research: each real stage as it starts, then the result.
+        const reader = res.body!.getReader();
+        const lost = () => new Error("The connection dropped during the research. Try again: if it had finished, asking again is free.");
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read().catch(() => { throw lost(); });
+          buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+            if (!line) continue;
+            let m: { stage?: string; done?: Record<string, unknown>; error?: string };
+            try { m = JSON.parse(line); } catch { throw new Error("SOCIA's answer came back garbled. Try again."); }
+            if (m.stage && brandNow.current === forBrand) setStages((x) => [...x, m.stage!]);
+            if (m.error) throw new Error(m.error);
+            if (m.done) j = m.done;
+          }
+          if (done) break;
+        }
+        if (!j) throw new Error("The research stopped before it finished. Try again; if it was counted, it shows in your credits under Settings, Plan & Billing.");
+      }
+      if (brandNow.current !== forBrand) return;
+      setCachedFor(j.cached === true ? s.idea : null);
+      const r: WsResearch = { refs: (j.refs ?? []) as WsResearch["refs"], learned: (j.learned ?? []) as WsResearch["learned"], directions: (j.directions ?? []) as WsResearch["directions"], note: (j.note as string | null) ?? null, sources: (j.sources as WsResearch["sources"]) ?? null };
+      setS((x) => ({ ...x, research: r, picked: r.refs.filter((y) => y.kind !== "inspiration").slice(0, 1).map((y) => y.key), chosen: r.directions.find((d) => d.recommended)?.id ?? null, plan: null }));
+    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) { setBusy(null); setStages([]); } }
   };
   const plan = async (change: PlanChange | null) => {
     if (busy || !chosen) return;
+    const forBrand = brandKey;
     setBusy(change ?? "plan"); setError(null); setNote(null);
     try {
       const j = await call({ step: "plan", idea: s.idea, direction: chosen, refs: picked, ...(change && s.plan ? { change, current: s.plan } : {}) });
+      if (brandNow.current !== forBrand) return;
       setS((x) => ({ ...x, plan: j.plan as WsPlan }));
-    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+    } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
   const edit = (patch: Partial<WsPlan>) => setS((x) => (x.plan ? { ...x, plan: { ...x.plan, ...patch } } : x));
 
@@ -101,8 +155,11 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
     setNote(`Added to your weekly plan on ${day}. Nothing else in the plan changed.`);
   };
   const copy = async () => { if (!s.plan) return; try { await navigator.clipboard.writeText(briefText(s.plan)); setNote("Filming brief copied."); } catch { setNote("Couldn't copy. Select the plan and copy it."); } };
+  // Until this brand's own copy is read, nothing of the previous brand is shown, not even for one frame.
+  const showing = loaded === brandKey;
   const reset = () => { setS({ idea: "", research: null, picked: [], chosen: null, plan: null }); setError(null); setNote(null); };
 
+  if (!showing) return <section className="vw" aria-busy="true" />;
   return (
     <section className="vw" aria-labelledby="vw-h">
       <div className="vw-head">
@@ -117,74 +174,41 @@ export default function VideoWorkspace({ onBack, niche, planId, planItems, onPla
           <button type="submit" className="ov-btn primary" disabled={Boolean(busy) || s.idea.trim().length < 6}>
             {busy === "research" ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {busy === "research" ? "Researching…" : s.research ? "Research again" : "Research it"}
           </button>
-          <small>{cost} credits. SOCIA reads the videos it has found for your brand and other industries, searches YouTube Shorts, and picks the ones that made an idea like yours work. About 20 to 40 seconds.</small>
+          <small>{cost} credits. SOCIA searches YouTube Shorts, reads Instagram accounts that make this kind of video and the Reels it follows for your brand, picks the closest, and lays out three ways to make yours. About a minute. The same idea again within a day is free.</small>
         </div>
       </form>
       {error && <p className="cbb-err" role="alert">{error}</p>}
+      {cachedFor != null && cachedFor === s.idea && s.research && !busy && (
+        <p className="vw-muted" role="status">
+          Your research of this idea from the last day, so nothing was counted.{" "}
+          <button type="button" className="ov-btn ghost small" onClick={() => void research(true)}>Research it again: {cost} credits</button>
+        </p>
+      )}
 
-      {s.research && (
+      {busy === "research" && stages.length > 0 && <ResearchProgress stages={stages} />}
+
+      {s.research && busy !== "research" && (
         <>
-          <div className="vw-sec">
-            <h3>Successful videos like your idea</h3>
-            {refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
+          <section className="vw-sec" aria-labelledby="vr-refs-h">
+            <h3 id="vr-refs-h">Videos like your idea{s.research.refs.length ? ` (${s.research.refs.length})` : ""}</h3>
+            {s.research.sources && <SourcesLine sources={s.research.sources} />}
+            {s.research.refs.length === 0 ? <p className="vw-muted">{s.research.note ?? "SOCIA didn't find videos close enough to this idea."}</p> : (
               <>
-                <p className="vw-muted">Choose the ones to build on. SOCIA knows each by its caption and numbers; it hasn&apos;t watched them, so open one to see it.</p>
-                <ul className="vw-refs">
-                  {refs.map((r) => {
-                    const on = s.picked.includes(r.key);
-                    return (
-                      <li key={r.key} className={on ? "on" : undefined}>
-                        <a className="vw-ref-cover" href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Watch ${r.creator}'s ${r.format} on ${r.platform === "youtube" ? "YouTube" : "Instagram"}`}>
-                          {r.thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={r.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.hidden = true; }} />
-                          ) : null}
-                          <span>{r.platform === "youtube" ? "YouTube" : "Instagram"} {r.format}</span>
-                        </a>
-                        <div className="vw-ref-body">
-                          <b>{r.creator}</b>
-                          <small>{[r.views != null ? `${fmt(r.views)} views` : null, r.multiplier != null ? `${r.multiplier.toFixed(1)}x their usual ${r.basis}` : null].filter(Boolean).join(", ") || "Numbers not shared"}</small>
-                          {r.caption && <small className="vw-cap">Caption: &ldquo;{r.caption.slice(0, 110)}&rdquo;</small>}
-                          <p>{r.why}</p>
-                          {r.adapt.length > 0 && <ul>{r.adapt.map((a) => <li key={a}>{a}</li>)}</ul>}
-                          <div className="vw-ref-acts">
-                            <a className="ov-btn ghost small" href={r.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} aria-hidden /> Watch</a>
-                            <button type="button" className={`ov-btn small ${on ? "primary" : "ghost"}`} aria-pressed={on} onClick={() => setS((x) => ({ ...x, picked: on ? x.picked.filter((k) => k !== r.key) : [...x.picked, r.key] }))}>
-                              {on ? <><Check size={12} aria-hidden /> Using it</> : "Use as reference"}
-                            </button>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {s.research.note && <p className="vw-muted">{s.research.note}</p>}
+                <p className="vw-muted">Choose the ones to build on. Open one to watch it: SOCIA knows each by its caption and numbers only.</p>
+                <RefRow refs={refs} picked={s.picked} onToggle={(k) => setS((x) => ({ ...x, picked: x.picked.includes(k) ? x.picked.filter((y) => y !== k) : [...x.picked, k] }))} />
               </>
             )}
-          </div>
+          </section>
 
-          <div className="vw-sec">
-            <h3>Ways to make it</h3>
-            <div className="vw-dirs" role="radiogroup" aria-label="Direction">
-              {s.research.directions.map((d) => {
-                const on = s.chosen === d.id;
-                return (
-                  <button key={d.id} type="button" role="radio" aria-checked={on} className={`vw-dir${on ? " on" : ""}`} disabled={Boolean(busy)} onClick={() => setS((x) => ({ ...x, chosen: d.id }))}>
-                    <span className="vw-dir-top"><b>{d.title}</b>{d.recommended && <em>SOCIA recommends</em>}</span>
-                    <span>{d.concept}</span>
-                    <small><b>Hook:</b> {d.hook}</small>
-                    <small><b>About {Math.round(d.seconds)} seconds.</b> {d.filming}</small>
-                    <small><b>Editing:</b> {d.editing}</small>
-                    <small className="vw-why">{d.why}</small>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="vw-row">
-              <button type="button" className="ov-btn primary" disabled={!chosen || Boolean(busy)} onClick={() => void plan(null)}>
-                {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing the plan…" : s.plan ? "Write the plan again" : "Write the production plan"}
-              </button>
-              <small>{cost} credits. Hook, script, shot list, editing, sound and caption for {chosen ? `"${chosen.title}"` : "the direction you choose"}{picked.length ? `, built on ${picked.length} reference${picked.length === 1 ? "" : "s"}` : ""}.</small>
-            </div>
+          <Learned learned={s.research.learned ?? []} refs={refs} />
+
+          <Directions directions={s.research.directions} chosen={s.chosen} disabled={Boolean(busy)} onChoose={(id) => setS((x) => ({ ...x, chosen: id }))} />
+          <div className="vw-row">
+            <button type="button" className="ov-btn primary" disabled={!chosen || Boolean(busy)} onClick={() => void plan(null)}>
+              {busy === "plan" ? <Loader2 size={14} className="spin" /> : <Clapperboard size={14} />} {busy === "plan" ? "Writing the plan…" : s.plan ? "Write the plan again" : "Write the production plan"}
+            </button>
+            <small>{cost} credits. The full script, shot list, editing, sound and caption for {chosen ? `"${chosen.title}"` : "the way you choose"}{picked.length ? `, built on ${picked.length} reference${picked.length === 1 ? "" : "s"}` : ""}, ready for the video editor.</small>
           </div>
         </>
       )}

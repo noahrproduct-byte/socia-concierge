@@ -1,7 +1,13 @@
 "use client";
 
 // The Planner on a made-up plan, for looking at its layout without an account.
-// Development only (app/dev/plan-lab). Nothing here is real data.
+// Development only (app/dev/plan-lab, a 404 in production). Nothing here is real data. Help me make a
+// video answers from this page with made-up research (seven references without covers, so each shows the honest
+// no-preview state, what they suggest, and three directions with timelines), after made-up stages streamed the way
+// the real route streams them. ?brand=<name> sets the brand, to check that what
+// the workspace keeps in this browser never crosses brands; the lab's switch
+// button changes it in place, the way the brand switcher does.
+import { useEffect, useState } from "react";
 import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanClient";
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
@@ -37,15 +43,84 @@ const data = {
   ],
 } as unknown as Deliverable;
 const context = {
+  brandKey: "lab",
   prefill: { clientHandle: "waslmediaco", niche: "Business", platform: "Instagram", brandVoice: "", recentPosts: "", competitors: "", goal: "" },
   autoNotes: {}, profile: { niche: "Business", goal: null, voice: null }, connected: true, username: "waslmediaco", syncedAgo: "2m ago", postsAnalyzed: 11, engRate: null,
   posts: [], evidence: { posts: 11, competitors: 0, winning: 0 }, strategy: null, mix: { onCamera: 2, animated: 0 }, animatedAllowed: false, competitors: [], canAddCompetitor: false, aboutConfirmed: true,
 } as unknown as PlanContext;
 
+// Made up for this page, never shown in the product: no covers, so each card shows the honest no-preview state.
+const ref = (key: string, platform: "instagram" | "youtube", creator: string, views: number | null, multiplier: number | null, caption: string, why: string, extra: Record<string, unknown> = {}) => ({
+  key, url: `https://example.com/lab/${key}`, platform, creator, thumb: null, views, likes: views ? Math.round(views / 20) : null, comments: views ? Math.round(views / 400) : null,
+  multiplier, basis: platform === "youtube" ? "channel average" : "views", format: platform === "youtube" ? "Short" : "Reel", caption, kind: "direct", technique: "", known: "caption",
+  why, effective: "Its title names the day and the target, so the series is clear before it starts.", adapt: ["Put the day number on screen in the first second", "Say the target out loud once"], ...extra,
+});
+const seg = (title: string, from: number, to: number, footage: string, edit: string, text = "", say = "") => ({
+  title, from, to, footage, edit, text,
+  details: { say, film: footage, framing: "Chest up, phone at eye level", voiceover: "", text, captions: say ? "Word by word, lower third" : "", editing: edit, animation: text ? "Text pops in on the first word" : "", audio: "Low, steady music under the voice" },
+});
+const research = {
+  refs: [
+    ref("r1", "instagram", "@lab.founder", 412000, 9.4, "Day 12 of building my app in public", "A numbered build in public series for an app, like yours."),
+    ref("r2", "youtube", "Lab Channel", 35700, 3.2, "Day 1 of 30: building a $10k/month app", "Names the same 30 day revenue goal."),
+    ref("r3", "youtube", "Small Lab", 1100, null, "Building my SaaS in public, week 1", "Same series format for a software product."),
+    ref("r4", "instagram", "@lab.maker", 88000, 1.4, "Day 3. Still $0. Here's what I shipped", "Shows the number even when it is zero."),
+    ref("r5", "youtube", "Lab Studio", 210000, 6.1, "I gave myself 30 days to launch an app", "A deadline challenge for an app launch."),
+    ref("r6", "instagram", "@lab.kitchen", 950000, 12.0, "Day 1 of opening my bakery", "A different field, borrowed for one technique.", { kind: "inspiration", technique: "a daily countdown on screen" }),
+    ref("r7", "youtube", "Lab Dev", 4800, 0.8, "My app made $412 this month", "Shows a real revenue screen."),
+  ],
+  learned: [
+    { area: "hook", insight: "Titles open on the day number and the goal.", apply: "Say Day 1 of 30 and $10,000 in the first two seconds.", refKeys: ["r1", "r2"] },
+    { area: "story", insight: "Captions cover one day's change, not the whole journey.", apply: "Show only what changed today.", refKeys: ["r4"] },
+    { area: "series", insight: "Every title carries the day count.", apply: "Keep the same opening line each day.", refKeys: ["r1", "r3"] },
+    { area: "ending", insight: "Captions ask viewers to follow for tomorrow.", apply: "End on Day 2 tomorrow.", refKeys: ["r2"] },
+    { area: "results", insight: "Both that did well against their usual name a day count.", apply: "Put the day count in your title too.", refKeys: ["r1", "r5"] },
+  ],
+  directions: [
+    { id: "A", title: "Founder challenge", concept: "A direct update to camera that starts the 30 day challenge and shows today's progress.", why: "A numbered series gives viewers a reason to come back.", refKeys: ["r1", "r2"], recommended: true,
+      segments: [seg("Hook", 0, 4, "You to camera at your desk", "Talking head, slight punch in, word-synced captions", "Day 1 of 30", "Day 1 of 30. Goal: $10,000 a month."), seg("The plan", 4, 10, "Your notes app with the 30 day plan", "Screen recording, zoom to the goal", "$0 to $10,000"), seg("Today's work", 10, 20, "Laptop screen recording of today's feature", "Quick cuts with voiceover"), seg("The number", 20, 30, "Your revenue dashboard showing $0", "Hold on the number, text animates in", "MRR: $0"), seg("Call to action", 30, 35, "Back to you at the desk", "Talking head, captions", "", "Follow for day 2.")] },
+    { id: "B", title: "Cinematic build story", concept: "A slower story of why you are building this, with the goal as the turn.", why: "Shows the person behind the app, which a daily log can't.", refKeys: ["r5"], recommended: false,
+      segments: [seg("Hook", 0, 5, "Window light, laptop opening in a dark room", "Slow push in, no talking"), seg("Why", 5, 15, "You walking to your desk", "Voiceover, handheld"), seg("The app", 15, 25, "Screen recording of the app", "Smooth scroll, voiceover"), seg("The goal", 25, 35, "Text on black", "Animated typography", "$10,000 MRR in 30 days"), seg("Call to action", 35, 40, "You at the desk", "Talking head", "", "Day 1 starts now.")] },
+    { id: "C", title: "Faceless build log", concept: "A fast screen recorded log of what you shipped today, no camera.", why: "Keeps the streak alive on days you don't want to film.", refKeys: ["r3", "r7"], recommended: false,
+      segments: [seg("Day card", 0, 3, "Title card", "Hard cut", "Day 1 / 30"), seg("Status", 3, 8, "Revenue dashboard", "Screen recording, zoom on the number", "MRR $0"), seg("What I did", 8, 20, "Code editor and app screens", "Quick cuts on the beat"), seg("Next", 20, 26, "Checklist in your notes", "Screen recording", "Next: first users"), seg("Call to action", 26, 30, "End card", "Text only", "Follow for day 2")] },
+  ],
+  note: null,
+  sources: { youtube: ["day 1 building my app in public", "30 day challenge app revenue", "build in public saas update"], instagram: ["@lab.founder", "@lab.maker"], followed: 18, read: 96, missed: [] },
+};
+
+const labPlan = {
+  title: "Day 1 of 30 to $10,000 MRR", objective: "Start a daily series", audience: "Founders building in public", seconds: 35, platform: "Instagram", format: "Reel", direction: "Daily number check in",
+  hook: { visual: "Today's revenue dashboard", say: "", text: "Day 1 of 30", sound: "" },
+  script: "Day one. Here is today's number.",
+  shots: [{ from: 0, to: 3, film: "Phone screen showing today's revenue", angle: "straight on", move: "static", say: "", text: "Day 1 of 30", edit: "hard cut" }, { from: 3, to: 35, film: "You talking to camera", angle: "eye level", move: "static", say: "Day one. Here is today's number.", text: "", edit: "trims" }],
+  editing: "Basic trims", music: "", voiceover: "", caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
+};
+
 export default function PlanLab() {
+  const [brandKey, setBrandKey] = useState<string | null>(null);
+  useEffect(() => {
+    setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
+    const real = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      if (String(url).startsWith("/api/plan/video")) {
+        const step = (JSON.parse(String(init?.body ?? "{}")) as { step?: string }).step;
+        if (step === "plan") { await new Promise((r) => setTimeout(r, 600)); return new Response(JSON.stringify({ plan: labPlan }), { status: 200, headers: { "content-type": "application/json" } }); }
+        const enc = new TextEncoder();
+        const lines = [{ stage: "Reading your idea" }, { stage: "Searching YouTube Shorts (3 searches) and reading Instagram accounts" }, { stage: "Choosing the closest of 96 videos and laying out three timelines" }, { stage: "Writing what to film, say and edit in each part" }, { done: research }];
+        const body = new ReadableStream({ async start(c) { for (const l of lines) { await new Promise((r) => setTimeout(r, 500)); c.enqueue(enc.encode(`${JSON.stringify(l)}\n`)); } c.close(); } });
+        return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+      }
+      return real(url, init);
+    };
+    return () => { window.fetch = real; };
+  }, []);
+  if (!brandKey) return null;
   return (
     <div className="s-page">
-      <ContentPlanClient context={context} initial={{ data, id: null }} />
+      {/* Lab only: change the brand in place, as the brand switcher does (the page stays mounted). */}
+      <p className="vw-muted" role="note">Development page with made-up data. Nothing here calls SOCIA&apos;s research.</p>
+      <button type="button" className="ov-btn ghost small" data-lab-switch onClick={() => setBrandKey((k) => (k === "lab.a" ? "lab.b" : "lab.a"))}>Lab: switch brand ({brandKey})</button>
+      <ContentPlanClient context={{ ...context, brandKey }} initial={{ data, id: null }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[
           { index: 0, title: "Over 2 million views for one pizza spot", day: "Tuesday", stage: 1, animated: false },

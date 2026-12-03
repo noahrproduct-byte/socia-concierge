@@ -147,6 +147,7 @@ export default async function ContentPlanPage() {
   if (prefill.goal) autoNotes.goal = "From your profile";
 
   const context: PlanContext = {
+    brandKey: `${ctx.ownerId}.${ctx.workspace?.id ?? "default"}`,
     prefill,
     autoNotes,
     // What the Growth Profile already answers; the form shows these instead of asking again.

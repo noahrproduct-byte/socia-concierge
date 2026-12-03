@@ -123,6 +123,14 @@ export default function PrivacyPage() {
           cut comes) and keeps those numbers, with links to the posts, as your
           brand&apos;s editing patterns. Each new research run replaces the last
           playbook and patterns; cover images and video files are not kept.
+          When you ask Help me make a video to research an idea, SOCIA keeps
+          what it found privately with your brand, so asking again within a
+          day is free: the matching posts&apos; links, creators, captions and
+          numbers, the links the platforms gave to their cover images and
+          video files, and the directions it wrote (not the words of your
+          idea). Each new research keeps your brand&apos;s 8 most recent ideas
+          at most and removes ones older than a day; deleting the brand removes
+          them all.
         </li>
         <li>
           <b>Reading your own account</b>: when you set up a brand, and when

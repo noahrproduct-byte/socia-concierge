@@ -33,7 +33,7 @@ export default function ContentIdeas({ onMakeVideo }: { /** opens Help me make a
         </button>
         <button type="button" className="cpl-ideasx-choice" onClick={onMakeVideo}>
           <Video size={16} aria-hidden />
-          <span><b>Help me make a video</b><small>You have something in mind. SOCIA finds videos that made an idea like it work, then plans yours shot by shot.</small></span>
+          <span><b>Help me make a video</b><small>You have something in mind. SOCIA finds videos close to it, then plans yours shot by shot.</small></span>
         </button>
       </div>
       {mode && (
