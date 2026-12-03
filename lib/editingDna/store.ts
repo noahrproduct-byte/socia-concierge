@@ -111,10 +111,7 @@ export type ProfilePatch = {
   legacyReadAt?: string | null;
 };
 
-/** Changes the analysis side of a profile. Never the confirmation: confirmProfile and clearConfirmation do that. */
-export async function updateProfile(ctx: BrandCtx, patch: ProfilePatch): Promise<StoreResult<DnaProfile>> {
-  const b = brand(ctx);
-  if (!b) return fail("no_brand", NO_BRAND);
+function profileRow(patch: ProfilePatch): { ok: true; row: Record<string, unknown> } | StoreError {
   const row: Record<string, unknown> = {};
   if (patch.analysisStatus !== undefined) row.analysis_status = patch.analysisStatus;
   if (patch.progress !== undefined) {
@@ -134,11 +131,37 @@ export async function updateProfile(ctx: BrandCtx, patch: ProfilePatch): Promise
   }
   if (patch.legacyReadAt !== undefined) row.legacy_read_at = patch.legacyReadAt;
   if (!Object.keys(row).length) return fail("invalid", "Nothing to change.");
+  return { ok: true, row };
+}
+
+/** Changes the analysis side of a profile. Never the confirmation: confirmProfile and clearConfirmation do that. */
+export async function updateProfile(ctx: BrandCtx, patch: ProfilePatch): Promise<StoreResult<DnaProfile>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const built = profileRow(patch);
+  if (!built.ok) return built;
   const made = await ensureProfile(ctx);
   if (!made.ok) return made;
-  const { data, error } = await ctx.client.from("editing_dna_profiles").update(row).eq("user_id", b.owner).eq("workspace_id", b.ws).select(PROFILE_COLS).single();
+  const { data, error } = await ctx.client.from("editing_dna_profiles").update(built.row).eq("user_id", b.owner).eq("workspace_id", b.ws).select(PROFILE_COLS).single();
   if (error || !data) return dbError(error);
   return { ok: true, data: toProfile(data) };
+}
+
+/**
+ * The same change, written only if the profile is still at `version` (every
+ * write counts the version up in the database). `data` is null when someone
+ * else changed the profile first: nothing was written, and the caller decides
+ * what that means. This is how one job takes a run and another finds it taken.
+ */
+export async function updateProfileAt(ctx: BrandCtx, version: number, patch: ProfilePatch): Promise<StoreResult<DnaProfile | null>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const built = profileRow(patch);
+  if (!built.ok) return built;
+  const { data, error } = await ctx.client.from("editing_dna_profiles").update(built.row)
+    .eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", version).select(PROFILE_COLS).maybeSingle();
+  if (error) return dbError(error);
+  return { ok: true, data: data ? toProfile(data) : null };
 }
 
 /**
@@ -535,6 +558,31 @@ export async function saveReadFailure(ctx: BrandCtx, id: string, failure: { stat
       .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
     if (error) return dbError(error);
     if (data) return { ok: true, data: { ...toVideo(data), kept: false } };
+  }
+  return fail("db", ROW_BUSY);
+}
+
+/**
+ * Puts a video that could not be read back in line, so the next run tries it
+ * again: its status becomes pending and the reason for the failure is dropped
+ * (the listing's notes about the post's numbers stay). Only a row whose read
+ * failed or whose file was unavailable; a row that was read stays read, and
+ * `requeued` says which happened. Written on the version that was read.
+ */
+export async function requeueVideo(ctx: BrandCtx, id: string): Promise<StoreResult<DnaVideo & { requeued: boolean }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("id", id).maybeSingle();
+    if (found.error) return dbError(found.error);
+    if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
+    const had = toVideo(found.data);
+    if (had.analysisStatus !== "failed" && had.analysisStatus !== "unavailable") return { ok: true, data: { ...had, requeued: false } };
+    const { data, error } = await ctx.client.from("editing_dna_videos")
+      .update({ analysis_status: "pending", limitations: had.limitations.filter(isListingNote) })
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (data) return { ok: true, data: { ...toVideo(data), requeued: true } };
   }
   return fail("db", ROW_BUSY);
 }

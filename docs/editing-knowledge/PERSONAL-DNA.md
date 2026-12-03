@@ -337,9 +337,46 @@ Known limits of this part:
 - The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
   size with a slightly different threshold. The two can count cuts differently for the same file.
 
+## A run
+
+`lib/editingDna/run.ts` is the run that studies a brand's sample. It takes what the brand's connections already
+hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. No route calls
+it yet.
+
+- There is no job table. The brand's profile row is the run (status, progress, sample, when it started and ended,
+  what went wrong) and the brand's video rows are its work list: a video still to read is `pending`. A run that
+  stops part way loses nothing, and the next pick-up carries on from the rows as they are.
+- `startRun` takes the run, chooses the sample, lists each chosen video as a row and leaves the run waiting. A run
+  already under way is left alone unless it began more than six hours ago. A row whose last read failed is put
+  back in line; a row that was read is not read again.
+- `runSlice` picks the run up, reads up to four files, saves each reading as soon as it has it, and leaves the run
+  waiting again or ends it.
+- Who holds a run: it is `running` and was heard from within 280 seconds. A run that is `queued` is held by nobody.
+  Taking a run, and every write to it after that, lands only if the profile is still the version that pick-up last
+  wrote. So two pick-ups at the same moment cannot both have it, and one that was too slow and lost the run stops
+  writing: it does not end the run or add its cost.
+- Progress is a count of rows, taken when it is written: videos found, videos chosen, videos no longer waiting,
+  files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
+  preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
+  called ready for review.
+- A file that cannot be read is recorded on its row with the reason and what the try cost, and the run goes on.
+  When the reading tool is not there at all, the run stops and the videos stay waiting: none is called unreadable.
+- A run ends `completed` when every chosen file was read whole, `partial` when some were not, `failed` when none
+  was. A run with nothing to open ends at once: `failed` when there are no videos, `partial` when no file can be
+  read, and as the rows stand when every chosen video was already read. A run picked up more than sixteen times, or still going after six hours, is stopped with what it read kept.
+- What a run cost is kept on its progress as it goes and added to the profile's total once, when the run ends.
+
+Known limits of this part:
+
+- Nothing calls it: there is no route, no schedule and no screen. It has run only in tests, with a stand-in for the
+  reader.
+- A pick-up that reads a file after losing the run still saves that reading on the video's row (the file was read),
+  but its cost is then on the row and not on the run's total.
+- Only Instagram videos have a file to find. Uploads have no route yet.
+
 ## Not built yet
 
-The analysis job that runs the reading over a sample with real progress, anything a model describes or interprets,
+The route and schedule that start and pick up a run, anything a model describes or interprets,
 pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
 the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

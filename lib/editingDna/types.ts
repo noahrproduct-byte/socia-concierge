@@ -290,7 +290,12 @@ export type StepProgress = z.infer<typeof stepProgress>;
  */
 export const analysisProgress = z.object({
   startedAt: iso,
+  /** When the job last wrote here. While the run is under way this is also its heartbeat: a run not heard from for long enough may be taken over. */
   updatedAt: iso,
+  /** How many times the job has picked the run up. A run that needs too many is stopped and says so. */
+  slices: count.optional(),
+  /** What the run has measured of its own cost so far; added to the profile's total once, when the run ends. */
+  cost: cost.optional(),
   steps: z.object(Object.fromEntries(ANALYSIS_STEPS.map((s) => [s, stepProgress])) as Record<AnalysisStep, typeof stepProgress>).strict(),
 }).strict().superRefine((p, ctx) => {
   // Order is real: a step is never done while an earlier one is still waiting or running.
