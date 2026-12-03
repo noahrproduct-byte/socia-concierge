@@ -358,7 +358,8 @@ describe("reading a video's file", () => {
 
     it("when where the picture ends cannot be read, no cut is given", async () => {
       // The pass failed, was stopped, or listed packets without the time base that places them.
-      for (const extent of [{ out: Buffer.from("0, 0, 0, 33, 1, 0x1\n") }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
+      // The last one failed with nothing listed: that is a pass that did not work, not a file with no picture.
+      for (const extent of [{ out: Buffer.from("0, 0, 0, 33, 1, 0x1\n") }, { code: 1 }, { stopped: true, code: null }, { code: 1, out: Buffer.alloc(0) }] as Step[]) {
         const r = await ok({ extent });
         expect(r.status, JSON.stringify(extent)).toBe("partial");
         expect("cuts" in r.measurements || "avgShotSec" in r.measurements, JSON.stringify(extent)).toBe(false);

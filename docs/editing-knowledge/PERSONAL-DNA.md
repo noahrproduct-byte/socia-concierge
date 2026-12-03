@@ -369,7 +369,8 @@ it yet.
   that post; a row another platform holds under the same id is not read.
 - The work list is read again before every file. A video the customer has excluded by then is not fetched, and
   leaves the run's counts. A video excluded while its own file is being read has had that file fetched already:
-  nothing read from it is kept, and what the try cost is still counted.
+  nothing read from it is kept, and what the try cost is still counted. That is held by the save itself, which
+  refuses to write to a video the customer has taken out, on the row as it stands at the moment of the write.
 - Progress is a count of rows, taken when it is written: videos found, videos listed, videos no longer waiting,
   files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
   preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
@@ -377,16 +378,17 @@ it yet.
 - A file that cannot be read is recorded on its row with the reason and what the try cost, and the run goes on. So
   is a reader or a look-up that throws. When the reading tool is not there at all, the run stops and the videos
   stay waiting: none is called unreadable.
-- How a run ended is told from the videos it chose: `completed` only when every one the customer has not since
-  excluded has a row that was read whole, `failed` when none was read at all (saying whether every chosen video
-  was excluded or no file could be read), `partial` otherwise. A chosen video
-  that could not be listed has no row, so it keeps a run from being called completed. A run with no file it can
-  open (no videos, or platforms that give none) ends at once as `failed`, saying which. A run whose chosen videos
-  were all read before ends at once too, as its rows stand.
+- How a run ended is told from the videos it chose that are still in the profile. A video the customer has since
+  taken out counts for nothing, read or not. `completed` only when every one of them has a row that was read whole,
+  `failed` when none of them was read (saying whether none is left in the profile or none of those left could be
+  read), `partial` otherwise. A chosen video that could not be listed has no row, so it keeps a run from being
+  called completed. A run with no file it can open (no videos, or platforms that give none) ends at once as
+  `failed`, saying which. A run whose chosen videos were all read before ends at once too, as its rows stand.
 
 What a crash leaves, and who clears it. A process can stop at any line. What it leaves is a run still `running`
 that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it. A test
-stops the process at each kind of write in turn:
+stops the process at every write of a start and its pick-ups, one after the other, and checks that the run still
+ends, that its progress is true to its rows, and that no cost is counted twice:
 
 - A start that died before it had listed its sample: the run is closed as `failed`, saying so, with the step it
   stopped in written as failed. It can then be started again.

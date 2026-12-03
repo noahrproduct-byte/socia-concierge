@@ -27,7 +27,8 @@
 //   - a run picked up too many times, or begun too long ago: closed with what
 //     it read kept, even when its rows can no longer be read.
 // Every state a crash can leave is one of these, and each is ended by the next
-// pick-up or start. (A test kills the process at each write in turn.)
+// pick-up or start. (supabase/tests/editingDnaRun.test.ts stops the process at
+// every write of a start and its pick-ups, one after the other.)
 //
 // What a run cost. Each try at a file adds what it measured to the run's
 // progress before anything else is written about that file, so a try whose
@@ -49,7 +50,7 @@ import { wasRead } from "./evidence";
 import { readingInput, type ReadResult } from "./readFile";
 import { planSample, type SampleSources } from "./samplePlan";
 import { DEFAULT_SAMPLING, type SamplingConfig } from "./sampling";
-import { ensureProfile, getProfile, getVideo, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
+import { VIDEO_EXCLUDED, ensureProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
 import { ANALYSIS_STEPS, addCost, freshProgress, totalWithRun, type AnalysisProgress, type AnalysisStep, type Cost, type DnaProfile, type DnaVideo, type ProfileStatus, type StepProgress } from "./types";
 
 export const RUN = {
@@ -78,8 +79,8 @@ export const RUN_NOTES = {
   stopped: "The run did not finish: it was picked up too many times or ran too long. What was read is kept.",
   startStopped: "The run stopped while it was still choosing the videos to study. Nothing was read. Start it again.",
   noTool: "The tool that reads video files is not available here. The videos not yet read are still waiting.",
-  noneRead: "No file could be read for any of the chosen videos.",
-  allExcluded: "Every chosen video was taken out of the profile before it was read, so there was nothing to study.",
+  noneRead: "No file could be read for any chosen video that is still in the profile.",
+  allExcluded: "Every chosen video has been taken out of the profile, so nothing of this run is left to study.",
 } as const;
 
 const iso = (d: Date) => d.toISOString();
@@ -99,9 +100,10 @@ const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const openStep = (p: AnalysisProgress): AnalysisStep | undefined => ANALYSIS_STEPS.find((s) => p.steps[s].state === "running" || p.steps[s].state === "waiting");
 
 /**
- * How a run went, from the videos it chose: `completed` only when every one
- * of them that the customer has not since excluded has a row and that row was
- * read whole; `failed` when none was read at all; `partial` otherwise. A
+ * How a run went, from the videos it chose that are still in the profile (a
+ * video the customer has since excluded counts for nothing, read or not):
+ * `completed` only when every one of them has a row and that row was read
+ * whole; `failed` when none of them was read; `partial` otherwise. A
  * chosen video that could not even be listed has no row, so it keeps a run
  * from being called completed. Pure.
  */
@@ -168,8 +170,16 @@ type Hold = ReturnType<typeof holding>;
 /** The videos a run chose, by id, each with the platform it is a post on (absent on a record kept before platforms were). */
 type Chosen = ReadonlyMap<string, string | null | undefined>;
 const chosenOf = (p: DnaProfile): Chosen => new Map((p.sampling.chosen ?? []).map((c) => [c.ref, c.platform]));
-/** Why a run that read nothing read nothing: every chosen video was excluded, or none of those left could be read. */
-const nothingRead = (chosen: Chosen, excluded: ReadonlySet<string>): string => ([...chosen.keys()].every((ref) => excluded.has(ref)) && chosen.size > 0 ? RUN_NOTES.allExcluded : RUN_NOTES.noneRead);
+/**
+ * Why a run counts as having read nothing. Both reasons are about the chosen
+ * videos still in the profile, because a video the customer has taken out
+ * counts for nothing, read or not: either none is left, or none of those left
+ * was read. Neither says no file was ever read. Pure.
+ */
+export const nothingRead = (chosen: Iterable<string>, excluded: ReadonlySet<string>): string => {
+  const all = [...new Set(chosen)];
+  return all.length > 0 && all.every((ref) => excluded.has(ref)) ? RUN_NOTES.allExcluded : RUN_NOTES.noneRead;
+};
 
 /** The run's chosen videos as their rows stand: the ones still to count, and the refs the customer has excluded. */
 async function sampleRows(ctx: BrandCtx, chosen: Chosen): Promise<StoreResult<{ rows: DnaVideo[]; excluded: Set<string> }>> {
@@ -368,18 +378,18 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   // The work list is read again before every file, so each file is chosen from the rows as they stand at that
   // moment: a video the customer has excluded since, or that someone else has read, is not fetched.
   let rows = first.data.rows;
-  const tried = new Set<string>();
+  /** A save that was refused because the video is no longer the run's to write: taken out by the customer, or gone. Nothing is kept and the run goes on. */
+  const notWanted = (r: { ok: false; code: string; error: string }) => r.error === VIDEO_EXCLUDED || r.code === "not_found";
   for (let n = 0; n < RUN.sliceVideos; n++) {
     if (deps.budgetMs != null && clock().getTime() - began.getTime() >= deps.budgetMs) break;
-    const video = rows.find((r) => r.analysisStatus === "pending" && !tried.has(r.id));
+    const video = rows.find((r) => r.analysisStatus === "pending");
     if (!video) break;
-    tried.add(video.id);
     let url: string | null = null;
     let lookedUp = true;
     try { url = await deps.fileFor(video); } catch { lookedUp = false; }
     if (!url) {
       const saved = await saveReadFailure(ctx, video.id, lookedUp ? { status: "unavailable", reason: RUN_NOTES.noFile } : { status: "failed", reason: RUN_NOTES.lookupFailed });
-      if (!saved.ok) return saved;
+      if (!saved.ok && !notWanted(saved)) return saved;
     } else {
       let r: ReadResult;
       try { r = await deps.read(url); } catch { r = { ok: false, reason: "read_failed", detail: RUN_NOTES.readStopped, cost: {} }; }
@@ -400,24 +410,21 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
         if (!ended.ok) return ended;
         return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(now.data.rows), left: pending(now.data.rows), ended: true, status } } : HELD;
       }
-      // The customer may have taken this video out of the profile while its file was being read. Then nothing read
-      // from it is kept: the try's cost is on the run, and the row stays as it was.
-      const still = await getVideo(ctx, video.id);
-      if (!still.ok && still.code !== "not_found") return still;
-      const wanted = still.ok && !still.data.excludedAt;
-      // Otherwise the reading is kept on the video's row even if this pick-up has just found it no longer holds the
-      // run: the file was read, and the next run will not read it again.
-      if (wanted && r.ok) {
+      // The reading is kept on the video's row even if this pick-up has just found it no longer holds the run: the
+      // file was read, and the next run will not read it again. The one case in which nothing is kept is a video the
+      // customer took out of the profile while its file was being read: the save itself refuses that, on the row as
+      // it stands at the moment of the write. What the try cost is on the run either way.
+      if (r.ok) {
         const kept = await saveReading(ctx, video.id, readingInput(r.data, iso(clock())));
         if (kept.ok) read++;
-        else {
+        else if (!notWanted(kept)) {
           // A reading the row cannot hold is recorded as a failed read, with why and with what it cost, rather than lost.
           const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: `The reading could not be kept: ${kept.error}`.slice(0, 300), cost: r.data.cost });
-          if (!saved.ok) return saved;
+          if (!saved.ok && !notWanted(saved)) return saved;
         }
-      } else if (wanted && !r.ok) {
+      } else {
         const saved = await saveReadFailure(ctx, video.id, { status: r.reason === "not_allowed" ? "unavailable" : "failed", reason: r.detail, cost: r.cost });
-        if (!saved.ok) return saved;
+        if (!saved.ok && !notWanted(saved)) return saved;
       }
       if (!costed.data) return HELD;
     }
@@ -451,7 +458,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   for (const s of ["patterns", "profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
   progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
   const status = outcome(chosen.keys(), rows, last.data.excluded);
-  const ended = await run.end(progress, status, at, { error: status === "failed" ? nothingRead(chosen, last.data.excluded) : null });
+  const ended = await run.end(progress, status, at, { error: status === "failed" ? nothingRead(chosen.keys(), last.data.excluded) : null });
   if (!ended.ok) return ended;
   return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left: 0, ended: true, status } } : HELD;
 }

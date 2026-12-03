@@ -116,6 +116,17 @@ describe("how an MP4 or MOV file is laid out", () => {
     expect(mp4Layout(join(FTYP, box("moov", trak(stco([300])), trak(box("stco", u32(0), u32(5), u32(300)))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
     // A description that points inside the file, at something that is not media: there is no media box at all.
     expect(mp4Layout(join(FTYP, moov([[20, 40]]), box("free", zeros(200))))).toMatchObject({ whole: true, described: true, media: false });
+    // A piece of media that would start exactly at the end of the file is not in it.
+    const edge = join(FTYP, moov([[0]]), box("mdat", zeros(100)));
+    const atEnd = join(FTYP, moov([[edge.length]]), box("mdat", zeros(100)));
+    expect(mp4Layout(atEnd)).toMatchObject({ whole: true, media: false });
+    expect(mp4Layout(join(FTYP, moov([[edge.length - 1]]), box("mdat", zeros(100))))).toMatchObject({ whole: true, media: true });
+    // A list of offsets too short to hold even its own count, beside a track that is fine.
+    expect(mp4Layout(join(FTYP, box("moov", trak(stco([300])), trak(box("stco", u32(0)))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
+    // Something inside the description that cannot be followed: what comes after it cannot be relied on, so the
+    // file is not taken as having its media, and a fragment mark hidden behind it changes nothing.
+    const junk = join(u32(12), Uint8Array.from([0, 1, 2, 3]), zeros(4));
+    expect(mp4Layout(join(FTYP, box("moov", trak(stco([300])), junk, box("mvex", zeros(24))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, described: true, media: false });
     // A box that says it is longer or shorter than it can be.
     expect(mp4Layout(described([[200]], bigBox("mdat", zeros(1000), 5000)))).toMatchObject({ whole: false });
     expect(mp4Layout(described([[200]], lyingBox("mdat", zeros(0), 4)))).toMatchObject({ whole: false });

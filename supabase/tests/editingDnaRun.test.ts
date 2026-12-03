@@ -8,7 +8,7 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { RUN, RUN_NOTES, instagramFiles, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
+import { RUN, RUN_NOTES, instagramFiles, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
 import { LISTING_NOTES } from "@/lib/editingDna/types";
@@ -68,8 +68,12 @@ const hooked = (when: (table: string, op: "update" | "upsert", row: any) => bool
         q[op] = (...args: any[]) => {
           const w = real(...args);
           if (left > 0 && when(table, op, args[0])) {
-            const run = w.maybeSingle.bind(w);
-            w.maybeSingle = async () => { if (left > 0) { left--; await hook(); } return run(); };
+            // However the write is awaited (as one row, as maybe one row, or as it is), the hook runs first, once.
+            const before = async () => { if (left > 0) { left--; await hook(); } };
+            for (const how of ["maybeSingle", "single"] as const) { const run = w[how].bind(w); w[how] = async () => { await before(); return run(); }; }
+            const then = w.then.bind(w);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            w.then = (ok: any, bad: any) => before().then(() => new Promise((res, rej) => then(res, rej))).then(ok, bad);
           }
           return w;
         };
@@ -718,6 +722,105 @@ describe("a video the customer excludes while a run is under way", () => {
     await runSlice(c, deps(2, reader({ "TEST-r01": { ok: false, reason: "fetch_failed", detail: "The file could not be fetched.", cost: {} } }), 1000));
     expect((await profile(c)).analysisError).toBe(RUN_NOTES.noneRead);
   });
+});
+
+describe("videos that were read and then taken out", () => {
+  const exclude = async (b: BrandCtx, ...refs: string[]) => { const rows = await listVideos(b); if (!rows.ok) throw new Error(rows.error); for (const ref of refs) await setVideoExcluded(b, rows.data.find((v) => v.sourceRef === ref)!.id, true); };
+
+  it("count for nothing, and the reason the run gives never says they were not read", async () => {
+    // Four of five are read, then the customer takes all five out.
+    const b = await newBrand("99999999-3333-4000-8000-000000000050");
+    await startRun(b, sources(5), { now: at(0) });
+    await runSlice(b, deps(5, reader(), 1000));
+    await exclude(b, "TEST-r00", "TEST-r01", "TEST-r02", "TEST-r03", "TEST-r04");
+    const s = await runSlice(b, deps(5, reader(), 300_000));
+    expect(s.ok && s.data).toMatchObject({ ended: true, status: "failed", read: 0 });
+    const p = await profile(b);
+    expect(p.analysisError).toBe(RUN_NOTES.allExcluded);
+    expect(p.analysisError).not.toMatch(/before it was read|could not be read/);
+    // Four are read and taken out, and the fifth's file cannot be fetched: nothing still in the profile was read.
+    const c = await newBrand("99999999-3333-4000-8000-000000000051");
+    await startRun(c, sources(5), { now: at(0) });
+    await runSlice(c, deps(5, reader(), 1000));
+    await exclude(c, "TEST-r00", "TEST-r01", "TEST-r02", "TEST-r03");
+    await runSlice(c, deps(5, reader({ "TEST-r04": { ok: false, reason: "fetch_failed", detail: "The file could not be fetched.", cost: {} } }), 300_000));
+    const q = await profile(c);
+    expect([q.analysisStatus, q.analysisError]).toEqual(["failed", RUN_NOTES.noneRead]);
+    expect(RUN_NOTES.noneRead).toMatch(/still in the profile/);
+    // The cost of the four readings is on the total all the same: they were made.
+    expect(q.cost).toMatchObject({ seconds: 6, runs: 1 });
+  });
+
+  it("the two reasons, told from the chosen videos and the ones taken out", () => {
+    expect(nothingRead(["a", "b"], new Set(["a", "b"]))).toBe(RUN_NOTES.allExcluded);
+    expect(nothingRead(["a", "a"], new Set(["a"]))).toBe(RUN_NOTES.allExcluded);
+    expect(nothingRead(["a", "b"], new Set(["a"]))).toBe(RUN_NOTES.noneRead);
+    expect(nothingRead(["a"], new Set())).toBe(RUN_NOTES.noneRead);
+    // No chosen video at all is not "every chosen video was taken out".
+    expect(nothingRead([], new Set(["a"]))).toBe(RUN_NOTES.noneRead);
+  });
+
+  it("taken out at the very moment its reading is being saved: the reading is not kept, the run goes on, and its cost is counted", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000052");
+    await startRun(b, sources(2), { now: at(0) });
+    // Just as the first reading is about to be written to its row, the customer takes that video out.
+    const taking = hooked((t, o, row) => t === "editing_dna_videos" && o === "update" && row.fingerprint != null, () => exclude(b, "TEST-r00"));
+    const s = await runSlice({ ...b, client: taking }, deps(2, reader(), 1000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 1, unread: 0, left: 0, ended: true, status: "completed" });
+    const rows = await listVideos(b);
+    const gone = rows.ok ? rows.data.find((v) => v.sourceRef === "TEST-r00")! : null;
+    expect(gone).toMatchObject({ analysisStatus: "pending", fingerprint: null, measurements: {}, limitations: [], cost: {} });
+    expect(gone!.excludedAt).not.toBeNull();
+    expect((await profile(b)).cost).toMatchObject({ seconds: 3, runs: 1 });
+  });
+});
+
+describe("the process stopping at any write", () => {
+  it("at every write of a start and its pick-ups in turn: the run always ends, its progress is always true to its rows, and its cost is never counted twice", async () => {
+    const N = 3;
+    /** A client that dies on its k-th write to either table, and counts its writes. */
+    const dyingAt = (k: number) => { const c = { writes: 0, died: false }; return { c, client: hooked(() => c.writes++ === k, async () => { c.died = true; throw new Error("TEST the process died"); }, 1) }; };
+    let k = 0, ended = 0;
+    for (; k < 200; k++) {
+      const id = `99999999-3333-4000-8100-${String(k).padStart(12, "0")}`;
+      const b = await newBrand(id);
+      const r = reader();
+      const { c, client } = dyingAt(k);
+      // One client for the whole life of the run until it dies: a start, then pick-ups each after the lease.
+      let t = 0, died = false;
+      try {
+        await startRun({ ...b, client }, sources(N), { now: at(t) });
+        for (let i = 0; i < 4 && !died; i++) { t += 300_000; const s = await runSlice({ ...b, client }, deps(N, r, t)); if (s.ok && s.data.ran && s.data.ended) break; }
+      } catch { died = true; }
+      expect(died, `write ${k}`).toBe(c.died);
+      if (!c.died) break; // every write has had its turn
+      // Whatever it left, pick-ups and, if the run was closed as never started, a new start, finish the job.
+      let done = false;
+      for (let i = 0; i < 8 && !done; i++) {
+        t += 300_000;
+        const p = await getProfile(b);
+        if (p.ok && p.data && (p.data.analysisStatus === "queued" || p.data.analysisStatus === "running")) { const s = await runSlice(b, deps(N, r, t)); if (!s.ok) throw new Error(`write ${k}: ${s.error}`); }
+        else if (!p.ok || !p.data || p.data.analysisStatus !== "completed") { const s = await startRun(b, sources(N), { now: at(t) }); if (!s.ok) throw new Error(`write ${k}: ${s.error}`); }
+        const now = await profile(b);
+        done = now.analysisStatus === "completed";
+      }
+      const p = await profile(b);
+      expect(p.analysisStatus, `write ${k}`).toBe("completed");
+      expect(analysisProgress.safeParse(p.progress).success, `write ${k}`).toBe(true);
+      // An ended run has no step still running or waiting to be picked up half way.
+      expect(Object.values(p.progress!.steps).some((x) => x.state === "running"), `write ${k}`).toBe(false);
+      expect(await statuses(b), `write ${k}`).toEqual(Array(N).fill("completed"));
+      // Every try the reader made cost 1.5 s. The total is that sum, less at most the one try whose cost was the
+      // very write that died; never more.
+      const tries = r.asked.length * 1.5;
+      const total = p.cost.seconds ?? 0;
+      expect(total === tries || total === tries - 1.5, `write ${k}: total ${total}, tries ${tries}`).toBe(true);
+      ended++;
+    }
+    // A start of three videos and its pick-up make well over ten writes; each was stopped once.
+    expect(ended).toBeGreaterThan(10);
+    expect(k).toBe(ended);
+  }, 300_000);
 });
 
 describe("progress while a pick-up is at work", () => {

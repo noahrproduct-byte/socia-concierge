@@ -175,7 +175,7 @@ export async function updateProfileAt(ctx: BrandCtx, version: number, patch: Pro
     const l = costSum.safeParse(lastRun ?? {});
     if (!k.success) return fail("invalid", zodMessage(k.error));
     if (!l.success) return fail("invalid", zodMessage(l.error));
-    if (runs !== undefined && !(Number.isInteger(runs) && runs >= 0)) return fail("invalid", "runs: The number of runs is a whole number not below zero.");
+    if (runs !== undefined && !(Number.isInteger(runs) && runs >= 0 && runs <= 1_000_000_000)) return fail("invalid", "runs: The number of runs is a whole number from zero to a thousand million.");
     row.cost = { ...k.data, ...(runs !== undefined ? { runs } : {}), ...(lastRun !== undefined ? { lastRun: l.data } : {}) };
   }
   if (!Object.keys(row).length) return fail("invalid", "Nothing to change.");
@@ -450,6 +450,7 @@ const isCustomerMark = (r: string): boolean => r === "customer_favorite" || r ==
 // What was read from a video's file
 // ---------------------------------------------------------------------------
 
+export const VIDEO_EXCLUDED = "The customer has taken this video out of their profile, so nothing read from it is kept.";
 export const ROW_BUSY = "This video was being changed at the same moment. Nothing was overwritten; save the reading again.";
 
 /** What reading a video's file found (lib/editingDna/readFile.ts), ready to keep. */
@@ -494,6 +495,11 @@ const asInput = (v: DnaVideo): any => ({
  * `completed` is accepted only for a whole reading (./measure.ts
  * wholeReading); more than 20 limitations in all are refused, not cut.
  *
+ * Nothing is saved on a video the customer has taken out of their profile:
+ * the save is refused with VIDEO_EXCLUDED, also when the exclusion lands
+ * between this function's read and its write. What was read before the
+ * exclusion stays as it was.
+ *
  * The row as it would be after the write must pass the same schema as any
  * save, so a reading cannot leave a row claiming something it could not have
  * (a row holding heard observations, read again with no sound, is refused).
@@ -514,6 +520,9 @@ export async function saveReading(ctx: BrandCtx, id: string, reading: ReadingInp
     if (found.error) return dbError(found.error);
     if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
     const had = toVideo(found.data);
+    // Checked on the row as it is read for this very write: an exclusion that lands a moment before the write
+    // changes the row's version, the write misses, the row is read again, and the exclusion is seen here.
+    if (had.excludedAt) return fail("invalid", VIDEO_EXCLUDED);
     // Not the file this reading saw (another fingerprint, or none on record): what was described before was
     // described of something this reading cannot vouch for, so it goes.
     const otherFile = had.fingerprint !== reading.fingerprint;
@@ -567,6 +576,7 @@ export async function saveReadFailure(ctx: BrandCtx, id: string, failure: { stat
     if (found.error) return dbError(found.error);
     if (!found.data) return fail("not_found", "That video is not in this brand's editing profile.");
     const had = toVideo(found.data);
+    if (had.excludedAt) return fail("invalid", VIDEO_EXCLUDED);
     if (wasRead(had)) {
       // The reading stays as it is. What the failed try cost is still counted.
       if (!Object.keys(runCost.data).length) return { ok: true, data: { ...had, kept: true } };

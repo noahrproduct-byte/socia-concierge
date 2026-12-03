@@ -153,7 +153,10 @@ export function mp4Layout(bytes: Uint8Array): Mp4Layout {
   const moov = top.list.find((b) => b.type === "moov" && b.to <= bytes.byteLength);
   if (!moov) return out;
   out.described = true;
-  const inside = (b: Box) => boxesIn(bytes, view, b.from, b.to).list.filter((c) => c.to <= b.to);
+  // The boxes inside a box. If they cannot be followed to its end (a name that is not one, a length that does not
+  // fit), what the description says cannot be relied on, and the file is not taken as having its media.
+  let followed = true;
+  const inside = (b: Box) => { const r = boxesIn(bytes, view, b.from, b.to); if (!r.ok) followed = false; return r.list.filter((c) => c.to <= b.to); };
   const parts = inside(moov);
   if (parts.some((b) => b.type === "mvex")) out.fragmented = true;
   // Where the media is: each track's list of chunk offsets (stco, or co64 for 8-byte offsets), counted from the
@@ -175,6 +178,6 @@ export function mp4Layout(bytes: Uint8Array): Mp4Layout {
       }
     }
   }
-  out.media = top.list.some((b) => b.type === "mdat") && chunks > 0 && allInside;
+  out.media = top.list.some((b) => b.type === "mdat") && chunks > 0 && allInside && followed;
   return out;
 }
