@@ -6,10 +6,11 @@
 // that cut that needs it, so no part of one cut can see "the existing
 // behaviour" while another sees "Personal Editing DNA".
 //
-// Anything that cannot be read is "the existing behaviour": the account
-// switch off or unreadable, no server access, no brand, a profile that cannot
-// be read. With the switch off nothing of Personal Editing DNA is read at all.
+// Anything that cannot be read, or is not read in time, is "the existing
+// behaviour": the account switch off or unreadable, no server access, no
+// brand, a profile that cannot be read, a database that does not answer. With the switch off nothing of Personal Editing DNA is read at all.
 
+import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
 import { editingKnowledgeFor } from "@/lib/editingKnowledge/flag";
 import { styleAuthority, type StyleAuthority } from "./authority";
 import { DECISION_SOURCE } from "./decisions";
@@ -19,18 +20,30 @@ import { getProfile } from "./store";
 type Supa = any;
 
 export const AUTHORITY_UNREADABLE = "The brand's editing profile could not be read, so this cut is made as before.";
+export const AUTHORITY_SLOW = "The brand's editing profile was not read in time, so this cut is made as before.";
 
-export async function personalStyleFor(svc: Supa | null, brand: { ownerId: string; wsId: string | null | undefined }): Promise<StyleAuthority> {
+/**
+ * `timeoutMs`: how long the answer may take before it is "the existing behaviour". The same limit the cut's own
+ * knowledge has (lib/editingKnowledge/cut.ts CUT_RETRIEVAL_TIMEOUT_MS), so asking never holds a cut, or the editor's
+ * style panel, up for longer than the knowledge system already could. With the server's setting off the answer is
+ * given at once and nothing is read.
+ */
+export async function personalStyleFor(svc: Supa | null, brand: { ownerId: string; wsId: string | null | undefined }, opts: { timeoutMs?: number } = {}): Promise<StyleAuthority> {
   const off = () => styleAuthority({ enabled: false, profile: null });
-  try {
-    if (!svc || !brand.wsId || !brand.ownerId) return off();
-    if (!(await editingKnowledgeFor(svc, { ownerId: brand.ownerId, wsId: brand.wsId })).on) return off();
-    const got = await getProfile({ client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId } });
-    if (!got.ok) return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
-    return styleAuthority({ enabled: true, profile: got.data });
-  } catch {
-    return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
-  }
+  const decide = async (): Promise<StyleAuthority> => {
+    try {
+      if (!svc || !brand.wsId || !brand.ownerId) return off();
+      if (!(await editingKnowledgeFor(svc, { ownerId: brand.ownerId, wsId: brand.wsId })).on) return off();
+      const got = await getProfile({ client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId } });
+      if (!got.ok) return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
+      return styleAuthority({ enabled: true, profile: got.data });
+    } catch {
+      return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<StyleAuthority>((resolve) => { timer = setTimeout(() => resolve({ governs: "legacy", reason: AUTHORITY_SLOW }), opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS); });
+  try { return await Promise.race([decide(), late]); } finally { clearTimeout(timer); }
 }
 
 /**

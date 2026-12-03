@@ -27,7 +27,9 @@ export async function GET() {
     savedVideoStyle(r.ctx).catch(() => null),
     personalStyleFor(createServiceClient(), { ownerId: r.ctx.ownerId, wsId: r.ctx.workspace?.id ?? null }),
   ]);
-  return NextResponse.json({ ...presets, auto: sheetFromVideoStyle(ownLookFor(personal, read)) });
+  // `profileGoverns`: the customer's confirmed editing profile governs their cuts, so the panel can say that instead of
+  // a sentence about the account's own style that would no longer be true.
+  return NextResponse.json({ ...presets, auto: sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}) });
 }
 
 export async function POST(req: Request) {

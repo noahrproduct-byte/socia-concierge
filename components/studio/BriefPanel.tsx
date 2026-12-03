@@ -289,6 +289,8 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   // A ready-made style picked instead of the account's own; kept on this device (QuickEdit reads the same key).
   const [template, setTemplate] = useState<string | null>(null);
   const [auto, setAuto] = useState<StyleSheet | null>(null);
+  // The customer's confirmed editing profile governs their cuts (GET /api/studio/style, lib/editingDna/cutAuthority.ts).
+  const [profileGoverns, setProfileGoverns] = useState(false);
   const directionOf = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>;
   const pickTemplate = (id: string | null) => {
     setTemplate(id);
@@ -296,9 +298,11 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
     const t = templateById(id);
     setDirection((d) => ({ ...d, ...(t ? t.direction : directionOf((sheet ?? auto)?.direction ?? {})) }));
   };
-  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null }) | null) => {
+  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null; profileGoverns?: boolean }) | null) => {
     const next = p?.sheet ?? null;
     setAuto(p?.auto ?? null);
+    // Only the read of the style says so (it carries `auto`); a save's answer does not, and leaves it as it was.
+    if (p && "auto" in p) setProfileGoverns(p.profileGoverns === true);
     setSheet(next);
     let saved: string | null = null;
     try { saved = localStorage.getItem("socia.editor.style"); } catch { /* storage may be off */ }
@@ -406,7 +410,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
               <span className="cbr-ref-label">Editing style</span>
               <button type="button" className="ov-btn ghost small" onClick={() => setSheetOpen(true)}>{sheet ? "Change" : "Learn my style from videos"}</button>
             </div>
-            <p className="cbp-muted">{template ? `${templateById(template)?.label} style is on for this device.` : sheet ? `Your approved sheet is on, learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}.` : auto ? "Your own style is on: read from your Reels and the best-edited Reels in your niche." : "SOCIA reads your Reels and your competitors' to learn your style. Until then it uses its own."}</p>
+            <p className="cbp-muted">{template ? `${templateById(template)?.label} style is on for this device.` : sheet ? `Your approved sheet is on, learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}.` : auto ? "Your own style is on: read from your Reels and the best-edited Reels in your niche." : profileGoverns ? "Your confirmed editing style is on. Change it in Settings, under My editing style." : "SOCIA reads your Reels and your competitors' to learn your style. Until then it uses its own."}</p>
             <div className="ss-pick" role="radiogroup" aria-label="Change style">
               <span className="cbr-ref-label">Change style</span>
               <button type="button" role="radio" aria-checked={!template} className={!template ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(null)}><b>My style</b><small>{sheet ? "Your approved sheet" : "From your account"}</small></button>

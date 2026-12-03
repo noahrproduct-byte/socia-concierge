@@ -1,5 +1,48 @@
-import { describe, expect, it } from "vitest";
-import { ownLookFor } from "./cutAuthority";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AUTHORITY_SLOW, ownLookFor, personalStyleFor } from "./cutAuthority";
+
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe("asking which system governs never waits on the database for long", () => {
+  /** A database that never answers. */
+  const hung = () => {
+    const calls: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const q: any = new Proxy({}, { get: (_t, k) => (k === "then" ? () => new Promise(() => {}) : () => q) });
+    return { calls, svc: { from: (table: string) => { calls.push(table); return q; }, rpc: () => q } };
+  };
+  const brand = { ownerId: "11111111-1111-4111-8111-111111111111", wsId: "22222222-2222-4222-8222-222222222222" };
+
+  it("a database that does not answer is the existing behaviour, within the limit, and says why", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const { svc, calls } = hung();
+    const started = Date.now();
+    expect(await personalStyleFor(svc, brand, { timeoutMs: 60 })).toEqual({ governs: "legacy", reason: AUTHORITY_SLOW });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it("the limit is the cut's own knowledge limit unless another is given", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    vi.useFakeTimers();
+    try {
+      const { svc } = hung();
+      let answer: unknown = null;
+      void personalStyleFor(svc, brand).then((a) => { answer = a; });
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(answer).toBeNull();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(answer).toEqual({ governs: "legacy", reason: AUTHORITY_SLOW });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("with the server's setting off the answer is at once, with nothing read and no reason about time", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "");
+    const { svc, calls } = hung();
+    const a = await personalStyleFor(svc, brand, { timeoutMs: 60_000 });
+    expect([a.governs, a.reason === AUTHORITY_SLOW, calls]).toEqual(["legacy", false, []]);
+  });
+});
 
 describe("the look SOCIA read from the account's Reels, as a cut may use it", () => {
   const unsaved = { confirmed_at: null, name: "TEST read" };

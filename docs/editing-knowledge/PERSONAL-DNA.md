@@ -904,7 +904,7 @@ to the build, or by the build itself for a cut made from one of SOCIA's suggesti
 | --- | --- | --- |
 | When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
 | The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules |
-| The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed, below everything the customer stated, as on any account the knowledge system is on for |
+| The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed or inferred (its pacing as observed, the rest as inferred), below everything the customer stated, as on any account the knowledge system is on for |
 | What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
 | Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
 
@@ -926,6 +926,22 @@ nobody saved is left out.
   takes effect on the next cut whether or not the profile is confirmed, exactly as if it had been changed where it
   was stated. Holding it back instead would take a preference the customer already relies on away from their cuts.
 - Taking the confirmation back returns the brand to the existing behaviour at the next cut.
+- **Asking never waits long.** The decision has the same time limit as the cut's own knowledge (1.5 seconds). A
+  database that does not answer in time is "the existing behaviour", with that reason. With the server's setting
+  off nothing is read. With it on, asking reads the brand's owner and the account list for every cut and every
+  load of the editor's style panel, and the profile as well on listed accounts.
+- **What the editor's style panel says.** With no ready-made style, no approved sheet and no saved look, the
+  panel used to say SOCIA was still learning the account's style. Once the profile governs it says the confirmed
+  editing style is on and where to change it (`components/studio/BriefPanel.tsx`; the route sends
+  `profileGoverns`).
+- **A cut that gets no knowledge.** The cut's knowledge has its own time limit and can fail to load. Under the
+  existing behaviour such a cut still gets the look read from the Reels through the brief. Once the profile
+  governs, a cut whose knowledge did not load gets neither the profile's preferences nor the unsaved look: it is
+  made from the brief and the editor's defaults. The same holds if the account is taken off the list between the
+  route's decision and the cut's own check of the switch.
+- **"Make it again" reads no stored preferences at all**, under either: it keeps the look the cut had and the
+  brief it was made from (`regenerateBuild`). That was so before Phase 3 and is not changed here.
+- The package's own count of preferences it considered leaves out the ones held back; they are in the D62 count.
 - If the preferences cannot be read, the cut says the library could not be read, as before; it does not say that
   none were held back.
 

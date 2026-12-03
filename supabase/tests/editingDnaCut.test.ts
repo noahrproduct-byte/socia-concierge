@@ -163,4 +163,20 @@ describe("what a cut reads of the brand's preferences", () => {
     expect(JSON.stringify(k?.pkg.constraints ?? null)).toBe(JSON.stringify(without?.pkg.constraints ?? null));
     expect(k ? held(k) : []).toEqual([]);
   });
+
+  it("a rejection is held back or kept by where it was made, like the rest: one made in My Editing Style is not an avoid on a cut until the profile is confirmed; one the customer made elsewhere always is", async () => {
+    const w2 = brand(U.O, W.W2);
+    const mine = await createPreference(w2, { kind: "rejected", confidence: "confirmed", category: "transitions", name: "TEST W2 no fades (My Editing Style)", value: { transitions: { preferred: ["fade"] } }, source: DECISION_SOURCE.rejected, isSynthetic: true });
+    const elsewhere = await createPreference(w2, { kind: "rejected", confidence: "confirmed", category: "animation", name: "TEST W2 no glitch (editor)", value: { animation: { avoidEffects: ["glitch"] } }, source: "TEST customer instruction in the editor", isSynthetic: true });
+    if (!mine.ok || !elsewhere.ok) throw new Error("setup");
+    const avoids = (k: Awaited<ReturnType<typeof cut>>) => k!.pkg.constraints.filter((c) => c.kind === "avoid").map((c) => c.text).join(" | ");
+    const [legacy, dna] = [await cut(U.O, W.W2, "legacy"), await cut(U.O, W.W2, "dna")];
+    expect(avoids(legacy)).toContain("TEST W2 no glitch (editor)");
+    expect(avoids(legacy)).not.toContain("TEST W2 no fades");
+    expect(legacy!.block).not.toContain("TEST W2 no fades");
+    expect(held(legacy)).toMatchObject([{ inventory: "D62", count: 1 }]);
+    expect(avoids(dna)).toContain("TEST W2 no glitch (editor)");
+    expect(avoids(dna)).toContain("TEST W2 no fades (My Editing Style)");
+    expect(held(dna)).toEqual([]);
+  });
 });

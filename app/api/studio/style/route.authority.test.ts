@@ -20,7 +20,8 @@ const SAVED = { ...UNSAVED, confirmed_at: "2026-11-20T10:00:00.000Z" };
 const LEGACY = { governs: "legacy", reason: "TEST" };
 const DNA = { governs: "dna", reason: "TEST" };
 const { GET } = await import("./route");
-const auto = async () => ((await (await GET()).json()) as { auto: unknown }).auto;
+const answer = async () => (await (await GET()).json()) as { auto: unknown; profileGoverns?: boolean };
+const auto = async () => (await answer()).auto;
 
 beforeEach(() => { savedVideoStyle.mockClear(); personalStyleFor.mockClear(); personalStyleFor.mockResolvedValue(LEGACY); savedVideoStyle.mockResolvedValue(UNSAVED); presets.value = { brand: null, templates: [] }; });
 
@@ -37,6 +38,16 @@ describe("the style the editor is told is in force", () => {
     expect(await auto()).toBeNull();
     savedVideoStyle.mockResolvedValue(SAVED);
     expect(await auto()).toEqual({ name: "TEST the account's own sheet", from: SAVED });
+  });
+
+  it("the panel is told when the confirmed profile governs, so it does not say SOCIA is still learning the style", async () => {
+    expect("profileGoverns" in (await answer())).toBe(false);
+    personalStyleFor.mockResolvedValue(DNA);
+    expect(await answer()).toMatchObject({ auto: null, profileGoverns: true });
+    savedVideoStyle.mockResolvedValue(null);
+    expect(await answer()).toMatchObject({ auto: null, profileGoverns: true });
+    savedVideoStyle.mockResolvedValue(SAVED);
+    expect((await answer()).profileGoverns).toBe(true);
   });
 
   it("with an approved sheet there is no automatic style, and nothing more is read to say so", async () => {
