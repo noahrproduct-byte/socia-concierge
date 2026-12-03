@@ -9,8 +9,10 @@
 //   legacy  the cut is made exactly as before Phase 3: the style sheet the owner
 //           approved, else the look read from the account's Reels
 //           (lib/studioClips/styleTemplates.ts), and nothing from the profile
-//   dna     the brand's confirmed Personal Editing DNA is the only source of
-//           personal preferences; the legacy read is not applied beside it
+//   dna     the brand's confirmed Personal Editing DNA governs the personal
+//           side: what the customer made in My Editing Style is read, and a
+//           read of the account's Reels that nobody saved is not applied
+//           beside it (./cutAuthority.ts and the brief route apply this)
 //
 // "dna" needs three things, all of them: the editing knowledge is switched on
 // for the account (lib/editingKnowledge/flag.ts: the master switch AND the

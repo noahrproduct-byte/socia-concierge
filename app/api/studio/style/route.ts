@@ -6,6 +6,8 @@ import { sanitizeSheet, sanitizeStyle } from "@/lib/studioClips/style";
 import { changePresets, readPresets } from "@/lib/studioClips/styleStore";
 import { sheetFromVideoStyle } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
+import { createServiceClient } from "@/lib/supabase/service";
+import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 
 export const runtime = "nodejs";
 
@@ -16,9 +18,16 @@ export async function GET() {
   const r = await studioRequest();
   if (!r.ok) return r.res;
   const presets = await readPresets(r.ctx);
-  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts).
-  const auto = presets.sheet ? null : sheetFromVideoStyle(await savedVideoStyle(r.ctx).catch(() => null));
-  return NextResponse.json({ ...presets, auto });
+  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts), by the
+  // same rule the cut itself is made by (lib/editingDna/cutAuthority.ts): once the customer's confirmed editing
+  // profile governs, a read of the Reels that nobody saved is not in force. With Personal Editing DNA not switched on,
+  // which is every account today, this is as before and reads nothing more.
+  if (presets.sheet) return NextResponse.json({ ...presets, auto: null });
+  const [read, personal] = await Promise.all([
+    savedVideoStyle(r.ctx).catch(() => null),
+    personalStyleFor(createServiceClient(), { ownerId: r.ctx.ownerId, wsId: r.ctx.workspace?.id ?? null }),
+  ]);
+  return NextResponse.json({ ...presets, auto: sheetFromVideoStyle(ownLookFor(personal, read)) });
 }
 
 export async function POST(req: Request) {

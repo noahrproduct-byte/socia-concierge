@@ -15,6 +15,7 @@ Storage and rules only. No analysis runs yet, no screen exists, and no cut is ma
 | The shapes and their rules | `lib/editingDna/types.ts` |
 | Data access, always by brand owner and brand | `lib/editingDna/store.ts` |
 | The rule for which style system governs a cut | `lib/editingDna/authority.ts` |
+| Reading that rule's inputs for one cut, and what a cut holds back until the profile is confirmed | `lib/editingDna/cutAuthority.ts` |
 
 The preferences themselves stay in `editing_preferences` (Phase 2), with their kind, confidence, evidence, formats,
 versions and history. This change does not touch that table.
@@ -877,10 +878,8 @@ made it, is Phase 2's own.
   style schema about the value they sent, without the field's name in front. Nothing the database said is passed
   on.
 
-What a decision does to a cut is not decided here. A stated preference is one of Phase 2's, so on an account the
-knowledge system is switched on for it is used by Phase 2's rules from the moment it is stated, whether or not the
-profile as a whole has been confirmed. Making the confirmed profile the one personal source for a cut is the
-editor integration, which is not built (`lib/editingDna/authority.ts` holds the rule and nothing reads it yet).
+What a decision does to a cut is not decided here: see "One style system for a cut" below. In short, nothing
+made through these routes is read by a cut until the customer has confirmed the profile.
 
 Not done here: no screen; nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
 handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
@@ -891,9 +890,53 @@ preferences as they are when a decision is made; it does not look again when som
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
 
+## One style system for a cut
+
+Noah, 2026-12-01: "Preserve existing customer behavior until a customer confirms their new Personal Editing DNA
+profile. Once confirmed, use the new Personal Editing DNA system as the authoritative source of personal editing
+preferences. Do not maintain two competing style decision systems for the same editing request."
+
+Which of the two governs is decided once for each cut (`lib/editingDna/cutAuthority.ts` `personalStyleFor`, on the
+rule in `authority.ts`) and that one answer is handed to every part of the cut that needs it: by the brief route
+to the build, or by the build itself for a cut made from one of SOCIA's suggestions.
+
+| | The existing behaviour | The confirmed profile governs |
+| --- | --- | --- |
+| When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
+| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules |
+| The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed, below everything the customer stated, as on any account the knowledge system is on for |
+| What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
+| Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
+
+So there is one decision system on a cut either way: Phase 2's resolver and rules. What changes with the
+customer's confirmation is which personal sources it is given. Nothing is combined silently: under the existing
+behaviour the profile's preferences are left out and counted; once the profile governs, a read of the Reels that
+nobody saved is left out.
+
+- With the switch off, nothing of Personal Editing DNA is read to find that out. This is every account on
+  production today, so no cut changes.
+- A brand that has made nothing in My Editing Style is sent the same text and gets the same cut under either,
+  apart from a read of its Reels that nobody saved.
+- A preference is told apart by where it was stated (its `source`, one of the four fixed sentences in
+  `answers.ts`). A preference SOCIA held whose value the customer sets in My Editing Style becomes one of these,
+  so until the profile is confirmed it is held back like the rest, and the value SOCIA held before is no longer
+  read either.
+- **Not held back: a preference the customer already had from somewhere else** (stated in the editor, for
+  example). It keeps its source, so a change to its name or value made in My Editing Style, or its removal there,
+  takes effect on the next cut whether or not the profile is confirmed, exactly as if it had been changed where it
+  was stated. Holding it back instead would take a preference the customer already relies on away from their cuts.
+- Taking the confirmation back returns the brand to the existing behaviour at the next cut.
+- If the preferences cannot be read, the cut says the library could not be read, as before; it does not say that
+  none were held back.
+
+Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (the eight paths in
+"What a profile can hold"); the editor's own screens do not say which system governed a cut; an edit made by hand
+in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
 anything but length and pace, preferences by kind of video (only the patterns by kind exist), the
-My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
+My Editing Style screen, confirmed preferences setting more of a cut than Phase 2's rules already set, and
+feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

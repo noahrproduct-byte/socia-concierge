@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   seen: [] as CutKnowledgeArgs[],
   got: [] as (CutKnowledge | null)[],
   rollout: null as unknown,
+  personal: null as null | { governs: "legacy" | "dna"; reason: string },
+  asked: [] as unknown[][],
 }));
 
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -46,6 +48,12 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
   };
 });
 const patternScopes: (string | null)[] = [];
+// Which style system governs a cut (lib/editingDna/cutAuthority.ts): the real answer (the existing behaviour here, as
+// this test has no server access), unless a test sets h.personal. Every ask is kept.
+vi.mock("@/lib/editingDna/cutAuthority", async (orig) => {
+  const real = await orig<typeof import("@/lib/editingDna/cutAuthority")>();
+  return { ...real, personalStyleFor: async (...a: Parameters<typeof real.personalStyleFor>) => { h.asked.push(a); return h.personal ?? real.personalStyleFor(...a); } };
+});
 
 import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
@@ -57,6 +65,8 @@ import { CUT_LIMITS } from "@/lib/editingKnowledge/cut";
 import { everyItem as everyItemOf } from "@/lib/editingKnowledge/budgetChecks";
 import { P1, WS_A, WS_B, brandAPrefs, brandBPrefs, deps, pref, rolloutClient as rolloutFixture, stated } from "@/lib/editingKnowledge/testFixtures";
 import { DEFAULT_STYLE, captionEdgeDrawn } from "./style";
+import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
+import { DECISION_SOURCE } from "@/lib/editingDna/decisions";
 import type { AccountContext } from "./analysis";
 import type { Edl } from "./types";
 
@@ -128,7 +138,7 @@ beforeEach(() => {
   h.create.mockReset();
   h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
   h.deps = deps({ prefs: BRAND_A });
-  h.seen.length = 0; h.got.length = 0; patternScopes.length = 0; h.rollout = null;
+  h.seen.length = 0; h.got.length = 0; patternScopes.length = 0; h.rollout = null; h.personal = null; h.asked.length = 0;
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -169,6 +179,61 @@ describe("the cut functions with EDITING_KNOWLEDGE=1", () => {
     expect(saved(tables).emphasis).toBeUndefined();
     expect(h.seen[0].brief).toBeNull();
     expect(patternScopes).toEqual([SCOPE]);
+  });
+
+  describe("which style system governs the personal side of the cut (Phase 3)", () => {
+    const MINE = () => pref(WS_A, { ...stated, source: DECISION_SOURCE.added, category: "transitions", name: "TEST made in My Editing Style: cuts only", value: { transitions: { preferred: ["cut"], frequency: "minimal" } } });
+    const FONT = () => pref(WS_A, { ...stated, source: DECISION_SOURCE.added, category: "typography", name: "TEST made in My Editing Style: Anton", value: { typography: { font: { category: "display", weight: 400, match: "exact", supportedFontId: "anton" } } } });
+    const DNA = { governs: "dna" as const, reason: "The customer confirmed this brand's editing profile." };
+    const heldBack = (k: CutKnowledge | null) => k!.pkg.filtered.counts.filter((c) => c.inventory === "D62");
+
+    it("the existing behaviour, on both build paths: what was made in My Editing Style is not sent to the model and sets nothing, and the cut's record says it was held back", async () => {
+      h.deps = deps({ prefs: [MINE(), FONT()] });
+      const a = fakeDb();
+      await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      const b = fakeDb();
+      await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      expect(h.seen.map((x) => x.holdBack)).toEqual([HELD_UNTIL_CONFIRMED, HELD_UNTIL_CONFIRMED]);
+      for (const text of sentTexts()) expect(text).not.toContain("My Editing Style");
+      for (const k of h.got) expect(k ? heldBack(k) : [{ count: 2 }]).toMatchObject([{ count: 2 }]);
+      for (const t of [a.tables, b.tables]) expect(saved(t).style!.font).toBe(DEFAULT_STYLE.font);
+      // Decided once for each cut, for the cut's own owner and brand.
+      expect(h.asked.map((x) => x[1])).toEqual([{ ownerId: OWNER, wsId: WS_A }, { ownerId: OWNER, wsId: WS_A }]);
+    });
+
+    it("the confirmed profile governs, on both build paths: the same preferences are sent to the model and the confirmed font is set", async () => {
+      h.deps = deps({ prefs: [MINE(), FONT()] });
+      h.personal = DNA;
+      const a = fakeDb();
+      await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      const b = fakeDb();
+      await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      expect(h.seen.map((x) => x.holdBack)).toEqual([null, null]);
+      for (const text of sentTexts()) expect(text).toContain("TEST made in My Editing Style: cuts only");
+      for (const k of h.got) expect(heldBack(k)).toEqual([]);
+      for (const t of [a.tables, b.tables]) expect(saved(t).style!.font).toBe("anton");
+    });
+
+    it("the route's one decision is the build's: handed in, it is not asked again", async () => {
+      h.deps = deps({ prefs: [MINE()] });
+      const { client } = fakeDb();
+      await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE, personal: DNA } });
+      expect(h.asked).toEqual([]);
+      expect(h.seen[0].holdBack).toBeNull();
+      expect(sentTexts()[0]).toContain("TEST made in My Editing Style: cuts only");
+    });
+
+    it("a brand with nothing from My Editing Style gets the same cut under either: the same text to the model and the same saved cut", async () => {
+      const run = async (personal: typeof DNA | null) => {
+        h.create.mockClear(); h.personal = personal;
+        const { client, tables } = fakeDb();
+        await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+        return { text: sentTexts()[0], edl: saved(tables) };
+      };
+      const [legacy, dna] = [await run(null), await run(DNA)];
+      expect(dna.text).toBe(legacy.text);
+      expect({ ...dna.edl, id: undefined }).toEqual({ ...legacy.edl, id: undefined });
+    });
   });
 
   it("finding 1: SOCIA's style lines (the guide) are never the person's words", async () => {
