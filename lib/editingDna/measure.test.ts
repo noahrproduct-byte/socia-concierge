@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MEASURE_LIMITS, aspectOf, measurementsFrom } from "./measure";
+import { MEASURE_LIMITS, aspectOf, covers, measurementsFrom, wholeReading } from "./measure";
 import { measurements } from "./types";
 
 describe("a video's measured numbers", () => {
@@ -127,5 +127,73 @@ describe("a video's measured numbers", () => {
     expect(aspectOf(1080, 1350)).toBe("4:5");
     expect(aspectOf(1000, 1000)).toBe("1:1");
     expect(aspectOf(1000, 700)).toBe("10:7");
+  });
+});
+
+describe("a whole reading", () => {
+  const whole = { durationSec: 10, cutTimes: [3], cuts: 1, avgShotSec: 5, medianShotSec: 5, openingShotSec: 3, hasAudio: true, silenceShare: 0.2 };
+  it("holds the cuts and shot lengths to the end of the file and, unless there is no sound, the share of silence", () => {
+    expect(wholeReading(whole)).toBe(true);
+    expect(wholeReading({ ...whole, hasAudio: false, silenceShare: undefined })).toBe(true);
+    // The frame's size and rate are not part of it.
+    expect(wholeReading({ ...whole, width: undefined, fps: undefined })).toBe(true);
+  });
+  it("is not whole when any of them is missing or the scan was partial", () => {
+    expect(wholeReading({})).toBe(false);
+    expect(wholeReading({ ...whole, cuts: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, avgShotSec: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, cutScanSec: 4 })).toBe(false);
+    expect(wholeReading({ ...whole, silenceShare: undefined })).toBe(false);
+    expect(wholeReading({ ...whole, hasAudio: undefined, silenceShare: undefined })).toBe(false);
+    expect(wholeReading(measurementsFrom({ cutTimes: [1, 2] }).measurements)).toBe(false);
+    expect(wholeReading(measurementsFrom({ durationSec: 10, cutTimes: [3], hasAudio: false }).measurements)).toBe(true);
+  });
+});
+
+describe("where the picture ends", () => {
+  it("shot lengths are measured to the picture's own end, not to the file's stated length", () => {
+    // The file says 30.5 s; its picture ends at 30. The last shot is 7.5 s, not 8.
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 30.5, pictureSec: 30, cutTimes: [22.5] });
+    expect(m).toMatchObject({ cuts: 1, openingShotSec: 22.5, avgShotSec: 15, medianShotSec: 15 });
+    // Half a second is what an ordinary file's picture and length differ by: the reading is still of the whole video.
+    expect("cutScanSec" in m).toBe(false);
+    expect(limitations).toEqual([MEASURE_LIMITS.joins]);
+    expect(wholeReading({ ...m, hasAudio: false })).toBe(true);
+  });
+
+  it("a picture that stops well short of the stated length is measured as far as it goes and says so", () => {
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 30, pictureSec: 12, cutTimes: [4, 20] });
+    expect(m).toMatchObject({ cutTimes: [4], cuts: 1, cutScanSec: 12, avgShotSec: 6 });
+    expect(limitations).toContain(MEASURE_LIMITS.partial(12));
+    expect(wholeReading({ ...m, hasAudio: false })).toBe(false);
+  });
+
+  it("a slow frame rate changes nothing: the picture's end is the picture's end", () => {
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 20, pictureSec: 20, fps: 5, cutTimes: [] });
+    expect(m).toMatchObject({ cuts: 0, avgShotSec: 20, openingShotSec: 20 });
+    expect("cutScanSec" in m).toBe(false);
+    expect(limitations).toEqual([MEASURE_LIMITS.joins]);
+  });
+
+  it("with no stated length the cuts and shot lengths are of the picture, and the reading is partial", () => {
+    const { measurements: m } = measurementsFrom({ pictureSec: 9.96, cutTimes: [2.5, 6] });
+    expect(m).toMatchObject({ cuts: 2, cutScanSec: 9.96, openingShotSec: 2.5 });
+    expect("durationSec" in m).toBe(false);
+  });
+
+  it("a scan that stopped before the picture did counts only what it scanned", () => {
+    const { measurements: m } = measurementsFrom({ durationSec: 60, pictureSec: 60, scanSec: 30, cutTimes: [10, 40] });
+    expect(m).toMatchObject({ cutTimes: [10], cutScanSec: 30, avgShotSec: 15 });
+  });
+
+  it("covering a video allows half a second, or 2% of a long one, and no more", () => {
+    expect(covers(9.5, 10)).toBe(true);
+    expect(covers(9.49, 10)).toBe(false);
+    expect(covers(98, 100)).toBe(true);
+    expect(covers(97.9, 100)).toBe(false);
+    expect(covers(10, 10)).toBe(true);
+    expect(covers(11, 10)).toBe(true);
+    expect(covers(0.6, 1)).toBe(true);
+    expect(covers(0.4, 1)).toBe(false);
   });
 });

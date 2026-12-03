@@ -1,0 +1,250 @@
+// Reads one video's file and measures it (brief section 7), with the tools the
+// existing Reels read already uses: the ffmpeg shipped with the route
+// (lib/nicheScan/frames.ts), the scene filter's cut log (lib/videoStyle.ts
+// cutTimes) and the level of the sound (lib/audio/features.ts). No model is
+// asked anything, so reading a file costs compute and transfer only, which is
+// what the cost record holds: seconds of work and bytes fetched. Server only.
+//
+// What it measures: the content fingerprint, the length, the frame's size and
+// rate, where the picture cuts, and the share of the sound that is silence.
+// The length, the frame's size and its rate are what the file states about
+// itself, and are given whenever the file opens. Everything else is given
+// only when the tool finished without an error and what it read covers the
+// video: a file whose picture cannot be decoded to the end is refused; cuts
+// are given only when where the picture ends could be read from the file,
+// and shot lengths are measured to there; a picture that stops short of the
+// stated length by more than an ordinary file's does (./measure.ts covers)
+// makes the reading partial and says for how many seconds; a sound track
+// that does not cover the video gives no share of silence.
+//
+// Only MP4 and MOV files are read. They state their length apart from their
+// data, which is what lets a file cut off part way be told from a whole one;
+// a stream format (MPEG-TS and the like) cut off part way simply looks
+// shorter. Instagram serves MP4.
+//
+// One picture: the first video stream that is not a cover image. Its size
+// and rate are stated, it is the one scanned for cuts, and its packets say
+// where the picture ends. The first sound stream is the one listened to.
+// What it does not: whether someone speaks and whether music plays. The
+// existing estimates of those (lib/voiceRead.ts, lib/audio/features.ts
+// musicLikely) are likelihoods, not measurements, so they are not written
+// into the measured numbers here.
+//
+// Limits, all said in the reading itself when they bite: a file larger than
+// READ_LIMITS.maxBytes is not read; the scan and the listen each stop at their
+// time limit; sound longer than READ_LIMITS.listenMaxSec is not measured in part.
+
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { analyzeAudio } from "@/lib/audio/features";
+import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
+import { cutTimes } from "@/lib/videoStyle";
+import { fingerprintBytes } from "./fingerprint";
+import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
+import { packetsEnd, probeFrom } from "./probe";
+import type { ReadingInput } from "./store";
+import type { Cost, Measurements } from "./types";
+
+export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, listenMs: 30_000, listenMaxSec: 300, rate: 16_000 } as const;
+
+export const READ_NOTES = {
+  noSound: "The file has no sound track.",
+  soundNotRead: "The sound could not be read, so nothing about it was measured.",
+  soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence was measured.`,
+  soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence was measured.`,
+  noLengthForSound: "The video's length is not known, so no share of silence was measured.",
+  scanStopped: "The scan of the picture did not finish in time, so no cut or shot length was measured.",
+  extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
+  noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
+} as const;
+
+/** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
+export const READER_VERSION = 1;
+
+export type FileReading = {
+  /** As ./measure.ts wholeReading says of the measurements: completed, or partial when something this reader measures is missing. */
+  status: "completed" | "partial";
+  fingerprint: string;
+  measurements: Measurements;
+  limitations: string[];
+  /** What SOCIA really had of the file. */
+  had: { footage: boolean; audio: boolean };
+  /** Measured, never estimated: wall-clock seconds of work and bytes fetched. */
+  cost: Cost;
+};
+
+/** A file that was not read, why, and what the try cost (seconds of work, bytes fetched before it stopped). */
+export type ReadFailure = { ok: false; reason: "not_allowed" | "no_ffmpeg" | "fetch_failed" | "too_large" | "not_a_video" | "unsupported" | "undecodable" | "read_failed"; detail: string; cost: Cost };
+export type ReadResult = { ok: true; data: FileReading } | ReadFailure;
+
+/** What one run of the tool gave: its output, its log, its exit code (0 for a clean finish; null when it was stopped or could not be run at all), and whether it was stopped (time or size). */
+export type Ran = { out: Buffer; err: string; code: number | null; stopped: boolean };
+
+export type ReadDeps = {
+  /** Which addresses may be fetched; null refuses. Default: Instagram's and Facebook's media hosts (lib/nicheScan/frames.ts readableVideo). A caller that passes its own takes that decision on itself. */
+  allowed?: (url: string) => URL | null;
+  fetchImpl?: typeof fetch;
+  /** The ffmpeg binary; default the one shipped with the route. */
+  bin?: string | null;
+  now?: () => number;
+  /** Runs the tool; default the real one. For tests of what happens when it fails or is stopped part way. */
+  exec?: (bin: string, args: string[], timeout: number, maxBuffer: number) => Promise<Ran>;
+  /** Tighter limits than READ_LIMITS, for a caller with less time or room. */
+  limits?: Partial<Record<Exclude<keyof typeof READ_LIMITS, "rate">, number>>;
+};
+
+const run = (bin: string, args: string[], timeout: number, maxBuffer: number) =>
+  new Promise<Ran>((resolve) => {
+    execFile(bin, args, { encoding: "buffer", timeout, maxBuffer }, (error, stdout, stderr) => {
+      const e = error as (Error & { killed?: boolean; code?: unknown }) | null;
+      const stopped = Boolean(e && (e.killed || e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"));
+      resolve({ out: stdout as Buffer, err: String(stderr ?? ""), code: e ? (typeof e.code === "number" ? e.code : null) : 0, stopped });
+    });
+  });
+
+/** The body and how many bytes arrived; `bytes` is null as soon as it passes `max`: an oversized file is never held whole. */
+async function bodyUpTo(res: Response, max: number): Promise<{ bytes: Uint8Array | null; fetched: number }> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > max) { await res.body?.cancel().catch(() => undefined); return { bytes: null, fetched: 0 }; }
+  const reader = res.body?.getReader();
+  if (!reader) { const all = new Uint8Array(await res.arrayBuffer()); return { bytes: all.byteLength > max ? null : all, fetched: all.byteLength }; }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) { await reader.cancel().catch(() => undefined); return { bytes: null, fetched: total }; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return { bytes: all, fetched: total };
+}
+
+/**
+ * Fetches a video file and measures it. The file is kept only for the length
+ * of this call, in a private temporary folder that is removed before it
+ * returns, whatever happens. Never throws.
+ */
+export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<ReadResult> {
+  const now = deps.now ?? Date.now;
+  const exec = deps.exec ?? run;
+  // A caller can only tighten: a limit that is larger than the reader's own, or not a positive number, is ignored.
+  const L: Record<keyof typeof READ_LIMITS, number> = { ...READ_LIMITS };
+  for (const [k, v] of Object.entries(deps.limits ?? {}) as [Exclude<keyof typeof READ_LIMITS, "rate">, number][]) if (k in READ_LIMITS && k !== ("rate" as string) && typeof v === "number" && v > 0 && v < READ_LIMITS[k]) L[k] = v;
+  const started = now();
+  let fetched = 0;
+  const cost = (): Cost => ({ seconds: Math.max(0, Math.round((now() - started) / 10) / 100), ...(fetched > 0 ? { bytes: fetched } : {}) });
+  const fail = (reason: ReadFailure["reason"], detail: string): ReadFailure => ({ ok: false, reason, detail, cost: cost() });
+
+  const target = (deps.allowed ?? readableVideo)(url);
+  if (!target) return fail("not_allowed", "SOCIA may not fetch a file from this address.");
+  const bin = deps.bin === undefined ? await ffmpeg() : deps.bin;
+  if (!bin) return fail("no_ffmpeg", "The tool that reads video files is not available here.");
+
+  let bytes: Uint8Array | null;
+  try {
+    // A redirect is refused, so the file comes from the address that was checked and no other.
+    const res = await (deps.fetchImpl ?? fetch)(target, { signal: AbortSignal.timeout(L.fetchMs), redirect: "error" });
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return fail("fetch_failed", `The file could not be fetched (status ${res.status}).`); }
+    const body = await bodyUpTo(res, L.maxBytes);
+    fetched = body.fetched;
+    bytes = body.bytes;
+  } catch {
+    return fail("fetch_failed", "The file could not be fetched.");
+  }
+  if (!bytes) return fail("too_large", `The file is larger than ${Math.round(L.maxBytes / 1_000_000)} MB, which is the most SOCIA reads.`);
+  if (!bytes.byteLength) return fail("fetch_failed", "The file came back empty.");
+
+  let dir: string | null = null;
+  let file = "";
+  try {
+    dir = await mkdtemp(join(tmpdir(), "dna-read-"));
+    file = join(dir, "video");
+    await writeFile(file, bytes);
+  } catch {
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    return fail("read_failed", "The file could not be kept for reading.");
+  }
+  try {
+    const limitations: string[] = [];
+
+    // What the file says about itself. (Given no output to write, the tool prints this and ends; its exit status says nothing here.)
+    const opened = await exec(bin, ["-hide_banner", "-nostdin", "-i", file], L.extentMs, 5_000_000);
+    if (opened.stopped) return fail("read_failed", "The file could not be opened in time.");
+    if (opened.code === null) return fail("read_failed", "The tool that reads video files could not be run.");
+    const probe = probeFrom(opened.err);
+    if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
+    if (!probe.formats.some((f) => f === "mp4" || f === "mov")) return fail("unsupported", "Only MP4 and MOV files are read. Other kinds do not let a whole file be told from one cut off part way.");
+    const picture = `0:${probe.videoIndex}`;
+
+    // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure
+    // instead of being skipped over.
+    const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-map", picture, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
+    // The picture could not be decoded to the end: nothing is said about a picture SOCIA did not see whole.
+    if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
+
+    const raw: RawMeasure = { durationSec: probe.durationSec, width: probe.width, height: probe.height, fps: probe.fps, cutTimes: null, hasAudio: probe.hasAudio };
+    if (scan.stopped) limitations.push(READ_NOTES.scanStopped);
+    else {
+      // Where the picture really ends, from the same stream's packets, without decoding. The cuts are kept only when
+      // that could be read, and shot lengths are measured to there, not to the file's stated length.
+      const packets = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-i", file, "-map", picture, "-c", "copy", "-f", "framecrc", "-"], L.extentMs, 30_000_000);
+      const pictureSec = packets.code === 0 ? packetsEnd(packets.out.toString("latin1")) : null;
+      if (pictureSec == null) limitations.push(READ_NOTES.extentUnknown);
+      else {
+        raw.cutTimes = cutTimes(scan.err);
+        raw.pictureSec = pictureSec;
+      }
+    }
+
+    let heard = false;
+    if (probe.hasAudio) {
+      const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(L.listenMaxSec), "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(L.rate), "-f", "f32le", "pipe:1"], L.listenMs, L.listenMaxSec * L.rate * 4 + 1_000_000);
+      const n = Math.floor(pcm.out.length / 4);
+      const seconds = Math.round((n / L.rate) * 100) / 100;
+      // Anything but a clean finish: an error, or stopped for time or size (which leaves no exit code).
+      if (pcm.code !== 0) limitations.push(READ_NOTES.soundNotRead);
+      else {
+        heard = true;
+        // The share is of sound that covers the video, or it is not given: a share over part of the video is not the video's.
+        if (probe.durationSec == null) limitations.push(READ_NOTES.noLengthForSound);
+        else if (probe.durationSec > L.listenMaxSec) limitations.push(READ_NOTES.soundTooLong(L.listenMaxSec));
+        else if (!covers(seconds, probe.durationSec)) limitations.push(READ_NOTES.soundShort(seconds, Math.round(probe.durationSec * 100) / 100));
+        else {
+          // Copied so the samples start on a 4-byte boundary.
+          const samples = new Float32Array(pcm.out.buffer.slice(pcm.out.byteOffset, pcm.out.byteOffset + n * 4));
+          const audible = analyzeAudio(samples, L.rate).audibleRatio;
+          if (Number.isFinite(audible)) raw.silenceShare = Math.min(1, Math.max(0, 1 - audible));
+        }
+      }
+    } else if (probe.hasAudio === false) limitations.push(READ_NOTES.noSound);
+
+    const measured = measurementsFrom(raw);
+    limitations.push(...measured.limitations, READ_NOTES.noSpeechOrMusic);
+    return {
+      ok: true,
+      data: {
+        status: wholeReading(measured.measurements) ? "completed" : "partial",
+        fingerprint: fingerprintBytes(bytes),
+        measurements: measured.measurements,
+        limitations: Array.from(new Set(limitations)),
+        had: { footage: true, audio: heard },
+        cost: cost(),
+      },
+    };
+  } catch {
+    return fail("read_failed", "The file could not be read.");
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** A reading as the store keeps it (./store.ts saveReading). `at` is when the file was read. Pure. */
+export function readingInput(r: FileReading, at: string): ReadingInput {
+  return { status: r.status, fingerprint: r.fingerprint, had: r.had, measurements: r.measurements, limitations: r.limitations, cost: r.cost, analysisVersion: READER_VERSION, at };
+}

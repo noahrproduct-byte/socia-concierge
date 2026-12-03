@@ -13,7 +13,7 @@ const reel = (i: number, over: Record<string, unknown> = {}) => ({
 });
 const account = (n = 30) => Array.from({ length: n }, (_, i) => reel(i));
 const src = (over: Partial<SampleSources> = {}): SampleSources => ({ instagram: { media: account(), collectedAt: SYNCED }, existing: [], ...over });
-const existing = (ref: string, over: Partial<SampleSources["existing"][number]> = {}): SampleSources["existing"][number] => ({ origin: "connected", sourceRef: ref, fingerprint: null, sampleReasons: [], excludedAt: null, format: null, formatBasis: "unknown", ...over });
+const existing = (ref: string, over: Partial<SampleSources["existing"][number]> = {}): SampleSources["existing"][number] => ({ origin: "connected", platform: "instagram", sourceRef: ref, fingerprint: null, sampleReasons: [], excludedAt: null, format: null, formatBasis: "unknown", ...over });
 
 describe("the rows SOCIA will study", () => {
   it("lists one valid row per chosen video, holding only what is known before a file is opened", () => {
@@ -94,23 +94,49 @@ describe("the numbers on a planned row", () => {
 });
 
 describe("a row is one post", () => {
-  it("an id two platforms both use is taken once, from the first that offered it, and never put together from both", () => {
+  it("an id two platforms both use is taken once, the other post is left out by name, and never put together from both", () => {
     const yt = { platform: "youtube" as const, collectedAt: "2026-10-01T00:00:00.000Z", posts: [{ id: "TEST-000", views: 77, publishedAt: "2020-01-01T00:00:00.000Z", permalink: "https://www.youtube.com/shorts/TEST" }, { id: "TEST-y1", views: 5 }] };
     const p = planSample(src({ instagram: { media: account(3), collectedAt: SYNCED }, published: [yt] }));
     const row = p.videos.find((v) => v.sourceRef === "TEST-000")!;
     expect(p.videos.filter((v) => v.sourceRef === "TEST-000")).toHaveLength(1);
     expect([row.platform, row.publishedAt, row.permalink, row.metrics, row.metricsAt]).toEqual(["instagram", day(0), "https://www.instagram.com/reel/TEST0/", { views: 1000, likes: 40, comments: 3 }, SYNCED]);
-    // Both platforms' offers are still counted as offered.
+    // Both platforms' offers are counted as offered, and the one left out is named: no post goes missing without a reason.
     expect(p.retrieved).toEqual({ instagram: 3, youtube: 2 });
     expect(p.sample.considered).toBe(4);
-    // Between two platforms that give no file, the one listed first has it.
+    expect(p.sharedIds).toEqual([{ ref: "TEST-000", kept: "instagram", leftOut: "youtube" }]);
+    expect(p.sample.notes).toContain("1 post was left out because a post on another platform has the same id, and a brand's videos are told apart by that id (TEST-000 on youtube).");
+    expect(planSample(src()).sharedIds).toEqual([]);
+    expect(planSample(src()).sample.notes.join(" ")).not.toMatch(/same id/);
+    // Between two platforms that give no file, which one keeps the id does not depend on the order they are passed in.
     const fb = { platform: "facebook" as const, collectedAt: SYNCED, posts: [{ id: "TEST-y1", interactions: 9, permalink: "https://www.facebook.com/TEST" }] };
-    const two = planSample({ instagram: null, existing: [], published: [yt, fb] });
-    const shared = two.videos.find((v) => v.sourceRef === "TEST-y1")!;
+    const one = planSample({ instagram: null, existing: [], published: [yt, fb] });
+    const other = planSample({ instagram: null, existing: [], published: [fb, yt] });
+    expect(other).toEqual(one);
+    const shared = one.videos.find((v) => v.sourceRef === "TEST-y1")!;
     expect([shared.platform, shared.metrics, shared.permalink]).toEqual(["youtube", { views: 5 }, null]);
-    // And the other way round, the other platform has it, with its own details and nothing of the first's.
-    const turned = planSample({ instagram: null, existing: [], published: [fb, yt] }).videos.find((v) => v.sourceRef === "TEST-y1")!;
-    expect([turned.platform, turned.metrics, turned.permalink, turned.limitations]).toEqual(["facebook", {}, "https://www.facebook.com/TEST", []]);
+    expect(one.sharedIds).toEqual([{ ref: "TEST-y1", kept: "youtube", leftOut: "facebook" }]);
+  });
+
+  it("an id the brand already has a row for stays with that row's platform, from one plan to the next", () => {
+    // A TikTok post was listed earlier under this id. Instagram now offers a post with the same id.
+    const stored = existing("TEST-000", { platform: "tiktok" });
+    const p = planSample(src({ instagram: { media: account(3), collectedAt: SYNCED }, existing: [stored] }));
+    expect(p.videos.some((v) => v.sourceRef === "TEST-000")).toBe(false);
+    expect(p.sharedIds).toEqual([{ ref: "TEST-000", kept: "tiktok", leftOut: "instagram" }]);
+    expect(p.sample.notes.join(" ")).toMatch(/1 post was left out because a post on another platform has the same id.*\(TEST-000 on instagram\)/);
+    // When TikTok offers it too, the id is TikTok's post: it is the one considered (and left out here only for having no file).
+    const tiktok = { platform: "tiktok" as const, collectedAt: SYNCED, posts: [{ id: "TEST-000", views: 9 }] };
+    const both = planSample(src({ instagram: { media: account(3), collectedAt: SYNCED }, existing: [stored], published: [tiktok] }));
+    expect(both.videos.some((v) => v.sourceRef === "TEST-000")).toBe(false);
+    expect(both.sample.skipped.find((x) => x.ref === "TEST-000")?.reason).toBe(SKIP.noFile);
+    expect(both.sharedIds).toEqual([{ ref: "TEST-000", kept: "tiktok", leftOut: "instagram" }]);
+    // And with nothing else to watch, TikTok's post is listed, as TikTok's.
+    const alone = planSample({ instagram: null, existing: [stored], published: [tiktok, { platform: "youtube", collectedAt: SYNCED, posts: [{ id: "TEST-000", views: 500 }] }] });
+    const row = alone.videos.find((v) => v.sourceRef === "TEST-000")!;
+    expect([row.platform, row.metrics, alone.sharedIds]).toEqual(["tiktok", { views: 9 }, [{ ref: "TEST-000", kept: "tiktok", leftOut: "youtube" }]]);
+    // An upload or a reference with that id decides nothing about connected posts.
+    const upload = planSample(src({ instagram: { media: account(3), collectedAt: SYNCED }, existing: [existing("TEST-000", { origin: "own_upload", platform: null })] }));
+    expect(upload.videos.find((v) => v.sourceRef === "TEST-000")?.platform).toBe("instagram");
   });
 
   it("a class that came from a number the row does not keep says so", () => {

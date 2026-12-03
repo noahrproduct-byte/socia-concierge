@@ -22,11 +22,13 @@ export type RawMeasure = {
   fps?: number | null;
   /** Where the picture changes, seconds from the start; null when the picture could not be scanned. */
   cutTimes?: number[] | null;
-  /** How many seconds from the start the cut scan covered; absent = the whole file. */
+  /** How many seconds from the start the cut scan covered; absent = the whole picture. */
   scanSec?: number | null;
+  /** Where the picture in the file ends, seconds, when that was read from the file itself; absent = taken to be the file's length. Shot lengths are measured to here. */
+  pictureSec?: number | null;
   /** Whether the file has a sound track; null when unknown. */
   hasAudio?: boolean | null;
-  /** Share of the length with speech, silence; null when not measured. */
+  /** Share of the video with speech, with silence; null unless measured over sound that covers the video's length (see `covers`). */
   speechShare?: number | null;
   silenceShare?: number | null;
   musicPresent?: boolean | null;
@@ -44,6 +46,15 @@ export const MEASURE_LIMITS = {
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
 const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000 } as const;
+
+/**
+ * Whether a track that runs for `have` seconds covers a video of `length`
+ * seconds: it may stop short by half a second, or by 2% of a long video, which
+ * is what an ordinary file's sound and picture differ by. Used to call a
+ * reading whole; never to make a number: lengths are always measured to where
+ * the track really ends. Pure.
+ */
+export const covers = (have: number, length: number): boolean => have >= length - Math.max(0.5, length * 0.02);
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pos = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -63,7 +74,8 @@ export function aspectOf(width: number, height: number): string {
 /**
  * The measurements of one video, and what could not be measured, in words.
  * Shot numbers come from the scanned part only: the last shot ends where the
- * scan ended, which is the end of the video only when the whole file was scanned.
+ * picture ends (`pictureSec` when it was read from the file, else the stated
+ * length), or where the scan stopped if that was sooner.
  * Never throws: a file that reports something outside what SOCIA records (a
  * container's nominal 1000 frames a second, a frame larger than any real one)
  * loses that one number, with the reason, and keeps the rest.
@@ -95,7 +107,10 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
   const scannedNothing = typeof raw.scanSec === "number" && !(raw.scanSec > 0);
   if (raw.cutTimes && !scannedNothing) {
     const scan = pos(raw.scanSec) && raw.scanSec <= MAX.seconds ? raw.scanSec : null;
-    const scanned = scan != null ? (duration != null ? Math.min(scan, duration) : scan) : duration;
+    // Where the picture ends: read from the file when it was, else the file's stated length.
+    const picture = pos(raw.pictureSec) && raw.pictureSec <= MAX.seconds ? raw.pictureSec : null;
+    const pictureEnd = picture ?? duration;
+    const scanned = scan != null ? (pictureEnd != null ? Math.min(scan, pictureEnd) : scan) : pictureEnd;
     // Rounded first, then kept only strictly inside the scanned part: a cut that rounds onto the start or the end is not a cut.
     const end = scanned != null ? r2(scanned) : null;
     const within = (t: number) => t > 0 && t <= MAX.seconds && (end == null || t < end);
@@ -111,7 +126,9 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
         m.medianShotSec = r2(sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
         m.openingShotSec = shots[0];
       }
-      const partial = duration == null || r2(scanned) < duration;
+      // Not the whole video: its length is not stated, the scan stopped before the picture did, or the picture
+      // itself stops short of the stated length by more than an ordinary file's does.
+      const partial = duration == null || r2(scanned) < r2(pictureEnd ?? scanned) || (picture != null && !covers(picture, duration));
       if (partial) { m.cutScanSec = r2(scanned); limitations.push(MEASURE_LIMITS.partial(r2(scanned))); }
     } else limitations.push(MEASURE_LIMITS.noLength);
     limitations.push(MEASURE_LIMITS.joins);
@@ -127,4 +144,17 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
   // The store's schema has the last word. Whatever it would refuse is not kept, and the caller is told, not thrown at.
   const checked = measurements.safeParse(m);
   return checked.success ? { measurements: checked.data, limitations } : { measurements: {}, limitations: [...limitations, MEASURE_LIMITS.unrecorded] };
+}
+
+/**
+ * Whether a reading holds everything a file reading measures, over the whole
+ * video: the cuts and the shot lengths to the end of the file (so the length
+ * was known and the scan was not partial), and, unless the file has no sound
+ * track, the share of silence. The frame's size and rate are not part of it:
+ * a file may not state them. Anything less is a partial reading. Pure.
+ */
+export function wholeReading(m: Measurements): boolean {
+  const picture = m.cuts != null && m.avgShotSec != null && m.cutScanSec == null;
+  const sound = m.hasAudio === false || (m.hasAudio === true && m.silenceShare != null);
+  return picture && sound;
 }

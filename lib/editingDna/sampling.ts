@@ -210,14 +210,14 @@ export function sampleVideos(all: SampleCandidate[], config: Partial<SamplingCon
   const base = (c: SampleCandidate): Baseline | null => { const g = groupOf(c); return g ? baselines[g] ?? null : null; };
   const klass = (c: SampleCandidate): PerformanceClass => performanceOf(c.metric, base(c), cfg);
   // Why some or all videos are not called better or worse than usual, said exactly.
+  const noNumber = pool.some((c) => groupOf(c) == null);
   const why = [
     ...(tooFew ? [`fewer than ${MIN_SAMPLE} of them share a platform and a kind of number`] : []),
     ...(zero ? ["the usual on their platform is zero"] : []),
+    ...(noNumber ? ["they came with no number to compare"] : []),
   ].join(", or ");
   if (pool.length && !Object.keys(baselines).length) {
-    notes.push(why
-      ? `None of these videos is called better or worse than usual: ${why}.`
-      : "None of these videos is called better or worse than usual: none came with a number to compare.");
+    notes.push(`None of these videos is called better or worse than usual: ${why}.`);
   } else if (why) {
     notes.push(`Some of these videos are not called better or worse than usual: ${why}.`);
   }

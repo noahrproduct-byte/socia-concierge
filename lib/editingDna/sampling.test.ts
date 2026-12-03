@@ -106,6 +106,14 @@ describe("videos that did well are at most a third of the sample", () => {
     expect(s.notes.join(" ")).toMatch(/6 of the 12 videos in this sample did better than usual, more than the usual limit of 4, because there was no other video left to study\./);
   });
 
+  it("when both a small account and favourites take the sample past the limit, the note names both", () => {
+    const small = twoPeaks().slice(0, 12).map((v, i) => (i === 1 ? { ...v, favorite: true } : v));
+    expect(sampleVideos(small).notes.join(" ")).toMatch(/6 of the 12 videos in this sample did better than usual, more than the usual limit of 4, because there was no other video left to study or the customer marked them as favourites\./);
+    // With no favourite among those that did well, favourites are not named.
+    const plain = twoPeaks().slice(0, 12).map((v, i) => (i === 0 ? { ...v, favorite: true } : v));
+    expect(sampleVideos(plain).notes.join(" ")).toMatch(/because there was no other video left to study\./);
+  });
+
   it("the customer's favourites are taken whatever they did, count towards the limit, and the sample says when they pass it", () => {
     const all = twoPeaks().map((v, i) => (i % 2 && i < 16 ? { ...v, favorite: true } : v));
     const s = sampleVideos(all);
@@ -351,7 +359,8 @@ describe("thin evidence is said to be thin", () => {
     expect(s.baselines).toEqual({});
     expect(s.chosen.every((x) => x.performance === "unknown")).toBe(true);
     expect(withReason(s, "high_performing")).toHaveLength(0);
-    expect(s.notes).toContain("None of these videos is called better or worse than usual: fewer than 5 of them share a platform and a kind of number.");
+    expect(s.notes).toContain("None of these videos is called better or worse than usual: fewer than 5 of them share a platform and a kind of number, or they came with no number to compare.");
+    expect(sampleVideos([c(1), c(2), c(3)]).notes).toContain("None of these videos is called better or worse than usual: fewer than 5 of them share a platform and a kind of number.");
   });
 
   it("when the usual is zero the note says zero, not too few", () => {
@@ -370,7 +379,9 @@ describe("thin evidence is said to be thin", () => {
     expect(sampleVideos([...zeroes, lone, ...withUsual]).notes).toContain("Some of these videos are not called better or worse than usual: fewer than 5 of them share a platform and a kind of number, or the usual on their platform is zero.");
     expect(sampleVideos([...zeroes, ...withUsual]).notes).toContain("Some of these videos are not called better or worse than usual: the usual on their platform is zero.");
     const none = Array.from({ length: 6 }, (_, i) => c(i, { metric: null, metricKind: null }));
-    expect(sampleVideos(none).notes).toContain("None of these videos is called better or worse than usual: none came with a number to compare.");
+    expect(sampleVideos(none).notes).toContain("None of these videos is called better or worse than usual: they came with no number to compare.");
+    // Videos with no number beside a platform that has a usual are named too.
+    expect(sampleVideos([...withUsual, ...none.map((v) => ({ ...v, hasFile: false }))]).notes).toContain("Some of these videos are not called better or worse than usual: they came with no number to compare.");
     expect(sampleVideos(account()).notes.join(" ")).not.toMatch(/better or worse than usual/);
   });
 

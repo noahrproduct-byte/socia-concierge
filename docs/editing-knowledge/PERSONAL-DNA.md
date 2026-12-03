@@ -216,7 +216,9 @@ numbers on a row are dated by when they were read from the platform (the Instagr
 the plan is made; with no such date they are not kept and the row says so. The customer's marks are read from the
 brand's stored rows: a favourite, an exclusion (by file, as the evidence is counted, so an excluded upload also
 keeps out the post that holds the same file), and a kind the customer set on a video. An id that two platforms
-both use is taken once, from the first platform that offered it, so a row is never put together from two posts. A
+both use is taken once: by the platform the brand's stored row for that id already has, else in a fixed order of
+platforms whatever order they are passed in. The post left out is named, and the store refuses to refresh a row
+with another platform's post, so a row is not put together from two posts in one plan or across plans. A
 row's class against its platform's usual can come from a number the row does not keep (a platform's total of
 interactions, or numbers with no date); the row then says so.
 
@@ -255,14 +257,89 @@ Known limits of this part:
   writes with the routes; until then nothing in the product sets a mark.
 - A brand with more than 10,000 rows can be confirmed only on a preference the customer chose, because its videos
   cannot be read.
-- A video is taken to have a readable file when Instagram gave a link on its own hosts. Such a link can have
+- A video is taken to have a readable file when Instagram gave a link on its media hosts (`cdninstagram.com`, `fbcdn.net`). Such a link can have
   expired; that is found only when the file is fetched.
-- Posts are told apart by their own id within a brand. Two platforms using the same id for different posts would
-  be read as one; the ids in use today do not overlap.
+- Posts are told apart by their own id within a brand. When two platforms use the same id for different posts, one
+  keeps it: the platform of the row the brand already has for that id, else the first of Instagram, TikTok,
+  YouTube, Facebook. The other post is left out and named in the sample's notes (the first five by name), though
+  not in the record kept on the profile. The store refuses to refresh a row with a post from another platform.
+  The ids in use today do not overlap.
 - Style variety is not sampled: nothing measures a video's style before it is studied.
+
+## Reading a video's file
+
+`lib/editingDna/readFile.ts` fetches one video's file and measures it, with the tools the existing Reels read
+already uses. No model is asked anything.
+
+- Fetched only from an address it may read: by default Instagram's and Facebook's media hosts (`cdninstagram.com`
+  and `fbcdn.net`, `lib/nicheScan/frames.ts`). No redirect is followed. At most 40 MB, never held whole when
+  larger. The file lives in a private temporary folder for the length of the call and is removed before it returns.
+- Only MP4 and MOV files are read. They state their length apart from their data, which is what lets a file cut
+  off part way be told from a whole one; a stream format cut off part way would only look shorter, so it is
+  refused. Instagram serves MP4.
+- One picture is read: the first video stream that is not a cover image. Its size and rate are the ones stated, it
+  is the one scanned for cuts, and its packets say where the picture ends. The first sound stream is the one
+  listened to.
+- What the file states about itself is given whenever the file opens: its length, and the frame's size and rate (a
+  file stored sideways is given as it is shown).
+- Everything else is given only when the tool finished cleanly and what it read covers the video:
+  - A file whose picture cannot be decoded to the end (damaged, or cut off part way) is refused. Nothing is said
+    about a picture SOCIA did not see whole.
+  - Where the picture ends is read from its packets in a separate pass, to the frame. Cuts are given only when that
+    could be read, and shot lengths are measured to there, not to the file's stated length.
+  - "Covers the video" means stopping short of the stated length by no more than half a second, or 2% of a long
+    video, which is what an ordinary file's sound and picture differ by. That decides only whether a reading is
+    called whole; it never makes a number.
+  - A picture that stops short by more than that makes the reading partial, and the reading says for how many
+    seconds the shot lengths were measured.
+  - The share of silence needs the video's stated length and sound that covers it. Sound that stops short, a video
+    longer than 300 seconds, sound that failed or was stopped, or a video of unknown length gives no share, with
+    the reason.
+  - A scan of the picture that does not finish in 60 seconds gives no cuts.
+- Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
+  so they are not written into the measured numbers. Every reading says so.
+- A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
+  file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
+  frame's size and rate are not part of that: a file may not state them. The store refuses `completed` for a
+  reading that is not whole.
+- A file that cannot be fetched, is too large, is not MP4 or MOV, holds no picture or cannot be decoded is a plain
+  refusal with its reason and with what the try cost. So is a tool that cannot be run. Nothing throws.
+- What it cost is measured, not estimated: seconds of work and bytes fetched. No dollar figure is made from them.
+
+The fingerprint is worked out exactly as the browser works it out for an upload (`lib/editingDna/fingerprint.ts`,
+held against the browser's function in a test), so the same file reached as an Instagram post and as an upload is
+recognised as one file.
+
+`saveReading` in the store keeps a reading on the row the video already has. It writes the analysis status and
+version, when the file was read, the fingerprint, what SOCIA had of the file, the measurements, what could not be
+measured, and the cost, added to the row's own. The customer's marks, the kind, the sample's reasons and the
+post's numbers stay. Characteristics and observations already on the row stay only when the row already holds
+this very file's fingerprint. If it holds another, or none, they are cleared, because they describe something
+this reading did not see. It writes only if the row is still the version it read, trying four times, so a mark set
+while a file is being read is kept and a cost is never counted twice. `saveReadFailure` records a file that could
+not be read. A row that was already read keeps its reading, and the cost of the failed try is still added.
+
+A row's limitations have two authors. The listing writes its own notes about the post's numbers; a reading writes
+what it could not measure. Each replaces only its own. A listing writes nothing else there, on a new row or an old
+one, and its notes only on a row that holds no numbers. Which note is not taken on trust: a class with no numbers
+behind it on the row always carries one, and a row with no class carries none about a class. A post's numbers, their date, its class against its
+platform's usual and those notes go together: a listing that brings numbers replaces all of them; one that brings
+none leaves a row that holds numbers exactly as it was, so a class is never re-drawn from numbers that are not on
+the row beside numbers that are.
+
+Known limits of this part:
+
+- It has never read a real Instagram file. The tests read clips made from test patterns with the same ffmpeg the
+  product ships.
+- No job runs it and no route ships ffmpeg for it yet (`next.config.mjs` lists the routes that do), so nothing in
+  the product calls it.
+- Uploads are not read: there is no upload route for a brand's own videos or references yet.
+- The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
+  size with a slightly different threshold. The two can count cuts differently for the same file.
 
 ## Not built yet
 
-The analysis job, pattern aggregation, the confidence rule for one brand's own videos, format-specific
-preferences, the routes and the screen, the editor integration, and feedback recording. The acceptance tracker
+The analysis job that runs the reading over a sample with real progress, anything a model describes or interprets,
+pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
+the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.
