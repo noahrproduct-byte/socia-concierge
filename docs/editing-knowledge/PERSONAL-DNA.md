@@ -560,11 +560,23 @@ That is how Phase 2 was built, and this change does not touch it.
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
 font that is not one of the editor's), and says so on the cut.
 
-These marks are of a path. A rule sets a cut only from a preference the customer stated or confirmed
-(`personalize.ts`), so the mark of one preference or one pattern also depends on who holds the value
-(`supportFor`): at a path with a rule, what SOCIA observed or inferred, what the customer rejected and a measured
-pattern are marked editor only, each with its own reason in words, and one project's instruction keeps the rule's
-mark with "on that project's cuts only". Away from a rule's path the mark is the path's own.
+These marks are of a path. A rule sets a cut only from a preference the customer stated or confirmed, for the
+brand or for one project (`personalize.ts`), so the mark of one preference or one pattern also depends on who
+holds the value (`supportFor`):
+
+- At a path with a rule, what SOCIA observed or inferred, what the customer rejected and a measured pattern are
+  marked editor only, each with its own reason in words.
+- One project's instruction keeps the path's mark and says, at every path, that it is that project's only: "set
+  on that project's cuts only" where a rule sets the path, "read for that project's cuts only" elsewhere.
+- Otherwise the mark is the path's own.
+
+A rejection sets nothing. On a cut it applies to (one made for a format or platform decides a path only on
+cuts known to be for it: `README.md`, the format filters), the editing model is told to avoid the value, and a source of the same or lower priority that says the
+same thing is not used. The second review of this part found one case where that was false in Phase 2's rules:
+with "no text background" stated, an outline the customer had rejected was read as an outline they had confirmed
+whenever the rejection was all that was left at the path, and the outline was switched on. Fixed here in
+`personalize.ts`: a path decided by a rejection (`conflicts.ts` `decidedByRejection`) is never read as a value
+and is skipped with its own reason. A test holds this at every path a rule sets or reads.
 
 Editor only and not recorded are not personalisation. A preference at either mark can reach the editing model as
 knowledge; no editor setting is made from it. The brief's words: "Do not treat adding a brand description to a
@@ -728,7 +740,7 @@ What is shown:
   as set by rule: it is not a preference and reaches no cut.
 - The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
   customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
-  editor does with each part of it today as that preference: only what the customer stated is marked as set by
+  editor does with each part of it today as that preference: only what the customer stated, for the brand or for one project, is marked as set by
   rule, and one project's instruction says it is set on that project's cuts only.
 
 What is left out: what a run cost, who owns a row, who took a video out, a file's fingerprint, row versions, a

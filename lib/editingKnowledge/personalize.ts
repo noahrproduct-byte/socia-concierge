@@ -29,7 +29,7 @@ import { pickEmphasis } from "@/lib/studioClips/emphasis";
 import { CAPTION_STYLES, FONTS, captionEdgeDrawn, captionStyle, isCaptionStyleId, sanitizeStyle, type EdlStyle, type FontId, type TextBox } from "@/lib/studioClips/style";
 import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { CAPABILITIES, type CapabilityId } from "./capabilities";
-import { rankIndex } from "./conflicts";
+import { decidedByRejection, rankIndex } from "./conflicts";
 import { BRAND_CAPTION_EDGE_ID, BRAND_TEXT_ID } from "./existingStyle";
 import type { ConflictRank, EditingContextPackage, Provenance, StyleDecision } from "./types";
 
@@ -91,10 +91,12 @@ const fontLabel = (id: FontId): string => FONTS.find((f) => f.id === id)?.label 
 const captionStyleLabel = (id: string): string => CAPTION_STYLES.find((c) => c.id === id)?.label ?? id;
 // "plain" (added on main by PR #439) is set only by an explicit "no shadow" (typography.shadow), never by a background; its label is the Style tab's.
 export const TEXT_BOX_LABEL: Record<TextBox, string> = { none: "Soft shadow", outline: "Outline (CapCut)", dark: "Dark box", light: "Light box", accent: "Brand colour", plain: "None" };
+// A path decided by a rejection holds what the customer does not want ({ avoid }), never a value to set.
 const confirmedAt = (c: Ctx, path: string) => {
   const d = c.decisions.get(path);
-  return d && APPLIED_RANKS.includes(d.winner.rank) && d.winner.provenance.confidence === "confirmed" ? d.winner.value : undefined;
+  return d && !decidedByRejection(d) && APPLIED_RANKS.includes(d.winner.rank) && d.winner.provenance.confidence === "confirmed" ? d.winner.value : undefined;
 };
+export const REJECTION_SETS_NOTHING = "The customer rejected this, so nothing is set from it; the model is told to avoid it.";
 
 /** The editor's video-wide text background for a schema background (the reverse of existingStyle.ts textBoxStyle). */
 function textBoxFor(v: unknown, outlined: boolean): TextBox | null {
@@ -289,6 +291,7 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
       skipped.push({ path, reason: d.winner.rank === "capability_or_security" ? "The editor cannot do this." : "Not confirmed by the person; the model reads it as knowledge only.", provenance: prov });
       continue;
     }
+    if (decidedByRejection(d)) { skipped.push({ path, reason: REJECTION_SETS_NOTHING, provenance: prov }); continue; }
     const m = MAPPINGS[path];
     if (!m) {
       if (path !== "typography.outline") skipped.push({ path, reason: "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block.", provenance: prov });

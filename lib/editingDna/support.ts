@@ -92,20 +92,24 @@ const ONLY_FROM_STATED = "A rule sets this on a cut only from a preference the c
 const NOT_SET_FROM: Record<Exclude<Holder, "stated" | "this_project_only">, string> = {
   observed: "This one is what SOCIA observed and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.",
   inferred: "This one is what SOCIA inferred and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.",
-  rejected: "This one is a rejection, so nothing is set from it. The editing model is told to avoid it, and a weaker source that says the same thing is not used.",
+  rejected: "This one is a rejection, so nothing is set from it. On a cut it applies to, the editing model is told to avoid it, and a source of the same or lower priority that says the same thing is not used.",
   pattern: "This is a pattern SOCIA measured, not a preference, so no rule sets it and it reaches no cut.",
 };
 export const ONE_PROJECT_ONLY = "This one is an instruction for one project, so it is set on that project's cuts only.";
+/** The same limit, at a path no rule sets. */
+export const ONE_PROJECT_READ = "This one is an instruction for one project, so it is read for that project's cuts only.";
 
 /**
- * The mark for one style path as one holder holds it. Pure. It differs from the path's own mark only where the path
- * has a rule: a rule runs from what the customer stated or confirmed and from nothing else, so a value held any other
- * way is never marked as set by rule.
+ * The mark for one style path as one holder holds it. Pure. Where the path has a rule: a rule runs from what the
+ * customer stated or confirmed, for the brand or for one project, and from nothing else, so a value held any other
+ * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
+ * Otherwise the mark is the path's own.
  */
 export function supportFor(path: string, holder: Holder): SupportMark {
   const m = supportOfPath(path);
-  if (m.level !== "set_by_rule" || holder === "stated") return m;
-  if (holder === "this_project_only") return { ...m, says: `${m.says} ${ONE_PROJECT_ONLY}` };
+  if (holder === "stated") return m;
+  if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
+  if (m.level !== "set_by_rule") return m;
   return { ...m, level: "editor_only", says: `${ONLY_FROM_STATED} ${NOT_SET_FROM[holder]}` };
 }
 

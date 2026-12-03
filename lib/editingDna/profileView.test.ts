@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
+import { patternsByKind } from "./kindPatterns";
 import { VIDEO_STATES, profileView } from "./profileView";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
@@ -44,6 +45,10 @@ describe("what a person is shown of their brand's editing profile", () => {
     const more = JSON.stringify(profileView(profile(), [video(20, 2, { excludedAt: NOW, excludedBy: "TEST-remover" })], [pref(WS_A, { ...stated, kind: "temporary", projectId: PROJECT, category: "pacing", name: "TEST A fast for the promo", value: { pacing: { rhythm: "fast" } } })]));
     expect(more).toMatch(/TEST A fast for the promo/);
     expect(more).not.toMatch(/excludedBy|TEST-remover|projectId|0000000000aa/);
+    // A video with no link has none: where SOCIA found it is not offered in its place.
+    const unlinked = profileView(profile(), [video(20, 2, { permalink: null, sourceRef: "TEST-where-it-was-found" })], []);
+    expect(unlinked.videos[0].permalink).toBeNull();
+    expect(JSON.stringify(unlinked)).not.toMatch(/TEST-where-it-was-found/);
     // What is there to be seen is there.
     expect(shown).toMatch(/TEST video/);
     expect(shown).toMatch(/TEST said so in the editor/);
@@ -82,6 +87,11 @@ describe("what a person is shown of their brand's editing profile", () => {
     expect(v.counts).toEqual({ own: 3, references: 0, read: 1, excluded: 0, counted: 1 });
   });
 
+  it("the counts are of every row shown: a reference the customer took out is still a reference, and is counted as taken out", () => {
+    const rows = [video(20, 2), video(20, 2, { excludedAt: NOW }), video(20, 2, { origin: "selected_reference" }), video(20, 2, { origin: "selected_reference", excludedAt: NOW })];
+    expect(profileView(profile(), rows, []).counts).toEqual({ own: 2, references: 2, read: 4, excluded: 2, counted: 1 });
+  });
+
   it("a video's kind says on whose word it is", () => {
     const v = profileView(profile(), [video(20, 2, { format: "TEST talking", formatBasis: "customer" }), video(20, 2, { format: "TEST food", formatBasis: "observed" }), video(20, 2, { format: "TEST stray", formatBasis: "unknown" })], []);
     expect(v.videos.map((x) => x.kind).reverse()).toEqual([{ name: "TEST talking", by: "you" }, { name: "TEST food", by: "socia" }, null]);
@@ -99,6 +109,17 @@ describe("what a person is shown of their brand's editing profile", () => {
     expect(v.patterns.all.every((p) => p.status === "observed" && p.support.level !== "set_by_rule")).toBe(true);
     expect(v.patterns.kinds.map((k) => [k.kind, k.videos, k.byCustomer, k.bySocia])).toEqual([["TEST food", 3, 3, 0], ["TEST talking", 5, 0, 5]]);
     expect(v.patterns.kinds[0].patterns.every((p) => p.support.path === p.path)).toBe(true);
+    // What a kind's patterns differ in, and every note, are the ones the patterns were found with: none is dropped.
+    const found = patternsByKind(rows);
+    expect(found.kinds.some((k) => k.differs.length > 0)).toBe(true);
+    expect(v.patterns.kinds.map((k) => [k.kind, k.differs, k.notes])).toEqual(found.kinds.map((k) => [k.kind, k.differs, k.notes]));
+    expect(v.patterns.notes).toEqual([...found.all.notes, ...found.notes]);
+    expect([found.all.notes.length > 0, found.kinds.some((k) => k.notes.length > 0)]).toEqual([true, true]);
+    // The note about videos with no kind is kept too.
+    const withStray = [...rows, video(20, 2)];
+    const stray = patternsByKind(withStray);
+    expect(stray.notes.length).toBe(1);
+    expect(profileView(profile(), withStray, []).patterns.notes).toEqual([...stray.all.notes, ...stray.notes]);
     // Every video a pattern names is one of the videos shown.
     const ids = new Set(v.videos.map((x) => x.id));
     for (const p of v.patterns.all) for (const id of [...p.agreeing, ...p.differing]) expect(ids.has(id)).toBe(true);
@@ -111,6 +132,8 @@ describe("what a person is shown of their brand's editing profile", () => {
       pref(WS_A, { kind: "observed", confidence: "low", category: "audio", name: "TEST A music low", value: { audio: { musicVolume: 0.2 } }, source: "TEST scan", observations: 1, isSynthetic: true }),
       pref(WS_A, { kind: "inferred", confidence: "low", category: "pacing", name: "TEST A maybe fast", value: { pacing: { rhythm: "fast" } }, source: "TEST guess", isSynthetic: true }),
       pref(WS_A, { ...stated, category: "captions", name: "TEST A removed", value: { captions: { style: "subtitle" } } }, { status: "removed" }),
+      pref(WS_A, { ...stated, category: "captions", name: "TEST A superseded", value: { captions: { style: "subtitle" } } }, { status: "superseded" }),
+      pref(WS_A, { ...stated, category: "captions", name: "TEST A deprecated", value: { captions: { style: "subtitle" } } }, { status: "deprecated" }),
     ];
     const v = profileView(profile({ confirmedAt: NOW }), [], prefs);
     expect(v.confirmedAt).toBe(NOW);
@@ -121,6 +144,8 @@ describe("what a person is shown of their brand's editing profile", () => {
       ["TEST A maybe fast", "inferred", [["pacing.rhythm", "not_recorded"]]],
     ]);
     expect(v.preferences[0].value).toEqual(prefs[0].value);
+    // How sure each one is, is the stored word: SOCIA's are never shown as confirmed.
+    expect(v.preferences.map((p) => p.confidence)).toEqual(["confirmed", "confirmed", "low", "low"]);
   });
 
   it("a preference is marked as set by rule only when the customer stated it: the same font held five ways", () => {
@@ -144,7 +169,7 @@ describe("what a person is shown of their brand's editing profile", () => {
     const says = v.preferences.map((p) => p.support[0].says);
     expect(says[0]).toBe("A rule sets this on a cut from a confirmed preference.");
     expect(says[1]).toBe("A rule sets this on a cut from a confirmed preference. This one is an instruction for one project, so it is set on that project's cuts only.");
-    expect(says[2]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is a rejection, so nothing is set from it. The editing model is told to avoid it, and a weaker source that says the same thing is not used.");
+    expect(says[2]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is a rejection, so nothing is set from it. On a cut it applies to, the editing model is told to avoid it, and a source of the same or lower priority that says the same thing is not used.");
     expect(says[3]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is what SOCIA observed and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.");
     expect(says[4]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is what SOCIA inferred and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.");
     // Away from a rule's path the mark is the path's own, whoever holds the value.

@@ -95,3 +95,19 @@ describe("rejected preferences", () => {
 it("leaves lists every section.leaf", () => {
   expect(Array.from(leaves({ pacing: { rhythm: "fast", slowMotion: "none" }, cta: { kind: "follow" } }).keys())).toEqual(["pacing.rhythm", "pacing.slowMotion", "cta.kind"]);
 });
+
+describe("telling a path decided by a rejection from a value to use", () => {
+  it("only a decision the resolver made from a rejection is one", async () => {
+    const { decidedByRejection } = await import("./conflicts");
+    const r = resolveConflicts(
+      [cand("observed_preference", { pacing: { rhythm: "fast" }, captions: { style: "subtitle" } }, "TEST seen")],
+      [{ rank: "confirmed_preference", label: "TEST not fast", style: { pacing: { rhythm: "fast" } }, provenance: prov("TEST not fast") }],
+    );
+    const by = new Map(r.decisions.map((d) => [d.path, d]));
+    expect(by.get("pacing.rhythm")!.winner.value).toEqual({ avoid: "fast" });
+    expect([decidedByRejection(by.get("pacing.rhythm")!), decidedByRejection(by.get("captions.style")!)]).toEqual([true, false]);
+    // A value that merely looks like one is not: the resolver's own rule sentence is part of the test.
+    expect(decidedByRejection({ winner: { rank: "confirmed_preference", provenance: prov("TEST"), value: { avoid: "fast" } }, rule: "Only confirmed preference speaks to this, so it stands." })).toBe(false);
+    expect(decidedByRejection({ winner: { rank: "confirmed_preference", provenance: prov("TEST"), value: "fast" }, rule: by.get("pacing.rhythm")!.rule })).toBe(false);
+  });
+});
