@@ -23,7 +23,8 @@ const NOT_FOUND = "That video is not in this brand's editing profile.";
 
 const mark = z.union([
   z.object({ excluded: z.boolean() }).strict(),
-  z.object({ kind: z.string().trim().min(1).max(80).nullable() }).strict(),
+  // The name's own rule (1 to 80 characters as it is kept) is the store's, which answers with its own sentence.
+  z.object({ kind: z.string().max(400).nullable() }).strict(),
   z.object({ favorite: z.boolean() }).strict(),
 ]);
 
@@ -44,6 +45,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     : await setVideoFavorite(who.store, id, m.favorite);
   if (done.ok) return NextResponse.json({ video: videoView(done.data) });
   if (done.code === "not_found") return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
+  // One of the store's own fixed sentences about what was sent (a kind's name).
+  if (done.code === "invalid") return NextResponse.json({ error: done.error }, { status: 400 });
   if (done.error === ROW_BUSY) return NextResponse.json({ error: "This video was being changed at the same moment. Try again." }, { status: 409 });
   console.error("[editing-dna] video mark not saved:", done.code, done.error);
   return NextResponse.json({ error: "SOCIA couldn't save that just now. Try again in a minute." }, { status: 502 });

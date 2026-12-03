@@ -769,9 +769,26 @@ brand, behind the same gate as the other routes. No screen calls it yet.
 
 | Mark | What it does | Stored by |
 | --- | --- | --- |
-| `excluded` true or false | Takes the video out of the profile's evidence, or puts it back. What SOCIA read stays, so it is not read again; it is only not counted. A run under way stops reading it | `setVideoExcluded` |
-| `kind` a name, or null | Says what kind of video this is, as the customer's own word, replacing SOCIA's suggestion. Null takes their word back and leaves the video with no kind until they or a new read give it one | `setVideoKind` |
-| `favorite` true or false | Marks the video as one the customer likes, so the next sample always takes it. It says nothing about how the video did | `setVideoFavorite` |
+| `excluded` true or false | Takes the video out of the profile's evidence, or puts it back. What SOCIA read stays, so it is not read again; it is only not counted. A run under way stops reading it. Taking out a video that is already out keeps who took it out first and when | `setVideoExcluded` |
+| `kind` a name, or null | Says what kind of video this is, as the customer's own word, replacing SOCIA's suggestion. Null takes their word back and leaves the row with no kind until they or a new read give it one | `setVideoKind` |
+| `favorite` true or false | Marks the video as one the customer likes. The next sample takes favourites first, within the limits below. It says nothing about how the video did | `setVideoFavorite` |
+
+What a favourite does and does not do (`sampling.ts`, `samplePlan.ts`):
+
+- The next sample takes the customer's favourites first, newest first. If there are more than one study holds,
+  the newest are taken and the rest are told why.
+- A favourite whose file SOCIA may not read is not taken while other videos can be read, and one the customer
+  also took out is not taken. Each says why in the sample's record.
+- Only a favourite on a video of the connected account is counted. A reference or an uploaded video can carry the
+  mark, and the route answers as if it worked, but no sample acts on it. Nothing creates such rows yet.
+
+About a kind:
+
+- The name is kept with characters that show nothing removed, the ends trimmed and runs of spaces made one, and
+  must then be 1 to 80 characters. A name that is not gets the store's own sentence back.
+- The row is written each time, whether or not the name differs from the one it had.
+- Clearing a kind clears the row. Where the same file sits under another post that still has a kind, the patterns
+  by kind go on grouping that file under the other post's kind (`kindPatterns.ts`).
 
 - One change a request. A request that names a brand, an owner or any other field is refused; the brand is the one
   the server resolved, and a video of another brand is "not found".

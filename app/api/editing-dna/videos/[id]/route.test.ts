@@ -87,7 +87,8 @@ describe("what a request may say", () => {
     await patch({ excluded: false });
     expect(setVideoExcluded.mock.calls[1]).toEqual([STORE, ID, false]);
     const kind = await patch({ kind: "  TEST talking " });
-    expect(setVideoKind.mock.calls).toEqual([[STORE, ID, "TEST talking"]]);
+    // The name goes to the store as it was sent; the store keeps it in its own form.
+    expect(setVideoKind.mock.calls).toEqual([[STORE, ID, "  TEST talking "]]);
     expect((await kind.json()).video.kind).toEqual({ name: "TEST talking", by: "you" });
     await patch({ kind: null });
     expect(setVideoKind.mock.calls[1]).toEqual([STORE, ID, null]);
@@ -103,7 +104,7 @@ describe("what a request may say", () => {
 
   it("anything else is refused and nothing is changed: two changes at once, a field nobody defined, a brand or owner named, wrong types, no body", async () => {
     const bad: unknown[] = [
-      { excluded: true, favorite: true }, { excluded: true, kind: "TEST" }, {}, { excluded: "yes" }, { favorite: 1 }, { kind: "" }, { kind: "   " }, { kind: "x".repeat(81) }, { kind: 5 },
+      { excluded: true, favorite: true }, { excluded: true, kind: "TEST" }, {}, { excluded: "yes" }, { favorite: 1 }, { kind: "x".repeat(401) }, { kind: 5 }, { kind: ["TEST"] },
       { excluded: true, workspaceId: "ws-2" }, { excluded: true, ownerId: "owner-2" }, { format: "TEST", formatBasis: "customer" }, { sampleReasons: ["customer_favorite"] }, [], "not json", null,
     ];
     for (const body of bad) {
@@ -111,6 +112,39 @@ describe("what a request may say", () => {
       expect([JSON.stringify(body), res.status]).toEqual([JSON.stringify(body), 400]);
       expect((await res.json()).error).toMatch(/^Send one change: /);
     }
+    untouched();
+  });
+
+  it("a kind's name is the store's to judge: it is handed on as sent, and the store's own sentence about it comes back as a 400", async () => {
+    const { KIND_NAME } = await vi.importActual<typeof import("@/lib/editingDna/store")>("@/lib/editingDna/store");
+    for (const kind of ["", "   ", "  TEST   offer  ", "x".repeat(81)]) {
+      setVideoKind.mockClear();
+      setVideoKind.mockResolvedValueOnce({ ok: false, code: "invalid", error: KIND_NAME });
+      const res = await patch({ kind });
+      expect([kind, res.status, await res.json()]).toEqual([kind, 400, { error: "A kind of video is named in 1 to 80 characters." }]);
+      expect(setVideoKind.mock.calls).toEqual([[STORE, ID, kind]]);
+    }
+  });
+
+  it("the order of the checks: the gate before the id, and the limit before the id and the body", async () => {
+    const BAD_ID = "not-an-id";
+    // Signed out, or on an account that is not switched on: the answer is the gate's, whatever the id looks like.
+    state.user = null;
+    expect((await patch({ excluded: true }, BAD_ID)).status).toBe(401);
+    state.user = { id: "viewer-1" }; state.on = false;
+    expect([(await patch({ excluded: true }, BAD_ID)).status, (await patch("not json", BAD_ID)).status]).toEqual([404, 404]);
+    state.on = true; state.role = "member";
+    expect((await patch({ excluded: true }, BAD_ID)).status).toBe(403);
+    expect(perUserLimit).not.toHaveBeenCalled();
+    // Past the gate, a request over the limit is told so before its id or its body is looked at.
+    state.role = "owner";
+    for (const [body, id] of [[{ excluded: true }, BAD_ID], ["not json", ID], [{ nothing: 1 }, ID]] as const) {
+      perUserLimit.mockResolvedValueOnce(Response.json({ error: "TEST limited", code: "rate_limited" }, { status: 429 }));
+      expect([id, (await patch(body, id)).status]).toEqual([id, 429]);
+    }
+    // And a bad id is answered before the body is read.
+    const res = await patch("not json", BAD_ID);
+    expect([res.status, await res.json()]).toEqual([404, { error: "That video is not in this brand's editing profile." }]);
     untouched();
   });
 

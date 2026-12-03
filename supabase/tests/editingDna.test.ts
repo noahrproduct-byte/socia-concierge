@@ -952,9 +952,17 @@ describe("excluding a video", () => {
     // A later analysis run saves the same post again: it stays excluded.
     const resaved = await saveVideo(brand(U.O, W.W1), video("TEST-ex", { analysisStatus: "completed", analysisVersion: 2, analyzedAt: NOW }));
     expect(resaved.ok && resaved.data.excludedAt).not.toBeNull();
+    // Taking it out again, by someone else and later, keeps who took it out first and when, and writes nothing.
+    const before = await getVideo(brand(U.O, W.W1), v.data.id);
+    const twice = await setVideoExcluded(brand(U.O, W.W1, U.O), v.data.id, true, new Date("2026-12-09T00:00:00.000Z"));
+    expect(twice.ok && before.ok && [twice.data.excludedBy, twice.data.excludedAt, twice.data.version]).toEqual([U.AD, before.ok && before.data.excludedAt, before.ok && before.data.version]);
     const back = await setVideoExcluded(brand(U.O, W.W1, U.O), v.data.id, false);
     expect(back.ok && back.data.excludedAt).toBeNull();
     expect(back.ok && back.data.excludedBy).toBeNull();
+    // Putting back a video that is in changes nothing, and a video that is not the brand's is still not found.
+    const backAgain = await setVideoExcluded(brand(U.O, W.W1, U.O), v.data.id, false);
+    expect(backAgain.ok && back.ok && [backAgain.data.excludedAt, backAgain.data.version]).toEqual([null, back.ok && back.data.version]);
+    for (const excluded of [true, false]) expect(await setVideoExcluded(brand(U.A, W.WA, U.A), v.data.id, excluded)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("the database refuses an exclusion with no person", async () => {
@@ -1238,7 +1246,10 @@ describe("the customer's own marks on a video", () => {
     const back = await setVideoKind(b(), v.id, null);
     expect(back.ok && [back.data.format, back.data.formatBasis]).toEqual([null, "unknown"]);
     // A name that is empty or too long is refused, and nothing changes.
-    for (const bad of ["", "   ", "x".repeat(81)]) expect(await setVideoKind(b(), v.id, bad)).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
+    for (const bad of ["", "   ", "x".repeat(81), "\u200B", " \u200B\uFEFF \u2060"]) expect(await setVideoKind(b(), v.id, bad), JSON.stringify(bad)).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
+    // The limit is on the name as it is kept: spaces inside are made one first, and characters that show nothing are dropped.
+    const spaced = await setVideoKind(b(), v.id, `  ${"x".repeat(40)}     ${"y".repeat(39)}\u200B  `);
+    expect(spaced.ok && spaced.data.format).toBe(`${"x".repeat(40)} ${"y".repeat(39)}`);
     expect((await setVideoKind(b(), v.id, "x".repeat(80))).ok).toBe(true);
     // It is a person's mark: a caller that names no one cannot make it.
     expect(await setVideoKind(brand(U.B, ws), v.id, "TEST nobody")).toMatchObject({ ok: false, code: "invalid", error: NO_PERSON });
