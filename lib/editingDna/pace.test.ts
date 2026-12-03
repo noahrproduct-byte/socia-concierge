@@ -20,13 +20,23 @@ describe("the pace of one video, by part", () => {
     const near = paceOf({ durationSec: 30, cutTimes: [9.99, 19.99, 29.99], cuts: 3 });
     expect(Object.values(near.parts!).map((x) => x.cuts)).toEqual([1, 1, 1]);
     // Lengths whose thirds are not whole in binary: a cut exactly on each line still belongs to the later part.
-    for (const d of [6.03, 6.15, 6.78, 6.9, 7.53, 20.01, 599.97]) {
+    for (const d of [6.03, 6.15, 6.78, 6.9, 7.53, 8.04, 8.07, 20.01, 599.97]) {
       const third = Math.round((d * 100) / 3) / 100;
       const on = paceOf({ durationSec: d, cutTimes: [third, Math.round(third * 200) / 100], cuts: 2 });
       expect(Object.values(on.parts!).map((x) => x.cuts), String(d)).toEqual([0, 1, 1]);
       // A hundredth of a second earlier it is in the earlier part.
       const before = paceOf({ durationSec: d, cutTimes: [Math.round(third * 100 - 1) / 100, Math.round(third * 200 - 1) / 100], cuts: 2 });
       expect(Object.values(before.parts!).map((x) => x.cuts), String(d)).toEqual([1, 1, 0]);
+    }
+  });
+
+  it("the line between parts is where it is for lengths that do not multiply to a whole number of hundredths", () => {
+    // 8.2 × 100 is 819.99… in binary, and so on: the length is still 820 hundredths, and the first line is at 273.33.
+    for (const d of [8.2, 8.29, 8.53, 8.62, 8.95, 9.04]) {
+      const d100 = Math.round(d * 100);
+      const before = Math.floor(d100 / 3) / 100, after = Math.ceil(d100 / 3) / 100;
+      expect(Object.values(paceOf({ durationSec: d, cutTimes: [before], cuts: 1 }).parts!).map((x) => x.cuts), `${d} at ${before}`).toEqual([1, 0, 0]);
+      expect(Object.values(paceOf({ durationSec: d, cutTimes: [after], cuts: 1 }).parts!).map((x) => x.cuts), `${d} at ${after}`).toEqual([0, 1, 0]);
     }
   });
 
@@ -60,17 +70,43 @@ describe("the pace of one video, by part", () => {
     expect(paceOf({ durationSec: 6, cutTimes: [1, 2, 3], cuts: 3 }).parts).toBeDefined();
   });
 
-  it("the cuts are the reading's own: where the picture runs past the stated length, a cut after it still counts, in the last part", () => {
-    // What a reading keeps when the picture is 21 seconds and the file states 20.
-    const { measurements } = measurementsFrom({ durationSec: 20, cutTimes: [5, 10, 15, 20.5], pictureSec: 21, scanSec: 21, hasAudio: false });
-    expect([measurements.cuts, measurements.cutTimes]).toEqual([4, [5, 10, 15, 20.5]]);
+  it("a picture a little longer than the stated length: a cut after the stated length still counts, in the last part", () => {
+    // What a reading keeps when the picture is 20.4 seconds and the file states 20: within what the two ordinarily differ by.
+    const { measurements } = measurementsFrom({ durationSec: 20, cutTimes: [5, 10, 15, 20.2], pictureSec: 20.4, scanSec: 20.4, hasAudio: false });
+    expect([measurements.cuts, measurements.cutTimes, measurements.cutScanSec]).toEqual([4, [5, 10, 15, 20.2], undefined]);
     const p = paceOf(measurements);
-    // The same four cuts the reading counted, so cuts a minute agrees with its average shot length.
-    expect([p.cutsPerMin, Object.values(p.parts!).map((x) => x.cuts)]).toEqual([12, [1, 1, 2]]);
-    // Shots of 5, 5, 5 and 5.5 seconds: the last shot ends at the last cut, not before it.
-    expect(p.shotLengthCv).toBe(0.04);
+    expect([p.cutsPerMin, Object.values(p.parts!).map((x) => x.cuts), p.notes]).toEqual([12, [1, 1, 2], []]);
+    // Shots of 5, 5, 5 and 5.2 seconds: from cut to cut, with no shot after a cut that is past the stated length.
+    expect(p.shotLengthCv).toBe(0.02);
+    // A cut exactly at the stated length leaves no shot of no length after it.
+    expect(paceOf({ durationSec: 12, cutTimes: [4, 8, 12], cuts: 3 }).shotLengthCv).toBe(0);
     // A time of nothing is not a cut.
     expect(paceOf({ durationSec: 12, cutTimes: [0, 4], cuts: 2 }).cutsPerMin).toBe(5);
+  });
+
+  it("a picture that runs well past the stated length: nothing about pace is stated, however it shows", () => {
+    // The file states 10 seconds; the picture and its cuts go on to 30.
+    const long = measurementsFrom({ durationSec: 10, cutTimes: [2, 4, 6, 8, 12, 16, 20, 24, 28], pictureSec: 30, scanSec: 30, hasAudio: false }).measurements;
+    expect([long.cuts, long.avgShotSec, long.cutScanSec]).toEqual([9, 3, undefined]);
+    expect(paceOf(long)).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    // No cut after the stated length, but the shot lengths add up to far more than it.
+    const tail = measurementsFrom({ durationSec: 10, cutTimes: [2, 4, 6, 8], pictureSec: 30, scanSec: 30, hasAudio: false }).measurements;
+    expect(tail.avgShotSec).toBe(6);
+    expect(paceOf(tail)).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    // A cut that late with no shot lengths kept, and more cuts than are kept with shot lengths that add up to more.
+    expect(paceOf({ durationSec: 10, cutTimes: [2, 11], cuts: 2 })).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    expect(paceOf({ durationSec: 600, cuts: 2399, avgShotSec: 0.5 })).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    // The line: half a second, or 2% of a long video, as the reader draws it.
+    expect(paceOf({ durationSec: 10, cutTimes: [5, 10.5], cuts: 2 }).cutsPerMin).toBe(12);
+    expect(paceOf({ durationSec: 10, cutTimes: [5, 10.51], cuts: 2 })).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    expect(paceOf({ durationSec: 100, cutTimes: [50, 102.04], cuts: 2 }).cutsPerMin).toBe(1.2);
+    expect(paceOf({ durationSec: 100, cutTimes: [50, 102.05], cuts: 2 })).toEqual({ notes: [PACE_NOTES.pictureLonger] });
+    // An ordinary whole reading is not caught by the rounding of its shot lengths.
+    for (const [d, every] of [[30, 0.37], [59.97, 1.13], [600, 0.31]] as const) {
+      const cutTimes = Array.from({ length: Math.ceil(d / every) - 1 }, (_, i) => Math.round((i + 1) * every * 100) / 100).filter((t) => t < d);
+      const m = measurementsFrom({ durationSec: d, cutTimes, pictureSec: d, scanSec: d, hasAudio: false }).measurements;
+      expect(paceOf(m).notes.includes(PACE_NOTES.pictureLonger), `${d} every ${every}`).toBe(false);
+    }
   });
 
   it("more cuts than a reading keeps one by one: cuts a minute from their number, and nothing by part", () => {

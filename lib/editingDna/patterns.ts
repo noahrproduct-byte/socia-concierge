@@ -203,10 +203,17 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     const usual = share >= PATTERN_RULE.usualShare;
     const spread = { min: r2(sorted[0]), max: r2(sorted[sorted.length - 1]) };
     // Recency: the newest third of the measured videos that have a date.
-    const dated = had.filter((x) => x.publishedAt).sort((a, b) => (a.publishedAt! < b.publishedAt! ? 1 : a.publishedAt! > b.publishedAt! ? -1 : a.id < b.id ? -1 : 1));
+    // By the moment each was published (not by how its date happens to be written), then by id.
+    const when = (x: { publishedAt: string | null }) => Date.parse(x.publishedAt ?? "");
+    const dated = had.filter((x) => Number.isFinite(when(x))).sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : 1));
     const newest = dated.slice(0, Math.ceil(dated.length / 3));
     const recent = dated.length >= 3 ? { seen: newest.filter((x) => agrees(x.n)).length, of: newest.length } : null;
     const count = `${agreeing.length} of ${had.length} videos`;
+    // What is said of the videos near the middle is said of the range as stated, the one agreement was tested
+    // against, so the sentence and the count cannot disagree. A middle value so small that no two-place value is
+    // within a quarter of it has no such range to state.
+    const within = range.min > range.max ? "none is within a quarter of the middle value"
+      : `${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} between ${range.min} and ${range.max}, a quarter either side of the middle`;
     // A range the style schema has no room for (a video hours long) is still an observation; it suggests no preference.
     const fits = usual ? styleSpec.safeParse(measure.value(range)) : null;
     patterns.push({
@@ -219,7 +226,7 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
       recent,
       says: usual
         ? `${measure.usual(range)} in ${count}.`
-        : `No usual value for ${measure.what}: it ranges from ${spread.min} to ${spread.max} across ${had.length} videos, and ${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} within a quarter of the middle value (${typical}).`,
+        : `No usual value for ${measure.what}: it ranges from ${spread.min} to ${spread.max} across ${had.length} videos, and ${within}.`,
     });
   }
   return { videos: videos.length, patterns, notes: [...notes, PATTERN_NOTES.onlyPace] };

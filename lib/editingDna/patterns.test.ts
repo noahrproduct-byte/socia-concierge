@@ -61,6 +61,16 @@ describe("which videos are counted", () => {
       // The first row stored is the one counted; its own reading is partial, so the earliest whole reading (b's) is used.
       expect(measuredVideos(rows).map((v) => [v.id, v.measurements.durationSec, v.measurements.cuts])).toEqual([[a.id, 21, 6]]);
     }
+    // Two whole readings stored at the same moment: the id settles it, the same way every time.
+    const [f, g] = [video(20, 2), video(30, 3)];
+    const h = { ...g, fingerprint: f.fingerprint, createdAt: f.createdAt };
+    const counted = f.id < h.id ? f : h;
+    for (const rows of [[f, h], [h, f]]) expect(measuredVideos(rows).map((v) => [v.id, v.measurements.durationSec])).toEqual([[counted.id, counted.measurements.durationSec]]);
+    // A file whose only reading is a partial one, under a later post than the one counted: that reading is used,
+    // and the unread earlier post does not stand in for it.
+    const unread = video(20, 2, { analysisStatus: "pending", measurements: {} });
+    const partial = { ...video(25, 2), fingerprint: unread.fingerprint, analysisStatus: "partial" as const, measurements: { durationSec: 25 } };
+    for (const rows of [[unread, partial], [partial, unread]]) expect(measuredVideos(rows).map((v) => [v.id, v.measurements.durationSec])).toEqual([[unread.id, 25]]);
     // Two partial readings: the one stored first.
     const d = video(20, 2, { analysisStatus: "partial", measurements: { durationSec: 20 } });
     const e = { ...video(25, 2), fingerprint: d.fingerprint, analysisStatus: "partial" as const, measurements: { durationSec: 25 } };
@@ -154,9 +164,11 @@ describe("observed in N of M", () => {
     // Every video inside the range as stated is counted, and none outside it.
     const q = at(cv([0.3, 0.3, 0.3, 0.37, 0.23]), "pacing.durationSec")!;
     expect([q.range, q.seen]).toEqual([{ min: 0.23, max: 0.37 }, 5]);
-    // Ends that are whole are not pushed inward by arithmetic: a quarter of 0.28 is exactly 0.21 to 0.35.
+    // Ends that are whole are not pushed inward by arithmetic: a quarter of 0.28 is exactly 0.21 to 0.35, and of 0.36, 0.27 to 0.45.
     const r = at(cv([0.28, 0.28, 0.28, 0.21, 0.35]), "pacing.durationSec")!;
     expect([r.range, r.seen]).toEqual([{ min: 0.21, max: 0.35 }, 5]);
+    const hi = at(cv([0.36, 0.36, 0.36, 0.27, 0.45]), "pacing.durationSec")!;
+    expect([hi.range, hi.seen]).toEqual([{ min: 0.27, max: 0.45 }, 5]);
     // An even count's middle value can have three places; the range is still never wider than a quarter of it.
     const s = at(cv([0.3, 0.3, 0.31, 0.31, 0.23, 0.38]), "pacing.durationSec")!;
     expect([s.typical, s.range, s.seen]).toEqual([0.31, { min: 0.23, max: 0.38 }, 6]);
@@ -168,11 +180,32 @@ describe("observed in N of M", () => {
     }
   });
 
+  it("what the sentence says of the videos near the middle is the range the count was made against", () => {
+    const of = (values: number[]) => at(patternsFrom(values.map((x, i) => ({ id: `TEST-${i}`, publishedAt: null, measurements: { durationSec: x } }))), "pacing.durationSec")!;
+    // The middle of 0.25 and 0.42 is 0.335, shown as 0.34; a quarter of 0.335 is 0.26 to 0.41, and neither 0.25 nor 0.42 is in it.
+    const a = of([0.21, 0.25, 0.42, 0.48]);
+    expect([a.typical, a.range, a.seen]).toEqual([0.34, { min: 0.26, max: 0.41 }, 0]);
+    expect(a.says).toBe("No usual value for the length in seconds: it ranges from 0.21 to 0.48 across 4 videos, and 0 are between 0.26 and 0.41, a quarter either side of the middle.");
+    const b = of([1.09, 0.69, 0.42, 0.36]);
+    expect(b.says).toMatch(new RegExp(`and ${b.seen} (is|are) between ${b.range.min} and ${b.range.max}, a quarter either side of the middle\\.$`));
+    expect([0.36, 0.42, 0.69, 1.09].filter((x) => x >= b.range.min && x <= b.range.max)).toHaveLength(b.seen);
+    // A middle value so small that no value to two places is within a quarter of it: no range is put into words.
+    const c = of([0, 0, 0.01, 0.01]);
+    expect([c.usual, c.seen, c.says]).toEqual([false, 0, "No usual value for the length in seconds: it ranges from 0 to 0.01 across 4 videos, and none is within a quarter of the middle value."]);
+    // For every case, the number in the sentence is the number of values inside the range in the sentence.
+    for (const values of [[0.21, 0.25, 0.42, 0.48], [8, 12, 20, 34, 55, 90], [0.3, 0.9, 1.5, 2.5, 4], [10, 11, 30, 31, 90, 91, 200]]) {
+      const p = of(values);
+      const m = p.says.match(/and (\d+) (?:is|are) between ([\d.]+) and ([\d.]+),/);
+      if (p.usual || !m) continue;
+      expect(values.filter((x) => x >= Number(m[2]) && x <= Number(m[3])).length, String(values)).toBe(Number(m[1]));
+    }
+  });
+
   it("one video agreeing is said as one", () => {
     const p = at(patternsOf([8, 12, 20, 21, 55, 90].map((s) => video(s, 2))), "pacing.durationSec")!;
     expect([p.usual, p.seen]).toEqual([false, 2]);
     const one = at(patternsOf([8, 12, 20, 30, 90].map((s) => video(s, 2))), "pacing.durationSec")!;
-    expect(one.says).toBe("No usual value for the length in seconds: it ranges from 8 to 90 across 5 videos, and 1 is within a quarter of the middle value (20).");
+    expect(one.says).toBe("No usual value for the length in seconds: it ranges from 8 to 90 across 5 videos, and 1 is between 15 and 25, a quarter either side of the middle.");
   });
 
   it("videos that do not agree are not made to: no usual value, no suggested preference, and the lowest and highest are given", () => {
@@ -181,7 +214,7 @@ describe("observed in N of M", () => {
     expect([p.usual, p.value, p.confidence]).toEqual([false, null, "low"]);
     // The middle of 20 and 34 is 27; a quarter either way is 20.25 to 33.75, and no video is in it.
     expect([p.seen, p.of, p.spread, p.range]).toEqual([0, 6, { min: 8, max: 90 }, { min: 20.25, max: 33.75 }]);
-    expect(p.says).toBe("No usual value for the length in seconds: it ranges from 8 to 90 across 6 videos, and 0 are within a quarter of the middle value (27).");
+    expect(p.says).toBe("No usual value for the length in seconds: it ranges from 8 to 90 across 6 videos, and 0 are between 20.25 and 33.75, a quarter either side of the middle.");
   });
 
   it("exactly three in five agreeing is a usual value; fewer is not", () => {
@@ -252,6 +285,14 @@ describe("recency is shown, not hidden in the count", () => {
     const a = at(patternsOf(tied), "pacing.durationSec")!.recent;
     expect(at(patternsOf([...tied].reverse()), "pacing.durationSec")!.recent).toEqual(a);
     expect(a).toEqual({ seen: 2, of: 2 });
+  });
+
+  it("newest is by the moment a video was published, however its date is written", () => {
+    // The same three moments, one of them written with another offset: 12:00+02:00 is 10:00Z, the oldest of the three.
+    const rows = [video(20, 2, { publishedAt: "2026-11-01T11:00:00.000Z" }), video(60, 2, { publishedAt: "2026-11-01T12:00:00.000+02:00" }), video(20, 2, { publishedAt: "2026-11-01T10:30:00.000Z" })];
+    // The newest third is one video: the one at 11:00Z, of 20 seconds, which agrees with the usual 20. Read as text,
+    // "12:00+02:00" would come first, and that video is of 60 seconds.
+    expect(at(patternsOf(rows), "pacing.durationSec")!.recent).toEqual({ seen: 1, of: 1 });
   });
 
   it("without dates nothing is said about recency", () => {

@@ -599,8 +599,13 @@ structure is measured from a file, so none of them has a pattern and none is inv
 the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the
 later, worked out in whole hundredths of a second (the precision a reading keeps), so a cut exactly on a line is
 on it. The spread is the standard deviation of all the shot lengths (not of a sample of them) over their mean.
-The cuts are the reading's own: where the picture runs a little past the stated length, a cut after the stated
-length still counts, in the last part. Not stated: anything by part for a video whose picture was not scanned to
+The cuts are the reading's own. A file's picture and its stated length ordinarily differ by a little (half a
+second, or 2% of a long video, the same line the reader draws): within that, a cut after the stated length still
+counts, in the last part, and the shots run from cut to cut and from the last cut to the stated length, so the
+little of the picture past the stated length is left out of the spread. Past that line (a cut that late, or shot
+lengths that add up to that much more than the stated length) the stated length is not the length of the picture
+the cuts were found in, and nothing about pace is stated for the video; its average and first shot length, which
+the reading measured to the picture's end, still count. Not stated: anything by part for a video whose picture was not scanned to
 its end, or that is shorter than 6 seconds; a spread for fewer than 3 shots; anything by part, or a spread, for a
 video with more cuts than a reading keeps one by one (over 2,000: only cuts a minute is stated); and no word such
 as slow or fast, because a word needs a line drawn somewhere and these are numbers.
@@ -622,13 +627,13 @@ as slow or fast, because a word needs a line drawn somewhere and these are numbe
 - "N of M videos": M had the measure, N of them agree. The videos that agree and the ones that do not are named,
   so each can be looked at.
 - Fewer than three in five agreeing: there is no usual value. The pattern says the measure varies, gives the
-  lowest and the highest, and suggests no preference. The brief: "Preserve uncertainty rather than manufacturing
+  lowest and the highest, says how many videos are inside the same stated range, and suggests no preference. The brief: "Preserve uncertainty rather than manufacturing
   consistency."
 - Confidence is a word from the counts. High: at least 8 measured videos and at least three in four agreeing.
   Medium: at least 5 measured videos and a usual value. Low: fewer videos, or no usual value. It says how many
   videos agree out of how many, nothing about how good the style is.
 - Recency is shown beside the count, not folded into it: of the newest third (rounded up) of the measured videos
-  that have a date, how many agree. With fewer than three dated videos nothing is said.
+  that have a date, by the moment each was published, how many agree. With fewer than three dated videos nothing is said.
 - A usual range the style schema has no room for (a video hours long) is still reported, and suggests no
   preference.
 
