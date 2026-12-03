@@ -4,6 +4,9 @@ What is built so far, and the rules the rest of Phase 3 is built to. The brief i
 decisions of the same day are in `docs/editor/CREATIVE_DECISIONS.md` section 16. Nothing here is switched on for
 any customer.
 
+The consolidated report the brief asks for (section 32), with every capability classified and what has not been
+verified, is `PHASE-3-REPORT.md`.
+
 ## What this first change adds
 
 Storage and rules only. No analysis runs yet, no screen exists, and no cut is made differently.
