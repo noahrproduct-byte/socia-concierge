@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { activeWorkspaceId, workspacesEnabled } from "@/lib/workspaces";
 import { businessDiscovery, discoveryStats, IG_DISCOVERY_REASON, type IgDiscoveryReason } from "@/lib/igBusinessDiscovery";
 import { researchConnection } from "@/lib/igResearch";
+import { recordObservations } from "@/lib/reelObservations";
 
 const FRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -190,6 +191,8 @@ async function igCompetitorRowsImpl(supabase: Supa, userId: string, handles: str
       } catch {
         /* caching is best-effort */
       }
+      // The Reels' numbers at this moment, kept for Trending's growth (lib/reelObservations.ts). Best effort.
+      await recordObservations(a.username, media, new Date(fetchedAt)).catch(() => 0);
       return {
         handle: a.username.toLowerCase(), found: true, displayName: a.name, biography: a.biography,
         profilePicture: a.profilePicture, followers: a.followers, mediaCount: a.mediaCount,

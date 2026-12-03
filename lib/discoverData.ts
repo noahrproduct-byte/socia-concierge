@@ -31,10 +31,12 @@ import { readStyleMemory } from "@/lib/discoverStyleLoad";
 import { STYLE_SOURCES_READ, SUGGESTIONS_READ } from "@/lib/discoverRead";
 import { signRefUrl } from "@/lib/studioClips/refToken";
 import { feedPage, mergeFeed, withRelated, type FeedReel, type FeedSource } from "@/lib/discoverFeed";
-import { trendingFor, trendingPool } from "@/lib/discoverTrending";
+import { recentPool, trendingFor, trendingPool } from "@/lib/discoverTrending";
 import { adaptedKeys } from "@/lib/discoverAdaptServer";
-import { trendFitOf } from "@/lib/discoverIntel";
-import { rankTrending, toJudge } from "@/lib/trendFit";
+import { nicheHandlesFrom, trendNicheOf } from "@/lib/discoverIntel";
+import { discoverHandles } from "@/lib/discoverRead";
+import { aiBudgetDenied } from "@/lib/aiSpend";
+import { rankNiche, termsDue, toJudge } from "@/lib/trendNiche";
 import { openAutoSlots, qualifies } from "@/lib/competitorTopUp";
 import type { BrandDetail } from "@/lib/profile";
 import type { ProvenReel } from "@/lib/trendSignals";
@@ -341,22 +343,35 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   const ownStale = Boolean(snap?.media?.length) && styleStale(memory.own, now) && !triedRecently(memory, "own", now);
   // "Make a video like this": a Reel whose file official data gives is offered as the reference, its link signed for this viewer.
   const withRef = <T extends ProvenReel>(list: T[]): T[] => list.map((r) => { const t = r.video && isPlatformMediaUrl(r.video) ? signRefUrl(user.id, r.video) : null; return t ? { ...r, refToken: t } : r; });
-  // ---- the two feeds (lib/discoverFeed.ts): every relevant Reel in one ranked list, then trending ones from any industry
+  // ---- the two feeds (lib/discoverFeed.ts): every relevant Reel in one ranked list, then what's taking off in the niche
   const copyHandles = new Set([...copyList, ...copyFoundList].map((h) => h.toLowerCase()));
   const tag = (list: ProvenReel[], source: FeedSource): FeedReel[] => list.map((r) => ({ ...r, source }));
   const styleSource = (r: ProvenReel): FeedSource => (copyHandles.has((r.accountHandle ?? "").toLowerCase()) ? "copy" : viralFrom === "kind" ? "similar" : "style");
   // The same pool and filters the Trending route pages through, so its pages line up with this first one.
-  const pool = trendingFor(await trendingPool(now), { mine });
+  const [viralPool, recent, nicheAccounts] = await Promise.all([
+    trendingPool(now), recentPool(now),
+    discoverHandles(ctx, memory, now).catch(() => ({ tracked: [] as string[], suggested: [] as string[] })),
+  ]);
+  const pool = trendingFor(viralPool, { mine });
+  // Trending (lib/trendNiche.ts): recent Reels judged in this brand's niche, with a lifecycle status counted from
+  // Instagram's numbers, early ones first. Judged in the background read; nothing unjudged shows.
+  // The same niche accounts the "Load more" route uses (app/api/discover/trending), so its pages line up.
+  const nicheIn = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
+    nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
+  const recentForBrand = trendingFor(recent.reels, { mine });
+  const trendRanked = rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now);
+  const trendingFirst = feedPage(trendRanked.reels, 0);
+  // The background read checks Reels against the niche only when it can: the AI is set up and the owner's
+  // monthly AI allowance isn't used up. Only then does the page say it is checking.
+  const trendCanJudge = nicheIn.business.length > 0 && canUseFeature(ent, "niche_intelligence") && Boolean(process.env.ANTHROPIC_API_KEY)
+    && !(await aiBudgetDenied(ctx.ownerId).catch(() => null));
+  const trendNeedsJudging = trendCanJudge && (termsDue(nicheIn.store, nicheIn.profile, now) || toJudge(recentForBrand, recent.obs, nicheIn, now, 1).length > 0);
+  // A Reel in Trending isn't shown again in Recommended.
+  const trendingKeys = new Set(trendRanked.reels.map((r) => reelKey(r.url) ?? r.url));
   const recommendedAll = withRelated(
     mergeFeed([tag(reelsToCopy, "competitor"), tag(nicheReels, "niche"), withMake(styleReels).map((r) => ({ ...r, source: styleSource(r) }))], now),
     pool, profile?.niche ?? null, now,
-  );
-  const recommendedKeys = new Set(recommendedAll.map((r) => reelKey(r.url) ?? r.url));
-  // Trending in the order of what this business could adapt (lib/trendFit.ts), judged in the background read.
-  const fitIn = trendFitOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null);
-  const trendRanked = rankTrending(trendingFor(pool, { skip: recommendedKeys }), fitIn.business, fitIn.store, fitIn.profile, now);
-  const trendingFirst = feedPage(trendRanked.reels, 0);
-  const trendNeedsJudging = toJudge(trendingFor(pool, { skip: recommendedKeys }), fitIn.business, fitIn.store, fitIn.profile, now, 6).length >= 6;
+  ).filter((r) => !trendingKeys.has(reelKey(r.url) ?? r.url));
   // SOCIA adds accounts next to the person's own (lib/competitorTopUp.ts): read again when a place is open and a
   // suggestion could fill it. The read adds it; nothing here changes the roster.
   const autoNow = tracked.filter((t) => t.added_by === "socia").length;
@@ -383,6 +398,7 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     recommended: withRef(recommendedAll),
     trending: withRef(trendingFirst.reels),
     trendingNext: trendingFirst.next,
+    trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],
     reelsRead: { reels: allReels.length, accounts: new Set(allReels.map((r) => (r.accountHandle ?? r.accountName).toLowerCase())).size },

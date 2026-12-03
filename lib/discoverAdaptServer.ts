@@ -54,7 +54,7 @@ export function reelFrom(v: unknown): (ProvenReel & { fitStructure?: string }) |
     accountAvatar: null, title: s("title", 300), thumb: s("thumb", 1000), publishedAt: s("publishedAt", 40), views: num("views"), likes: num("likes"), comments: num("comments"),
     multiplier: num("multiplier"), basis: o.basis === "views" ? "views" : "interactions", format: s("format", 20) ?? "Reel",
     id: "R1", proven: true, line: s("line", 200), structures: list("structures"), topics: list("topics"),
-    ...(s("fitStructure", 140) ? { fitStructure: s("fitStructure", 140) } : {}),
+    ...(s("fitStructure", 200) ? { fitStructure: s("fitStructure", 200) } : {}),
   } as ProvenReel & { fitStructure?: string };
 }
 

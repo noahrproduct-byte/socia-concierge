@@ -1,12 +1,12 @@
 // Two things Discover's background read (lib/discoverRead.ts) now does after reading and judging accounts
 // (Noah, 2026-11-24):
 //   topUpCompetitors   adds accounts SOCIA found to the roster, as many as the person added (lib/competitorTopUp.ts);
-//   judgeTrending      scores the most promising Trending Reels for how well they transfer (lib/trendFit.ts).
+//   judgeTrending      says which recent Reels belong to the brand's niche, for Trending (lib/trendNiche.ts).
 // Neither charges the person's credits: what they cost is SOCIA's, counted in the owner's AI spend and stopped by
 // the plan's monthly AI ceiling like every other background read. Server only.
 import type { Ctx } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
-import { getEntitlements, getLimit } from "@/lib/entitlements";
+import { canUseFeature, getEntitlements, getLimit } from "@/lib/entitlements";
 import { listTracked } from "@/lib/trackedCompetitors";
 import { competitorScopeId } from "@/lib/workspaces";
 import { igCompetitorRows } from "@/lib/igCompetitorData";
@@ -22,10 +22,10 @@ import { isOwnAccount } from "@/lib/ownAccounts";
 import { aiBudgetDenied } from "@/lib/aiSpend";
 import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
 import { recordAiUsage } from "@/lib/aiUsage";
-import { fitOf, sameStyle, styleKey, styleWord, type StyleMemory } from "@/lib/discoverStyle";
+import { fitOf, sameStyle, styleKey, type StyleMemory } from "@/lib/discoverStyle";
 import { chooseTopUp, openAutoSlots, topUpReason, type TopUpCandidate } from "@/lib/competitorTopUp";
-import { FIT_SCHEMA, FIT_SYSTEM, fitInput, judgmentsFrom, sanitizeTrendFit, toJudge, withJudgments, type TrendFitStore } from "@/lib/trendFit";
-import { trendingFor, trendingPool } from "@/lib/discoverTrending";
+import { NICHE_SCHEMA, NICHE_SYSTEM, TERMS_SCHEMA, TERMS_SYSTEM, judgmentsFrom, nicheInput, nicheTerms, sanitizeNiche, termsDue, termsFrom, toJudge, withJudgments, withTerms, type NicheInput, type TrendNicheStore } from "@/lib/trendNiche";
+import { recentPool, trendingFor } from "@/lib/discoverTrending";
 import { businessFrom } from "@/lib/discoverAdaptServer";
 import { profileKey } from "@/lib/discoverAdapt";
 
@@ -95,52 +95,80 @@ export async function topUpCompetitors(ctx: Ctx, memory: StyleMemory, candidates
   }
 }
 
-/** The brand's Trending judgments and its business profile key, for ranking (lib/trendFit.ts rankTrending). */
-export function trendFitOf(detail: BrandDetail | null, niche: string | null, name: string | null): { store: TrendFitStore | null; business: string[]; profile: string } {
+/** The accounts that stand for the brand's niche: its tracked competitors, and suggestions judged in its niche. */
+export function nicheHandlesFrom(tracked: string[], others: string[], memory: StyleMemory | null, now: Date): Set<string> {
+  const h = (x: string) => x.replace(/^@/, "").toLowerCase();
+  const fits = (x: string) => { const f = memory ? fitOf(memory, styleKey("instagram", h(x)), now) : null; return f === "competitor" || f === "niche"; };
+  return new Set([...tracked.map(h), ...others.filter(fits).map(h)]);
+}
+
+/** The brand's Trending niche judgments, word list and business profile key, for ranking (lib/trendNiche.ts). */
+export function trendNicheOf(detail: BrandDetail | null, niche: string | null, name: string | null, nicheHandles: Set<string>): NicheInput & { business: string[] } {
   const business = businessFrom(detail, niche, name);
-  return { store: sanitizeTrendFit((detail as { trendFit?: unknown } | null)?.trendFit), business, profile: profileKey(business) };
+  const profile = profileKey(business);
+  const store = sanitizeNiche((detail as { trendNiche?: unknown } | null)?.trendNiche);
+  return { store, profile, business, terms: nicheTerms(store, profile, niche), nicheHandles };
+}
+
+async function saveNiche(ctx: Ctx, change: (store: TrendNicheStore | null) => TrendNicheStore): Promise<void> {
+  // The 2026-11-24 adaptability scores (trendFit) are no longer read: dropped when the niche checks are saved.
+  const { trendFit: _old, ...fresh } = (await freshDetail(ctx)) as BrandDetail & { trendFit?: unknown };
+  const next = { ...fresh, trendNiche: change(sanitizeNiche((fresh as { trendNiche?: unknown }).trendNiche)) } as BrandDetail;
+  const ws = brandWorkspace(ctx);
+  if (ws) await updateWorkspace(ctx.client, ctx.ownerId, ws.id, { brand_detail: next });
+  else await ctx.client.from("profiles").upsert({ user_id: ctx.ownerId, brand_detail: next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+}
+
+async function jsonCall(ctx: Ctx, kind: "trend_niche" | "trend_terms", system: string, schema: unknown, content: string, maxTokens: number): Promise<unknown> {
+  const res = await anthropic.messages.create({
+    model: FAST_MODEL, max_tokens: maxTokens, system,
+    output_config: { format: { type: "json_schema", schema }, ...effortFor(FAST_MODEL, "low") },
+    messages: [{ role: "user", content }],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any);
+  recordAiUsage(ctx.ownerId, kind, res);
+  const r = res as { content: { type: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+  console.log(`[discover/${kind}] in=${r.usage?.input_tokens ?? 0} out=${r.usage?.output_tokens ?? 0} stop=${r.stop_reason ?? ""}`);
+  if (r.stop_reason === "max_tokens") return null;
+  const block = r.content.find((b) => b.type === "text");
+  try { return JSON.parse((block?.text ?? "").replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { return null; }
 }
 
 /**
- * Score the most promising Trending Reels this brand hasn't had judged: one fast, text-only call, kept on the
- * brand row. Skipped when the owner's monthly AI ceiling is reached. Returns how many were judged.
+ * Trending's niche check for this brand (lib/trendNiche.ts): the niche's word list when it's missing or old, then
+ * one fast, text-only call on the recent Reels not judged yet, kept on the brand row. Skipped when the owner's
+ * monthly AI ceiling is reached. Returns how many Reels were judged.
  */
-export async function judgeTrending(ctx: Ctx, memory: StyleMemory, now: Date): Promise<number> {
+export async function judgeTrending(ctx: Ctx, nicheHandles: Set<string>, now: Date): Promise<number> {
   if (!process.env.ANTHROPIC_API_KEY) return 0;
   if (await aiBudgetDenied(ctx.ownerId).catch(() => null)) return 0;
   try {
+    // Trending is a paid-plan section: nothing is checked for a brand that can't see it.
+    if (!canUseFeature(await getEntitlements(ctx.client, ctx.ownerId), "niche_intelligence")) return 0;
     const [detail, profile, mine] = await Promise.all([
       currentDetail(ctx).catch(() => null),
       getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null),
       ownAccounts(ctx.client, ctx.ownerId).catch(() => null),
     ]);
-    const { store, business, profile: key } = trendFitOf(detail, profile?.niche ?? null, profile?.brand_name ?? null);
-    const pool = trendingFor(await trendingPool(now), { mine });
-    const reels = toJudge(pool, business, store, key, now);
+    let n = trendNicheOf(detail, profile?.niche ?? null, profile?.brand_name ?? null, nicheHandles);
+    if (!n.business.length) return 0;
+    if (termsDue(n.store, n.profile, now)) {
+      const terms = termsFrom(await jsonCall(ctx, "trend_terms", TERMS_SYSTEM, TERMS_SCHEMA, `# The business\n${n.business.join("\n")}`, 600));
+      if (terms.length) {
+        await saveNiche(ctx, (s) => withTerms(s, n.profile, terms, now));
+        n = { ...n, store: withTerms(n.store, n.profile, terms, now), terms };
+      }
+    }
+    const pool = await recentPool(now);
+    const reels = toJudge(trendingFor(pool.reels, { mine }), pool.obs, n, now);
     if (!reels.length) return 0;
-    const res = await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 6000, system: FIT_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: FIT_SCHEMA }, ...effortFor(FAST_MODEL, "low") },
-      messages: [{ role: "user", content: fitInput(business, styleWord(memory.own), reels) }],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any);
-    recordAiUsage(ctx.ownerId, "trend_fit", res);
-    const u = (res as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
-    console.log(`[discover/trend-fit] reels=${reels.length} in=${u?.input_tokens ?? 0} out=${u?.output_tokens ?? 0}`);
-    const block = (res as { content: { type: string; text?: string }[] }).content.find((b) => b.type === "text");
-    let parsed: unknown = null;
-    try { parsed = JSON.parse((block?.text ?? "").replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { parsed = null; }
-    const add = judgmentsFrom(parsed, reels, now);
+    const add = judgmentsFrom(await jsonCall(ctx, "trend_niche", NICHE_SYSTEM, NICHE_SCHEMA, nicheInput(n.business, reels, nicheHandles), 7000), reels, now);
     const count = Object.keys(add).length;
     if (!count) return 0;
-    const fresh = await freshDetail(ctx);
-    const next = { ...fresh, trendFit: withJudgments(sanitizeTrendFit((fresh as { trendFit?: unknown }).trendFit), key, add) } as BrandDetail;
-    const ws = brandWorkspace(ctx);
-    if (ws) await updateWorkspace(ctx.client, ctx.ownerId, ws.id, { brand_detail: next });
-    else await ctx.client.from("profiles").upsert({ user_id: ctx.ownerId, brand_detail: next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    await saveNiche(ctx, (s) => withJudgments(s, n.profile, add));
     return count;
   } catch (e) {
-    console.error("[discover/trend-fit]", (e as Error)?.message ?? e);
+    console.error("[discover/trend-niche]", (e as Error)?.message ?? e);
     return 0;
   }
 }

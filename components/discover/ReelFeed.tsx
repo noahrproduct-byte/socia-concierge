@@ -1,8 +1,9 @@
 "use client";
 
 // Discover's Reels as two feeds (lib/discoverFeed.ts, Noah 2026-11-24): "Recommended for you", every relevant
-// Reel in one ranked grid with a small badge for where it comes from, and "Trending", viral Reels from any
-// industry with "Adapt to my business". Browsing costs nothing; an adaptation is written only when asked
+// Reel in one ranked grid with a small badge for where it comes from, and "Trending" (lib/trendNiche.ts, P28),
+// recent Reels in the brand's niche with a lifecycle status counted from Instagram's numbers, early ones first,
+// with "Adapt to my business". Browsing costs nothing; an adaptation is written only when asked
 // (app/api/discover/adapt) and opens in a side panel, so the page and its scroll position stay put.
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import { isPlanError, type PlanError } from "@/lib/planErrors";
 import { FEED_BADGE, FEED_PAGE, type FeedReel } from "@/lib/discoverFeed";
 import { ADAPTATIONS_PER_REEL, adaptationPrompt, adaptationText, type Adaptation } from "@/lib/discoverAdapt";
 import { reelKey } from "@/lib/discoverStyle";
+import { STATUS_LABEL, STATUS_MEANS } from "@/lib/trendMomentum";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf, sourceOfReel } from "@/lib/studioClips/referenceSource";
 import { PLATFORM, ago, brief, makeLikeReel, metricLine } from "@/components/competitors/TrendingNiche";
@@ -23,6 +25,8 @@ type Props = {
   recommended: FeedReel[];
   trending: FeedReel[];
   trendingNext: number | null;
+  /** Recent Reels SOCIA can still check against the niche (they show once checked). */
+  trendingWaiting: number;
   /** Reels with a saved adaptation for the current business profile (their keys). */
   adapted: string[];
   now: string;
@@ -39,8 +43,9 @@ async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
-function ReelCard({ r, now, badge, children }: { r: FeedReel; now: Date; badge: string | null; children: React.ReactNode }) {
-  const meta = [metricLine(r), ago(r.publishedAt, now)].filter(Boolean).join(" | ");
+function ReelCard({ r, now, badge, metrics, trend, children }: { r: FeedReel; now: Date; badge: string | null; metrics?: string; trend?: React.ReactNode; children: React.ReactNode }) {
+  const posted = ago(r.publishedAt, now);
+  const meta = [metrics ?? metricLine(r), posted ? `posted ${posted}` : null].filter(Boolean).join(" | ");
   return (
     <article className="rf-card">
       <a href={r.url} target="_blank" rel="noopener noreferrer" className="rf-thumb" aria-label={`Open the ${r.format} by ${r.accountName} on ${PLATFORM[r.platform] ?? r.platform}`}>
@@ -56,9 +61,52 @@ function ReelCard({ r, now, badge, children }: { r: FeedReel; now: Date; badge: 
         <span className="rf-acct">{r.accountHandle ? `@${r.accountHandle.replace(/^@/, "")}` : r.accountName}</span>
         {(r.line ?? r.title) && <p className="rf-line">{r.line ? `“${r.line}”` : r.title}</p>}
         {meta && <small className="rf-meta">{meta}</small>}
+        {trend}
         <div className="rf-actions">{children}</div>
       </div>
     </article>
+  );
+}
+
+const n = (v: number) => (v >= 999_950 ? `${(v / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : v >= 1000 ? `${Math.round(v / 100) / 10}K` : String(v));
+
+/** Views and every engagement number Instagram gave. */
+function allMetrics(r: FeedReel): string {
+  return [r.views != null ? `${n(r.views)} views` : null, r.likes != null ? `${n(r.likes)} likes` : null, r.comments != null ? `${n(r.comments)} comments` : null].filter(Boolean).join(", ");
+}
+
+/**
+ * Trending's lines on a card: the status, then what SOCIA counted (Instagram's numbers, its readings, the niche
+ * accounts it reads), then, set apart and
+ * labelled, SOCIA's read of the caption (why it fits the niche, a version for this business).
+ */
+function TrendLines({ r }: { r: FeedReel }) {
+  const t = r.trend;
+  if (!t) return null;
+  return (
+    <div className="rf-trend">
+      <span className={`rf-status is-${t.status}`}>{STATUS_LABEL[t.status]}</span>
+      {t.evidence[0] && (
+        <div className="rf-group">
+          <small className="rf-src">What SOCIA counted</small>
+          <p className="rf-why">{t.evidence[0]}</p>
+        </div>
+      )}
+      {(t.why || t.adapt) && (
+        <div className="rf-group rf-read">
+          <small className="rf-src">SOCIA&apos;s read of the caption</small>
+          {t.why && <p className="rf-why"><b>Fits your niche:</b> {t.why}</p>}
+          {t.adapt && <p className="rf-why"><b>Your version:</b> {t.adapt}</p>}
+        </div>
+      )}
+      <details className="rf-more-why">
+        <summary>How SOCIA knows</summary>
+        <p className="rf-src"><b>{STATUS_LABEL[t.status]}:</b> {STATUS_MEANS[t.status]}</p>
+        <p className="rf-src">Counted from Instagram&apos;s numbers, SOCIA&apos;s earlier readings of this Reel and the niche accounts SOCIA reads for you:</p>
+        <ul>{t.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
+        <p className="rf-src">&ldquo;Fits your niche&rdquo; and &ldquo;Your version&rdquo; are SOCIA&apos;s read of the caption and account, not of the video.</p>
+      </details>
+    </div>
   );
 }
 
@@ -75,7 +123,7 @@ function SkeletonCards({ n }: { n: number }) {
   );
 }
 
-export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
+export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, trendingWaiting, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
   const router = useRouter();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const [shown, setShown] = useState(FEED_PAGE);
@@ -93,13 +141,12 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
   const [hasSaved] = useState(() => new Set(adapted));
   const asking = useRef(false);
 
-  const skip = useMemo(() => recommended.map(keyOf).filter((k) => /^[A-Za-z0-9_-]{4,40}$/.test(k)).slice(0, 120).join(","), [recommended]);
 
   const loadMore = useCallback(async () => {
     if (next == null || loading) return;
     setLoading(true); setMoreError(null);
     try {
-      const res = await fetch(`/api/discover/trending?offset=${next}&skip=${encodeURIComponent(skip)}`);
+      const res = await fetch(`/api/discover/trending?offset=${next}`);
       const j = (await res.json().catch(() => ({}))) as { reels?: FeedReel[]; next?: number | null; error?: string };
       if (!res.ok) { setMoreError(j.error ?? "SOCIA couldn't load more Reels. Try again."); return; }
       setTrending((t) => { const have = new Set(t.map((r) => r.url)); return [...t, ...(j.reels ?? []).filter((r) => !have.has(r.url))]; });
@@ -107,7 +154,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
     } catch {
       setMoreError("Couldn't reach SOCIA. Try again.");
     } finally { setLoading(false); }
-  }, [next, loading, skip]);
+  }, [next, loading]);
 
   const copyBrief = async (id: string, text: string) => {
     if (await copyText(text)) { setCopied(id); setTimeout(() => setCopied((c) => (c === id ? null : c)), 2000); }
@@ -205,13 +252,17 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         <div className="cx2-card-head">
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
-        <p className="rf-lead">Viral Reels from any industry. Adapt the idea to your business.</p>
-        {trending.length === 0 ? <p className="rf-empty">No trending Reels right now. SOCIA adds them as it reads more accounts.</p> : (
+        <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
+        {trending.length === 0 ? (
+          <p className="rf-empty">{trendingWaiting > 0
+            ? `SOCIA is checking ${trendingWaiting === 1 ? "a recent Reel" : `${trendingWaiting} recent Reels`} against your niche. Open Discover again in a minute to see what fits.`
+            : "Nothing in your niche is taking off right now that SOCIA can see. It checks again each time it reads the accounts in your niche."}</p>
+        ) : (
           <div className="rf-grid">
             {trending.map((r) => {
               const saved = Boolean(versions[keyOf(r)]?.length) || hasSaved.has(keyOf(r));
               return (
-                <ReelCard key={r.url} r={r} now={now} badge={null}>
+                <ReelCard key={r.url} r={r} now={now} badge={null} metrics={allMetrics(r)} trend={<TrendLines r={r} />}>
                   <Button size="sm" variant="primary" onClick={() => openPanel(r)}>
                     <Shuffle size={13} aria-hidden /> {saved ? "See my adaptation" : "Adapt to my business"}
                   </Button>
@@ -223,7 +274,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         )}
         {moreError && <p className="rf-error" role="alert">{moreError}</p>}
         {next != null && !loading && <button type="button" className="ov-btn ghost small rf-more" onClick={loadMore}>Load more Reels</button>}
-        <small className="cx2-foot">Numbers are what Instagram published for each Reel, against that account&apos;s own usual: other accounts&apos; results, not a forecast for yours.</small>
+        <small className="cx2-foot">Numbers are what Instagram published for each Reel, against that account&apos;s own usual. A status describes what already happened to other accounts&apos; Reels, not a forecast for yours.</small>
       </section>
 
       <Drawer open={open != null} onOpenChange={(o) => { if (!o) setOpen(null); }} title="Adapt to my business" width={560}>
