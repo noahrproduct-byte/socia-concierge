@@ -89,3 +89,22 @@ describe("A Reel's place in its life", () => {
     expect(byLifecycle(list).map((x) => x.r.url)).toEqual([fresh.url]);
   });
 });
+
+describe("Review round 1", () => {
+  it("never calls a speed-up Rising or Emerging below 2,000 views a day", () => {
+    const small = reel({ publishedAt: ago(24 * 5), multiplier: 0.5 });
+    expect(trendRead(small, [reading(60, 30_000), reading(36, 30_030), reading(6, 30_090)], new Map(), NOW)).toBeNull();
+    const fromZero = reel({ publishedAt: ago(24 * 5), multiplier: 0.5 });
+    expect(trendRead(fromZero, [reading(60, 30_000), reading(36, 30_000), reading(6, 30_500)], new Map(), NOW)).toBeNull();
+  });
+  it("makes no week-before claim, and no status that needs one, when last week isn't fully checked", () => {
+    const rs = Array.from({ length: 3 }, (_, k) => reel({ accountHandle: `p${k}`, structures: ["POV"], multiplier: 1.6, publishedAt: ago(24 * 4) }));
+    const known = trendRead(rs[0], [], patternsOf(rs, NOW, true), NOW)!;
+    expect(known.status).toBe("rising");
+    expect(known.evidence[0]).toMatch(/none the week before$/);
+    expect(trendRead(rs[0], [], patternsOf(rs, NOW, false), NOW)).toBeNull();
+    const young = rs.map((r) => ({ ...r, publishedAt: ago(30), multiplier: 1 }));
+    expect(trendRead(young[0], [], patternsOf(young, NOW, false), NOW)).toBeNull();
+    expect(trendRead(young[0], [], patternsOf(young, NOW, true), NOW)!.status).toBe("emerging");
+  });
+});

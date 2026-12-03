@@ -14,8 +14,8 @@ export const KEEP_DAYS = 30;
 const BUCKET_MS = 6 * 3_600_000;
 /** How far back Trending reads observations. */
 export const READ_DAYS = 10;
-/** The most observations one pool build reads. */
-const MAX_READ = 60_000;
+/** The most observations one pool build reads: the newest, so a cap drops the oldest readings, never the latest. */
+const MAX_READ = 20_000;
 /** After a failure (no table), writes and reads are skipped this long. */
 const BACKOFF_MS = 10 * 60_000;
 
@@ -60,7 +60,7 @@ export async function recordObservations(handle: string, media: IgCompetitorPost
   }
 }
 
-/** Every observation of the last READ_DAYS, by Reel key, oldest first. Empty when the table can't be read. */
+/** The observations of the last READ_DAYS (newest first, up to MAX_READ), by Reel key, oldest first. Empty when the table can't be read. */
 export async function recentObservations(now = new Date()): Promise<Map<string, Observation[]>> {
   const out = new Map<string, Observation[]>();
   if (Date.now() < offUntil) return out;
@@ -68,7 +68,7 @@ export async function recentObservations(now = new Date()): Promise<Map<string, 
   if (!svc) return out;
   const since = new Date(now.getTime() - READ_DAYS * 86_400_000).toISOString();
   const { data, error } = await allRows<{ reel_key: string; observed_at: string; views: number | null; likes: number | null; comments: number | null }>(
-    (from, to) => svc.from("reel_observations").select("reel_key, observed_at, views, likes, comments").gte("observed_at", since).order("observed_at", { ascending: true }).range(from, to),
+    (from, to) => svc.from("reel_observations").select("reel_key, observed_at, views, likes, comments").gte("observed_at", since).order("observed_at", { ascending: false }).order("reel_key", { ascending: true }).order("bucket", { ascending: true }).range(from, to),
     1000, MAX_READ,
   );
   if (error) {
@@ -81,5 +81,6 @@ export async function recentObservations(now = new Date()): Promise<Map<string, 
     list.push({ at: r.observed_at, views: r.views == null ? null : Number(r.views), likes: r.likes, comments: r.comments });
     out.set(r.reel_key, list);
   }
+  for (const list of out.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return out;
 }

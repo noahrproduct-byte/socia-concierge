@@ -16,10 +16,10 @@ export type TrendStatus = "emerging" | "rising" | "trending" | "saturated" | "de
 export const STATUS_LABEL: Record<TrendStatus, string> = { emerging: "Emerging", rising: "Rising", trending: "Trending", saturated: "Saturated", declining: "Declining" };
 /** What each status means, for the chip's title. */
 export const STATUS_MEANS: Record<TrendStatus, string> = {
-  emerging: "New and already ahead of its creator's usual, or a hook only just appearing in your niche.",
-  rising: "Gaining faster, or a hook more accounts in your niche picked up this week than last.",
+  emerging: "Posted in the last 3 days and already ahead of its creator's usual, gaining faster, or using a hook or topic only just appearing in your niche.",
+  rising: "Gaining views faster than before, or a hook or topic more accounts in your niche used this week than last.",
   trending: "Well past its creator's usual this week.",
-  saturated: "Many accounts in your niche used this hook this week and most did no better than usual.",
+  saturated: "Many accounts in your niche used this hook or topic this week and most did no better than usual.",
   declining: "Still gaining views, but more slowly than before.",
 };
 /** Order in Trending: early first. */
@@ -39,6 +39,8 @@ export const MIN_VIEWS = BREAKOUT_MIN_VIEWS;
 export const EARLY_AT = 1.5;
 /** Ahead by this much this week is "Trending". */
 export const TRENDING_AT = 3;
+/** Speeding up counts only at this many views a day or more: smaller gains are noise, not a trend. */
+export const PACE_MIN_PER_DAY = 2_000;
 /** The latest stretch against the one before: this much faster or slower is a change of pace. */
 export const FASTER = 1.25;
 export const SLOWER = 0.6;
@@ -102,15 +104,17 @@ export type MomentumReel = {
   structures: string[]; topics: string[];
 };
 
-export type Pattern = { key: string; kind: "hook" | "topic"; label: string; creatorsNow: number; creatorsBefore: number; medianMult: number | null };
+/** `creatorsBefore` is null when SOCIA hasn't checked all of last week's Reels in the niche, so it can't compare. */
+export type Pattern = { key: string; kind: "hook" | "topic"; label: string; creatorsNow: number; creatorsBefore: number | null; medianMult: number | null };
 
 const who = (r: Pick<MomentumReel, "accountHandle" | "accountName">) => (r.accountHandle ?? r.accountName).replace(/^@/, "").toLowerCase();
 
 /**
  * Hooks and topics across the niche's Reels: distinct accounts that used each in the last WINDOW_DAYS and in the
- * WINDOW_DAYS before, and how the recent Reels did against their usual (median). Pass only the niche's Reels. Pure.
+ * WINDOW_DAYS before, and how the recent Reels did against their usual (median). Pass only the niche's Reels.
+ * `beforeKnown`: whether every Reel of the week before was checked; when not, there is no week-before count. Pure.
  */
-export function patternsOf(reels: MomentumReel[], now: Date): Map<string, Pattern> {
+export function patternsOf(reels: MomentumReel[], now: Date, beforeKnown = true): Map<string, Pattern> {
   const acc = new Map<string, { kind: "hook" | "topic"; label: string; now: Set<string>; before: Set<string>; mults: number[] }>();
   for (const r of reels) {
     const t = r.publishedAt ? Date.parse(r.publishedAt) : NaN;
@@ -133,7 +137,7 @@ export function patternsOf(reels: MomentumReel[], now: Date): Map<string, Patter
   for (const [k, g] of acc) {
     const m = [...g.mults].sort((a, b) => a - b);
     const medianMult = m.length ? (m.length % 2 ? m[(m.length - 1) / 2] : (m[m.length / 2 - 1] + m[m.length / 2]) / 2) : null;
-    out.set(k, { key: k, kind: g.kind, label: g.label, creatorsNow: g.now.size, creatorsBefore: g.before.size, medianMult });
+    out.set(k, { key: k, kind: g.kind, label: g.label, creatorsNow: g.now.size, creatorsBefore: beforeKnown ? g.before.size : null, medianMult });
   }
   return out;
 }
@@ -142,7 +146,7 @@ export function patternsOf(reels: MomentumReel[], now: Date): Map<string, Patter
 export function patternFor(r: Pick<MomentumReel, "structures" | "topics">, patterns: Map<string, Pattern>): Pattern | null {
   const mine = [...r.structures.map((s) => `hook:${s.toLowerCase()}`), ...r.topics.map((s) => `topic:${s.toLowerCase()}`)]
     .map((k) => patterns.get(k)).filter((p): p is Pattern => p != null && p.creatorsNow >= 2);
-  return mine.sort((a, b) => b.creatorsNow - a.creatorsNow || a.creatorsBefore - b.creatorsBefore)[0] ?? null;
+  return mine.sort((a, b) => b.creatorsNow - a.creatorsNow || (a.creatorsBefore ?? 0) - (b.creatorsBefore ?? 0))[0] ?? null;
 }
 
 export type TrendRead = {
@@ -174,19 +178,23 @@ export function trendRead(r: MomentumReel, obs: Observation[], patterns: Map<str
   const fresh = growth != null && now.getTime() - Date.parse(growth.until) <= RECENT_HOURS * HOUR ? growth : null;
   const viewsPerDay = ageHours >= 12 ? r.views / Math.max(ageDays, 0.5) : null;
   const pat = patternFor(r, patterns);
+  // Speeding up, large enough to matter.
+  const speeding = fresh?.pace === "faster" && fresh.perDay >= PACE_MIN_PER_DAY;
+  const growingAdoption = pat != null && pat.creatorsBefore != null && pat.creatorsNow >= RISING_CREATORS && pat.creatorsNow > pat.creatorsBefore;
+  const newPattern = pat != null && pat.creatorsBefore === 0;
   const mult = r.basis === "views" ? r.multiplier : null;
   const ahead = r.multiplier;
 
   let status: TrendStatus | null = null;
   if (ageDays > WINDOW_DAYS) {
     // An older Reel only with measured growth speeding up now.
-    if (fresh?.pace === "faster" && fresh.perDay >= MIN_VIEWS / 7) status = "rising";
+    if (speeding) status = "rising";
   } else if (fresh?.pace === "slower" && ageDays > EARLY_DAYS) status = "declining";
   else if (pat && pat.creatorsNow >= SATURATED_CREATORS && pat.medianMult != null && pat.medianMult < SATURATED_MULT) status = "saturated";
-  else if (ageDays <= EARLY_DAYS && ((ahead ?? 0) >= EARLY_AT || fresh?.pace === "faster")) status = "emerging";
-  else if (fresh?.pace === "faster" || (pat && pat.creatorsNow >= RISING_CREATORS && pat.creatorsNow > pat.creatorsBefore && (ahead ?? 0) >= EARLY_AT)) status = "rising";
+  else if (ageDays <= EARLY_DAYS && ((ahead ?? 0) >= EARLY_AT || speeding)) status = "emerging";
+  else if (speeding || (growingAdoption && (ahead ?? 0) >= EARLY_AT)) status = "rising";
   else if ((ahead ?? 0) >= TRENDING_AT) status = "trending";
-  else if (ageDays <= EARLY_DAYS && pat && pat.creatorsBefore === 0 && (ahead ?? 0) >= 1) status = "emerging";
+  else if (ageDays <= EARLY_DAYS && newPattern && (ahead ?? 0) >= 1) status = "emerging";
   if (!status) return null;
 
   // Every line SOCIA can count, the one the status rests on first (the card shows that one).
@@ -194,29 +202,29 @@ export function trendRead(r: MomentumReel, obs: Observation[], patterns: Map<str
   if (ahead != null) lines.push({ kind: "ahead", text: `${times(ahead)} this account's usual ${r.basis === "views" ? "views" : "likes and comments"}` });
   if (viewsPerDay != null) lines.push({ kind: "rate", text: `About ${short(viewsPerDay)} views a day since it was posted` });
   if (fresh) {
-    lines.push({ kind: "gained", text: `Gained ${short(fresh.gained)} views in the ${span(fresh.hours)} between SOCIA's last two readings` });
+    lines.push({ kind: "gained", text: `Gained ${short(fresh.gained)} views over ${span(fresh.hours)}, between two of SOCIA's readings` });
     if (fresh.pace === "faster" && fresh.previousPerDay != null) lines.push({ kind: "pace", text: `Gaining faster than before: about ${short(fresh.perDay)} views a day, up from ${short(fresh.previousPerDay)}` });
     if (fresh.pace === "slower" && fresh.previousPerDay != null) lines.push({ kind: "pace", text: `Gaining more slowly than before: about ${short(fresh.perDay)} views a day, down from ${short(fresh.previousPerDay)}` });
   }
   if (pat) {
-    const before = pat.creatorsBefore === 0 ? "none" : String(pat.creatorsBefore);
+    const before = pat.creatorsBefore == null ? "" : `, ${pat.creatorsBefore === 0 ? "none" : pat.creatorsBefore} the week before`;
     lines.push({ kind: "pattern", text: pat.kind === "hook"
-      ? `${pat.creatorsNow} accounts in your niche used the "${pat.label}" hook in the last 7 days, ${before} the week before`
-      : `${pat.creatorsNow} accounts in your niche posted about ${pat.label} in the last 7 days, ${before} the week before` });
+      ? `${pat.creatorsNow} accounts in your niche used the "${pat.label}" hook in the last 7 days${before}`
+      : `${pat.creatorsNow} accounts in your niche posted about ${pat.label} in the last 7 days${before}` });
     if (status === "saturated" && pat.medianMult != null) lines.push({ kind: "patternResult", text: `Their Reels did ${times(pat.medianMult)} their usual on the median` });
   }
   const restsOn: (typeof lines)[number]["kind"][] =
     status === "saturated" ? ["pattern", "patternResult"]
-    : status === "declining" || (status === "rising" && fresh?.pace === "faster") ? ["pace", "gained"]
+    : status === "declining" || (status === "rising" && speeding) ? ["pace", "gained"]
     : status === "rising" ? ["pattern", "ahead"]
-    : status === "emerging" && !((ahead ?? 0) >= EARLY_AT) ? (fresh?.pace === "faster" ? ["pace"] : ["pattern"])
+    : status === "emerging" && !((ahead ?? 0) >= EARLY_AT) ? (speeding ? ["pace"] : ["pattern"])
     : ["ahead"];
   const rank = (k: (typeof lines)[number]["kind"]) => { const i = restsOn.indexOf(k); return i < 0 ? restsOn.length : i; };
   const evidence = [...lines].sort((a, b) => rank(a.kind) - rank(b.kind)).map((l) => l.text);
 
   const lift = Math.min(Math.log2(Math.max(1, mult ?? ahead ?? 1)), 5) / 5;
   const recency = Math.max(0, 1 - ageDays / WINDOW_DAYS);
-  const pace = fresh?.pace === "faster" ? 0.5 : 0;
+  const pace = speeding ? 0.5 : 0;
   return { status, evidence, ageHours, viewsPerDay, growth: fresh, pattern: pat, score: lift + recency + pace };
 }
 

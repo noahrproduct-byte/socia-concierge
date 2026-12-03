@@ -34,6 +34,8 @@ import { feedPage, mergeFeed, withRelated, type FeedReel, type FeedSource } from
 import { recentPool, trendingFor, trendingPool } from "@/lib/discoverTrending";
 import { adaptedKeys } from "@/lib/discoverAdaptServer";
 import { nicheHandlesFrom, trendNicheOf } from "@/lib/discoverIntel";
+import { discoverHandles } from "@/lib/discoverRead";
+import { aiBudgetDenied } from "@/lib/aiSpend";
 import { rankNiche, termsDue, toJudge } from "@/lib/trendNiche";
 import { openAutoSlots, qualifies } from "@/lib/competitorTopUp";
 import type { BrandDetail } from "@/lib/profile";
@@ -346,16 +348,24 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   const tag = (list: ProvenReel[], source: FeedSource): FeedReel[] => list.map((r) => ({ ...r, source }));
   const styleSource = (r: ProvenReel): FeedSource => (copyHandles.has((r.accountHandle ?? "").toLowerCase()) ? "copy" : viralFrom === "kind" ? "similar" : "style");
   // The same pool and filters the Trending route pages through, so its pages line up with this first one.
-  const pool = trendingFor(await trendingPool(now), { mine });
+  const [viralPool, recent, nicheAccounts] = await Promise.all([
+    trendingPool(now), recentPool(now),
+    discoverHandles(ctx, memory, now).catch(() => ({ tracked: [] as string[], suggested: [] as string[] })),
+  ]);
+  const pool = trendingFor(viralPool, { mine });
   // Trending (lib/trendNiche.ts): recent Reels judged in this brand's niche, with a lifecycle status counted from
   // Instagram's numbers, early ones first. Judged in the background read; nothing unjudged shows.
-  const recent = await recentPool(now);
+  // The same niche accounts the "Load more" route uses (app/api/discover/trending), so its pages line up.
   const nicheIn = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
-    nicheHandlesFrom(tracked.filter((t) => t.platform === "instagram").map((t) => t.handle), [...suggested.filter((r) => r.platform === "instagram").map((r) => String(r.handle)), ...Object.keys(memory.nicheFound)], memory, now));
+    nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
   const recentForBrand = trendingFor(recent.reels, { mine });
   const trendRanked = rankNiche(recentForBrand, recent.obs, nicheIn, now);
   const trendingFirst = feedPage(trendRanked.reels, 0);
-  const trendNeedsJudging = nicheIn.business.length > 0 && (termsDue(nicheIn.store, nicheIn.profile, now) || toJudge(recentForBrand, recent.obs, nicheIn, now, 3).length >= 3);
+  // The background read checks Reels against the niche only when it can: the AI is set up and the owner's
+  // monthly AI allowance isn't used up. Only then does the page say it is checking.
+  const trendCanJudge = nicheIn.business.length > 0 && canUseFeature(ent, "niche_intelligence") && Boolean(process.env.ANTHROPIC_API_KEY)
+    && !(await aiBudgetDenied(ctx.ownerId).catch(() => null));
+  const trendNeedsJudging = trendCanJudge && (termsDue(nicheIn.store, nicheIn.profile, now) || toJudge(recentForBrand, recent.obs, nicheIn, now, 1).length > 0);
   // A Reel in Trending isn't shown again in Recommended.
   const trendingKeys = new Set(trendRanked.reels.map((r) => reelKey(r.url) ?? r.url));
   const recommendedAll = withRelated(
@@ -388,7 +398,7 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     recommended: withRef(recommendedAll),
     trending: withRef(trendingFirst.reels),
     trendingNext: trendingFirst.next,
-    trendingWaiting: trendRanked.waiting,
+    trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],
     reelsRead: { reels: allReels.length, accounts: new Set(allReels.map((r) => (r.accountHandle ?? r.accountName).toLowerCase())).size },

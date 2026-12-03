@@ -91,22 +91,28 @@ export function namesNiche(r: Pick<FeedReel, "title" | "accountName" | "accountH
 
 const accountOf = (r: Pick<FeedReel, "accountHandle" | "accountName">) => (r.accountHandle ?? r.accountName).replace(/^@/, "").toLowerCase();
 
-/** Recent enough to be judged: posted in the window, or older with readings (growth may bring it back). Pure. */
+const ageDays = (r: FeedReel, now: Date) => (now.getTime() - Date.parse(r.publishedAt!)) / 86_400_000;
+
+/**
+ * Recent enough to be judged: posted in the last two weeks (last week's are needed to compare how many accounts
+ * used a hook then and now), or older with readings (growth may bring it back). Pure.
+ */
 function inReach(r: FeedReel, obs: Map<string, Observation[]>, now: Date): boolean {
   if (r.views == null || r.views < MIN_VIEWS || !r.publishedAt) return false;
-  const age = (now.getTime() - Date.parse(r.publishedAt)) / 86_400_000;
-  return age <= WINDOW_DAYS || (obs.get(keyOf(r))?.length ?? 0) >= 3;
+  const age = ageDays(r, now);
+  return age <= 2 * WINDOW_DAYS || (obs.get(keyOf(r))?.length ?? 0) >= 3;
 }
 
 export type NicheInput = { store: TrendNicheStore | null; profile: string; terms: string[]; nicheHandles: Set<string> };
 
-/** The next Reels to judge: in reach, from the niche's accounts or naming its words, not judged yet. Pure. */
+/** The next Reels to judge: in reach, from the niche's accounts or naming its words, not judged yet; this week's first. Pure. */
 export function toJudge(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date, max = NICHE_PER_CALL): FeedReel[] {
   return pool
     .filter((r) => inReach(r, obs, now) && !judgmentOf(n.store, n.profile, r, now))
     .map((r) => ({ r, own: n.nicheHandles.has(accountOf(r)) }))
     .filter((x) => x.own || namesNiche(x.r, n.terms))
-    .sort((a, b) => Number(b.own) - Number(a.own) || Date.parse(b.r.publishedAt!) - Date.parse(a.r.publishedAt!))
+    .map((x) => ({ ...x, thisWeek: ageDays(x.r, now) <= WINDOW_DAYS }))
+    .sort((a, b) => Number(b.thisWeek) - Number(a.thisWeek) || Number(b.own) - Number(a.own) || Date.parse(b.r.publishedAt!) - Date.parse(a.r.publishedAt!))
     .slice(0, max)
     .map((x) => x.r);
 }
@@ -121,7 +127,10 @@ export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: 
   const counted = new Map<string, FeedReel>();
   for (const r of pool) if (n.nicheHandles.has(accountOf(r))) counted.set(keyOf(r), r);
   for (const x of inNiche) counted.set(keyOf(x.r), x.r);
-  const patterns = patternsOf([...counted.values()], now);
+  // Last week can be compared with this one only when every candidate Reel of last week has been checked.
+  const unjudged = toJudge(pool, obs, n, now, Number.MAX_SAFE_INTEGER);
+  const beforeKnown = !unjudged.some((r) => { const a = ageDays(r, now); return a > WINDOW_DAYS && a <= 2 * WINDOW_DAYS; });
+  const patterns = patternsOf([...counted.values()], now, beforeKnown);
   const read = inNiche
     .map(({ r, j }) => ({ r, j, trend: trendRead(r, obs.get(keyOf(r)) ?? [], patterns, now) }))
     .filter((x): x is { r: FeedReel; j: NicheJudgment; trend: NonNullable<typeof x.trend> } => x.trend != null);
@@ -138,7 +147,7 @@ export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: 
     per.set(a, (per.get(a) ?? 0) + 1);
     reels.push({ ...x.r, fitStructure: x.j.adapt || undefined, trend: { status: x.trend.status, evidence: x.trend.evidence, why: x.j.why, adapt: x.j.adapt } });
   }
-  return { reels, waiting: toJudge(pool, obs, n, now, Number.MAX_SAFE_INTEGER).length };
+  return { reels, waiting: unjudged.length };
 }
 
 /** The store with new judgments (a new profile starts afresh, keeping nothing). Pure. */
@@ -186,16 +195,18 @@ Never invent what the video shows. Plain text, no em dashes.`;
 
 /** The judging call's input: the business, then the Reels as T1, T2... Pure. */
 export function nicheInput(business: string[], reels: FeedReel[], nicheHandles: Set<string>): string {
-  const n = (v: number | null) => (v == null ? null : v.toLocaleString("en-US"));
   return [
     "# The business",
     business.length ? business.join("\n") : "Only its name is known.",
     "# Reels",
-    ...reels.map((r, i) => `T${i + 1}: @${accountOf(r)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | ${(r.title ?? "no caption").replace(/\s+/g, " ").slice(0, 200)}${r.structures.length ? ` | hook: ${r.structures.join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.join(", ")}` : ""}${n(r.views) ? ` | ${n(r.views)} views` : ""}`),
+    ...reels.map((r, i) => `T${i + 1}: @${accountOf(r)}${nicheHandles.has(accountOf(r)) ? " (an account the business follows in its niche)" : ""} | ${(r.title ?? "no caption").replace(/\s+/g, " ").slice(0, 200)}${r.structures.length ? ` | hook: ${r.structures.join(", ")}` : ""}${r.topics.length ? ` | about: ${r.topics.join(", ")}` : ""}`),
   ].join("\n");
 }
 
-/** The model's judgments by Reel key (unknown ids dropped; a "yes" with no reason counts as no). Pure. */
+/**
+ * The model's judgments by Reel key (unknown ids dropped; a "yes" with no reason counts as no). A Reel the model
+ * left out counts as no, so it isn't sent again on every visit. Pure.
+ */
 export function judgmentsFrom(raw: unknown, reels: FeedReel[], now: Date): Record<string, NicheJudgment> {
   const list = Array.isArray((raw as { reels?: unknown })?.reels) ? (raw as { reels: unknown[] }).reels : [];
   const out: Record<string, NicheJudgment> = {};
@@ -208,6 +219,7 @@ export function judgmentsFrom(raw: unknown, reels: FeedReel[], now: Date): Recor
     const yes = o.in_niche && why.length > 0;
     out[keyOf(r)] = { niche: yes, why: yes ? why : "", adapt: yes ? clean(o.adapt, 200) : "", at: now.toISOString() };
   }
+  if (list.length) for (const r of reels) out[keyOf(r)] ??= { niche: false, why: "", adapt: "", at: now.toISOString() };
   return out;
 }
 

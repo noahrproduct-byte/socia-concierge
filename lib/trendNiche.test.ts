@@ -113,3 +113,28 @@ describe("Late trends stay few", () => {
     expect(out.reels[1].trend.evidence[0]).toMatch(/6 accounts in your niche used the "Before and after" hook/);
   });
 });
+
+describe("Review round 1: last week must be checked before it's compared", () => {
+  it("drops the week-before count while last week's Reels in reach are unchecked, and judges this week's first", () => {
+    const now7 = (d: number) => new Date(NOW.getTime() - d * DAY).toISOString();
+    const fresh = ["a", "b", "c"].map((h) => reel(h, `Pizza POV ${h}`, { publishedAt: now7(2), multiplier: 1.6, structures: ["POV"] }));
+    const lastWeek = ["a", "b", "c"].map((h) => reel(h, `Pizza POV old ${h}`, { publishedAt: now7(10), multiplier: 1, structures: ["POV"] }));
+    const store = withJudgments(null, "p", Object.fromEntries(fresh.map((r) => [code(r), yes()])));
+    const input = { store, profile: "p", terms: ["pizza"], nicheHandles: new Set<string>() };
+    const out = rankNiche([...fresh, ...lastWeek], new Map(), input, NOW);
+    expect(out.reels.every((r) => !/week before/.test(r.trend.evidence.join(" ")))).toBe(true);
+    expect(out.waiting).toBe(3);
+    // Once last week is checked, it is counted: these accounts used it then too, so it isn't new.
+    const all = withJudgments(store, "p", Object.fromEntries(lastWeek.map((r) => [code(r), yes()])));
+    const after = rankNiche([...fresh, ...lastWeek], new Map(), { ...input, store: all }, NOW);
+    expect(after.reels.some((r) => /3 the week before/.test(r.trend.evidence.join(" ")))).toBe(true);
+    const order = toJudge([...lastWeek, fresh[0]], new Map(), { ...input, store: null }, NOW);
+    expect(order[0].url).toBe(fresh[0].url);
+  });
+  it("counts a Reel the model left out as not in the niche", () => {
+    const list = [reel("a", "A"), reel("b", "B")];
+    const got = judgmentsFrom({ reels: [{ id: "T1", in_niche: true, why: "Pizza", adapt: "x" }] }, list, NOW);
+    expect(got[code(list[1])].niche).toBe(false);
+    expect(judgmentsFrom(null, list, NOW)).toEqual({});
+  });
+});

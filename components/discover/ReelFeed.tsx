@@ -68,25 +68,39 @@ function ReelCard({ r, now, badge, metrics, trend, children }: { r: FeedReel; no
   );
 }
 
-const n = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : v >= 1000 ? `${Math.round(v / 100) / 10}K` : String(v));
+const n = (v: number) => (v >= 999_950 ? `${(v / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : v >= 1000 ? `${Math.round(v / 100) / 10}K` : String(v));
 
 /** Views and every engagement number Instagram gave. */
 function allMetrics(r: FeedReel): string {
   return [r.views != null ? `${n(r.views)} views` : null, r.likes != null ? `${n(r.likes)} likes` : null, r.comments != null ? `${n(r.comments)} comments` : null].filter(Boolean).join(", ");
 }
 
-/** Trending's lines on a card: the status, why it's gaining (counted), why it fits and how to adapt it (SOCIA's read). */
+/**
+ * Trending's lines on a card: the status, then what SOCIA counted from Instagram's numbers, then, set apart and
+ * labelled, SOCIA's read of the caption (why it fits the niche, a version for this business).
+ */
 function TrendLines({ r }: { r: FeedReel }) {
   const t = r.trend;
   if (!t) return null;
   return (
     <div className="rf-trend">
-      <span className={`rf-status is-${t.status}`} title={STATUS_MEANS[t.status]}>{STATUS_LABEL[t.status]}</span>
-      {t.evidence[0] && <p className="rf-why"><b>Why now:</b> {t.evidence[0]}</p>}
-      {t.why && <p className="rf-why"><b>Fits your niche:</b> {t.why}</p>}
-      {t.adapt && <p className="rf-why"><b>Your version:</b> {t.adapt}</p>}
+      <span className={`rf-status is-${t.status}`}>{STATUS_LABEL[t.status]}</span>
+      {t.evidence[0] && (
+        <div className="rf-group">
+          <small className="rf-src">From Instagram&apos;s numbers</small>
+          <p className="rf-why">{t.evidence[0]}</p>
+        </div>
+      )}
+      {(t.why || t.adapt) && (
+        <div className="rf-group rf-read">
+          <small className="rf-src">SOCIA&apos;s read of the caption</small>
+          {t.why && <p className="rf-why"><b>Fits your niche:</b> {t.why}</p>}
+          {t.adapt && <p className="rf-why"><b>Your version:</b> {t.adapt}</p>}
+        </div>
+      )}
       <details className="rf-more-why">
         <summary>How SOCIA knows</summary>
+        <p className="rf-src"><b>{STATUS_LABEL[t.status]}:</b> {STATUS_MEANS[t.status]}</p>
         <p className="rf-src">Counted from Instagram&apos;s numbers and SOCIA&apos;s earlier readings of this Reel:</p>
         <ul>{t.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
         <p className="rf-src">&ldquo;Fits your niche&rdquo; and &ldquo;Your version&rdquo; are SOCIA&apos;s read of the caption and account, not of the video.</p>
@@ -237,10 +251,10 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         <div className="cx2-card-head">
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
-        <p className="rf-lead">Reels in your niche that are starting to take off, newest trends first. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
+        <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
         {trending.length === 0 ? (
           <p className="rf-empty">{trendingWaiting > 0
-            ? "SOCIA is checking recent Reels against your niche. They show here once checked."
+            ? `SOCIA is checking ${trendingWaiting === 1 ? "a recent Reel" : `${trendingWaiting} recent Reels`} against your niche. Open Discover again in a minute to see what fits.`
             : "Nothing in your niche is taking off right now that SOCIA can see. It checks again each time it reads the accounts in your niche."}</p>
         ) : (
           <div className="rf-grid">

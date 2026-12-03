@@ -85,7 +85,18 @@ export function recentFromRows(rows: SnapRow[], kept: Map<string, Observation[]>
   return { reels, obs };
 }
 
-async function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
+let rowsInFlight: { at: number; rows: Promise<SnapRow[]> } | null = null;
+
+/** The saved reads both pools are built from: one query per server per TTL, shared by both (and by callers at once). */
+function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
+  if (rowsInFlight && now.getTime() - rowsInFlight.at < TTL_MS) return rowsInFlight.rows;
+  const rows = readSnapshotRows(svc, now);
+  rowsInFlight = { at: now.getTime(), rows };
+  rows.catch(() => { if (rowsInFlight?.rows === rows) rowsInFlight = null; });
+  return rows;
+}
+
+async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
   const { data, error } = await svc
     .from("ig_competitor_snapshots")
     .select("handle, display_name, profile_picture, followers, media, fetched_at")

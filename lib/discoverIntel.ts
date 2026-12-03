@@ -6,7 +6,7 @@
 // the plan's monthly AI ceiling like every other background read. Server only.
 import type { Ctx } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
-import { getEntitlements, getLimit } from "@/lib/entitlements";
+import { canUseFeature, getEntitlements, getLimit } from "@/lib/entitlements";
 import { listTracked } from "@/lib/trackedCompetitors";
 import { competitorScopeId } from "@/lib/workspaces";
 import { igCompetitorRows } from "@/lib/igCompetitorData";
@@ -143,6 +143,8 @@ export async function judgeTrending(ctx: Ctx, nicheHandles: Set<string>, now: Da
   if (!process.env.ANTHROPIC_API_KEY) return 0;
   if (await aiBudgetDenied(ctx.ownerId).catch(() => null)) return 0;
   try {
+    // Trending is a paid-plan section: nothing is checked for a brand that can't see it.
+    if (!canUseFeature(await getEntitlements(ctx.client, ctx.ownerId), "niche_intelligence")) return 0;
     const [detail, profile, mine] = await Promise.all([
       currentDetail(ctx).catch(() => null),
       getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null),
