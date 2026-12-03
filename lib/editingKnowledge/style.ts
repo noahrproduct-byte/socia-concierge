@@ -18,6 +18,22 @@
 //   - Volume is 0..1 of full scale.
 //   - Every section is optional and every object is strict: a description the
 //     editor could not translate into an operation is refused, not stored.
+//   - A part of a video is a third of its length: opening (the first third),
+//     middle, ending (the last third). pacing.opening, .middle and .ending
+//     describe the pace inside that third only.
+//   - shotLengthCv is the spread of a video's shot lengths: their standard
+//     deviation divided by their mean. 0 = every shot the same length.
+//
+// Three places are wider than one value for the whole video (Phase 3, brief
+// sections 9, 11 and 17):
+//   - Typography by purpose. The flat typography leaves describe all on-screen
+//     text; typography.headline, .supporting, .label, .callToAction, .endCard
+//     and .animated each hold a look for that one kind of text, and
+//     typography.placement holds the slot each kind sits in. Captions keep
+//     their own section.
+//   - Pacing by part of the video (above), beside the whole-video values.
+//   - storytelling.beats: the order of a video's beats, from a closed list of
+//     roles, beside the sentence in storytelling.structure.
 //
 // Preference categories are exactly the twelve sections below. The brief's
 // section 3 headings map onto them like this:
@@ -93,14 +109,16 @@ export const textBackground = z.object({
   opacity: frac.optional(),
 }).strict();
 
-export const typography = z.object({
+/** At least one key: an empty object says nothing and is refused. */
+const says = (o: object): boolean => Object.values(o).some((v) => v !== undefined);
+
+/** How text looks, apart from where it sits. */
+const lookShape = {
   font: font.optional(),
   /** Fraction of canvas height (0.05 = 96 px at 1080x1920). */
   sizeFrac: z.number().min(0.005).max(0.3).optional(),
   color: hex.optional(),
   align: z.enum(["left", "center", "right"]).optional(),
-  slot: slot.optional(),
-  position: point.optional(),
   background: textBackground.optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
@@ -111,6 +129,34 @@ export const typography = z.object({
   lineHeight: z.number().min(0.6).max(3).optional(),
   animation: z.enum(ids(CAPTION_ANIMATIONS)).optional(),
   case: z.enum(["as_written", "upper", "lower", "sentence", "title"]).optional(),
+};
+
+/**
+ * The kinds of on-screen text a brand may style apart from each other (brief
+ * section 9: opening headlines, supporting text, product labels, calls to
+ * action, end cards, animated typography). Captions are their own section.
+ */
+export const TEXT_PURPOSES = ["headline", "supporting", "label", "callToAction", "endCard", "animated"] as const;
+export type TextPurpose = (typeof TEXT_PURPOSES)[number];
+/** The purposes whose slot a person or the editor can choose. The end card has its own place, and animated type is a look, not a place. */
+export const PLACED_PURPOSES = ["headline", "supporting", "label", "callToAction"] as const satisfies readonly TextPurpose[];
+
+/** The look of one kind of text. It says at least one thing. */
+export const textLook = z.object(lookShape).strict().refine(says, "A look says at least one thing.");
+export type TextLook = z.infer<typeof textLook>;
+
+export const typography = z.object({
+  ...lookShape,
+  slot: slot.optional(),
+  position: point.optional(),
+  headline: textLook.optional(),
+  supporting: textLook.optional(),
+  label: textLook.optional(),
+  callToAction: textLook.optional(),
+  endCard: textLook.optional(),
+  animated: textLook.optional(),
+  /** The slot each kind of text sits in. */
+  placement: z.object({ headline: slot.optional(), supporting: slot.optional(), label: slot.optional(), callToAction: slot.optional() }).strict().refine(says, "A placement names at least one kind of text.").optional(),
 }).strict();
 
 export const captions = z.object({
@@ -127,14 +173,34 @@ export const captions = z.object({
   case: z.enum(["as_spoken", "upper", "lower", "sentence"]).optional(),
 }).strict();
 
+const cutsPerMinRange = rangeOf(z.number().min(0).max(600));
+export const RHYTHMS = ["slow", "steady", "fast"] as const;
+
+/** The pace inside one third of a video (brief section 11: "a fast opening, a slower explanation and an energetic ending"). It says at least one thing. */
+export const pacePart = z.object({
+  avgShotSec: secRange.optional(),
+  cutsPerMin: cutsPerMinRange.optional(),
+  rhythm: z.enum(RHYTHMS).optional(),
+}).strict().refine(says, "A part's pace says at least one thing.");
+export type PacePart = z.infer<typeof pacePart>;
+export const PACE_PARTS = ["opening", "middle", "ending"] as const;
+export type PacePartName = (typeof PACE_PARTS)[number];
+
 export const pacing = z.object({
   durationSec: secRange.optional(),
   avgShotSec: secRange.optional(),
   openingShotSec: secRange.optional(),
-  cutsPerMin: rangeOf(z.number().min(0).max(600)).optional(),
-  rhythm: z.enum(["slow", "steady", "fast"]).optional(),
+  cutsPerMin: cutsPerMinRange.optional(),
+  rhythm: z.enum(RHYTHMS).optional(),
   slowMotion: usage.optional(),
   speedRamps: usage.optional(),
+  /** The first third of the video's length. */
+  opening: pacePart.optional(),
+  middle: pacePart.optional(),
+  /** The last third of the video's length. */
+  ending: pacePart.optional(),
+  /** Standard deviation of the shot lengths divided by their mean; 0 = every shot the same length. */
+  shotLengthCv: rangeOf(z.number().min(0).max(10)).optional(),
 }).strict();
 
 export const shots = z.object({
@@ -188,9 +254,23 @@ export const animation = z.object({
   avoidEffects: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
 }).strict();
 
+/**
+ * What a beat of a video does (brief section 17's structures, taken apart:
+ * "Hook, Problem, Solution, CTA", "Hook, Demonstration, Result", a reveal, a
+ * story, an explanation, the steps of a preparation, a testimonial, before and
+ * after, a montage). "These are possible structures, not mandatory templates":
+ * a beat that is none of them is "other" and says what it is.
+ */
+export const BEAT_ROLES = ["hook", "problem", "solution", "demonstration", "result", "reveal", "story", "explanation", "step", "testimonial", "before", "after", "montage", "cta", "other"] as const;
+export type BeatRole = (typeof BEAT_ROLES)[number];
+export const beat = z.object({ role: z.enum(BEAT_ROLES), note: short.optional() }).strict().refine((b) => b.role !== "other" || !!b.note, "A beat called other says what it is.");
+export type Beat = z.infer<typeof beat>;
+
 export const storytelling = z.object({
   opening: short.optional(),
   structure: short.optional(),
+  /** The video's beats in order. */
+  beats: z.array(beat).min(1).max(12).optional(),
   productPresentation: short.optional(),
   ending: short.optional(),
 }).strict();
@@ -238,6 +318,13 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "typography.position": "text_free_position",
   "typography.background": "text_background_video_wide",
   "typography.font": "font_video_wide",
+  "typography.headline": "text_look_per_purpose",
+  "typography.supporting": "text_look_per_purpose",
+  "typography.label": "text_look_per_purpose",
+  "typography.callToAction": "text_look_per_purpose",
+  "typography.animated": "text_look_per_purpose",
+  "typography.endCard": "end_card_style",
+  "typography.placement": "text_slot",
   "captions.highlight": "caption_word_highlight",
   "captions.style": "caption_style",
   "captions.placement": "caption_placement",
@@ -246,6 +333,10 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "pacing.avgShotSec": "cut_trim_reorder",
   "pacing.openingShotSec": "cut_trim_reorder",
   "pacing.cutsPerMin": "cut_trim_reorder",
+  "pacing.opening": "cut_trim_reorder",
+  "pacing.middle": "cut_trim_reorder",
+  "pacing.ending": "cut_trim_reorder",
+  "pacing.shotLengthCv": "cut_trim_reorder",
   "pacing.slowMotion": "speed_change",
   "pacing.speedRamps": "speed_ramp",
   "shots.broll": "broll_over_voice",

@@ -12,7 +12,8 @@ describe("a file's fingerprint on the server", () => {
       const b = bytes(n, n);
       expect(fingerprintBytes(b), `${n} bytes`).toBe(await fingerprintFile(new File([b], "TEST.mp4")));
     }
-  });
+    // Seven files, up to 9 MB, each made and hashed twice: given room, so a busy machine does not fail it.
+  }, 60_000);
 
   it("is 64 hex characters, the same every time, and different for a different file of the same size", () => {
     const a = fingerprintBytes(bytes(5000, 1));

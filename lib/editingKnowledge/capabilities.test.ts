@@ -38,6 +38,28 @@ describe("the capability map", () => {
     }
   });
 
+  it("typography by purpose, pacing by part: what the editor has for each (Phase 3)", () => {
+    // A look of its own for one kind of text is not something a text line stores.
+    expect(CAPABILITIES.text_look_per_purpose.status).toBe("none");
+    for (const purpose of ["headline", "supporting", "label", "callToAction", "animated"] as const) {
+      const r = canExecute({ style: { typography: { [purpose]: { italic: true } } } });
+      expect(r.executable, purpose).toBe(false);
+      expect(r.missing.map((g) => [g.id, g.neededBy]), purpose).toEqual([["text_look_per_purpose", [`typography.${purpose}`]]]);
+    }
+    // The end card takes the video's look and cannot have a font of its own: partial, with that limit said.
+    const card = canExecute({ style: { typography: { endCard: { case: "upper" } } } });
+    expect([card.executable, card.fully, card.partial.map((g) => g.id)]).toEqual([true, false, ["end_card_style"]]);
+    expect(card.partial[0].reason).toMatch(/cannot have a font of its own/);
+    // Which slot a kind of text sits in is the slot a line already has.
+    expect(canExecute({ style: { typography: { placement: { headline: "top" } } } }).fully).toBe(true);
+    expect(canExecute({ style: { typography: { placement: { headline: "top" } } } }).needed).toEqual([{ id: "text_slot", neededBy: ["typography.placement"] }]);
+    // The pace of a part is made with the same cuts as the pace of the whole.
+    expect(canExecute({ style: { pacing: { opening: { rhythm: "fast" }, middle: { rhythm: "slow" }, ending: { rhythm: "fast" }, shotLengthCv: { min: 0.2, max: 0.6 } } } }).needed)
+      .toEqual([{ id: "cut_trim_reorder", neededBy: ["pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"] }]);
+    // Beats have no editor operation: nothing is needed, so nothing is claimed either way.
+    expect(canExecute({ style: { storytelling: { beats: [{ role: "hook" }] } } }).needed).toEqual([]);
+  });
+
   it("covers brief 16's examples", () => {
     expect(BRIEF_16_EXAMPLES).toHaveLength(5);
     for (const e of BRIEF_16_EXAMPLES) expect(CAPABILITY_IDS).toContain(e.capability);

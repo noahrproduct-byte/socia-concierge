@@ -94,6 +94,13 @@ export const CAPABILITIES = {
     editorFields: [],
     ref: "lib/studioClips/types.ts:303-316; lib/textPresets.ts:217; audit.md section 5",
   },
+  text_look_per_purpose: {
+    status: "none",
+    what: "A chosen look for one kind of on-screen text (an opening headline, a label, a call to action): a font, size, colour, case, background or animation of its own, apart from the video's font and text background and the line's locked preset.",
+    editorFields: [],
+    // Read at 7ef7bdf6 (2026-12-02), for Phase 3's typography by purpose.
+    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and nothing of its look); lib/textPresets.ts:219 (presetInStyle draws every line in the video's font and text background)",
+  },
   brand_accent: {
     status: "full",
     what: "A brand colour for the call-to-action line and accent text boxes.",

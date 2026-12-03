@@ -19,6 +19,7 @@ import {
   removePreference, removeReference, saveReference, updatePreference, updateReference, upsertTechnique, type BrandCtx,
 } from "@/lib/editingKnowledge/store";
 import type { PreferenceInput, ReferenceInput, TechniqueInput } from "@/lib/editingKnowledge/types";
+import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 
 let db: Db;
 const anon = { role: "anon" } as const;
@@ -222,6 +223,29 @@ describe("Test K: cross-customer access is refused", () => {
     }
     expect((await refused(db, as(U.A), `insert into public.editing_knowledge_history (library, entry_id, version, snapshot, change, changed_by) values ('preferences', 'x', 1, '{}', 'create', 'TEST')`)).refused).toBe(true);
     expect((await refused(db, as(U.A), `select public.socia_ek_history_write('preferences', '{}'::jsonb, 'create', null, null)`)).refused).toBe(true);
+  });
+});
+
+describe("the wider style schema (Phase 3)", () => {
+  it("a preference keeps a look for one kind of text, the pace of a part and an order of beats, and gives them back as stored", async () => {
+    const values: [StyleCategory, StyleSpec][] = [
+      ["typography", { typography: { headline: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, italic: true }, placement: { headline: "top" } } }],
+      ["pacing", { pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 } }, middle: { rhythm: "slow" }, shotLengthCv: { min: 0.4, max: 0.9 } } }],
+      ["storytelling", { storytelling: { beats: [{ role: "hook" }, { role: "demonstration" }, { role: "result" }] } }],
+    ];
+    for (const [category, value] of values) {
+      const made = await createPreference(A, { ...stated, category, name: `TEST A wider ${category}`, value }, "TEST created");
+      if (!made.ok) throw new Error(made.error);
+      const back = await getPreference(A, made.data.id);
+      expect(back.ok && back.data.value, category).toEqual(value);
+      // B's context does not reach it.
+      expect((await getPreference(B, made.data.id)).ok, category).toBe(false);
+      // Removed again, so the brand's preferences are as the tests after this one expect them.
+      expect((await removePreference(A, made.data.id, "TEST tidy")).ok, category).toBe(true);
+    }
+    // What the schema refuses is refused here too, before anything is written.
+    expect((await createPreference(A, { ...stated, category: "typography", name: "TEST A empty look", value: { typography: { headline: {} } } }, "TEST")).ok).toBe(false);
+    expect((await createPreference(A, { ...stated, category: "storytelling", name: "TEST A unnamed beat", value: { storytelling: { beats: [{ role: "other" }] } } }, "TEST")).ok).toBe(false);
   });
 });
 

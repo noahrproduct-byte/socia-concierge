@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STYLE_CATEGORIES, styleSpec, VISUAL_SECTIONS } from "./style";
+import { BEAT_ROLES, PACE_PARTS, STYLE_CATEGORIES, styleSpec, TEXT_PURPOSES, VISUAL_SECTIONS } from "./style";
 import { CONFIDENCE, EVIDENCE_KINDS, evidence, observedConfidence } from "./evidence";
 import {
   allowedIn, ASSET_ROLES, metadataOnlyIssues, PACKAGE_PARTS, PART_KINDS, preferenceInput, referenceInput, techniqueInput,
@@ -35,6 +35,83 @@ describe("the shared style schema", () => {
     expect(styleSpec.safeParse({ typography: { position: { x: 1.2, y: 0 } } }).success).toBe(false);
     expect(styleSpec.safeParse({ typography: { font: { category: "sans" } } }).success).toBe(false); // match is required
     expect(styleSpec.safeParse({ typography: { font: { category: "sans", weight: 750, match: "exact" } } }).success).toBe(false);
+  });
+
+  it("holds a look for each kind of on-screen text beside the look of all text (brief 9)", () => {
+    const s = styleSpec.parse({
+      typography: {
+        font: { category: "sans", match: "exact", supportedFontId: "inter" }, color: "#FFFFFF", slot: "bottom",
+        headline: { font: { family: "Playfair Display", category: "serif", weight: 700, match: "approximation" }, italic: true, case: "title", color: "#FFD400" },
+        label: { background: { kind: "pill", color: "#000000" }, sizeFrac: 0.02, case: "upper" },
+        callToAction: { animation: "pop" },
+        endCard: { align: "center", letterSpacingEm: 0.1 },
+        placement: { headline: "top", callToAction: "bottom" },
+      },
+    });
+    expect(s.typography?.headline?.color).toBe("#ffd400");
+    expect(s.typography?.placement).toEqual({ headline: "top", callToAction: "bottom" });
+    expect(TEXT_PURPOSES).toEqual(["headline", "supporting", "label", "callToAction", "endCard", "animated"]);
+    for (const purpose of TEXT_PURPOSES) expect(styleSpec.safeParse({ typography: { [purpose]: { italic: false } } }).success, purpose).toBe(true);
+  });
+
+  it("refuses a look that says nothing, a place inside a look, and a kind of text nobody defined", () => {
+    expect(styleSpec.safeParse({ typography: { headline: {} } }).success).toBe(false);
+    // Where a kind of text sits is typography.placement, never a key of its look.
+    expect(styleSpec.safeParse({ typography: { headline: { slot: "top" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { headline: { position: { x: 0.5, y: 0.5 } } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { headline: { headline: { italic: true } } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { subtitle: { italic: true } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { headline: { color: "gold" } } }).success).toBe(false);
+    // A key nobody defined is refused even beside one that is: nothing is dropped quietly.
+    expect(styleSpec.safeParse({ typography: { headline: { italic: true, vibe: "clean" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { headline: { italic: true, slot: "top" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { placement: { headline: "top", footer: "bottom" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { placement: {} } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { placement: { endCard: "bottom" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ typography: { placement: { headline: "left" } } }).success).toBe(false);
+  });
+
+  it("holds the pace of each third of a video beside the pace of the whole (brief 11)", () => {
+    const s = styleSpec.parse({
+      pacing: {
+        rhythm: "steady", avgShotSec: { min: 1.5, max: 2.5 },
+        opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 }, cutsPerMin: { min: 50, max: 75 } },
+        middle: { rhythm: "slow" },
+        ending: { cutsPerMin: { min: 30, max: 40 } },
+        shotLengthCv: { min: 0.4, max: 0.9 },
+      },
+    });
+    expect(s.pacing?.opening?.rhythm).toBe("fast");
+    expect(PACE_PARTS).toEqual(["opening", "middle", "ending"]);
+    expect(styleSpec.safeParse({ pacing: { opening: {} } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { opening: { rhythm: "frantic" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { opening: { avgShotSec: { min: 2, max: 1 } } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { opening: { durationSec: { min: 1, max: 2 } } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { opening: { rhythm: "fast", durationSec: { min: 1, max: 2 } } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { intro: { rhythm: "fast" } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { shotLengthCv: { min: -0.1, max: 1 } } }).success).toBe(false);
+    expect(styleSpec.safeParse({ pacing: { shotLengthCv: { min: 0, max: 10.5 } } }).success).toBe(false);
+  });
+
+  it("holds a video's beats in order, from a closed list, beside the sentence about its structure (brief 17)", () => {
+    const beats = [{ role: "hook" }, { role: "problem" }, { role: "solution", note: "the dish, plated" }, { role: "cta" }] as const;
+    const s = styleSpec.parse({ storytelling: { structure: "TEST hook, problem, solution, ask", beats: [...beats] } });
+    expect(s.storytelling?.beats?.map((b) => b.role)).toEqual(["hook", "problem", "solution", "cta"]);
+    expect(BEAT_ROLES).toContain("other");
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "other", note: "TEST the owner waves" }] } }).success).toBe(true);
+    // "other" says what it is; a role nobody defined, an empty list and a thirteenth beat are refused.
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "other" }] } }).success).toBe(false);
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "twist" }] } }).success).toBe(false);
+    expect(styleSpec.safeParse({ storytelling: { beats: [] } }).success).toBe(false);
+    expect(styleSpec.safeParse({ storytelling: { beats: Array.from({ length: 13 }, () => ({ role: "step" })) } }).success).toBe(false);
+    expect(styleSpec.safeParse({ storytelling: { beats: Array.from({ length: 12 }, () => ({ role: "step" })) } }).success).toBe(true);
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook", atSec: 0 }] } }).success).toBe(false);
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook", note: "TEST a", atSec: 0 }] } }).success).toBe(false);
+  });
+
+  it("what was stored before the wider schema still reads the same", () => {
+    const before = { typography: { font: { category: "sans", match: "exact", supportedFontId: "inter" }, sizeFrac: 0.05, color: "#ffffff", align: "center", slot: "bottom", position: { x: 0.5, y: 0.8 }, background: { kind: "none" }, italic: false, underline: false, outline: { color: "#000000", widthFrac: 0.1 }, shadow: true, letterSpacingEm: 0, lineHeight: 1.1, animation: "fade", case: "upper" }, pacing: { durationSec: { min: 10, max: 30 }, avgShotSec: { min: 1, max: 2 }, openingShotSec: { min: 1, max: 2 }, cutsPerMin: { min: 20, max: 40 }, rhythm: "fast", slowMotion: "none", speedRamps: "minimal" }, storytelling: { opening: "TEST a", structure: "TEST b", productPresentation: "TEST c", ending: "TEST d" } };
+    expect(styleSpec.parse(before)).toEqual(before);
   });
 });
 

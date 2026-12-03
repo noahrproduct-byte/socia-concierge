@@ -498,6 +498,65 @@ Known limits of this part:
 - The job reads only Instagram. A brand with no Instagram connected gets a run that ends at once, saying there are
   no videos to study.
 
+## What a profile can hold, and what the editor does with it
+
+A brand's preferences are Phase 2's rows (`editing_preferences`), each holding a piece of the shared style schema
+(`lib/editingKnowledge/style.ts`). Nothing here adds a second place for them.
+
+**Wider in three places (brief sections 9, 11 and 17).** All optional: a preference or a video stored before
+reads exactly as it did. No SQL changes: for a preference the database checks that the value is an object and the
+category one of the twelve, and for a studied video it checks the names of the sections, the fields of the sound
+section, and that a video SOCIA did not see claims nothing visual. The fields inside a visual section are checked
+by the schema in code, for every write made through the store.
+
+| What | Where in the schema | Defined as |
+| --- | --- | --- |
+| A look for each kind of on-screen text | `typography.headline`, `.supporting`, `.label`, `.callToAction`, `.endCard`, `.animated` | The same fields as the look of all text (font, size, colour, case, alignment, background, outline, shadow, spacing, animation), without a place. A look that says nothing is refused. Captions keep their own section |
+| Where each kind of text sits | `typography.placement` | The top, middle or bottom slot for headlines, supporting text, labels and calls to action |
+| The pace of each part of a video | `pacing.opening`, `.middle`, `.ending` | A part is a third of the video's length. Each holds an average shot length, cuts a minute, or a word (slow, steady, fast) |
+| How even the cutting is | `pacing.shotLengthCv` | The standard deviation of a video's shot lengths divided by their mean. 0 is every shot the same length |
+| A video's beats in order | `storytelling.beats` | Up to twelve, each from a closed list of fifteen roles (hook, problem, solution, demonstration, result, reveal, story, explanation, step, testimonial, before, after, montage, cta, other). "Other" says what it is |
+
+Nothing fills these yet. No analyser writes them and no screen lets a person state them: the per-video
+measurements that exist (cut times, shot lengths) are not yet split by part, and no model reads a video's text or
+structure. They are the places the next parts write to.
+
+What the schema still has no place for, by brief section: how long a caption stays and whether captions show over
+B-roll, the number of caption lines, and whether a brand uses captions at all (10); pauses, and when B-roll, zooms
+and emphasis fall against the speech (11); negative space, visual balance and split-screen layouts as a stored
+choice (12); where in a video a transition is used (13); whether music is present, its level against speech, and
+ambience (14); dominant colours other than the brand's own, as a field (15: colour is held as brand colours, a
+grade in words and three adjustments); a hook's opening movement, opening captions and opening music, as fields
+(16: hooks are held as kinds and styles, and the first shot's length under pacing). Key-word highlighting exists
+for captions only, not for other on-screen text (9).
+
+**What the editor does with each piece (`lib/editingDna/support.ts`).** One mark for each path of the schema, read
+from what the decision system already does, never kept beside it: the rules that set a cut
+(`lib/editingKnowledge/personalize.ts`), the resolver's list of what the editor cannot do
+(`lib/editingKnowledge/conflicts.ts`) and the capability map they both read. A test holds every mark against
+those three, and holds seven paths, at least one of each mark, against a cut made from fixtures.
+
+| Mark | What it means | Paths, of 81 |
+| --- | --- | --- |
+| Set by rule | A rule sets an editor field from a confirmed preference | 8: the font, text background, outline and shadow of all text; caption style, placement, background and key words |
+| Editor only | The editor has the operation, in whole or in part, and no rule sets it from a preference | 22: among them the slot of each kind of text, the end card's look (in part), shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part) |
+| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, and the record of what was and was not set on the cut says the editor cannot | 6: free text position, and a look of its own for headlines, supporting text, labels, calls to action and animated type |
+| Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 45: among them text size, colour and case, shot types, composition, music style, hooks, structure and beats |
+
+A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
+font that is not one of the editor's), and says so on the cut.
+
+Editor only and not recorded are not personalisation. A preference at either mark can reach the editing model as
+knowledge; no editor setting is made from it. The brief's words: "Do not treat adding a brand description to a
+model prompt as completed personalization."
+
+One entry was added to the capability map for this: `text_look_per_purpose`, "none". A text line stores its words,
+timing, role, preset and slot, and every line is drawn in the video's font and text background, so one kind of
+text cannot be given a look of its own. This was read in the code; no cut was rendered to show it.
+
+Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
+capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets,
