@@ -1227,6 +1227,18 @@ describe("a brand's patterns by kind of video, on the database", () => {
     // Another owner naming this brand gets nothing of it.
     const wrong = await brandPatternsByKind({ client: svc, ownerId: U.A, workspace: { id: b.workspace!.id } });
     expect(wrong.ok && [wrong.data.all.videos, wrong.data.kinds]).toEqual([0, []]);
+    // Every post of the brand is read, not only the one that counts for each file: the customer's word on a later
+    // post of a file is that video's kind. (An upload of the same file as TEST-r00, stored later, named by the customer.)
+    const first = after.ok ? after.data.find((v) => v.sourceRef === "TEST-r00")! : null;
+    const upload = await saveVideo(b, { origin: "own_upload", sourceRef: "upload:TEST-same-file", fingerprint: first!.fingerprint, label: "TEST the same file, uploaded", isSynthetic: true,
+      availability: { metadata: true, thumbnail: false, footage: true, audio: true, transcript: false } });
+    if (!upload.ok) throw new Error(upload.error);
+    await db.query(`update public.editing_dna_videos set format = 'TEST tour', format_basis = 'customer' where id = $1`, [upload.data.id]);
+    const moved = await brandPatternsByKind(b);
+    expect(moved.ok && moved.data.kinds.map((k) => [k.kind, k.videos, k.byCustomer])).toEqual([["TEST food", 3, 1], ["TEST talking", 2, 0], ["TEST tour", 1, 1]]);
+    expect(moved.ok && moved.data.all.videos).toBe(6);
+    const whole = await brandPatterns(b);
+    expect(moved.ok && whole.ok && moved.data.all).toEqual(whole.ok && whole.data);
     // Rows that cannot be read are a failure, not a brand with no kinds.
     const refused = { rpc: svc.rpc.bind(svc), from: () => { const gone = { data: null, error: { message: "TEST the rows could not be read" } };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

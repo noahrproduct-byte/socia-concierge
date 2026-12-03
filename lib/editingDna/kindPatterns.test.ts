@@ -76,6 +76,21 @@ describe("a brand's patterns by kind of video", () => {
     // Two customer spellings: the one on the video stored first, whatever order the rows come in.
     const [c1, c2, o] = [video(20, 2, "Test C", "customer"), video(20, 2, "TEST c", "customer"), video(20, 2, "test c", "observed")];
     for (const rows of [[c1, c2, o], [o, c2, c1], [c2, o, c1]]) expect(patternsByKind(rows).kinds.map((k) => [k.kind, k.byCustomer])).toEqual([["Test C", 2]]);
+    // "Stored first" is the post that carries the name. File X was stored first with no kind and got "Food" on a later
+    // post; file Y, stored between the two, says "FOOD": the spelling shown is Y's, because its post is the earlier one.
+    const x1 = video(20, 2, null);
+    const y = video(20, 2, "FOOD", "observed");
+    const x2 = { ...video(20, 2, "Food", "observed"), fingerprint: x1.fingerprint };
+    for (const rows of [[x1, y, x2], [x2, y, x1], [y, x2, x1]]) expect(patternsByKind(rows).kinds.map((k) => [k.kind, k.videos])).toEqual([["FOOD", 2]]);
+    // Posts stored at the same moment: the id settles it, the same way in any order, for the name and for a file's kind.
+    const same = "2026-11-01T00:00:00.000Z";
+    const [p, q] = [video(20, 2, "Tie A", "observed", { createdAt: same }), video(20, 2, "TIE a", "observed", { createdAt: same })];
+    const lower = p.id < q.id ? p : q;
+    for (const rows of [[p, q], [q, p]]) expect(patternsByKind(rows).kinds.map((k) => k.kind)).toEqual([lower.format]);
+    const f1 = video(20, 2, "Kind one", "observed", { createdAt: same });
+    const f2 = { ...video(20, 2, "Kind two", "observed", { createdAt: same }), fingerprint: f1.fingerprint };
+    const firstById = f1.id < f2.id ? f1 : f2;
+    for (const rows of [[f1, f2], [f2, f1]]) expect(patternsByKind(rows).kinds.map((k) => k.kind)).toEqual([firstById.format]);
     // An accent written as one character or as a letter and a mark is the same name; a name of spaces is no name.
     expect(patternsByKind([video(20, 2, "TEST caf\u00e9"), video(20, 2, "TEST cafe\u0301")]).kinds.map((k) => k.videos)).toEqual([2]);
     expect(patternsByKind([video(20, 2, "   ", "observed")]).kinds).toEqual([]);

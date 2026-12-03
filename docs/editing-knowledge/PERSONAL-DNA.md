@@ -675,8 +675,9 @@ customer's, and the route by which a customer sets one is not built.
   A kind resting only on SOCIA's grouping says so in its first note and is never shown as the customer's.
 - Names that differ only in capitals, spacing or the way an accent is written are one kind. It is shown under one
   spelling, single-spaced, chosen the same way whatever order the rows come in: the customer's own when they named
-  any video of it, else SOCIA's, and among those the spelling on the video stored first. Names that only look alike
-  (a different letter, a character that cannot be seen) are different kinds.
+  any video of it, else SOCIA's, and among those the spelling on the post stored first. That is the post that
+  carries the name; for a file stored under several posts it need not be the file's first post. Names that only
+  look alike (a different letter, a character that cannot be seen) are different kinds.
 - A kind is aggregated by the same rule as the whole brand. With too few measured videos for any pattern it has
   none of its own and says, in one sentence, that the brand as a whole is what there is for it. The brief: "If the system cannot reliably
   determine a content format, use the business-wide profile."

@@ -26,9 +26,11 @@
 //   - Names that differ only in capitals, spacing or the way an accent is
 //     written are one kind. It is shown under one spelling, chosen the same
 //     way whatever order the rows come in: the customer's own when they named
-//     any video of it, else SOCIA's; among those, the spelling on the video
-//     stored first. Names that only look alike (another letter, a character
-//     that cannot be seen) are different kinds.
+//     any video of it, else SOCIA's; among those, the spelling on the post
+//     stored first (the post that carries the name, which for a file under
+//     several posts need not be the file's first post). Names that only look
+//     alike (another letter, a character that cannot be seen) are different
+//     kinds.
 //   - The brand as a whole includes each kind's own videos. "Differs" says
 //     only that a kind's usual range and the whole brand's do not meet.
 //   - Each kind is aggregated by the same rule as the whole brand. A kind
