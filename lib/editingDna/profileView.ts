@@ -26,6 +26,7 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
+import { answerFor, answerView, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
@@ -70,7 +71,11 @@ export type VideoView = {
   notes: string[];
 };
 
-export type PatternView = ObservedPattern & { support: SupportMark };
+export type PatternView = ObservedPattern & {
+  support: SupportMark;
+  /** What the customer has said about this for the whole brand: confirmed it as theirs, or rejected it. Null: nothing yet. Never set for a kind's own pattern. */
+  answer: PatternAnswer | null;
+};
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
 
 export type PreferenceView = {
@@ -114,7 +119,17 @@ export type ProfileView = {
 
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
-const withSupport = (p: ObservedPattern): PatternView => ({ ...p, support: supportFor(p.path, "pattern") });
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({ ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerView(answerFor(p.path, preferences)) : null });
+
+/** One stored preference as a person is shown it. Pure. */
+export function preferenceView(p: Preference): PreferenceView {
+  return {
+    id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
+    source: p.source, confidence: p.confidence, updatedAt: p.updatedAt,
+    evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
+    support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+  };
+}
 
 /** One stored video as a person is shown it. Pure. */
 export function videoView(v: DnaVideo): VideoView {
@@ -149,15 +164,11 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       counted: found.all.videos,
     },
     patterns: {
-      all: found.all.patterns.map(withSupport),
-      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map(withSupport), notes: k.notes })),
+      all: found.all.patterns.map((p) => withSupport(p, preferences)),
+      // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
+      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null)), notes: k.notes })),
       notes: [...found.all.notes, ...found.notes],
     },
-    preferences: preferences.filter((p) => p.status === "active").map((p) => ({
-      id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
-      source: p.source, confidence: p.confidence, updatedAt: p.updatedAt,
-      evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
-      support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
-    })),
+    preferences: preferences.filter((p) => p.status === "active").map(preferenceView),
   };
 }

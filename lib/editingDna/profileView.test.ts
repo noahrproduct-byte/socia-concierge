@@ -120,6 +120,11 @@ describe("what a person is shown of their brand's editing profile", () => {
     const stray = patternsByKind(withStray);
     expect(stray.notes.length).toBe(1);
     expect(profileView(profile(), withStray, []).patterns.notes).toEqual([...stray.all.notes, ...stray.notes]);
+    // Nothing has been answered, and a kind's own pattern never carries an answer.
+    expect(v.patterns.all.every((p) => p.answer === null)).toBe(true);
+    const answered = profileView(profile(), rows, [pref(WS_A, { ...stated, category: "pacing", name: "TEST A length", value: { pacing: { durationSec: { min: 15, max: 25 } } } })]);
+    expect(answered.patterns.all.map((p) => [p.path, p.answer?.standing ?? null]).filter(([, a]) => a)).toEqual([["pacing.durationSec", "stated"]]);
+    expect(answered.patterns.kinds.flatMap((k) => k.patterns).every((p) => p.answer === null)).toBe(true);
     // Every video a pattern names is one of the videos shown.
     const ids = new Set(v.videos.map((x) => x.id));
     for (const p of v.patterns.all) for (const id of [...p.agreeing, ...p.differing]) expect(ids.has(id)).toBe(true);

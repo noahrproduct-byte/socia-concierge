@@ -109,6 +109,8 @@ export const PATTERN_NOTES = {
 
 export type ObservedPattern = {
   path: string;
+  /** What is measured, in words: "cuts a minute in the opening third". */
+  what: string;
   /** Observed, and not confirmed by anyone: it reaches no cut. */
   status: "observed";
   /** There is a usual value: at least three in five of the measured videos agree. */
@@ -217,7 +219,7 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     // A range the style schema has no room for (a video hours long) is still an observation; it suggests no preference.
     const fits = usual ? styleSpec.safeParse(measure.value(range)) : null;
     patterns.push({
-      path: measure.path, status: "observed", usual,
+      path: measure.path, what: measure.what, status: "observed", usual,
       value: fits?.success ? fits.data : null,
       typical, range, spread,
       seen: agreeing.length, of: had.length,

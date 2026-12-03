@@ -1,0 +1,187 @@
+// The three routes a customer decides through (app/api/editing-dna/preferences, preferences/[id], confirm).
+// Everything behind them is a stand-in, so what is tested is the order of the checks, what each kind of caller
+// gets, what a request may and may not say, and that the decision is made for the brand the server resolved. The
+// decisions themselves are tested on the database (supabase/tests/editingDnaDecisions.test.ts).
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Role = "owner" | "admin" | "member";
+const state = { user: { id: "viewer-1" } as { id: string } | null, role: "owner" as Role, svc: { tag: "service" } as object | null, on: true, workspace: { id: "ws-1", name: "Brand", isDefault: true } as { id: string } | null };
+
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: state.user } }) } }) }));
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => state.svc }));
+vi.mock("@/lib/context", async (orig) => ({
+  ...(await orig<typeof import("@/lib/context")>()),
+  resolveContext: async () => ({ viewerId: "viewer-1", ownerId: "owner-1", workspace: state.workspace, role: state.role, client: {}, isOwner: state.role === "owner" }),
+}));
+const enabled = vi.fn(async () => state.on);
+vi.mock("@/lib/editingDna/runDeps", () => ({ runDeps: (svc: unknown) => ({ svc, enabled, instagram: async () => { throw new Error("no media is loaded by these routes"); }, read: async () => { throw new Error("no file is read by these routes"); } }) }));
+const ID = "11111111-2222-4333-8444-555555555555";
+const PREF = {
+  id: ID, userId: "owner-1", workspaceId: "ws-1", category: "pacing", name: "Cuts a minute", value: { pacing: { cutsPerMin: { min: 20, max: 30 } } }, formats: [], platforms: [], kind: "explicit", source: "Confirmed in My Editing Style",
+  confidence: "confirmed", evidence: [{ kind: "measured", source: "Personal Editing DNA: the brand's own videos", ref: "TEST internal ref", note: "TEST 5 of 5" }], observations: 5, projectId: null, confirmedAt: "2026-12-03T10:00:00.000Z",
+  isSynthetic: false, status: "active", version: 3, createdAt: "", updatedAt: "2026-12-03T10:00:00.000Z",
+};
+const ok = (over: object = {}) => ({ ok: true, data: { ...PREF, ...over } }) as unknown;
+const decidePattern = vi.fn(async (..._a: unknown[]) => ok());
+const addPreference = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
+const changePreference = vi.fn(async (..._a: unknown[]) => ok({ name: "TEST renamed" }));
+const resetPreference = vi.fn(async (..._a: unknown[]) => ok({ status: "removed" }));
+vi.mock("@/lib/editingDna/decisions", () => ({
+  decidePattern: (...a: unknown[]) => decidePattern(...a), addPreference: (...a: unknown[]) => addPreference(...a),
+  changePreference: (...a: unknown[]) => changePreference(...a), resetPreference: (...a: unknown[]) => resetPreference(...a),
+}));
+const confirmProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { confirmedAt: "2026-12-03T10:00:00.000Z", confirmedBy: "viewer-1", cost: { seconds: 9 }, version: 8 } }) as unknown);
+const clearConfirmation = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: null }) as unknown);
+vi.mock("@/lib/editingDna/store", () => ({ confirmProfile: (...a: unknown[]) => confirmProfile(...a), clearConfirmation: (...a: unknown[]) => clearConfirmation(...a) }));
+const perUserLimit = vi.fn(async (..._a: unknown[]): Promise<Response | null> => null);
+vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
+
+const decide = await import("./preferences/route");
+const one = await import("./preferences/[id]/route");
+const confirm = await import("./confirm/route");
+const req = (method: string, body?: unknown, headers: Record<string, string> = {}) =>
+  new Request("https://sociaos.com/api/editing-dna/x", { method, headers: { "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
+const at = (id = ID) => ({ params: Promise.resolve({ id }) });
+const STORE = { client: { tag: "service" }, ownerId: "owner-1", workspace: { id: "ws-1" }, viewerId: "viewer-1" };
+const writers = [decidePattern, addPreference, changePreference, resetPreference, confirmProfile, clearConfirmation];
+const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalled(); };
+/** Every way in, each with a body it would accept. */
+const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
+  ["confirm a pattern", (h) => decide.POST(req("POST", { confirm: "pacing.cutsPerMin" }, h))],
+  ["change a preference", (h) => one.PATCH(req("PATCH", { name: "TEST renamed" }, h), at())],
+  ["reset a preference", (h) => one.DELETE(req("DELETE", undefined, h), at())],
+  ["confirm the profile", (h) => confirm.POST(req("POST", undefined, h))],
+  ["take the confirmation back", (h) => confirm.DELETE(req("DELETE", undefined, h))],
+];
+
+beforeEach(() => {
+  Object.assign(state, { user: { id: "viewer-1" }, role: "owner", svc: { tag: "service" }, on: true, workspace: { id: "ws-1", name: "Brand", isDefault: true } });
+  for (const m of [enabled, perUserLimit, ...writers]) m.mockClear();
+  perUserLimit.mockResolvedValue(null);
+});
+
+describe("who may decide, the same on every route", () => {
+  it.each(ways)("%s: another site 403 before anyone is looked up; signed out 401; switched off 404 whatever the role; a Member 403; nothing is changed", async (_name, call) => {
+    expect((await call({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect(enabled).not.toHaveBeenCalled();
+    state.user = null;
+    expect((await call()).status).toBe(401);
+    state.user = { id: "viewer-1" };
+    state.on = false;
+    for (const role of ["owner", "admin", "member"] as const) { state.role = role; const res = await call(); expect([role, res.status, await res.json()]).toEqual([role, 404, { error: "Not found." }]); }
+    state.on = true;
+    state.role = "member";
+    const res = await call();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/^Only the workspace owner or an admin can (change|confirm) this brand's editing style\.$/);
+    expect(perUserLimit).not.toHaveBeenCalled();
+    untouched();
+  });
+
+  it.each(ways)("%s: the owner and an Admin may, within an hourly limit counted per person, before anything is changed", async (_name, call) => {
+    for (const role of ["owner", "admin"] as const) { state.role = role; expect((await call()).status).toBe(200); }
+    expect(perUserLimit).toHaveBeenCalledWith("viewer-1", "editing_dna_decisions", 120, "changing your editing style", "owner-1");
+    for (const m of writers) m.mockClear();
+    perUserLimit.mockResolvedValue(new Response(JSON.stringify({ error: "limit" }), { status: 429 }));
+    expect((await call()).status).toBe(429);
+    untouched();
+  });
+});
+
+describe("deciding about a pattern or adding a preference", () => {
+  it("one decision, made for the brand the server resolved; a confirmed or rejected value is never taken from the request", async () => {
+    const yes = await decide.POST(req("POST", { confirm: "pacing.cutsPerMin" }));
+    expect(decidePattern.mock.calls).toEqual([[STORE, "pacing.cutsPerMin", "confirm"]]);
+    expect((await yes.json()).preference).toMatchObject({ id: ID, standing: "stated", name: "Cuts a minute" });
+    await decide.POST(req("POST", { reject: "pacing.opening" }));
+    expect(decidePattern.mock.calls[1]).toEqual([STORE, "pacing.opening", "reject"]);
+    const value = { captions: { placement: { slot: "top" } } };
+    await decide.POST(req("POST", { add: { category: "captions", name: "  TEST captions at the top ", value } }));
+    expect(addPreference.mock.calls).toEqual([[STORE, { category: "captions", name: "TEST captions at the top", value }]]);
+  });
+
+  it("anything else is refused and nothing is changed", async () => {
+    const bad: unknown[] = [
+      {}, { confirm: "pacing.cutsPerMin", reject: "pacing.cutsPerMin" }, { confirm: "pacing.cutsPerMin", value: { pacing: { cutsPerMin: { min: 1, max: 2 } } } }, { confirm: { path: "pacing.cutsPerMin" } },
+      { confirm: "pacing" }, { confirm: "pacing.cutsPerMin.min" }, { confirm: "../etc" }, { confirm: "" }, { confirm: 5 }, { confirm: "pacing.cutsPerMin", workspaceId: "ws-2" }, { confirm: "pacing.cutsPerMin", kind: "TEST talking" },
+      { add: { category: "vibes", name: "TEST", value: {} } }, { add: { category: "captions", name: "", value: { captions: { style: "subtitle" } } } }, { add: { category: "captions", name: "x".repeat(121), value: { captions: { style: "subtitle" } } } },
+      { add: { category: "captions", name: "TEST", value: { captions: { vibe: "clean" } } } }, { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } }, kind: "observed" } },
+      { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } }, ownerId: "owner-2" } }, { add: { category: "captions", name: "TEST" } }, [], "not json", null,
+    ];
+    for (const body of bad) {
+      const res = await decide.POST(req("POST", body));
+      expect([JSON.stringify(body), res.status]).toEqual([JSON.stringify(body), 400]);
+      expect((await res.json()).error).toMatch(/^Send one decision: /);
+    }
+    untouched();
+  });
+});
+
+describe("one preference", () => {
+  it("is changed or reset inside the brand the server resolved, and only a name or a value can be sent", async () => {
+    const res = await one.PATCH(req("PATCH", { name: " TEST renamed ", value: { pacing: { rhythm: "fast" } } }), at());
+    expect(changePreference.mock.calls).toEqual([[STORE, ID, { name: "TEST renamed", value: { pacing: { rhythm: "fast" } } }]]);
+    expect((await res.json()).preference.name).toBe("TEST renamed");
+    const gone = await one.DELETE(req("DELETE"), at());
+    expect(resetPreference.mock.calls).toEqual([[STORE, ID]]);
+    expect(await gone.json()).toEqual({ reset: true, id: ID });
+    for (const m of writers) m.mockClear();
+    for (const body of [{}, { kind: "explicit" }, { name: "TEST", kind: "observed" }, { name: "TEST", confidence: "high" }, { name: "TEST", workspaceId: "ws-2" }, { status: "active" }, { name: "" }, { value: { mood: {} } }, { value: "fast" }, "not json", null]) {
+      const bad = await one.PATCH(req("PATCH", body), at());
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both." }]);
+    }
+    for (const id of ["1", "not-an-id", "'; drop table editing_preferences; --"]) {
+      for (const res2 of [await one.PATCH(req("PATCH", { name: "TEST" }), at(id)), await one.DELETE(req("DELETE"), at(id))]) expect([id, res2.status, await res2.json()]).toEqual([id, 404, { error: "That preference is not part of this brand." }]);
+    }
+    untouched();
+  });
+});
+
+describe("confirming the profile", () => {
+  it("is done for the brand the server resolved, takes nothing from the request, and says only when it was confirmed", async () => {
+    const yes = await confirm.POST(req("POST", { confirmedAt: "1999-01-01T00:00:00.000Z", workspaceId: "ws-2" }));
+    expect(confirmProfile.mock.calls).toEqual([[STORE]]);
+    expect(await yes.json()).toEqual({ confirmedAt: "2026-12-03T10:00:00.000Z" });
+    const back = await confirm.DELETE(req("DELETE"));
+    expect(clearConfirmation.mock.calls).toEqual([[STORE]]);
+    expect(await back.json()).toEqual({ confirmedAt: null });
+  });
+});
+
+describe("what a person is told when something cannot be done", () => {
+  it("what comes back never holds an owner, a version or where a piece of evidence points", async () => {
+    for (const res of [await decide.POST(req("POST", { confirm: "pacing.cutsPerMin" })), await one.PATCH(req("PATCH", { name: "TEST" }), at()), await confirm.POST(req("POST"))]) {
+      expect(JSON.stringify(await res.json())).not.toMatch(/userId|owner-1|workspaceId|"version"|TEST internal ref|isSynthetic|"cost"|confirmedBy/);
+    }
+  });
+
+  it("the store's own reasons are passed on as they are; anything from the database is not", async () => {
+    decidePattern.mockResolvedValueOnce({ ok: false, code: "invalid", error: "This brand's videos do not agree on that, so there is nothing to confirm or reject." });
+    const noUsual = await decide.POST(req("POST", { confirm: "pacing.openingShotSec" }));
+    expect([noUsual.status, await noUsual.json()]).toEqual([400, { error: "This brand's videos do not agree on that, so there is nothing to confirm or reject." }]);
+    decidePattern.mockResolvedValueOnce({ ok: false, code: "not_found", error: "There is no pattern for that in this brand's videos right now." });
+    expect((await decide.POST(req("POST", { reject: "typography.font" }))).status).toBe(404);
+    resetPreference.mockResolvedValueOnce({ ok: false, code: "not_found", error: "That preference is not part of this brand." });
+    expect((await one.DELETE(req("DELETE"), at())).status).toBe(404);
+    confirmProfile.mockResolvedValueOnce({ ok: false, code: "invalid", error: "SOCIA is still studying this brand's videos. The profile can be confirmed when it is ready for review." });
+    expect((await confirm.POST(req("POST"))).status).toBe(400);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [mock, call] of [
+        [addPreference, () => decide.POST(req("POST", { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } } } }))],
+        [changePreference, () => one.PATCH(req("PATCH", { name: "TEST" }), at())],
+        [resetPreference, () => one.DELETE(req("DELETE"), at())],
+        [confirmProfile, () => confirm.POST(req("POST"))],
+        [clearConfirmation, () => confirm.DELETE(req("DELETE"))],
+      ] as const) {
+        for (const code of ["db", "downgrade", "no_brand"]) {
+          mock.mockResolvedValueOnce({ ok: false, code, error: "SOCIA couldn't save the editing knowledge: TEST permission denied for table editing_preferences" });
+          const res = await call();
+          expect([code, res.status, await res.json()]).toEqual([code, 502, { error: "SOCIA couldn't save that just now. Try again in a minute." }]);
+        }
+      }
+      expect(spy).toHaveBeenCalledTimes(15);
+    } finally { spy.mockRestore(); }
+  });
+});
