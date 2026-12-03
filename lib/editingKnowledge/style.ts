@@ -28,9 +28,10 @@
 // sections 9, 11 and 17):
 //   - Typography by purpose. The flat typography leaves describe all on-screen
 //     text; typography.headline, .supporting, .label, .callToAction, .endCard
-//     and .animated each hold a look for that one kind of text, and
-//     typography.placement holds the slot each kind sits in. Captions keep
-//     their own section.
+//     and .animated each hold a look for that one kind of text. A look is how
+//     the text looks, not where it sits: the slot of all text is
+//     typography.slot and the call to action's is cta.placement, and there is
+//     no second place for either. Captions keep their own section.
 //   - Pacing by part of the video (above), beside the whole-video values.
 //   - storytelling.beats: the order of a video's beats, from a closed list of
 //     roles, beside the sentence in storytelling.structure.
@@ -138,25 +139,28 @@ const lookShape = {
  */
 export const TEXT_PURPOSES = ["headline", "supporting", "label", "callToAction", "endCard", "animated"] as const;
 export type TextPurpose = (typeof TEXT_PURPOSES)[number];
-/** The purposes whose slot a person or the editor can choose. The end card has its own place, and animated type is a look, not a place. */
-export const PLACED_PURPOSES = ["headline", "supporting", "label", "callToAction"] as const satisfies readonly TextPurpose[];
 
 /** The look of one kind of text. It says at least one thing. */
 export const textLook = z.object(lookShape).strict().refine(says, "A look says at least one thing.");
 export type TextLook = z.infer<typeof textLook>;
 
+// The look of all text, with where it sits. The fields are in the order they have always been in, so a value
+// parses to the same thing, key for key, as before the looks by kind were added.
+const { font: lookFont, sizeFrac: lookSize, color: lookColor, align: lookAlign, ...lookRest } = lookShape;
 export const typography = z.object({
-  ...lookShape,
+  font: lookFont,
+  sizeFrac: lookSize,
+  color: lookColor,
+  align: lookAlign,
   slot: slot.optional(),
   position: point.optional(),
+  ...lookRest,
   headline: textLook.optional(),
   supporting: textLook.optional(),
   label: textLook.optional(),
   callToAction: textLook.optional(),
   endCard: textLook.optional(),
   animated: textLook.optional(),
-  /** The slot each kind of text sits in. */
-  placement: z.object({ headline: slot.optional(), supporting: slot.optional(), label: slot.optional(), callToAction: slot.optional() }).strict().refine(says, "A placement names at least one kind of text.").optional(),
 }).strict();
 
 export const captions = z.object({
@@ -324,7 +328,6 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "typography.callToAction": "text_look_per_purpose",
   "typography.animated": "text_look_per_purpose",
   "typography.endCard": "end_card_style",
-  "typography.placement": "text_slot",
   "captions.highlight": "caption_word_highlight",
   "captions.style": "caption_style",
   "captions.placement": "caption_placement",

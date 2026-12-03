@@ -511,8 +511,7 @@ by the schema in code, for every write made through the store.
 
 | What | Where in the schema | Defined as |
 | --- | --- | --- |
-| A look for each kind of on-screen text | `typography.headline`, `.supporting`, `.label`, `.callToAction`, `.endCard`, `.animated` | The same fields as the look of all text (font, size, colour, case, alignment, background, outline, shadow, spacing, animation), without a place. A look that says nothing is refused. Captions keep their own section |
-| Where each kind of text sits | `typography.placement` | The top, middle or bottom slot for headlines, supporting text, labels and calls to action |
+| A look for each kind of on-screen text | `typography.headline`, `.supporting`, `.label`, `.callToAction`, `.endCard`, `.animated` | The same fields as the look of all text (font, size, colour, case, alignment, background, italic, underline, outline, shadow, letter spacing, line height, animation), without a place. A look that says nothing is refused. Captions keep their own section |
 | The pace of each part of a video | `pacing.opening`, `.middle`, `.ending` | A part is a third of the video's length. Each holds an average shot length, cuts a minute, or a word (slow, steady, fast) |
 | How even the cutting is | `pacing.shotLengthCv` | The standard deviation of a video's shot lengths divided by their mean. 0 is every shot the same length |
 | A video's beats in order | `storytelling.beats` | Up to twelve, each from a closed list of fifteen roles (hook, problem, solution, demonstration, result, reveal, story, explanation, step, testimonial, before, after, montage, cta, other). "Other" says what it is |
@@ -521,11 +520,16 @@ Nothing fills these yet. No analyser writes them and no screen lets a person sta
 measurements that exist (cut times, shot lengths) are not yet split by part, and no model reads a video's text or
 structure. They are the places the next parts write to.
 
+Where a kind of text sits is not part of its look and has no new field: the slot of all text is `typography.slot`
+and the call to action's is `cta.placement`, as before, and a second place for either would let a brand hold two
+answers to one question with nothing deciding between them. So there is no place for where headlines, supporting
+text or labels sit apart from other text.
+
 What the schema still has no place for, by brief section: how long a caption stays and whether captions show over
 B-roll, the number of caption lines, and whether a brand uses captions at all (10); pauses, and when B-roll, zooms
 and emphasis fall against the speech (11); negative space, visual balance and split-screen layouts as a stored
-choice (12); where in a video a transition is used (13); whether music is present, its level against speech, and
-ambience (14); dominant colours other than the brand's own, as a field (15: colour is held as brand colours, a
+choice (12); where in a video a transition is used (13); whether music is present at all, as a field, and
+ambience (14: the schema holds music's genres, tempo, energy, level and whether it ducks under speech); dominant colours other than the brand's own, as a field (15: colour is held as brand colours, a
 grade in words and three adjustments); a hook's opening movement, opening captions and opening music, as fields
 (16: hooks are held as kinds and styles, and the first shot's length under pacing). Key-word highlighting exists
 for captions only, not for other on-screen text (9).
@@ -536,11 +540,14 @@ from what the decision system already does, never kept beside it: the rules that
 (`lib/editingKnowledge/conflicts.ts`) and the capability map they both read. A test holds every mark against
 those three, and holds seven paths, at least one of each mark, against a cut made from fixtures.
 
-| Mark | What it means | Paths, of 81 |
+Where the editor has an operation only in part, the mark says what part is missing, in the capability map's own
+words. "In part" never stands alone.
+
+| Mark | What it means | Paths, of 80 |
 | --- | --- | --- |
 | Set by rule | A rule sets an editor field from a confirmed preference | 8: the font, text background, outline and shadow of all text; caption style, placement, background and key words |
-| Editor only | The editor has the operation, in whole or in part, and no rule sets it from a preference | 22: among them the slot of each kind of text, the end card's look (in part), shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part) |
-| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, and the record of what was and was not set on the cut says the editor cannot | 6: free text position, and a look of its own for headlines, supporting text, labels, calls to action and animated type |
+| Editor only | The editor has the operation, in whole or in part, and no rule sets it from a preference | 26: among them a look for each kind of text (in part), shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part) |
+| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, and the record of what was and was not set on the cut says the editor cannot | 1: free text position |
 | Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 45: among them text size, colour and case, shot types, composition, music style, hooks, structure and beats |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
@@ -550,9 +557,16 @@ Editor only and not recorded are not personalisation. A preference at either mar
 knowledge; no editor setting is made from it. The brief's words: "Do not treat adding a brand description to a
 model prompt as completed personalization."
 
-One entry was added to the capability map for this: `text_look_per_purpose`, "none". A text line stores its words,
-timing, role, preset and slot, and every line is drawn in the video's font and text background, so one kind of
-text cannot be given a look of its own. This was read in the code; no cut was rendered to show it.
+One entry was added to the capability map for this: `text_look_per_purpose`, "partial". What the editor has: each
+text line takes one of its locked presets, and the preset decides the line's size range, colours, box and how it
+comes in, and for some presets its font; most presets are then redrawn in the video's font and the video's text
+background, while labels keep their own box. What it does not have: any field of one line's look that can be set
+by itself. A font, size, colour, case, background or animation a brand names for one kind of text is not set; the
+nearest preset is the most the editor can do. Its kinds of line are opening, mid and call to action, with none for
+a label or for supporting text. The end card is the same case under its existing entry (`end_card_style`,
+partial): it can match the video or be bold capitals, and can take no colour, font or size of its own. In the
+map, "partial" means a pick from a fixed set where the brief asks for a free choice; the limit is stated with it
+wherever it is shown. This was read in the editor's code; no cut was rendered to show it.
 
 Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
 capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).

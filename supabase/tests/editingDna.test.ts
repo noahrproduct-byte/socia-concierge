@@ -278,7 +278,7 @@ describe("what a video may claim", () => {
 
   it("a video SOCIA saw keeps a look for each kind of text, the pace of each part and its beats; one it did not see may claim none of them", async () => {
     const wide = {
-      typography: { headline: { italic: true, case: "title" as const, color: "#ffd400" }, placement: { headline: "top" as const } },
+      typography: { headline: { italic: true, case: "title" as const, color: "#ffd400" }, endCard: { align: "center" as const } },
       pacing: { opening: { cutsPerMin: { min: 40, max: 60 } }, ending: { rhythm: "fast" as const }, shotLengthCv: { min: 0.3, max: 0.3 } },
       storytelling: { beats: [{ role: "hook" as const }, { role: "other" as const, note: "TEST the owner waves" }] },
     };

@@ -225,15 +225,16 @@ function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
 
 /** The Style tab's names for the caption edge (components/studio/ClipBuilder.tsx, Caption edge). */
 const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
-/** The step that applies the saved caption edge; not a decision path, so its changes and skips use this name. */
 /**
- * The style paths a rule here can set on a cut, each with the capability it uses. A path that is not listed is
- * never set by rule: a confirmed preference for it is skipped and reaches the model as knowledge only.
+ * The style paths a rule here can set on a cut, each with the capability it uses. A path that is not listed here or in
+ * RULE_PATHS_READ_WITH is never read by a rule: a confirmed preference for it is skipped and reaches the model as
+ * knowledge only.
  */
 export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability]));
 /** A path read only as part of another path's rule: the outline chooses between the editor's two looks for "no text background". */
 export const RULE_PATHS_READ_WITH: Readonly<Record<string, string>> = { "typography.outline": "typography.background" };
 
+/** The step that applies the saved caption edge; not a decision path, so its changes and skips use this name. */
 export const CAPTION_EDGE_STEP = "captions.edge";
 
 /**

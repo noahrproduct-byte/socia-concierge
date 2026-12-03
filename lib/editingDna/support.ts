@@ -47,10 +47,12 @@ export type SupportMark = {
 
 const NO_RULE = "No rule sets it from a preference. It can reach the editing model as knowledge, which is not the same as setting it.";
 const limitsOf = (id: CapabilityId): string => (CAPABILITIES[id] as { limits?: string }).limits ?? "";
+/** A record's own entry only: a path named like something every object has ("constructor") is not an entry. */
+const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 
 /** The mark for one style path ("section.leaf"). Pure. */
 export function supportOfPath(path: string): SupportMark {
-  const ruleCap = RULE_PATHS[path];
+  const ruleCap = own(RULE_PATHS, path);
   if (ruleCap) {
     const status = CAPABILITIES[ruleCap].status;
     const part = INSIDE_SUPPORTED_PART[ruleCap];
@@ -59,12 +61,12 @@ export function supportOfPath(path: string): SupportMark {
     // personalize.ts does not run a rule whose capability is not full, outside the parts it names.
     return { path, level: "editor_only", capability: ruleCap, status, says: `A rule exists for this, but it is not run: the editor's support is ${status === "partial" ? "partial" : "not checked"}. ${limitsOf(ruleCap)}`.trim() };
   }
-  const withPath = RULE_PATHS_READ_WITH[path];
+  const withPath = own(RULE_PATHS_READ_WITH, path);
   if (withPath) {
     const cap = RULE_PATHS[withPath];
     return { path, level: "set_by_rule", capability: cap, status: CAPABILITIES[cap].status, says: `Read only as part of the rule for ${withPath}; it sets nothing by itself.` };
   }
-  const id = STYLE_CAPABILITY[path];
+  const id = own(STYLE_CAPABILITY, path);
   if (!id || !isCapabilityId(id)) {
     return { path, level: "not_recorded", capability: null, status: null, says: `The capability map names no editor operation for this, so SOCIA cannot say the editor does it. ${NO_RULE}` };
   }

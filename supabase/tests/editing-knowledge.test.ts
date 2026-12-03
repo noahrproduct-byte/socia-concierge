@@ -229,7 +229,7 @@ describe("Test K: cross-customer access is refused", () => {
 describe("the wider style schema (Phase 3)", () => {
   it("a preference keeps a look for one kind of text, the pace of a part and an order of beats, and gives them back as stored", async () => {
     const values: [StyleCategory, StyleSpec][] = [
-      ["typography", { typography: { headline: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, italic: true }, placement: { headline: "top" } } }],
+      ["typography", { typography: { headline: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, italic: true }, label: { case: "upper", sizeFrac: 0.02 } } }],
       ["pacing", { pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 } }, middle: { rhythm: "slow" }, shotLengthCv: { min: 0.4, max: 0.9 } } }],
       ["storytelling", { storytelling: { beats: [{ role: "hook" }, { role: "demonstration" }, { role: "result" }] } }],
     ];

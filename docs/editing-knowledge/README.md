@@ -49,7 +49,7 @@ operation is refused. `STYLE_CAPABILITY` names the editor capability each style 
 
 Since Phase 3 three places are wider than one value for the whole video, all optional, so nothing stored before
 reads differently: a look for each kind of on-screen text (`typography.headline`, `.supporting`, `.label`,
-`.callToAction`, `.endCard`, `.animated`) with the slot each kind sits in (`typography.placement`); the pace of
+`.callToAction`, `.endCard`, `.animated`); the pace of
 each third of a video (`pacing.opening`, `.middle`, `.ending`) and the spread of its shot lengths
 (`pacing.shotLengthCv`); and a video's beats in order (`storytelling.beats`). What the editor does with each is
 in `PERSONAL-DNA.md`, "What a profile can hold, and what the editor does with it".
