@@ -428,7 +428,8 @@ The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the mas
 brand's owner on the account list. On production today the master setting is off and the list is empty, so:
 
 - `app/api/editing-dna/run` answers 401, "Not signed in.", to someone who is not signed in, as every route of the
-  app does, so a signed-out caller can tell the address exists. To everyone signed in it answers 404, "Not found.",
+  app does, so a signed-out caller can tell the address exists. (A POST sent from another site is refused first,
+  with 403, whoever sent it.) To everyone signed in it answers 404, "Not found.",
   whatever their role. For an account that is switched on, a Member is refused (403); the owner and Admins may see
   the study and start it.
 - `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
@@ -438,19 +439,29 @@ With the switch on:
 - Starting a run reads no file. It lists the brand's videos to study from the brand's Instagram media, then asks
   the job to pick the run up. A person may start one six times an hour at most.
 - The brand's media is loaded the way the rest of the product loads it (`lib/instagramSync.ts` `getIgSnapshot`), at
-  a start and at every pick-up. When what SOCIA holds is old, that load reads the account from Instagram again,
-  which also notes the day's follower count, as every such read does. This happens only for an account that is
-  switched on.
+  a start and at every pick-up, and that loader writes as it always does: every load notes the day's follower
+  count if the day has none yet, and when what SOCIA holds is old it reads the account from Instagram again, which
+  rewrites what SOCIA holds of the account (its profile and posts), its daily numbers and its Reels' history.
+  This happens only for an account that is switched on.
+- What that loader hands back is used only when it is this brand's and whole. It looks the connection up again
+  itself, and when that look-up fails it falls back to the owner's active account, which can be another brand's:
+  media that is not from the account this brand's own connection names is refused as "could not be loaded". So is
+  an empty list of posts for an account that has posts.
 - "Instagram is not connected" and "the media could not be loaded" are kept apart. Not connected: a start ends at
-  once saying there are no videos to study, and a pick-up records each waiting video as having no file SOCIA may
-  read. Could not be loaded (the connection or the media could not be read, this time): a start is refused with
+  once saying there are no videos to study, and a pick-up records each waiting Instagram video as unavailable
+  because Instagram is no longer connected. A post that is not among the posts SOCIA holds any more (it holds an
+  account's newest 50, so a post can leave that list while a run waits) is recorded as that, and a post held with
+  no file SOCIA may read as that: three different notes. Could not be loaded (the connection or the media could not be read, this time): a start is refused with
   nothing started and says so (503), and a pick-up marks no video and writes no reason about any file. That
   pick-up is still counted, so a run whose media never loads is stopped in the end as one that went on too long,
   with its videos still waiting.
 - Time. The job's route may run 300 seconds. One file's timed steps can take up to 150 seconds (the fetch 20,
   opening it 20, the scan 60, the packet list 20, the listen 30). So the job begins no file, and picks up no run,
   after the first 120 seconds of a call: a file begun at the last allowed moment still ends with 30 seconds to
-  spare. The time the switch and the media take is counted in those 120 seconds. The job picks up at most three
+  spare. The time the switch and the media take is counted in those 120 seconds; a brand whose turn comes with
+  none left is left waiting, untouched. The load of the media is not timed by the job: one begun just inside the
+  120 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
+  that happens, and the run is picked up again. The job picks up at most three
   waiting runs a call. A run is waiting when it is queued, or running and not heard from for 280 seconds.
 - The job first reads which runs are waiting, from the profiles' own rows. Then the switch is asked again for
   every such brand, at every pick-up, before any of that brand's videos, media or files is read. A brand whose
@@ -479,6 +490,9 @@ Known limits of this part:
 - Neither route has been called on a deployed server, and the job has never run on a schedule. Whether the reading
   tool is shipped with the job's route can only be seen on a deployment.
 - No screen calls the start route or shows the progress.
+- The check that Instagram is connected asks for the brand's own connection by its brand and its paused mark. On
+  a database where `instagram_connections` lacks either column, the check fails, every start answers "could not
+  load", and every run ends as one that went on too long. Whether production has both columns was not looked at.
 - If the master setting is turned off while runs are under way, they stay as they are, waiting, until it is on
   again: the job reads nothing while it is off, so it does not stop them either.
 - The job reads only Instagram. A brand with no Instagram connected gets a run that ends at once, saying there are

@@ -191,6 +191,9 @@ describe("the job picking runs up", () => {
     const mine = again.find((x) => x.brand.wsId === noMedia.wsId);
     expect(mine?.slice && mine.slice.ran && [mine.slice.read, mine.slice.unread, mine.slice.status]).toEqual([0, 3, "failed"]);
     expect(t.asked.some((u) => u.includes(prefixOf(noMedia)))).toBe(false);
+    // Each video says why: not that the platform gave no file, but that Instagram is no longer connected.
+    const rows = await listVideos(ctxOf(noMedia));
+    expect(rows.ok && rows.data.map((v) => [v.analysisStatus, v.limitations])).toEqual(Array(3).fill(["unavailable", [RUN_NOTES.notConnected]]));
   });
 
   it("media that could not be loaded: no video is marked and no reason invented; the run waits, and reads when the media loads", async () => {
@@ -286,6 +289,56 @@ describe("the job picking runs up", () => {
     const q = stand(0, { videos: 6, clock: () => at(2_000_000 + u) });
     await pickUpRuns({ ...q.deps, read: async (url) => { slow.push(u); u += 50_000; return q.deps.read(url); } }, { startWithinMs: 10 * JOB.limitMs });
     expect(slow).toEqual([0, 50_000, 100_000]);
+  });
+
+  it("the time the media takes is counted too, and a brand left with no time is reported as that, untouched", async () => {
+    await clear();
+    const [a, b] = [await newBrand(58), await newBrand(59)];
+    for (const x of [a, b]) await startBrandRun(stand(0, { videos: 6 }).deps, x, U.B);
+    let t = 20_000;
+    const began = t;
+    const begun: number[] = [];
+    const loaded: string[] = [];
+    const s = stand(0, { videos: 6, clock: () => at(t) });
+    // Loading the media takes 90 s for the first brand, and each file 20 s; for the second brand it takes the rest.
+    const deps: JobDeps = {
+      ...s.deps,
+      instagram: async (x) => { loaded.push(x.wsId); t += x.wsId === a.wsId ? 90_000 : 40_000; return s.deps.instagram(x); },
+      read: async (url) => { begun.push(t - began); t += 20_000; return s.deps.read(url); },
+    };
+    const picked = await pickUpRuns(deps);
+    // 120 s in all. The media took 90, so the first pick-up had 30: files begun at 90 and 110, none at 130.
+    expect(begun).toEqual([90_000, 110_000]);
+    // No time is left when the second brand comes up, so nothing of it is asked or loaded.
+    expect(s.checked).toEqual([a.wsId]);
+    expect(loaded).toEqual([a.wsId]);
+    expect(picked.map((p) => [p.brand.wsId, p.outcome])).toEqual([[a.wsId, "slice"]]);
+
+    // The window runs out while a brand's media loads: no file of it is begun, and it is reported as out of time.
+    await clear();
+    const c = await newBrand(61);
+    await startBrandRun(stand(0).deps, c, U.B);
+    let u = 0;
+    const q = stand(0, { clock: () => at(3_000_000 + u) });
+    const late = await pickUpRuns({ ...q.deps, instagram: async (x) => { u += JOB.startWithinMs; return q.deps.instagram(x); } });
+    expect(late.map((p) => [p.brand.wsId, p.outcome])).toEqual([[c.wsId, "no_time"]]);
+    expect(q.asked).toEqual([]);
+    const p = await status(c);
+    expect([p?.analysisStatus, p?.progress?.slices ?? 0]).toEqual(["queued", 0]);
+  });
+
+  it("media that could not be loaded for a run someone else holds is not reported as a pick-up without media", async () => {
+    await clear();
+    const b = await newBrand(62);
+    await startBrandRun(stand(0).deps, b, U.B);
+    const s = stand(1000, { mediaThrows: [b.wsId] });
+    // Between the job finding the run waiting and its pick-up, another pick-up takes it.
+    const deps: JobDeps = { ...s.deps, enabled: async () => {
+      await db.query(`update public.editing_dna_profiles set analysis_status = 'running', progress = jsonb_set(progress, '{updatedAt}', to_jsonb($2::text)) where workspace_id = $1`, [b.wsId, at(1000).toISOString()]);
+      return true;
+    } };
+    const picked = await pickUpRuns(deps);
+    expect(picked.map((p) => [p.outcome, p.slice, p.error])).toEqual([["slice", { ran: false, reason: "held" }, "TEST the media could not be loaded"]]);
   });
 
   it("an account not switched on whose run someone else holds: nothing is stopped, and it is reported as held, not as stopped", async () => {

@@ -8,7 +8,7 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { RUN, RUN_NOTES, instagramFiles, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
+import { RUN, RUN_NOTES, instagramFiles, instagramGone, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { runView } from "@/lib/editingDna/runView";
 import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
@@ -279,8 +279,8 @@ describe("a run lost at the very end", () => {
 
 describe("files that cannot be read", () => {
   it("each is recorded with its reason and cost, the others are read, and the run says it is partial", async () => {
-    // One post has no file at all; the others are answered as below.
-    const files = instagramFiles(media(6).filter((m) => m.id !== "TEST-r00"));
+    // One post is held with no file at all; the others are answered as below.
+    const files = instagramFiles(media(6).map((m) => (m.id === "TEST-r00" ? { ...m, media_url: undefined } : m)));
     const b2 = await newBrand("99999999-3333-4000-8000-000000000007");
     await startRun(b2, sources(6), { now: at(0) });
     const r2 = reader({
@@ -1028,5 +1028,44 @@ describe("a video removed from the profile while its file is being read", () => 
     expect(await statuses(b)).toEqual(["completed", "completed"]);
     // Three files were fetched and read; all three tries are on the run's cost.
     expect((await profile(b)).cost.seconds).toBe(4.5);
+  });
+});
+
+describe("why a video has no file, said as what it is", () => {
+  it("a post SOCIA no longer holds, a post held without a file, and Instagram no longer connected are three different notes", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000005");
+    await startRun(b, sources(3), { now: at(0) });
+    // Since the start: r00 has left the posts SOCIA holds, r01 is held but has no file SOCIA may read.
+    const held = media(3).filter((m) => m.id !== "TEST-r00").map((m) => (m.id === "TEST-r01" ? { ...m, media_url: "https://example.com/not-instagram.mp4" } : m));
+    const r = reader();
+    const s = await runSlice(b, { read: r.read, fileFor: instagramFiles(held), now: () => at(300_000) });
+    expect(s.ok && s.data).toMatchObject({ ran: true, read: 1, unread: 2, ended: true, status: "partial" });
+    expect(r.asked).toHaveLength(1);
+    const rows = await listVideos(b);
+    if (!rows.ok) throw new Error(rows.error);
+    const by = new Map(rows.data.map((v) => [v.sourceRef, [v.analysisStatus, v.limitations]]));
+    expect(by.get("TEST-r00")).toEqual(["unavailable", [RUN_NOTES.notHeld]]);
+    expect(by.get("TEST-r01")).toEqual(["unavailable", [RUN_NOTES.noFile]]);
+    expect(by.get("TEST-r02")![0]).toBe("completed");
+    // The look-ups themselves.
+    const files = instagramFiles(held);
+    expect(files({ platform: "instagram", sourceRef: "TEST-r00" })).toEqual({ none: "notHeld" });
+    expect(files({ platform: "instagram", sourceRef: "TEST-r01" })).toBeNull();
+    expect(files({ platform: "instagram", sourceRef: "TEST-r02" })).toBe(FILE("TEST-r02"));
+    // Another platform's post with the same id is not an Instagram post: no file, and no word about Instagram.
+    expect(files({ platform: "tiktok", sourceRef: "TEST-r02" })).toBeNull();
+    expect(instagramGone({ platform: "instagram" })).toEqual({ none: "notConnected" });
+    expect(instagramGone({ platform: "youtube" })).toBeNull();
+    expect(new Set([RUN_NOTES.noFile, RUN_NOTES.notHeld, RUN_NOTES.notConnected, RUN_NOTES.lookupFailed]).size).toBe(4);
+  });
+});
+
+describe("what went wrong inside is handed back whether or not the run ends", () => {
+  it("a reading that could not be kept, with files still waiting: the pick-up says so in what it hands back", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000006");
+    await startRun(b, sources(6), { now: at(0) });
+    const r = reader({ "TEST-r00": (url) => whole(url, { measurements: { durationSec: 12 } }) });
+    const s = await runSlice(b, deps(6, r, 300_000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 3, unread: 1, left: 2, ended: false, status: "queued", trouble: [expect.stringMatching(/^reading of [0-9a-f-]{36} not kept: /)] });
   });
 });

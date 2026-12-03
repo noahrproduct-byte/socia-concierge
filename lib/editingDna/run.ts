@@ -74,6 +74,8 @@ export const RUN_NOTES = {
   noVideos: "There are no videos to study yet.",
   noneListed: "None of the chosen videos could be listed for study.",
   noFile: "The platform gave no file for this post that SOCIA may read.",
+  notHeld: "This post is not among the posts SOCIA holds from Instagram right now, so its file could not be looked up.",
+  notConnected: "Instagram is no longer connected for this brand, so this post's file cannot be read.",
   lookupFailed: "Where this video's file is could not be looked up.",
   readStopped: "Reading this file stopped unexpectedly.",
   stopped: "The run did not finish: it was picked up too many times or ran too long. What was read is kept.",
@@ -116,12 +118,22 @@ export function outcome(chosen: Iterable<string>, rows: Pick<DnaVideo, "sourceRe
   return wanted.every((ref) => by.get(ref) === "completed") ? "completed" : "partial";
 }
 
+/**
+ * Why a video has no file to read, when it is not simply that the platform gave none: the post is not among the
+ * posts SOCIA holds (it holds an account's newest posts only, so a post can leave that list while a run waits), or
+ * Instagram is no longer connected. Each is written on the video as what it is.
+ */
+export type NoFile = { none: "notHeld" | "notConnected" };
+
 /** Where each of the account's Instagram videos can be fetched from now, by the post's id. Only addresses SOCIA may read. Pure. */
-export function instagramFiles(media: IgMediaItem[]): (video: Pick<DnaVideo, "platform" | "sourceRef">) => string | null {
-  const urls = new Map<string, string>();
-  for (const m of media) if (m.id && m.media_url && readableVideo(m.media_url)) urls.set(m.id, m.media_url);
-  return (v) => (v.platform === "instagram" ? urls.get(v.sourceRef) ?? null : null);
+export function instagramFiles(media: IgMediaItem[]): (video: Pick<DnaVideo, "platform" | "sourceRef">) => string | null | NoFile {
+  const urls = new Map<string, string | null>();
+  for (const m of media) if (m.id) urls.set(m.id, m.media_url && readableVideo(m.media_url) ? m.media_url : null);
+  return (v) => (v.platform !== "instagram" ? null : urls.has(v.sourceRef) ? urls.get(v.sourceRef) ?? null : { none: "notHeld" });
 }
+
+/** The look-up for a brand whose Instagram is not connected any more: its Instagram posts say so. Pure. */
+export const instagramGone = (v: Pick<DnaVideo, "platform">): null | NoFile => (v.platform === "instagram" ? { none: "notConnected" } : null);
 
 /** Every step from `from` on that has not ended is written as skipped, with the reason. */
 function skipFrom(p: AnalysisProgress, from: AnalysisStep, note: string, now: Date): AnalysisProgress {
@@ -332,7 +344,7 @@ export type RunDeps = {
    * when it could not be loaded at all this time (the brand's media could not be read): the pick-up is still counted
    * and an over-long run is still stopped, but no video is touched, because nothing is known about any file.
    */
-  fileFor: ((video: DnaVideo) => string | null | Promise<string | null>) | null;
+  fileFor: ((video: DnaVideo) => string | null | NoFile | Promise<string | null | NoFile>) | null;
   now?: () => Date;
   /** Stop starting new files once this much time has passed in this pick-up. */
   budgetMs?: number;
@@ -413,9 +425,10 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
     if (!video) break;
     let url: string | null = null;
     let lookedUp = true;
-    try { url = await fileFor(video); } catch { lookedUp = false; }
+    let why: "noFile" | NoFile["none"] = "noFile";
+    try { const f = await fileFor(video); if (typeof f === "string") url = f; else if (f) why = f.none; } catch { lookedUp = false; }
     if (!url) {
-      const saved = await saveReadFailure(ctx, video.id, lookedUp ? { status: "unavailable", reason: RUN_NOTES.noFile } : { status: "failed", reason: RUN_NOTES.lookupFailed });
+      const saved = await saveReadFailure(ctx, video.id, lookedUp ? { status: "unavailable", reason: RUN_NOTES[why] } : { status: "failed", reason: RUN_NOTES.lookupFailed });
       if (!saved.ok && !notWanted(saved)) return saved;
     } else {
       let r: ReadResult;

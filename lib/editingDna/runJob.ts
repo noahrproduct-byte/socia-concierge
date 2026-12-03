@@ -15,7 +15,7 @@
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import type { IgMediaItem } from "@/lib/instagramSync";
 import { READ_MAX_MS } from "./readFile";
-import { RUN, instagramFiles, runSlice, startRun, stopRun, type RunDeps, type SliceResult, type StartResult } from "./run";
+import { RUN, instagramFiles, instagramGone, runSlice, startRun, stopRun, type RunDeps, type SliceResult, type StartResult } from "./run";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -85,9 +85,11 @@ export type PickedUp = {
   /**
    * stopped_off: the account is not switched on, and its run was stopped. held: not switched on, and someone else
    * holds the run or it has ended, so nothing was stopped here. slice: a pick-up ran. no_media: the brand's media
-   * could not be loaded, so the pick-up was counted and no video was touched. error: something else went wrong.
+   * could not be loaded, so the pick-up was counted and no video was touched. no_time: its switch was asked and its
+   * media loaded, and by then the call had no time left to begin a file, so the run was left waiting, untouched.
+   * error: something else went wrong.
    */
-  outcome: "stopped_off" | "held" | "slice" | "no_media" | "error";
+  outcome: "stopped_off" | "held" | "slice" | "no_media" | "no_time" | "error";
   slice?: SliceResult;
   error?: string;
 };
@@ -122,11 +124,14 @@ export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; startWith
       // media is stopped in the end, as one that went on too long) and no video is marked.
       let files: RunDeps["fileFor"] = null;
       let trouble: string | null = null;
-      try { files = instagramFiles((await deps.instagram(brand))?.media ?? []); } catch (e) { trouble = (e as Error)?.message ?? String(e); }
+      try { const ig = await deps.instagram(brand); files = ig ? instagramFiles(ig.media) : instagramGone; } catch (e) { trouble = (e as Error)?.message ?? String(e); }
+      // What the switch and the media took is counted: what is left is worked out only now.
       const budgetMs = left();
-      if (budgetMs <= 0) break;
+      if (budgetMs <= 0) { out.push({ brand, outcome: "no_time" }); break; }
       const slice = await runSlice(ctx, { read: deps.read, fileFor: files, now: clock, budgetMs });
-      out.push(!slice.ok ? { brand, outcome: "error", error: slice.error } : trouble != null ? { brand, outcome: "no_media", slice: slice.data, error: trouble } : { brand, outcome: "slice", slice: slice.data });
+      out.push(!slice.ok ? { brand, outcome: "error", error: slice.error }
+        : trouble != null && slice.data.ran ? { brand, outcome: "no_media", slice: slice.data, error: trouble }
+        : { brand, outcome: "slice", slice: slice.data, ...(trouble != null ? { error: trouble } : {}) });
     } catch (e) {
       out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
     }

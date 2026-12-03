@@ -26,7 +26,8 @@ beforeAll(async () => {
   svc = pgClient(db, { role: "service_role" });
   await db.exec(`insert into public.editing_knowledge_accounts (user_id, note) values ('${U.O}', 'TEST account')`);
 }, 180_000);
-beforeEach(() => { snapshot.mockReset(); snapshot.mockResolvedValue({ media: MEDIA, last_synced_at: "2026-12-02T14:00:00.000Z" }); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+const SNAP = { ig_user_id: "ig-o1", media: MEDIA, media_count: 1, last_synced_at: "2026-12-02T14:00:00.000Z" };
+beforeEach(() => { snapshot.mockReset(); snapshot.mockResolvedValue(SNAP); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("whether Personal Editing DNA is switched on for a brand, as the product reads it", () => {
@@ -104,6 +105,39 @@ describe("the brand's Instagram media", () => {
       return q;
     } };
     await expect(runDeps(refusing).instagram(O1)).rejects.toThrow(/could not be read: TEST permission denied/);
+  });
+});
+
+describe("what the loader hands back is used only when it is this brand's, and whole", () => {
+  it("another account's media is never taken as this brand's: the loader can fall back to the owner's other brand", async () => {
+    // O's brand W2 gets a connection of its own; the loader, asked for W2, hands back W1's account.
+    await db.query(`insert into public.instagram_connections (user_id, ig_user_id, username, access_token, workspace_id, is_active) values ($1, 'ig-o2', 'client_two', 'TEST-token-o2', $2, false)`, [U.O, W.W2]);
+    try {
+      await expect(runDeps(svc).instagram({ ownerId: U.O, wsId: W.W2 })).rejects.toThrow("The media that was loaded is not from this brand's Instagram account, so it is not used.");
+      // A start does nothing with it, and a pick-up reads no file from it.
+      const started = await startBrandRun(runDeps(svc), { ownerId: U.O, wsId: W.W2 }, U.O);
+      expect(started).toMatchObject({ ok: false, code: "no_media" });
+      const p = await getProfile({ client: svc, ownerId: U.O, workspace: { id: W.W2 } });
+      expect(p.ok && p.data).toBeNull();
+      // Its own account's media is taken.
+      snapshot.mockResolvedValue({ ...SNAP, ig_user_id: "ig-o2" });
+      expect(await runDeps(svc).instagram({ ownerId: U.O, wsId: W.W2 })).toMatchObject({ media: MEDIA });
+      // A snapshot that names no account is not taken on trust.
+      snapshot.mockResolvedValue({ ...SNAP, ig_user_id: null });
+      await expect(runDeps(svc).instagram({ ownerId: U.O, wsId: W.W2 })).rejects.toThrow(/not from this brand's Instagram account/);
+    } finally { await db.query(`delete from public.instagram_connections where workspace_id = $1`, [W.W2]); }
+  });
+
+  it("no posts loaded for an account that has posts is a failed load, not a brand with nothing to study", async () => {
+    snapshot.mockResolvedValue({ ...SNAP, media: [], media_count: 37 });
+    await expect(runDeps(svc).instagram(O1)).rejects.toThrow("The account has posts, but none could be loaded.");
+    const started = await startBrandRun(runDeps(svc), O1, U.O);
+    expect(started).toMatchObject({ ok: false, code: "no_media" });
+    // An account with no posts at all really has nothing to study.
+    for (const media_count of [0, null]) {
+      snapshot.mockResolvedValue({ ...SNAP, media: [], media_count });
+      expect(await runDeps(svc).instagram(O1)).toEqual({ media: [], collectedAt: SNAP.last_synced_at });
+    }
   });
 });
 

@@ -64,6 +64,23 @@ describe("the job's door", () => {
     expect(runDeps).toHaveBeenCalledWith(state.svc);
   });
 
+  it("what went wrong for a brand goes to the server's log, and nowhere else", async () => {
+    const logged: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a); });
+    try {
+      pickUpRuns.mockResolvedValueOnce([
+        { brand: { ownerId: "o", wsId: "ws-media" }, outcome: "no_media", error: "TEST media not loaded", slice: { ran: true, read: 0, unread: 0, left: 3, ended: false, status: "queued" } },
+        { brand: { ownerId: "o", wsId: "ws-error" }, outcome: "error", error: "TEST down" },
+        { brand: { ownerId: "o", wsId: "ws-trouble" }, outcome: "slice", slice: { ran: true, read: 1, unread: 1, left: 0, ended: true, status: "partial", trouble: ["TEST reading not kept"] } },
+        { brand: { ownerId: "o", wsId: "ws-fine" }, outcome: "slice", slice: { ran: true, read: 3, unread: 0, left: 0, ended: true, status: "completed" } },
+      ]);
+      const res = await call("Bearer test-cron-secret");
+      expect(await res.json()).toEqual({ started: true });
+      await Promise.all(work);
+      expect(logged.map((l) => l.slice(1))).toEqual([["ws-media", "no_media", "TEST media not loaded"], ["ws-error", "error", "TEST down"], ["ws-trouble", "TEST reading not kept"]]);
+    } finally { spy.mockRestore(); }
+  });
+
   it("without server access it says so and does nothing", async () => {
     state.svc = null;
     expect((await call("Bearer test-cron-secret")).status).toBe(503);

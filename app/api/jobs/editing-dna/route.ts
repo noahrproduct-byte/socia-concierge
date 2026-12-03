@@ -30,7 +30,7 @@ async function run(req: Request) {
     try {
       const picked = await pickUpRuns(runDeps(svc));
       for (const p of picked) {
-        if (p.outcome === "error" || p.outcome === "no_media") console.error("[editing-dna job]", p.brand.wsId, p.outcome, p.error);
+        if (p.outcome === "error" || p.outcome === "no_media" || p.error) console.error("[editing-dna job]", p.brand.wsId, p.outcome, p.error);
         if (p.slice?.ran) for (const t of p.slice.trouble ?? []) console.error("[editing-dna job]", p.brand.wsId, t);
       }
     } catch (e) {
