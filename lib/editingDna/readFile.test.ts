@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ffmpegPath from "ffmpeg-static";
 import { fingerprintBytes } from "./fingerprint";
 import { MEASURE_LIMITS } from "./measure";
+import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
 import { READER_VERSION, READ_LIMITS, READ_NOTES, readVideoFile, readingInput } from "./readFile";
 import { dnaVideoInput } from "./types";
 import { measurements } from "./types";
@@ -47,9 +48,15 @@ beforeAll(() => {
   make("fragments.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p", "-movflags", "+frag_keyframe+empty_moov"]);
   const second = (() => { const b = Buffer.from(made["fragments.mp4"]); const a = b.indexOf("moof"); return b.indexOf("moof", a + 4) - 4; })();
   made["fragments-cut.mp4"] = made["fragments.mp4"].slice(0, second);
+  // Fragments the usual way: the description holds the first samples and a mark that fragments follow. Whole, and
+  // cut just before its first fragment, where no fragment box is left in the file at all.
+  make("fragments-usual.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p", "-movflags", "+frag_keyframe"]);
+  made["fragments-usual-cut.mp4"] = made["fragments-usual.mp4"].slice(0, Buffer.from(made["fragments-usual.mp4"]).indexOf("moof") - 4);
   // A larger file with its index at the front, then cut off part way, and one whose picture data is blanked.
   make("big.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:d=6:r=30", "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
   made["cutoff.mp4"] = made["big.mp4"].slice(0, Math.floor(made["big.mp4"].byteLength * 0.45));
+  // The same file cut exactly after its description: every box that is left fits, and there is no media at all.
+  made["headeronly.mp4"] = made["big.mp4"].slice(0, Buffer.from(made["big.mp4"]).indexOf("mdat") - 4);
   const blank = new Uint8Array(made["big.mp4"]);
   const at = Buffer.from(blank).indexOf("mdat");
   blank.fill(0, at + 8);
@@ -162,7 +169,7 @@ describe("reading a video's file", () => {
 
   withFfmpeg("a file whose picture cannot be decoded to the end is refused, with what the try cost: nothing is said about a picture not seen whole", async () => {
     const before = tempFolders();
-    for (const name of ["cutoff.mp4", "blank.mp4"]) {
+    for (const name of ["cutoff.mp4", "headeronly.mp4", "blank.mp4"]) {
       const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin });
       expect(r.ok, name).toBe(false);
       if (!r.ok) {
@@ -222,7 +229,7 @@ describe("reading a video's file", () => {
   }, 60_000);
 
   withFfmpeg("a file written in fragments is not read, whole or cut between two fragments: the two cannot be told apart", async () => {
-    for (const name of ["fragments.mp4", "fragments-cut.mp4"]) {
+    for (const name of ["fragments.mp4", "fragments-cut.mp4", "fragments-usual.mp4", "fragments-usual-cut.mp4"]) {
       const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin });
       expect(!r.ok && [r.reason, r.cost.bytes], name).toEqual(["unsupported", made[name].byteLength]);
     }
@@ -247,35 +254,44 @@ describe("reading a video's file", () => {
       // Opening a file with no output to write always ends with a failure code; the header is what counts.
       return step(o.open, { err: header(o.duration ?? "00:00:10.00"), code: 1 });
     };
-    /** 5,000 bytes laid out as a whole MP4: a file-type box, the box that describes the video, and media. Nothing in it is read as media here. */
-    const mp4 = (() => {
-      const b = new Uint8Array(5000);
-      const box = (at: number, size: number, name: string) => { new DataView(b.buffer).setUint32(at, size); for (let i = 0; i < 4; i++) b[at + 4 + i] = name.charCodeAt(i); };
-      box(0, 16, "ftyp"); box(16, 8, "moov"); box(24, 5000 - 24, "mdat");
-      return b;
-    })();
+    /** 5,000 bytes laid out as a whole MP4 (./mp4Fixture.ts). Nothing in it is read as media here. */
+    const mp4 = wholeMp4(5000);
     const read = (o: Parameters<typeof tool>[0]) => readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec: tool(o), limits: { listenMaxSec: 20 } });
 
-    it("a file whose own layout says part of it is missing, or that it is written in fragments, is refused before anything is measured", async () => {
+    it("a file whose own layout says it is not all there, or cannot say, is refused before anything is measured", async () => {
       const calls = () => seen.filter((a) => a.includes("-vf") || a.includes("framecrc") || a.includes("f32le")).length;
-      const named = (b: Uint8Array, at: number, name: string) => { const c = new Uint8Array(b); for (let i = 0; i < 4; i++) c[at + 4 + i] = name.charCodeAt(i); return c; };
-      for (const [body, reason] of [
-        [mp4.slice(0, 3000), "undecodable"],           // the media box says 4,976 bytes and 2,976 are there
-        [mp4.slice(0, 20), "undecodable"],             // cut inside the second box's header
-        [named(mp4, 16, "free"), "undecodable"],       // nothing describes the video
-        [named(mp4, 24, "moof"), "unsupported"],       // written in fragments
-        [new Uint8Array(5000), "unsupported"],         // not boxes at all
+      const FTYP = box("ftyp", zeros(8));
+      const last = wholeMp4DescribedLast(5000);
+      for (const [what, body, reason] of [
+        ["cut inside the media", mp4.slice(0, 3000), "undecodable"],
+        ["cut inside a box's header", mp4.slice(0, 20), "undecodable"],
+        ["cut exactly after the description: no media at all", mp4.slice(0, mp4.length - (5000 - FTYP.byteLength - moov([[0, 0]]).byteLength)), "undecodable"],
+        ["cut exactly before the description", last.slice(0, last.length - moov([[0, 0]]).byteLength), "undecodable"],
+        ["the description points at media that is not there", glue(FTYP, moov([[200], [9000]]), box("mdat", zeros(1000))), "undecodable"],
+        ["bytes after the last box", glue(mp4, zeros(16)), "undecodable"],
+        ["written in fragments", glue(FTYP, moov([[200]]), box("moof", zeros(40)), box("mdat", zeros(1000))), "unsupported"],
+        ["written in fragments, cut before the first one", glue(FTYP, moov([[200]], box("mvex", zeros(24))), box("mdat", zeros(1000))), "unsupported"],
+        ["media that runs to the end of the file", glue(FTYP, moov([[200]]), openBox("mdat", zeros(1000))), "unsupported"],
+        ["not boxes at all", zeros(5000), "unsupported"],
       ] as const) {
         seen.length = 0;
         const r = await readVideoFile(URL_OK, { fetchImpl: serve(body), bin: "/TEST/fake", exec: tool({}) });
-        expect(!r.ok && [r.reason, r.cost.bytes], reason).toEqual([reason, body.byteLength]);
+        expect(!r.ok && [r.reason, r.cost.bytes], what).toEqual([reason, body.byteLength]);
         // The tool said the file was fine each time; it was not asked to measure anything.
-        expect(calls()).toBe(0);
+        expect(calls(), what).toBe(0);
+      }
+    });
+
+    it("a file with no picture data in it is refused, not returned as a reading with nothing in it", async () => {
+      for (const out of [Buffer.alloc(0), Buffer.from("#software: Lavf\n#tb 0: 1/1000\n#media_type 0: video\n")]) {
+        const r = await read({ extent: { out } });
+        expect(!r.ok && [r.reason, r.detail]).toEqual(["undecodable", "The file holds no picture data, so it was not measured."]);
       }
     });
     const ok = async (o: Parameters<typeof tool>[0]) => { const r = await read(o); if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`); return r.data; };
 
     it("everything finished and covers the video: a whole reading", async () => {
+      seen.length = 0;
       const r = await ok({});
       expect(r.status).toBe("completed");
       expect(r.measurements).toMatchObject({ durationSec: 10, cutTimes: [2.5, 6], cuts: 2, openingShotSec: 2.5, avgShotSec: 3.33, silenceShare: 0, hasAudio: true });
@@ -341,7 +357,8 @@ describe("reading a video's file", () => {
     });
 
     it("when where the picture ends cannot be read, no cut is given", async () => {
-      for (const extent of [{ out: Buffer.alloc(0) }, { out: Buffer.from("#tb 0: 1/1000\n") }, { out: Buffer.from("0, 0, 0, 33, 1, 0x1\n") }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
+      // The pass failed, was stopped, or listed packets without the time base that places them.
+      for (const extent of [{ out: Buffer.from("0, 0, 0, 33, 1, 0x1\n") }, { code: 1 }, { stopped: true, code: null }] as Step[]) {
         const r = await ok({ extent });
         expect(r.status, JSON.stringify(extent)).toBe("partial");
         expect("cuts" in r.measurements || "avgShotSec" in r.measurements, JSON.stringify(extent)).toBe(false);

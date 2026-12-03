@@ -26,7 +26,8 @@
 //   - a pick-up that died mid-work: the next pick-up carries on from the rows;
 //   - a run picked up too many times, or begun too long ago: closed with what
 //     it read kept, even when its rows can no longer be read.
-// A run is never left with nothing that will end it.
+// Every state a crash can leave is one of these, and each is ended by the next
+// pick-up or start. (A test kills the process at each write in turn.)
 //
 // What a run cost. Each try at a file adds what it measured to the run's
 // progress before anything else is written about that file, so a try whose
@@ -48,7 +49,7 @@ import { wasRead } from "./evidence";
 import { readingInput, type ReadResult } from "./readFile";
 import { planSample, type SampleSources } from "./samplePlan";
 import { DEFAULT_SAMPLING, type SamplingConfig } from "./sampling";
-import { ensureProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
+import { ensureProfile, getProfile, getVideo, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
 import { ANALYSIS_STEPS, addCost, freshProgress, totalWithRun, type AnalysisProgress, type AnalysisStep, type Cost, type DnaProfile, type DnaVideo, type ProfileStatus, type StepProgress } from "./types";
 
 export const RUN = {
@@ -77,7 +78,8 @@ export const RUN_NOTES = {
   stopped: "The run did not finish: it was picked up too many times or ran too long. What was read is kept.",
   startStopped: "The run stopped while it was still choosing the videos to study. Nothing was read. Start it again.",
   noTool: "The tool that reads video files is not available here. The videos not yet read are still waiting.",
-  noneRead: "None of the chosen videos' files could be read.",
+  noneRead: "No file could be read for any of the chosen videos.",
+  allExcluded: "Every chosen video was taken out of the profile before it was read, so there was nothing to study.",
 } as const;
 
 const iso = (d: Date) => d.toISOString();
@@ -166,6 +168,8 @@ type Hold = ReturnType<typeof holding>;
 /** The videos a run chose, by id, each with the platform it is a post on (absent on a record kept before platforms were). */
 type Chosen = ReadonlyMap<string, string | null | undefined>;
 const chosenOf = (p: DnaProfile): Chosen => new Map((p.sampling.chosen ?? []).map((c) => [c.ref, c.platform]));
+/** Why a run that read nothing read nothing: every chosen video was excluded, or none of those left could be read. */
+const nothingRead = (chosen: Chosen, excluded: ReadonlySet<string>): string => ([...chosen.keys()].every((ref) => excluded.has(ref)) && chosen.size > 0 ? RUN_NOTES.allExcluded : RUN_NOTES.noneRead);
 
 /** The run's chosen videos as their rows stand: the ones still to count, and the refs the customer has excluded. */
 async function sampleRows(ctx: BrandCtx, chosen: Chosen): Promise<StoreResult<{ rows: DnaVideo[]; excluded: Set<string> }>> {
@@ -173,8 +177,9 @@ async function sampleRows(ctx: BrandCtx, chosen: Chosen): Promise<StoreResult<{ 
   if (!all.ok) return all;
   // A row is a chosen video's only when it is that post: the same id on the same platform. A row another platform
   // holds under that id is another post, which this run did not choose and does not read.
-  const mine = all.data.filter((v) => chosen.has(v.sourceRef) && (chosen.get(v.sourceRef) === undefined || chosen.get(v.sourceRef) === v.platform));
-  // A video the customer has excluded is not read and is not counted, whenever they excluded it.
+  const mine = all.data.filter((v) => chosen.has(v.sourceRef) && (chosen.get(v.sourceRef) == null || chosen.get(v.sourceRef) === v.platform));
+  // A video the customer has excluded is not counted and is not on the work list. The list is read again before
+  // every file, so this holds for an exclusion made at any time before that file is fetched.
   return { ok: true, data: { rows: mine.filter((v) => !v.excludedAt), excluded: new Set(mine.filter((v) => v.excludedAt).map((v) => v.sourceRef)) } };
 }
 
@@ -360,8 +365,15 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   if (!first.ok) return first;
 
   let read = 0;
-  for (const video of first.data.rows.filter((r) => r.analysisStatus === "pending").slice(0, RUN.sliceVideos)) {
+  // The work list is read again before every file, so each file is chosen from the rows as they stand at that
+  // moment: a video the customer has excluded since, or that someone else has read, is not fetched.
+  let rows = first.data.rows;
+  const tried = new Set<string>();
+  for (let n = 0; n < RUN.sliceVideos; n++) {
     if (deps.budgetMs != null && clock().getTime() - began.getTime() >= deps.budgetMs) break;
+    const video = rows.find((r) => r.analysisStatus === "pending" && !tried.has(r.id));
+    if (!video) break;
+    tried.add(video.id);
     let url: string | null = null;
     let lookedUp = true;
     try { url = await deps.fileFor(video); } catch { lookedUp = false; }
@@ -381,16 +393,21 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
       if (!r.ok && r.reason === "no_ffmpeg") {
         // Not this video's fault: nothing can be read here at all. The run stops and the videos stay waiting.
         if (!costed.data) return HELD;
-        const rows = await sampleRows(ctx, chosen);
-        if (!rows.ok) return rows;
-        const status: ProfileStatus = rows.data.rows.some(wasRead) ? "partial" : "failed";
-        const ended = await run.end(counted(rows.data.rows, clock()), status, clock(), { error: RUN_NOTES.noTool, failedStep: "footage" });
+        const now = await sampleRows(ctx, chosen);
+        if (!now.ok) return now;
+        const status: ProfileStatus = now.data.rows.some(wasRead) ? "partial" : "failed";
+        const ended = await run.end(counted(now.data.rows, clock()), status, clock(), { error: RUN_NOTES.noTool, failedStep: "footage" });
         if (!ended.ok) return ended;
-        return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows.data.rows), left: pending(rows.data.rows), ended: true, status } } : HELD;
+        return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(now.data.rows), left: pending(now.data.rows), ended: true, status } } : HELD;
       }
-      // The reading is kept on the video's row even if this pick-up has just found it no longer holds the run: the
-      // file was read, and the next run will not read it again.
-      if (r.ok) {
+      // The customer may have taken this video out of the profile while its file was being read. Then nothing read
+      // from it is kept: the try's cost is on the run, and the row stays as it was.
+      const still = await getVideo(ctx, video.id);
+      if (!still.ok && still.code !== "not_found") return still;
+      const wanted = still.ok && !still.data.excludedAt;
+      // Otherwise the reading is kept on the video's row even if this pick-up has just found it no longer holds the
+      // run: the file was read, and the next run will not read it again.
+      if (wanted && r.ok) {
         const kept = await saveReading(ctx, video.id, readingInput(r.data, iso(clock())));
         if (kept.ok) read++;
         else {
@@ -398,16 +415,17 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
           const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: `The reading could not be kept: ${kept.error}`.slice(0, 300), cost: r.data.cost });
           if (!saved.ok) return saved;
         }
-      } else {
+      } else if (wanted && !r.ok) {
         const saved = await saveReadFailure(ctx, video.id, { status: r.reason === "not_allowed" ? "unavailable" : "failed", reason: r.detail, cost: r.cost });
         if (!saved.ok) return saved;
       }
       if (!costed.data) return HELD;
     }
     // The heartbeat, with the count as the rows now stand. If the run is no longer this pick-up's, stop here.
-    const rows = await sampleRows(ctx, chosen);
-    if (!rows.ok) return rows;
-    progress = counted(rows.data.rows, clock());
+    const now = await sampleRows(ctx, chosen);
+    if (!now.ok) return now;
+    rows = now.data.rows;
+    progress = counted(rows, clock());
     const beat = await run.write({ progress });
     if (!beat.ok) return beat;
     if (!beat.data) return HELD;
@@ -416,7 +434,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   const last = await sampleRows(ctx, chosen);
   if (!last.ok) return last;
   const at = clock();
-  const rows = last.data.rows;
+  rows = last.data.rows;
   const left = pending(rows);
   progress = counted(rows, at);
   if (left) {
@@ -433,7 +451,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   for (const s of ["patterns", "profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
   progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
   const status = outcome(chosen.keys(), rows, last.data.excluded);
-  const ended = await run.end(progress, status, at, { error: status === "failed" ? RUN_NOTES.noneRead : null });
+  const ended = await run.end(progress, status, at, { error: status === "failed" ? nothingRead(chosen, last.data.excluded) : null });
   if (!ended.ok) return ended;
   return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left: 0, ended: true, status } } : HELD;
 }

@@ -10,7 +10,7 @@ import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/s
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 import { wholeReading } from "./measure";
 import {
-  LISTING_NOTES, accessOf, addCost, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
+  LISTING_NOTES, accessOf, addCost, costSum, analysisProgress, cost as costSchema, dnaVideoInput, isListingNote, samplingRecord,
   type AnalysisProgress, type Cost, type Measurements, type ProfileCost, type DnaProfile, type DnaVideo, type DnaVideoInput, type ProfileStatus, type SamplingRecord, type VideoOrigin,
 } from "./types";
 
@@ -169,8 +169,10 @@ export async function updateProfileAt(ctx: BrandCtx, version: number, patch: Pro
     // The whole total, worked out by the caller from the profile at this very version: because the write lands only
     // on that version, it cannot overwrite a total someone else has since added to.
     const { runs, lastRun, ...kinds } = total;
-    const k = costSchema.safeParse(kinds);
-    const l = costSchema.safeParse(lastRun ?? {});
+    // A total is checked as a total (./types.ts costSum): it has no upper bound, so a brand whose readings add up
+    // past what one reading may cost can still end a run.
+    const k = costSum.safeParse(kinds);
+    const l = costSum.safeParse(lastRun ?? {});
     if (!k.success) return fail("invalid", zodMessage(k.error));
     if (!l.success) return fail("invalid", zodMessage(l.error));
     if (runs !== undefined && !(Number.isInteger(runs) && runs >= 0)) return fail("invalid", "runs: The number of runs is a whole number not below zero.");

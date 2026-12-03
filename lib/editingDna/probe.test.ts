@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bigBox, box, co64, join, lyingBox, moov, openBox, stco, trak, u32, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
 import { mp4Layout, packetsEnd, probeFrom } from "./probe";
 
 const INPUT = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/TEST/video':
@@ -71,51 +72,76 @@ describe("what ffmpeg says about a file it opened", () => {
 });
 
 describe("how an MP4 or MOV file is laid out", () => {
-  const file = (...boxes: [string, number, { size?: number; big?: boolean }?][]) => {
-    const parts = boxes.map(([name, payload, o]) => {
-      const header = o?.big ? 16 : 8;
-      const b = new Uint8Array(header + payload);
-      const v = new DataView(b.buffer);
-      v.setUint32(0, o?.big ? 1 : o?.size ?? header + payload);
-      for (let i = 0; i < 4; i++) b[4 + i] = name.charCodeAt(i);
-      if (o?.big) v.setBigUint64(8, BigInt(o.size ?? header + payload));
-      return b;
-    });
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
-    let at = 0;
-    for (const p of parts) { out.set(p, at); at += p.byteLength; }
-    return out;
-  };
-  const WHOLE = { boxes: true, whole: true, described: true, fragmented: false };
+  const WHOLE = { boxes: true, whole: true, described: true, fragmented: false, openEnded: false, media: true };
+  const FTYP = box("ftyp", zeros(8));
+  /** ftyp, a description pointing at `offsets`, then whatever follows. */
+  const described = (offsets: number[][], ...rest: Uint8Array[]) => join(FTYP, moov(offsets), ...rest);
 
-  it("a whole file is one whose every box fits, in any order of boxes and with either way of writing a length", () => {
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["mdat", 1000]))).toEqual(WHOLE);
-    expect(mp4Layout(file(["ftyp", 8], ["mdat", 1000], ["moov", 100]))).toEqual(WHOLE);
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["mdat", 1000, { big: true }]))).toEqual(WHOLE);
-    // A last box that says "to the end of the file" ends where the file does.
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["mdat", 1000, { size: 0 }]))).toEqual(WHOLE);
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["free", 0], ["wide", 0], ["mdat", 10]))).toEqual(WHOLE);
+  it("a whole file is one whose every box fits and whose description points inside it, however it is ordered or written", () => {
+    expect(mp4Layout(wholeMp4())).toEqual(WHOLE);
+    expect(mp4Layout(wholeMp4DescribedLast())).toEqual(WHOLE);
+    expect(mp4Layout(wholeMp4(200_000))).toEqual(WHOLE);
+    // Media written with an 8-byte length, 8-byte offsets, several tracks, and padding boxes in between.
+    expect(mp4Layout(described([[200]], bigBox("mdat", zeros(1000))))).toEqual(WHOLE);
+    expect(mp4Layout(join(FTYP, box("moov", trak(co64([300, 400])), trak(stco([500]))), box("free", zeros(4)), box("wide"), box("mdat", zeros(1000))))).toEqual(WHOLE);
+    expect(mp4Layout(join(box("uuid", zeros(16)), described([[200]], box("mdat", zeros(1000)))))).toEqual(WHOLE);
     // A view into a larger buffer is read as the view alone.
-    const padded = new Uint8Array([9, 9, 9, ...file(["ftyp", 8], ["moov", 4]), 9, 9]);
+    const padded = join(zeros(3), wholeMp4(), zeros(2));
     expect(mp4Layout(padded.subarray(3, padded.length - 2))).toEqual(WHOLE);
   });
 
-  it("a file cut off part way is not whole, wherever the cut falls", () => {
-    const whole = file(["ftyp", 8], ["moov", 100], ["mdat", 1000]);
-    for (const n of [whole.length - 1, whole.length - 500, 16 + 108 + 9, 16 + 108 + 4, 16 + 50, 20, 17]) expect(mp4Layout(whole.slice(0, n)), String(n)).toMatchObject({ boxes: true, whole: false });
-    // Cut exactly between two boxes, the boxes that are left all fit: what gives it away is that nothing describes the video.
-    expect(mp4Layout(file(["ftyp", 8], ["mdat", 1000], ["moov", 100]).slice(0, 16 + 1008))).toEqual({ boxes: true, whole: true, described: false, fragmented: false });
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["mdat", 1000, { big: true, size: 5000 }]))).toMatchObject({ whole: false });
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["mdat", 0, { size: 4 }]))).toMatchObject({ whole: false });
+  it("a file cut off part way is not all there, wherever the cut falls", () => {
+    for (const whole of [wholeMp4(), wholeMp4DescribedLast()]) {
+      for (const n of [whole.length - 1, whole.length - 500, Math.floor(whole.length / 2), 200, 100, 30, 20, 17, 9]) {
+        const l = mp4Layout(whole.slice(0, n));
+        expect(l.whole && l.described && l.media, `${n} of ${whole.length}`).toBe(false);
+      }
+    }
+    // Cut exactly between two boxes, every box that is left fits. What gives it away is what is missing:
+    const first = wholeMp4();
+    const head = first.length - (5000 - 16 - moov([[0, 0]]).byteLength);
+    //   with the description first, the media it points at;
+    expect(mp4Layout(first.slice(0, head))).toMatchObject({ boxes: true, whole: true, described: true, media: false });
+    //   with the media first, the description.
+    const last = wholeMp4DescribedLast();
+    expect(mp4Layout(last.slice(0, last.length - moov([[0, 0]]).byteLength))).toMatchObject({ boxes: true, whole: true, described: false, media: false });
+    // A second piece of media gone: the description points past the end.
+    expect(mp4Layout(described([[200], [5000]], box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
+    // A list of offsets that says it holds more than it does, or a description with no media listed at all.
+    expect(mp4Layout(join(FTYP, box("moov", trak(lyingBox("stco", zeros(8), 16))), box("mdat", zeros(100))))).toMatchObject({ media: false });
+    expect(mp4Layout(join(FTYP, box("moov"), box("mdat", zeros(100))))).toMatchObject({ described: true, media: false });
+    // The same with 8-byte offsets: one that points past the end is seen as that, not read as its first four bytes.
+    expect(mp4Layout(join(FTYP, box("moov", trak(co64([300, 9000]))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
+    // One track's list is fine and another's says it holds five offsets when one is there.
+    expect(mp4Layout(join(FTYP, box("moov", trak(stco([300])), trak(box("stco", u32(0), u32(5), u32(300)))), box("mdat", zeros(1000))))).toMatchObject({ whole: true, media: false });
+    // A description that points inside the file, at something that is not media: there is no media box at all.
+    expect(mp4Layout(join(FTYP, moov([[20, 40]]), box("free", zeros(200))))).toMatchObject({ whole: true, described: true, media: false });
+    // A box that says it is longer or shorter than it can be.
+    expect(mp4Layout(described([[200]], bigBox("mdat", zeros(1000), 5000)))).toMatchObject({ whole: false });
+    expect(mp4Layout(described([[200]], lyingBox("mdat", zeros(0), 4)))).toMatchObject({ whole: false });
   });
 
-  it("a file written in fragments says so, whole or not", () => {
-    for (const name of ["moof", "styp", "sidx", "mfra"]) expect(mp4Layout(file(["ftyp", 8], ["moov", 100], [name, 40], ["mdat", 100])), name).toEqual({ ...WHOLE, fragmented: true });
-    expect(mp4Layout(file(["ftyp", 8], ["moov", 100], ["moof", 40], ["mdat", 100]).slice(0, 150))).toMatchObject({ fragmented: true, whole: false });
+  it("bytes after the last box are not part of the video, so the file is not taken as whole", () => {
+    for (const extra of [zeros(3), zeros(16), Uint8Array.from("TEST junk at the end", (c) => c.charCodeAt(0))]) expect(mp4Layout(join(wholeMp4(), extra)).whole, String(extra.length)).toBe(false);
+  });
+
+  it("a file written in fragments says so, whole or cut, and also when it was cut before its first fragment", () => {
+    for (const name of ["moof", "styp", "sidx", "mfra"]) expect(mp4Layout(described([[200]], box(name, zeros(40)), box("mdat", zeros(1000)))), name).toEqual({ ...WHOLE, fragmented: true });
+    expect(mp4Layout(described([[200]], box("moof", zeros(40)), box("mdat", zeros(1000))).slice(0, 150))).toMatchObject({ fragmented: true, whole: false });
+    // The usual layout: the description holds the first samples and a mark that fragments follow. Cut just before
+    // the first fragment, there is no fragment box anywhere, every box fits, and the media it points at is there.
+    const cutBeforeFirstFragment = join(FTYP, moov([[200, 300]], box("mvex", zeros(24))), box("mdat", zeros(1000)));
+    expect(mp4Layout(cutBeforeFirstFragment)).toEqual({ ...WHOLE, fragmented: true });
+  });
+
+  it("media that runs 'to the end of the file' says nothing about where the end should be", () => {
+    const open = described([[200]], openBox("mdat", zeros(1000)));
+    expect(mp4Layout(open)).toMatchObject({ openEnded: true });
+    // However much of it is there, the boxes still fit: only the mark gives it away.
+    expect(mp4Layout(open.slice(0, open.length - 600))).toMatchObject({ openEnded: true, whole: true });
   });
 
   it("what is not boxes at all is not an MP4", () => {
-    for (const b of [new Uint8Array(0), new Uint8Array(7), new Uint8Array(5000), new TextEncoder().encode("TEST this is not a video, it is a sentence"), new Uint8Array([0x47, 0x40, 0x11, 0x10, 0, 0x42, 0xf0, 0x25, 0, 1, 0xc1, 0])]) expect(mp4Layout(b).boxes, String(b.length)).toBe(false);
+    for (const b of [zeros(0), zeros(7), zeros(5000), new TextEncoder().encode("TEST this is not a video, it is a sentence"), new Uint8Array([0x47, 0x40, 0x11, 0x10, 0, 0x42, 0xf0, 0x25, 0, 1, 0xc1, 0])]) expect(mp4Layout(b).boxes, String(b.length)).toBe(false);
   });
 });
-

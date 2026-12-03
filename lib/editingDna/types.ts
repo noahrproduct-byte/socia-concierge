@@ -335,6 +335,19 @@ export const samplingRecord = z.object({
 }).strict();
 export type SamplingRecord = z.infer<typeof samplingRecord>;
 
+/**
+ * A total of measured costs. The same kinds as one measured cost, with no
+ * upper bound on any of them: one reading has limits, and a brand's total over
+ * years of readings must never run into them. The database holds a total to
+ * the same rule (numbers by kind, none below zero).
+ */
+const amount = z.number().min(0).finite();
+export const costSum = z.object({
+  retrieval: amount.optional(), processing: amount.optional(), transcription: amount.optional(), vision: amount.optional(),
+  profile: amount.optional(), storage: amount.optional(), reanalysis: amount.optional(), seconds: amount.optional(),
+  bytes: amount.optional(),
+}).strict();
+
 /** A profile's running total: what every run measured, by kind, how many runs cost something, and the last such run's own cost. */
 export type ProfileCost = Cost & { runs?: number; lastRun?: Cost };
 
