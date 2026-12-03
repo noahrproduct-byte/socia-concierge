@@ -116,7 +116,8 @@ const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { expli
 
 const withSupport = (p: ObservedPattern): PatternView => ({ ...p, support: supportFor(p.path, "pattern") });
 
-function videoView(v: DnaVideo): VideoView {
+/** One stored video as a person is shown it. Pure. */
+export function videoView(v: DnaVideo): VideoView {
   const state = STATE_OF[v.analysisStatus];
   return {
     id: v.id, label: v.label, platform: v.platform, permalink: v.permalink, publishedAt: v.publishedAt,

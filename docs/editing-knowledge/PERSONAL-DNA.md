@@ -234,10 +234,9 @@ read proposes them and the person keeps, renames or drops them in Settings. Whic
 read says that, so every kind it gives a video is stored as `observed`, a suggestion. The person keeping a kind
 has not confirmed that a given video is of it. Once they have kept their kinds, a kind they dropped or renamed is
 put on no video, and a later read can replace or withdraw an observed kind. A video's kind is the customer's only
-when the customer sets it on that video. A listing never replaces such a kind and cannot write one. The whole-row
-save (`saveVideo`) has no such protection: it writes the kind, the basis and the marks it is given, and would
-replace a customer's. Nothing in the product calls either yet, and no function exists yet that only the customer's
-action can call to set a kind or a favourite. Both are owed with the routes, before any screen sets a mark.
+when the customer sets it on that video (`setVideoKind`; see "The customer's own marks on a video"). A listing
+never replaces such a kind and cannot write one, and neither can the whole-row save (`saveVideo`): it keeps a kind
+the customer set and their favourite and added marks, and refuses to mark a kind as the customer's.
 
 A listing with no kind withdraws an observed kind, because today an observed kind can only have come from the read
 of the Reels that the listing carries. When kinds are suggested from the studied picture and sound, that rule has
@@ -251,10 +250,11 @@ that one number, with the reason, and keeps the rest; it does not stop the video
 Known limits of this part:
 
 - None of it has run on a real account, and nothing calls it from the product yet.
-- `saveVideo` saves a whole row. It keeps an exclusion and a stored fingerprint, and nothing else of what was
-  there: it can replace a customer's kind and drop a favourite, and it accepts a kind marked as the customer's from
-  any caller. The analyser (the next part) must write only what it read, and the customer's marks get their own
-  writes with the routes; until then nothing in the product sets a mark.
+- `saveVideo` saves a whole row. It keeps an exclusion, a stored fingerprint, a kind the customer set and their
+  favourite and added marks, and nothing else of what was there. It reads the row and then writes it, so a mark
+  the customer makes between those two moments can still be overwritten by it; nothing in the product calls
+  `saveVideo` on a row a customer can reach (a run lists videos with `listVideoForStudy` and saves readings with
+  `saveReading`, which are written on the version they read).
 - A brand with more than 10,000 rows can be confirmed only on a preference the customer chose, because its videos
   cannot be read.
 - A video is taken to have a readable file when Instagram gave a link on its media hosts (`cdninstagram.com`, `fbcdn.net`). Such a link can have
@@ -679,8 +679,8 @@ for, never stored, reaching no cut, like the brand's patterns.
 
 Nothing is classified here. A video's kind is whatever its row already holds, and the row says on whose word:
 `customer` when the customer said this video is of this kind, `observed` when SOCIA's read grouped it there, which
-is a suggestion. Today every kind on a row is `observed`: listing a video for study never marks a kind as the
-customer's, and the route by which a customer sets one is not built.
+is a suggestion. A kind is the customer's only where they set it on that video ("The customer's own marks on a
+video"); listing a video for study never marks one as theirs.
 
 - The videos are the same evidence as the brand's patterns: each file once, read, none excluded. A video counts
   in one kind and in the brand as a whole; a video with no kind counts in the whole only, and the result says how
@@ -705,8 +705,7 @@ customer's, and the route by which a customer sets one is not built.
   says only that the two stated ranges do not meet.
 
 Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
-fixed formats and a brand's own kinds are still two different lists); no route or screen shows them; a customer
-cannot yet set or correct a video's kind.
+fixed formats and a brand's own kinds are still two different lists); no screen shows them.
 
 ## Seeing a brand's profile
 
@@ -760,8 +759,30 @@ Known limits of the view and its route:
 - Not reachable today: if the earliest post of a file were unread while a later post of it was read, a pattern
   would name the unread row as its evidence. No writer makes such a pair.
 
-Not done here: no screen; nothing can be confirmed, rejected, changed, added, taken out or reset through a route
-yet; visual previews; a single preference's history.
+Not done here: no screen; no preference can be confirmed, rejected, changed, added or reset through a route yet;
+visual previews; a single preference's history.
+
+## The customer's own marks on a video
+
+`PATCH app/api/editing-dna/videos/[id]` lets the brand's owner or an Admin make one mark on one video of the
+brand, behind the same gate as the other routes. No screen calls it yet.
+
+| Mark | What it does | Stored by |
+| --- | --- | --- |
+| `excluded` true or false | Takes the video out of the profile's evidence, or puts it back. What SOCIA read stays, so it is not read again; it is only not counted. A run under way stops reading it | `setVideoExcluded` |
+| `kind` a name, or null | Says what kind of video this is, as the customer's own word, replacing SOCIA's suggestion. Null takes their word back and leaves the video with no kind until they or a new read give it one | `setVideoKind` |
+| `favorite` true or false | Marks the video as one the customer likes, so the next sample always takes it. It says nothing about how the video did | `setVideoFavorite` |
+
+- One change a request. A request that names a brand, an owner or any other field is refused; the brand is the one
+  the server resolved, and a video of another brand is "not found".
+- These are the only writes that mark a kind as the customer's or set a favourite. A save of what SOCIA knows
+  about a post keeps them and cannot make them.
+- A favourite is written on the version of the row that was read, so a mark made while something else changes the
+  row is neither lost nor undoes that change. A kind and an exclusion are single writes of their own columns.
+- 240 changes an hour per person. A request from another site is refused first.
+- What comes back is the video as the profile shows it, with nothing of cost, owners, fingerprints or versions.
+
+Not done here: a customer cannot yet add a video of their own or a reference (uploads), or remove a row.
 
 ## Not built yet
 

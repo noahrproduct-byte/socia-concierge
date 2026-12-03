@@ -12,12 +12,12 @@ import { freshDatabase, refused, rowsAs, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideoForStudy, listVideos, removeVideo, saveReadFailure, saveReading, saveVideo, setVideoExcluded, updateProfile } from "@/lib/editingDna/store";
+import { addProfileCost, clearConfirmation, confirmProfile, ensureProfile, evidenceVideos, getProfile, getVideo, listVideoForStudy, listVideos, removeVideo, saveReadFailure, saveReading, saveVideo, setVideoExcluded, setVideoFavorite, setVideoKind, updateProfile } from "@/lib/editingDna/store";
 import { planSample } from "@/lib/editingDna/samplePlan";
 import { styleAuthority } from "@/lib/editingDna/authority";
 import { COST_KINDS, LISTING_NOTES, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
 const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
-import { ROW_BUSY, VIDEO_EXCLUDED, type ReadingInput } from "@/lib/editingDna/store";
+import { KIND_IS_THE_CUSTOMERS_TO_SET, KIND_NAME, NO_PERSON, ROW_BUSY, VIDEO_EXCLUDED, type ReadingInput } from "@/lib/editingDna/store";
 import { SAME_ID_OTHER_PLATFORM } from "@/lib/editingDna/store";
 import { KIND_IS_THE_CUSTOMERS, LISTING_BUSY, LISTING_HOLDS_NO_READING, MAX_BRAND_VIDEOS, NOTHING_TO_CONFIRM, STILL_STUDYING, TOO_MANY_VIDEOS } from "@/lib/editingDna/store";
 import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
@@ -489,8 +489,11 @@ describe("listing a video for study", () => {
   });
 
   it("keeps the customer's own marks: a kind they set, a favourite, an exclusion", async () => {
-    const v = await saveVideo(b(), video("TEST-marks", { format: "TEST offer of the week", formatBasis: "customer", sampleReasons: ["customer_favorite", "recent"] }));
+    const v = await saveVideo(b(), video("TEST-marks", { sampleReasons: ["recent"] }));
     if (!v.ok) throw new Error("setup");
+    // The customer's marks are made the only way they can be: by the customer.
+    expect((await setVideoKind(b(), v.data.id, "TEST offer of the week")).ok).toBe(true);
+    expect((await setVideoFavorite(b(), v.data.id, true)).ok).toBe(true);
     await setVideoExcluded(b(), v.data.id, true);
     for (const again of [listing("TEST-marks", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["typical"] }), listing("TEST-marks")]) {
       const listed = await listVideoForStudy(b(), again);
@@ -713,7 +716,8 @@ describe("keeping what was read from a video's file", () => {
 
   it("what was described of one file does not stay on the row when a different file is read under the same post", async () => {
     const seenIt = { characteristics: { captions: { placement: { slot: "bottom" as const } } }, observations: [{ fromSec: 0, toSec: 2, kind: "shot" as const, text: "TEST opening shot", basis: "described" as const }] };
-    const row = await saveVideo(b(), video("TEST-read-file", { fingerprint: "7".repeat(64), analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, ...seenIt, sampleReasons: ["customer_favorite"] }));
+    const row = await saveVideo(b(), video("TEST-read-file", { fingerprint: "7".repeat(64), analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, ...seenIt }));
+    if (row.ok) await setVideoFavorite(b(), row.data.id, true);
     if (!row.ok) throw new Error(row.error);
     // The same file read again: the description stays.
     const same = await saveReading(b(), row.data.id, reading({ fingerprint: "7".repeat(64) }));
@@ -872,7 +876,8 @@ describe("a brand with more videos than one request returns", () => {
   it("is read whole: every row is listed, and a file excluded long ago stays out however many newer rows there are", async () => {
     await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST large', false)`, [ws, U.B]);
     // The oldest post holds file F and the customer excluded it. 1,205 newer rows follow, then an upload of F.
-    const old = await saveVideo(b(), video("TEST-old", { fingerprint: fp, publishedAt: "2020-01-01T00:00:00.000Z", analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, sampleReasons: ["customer_favorite"] }));
+    const old = await saveVideo(b(), video("TEST-old", { fingerprint: fp, publishedAt: "2020-01-01T00:00:00.000Z", analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW }));
+    if (old.ok) await setVideoFavorite(b(), old.data.id, true);
     if (!old.ok) throw new Error("setup");
     await setVideoExcluded(b(), old.data.id, true);
     await many(1, 1205);
@@ -1217,5 +1222,127 @@ describe("nothing existing changes", () => {
 
   it("the service role keeps full use of both tables", async () => {
     expect(await rowsAs(db, { role: "service_role" }, `select count(*)::int as n from public.editing_dna_profiles where workspace_id = $1`, [W.WA])).toEqual([{ n: 1 }]);
+  });
+});
+
+describe("the customer's own marks on a video", () => {
+  const ws = "99999999-2222-4000-8000-0000000000c1";
+  const b = () => brand(U.B, ws, U.B);
+  const fresh = async (ref: string, over: Partial<DnaVideoInput> = {}) => { const v = await saveVideo(b(), video(ref, over)); if (!v.ok) throw new Error(v.error); return v.data; };
+  beforeAll(async () => { await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST marks', false)`, [ws, U.B]); });
+
+  it("a kind the customer sets is theirs, replaces SOCIA's suggestion, and taking it back leaves no kind", async () => {
+    const v = await fresh("TEST-kind", { format: "TEST talking", formatBasis: "observed" });
+    const set = await setVideoKind(b(), v.id, "  TEST   offer of the week ");
+    expect(set.ok && [set.data.format, set.data.formatBasis]).toEqual(["TEST offer of the week", "customer"]);
+    const back = await setVideoKind(b(), v.id, null);
+    expect(back.ok && [back.data.format, back.data.formatBasis]).toEqual([null, "unknown"]);
+    // A name that is empty or too long is refused, and nothing changes.
+    for (const bad of ["", "   ", "x".repeat(81)]) expect(await setVideoKind(b(), v.id, bad)).toMatchObject({ ok: false, code: "invalid", error: KIND_NAME });
+    expect((await setVideoKind(b(), v.id, "x".repeat(80))).ok).toBe(true);
+    // It is a person's mark: a caller that names no one cannot make it.
+    expect(await setVideoKind(brand(U.B, ws), v.id, "TEST nobody")).toMatchObject({ ok: false, code: "invalid", error: NO_PERSON });
+    const now = await getVideo(b(), v.id);
+    expect(now.ok && now.data.format).toBe("x".repeat(80));
+  });
+
+  it("a favourite is marked and unmarked without touching why the sample took the video, and twice is once", async () => {
+    const v = await fresh("TEST-fav", { sampleReasons: ["recent", "typical"] });
+    const on = await setVideoFavorite(b(), v.id, true);
+    expect(on.ok && on.data.sampleReasons).toEqual(["recent", "typical", "customer_favorite"]);
+    const again = await setVideoFavorite(b(), v.id, true);
+    expect(again.ok && [again.data.sampleReasons, again.data.version]).toEqual([["recent", "typical", "customer_favorite"], on.ok && on.data.version]);
+    const off = await setVideoFavorite(b(), v.id, false);
+    expect(off.ok && off.data.sampleReasons).toEqual(["recent", "typical"]);
+    expect(await setVideoFavorite(brand(U.B, ws), v.id, true)).toMatchObject({ ok: false, error: NO_PERSON });
+  });
+
+  it("a favourite marked while a listing changes why the sample took the video keeps both", async () => {
+    const v = await fresh("TEST-fav-reasons", { sampleReasons: ["recent"] });
+    // Between this mark's read and its write, another writer changes the row's reasons.
+    let once = true;
+    const other = async () => { if (!once) return; once = false; await db.query(`update public.editing_dna_videos set sample_reasons = array['recent','typical']::text[] where id = $1`, [v.id]); };
+    const racing = { rpc: svc.rpc.bind(svc), from(table: string) {
+      const q = svc.from(table);
+      const update = q.update.bind(q);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      q.update = (...args: any[]) => {
+        const w = update(...args);
+        const select = w.select.bind(w);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        w.select = (...a: any[]) => { const r = select(...a); const m = r.maybeSingle.bind(r); r.maybeSingle = async () => { await other(); return m(); }; return r; };
+        return w;
+      };
+      return q;
+    } };
+    const marked = await setVideoFavorite({ ...b(), client: racing }, v.id, true);
+    expect(once).toBe(false);
+    // Written on the version it read: the first try misses, the second sees "typical" and keeps it.
+    expect(marked.ok && marked.data.sampleReasons).toEqual(["recent", "typical", "customer_favorite"]);
+  });
+
+  it("marking a favourite that is already one, or unmarking one that is not, writes nothing", async () => {
+    const v = await fresh("TEST-fav-same");
+    await setVideoFavorite(b(), v.id, true);
+    const readOnly = { rpc: svc.rpc.bind(svc), from(table: string) { const q = svc.from(table); q.update = () => { throw new Error("TEST nothing should be written"); }; return q; } };
+    const again = await setVideoFavorite({ ...b(), client: readOnly }, v.id, true);
+    expect(again.ok && again.data.sampleReasons).toEqual(["customer_favorite"]);
+    const plain = await fresh("TEST-fav-none");
+    const off = await setVideoFavorite({ ...b(), client: readOnly }, plain.id, false);
+    expect(off.ok && off.data.sampleReasons).toEqual([]);
+  });
+
+  it("a favourite marked while something else changes the row is not lost and undoes nothing", async () => {
+    const v = await fresh("TEST-fav-race");
+    // Between the read and the write, the customer takes the video out of the profile.
+    let once = true;
+    const racing = { rpc: svc.rpc.bind(svc), from(table: string) {
+      const q = svc.from(table);
+      const update = q.update.bind(q);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      q.update = (...args: any[]) => {
+        const w = update(...args);
+        const single = w.maybeSingle.bind(w);
+        w.maybeSingle = async () => { if (once) { once = false; await setVideoExcluded(b(), v.id, true); } return single(); };
+        const select = w.select.bind(w);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        w.select = (...a: any[]) => { const r = select(...a); const m = r.maybeSingle.bind(r); r.maybeSingle = async () => { if (once) { once = false; await setVideoExcluded(b(), v.id, true); } return m(); }; return r; };
+        return w;
+      };
+      return q;
+    } };
+    const marked = await setVideoFavorite({ ...b(), client: racing }, v.id, true);
+    expect(marked.ok && [marked.data.sampleReasons.includes("customer_favorite"), marked.data.excludedAt != null]).toEqual([true, true]);
+  });
+
+  it("a save of what SOCIA knows about a post keeps the customer's marks and cannot make them", async () => {
+    const v = await fresh("TEST-keep", { format: "TEST talking", formatBasis: "observed", sampleReasons: ["recent"] });
+    await setVideoKind(b(), v.id, "TEST theirs");
+    await setVideoFavorite(b(), v.id, true);
+    await setVideoExcluded(b(), v.id, true);
+    // The same post saved again, with SOCIA's own idea of its kind and new reasons.
+    const again = await saveVideo(b(), video("TEST-keep", { format: "TEST food", formatBasis: "observed", sampleReasons: ["typical"], label: "TEST relabelled" }));
+    if (!again.ok) throw new Error(again.error);
+    expect([again.data.id, again.data.label, again.data.format, again.data.formatBasis, again.data.sampleReasons.sort(), again.data.excludedAt != null])
+      .toEqual([v.id, "TEST relabelled", "TEST theirs", "customer", ["customer_favorite", "typical"], true]);
+    // A save cannot mark a kind as the customer's, on a new row or an old one, nor add a favourite.
+    expect(await saveVideo(b(), video("TEST-claim", { format: "TEST claimed", formatBasis: "customer" }))).toMatchObject({ ok: false, code: "invalid", error: KIND_IS_THE_CUSTOMERS_TO_SET });
+    expect((await db.query(`select 1 from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-claim'`, [ws])).rows).toEqual([]);
+    const sneaky = await saveVideo(b(), video("TEST-sneak", { sampleReasons: ["customer_favorite", "customer_added", "recent"] }));
+    expect(sneaky.ok && sneaky.data.sampleReasons).toEqual(["recent"]);
+    // Once the customer takes their kind back, SOCIA's suggestion can be saved again.
+    await setVideoKind(b(), v.id, null);
+    const later = await saveVideo(b(), video("TEST-keep", { format: "TEST food", formatBasis: "observed" }));
+    expect(later.ok && [later.data.format, later.data.formatBasis]).toEqual(["TEST food", "observed"]);
+  });
+
+  it("one brand's marks never reach another brand's video, nor the same owner's other brand", async () => {
+    const v = await fresh("TEST-mine");
+    for (const other of [brand(U.A, W.WA, U.A), brand(U.B, W.WB, U.B), brand(U.A, ws, U.A)]) {
+      expect(await setVideoKind(other, v.id, "TEST theirs")).toMatchObject({ ok: false, code: "not_found" });
+      expect(await setVideoFavorite(other, v.id, true)).toMatchObject({ ok: false, code: "not_found" });
+    }
+    const now = await getVideo(b(), v.id);
+    expect(now.ok && [now.data.format, now.data.sampleReasons]).toEqual([null, []]);
   });
 });

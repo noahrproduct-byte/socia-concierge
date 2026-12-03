@@ -327,8 +327,14 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   const found = await scope().eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
   if (found.error) return dbError(found.error);
   const fingerprint = v.fingerprint ?? found.data?.fingerprint ?? null;
+  // What the customer marked on the row stays theirs: a kind they set, and their favourite and added marks. A save
+  // carries what SOCIA knows about the post; it is not the customer speaking, so it neither sets nor clears these.
+  const had = found.data ? toVideo(found.data) : null;
+  const kind = had?.formatBasis === "customer" ? { format: had.format, formatBasis: "customer" as const } : v.formatBasis === "customer" ? null : { format: v.format, formatBasis: v.formatBasis };
+  if (!kind) return fail("invalid", KIND_IS_THE_CUSTOMERS_TO_SET);
+  const sampleReasons = Array.from(new Set([...(had?.sampleReasons.filter(isCustomerMark) ?? []), ...v.sampleReasons.filter((r) => !isCustomerMark(r) || had?.sampleReasons.includes(r))]));
   const { data, error } = await ctx.client.from("editing_dna_videos")
-    .upsert({ ...videoRow(v), fingerprint, user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
+    .upsert({ ...videoRow({ ...v, ...kind, sampleReasons }), fingerprint, user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
   if (error || !data) return dbError(error);
   const saved = toVideo(data);
   let same = { sameClass: [] as string[], otherClass: [] as string[] };
@@ -340,6 +346,7 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   return { ok: true, data: { ...saved, created: !found.data, sameFile: same } };
 }
 
+export const KIND_IS_THE_CUSTOMERS_TO_SET = "A video's kind is marked as the customer's only by the customer (setVideoKind), and so are the favourite and added marks. A save of what SOCIA knows about a post cannot set them.";
 export const KIND_IS_THE_CUSTOMERS = "A video's kind is marked as the customer's only when the customer sets it. Listing a video for study never does.";
 export const LISTING_HOLDS_NO_READING = "Listing a video for study holds only what is known before its file is opened. What is read from the file is saved by the analysis.";
 export const SAME_ID_OTHER_PLATFORM = "This brand already has a video with this id from another platform, and its videos are told apart by that id. Nothing was changed.";
@@ -696,6 +703,53 @@ export async function setVideoExcluded(ctx: BrandCtx, id: string, excluded: bool
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).maybeSingle();
   if (error) return dbError(error);
   return data ? { ok: true, data: toVideo(data) } : fail("not_found", "That video is not in this brand's editing profile.");
+}
+
+const NOT_THIS_BRANDS = "That video is not in this brand's editing profile.";
+export const NO_PERSON = "This is the customer's own mark, made by a person; no one was named.";
+export const KIND_NAME = "A kind of video is named in 1 to 80 characters.";
+
+/**
+ * The customer says what kind of video this one is, or takes their word back. This is the only write that marks a
+ * kind as the customer's (format_basis "customer"). Taking it back leaves the video with no kind until the
+ * customer or a new read of the account gives it one; it does not bring back an earlier suggestion.
+ */
+export async function setVideoKind(ctx: BrandCtx, id: string, name: string | null): Promise<StoreResult<DnaVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const kind = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : null;
+  if (name !== null && (typeof name !== "string" || kind!.length < 1 || kind!.length > 80)) return fail("invalid", KIND_NAME);
+  const { data, error } = await ctx.client.from("editing_dna_videos")
+    .update(kind ? { format: kind, format_basis: "customer" } : { format: null, format_basis: "unknown" })
+    .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).maybeSingle();
+  if (error) return dbError(error);
+  return data ? { ok: true, data: toVideo(data) } : fail("not_found", NOT_THIS_BRANDS);
+}
+
+/**
+ * The customer marks a video as one of their favourites, or unmarks it. A favourite is always in the next sample
+ * (./sampling.ts); it says nothing about how the video did. Written on the version that was read, so a mark set
+ * while something else changes the row is neither lost nor undoes that change.
+ */
+export async function setVideoFavorite(ctx: BrandCtx, id: string, favorite: boolean): Promise<StoreResult<DnaVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("id", id).maybeSingle();
+    if (found.error) return dbError(found.error);
+    if (!found.data) return fail("not_found", NOT_THIS_BRANDS);
+    const had = toVideo(found.data);
+    const others = had.sampleReasons.filter((r) => r !== "customer_favorite");
+    const reasons = favorite ? [...others, "customer_favorite" as const] : others;
+    if (reasons.length === had.sampleReasons.length) return { ok: true, data: had };
+    const { data, error } = await ctx.client.from("editing_dna_videos").update({ sample_reasons: reasons })
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (data) return { ok: true, data: toVideo(data) };
+  }
+  return fail("db", ROW_BUSY);
 }
 
 /** Removes a studied video and everything SOCIA read from it. */
