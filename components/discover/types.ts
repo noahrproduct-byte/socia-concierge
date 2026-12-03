@@ -49,6 +49,8 @@ export type DiscoverData = {
   trending: FeedReel[];
   /** Where the next page of Trending starts (app/api/discover/trending), or null when there is no more. */
   trendingNext: number | null;
+  /** Recent Reels SOCIA can still check against the niche before they can show in Trending. */
+  trendingWaiting: number;
   /** Reels with a saved adaptation for the business as it is now (their keys): reopening one is free. */
   adapted: string[];
   /** "Reels to copy" accounts: the ones the person added, then the ones SOCIA found from them. */

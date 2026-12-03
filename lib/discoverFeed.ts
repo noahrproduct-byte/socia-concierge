@@ -1,15 +1,19 @@
 // Discover's Reels as two feeds (Noah, 2026-11-24): "Recommended for you", every Reel relevant to the brand in one
 // ranked list (its competitors', its niche's, businesses like it anywhere, the accounts it copies, and related
-// businesses when those run short), and "Trending", viral Reels from any industry to adapt. Ranking is plain
+// businesses when those run short), and "Trending", what is taking off in its niche now (lib/trendNiche.ts, P28). Ranking is plain
 // code over the numbers the platforms published: nothing here calls the AI, and no number is made up.
 // Pure and browser-safe.
 
 import type { ProvenReel } from "./trendSignals";
+import type { TrendInfo } from "./trendNiche";
 
 /** Where a recommended Reel comes from, shown as a small badge on its card. */
 export type FeedSource = "competitor" | "niche" | "similar" | "style" | "copy" | "related" | "trending";
-/** A Reel in a feed. `fitStructure`: for Trending, the creative structure SOCIA judged transfers to the business (lib/trendFit.ts). */
-export type FeedReel = ProvenReel & { source: FeedSource; fitStructure?: string };
+/**
+ * A Reel in a feed. For Trending (lib/trendNiche.ts): `trend`, its lifecycle status with the counted lines it rests
+ * on and SOCIA's read of why it fits the niche; `fitStructure`, how SOCIA suggested the business adapt it.
+ */
+export type FeedReel = ProvenReel & { source: FeedSource; fitStructure?: string; trend?: TrendInfo };
 
 export const FEED_BADGE: Record<FeedSource, string | null> = {
   competitor: "Competitor",

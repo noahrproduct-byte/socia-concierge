@@ -1,8 +1,10 @@
-// Discover's "Trending" feed: viral Reels from any industry, for ideas a brand wouldn't meet in its own niche
-// (Noah, 2026-11-24). They come from the public accounts SOCIA has already read on Instagram for every brand
-// (ig_competitor_snapshots: other accounts' public Reels and the numbers Meta published), so the feed costs
-// no new Instagram reads and no AI; only Reels past VIRAL_MIN_VIEWS count. Which brand read an account is never
-// shown or used. The pool is kept for half an hour per server. Server only.
+// Two pools from the public accounts SOCIA has already read on Instagram for every brand (ig_competitor_snapshots:
+// other accounts' public Reels and the numbers Meta published), so neither costs a new Instagram read or the AI.
+//   trendingPool  viral Reels (past VIRAL_MIN_VIEWS), used by Recommended's related top-up, the video workspace
+//                 and the reference route;
+//   recentPool    every Reel of the last 30 days with each reading of its numbers, for the niche Trending
+//                 (lib/trendNiche.ts, P28).
+// Which brand read an account is never shown or used. Each pool is kept for half an hour per server. Server only.
 import { createServiceClient } from "@/lib/supabase/service";
 import { igPosts } from "@/lib/trendSignalsLoad";
 import { isViralFor, provenReels, rankTrendingReels, type TrendAccount } from "@/lib/trendSignals";
@@ -10,6 +12,8 @@ import type { IgCompetitor, IgCompetitorPost } from "@/lib/igCompetitorData";
 import { feedScore, type FeedReel } from "@/lib/discoverFeed";
 import { isOwnAccount, type OwnAccounts } from "@/lib/ownAccounts";
 import { reelKey } from "@/lib/discoverStyle";
+import { recentObservations } from "@/lib/reelObservations";
+import type { Observation } from "@/lib/trendMomentum";
 
 const TTL_MS = 30 * 60_000;
 /** Accounts read in the last three weeks count; older reads are stale. */
@@ -18,6 +22,11 @@ const ROWS = 800;
 const POOL_MAX = 400;
 
 let cached: { at: number; reels: FeedReel[] } | null = null;
+let cachedRecent: { at: number; pool: RecentPool } | null = null;
+/** Reels the niche Trending looks at (lib/trendNiche.ts): posted in the last 30 days. */
+const RECENT_DAYS = 30;
+/** The most Reels the recent pool holds. */
+const RECENT_MAX = 6000;
 
 type SnapRow = { handle: string; display_name: string | null; profile_picture: string | null; followers: number | null; media: IgCompetitorPost[] | null; fetched_at: string };
 
@@ -40,20 +49,76 @@ export function poolFromRows(rows: SnapRow[], now: Date): FeedReel[] {
     .map((r, i) => ({ ...r, id: `T${i + 1}` }));
 }
 
+/** The niche Trending's pool: every recent Reel SOCIA holds, and every reading of each one. */
+export type RecentPool = { reels: FeedReel[]; obs: Map<string, Observation[]> };
+
+/**
+ * The recent pool from saved rows: each account's latest read gives its Reels of the last RECENT_DAYS with their
+ * numbers; every read of the account (by any brand, at different times) is also a reading of its Reels' views,
+ * merged with the kept observations (lib/reelObservations.ts). Which brand read an account is never kept. Pure.
+ */
+export function recentFromRows(rows: SnapRow[], kept: Map<string, Observation[]>, now: Date): RecentPool {
+  const latest = new Map<string, SnapRow>();
+  const obs = new Map<string, Observation[]>();
+  for (const [k, list] of kept) obs.set(k, [...list]);
+  for (const r of rows) {
+    const k = r.handle.toLowerCase();
+    const had = latest.get(k);
+    if (!had || Date.parse(r.fetched_at) > Date.parse(had.fetched_at)) latest.set(k, r);
+    for (const m of Array.isArray(r.media) ? r.media : []) {
+      const rk = m?.mediaType === "VIDEO" ? reelKey(m.permalink) : null;
+      if (!rk || (m.views == null && m.likes == null && m.comments == null)) continue;
+      const list = obs.get(rk) ?? [];
+      if (!list.some((o) => Math.abs(Date.parse(o.at) - Date.parse(r.fetched_at)) < 60_000)) list.push({ at: r.fetched_at, views: m.views ?? null, likes: m.likes, comments: m.comments });
+      obs.set(rk, list);
+    }
+  }
+  for (const list of obs.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const cutoff = now.getTime() - RECENT_DAYS * 86_400_000;
+  const accounts: TrendAccount[] = [...latest.values()].map((r) => ({
+    platform: "instagram", name: r.display_name || `@${r.handle}`, handle: r.handle, avatar: r.profile_picture,
+    posts: igPosts({ handle: r.handle, found: true, media: Array.isArray(r.media) ? r.media : [] } as IgCompetitor),
+  }));
+  const recent = rankTrendingReels(accounts, [], now).filter((r) => r.publishedAt && Date.parse(r.publishedAt) >= cutoff);
+  const reels = provenReels(recent, { max: RECENT_MAX, perAccount: 30, fill: true })
+    .map((r, i): FeedReel => ({ ...r, source: "trending", id: `N${i + 1}` }));
+  return { reels, obs };
+}
+
+async function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
+  const { data, error } = await svc
+    .from("ig_competitor_snapshots")
+    .select("handle, display_name, profile_picture, followers, media, fetched_at")
+    .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
+    .order("fetched_at", { ascending: false })
+    .limit(ROWS);
+  if (error) throw error;
+  return (data ?? []) as SnapRow[];
+}
+
+/** The niche Trending's pool, kept half an hour per server. Empty when the store can't be read. */
+export async function recentPool(now = new Date()): Promise<RecentPool> {
+  if (cachedRecent && now.getTime() - cachedRecent.at < TTL_MS) return cachedRecent.pool;
+  const svc = createServiceClient();
+  if (!svc) return { reels: [], obs: new Map() };
+  try {
+    const [rows, kept] = await Promise.all([snapshotRows(svc, now), recentObservations(now)]);
+    const pool = recentFromRows(rows, kept, now);
+    cachedRecent = { at: now.getTime(), pool };
+    return pool;
+  } catch (e) {
+    console.error("[discover/trending] recent pool unreadable:", (e as Error)?.message ?? e);
+    return cachedRecent?.pool ?? { reels: [], obs: new Map() };
+  }
+}
+
 /** Every trending Reel SOCIA holds, best first. Empty when the store can't be read. */
 export async function trendingPool(now = new Date()): Promise<FeedReel[]> {
   if (cached && now.getTime() - cached.at < TTL_MS) return cached.reels;
   const svc = createServiceClient();
   if (!svc) return [];
   try {
-    const { data, error } = await svc
-      .from("ig_competitor_snapshots")
-      .select("handle, display_name, profile_picture, followers, media, fetched_at")
-      .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
-      .order("fetched_at", { ascending: false })
-      .limit(ROWS);
-    if (error) throw error;
-    const reels = poolFromRows((data ?? []) as SnapRow[], now);
+    const reels = poolFromRows(await snapshotRows(svc, now), now);
     cached = { at: now.getTime(), reels };
     return reels;
   } catch (e) {
@@ -63,7 +128,7 @@ export async function trendingPool(now = new Date()): Promise<FeedReel[]> {
 }
 
 /** The trending Reels for one brand: never its own accounts' or the ones already in its recommended feed. Pure. */
-export function trendingFor(pool: FeedReel[], opts: { mine?: OwnAccounts | null; skip?: Set<string> }): FeedReel[] {
+export function trendingFor<T extends FeedReel>(pool: T[], opts: { mine?: OwnAccounts | null; skip?: Set<string> }): T[] {
   return pool.filter((r) => {
     const k = reelKey(r.url) ?? r.url;
     if (opts.skip?.has(k) || opts.skip?.has(r.url)) return false;

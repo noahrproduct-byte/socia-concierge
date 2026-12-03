@@ -94,7 +94,7 @@ export function reelFacts(r: Pick<ProvenReel, "accountName" | "accountHandle" | 
     r.structures.length ? `Hook structure SOCIA recognised: ${r.structures.join(", ")}` : "",
     r.topics.length ? `Topics SOCIA recognised: ${r.topics.join(", ")}` : "",
     r.publishedAt ? `Posted: ${r.publishedAt.slice(0, 10)}` : "",
-    r.fitStructure ? `The creative structure SOCIA judged transfers to this business: ${r.fitStructure}. Build the adaptation on it.` : "",
+    r.fitStructure ? `How SOCIA suggested this business make its own version: ${r.fitStructure}. Build the adaptation on it.` : "",
     hasCover ? "Its cover image is attached." : "No cover image is available.",
   ].filter(Boolean).join("\n");
 }
