@@ -80,3 +80,57 @@ export function packetsEnd(list: string): number | null {
   const sec = (end * Number(tb[1])) / Number(tb[2]);
   return Number.isFinite(sec) ? sec : null;
 }
+
+const FIRST_BOXES = ["ftyp", "styp", "moov", "mdat", "free", "skip", "wide", "pnot"];
+
+export type Mp4Layout = {
+  /** The file is laid out as MP4/MOV boxes from its first byte. */
+  boxes: boolean;
+  /** Every top-level box fits inside the file: nothing it says it holds is missing from the end. */
+  whole: boolean;
+  /** It has the box that describes the whole video (moov). */
+  described: boolean;
+  /** It is written in fragments (moof, styp, sidx or mfra at the top level): its length is then only the sum of the fragments that happen to be there. */
+  fragmented: boolean;
+};
+
+/**
+ * How an MP4 or MOV file is laid out, from its top-level boxes alone: each is
+ * a 4-byte length and a 4-byte name (a length of 1 means an 8-byte length
+ * follows; 0 means "to the end of the file"). Reads only those headers, never
+ * the media. This is what tells a whole file from one cut off part way before
+ * any tool is asked: a file whose last box says it is longer than what is
+ * there is cut off, and a fragmented file cut between two fragments looks
+ * whole to every tool, so a fragmented file is not read at all. Pure.
+ */
+export function mp4Layout(bytes: Uint8Array): Mp4Layout {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const name = (at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+  const out: Mp4Layout = { boxes: false, whole: false, described: false, fragmented: false };
+  let at = 0, seen = 0;
+  while (at + 8 <= bytes.byteLength) {
+    let size = view.getUint32(at);
+    const type = name(at + 4);
+    // The first box of an MP4 or MOV is one of a handful; anything else is some other kind of file whose first bytes
+    // only happen to look like a name. After that, a name that is not one is where the file stops making sense.
+    if (seen === 0 && !FIRST_BOXES.includes(type)) return out;
+    if (!/^[A-Za-z0-9 \u00a9]{4}$/.test(type)) return { ...out, whole: false };
+    let header = 8;
+    if (size === 1) {
+      if (at + 16 > bytes.byteLength) return { ...out, boxes: seen > 0, whole: false };
+      const big = view.getBigUint64(at + 8);
+      if (big > BigInt(Number.MAX_SAFE_INTEGER)) return { ...out, boxes: seen > 0, whole: false };
+      size = Number(big);
+      header = 16;
+    } else if (size === 0) size = bytes.byteLength - at;
+    if (size < header) return { ...out, boxes: seen > 0, whole: false };
+    seen++;
+    out.boxes = true;
+    if (type === "moov") out.described = true;
+    if (type === "moof" || type === "styp" || type === "sidx" || type === "mfra") out.fragmented = true;
+    if (at + size > bytes.byteLength) return { ...out, whole: false };
+    at += size;
+  }
+  // Bytes left over that are too few to be a box header: the file ends inside one.
+  return { ...out, whole: out.boxes && at === bytes.byteLength };
+}

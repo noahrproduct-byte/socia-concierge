@@ -1,0 +1,439 @@
+// A run: studying a brand's sample of its own videos (brief sections 4 to 7).
+// Server only. Nothing here fetches a platform or opens a file by itself: the
+// caller passes in what the brand's connections already hold, a reader for one
+// file (./readFile.ts) and a way to find a video's file, so a run is the same
+// whoever starts it and can be tested without a network or a video.
+//
+// Where a run lives. There is no job table. The brand's profile row is the
+// run (its status, its progress, its sample, when it started and ended, what
+// went wrong) and the brand's video rows are its work list: a video still to
+// read is `pending`. So a run that stops part way loses nothing and the next
+// pick-up carries on from the rows as they are.
+//
+// How it moves. `startRun` takes the run, lists the sample as rows and leaves
+// it `queued`. `runSlice` picks it up, reads a few files, writes each reading
+// as soon as it has it, and leaves the run `queued` again, or ends it. A run
+// is held by whoever last wrote its progress: `running` and heard from within
+// RUN.leaseMs means someone has it. Taking a run, and every write to it after,
+// lands only if the profile is still the version that writer last wrote, so
+// two pick-ups at the same moment cannot both have it.
+//
+// What a crash leaves, and who clears it. A process can die at any line. What
+// it leaves is a run still `running` that nobody is working on; once the lease
+// has passed, the next pick-up or the next start takes it:
+//   - a start that died before it had listed its sample: the run is closed as
+//     failed, saying so, and can be started again;
+//   - a pick-up that died mid-work: the next pick-up carries on from the rows;
+//   - a run picked up too many times, or begun too long ago: closed with what
+//     it read kept, even when its rows can no longer be read.
+// A run is never left with nothing that will end it.
+//
+// What a run cost. Each try at a file adds what it measured to the run's
+// progress before anything else is written about that file, so a try whose
+// reading was then lost is still counted. The run's cost goes onto the
+// profile's total in the same write that ends the run: either the run ended
+// and its cost is on the total, or neither happened. There is no second write
+// that could be missed.
+//
+// Progress is what was done. Every count on a step is a count of rows, taken
+// when it is written: videos found, videos chosen, files read, sound heard.
+// Steps this build cannot do yet (finding patterns, building the profile,
+// preparing recommendations, the review) are written as skipped, with that
+// reason, never as done.
+
+import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
+import type { IgMediaItem } from "@/lib/instagramSync";
+import { readableVideo } from "@/lib/nicheScan/frames";
+import { wasRead } from "./evidence";
+import { readingInput, type ReadResult } from "./readFile";
+import { planSample, type SampleSources } from "./samplePlan";
+import { DEFAULT_SAMPLING, type SamplingConfig } from "./sampling";
+import { ensureProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
+import { ANALYSIS_STEPS, addCost, freshProgress, totalWithRun, type AnalysisProgress, type AnalysisStep, type Cost, type DnaProfile, type DnaVideo, type ProfileStatus, type StepProgress } from "./types";
+
+export const RUN = {
+  /** A run not heard from for this long may be taken by another pick-up. A pick-up writes after every file, so this only has to outlast one file. */
+  leaseMs: 280_000,
+  /** The most files one pick-up reads. */
+  sliceVideos: 4,
+  /** A run is picked up at most this many times; the pick-up after that stops it. */
+  maxSlices: 16,
+  /** A run not ended after this long is stopped. */
+  maxAgeMs: 6 * 3_600_000,
+  /** The most videos one run studies: what the sample record kept on the profile holds, so every chosen video is on record. */
+  maxSample: 60,
+} as const;
+
+export const RUN_NOTES = {
+  notBuilt: "This step is not built yet.",
+  noReview: "There is no profile to review yet: finding patterns in the videos is not built.",
+  noFiles: "SOCIA could not read any of these videos' files, so only what the platforms publish about each post is listed.",
+  nothingToRead: "No video was left to read.",
+  noVideos: "There are no videos to study yet.",
+  noneListed: "None of the chosen videos could be listed for study.",
+  noFile: "The platform gave no file for this post that SOCIA may read.",
+  lookupFailed: "Where this video's file is could not be looked up.",
+  readStopped: "Reading this file stopped unexpectedly.",
+  stopped: "The run did not finish: it was picked up too many times or ran too long. What was read is kept.",
+  startStopped: "The run stopped while it was still choosing the videos to study. Nothing was read. Start it again.",
+  noTool: "The tool that reads video files is not available here. The videos not yet read are still waiting.",
+  noneRead: "None of the chosen videos' files could be read.",
+} as const;
+
+const iso = (d: Date) => d.toISOString();
+const step = (p: AnalysisProgress, name: AnalysisStep, s: StepProgress): AnalysisProgress => ({ ...p, steps: { ...p.steps, [name]: s } });
+const underWay = (p: DnaProfile): boolean => p.analysisStatus === "queued" || p.analysisStatus === "running";
+/** Someone has the run: it is running and was heard from within the lease. A queued run is held by nobody. */
+const held = (p: DnaProfile, now: Date): boolean =>
+  p.analysisStatus === "running" && p.progress != null && now.getTime() - Date.parse(p.progress.updatedAt) < RUN.leaseMs;
+/** A run that began too long ago to still be going, or that has no progress to go on from. */
+const expired = (p: DnaProfile, now: Date): boolean => p.progress == null || now.getTime() - Date.parse(p.progress.startedAt) > RUN.maxAgeMs;
+/** A run whose start never finished listing its sample: there is nothing for a pick-up to work from. */
+const startUnfinished = (p: DnaProfile): boolean => p.progress == null || p.progress.steps.sampling.state !== "done";
+const pending = (rows: DnaVideo[]) => rows.filter((r) => r.analysisStatus === "pending").length;
+const unreadOf = (rows: DnaVideo[]) => rows.filter((r) => r.analysisStatus === "failed" || r.analysisStatus === "unavailable").length;
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** The first step that has not ended: the one a run that stops is stopped in. */
+const openStep = (p: AnalysisProgress): AnalysisStep | undefined => ANALYSIS_STEPS.find((s) => p.steps[s].state === "running" || p.steps[s].state === "waiting");
+
+/**
+ * How a run went, from the videos it chose: `completed` only when every one
+ * of them that the customer has not since excluded has a row and that row was
+ * read whole; `failed` when none was read at all; `partial` otherwise. A
+ * chosen video that could not even be listed has no row, so it keeps a run
+ * from being called completed. Pure.
+ */
+export function outcome(chosen: Iterable<string>, rows: Pick<DnaVideo, "sourceRef" | "analysisStatus">[], excluded: ReadonlySet<string> = new Set()): ProfileStatus {
+  const by = new Map(rows.map((r) => [r.sourceRef, r.analysisStatus]));
+  const wanted = [...new Set(chosen)].filter((ref) => !excluded.has(ref));
+  if (!wanted.some((ref) => by.get(ref) === "completed" || by.get(ref) === "partial")) return "failed";
+  return wanted.every((ref) => by.get(ref) === "completed") ? "completed" : "partial";
+}
+
+/** Where each of the account's Instagram videos can be fetched from now, by the post's id. Only addresses SOCIA may read. Pure. */
+export function instagramFiles(media: IgMediaItem[]): (video: Pick<DnaVideo, "platform" | "sourceRef">) => string | null {
+  const urls = new Map<string, string>();
+  for (const m of media) if (m.id && m.media_url && readableVideo(m.media_url)) urls.set(m.id, m.media_url);
+  return (v) => (v.platform === "instagram" ? urls.get(v.sourceRef) ?? null : null);
+}
+
+/** Every step from `from` on that has not ended is written as skipped, with the reason. */
+function skipFrom(p: AnalysisProgress, from: AnalysisStep, note: string, now: Date): AnalysisProgress {
+  let out = p;
+  for (const s of ANALYSIS_STEPS.slice(ANALYSIS_STEPS.indexOf(from))) {
+    const had = out.steps[s];
+    if (had.state === "done" || had.state === "skipped" || had.state === "failed") continue;
+    out = step(out, s, { state: "skipped", note, ...(had.startedAt ? { startedAt: had.startedAt } : {}), endedAt: iso(now) });
+  }
+  return out;
+}
+
+/**
+ * A run this writer has taken. Every write to the profile goes through here
+ * and lands only if the profile is still the version this writer last wrote:
+ * if someone else has taken the run since, the write does not land, `lost` is
+ * set, and this writer writes nothing more.
+ */
+function holding(ctx: BrandCtx, profile: DnaProfile) {
+  const h = {
+    profile,
+    lost: false,
+    async write(patch: Parameters<typeof updateProfileAt>[2]): Promise<StoreResult<DnaProfile | null>> {
+      if (h.lost) return { ok: true, data: null };
+      const r = await updateProfileAt(ctx, h.profile.version, patch);
+      if (!r.ok) return r;
+      if (!r.data) h.lost = true; else h.profile = r.data;
+      return r;
+    },
+    /**
+     * Ends the run in one write: the last progress, the status, the time and,
+     * when the run measured any cost, the profile's new total with that cost
+     * in it. The total is worked out from the profile as this writer last
+     * wrote it, which is the version the write lands on or not at all.
+     */
+    async end(progress: AnalysisProgress, status: ProfileStatus, now: Date, o: { error?: string | null; failedStep?: AnalysisStep; sampling?: DnaProfile["sampling"] } = {}): Promise<StoreResult<DnaProfile | null>> {
+      const had = o.failedStep ? progress.steps[o.failedStep] : null;
+      let p = o.failedStep && had ? step(progress, o.failedStep, { state: "failed", note: (o.error ?? "The step failed.").slice(0, 300), ...(had.done != null ? { done: had.done } : {}), ...(had.total != null ? { total: had.total } : {}), ...(had.startedAt ? { startedAt: had.startedAt } : {}), endedAt: iso(now) }) : progress;
+      p = { ...p, updatedAt: iso(now) };
+      const spent = p.cost && Object.keys(p.cost).length ? p.cost : null;
+      return h.write({ analysisStatus: status, progress: p, analysisFinishedAt: iso(now), analysisError: o.error ?? null, ...(o.sampling ? { sampling: o.sampling } : {}), ...(spent ? { cost: totalWithRun(h.profile.cost, spent) } : {}) });
+    },
+  };
+  return h;
+}
+type Hold = ReturnType<typeof holding>;
+
+/** The videos a run chose, by id, each with the platform it is a post on (absent on a record kept before platforms were). */
+type Chosen = ReadonlyMap<string, string | null | undefined>;
+const chosenOf = (p: DnaProfile): Chosen => new Map((p.sampling.chosen ?? []).map((c) => [c.ref, c.platform]));
+
+/** The run's chosen videos as their rows stand: the ones still to count, and the refs the customer has excluded. */
+async function sampleRows(ctx: BrandCtx, chosen: Chosen): Promise<StoreResult<{ rows: DnaVideo[]; excluded: Set<string> }>> {
+  const all = await listVideos(ctx, { origin: "connected" });
+  if (!all.ok) return all;
+  // A row is a chosen video's only when it is that post: the same id on the same platform. A row another platform
+  // holds under that id is another post, which this run did not choose and does not read.
+  const mine = all.data.filter((v) => chosen.has(v.sourceRef) && (chosen.get(v.sourceRef) === undefined || chosen.get(v.sourceRef) === v.platform));
+  // A video the customer has excluded is not read and is not counted, whenever they excluded it.
+  return { ok: true, data: { rows: mine.filter((v) => !v.excludedAt), excluded: new Set(mine.filter((v) => v.excludedAt).map((v) => v.sourceRef)) } };
+}
+
+/**
+ * Closes a run that nobody will finish: one whose start died before listing
+ * its sample, or one that has gone on too long. The step it stopped in is
+ * written as failed with the reason, what it cost is added to the profile's
+ * total, and what it read is kept. Works even when the rows cannot be read.
+ */
+async function close(ctx: BrandCtx, run: Hold, now: Date, why: "start" | "long"): Promise<StoreResult<{ profile: DnaProfile | null; status: ProfileStatus; rows: DnaVideo[] }>> {
+  const p = run.profile;
+  const progress = p.progress ?? freshProgress(iso(now));
+  const got = why === "long" ? await sampleRows(ctx, chosenOf(p)) : null;
+  const rows = got?.ok ? got.data.rows : [];
+  const status: ProfileStatus = rows.some(wasRead) ? "partial" : "failed";
+  const ended = await run.end(progress, status, now, { error: why === "start" ? RUN_NOTES.startStopped : RUN_NOTES.stopped, failedStep: openStep(progress) });
+  if (!ended.ok) return ended;
+  return { ok: true, data: { profile: ended.data, status, rows } };
+}
+
+export type StartResult =
+  | { started: true; profile: DnaProfile; listed: number; toRead: number; refused: { ref: string; error: string }[] }
+  | { started: false; reason: "already_running" };
+
+/**
+ * Starts a run for the brand: takes it, chooses the sample from what the
+ * brand's connections hold, lists each chosen video as a row, and leaves the
+ * run waiting to be picked up. A row whose last read failed is put back in
+ * line; a row that was read is not read again.
+ *
+ * A run already under way is left alone while someone holds it, and while it
+ * is only waiting or part way through its files (a pick-up carries on). It is
+ * closed first, with its cost, and then replaced when nobody holds it and
+ * either its own start never finished or it began longer ago than a run may
+ * last.
+ */
+export async function startRun(ctx: BrandCtx, sources: Omit<SampleSources, "existing">, opts: { now?: Date; config?: Partial<SamplingConfig> } = {}): Promise<StoreResult<StartResult>> {
+  const now = opts.now ?? new Date();
+  const ALREADY: StoreResult<StartResult> = { ok: true, data: { started: false, reason: "already_running" } };
+  const made = await ensureProfile(ctx);
+  if (!made.ok) return made;
+  const run = holding(ctx, made.data);
+  if (underWay(made.data)) {
+    if (held(made.data, now)) return ALREADY;
+    const unfinished = made.data.analysisStatus === "running" && startUnfinished(made.data);
+    if (!unfinished && !expired(made.data, now)) return ALREADY;
+    const closed = await close(ctx, run, now, unfinished ? "start" : "long");
+    if (!closed.ok) return closed;
+    if (!closed.data.profile) return ALREADY;
+  }
+
+  // Take the run, as running, so nothing picks it up while it is being listed. If the profile changed since it was
+  // read, someone else took it, and this start steps back.
+  let progress = step(freshProgress(iso(now)), "retrieving", { state: "running", startedAt: iso(now) });
+  const taken = await run.write({ analysisStatus: "running", progress, analysisStartedAt: iso(now), analysisFinishedAt: null, analysisError: null });
+  if (!taken.ok) return taken;
+  if (!taken.data) return ALREADY;
+
+  const existing = await listVideos(ctx);
+  if (!existing.ok) { await run.end(progress, "failed", now, { error: existing.error, failedStep: "retrieving" }); return existing; }
+  // Never more videos than the sample record on the profile can name: every chosen video is on record.
+  const config = { ...opts.config, ceiling: Math.min(RUN.maxSample, typeof opts.config?.ceiling === "number" && opts.config.ceiling > 0 ? opts.config.ceiling : DEFAULT_SAMPLING.ceiling) };
+  const plan = planSample({ ...sources, existing: existing.data }, config);
+  const found = Object.values(plan.retrieved).reduce((a, b) => a + (b ?? 0), 0);
+  progress = step(progress, "retrieving", {
+    state: "done", done: found, total: found, startedAt: iso(now), endedAt: iso(now),
+    note: (found ? `${many(found, "video")} found: ${Object.entries(plan.retrieved).map(([k, v]) => `${k} ${v}`).join(", ")}.` : RUN_NOTES.noVideos).slice(0, 300),
+  });
+  // The sample goes on record before any row is listed, so a start that dies while listing leaves a run that says
+  // what it had chosen and that it had not finished choosing.
+  progress = step(progress, "sampling", { state: "running", done: 0, total: plan.sample.considered, startedAt: iso(now) });
+  const recorded = await run.write({ progress, sampling: plan.record });
+  if (!recorded.ok) return recorded;
+  if (!recorded.data) return ALREADY;
+
+  // List the sample. A video that cannot be listed, or put back in line, is named; the others go on.
+  const refused: { ref: string; error: string }[] = [];
+  const rows: DnaVideo[] = [];
+  for (const v of plan.videos) {
+    const listed = await listVideoForStudy(ctx, v);
+    if (!listed.ok) { refused.push({ ref: v.sourceRef, error: listed.error }); continue; }
+    let row: DnaVideo = listed.data;
+    if (row.analysisStatus === "failed" || row.analysisStatus === "unavailable") {
+      const again = await requeueVideo(ctx, row.id);
+      if (again.ok) row = again.data; else refused.push({ ref: v.sourceRef, error: `It could not be put back in line: ${again.error}` });
+    }
+    rows.push(row);
+  }
+  const toRead = pending(rows);
+  const chosen = plan.sample.chosen.map((c) => c.ref);
+  progress = step(progress, "sampling", {
+    state: "done", done: rows.length, total: plan.sample.considered, startedAt: iso(now), endedAt: iso(now),
+    note: `${rows.length} of ${many(plan.sample.considered, "video")} listed to study${chosen.length !== rows.length ? `; ${chosen.length - rows.length} more ${chosen.length - rows.length === 1 ? "was" : "were"} chosen and could not be listed` : ""}.`,
+  });
+  progress = { ...progress, updatedAt: iso(now) };
+
+  // Nothing to open: the run ends here, saying why. Otherwise it waits to be picked up.
+  const readable = plan.sample.access === "audiovisual";
+  if (!rows.length || !readable || toRead === 0) {
+    const reason = !chosen.length ? RUN_NOTES.noVideos : !rows.length ? RUN_NOTES.noneListed : !readable ? RUN_NOTES.noFiles : RUN_NOTES.nothingToRead;
+    const status = outcome(chosen, rows);
+    const ended = await run.end(skipFrom(progress, "footage", reason, now), status, now, { error: status === "failed" ? reason === RUN_NOTES.nothingToRead ? RUN_NOTES.noneRead : reason : null });
+    if (!ended.ok) return ended;
+    if (!ended.data) return ALREADY;
+    return { ok: true, data: { started: true, profile: ended.data, listed: rows.length, toRead: 0, refused } };
+  }
+  progress = step(progress, "footage", { state: "waiting", done: rows.length - toRead, total: rows.length });
+  const queued = await run.write({ analysisStatus: "queued", progress });
+  if (!queued.ok) return queued;
+  if (!queued.data) return ALREADY;
+  return { ok: true, data: { started: true, profile: queued.data, listed: rows.length, toRead, refused } };
+}
+
+export type RunDeps = {
+  /** Reads one file (./readFile.ts readVideoFile). */
+  read: (url: string) => Promise<ReadResult>;
+  /** Where a video's file can be fetched from now; null when there is none SOCIA may read. */
+  fileFor: (video: DnaVideo) => string | null | Promise<string | null>;
+  now?: () => Date;
+  /** Stop starting new files once this much time has passed in this pick-up. */
+  budgetMs?: number;
+};
+
+export type SliceResult =
+  | { ran: false; reason: "no_run" | "held" }
+  /** read: files read in this pick-up. unread: videos of the sample whose file could not be read, in this run so far. left: still waiting. */
+  | { ran: true; read: number; unread: number; left: number; ended: boolean; status: ProfileStatus };
+
+/**
+ * Picks the brand's run up, reads a few of the files still waiting, and
+ * leaves it for the next pick-up or ends it. Each reading is saved as soon as
+ * it is made, on its own row, and the run's progress is rewritten after each
+ * file from the rows themselves, so stopping at any point loses nothing that
+ * was read and counts nothing that was not. Never throws for a file: a reader
+ * or a look-up that throws is that file's failure, and the next one is tried.
+ */
+export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResult<SliceResult>> {
+  const clock = deps.now ?? (() => new Date());
+  const began = clock();
+  const HELD: StoreResult<SliceResult> = { ok: true, data: { ran: false, reason: "held" } };
+  const got = await getProfile(ctx);
+  if (!got.ok) return got;
+  const profile = got.data;
+  if (!profile || !underWay(profile)) return { ok: true, data: { ran: false, reason: "no_run" } };
+  if (held(profile, began)) return HELD;
+
+  const run = holding(ctx, profile);
+  // A start that died before it had listed its sample left nothing to work from: close it, so it can be started again.
+  if (startUnfinished(profile)) {
+    const closed = await close(ctx, run, began, "start");
+    if (!closed.ok) return closed;
+    return closed.data.profile ? { ok: true, data: { ran: true, read: 0, unread: 0, left: 0, ended: true, status: closed.data.status } } : HELD;
+  }
+
+  // Take it: only if the profile is still as it was read. Each pick-up is counted, whatever happens next.
+  const slices = (profile.progress!.slices ?? 0) + 1;
+  let progress: AnalysisProgress = { ...profile.progress!, updatedAt: iso(began), slices };
+  const taken = await run.write({ analysisStatus: "running", progress });
+  if (!taken.ok) return taken;
+  if (!taken.data) return HELD;
+
+  // A run that has gone on too long is stopped, with what it read kept. This comes before the rows are read, so a
+  // run whose rows cannot be read is still stopped in the end.
+  if (slices > RUN.maxSlices || expired(profile, began)) {
+    const closed = await close(ctx, run, began, "long");
+    if (!closed.ok) return closed;
+    return closed.data.profile ? { ok: true, data: { ran: true, read: 0, unread: unreadOf(closed.data.rows), left: pending(closed.data.rows), ended: true, status: closed.data.status } } : HELD;
+  }
+
+  const chosen = chosenOf(profile);
+  let cost: Cost = progress.cost ?? {};
+  /** The run's progress as the rows stand: the footage step counts the videos no longer waiting. */
+  const counted = (rows: DnaVideo[], at: Date): AnalysisProgress => {
+    const left = pending(rows);
+    const startedAt = progress.steps.footage.startedAt ?? iso(began);
+    const footage: StepProgress = left
+      ? { state: "running", done: rows.length - left, total: rows.length, startedAt }
+      : { state: "done", done: rows.length, total: rows.length, startedAt, endedAt: iso(at), note: `${rows.filter(wasRead).length} of ${many(rows.length, "file")} read.` };
+    return { ...step(progress, "footage", footage), updatedAt: iso(at), ...(Object.keys(cost).length ? { cost } : {}) };
+  };
+
+  const first = await sampleRows(ctx, chosen);
+  if (!first.ok) return first;
+
+  let read = 0;
+  for (const video of first.data.rows.filter((r) => r.analysisStatus === "pending").slice(0, RUN.sliceVideos)) {
+    if (deps.budgetMs != null && clock().getTime() - began.getTime() >= deps.budgetMs) break;
+    let url: string | null = null;
+    let lookedUp = true;
+    try { url = await deps.fileFor(video); } catch { lookedUp = false; }
+    if (!url) {
+      const saved = await saveReadFailure(ctx, video.id, lookedUp ? { status: "unavailable", reason: RUN_NOTES.noFile } : { status: "failed", reason: RUN_NOTES.lookupFailed });
+      if (!saved.ok) return saved;
+    } else {
+      let r: ReadResult;
+      try { r = await deps.read(url); } catch { r = { ok: false, reason: "read_failed", detail: RUN_NOTES.readStopped, cost: {} }; }
+      const spent = r.ok ? r.data.cost : r.cost;
+      // What the try cost goes on the run first, before anything is written about the file: if this process dies on
+      // the next line, the cost was still spent and is still counted.
+      cost = addCost(cost, spent);
+      progress = { ...progress, updatedAt: iso(clock()), ...(Object.keys(cost).length ? { cost } : {}) };
+      const costed = await run.write({ progress });
+      if (!costed.ok) return costed;
+      if (!r.ok && r.reason === "no_ffmpeg") {
+        // Not this video's fault: nothing can be read here at all. The run stops and the videos stay waiting.
+        if (!costed.data) return HELD;
+        const rows = await sampleRows(ctx, chosen);
+        if (!rows.ok) return rows;
+        const status: ProfileStatus = rows.data.rows.some(wasRead) ? "partial" : "failed";
+        const ended = await run.end(counted(rows.data.rows, clock()), status, clock(), { error: RUN_NOTES.noTool, failedStep: "footage" });
+        if (!ended.ok) return ended;
+        return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows.data.rows), left: pending(rows.data.rows), ended: true, status } } : HELD;
+      }
+      // The reading is kept on the video's row even if this pick-up has just found it no longer holds the run: the
+      // file was read, and the next run will not read it again.
+      if (r.ok) {
+        const kept = await saveReading(ctx, video.id, readingInput(r.data, iso(clock())));
+        if (kept.ok) read++;
+        else {
+          // A reading the row cannot hold is recorded as a failed read, with why and with what it cost, rather than lost.
+          const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: `The reading could not be kept: ${kept.error}`.slice(0, 300), cost: r.data.cost });
+          if (!saved.ok) return saved;
+        }
+      } else {
+        const saved = await saveReadFailure(ctx, video.id, { status: r.reason === "not_allowed" ? "unavailable" : "failed", reason: r.detail, cost: r.cost });
+        if (!saved.ok) return saved;
+      }
+      if (!costed.data) return HELD;
+    }
+    // The heartbeat, with the count as the rows now stand. If the run is no longer this pick-up's, stop here.
+    const rows = await sampleRows(ctx, chosen);
+    if (!rows.ok) return rows;
+    progress = counted(rows.data.rows, clock());
+    const beat = await run.write({ progress });
+    if (!beat.ok) return beat;
+    if (!beat.data) return HELD;
+  }
+
+  const last = await sampleRows(ctx, chosen);
+  if (!last.ok) return last;
+  const at = clock();
+  const rows = last.data.rows;
+  const left = pending(rows);
+  progress = counted(rows, at);
+  if (left) {
+    // Left for the next pick-up: queued means nobody holds it.
+    const waiting = await run.write({ analysisStatus: "queued", progress });
+    if (!waiting.ok) return waiting;
+    return waiting.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left, ended: false, status: "queued" } } : HELD;
+  }
+
+  // Every file was tried. Sound is read in the same pass as the picture; the steps after that are not built yet.
+  const readRows = rows.filter(wasRead);
+  const heard = readRows.filter((r) => r.availability.audio).length;
+  progress = step(progress, "audio", { state: "done", done: heard, total: readRows.length, startedAt: progress.steps.footage.startedAt ?? iso(at), endedAt: iso(at), note: `Sound was read in ${heard} of the ${many(readRows.length, "file")} read.` });
+  for (const s of ["patterns", "profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
+  progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
+  const status = outcome(chosen.keys(), rows, last.data.excluded);
+  const ended = await run.end(progress, status, at, { error: status === "failed" ? RUN_NOTES.noneRead : null });
+  if (!ended.ok) return ended;
+  return ended.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left: 0, ended: true, status } } : HELD;
+}

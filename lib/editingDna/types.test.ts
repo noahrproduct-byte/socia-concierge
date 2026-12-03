@@ -141,3 +141,14 @@ describe("progress the person watches", () => {
     expect(analysisProgress.safeParse({ startedAt: NOW, updatedAt: NOW, steps: { ...all, review: { state: "failed" } } }).success).toBe(false);
   });
 });
+
+describe("what a run keeps on its progress", () => {
+  const now = "2026-12-02T15:00:00.000Z";
+  it("how many times it was picked up and what it has measured of its own cost, both optional and both checked", () => {
+    const base = freshProgress(now);
+    expect(analysisProgress.safeParse(base).success).toBe(true);
+    expect(analysisProgress.safeParse({ ...base, slices: 3, cost: { seconds: 4.5, bytes: 9000 } }).success).toBe(true);
+    for (const bad of [{ slices: -1 }, { slices: 1.5 }, { cost: { seconds: -1 } }, { cost: { dollars: 1 } }, { extra: true }]) expect(analysisProgress.safeParse({ ...base, ...bad }).success, JSON.stringify(bad)).toBe(false);
+  });
+});
+

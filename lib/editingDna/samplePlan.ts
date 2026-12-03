@@ -149,7 +149,10 @@ export function planSample(src: SampleSources, config: Partial<SamplingConfig> =
       limitations: has && !at ? [NO_NUMBERS_DATE] : !has && c.performance !== "unknown" ? [CLASS_NUMBER_NOT_KEPT] : [],
     };
   });
-  return { sample, videos, record: samplingRecordOf(sample), retrieved, sharedIds };
+  // The record names each chosen video by its id and its platform: the id alone does not say which post it is.
+  const record = samplingRecordOf(sample);
+  const named = { ...record, chosen: record.chosen?.map((c) => ({ ...c, platform: candidateByRef.get(c.ref)?.platform ?? null })) };
+  return { sample, videos, record: named, retrieved, sharedIds };
 }
 
 /** A whole number not below zero, which is what the store keeps as a platform's number. */

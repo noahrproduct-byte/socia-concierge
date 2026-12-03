@@ -290,7 +290,12 @@ export type StepProgress = z.infer<typeof stepProgress>;
  */
 export const analysisProgress = z.object({
   startedAt: iso,
+  /** When the job last wrote here. While the run is under way this is also its heartbeat: a run not heard from for long enough may be taken over. */
   updatedAt: iso,
+  /** How many times the job has picked the run up. A run that needs too many is stopped and says so. */
+  slices: count.optional(),
+  /** What the run has measured of its own cost so far; added to the profile's total once, when the run ends. */
+  cost: cost.optional(),
   steps: z.object(Object.fromEntries(ANALYSIS_STEPS.map((s) => [s, stepProgress])) as Record<AnalysisStep, typeof stepProgress>).strict(),
 }).strict().superRefine((p, ctx) => {
   // Order is real: a step is never done while an earlier one is still waiting or running.
@@ -321,7 +326,8 @@ export type ProfileStatus = (typeof PROFILE_STATUSES)[number];
 export const samplingRecord = z.object({
   strategy: text(80).optional(),
   considered: count.optional(),
-  chosen: z.array(z.object({ ref: text(500), reasons: z.array(z.enum(SAMPLE_REASONS)).min(1) }).strict()).max(60).optional(),
+  /** Each chosen video: the post's id, the platform it is a post on (an id alone does not say which post, when two platforms share one), and why it was chosen. */
+  chosen: z.array(z.object({ ref: text(500), platform: z.enum(PLATFORMS).nullable().optional(), reasons: z.array(z.enum(SAMPLE_REASONS)).min(1) }).strict()).max(60).optional(),
   skipped: z.array(z.object({ ref: text(500), reason: text(200) }).strict()).max(200).optional(),
   /** How many were chosen and left out in all, when the lists above hold only the first of them. */
   chosenTotal: count.optional(),
@@ -329,13 +335,23 @@ export const samplingRecord = z.object({
 }).strict();
 export type SamplingRecord = z.infer<typeof samplingRecord>;
 
+/** A profile's running total: what every run measured, by kind, how many runs cost something, and the last such run's own cost. */
+export type ProfileCost = Cost & { runs?: number; lastRun?: Cost };
+
+/** The total after one more run that cost `run`. Pure. */
+export function totalWithRun(total: ProfileCost, run: Cost): ProfileCost {
+  const { runs = 0, lastRun: _last, ...kinds } = total;
+  void _last;
+  return { ...addCost(kinds, run), runs: runs + 1, lastRun: run };
+}
+
 export type DnaProfile = {
   workspaceId: string; userId: string;
   analysisStatus: ProfileStatus;
   progress: AnalysisProgress | null;
   analysisStartedAt: string | null; analysisFinishedAt: string | null; analysisError: string | null;
   sampling: SamplingRecord;
-  cost: Cost & { runs?: number };
+  cost: ProfileCost;
   /** Null until the customer confirms the profile. */
   confirmedAt: string | null; confirmedBy: string | null;
   legacyReadAt: string | null;

@@ -150,8 +150,8 @@ and none is left open.
 
 No customer credit is charged for analysis. Each video and each run records what it cost by kind: retrieval,
 processing, transcription, vision, profile generation, storage, and the part spent studying a video again. A kind
-that was not measured is absent, never zero. A run's cost is added to the profile's total in one statement in the
-database (`socia_dna_add_cost`), so two runs that finish together both count. A test runs six at once on the test
+that was not measured is absent, never zero. `socia_dna_add_cost` adds a cost to the profile's total in one statement in the
+database, so two writers that add together both count. A run does not use it: it writes its cost with the write that ends it (see "A run"). A test runs six at once on the test
 database, which has one connection: it proves the adding is one statement, not how separate connections lock. No real figure exists yet, because no analysis runs.
 
 ## Security
@@ -274,9 +274,12 @@ already uses. No model is asked anything.
 - Fetched only from an address it may read: by default Instagram's and Facebook's media hosts (`cdninstagram.com`
   and `fbcdn.net`, `lib/nicheScan/frames.ts`). No redirect is followed. At most 40 MB, never held whole when
   larger. The file lives in a private temporary folder for the length of the call and is removed before it returns.
-- Only MP4 and MOV files are read. They state their length apart from their data, which is what lets a file cut
-  off part way be told from a whole one; a stream format cut off part way would only look shorter, so it is
-  refused. Instagram serves MP4.
+- Only MP4 and MOV files that are not written in fragments are read. Such a file says how long each of its parts
+  is, apart from the data itself, so before any tool is asked the file's own layout is checked (`mp4Layout` in
+  `probe.ts`): a file whose last part runs past the end of what is there, or that has no description of the whole
+  video, is cut off and is refused. A stream format, or an MP4 written in fragments, cut off between two pieces
+  only looks shorter to every tool, so neither is read at all, whole or not. The files Instagram serves for Reels
+  are whole, unfragmented MP4.
 - One picture is read: the first video stream that is not a cover image. Its size and rate are the ones stated, it
   is the one scanned for cuts, and its packets say where the picture ends. The first sound stream is the one
   listened to.
@@ -321,8 +324,10 @@ not be read. A row that was already read keeps its reading, and the cost of the 
 
 A row's limitations have two authors. The listing writes its own notes about the post's numbers; a reading writes
 what it could not measure. Each replaces only its own. A listing writes nothing else there, on a new row or an old
-one, and its notes only on a row that holds no numbers. Which note is not taken on trust: a class with no numbers
-behind it on the row always carries one, and a row with no class carries none about a class. A post's numbers, their date, its class against its
+one, and its notes only on a row that holds no numbers. The note about a class is not taken on trust: a class with
+no numbers behind it on the row always carries one, and a row with no class carries none. The note about numbers
+that came with no date is taken from the listing, which is the only one that knows numbers arrived and were
+dropped. A post's numbers, their date, its class against its
 platform's usual and those notes go together: a listing that brings numbers replaces all of them; one that brings
 none leaves a row that holds numbers exactly as it was, so a class is never re-drawn from numbers that are not on
 the row beside numbers that are.
@@ -337,9 +342,68 @@ Known limits of this part:
 - The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
   size with a slightly different threshold. The two can count cuts differently for the same file.
 
+## A run
+
+`lib/editingDna/run.ts` is the run that studies a brand's sample. It takes what the brand's connections already
+hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. No route calls
+it yet.
+
+- There is no job table. The brand's profile row is the run (status, progress, sample, when it started and ended,
+  what went wrong) and the brand's video rows are its work list: a video still to read is `pending`.
+- `startRun` takes the run, chooses the sample, puts the sample on record, lists each chosen video as a row and
+  leaves the run waiting. It studies at most 60 videos, which is what the record on the profile can name, whatever
+  is asked for. A row whose last read failed, or whose file was unavailable, is put back in line; a row that was
+  read is not read again.
+- `runSlice` picks the run up, reads up to four files, saves each reading as soon as it has it, and leaves the run
+  waiting again or ends it.
+- Who holds a run: it is `running` and was heard from within 280 seconds. A run that is `queued` is held by nobody.
+  Taking a run, and every write to it after that, lands only if the profile is still the version that writer last
+  wrote. So two pick-ups at the same moment cannot both have it, and one that was too slow and lost the run stops
+  writing to it.
+- The run's chosen videos are named on the record by id and platform. A row is a chosen video's only when it is
+  that post; a row another platform holds under the same id is not read. A video the customer excludes while a run
+  is under way is not fetched or read and leaves the run's counts.
+- Progress is a count of rows, taken when it is written: videos found, videos listed, videos no longer waiting,
+  files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
+  preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
+  called ready for review.
+- A file that cannot be read is recorded on its row with the reason and what the try cost, and the run goes on. So
+  is a reader or a look-up that throws. When the reading tool is not there at all, the run stops and the videos
+  stay waiting: none is called unreadable.
+- How a run ended is told from the videos it chose: `completed` only when every one the customer has not since
+  excluded has a row that was read whole, `failed` when none was read at all, `partial` otherwise. A chosen video
+  that could not be listed has no row, so it keeps a run from being called completed. A run with no file it can
+  open (no videos, or platforms that give none) ends at once as `failed`, saying which. A run whose chosen videos
+  were all read before ends at once too, as its rows stand.
+
+What a crash leaves, and who clears it. A process can stop at any line. What it leaves is a run still `running`
+that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it:
+
+- A start that died before it had listed its sample: the run is closed as `failed`, saying so, with the step it
+  stopped in written as failed. It can then be started again.
+- A pick-up that died part way: the next pick-up carries on from the rows as they are.
+- A run picked up sixteen times without ending, or begun more than six hours ago: the next pick-up closes it, with
+  what it read kept. This is decided before the rows are read, so a run whose rows can no longer be read is still
+  closed in the end. A start may replace such a run, and closes it first.
+
+What a run cost. Each try at a file adds what it measured to the run's progress before anything else is written
+about that file, so a try whose reading was then lost is still counted. The run's cost goes onto the profile's
+total in the same write that ends the run: either the run ended and its cost is on the total, or neither happened.
+`socia_dna_add_cost` in the database is not used by a run; it stays for a writer that does not hold the profile.
+
+Known limits of this part:
+
+- Nothing calls it: there is no route, no schedule and no screen. It has run only in tests, with a stand-in for the
+  reader.
+- A pick-up that finds, when it goes to record a file's cost, that it has lost the run still saves the reading on
+  the video's row (the file was read), but that one file's cost is then on the row and not on the run's total.
+- The protection against two writers is a write on a known version, not a lock, and the tests run on one
+  connection.
+- Only Instagram videos have a file to find. Uploads have no route yet.
+
 ## Not built yet
 
-The analysis job that runs the reading over a sample with real progress, anything a model describes or interprets,
+The route and schedule that start and pick up a run, anything a model describes or interprets,
 pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
 the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.
