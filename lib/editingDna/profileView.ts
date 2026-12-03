@@ -14,14 +14,22 @@
 //     and temporary), and one they rejected.
 //   - a preference SOCIA holds as observed or inferred from elsewhere.
 // Every pattern and every preference carries what the editor does with it
-// today (./support.ts), so nothing is shown as applied that is not.
+// today (./support.ts), as that pattern or that preference: a rule sets a
+// cut only from what the customer stated or confirmed, so what SOCIA
+// observed or inferred, what the customer rejected, and a pattern are never
+// marked as set by rule, and one project's instruction says it is that
+// project's only.
+//
+// The view holds codes as well as words: why the sample took a video
+// (reasons), what SOCIA had of it (access), a preference's value and a
+// pattern's numbers are the stored ones. A screen words them.
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { patternsByKind } from "./kindPatterns";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
-import { supportOf, supportOfPath, type SupportMark } from "./support";
+import { supportFor, supportOf, type SupportMark } from "./support";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
 
 /** How far SOCIA got with one video, in the words a person reads. */
@@ -84,12 +92,21 @@ export type PreferenceView = {
 };
 
 export type ProfileView = {
+  /** How the study stands. When it ended is run.finishedAt, which is empty while a study is under way: a new study clears the time the one before it ended. */
   run: RunView;
   /** When the customer confirmed the profile; null until they do. Until then nothing of it governs a cut. */
   confirmedAt: string | null;
-  /** When the last study ended; null when none has. */
-  lastStudiedAt: string | null;
   videos: VideoView[];
+  /**
+   * Counts of the rows in `videos`, each row once (a file posted twice is two rows):
+   *   own         rows of the brand's own work
+   *   references  rows the customer picked as examples
+   *   read        rows read in whole or in part, the brand's own and references alike, taken out or not.
+   *               A row read by an older reader is not counted.
+   *   excluded    rows the customer took out
+   *   counted     the videos the patterns rest on: the brand's own, read, not taken out, each file once.
+   *               This is the only one of the five that says how much evidence there is.
+   */
   counts: { own: number; references: number; read: number; excluded: number; counted: number };
   patterns: { all: PatternView[]; kinds: KindView[]; notes: string[] };
   preferences: PreferenceView[];
@@ -97,7 +114,7 @@ export type ProfileView = {
 
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
-const withSupport = (p: ObservedPattern): PatternView => ({ ...p, support: supportOfPath(p.path) });
+const withSupport = (p: ObservedPattern): PatternView => ({ ...p, support: supportFor(p.path, "pattern") });
 
 function videoView(v: DnaVideo): VideoView {
   const state = STATE_OF[v.analysisStatus];
@@ -122,7 +139,6 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   return {
     run: runView(profile),
     confirmedAt: profile?.confirmedAt ?? null,
-    lastStudiedAt: profile?.analysisFinishedAt ?? null,
     videos: views,
     counts: {
       own: views.filter((v) => v.whose === "own").length,
@@ -140,7 +156,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
       source: p.source, confidence: p.confidence, updatedAt: p.updatedAt,
       evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
-      support: leaves(p.value).size ? supportOf(p.value) : [],
+      support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
     })),
   };
 }

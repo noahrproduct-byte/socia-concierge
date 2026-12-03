@@ -22,7 +22,8 @@ const NO_BRAND = "No brand is active, so there is no editing profile to read or 
 function brand(ctx: BrandCtx): { owner: string; ws: string } | null {
   return ctx.workspace?.id && ctx.ownerId ? { owner: ctx.ownerId, ws: ctx.workspace.id } : null;
 }
-const dbError = (e: { message?: string } | null | undefined): StoreError => fail("db", `SOCIA couldn't save the editing profile: ${e?.message ?? "unknown error"}`);
+// For the server log only (a route answers with its own fixed sentence). Reads fail through it as well as writes.
+const dbError = (e: { message?: string } | null | undefined): StoreError => fail("db", `SOCIA couldn't read or save the editing profile: ${e?.message ?? "unknown error"}`);
 
 const zodMessage = (e: { issues: { path: PropertyKey[]; message: string }[] }) =>
   e.issues.map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message)).join("; ");

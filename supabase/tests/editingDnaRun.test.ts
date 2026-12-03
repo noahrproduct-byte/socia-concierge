@@ -1268,7 +1268,7 @@ describe("the profile a person is shown, from the real rows", () => {
       return profileView(p.data, v.data, f.data);
     };
     const view = await load(mine);
-    expect([view.run.status, view.counts, view.lastStudiedAt != null]).toEqual(["completed", { own: 5, references: 0, read: 5, excluded: 0, counted: 5 }, true]);
+    expect([view.run.status, view.counts, view.run.finishedAt != null]).toEqual(["completed", { own: 5, references: 0, read: 5, excluded: 0, counted: 5 }, true]);
     // The videos shown are exactly this brand's rows, by id, and none of them is a row of either other brand.
     const idsOf = async (b: BrandCtx) => { const r = await listVideos(b); if (!r.ok) throw new Error(r.error); return r.data.map((x) => x.id).sort(); };
     const [mineIds, siblingIds, theirIds] = [await idsOf(mine), await idsOf(sibling), await idsOf(theirs)];

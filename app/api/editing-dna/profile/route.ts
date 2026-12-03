@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { listPreferences } from "@/lib/editingKnowledge/store";
+import { perUserLimit } from "@/lib/rateLimit";
 import { profileView } from "@/lib/editingDna/profileView";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
-import { getProfile, listVideos } from "@/lib/editingDna/store";
+import { TOO_MANY_VIDEOS, getProfile, listVideos } from "@/lib/editingDna/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -16,14 +17,19 @@ export const maxDuration = 60;
 
 const MEMBER = "Only the workspace owner or an admin can see this brand's editing style.";
 const NOT_LOADED = () => NextResponse.json({ error: "SOCIA couldn't load this just now. Try again in a minute." }, { status: 502 });
+// Trying again does not help here, so the person is not told to.
+const TOO_MANY = () => NextResponse.json({ error: "This brand's editing profile holds more videos than SOCIA can show at once, so it is not shown in part.", code: "too_many_videos" }, { status: 422 });
 
 export async function GET() {
   const who = await dnaRequest(MEMBER);
   if (!who.ok) return who.res;
+  // One call reads every video row of the brand, so it is limited like the routes that write.
+  const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_profile", 600, "loading your editing style", who.ctx.ownerId);
+  if (limited) return limited;
   const [profile, videos, preferences] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store)]);
   if (!profile.ok || !videos.ok || !preferences.ok) {
     console.error("[editing-dna] profile not loaded:", [profile, videos, preferences].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
-    return NOT_LOADED();
+    return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
   }
   return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data) });
 }

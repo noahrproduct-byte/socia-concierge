@@ -14,7 +14,7 @@ import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import { STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { WS_A, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
-import { SUPPORT_LEVELS, schemaPaths, schemaSupport, supportCounts, supportOf, supportOfPath } from "./support";
+import { ONE_PROJECT_ONLY, SUPPORT_LEVELS, schemaPaths, schemaSupport, supportCounts, supportFor, supportOf, supportOfPath, type Holder } from "./support";
 
 const forEdl: ClipForEdl[] = FIXTURE_CLIPS.map((c) => ({
   id: c.id, position: c.position, durationSec: c.durationSec, words: c.transcript?.words ?? null, silences: null,
@@ -110,6 +110,55 @@ describe("every path the profile can hold has one mark", () => {
       ["pacing.opening", "editor_only"], ["storytelling.structure", "not_recorded"], ["typography.font", "set_by_rule"], ["typography.headline", "unsupported"],
     ]);
     expect(supportCounts(marks)).toEqual({ set_by_rule: 1, editor_only: 1, unsupported: 1, not_recorded: 1 });
+  });
+});
+
+describe("the mark of a value as one holder holds it", () => {
+  const HOLDERS: Holder[] = ["stated", "this_project_only", "rejected", "observed", "inferred", "pattern"];
+  const P1 = "00000000-0000-4000-8000-0000000000c1", P2 = "00000000-0000-4000-8000-0000000000c2";
+  const font = { typography: { font: { category: "serif" as const, weight: 700, match: "exact" as const, supportedFontId: "playfair" as const } } };
+
+  it("differs from the path's own mark only where the path has a rule, and there only what the customer stated is set by rule", () => {
+    for (const path of schemaPaths()) {
+      const own = supportOfPath(path);
+      for (const holder of HOLDERS) {
+        const m = supportFor(path, holder);
+        expect([m.path, m.capability, m.status], `${path} ${holder}`).toEqual([own.path, own.capability, own.status]);
+        if (own.level !== "set_by_rule") { expect(m, `${path} ${holder}`).toEqual(own); continue; }
+        if (holder === "stated") expect(m).toEqual(own);
+        else if (holder === "this_project_only") expect(m).toEqual({ ...own, says: `${own.says} ${ONE_PROJECT_ONLY}` });
+        else {
+          expect([m.level, m.says.startsWith("A rule sets this on a cut only from a preference the customer stated or confirmed. ")], `${path} ${holder}`).toEqual(["editor_only", true]);
+          expect(m.says, `${path} ${holder}`).not.toMatch(/^A rule sets (part of )?this on a cut from a confirmed preference/);
+        }
+      }
+    }
+    // The four that are not set by rule each say their own reason.
+    expect(new Set((["rejected", "observed", "inferred", "pattern"] as const).map((h) => supportFor("typography.font", h).says)).size).toBe(4);
+    expect(supportOf(font).map((m) => m.level)).toEqual(["set_by_rule"]);
+    expect(supportOf(font, "observed").map((m) => m.level)).toEqual(["editor_only"]);
+  });
+
+  it("against a real cut: the same font is set from what the customer stated and from one project's instruction on that project, and from nothing else", async () => {
+    const held = {
+      stated: pref(WS_A, { ...stated, category: "typography", name: "TEST font stated", value: font }),
+      this_project_only: pref(WS_A, { ...stated, kind: "temporary", projectId: P1, category: "typography", name: "TEST font for one project", value: font }),
+      rejected: pref(WS_A, { ...stated, kind: "rejected", category: "typography", name: "TEST font rejected", value: font }),
+      observed: pref(WS_A, { kind: "observed", confidence: "high", category: "typography", name: "TEST font observed", value: font, source: "TEST scan", observations: 9, isSynthetic: true }),
+      inferred: pref(WS_A, { kind: "inferred", confidence: "medium", category: "typography", name: "TEST font inferred", value: font, source: "TEST guess", isSynthetic: true }),
+    };
+    const setOn = async (holder: keyof typeof held, projectId: string | null) => {
+      const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" }, projectId }, deps({ prefs: [held[holder]] }));
+      return personalizeEdl(cut(), pkg).changes.some((c) => c.path === "typography.font" && c.to === "playfair");
+    };
+    for (const holder of Object.keys(held) as (keyof typeof held)[]) {
+      const marked = supportFor("typography.font", holder).level === "set_by_rule";
+      expect([holder, await setOn(holder, holder === "this_project_only" ? P1 : null)]).toEqual([holder, marked]);
+    }
+    expect(["stated", "this_project_only", "rejected", "observed", "inferred"].map((h) => supportFor("typography.font", h as Holder).level === "set_by_rule")).toEqual([true, true, false, false, false]);
+    // One project's instruction on another project's cut, and on a cut of no project: not set, as its mark says.
+    expect([await setOn("this_project_only", P2), await setOn("this_project_only", null)]).toEqual([false, false]);
+    expect(supportFor("typography.font", "this_project_only").says).toContain("on that project's cuts only");
   });
 });
 

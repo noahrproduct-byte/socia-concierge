@@ -28,7 +28,7 @@ describe("what a person is shown of their brand's editing profile", () => {
   it("a brand that has never been studied: nothing is made up", () => {
     expect(profileView(null, [], [])).toEqual({
       run: { status: "none", underWay: false, startedAt: null, finishedAt: null, problem: null, steps: [], sample: null, ready: false },
-      confirmedAt: null, lastStudiedAt: null, videos: [], counts: { own: 0, references: 0, read: 0, excluded: 0, counted: 0 },
+      confirmedAt: null, videos: [], counts: { own: 0, references: 0, read: 0, excluded: 0, counted: 0 },
       patterns: { all: [], kinds: [], notes: ["None of the brand's own videos has been read, so there is nothing to find a pattern in.", expect.stringMatching(/^Only a video's length and pace are measured/)] },
       preferences: [],
     });
@@ -39,6 +39,11 @@ describe("what a person is shown of their brand's editing profile", () => {
     const prefs = [pref(WS_A, { ...stated, category: "captions", name: "TEST A captions at the top", value: { captions: { placement: { slot: "top" } } }, evidence: [{ kind: "confirmed_preference", source: "TEST customer instruction", ref: "TEST internal/path.ts", note: "TEST said so in the editor" }] })];
     const shown = JSON.stringify(profileView(profile({ confirmedBy: "TEST-viewer" }), videos, prefs));
     expect(shown).not.toMatch(/"cost"|"seconds"|"bytes"|"runs"|lastRun|userId|TEST-owner|TEST-viewer|workspaceId|fingerprint|TESTFP|"version"|sourceRef|"metrics"|"views"|1200|61\.5|isSynthetic|internal\/path/);
+    // Who took a video out, and which project a one-project instruction belongs to, are not shown either.
+    const PROJECT = "00000000-0000-4000-8000-0000000000aa";
+    const more = JSON.stringify(profileView(profile(), [video(20, 2, { excludedAt: NOW, excludedBy: "TEST-remover" })], [pref(WS_A, { ...stated, kind: "temporary", projectId: PROJECT, category: "pacing", name: "TEST A fast for the promo", value: { pacing: { rhythm: "fast" } } })]));
+    expect(more).toMatch(/TEST A fast for the promo/);
+    expect(more).not.toMatch(/excludedBy|TEST-remover|projectId|0000000000aa/);
     // What is there to be seen is there.
     expect(shown).toMatch(/TEST video/);
     expect(shown).toMatch(/TEST said so in the editor/);
@@ -67,6 +72,14 @@ describe("what a person is shown of their brand's editing profile", () => {
     expect(by.get(rows[0].id)).toMatchObject({ lengthSec: 20, reasons: ["recent"], kind: null, permalink: rows[0].permalink });
     // The counts are of the rows shown; "counted" is the evidence the patterns rest on (own, read, not excluded, each file once).
     expect(v.counts).toEqual({ own: 7, references: 1, read: 5, excluded: 1, counted: 3 });
+  });
+
+  it("a video SOCIA is still reading is waiting, and one read by an older reader is neither read nor counted", () => {
+    const rows = [video(20, 2), video(20, 2, { analysisStatus: "processing", measurements: {} }), video(20, 2, { analysisStatus: "outdated" })];
+    const v = profileView(profile(), rows, []);
+    const by = new Map(v.videos.map((x) => [x.id, x]));
+    expect(rows.map((r) => [by.get(r.id)!.state, by.get(r.id)!.stateLabel])).toEqual([["read", "Read"], ["waiting", "Waiting to be read"], ["out_of_date", "Read by an older reader"]]);
+    expect(v.counts).toEqual({ own: 3, references: 0, read: 1, excluded: 0, counted: 1 });
   });
 
   it("a video's kind says on whose word it is", () => {
@@ -110,10 +123,42 @@ describe("what a person is shown of their brand's editing profile", () => {
     expect(v.preferences[0].value).toEqual(prefs[0].value);
   });
 
-  it("the run is shown as the run's own view shows it, and the last study's date is the stored one", () => {
+  it("a preference is marked as set by rule only when the customer stated it: the same font held five ways", () => {
+    const font = { typography: { font: { category: "serif" as const, weight: 700, match: "exact" as const, supportedFontId: "playfair" as const } } };
+    const PROJECT = "00000000-0000-4000-8000-0000000000bb";
+    const prefs = [
+      pref(WS_A, { ...stated, category: "typography", name: "TEST stated", value: font }),
+      pref(WS_A, { ...stated, kind: "temporary", projectId: PROJECT, category: "typography", name: "TEST one project", value: font }),
+      pref(WS_A, { ...stated, kind: "rejected", category: "typography", name: "TEST rejected", value: font }),
+      pref(WS_A, { kind: "observed", confidence: "high", category: "typography", name: "TEST observed", value: font, source: "TEST scan", observations: 9, isSynthetic: true }),
+      pref(WS_A, { kind: "inferred", confidence: "medium", category: "typography", name: "TEST inferred", value: font, source: "TEST guess", isSynthetic: true }),
+    ];
+    const v = profileView(profile(), [], prefs);
+    expect(v.preferences.map((p) => [p.name, p.standing, p.support.map((m) => m.level).join()])).toEqual([
+      ["TEST stated", "stated", "set_by_rule"],
+      ["TEST one project", "this_project_only", "set_by_rule"],
+      ["TEST rejected", "rejected", "editor_only"],
+      ["TEST observed", "observed", "editor_only"],
+      ["TEST inferred", "inferred", "editor_only"],
+    ]);
+    const says = v.preferences.map((p) => p.support[0].says);
+    expect(says[0]).toBe("A rule sets this on a cut from a confirmed preference.");
+    expect(says[1]).toBe("A rule sets this on a cut from a confirmed preference. This one is an instruction for one project, so it is set on that project's cuts only.");
+    expect(says[2]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is a rejection, so nothing is set from it. The editing model is told to avoid it, and a weaker source that says the same thing is not used.");
+    expect(says[3]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is what SOCIA observed and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.");
+    expect(says[4]).toBe("A rule sets this on a cut only from a preference the customer stated or confirmed. This one is what SOCIA inferred and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.");
+    // Away from a rule's path the mark is the path's own, whoever holds the value.
+    expect(new Set(v.preferences.map((p) => p.support[0].capability)).size).toBe(1);
+  });
+
+  it("the run is shown as the run's own view shows it; when a study ended is said in one place, the run's", () => {
     const p = profile({ analysisStatus: "failed", analysisError: "TEST the run stopped", analysisFinishedAt: "2026-12-01T10:00:00.000Z" });
     const v = profileView(p, [], []);
-    expect([v.run.status, v.run.problem, v.lastStudiedAt]).toEqual(["failed", "TEST the run stopped", "2026-12-01T10:00:00.000Z"]);
-    expect(profileView(profile({ analysisStatus: "running", analysisFinishedAt: null }), [], []).lastStudiedAt).toBeNull();
+    expect([v.run.status, v.run.problem, v.run.finishedAt]).toEqual(["failed", "TEST the run stopped", "2026-12-01T10:00:00.000Z"]);
+    // A study under way after an earlier one: the earlier end time is not kept, and the view does not offer a
+    // second field that would read as "never studied" beside the earlier study's videos.
+    const again = profileView(profile({ analysisStatus: "running", analysisFinishedAt: null }), [video(20, 2)], []);
+    expect([again.run.underWay, again.run.finishedAt, again.counts.read]).toEqual([true, null, 1]);
+    expect(Object.keys(again).sort()).toEqual(["confirmedAt", "counts", "patterns", "preferences", "run", "videos"]);
   });
 });

@@ -560,6 +560,12 @@ That is how Phase 2 was built, and this change does not touch it.
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
 font that is not one of the editor's), and says so on the cut.
 
+These marks are of a path. A rule sets a cut only from a preference the customer stated or confirmed
+(`personalize.ts`), so the mark of one preference or one pattern also depends on who holds the value
+(`supportFor`): at a path with a rule, what SOCIA observed or inferred, what the customer rejected and a measured
+pattern are marked editor only, each with its own reason in words, and one project's instruction keeps the rule's
+mark with "on that project's cuts only". Away from a rule's path the mark is the path's own.
+
 Editor only and not recorded are not personalisation. A preference at either mark can reach the editing model as
 knowledge; no editor setting is made from it. The brief's words: "Do not treat adding a brand description to a
 model prompt as completed personalization."
@@ -697,25 +703,50 @@ cannot yet set or correct a video's kind.
 No screen calls it yet.
 
 Who may ask is decided in one place for every Personal Editing DNA route (`lib/editingDna/routeGate.ts`), in this
-order: not signed in, 401; signed in on an account the switch is off for, 404 "Not found." whatever the role;
-switched on and a Member, 403. The brand is the one the server resolved for the person; nothing in a request can
+order: not signed in, 401; signed in on an account the switch is off for, 404 "Not found." whatever the role,
+before any Personal Editing DNA table is read (the 404 is the route's own JSON, not the app's page for an address
+that does not exist, so the two can be told apart); switched on and a Member, 403, before anything of the profile
+is read. The brand is the one the server resolved for the person; nothing in a request can
 name another owner or brand. On production today the answer is 401 or 404 for everyone.
 
 What is shown:
 
-- How the study stands (the run's own view), when the last one ended, and when the customer confirmed the
-  profile, if they have.
+- How the study stands (the run's own view) and when the customer confirmed the profile, if they have. When a
+  study ended is the run's `finishedAt` and nowhere else. It is empty while a study is under way, including a
+  second study of a brand studied before: a new run clears the earlier end time, and the earlier study's videos
+  and patterns stay shown, so a screen reads "a study is under way" from the run and never "not studied yet" from
+  an empty time.
+- Five counts of the video rows shown, each row once: the brand's own, references, read (in whole or in part,
+  own and reference alike, taken out or not; a row read by an older reader is not counted), taken out, and
+  counted. Only "counted" says how much evidence the patterns rest on: the brand's own videos, read, not taken
+  out, each file once.
 - Every video row of the brand, newest first: whose it is (the brand's own, or a reference the customer picked),
   how far SOCIA got with it, whether the customer took it out, its kind and on whose word, why the sample took it,
   its length, and what could not be read or measured, in words.
 - The patterns in the brand's own videos, as a whole and by kind, each marked observed, with its count, the videos
-  that agree and differ, and what the editor does with that part of a profile today.
+  that agree and differ, and what the editor does with that part of a profile today. A pattern is never marked
+  as set by rule: it is not a preference and reaches no cut.
 - The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
   customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
-  editor does with each part of it today.
+  editor does with each part of it today as that preference: only what the customer stated is marked as set by
+  rule, and one project's instruction says it is set on that project's cuts only.
 
-What is left out: what a run cost, who owns a row, a file's fingerprint, row versions, a post's numbers, and where
-a piece of evidence points inside SOCIA.
+What is left out: what a run cost, who owns a row, who took a video out, a file's fingerprint, row versions, a
+post's numbers, which project a one-project instruction belongs to, and where a piece of evidence points inside
+SOCIA.
+
+Known limits of the view and its route:
+
+- It holds codes as well as words. Why the sample took a video, what SOCIA had of it, a preference's value and a
+  pattern's numbers are the stored ones; only a video's state has a label. The screen has to word the rest.
+- A brand with more than 10,000 video rows is not shown in part: the route answers 422 and does not say to try
+  again. Any other failed load is 502 with a fixed sentence; the reason goes to the server log only.
+- The brand's preferences are read in one query without paging (Phase 2's `listPreferences`), so a brand with
+  more preferences than the database returns in one answer would be shown short with nothing saying so. Not
+  changed here.
+- Loading is limited to 600 an hour for each person, counted after the gate.
+- Not reachable today: if the earliest post of a file were unread while a later post of it was read, a pattern
+  would name the unread row as its evidence. No writer makes such a pair.
 
 Not done here: no screen; nothing can be confirmed, rejected, changed, added, taken out or reset through a route
 yet; visual previews; a single preference's history.
