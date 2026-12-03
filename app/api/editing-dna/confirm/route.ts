@@ -21,11 +21,11 @@ export const maxDuration = 30;
 
 const MEMBER = "Only the workspace owner or an admin can confirm this brand's editing style.";
 const NO_FIELDS = "Confirming takes no fields: send nothing.";
-/** A request that says nothing: no body, or an empty object. Anything named is refused, like on the other routes. */
+/** A request that says nothing: no body, null, or an empty object. Anything named is refused, like on the other routes. */
 async function saysNothing(req: Request): Promise<boolean> {
   const text = (await req.text().catch(() => "")).trim();
   if (!text) return true;
-  try { const body: unknown = JSON.parse(text); return !!body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 0; } catch { return false; }
+  try { const body: unknown = JSON.parse(text); return body === null || (typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 0); } catch { return false; }
 }
 
 type Allowed = { res: NextResponse } | { who: Extract<DnaRequest, { ok: true }> };

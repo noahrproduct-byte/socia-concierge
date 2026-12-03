@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
-import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith, ownBrandWide } from "./answers";
+import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith, own, ownBrandWide } from "./answers";
 
 const CUTS = { pacing: { cutsPerMin: { min: 20, max: 30 } } };
 /** An answer the customer gave to the cuts-a-minute pattern. */
@@ -41,8 +41,10 @@ describe("an answer to a pattern is a preference made by answering it", () => {
     const other = pace({ value: { pacing: { avgShotSec: { min: 1, max: 2 } } } });
     for (const list of [[older, newer, other], [other, newer, older]]) expect(answerFor("pacing.cutsPerMin", list)?.id).toBe(newer.id);
     expect(answersAt("pacing.cutsPerMin", [older, newer, other]).map((p) => p.id).sort()).toEqual([older.id, newer.id].sort());
+    // Changed at the same instant: the one with the later id, whatever order they come in.
     const [a, b] = [pace({}, { updatedAt: "2026-12-02T00:00:00.000Z" }), pace({}, { updatedAt: "2026-12-02T00:00:00.000Z" })];
-    expect(answerFor("pacing.cutsPerMin", [a, b])?.id).toBe(answerFor("pacing.cutsPerMin", [b, a])?.id);
+    const later = a.id > b.id ? a : b;
+    for (const list of [[a, b], [b, a]]) expect(answerFor("pacing.cutsPerMin", list)?.id).toBe(later.id);
     expect(answerFor("pacing.cutsPerMin", [other])).toBeNull();
     expect(answerFor("pacing.cutsPerMin", [])).toBeNull();
   });
@@ -104,11 +106,56 @@ describe("what a new preference of the customer's own would collide with", () =>
     expect(collidesWith({ kind: "rejected", value: OTHER }, [nope])).toBeNull();
   });
 
-  it("never with the preference being replaced, with SOCIA's, with one for a project, a format or a platform, or with one no longer used", () => {
+  it("never with the preference being replaced, with SOCIA's, with one project's instruction, or with one no longer used", () => {
     const mine = added();
     expect(collidesWith({ kind: "explicit", value: CUTS }, [mine], mine.id)).toBeNull();
-    for (const p of [added({ kind: "observed", confidence: "low" }), added({ kind: "temporary", projectId: "11111111-5555-4000-8000-000000000001" }), added({ formats: ["talking_head"] }), added({ platforms: ["instagram"] }), added({}, { status: "removed" })]) {
+    for (const p of [added({ kind: "observed", confidence: "low" }), added({ kind: "temporary", projectId: "11111111-5555-4000-8000-000000000001" }), added({}, { status: "removed" })]) {
+      expect(own(p)).toBe(false);
       expect(collidesWith({ kind: "explicit", value: CUTS }, [p])).toBeNull();
+      expect(collidesWith({ kind: "rejected", value: OTHER }, [p])).toBeNull();
     }
+  });
+
+  it("wanted and not wanted is what a cut would do with the two: a stated value that has the rejected one collides, both ways round", () => {
+    const RANGE = { cutsPerMin: { min: 20.25, max: 33.75 } };
+    const fastOpening = pace({ source: DECISION_SOURCE.added, name: "TEST my fast opening", value: { pacing: { opening: { ...RANGE, rhythm: "fast" } } } });
+    const noRange = no({ value: { pacing: { opening: RANGE } } });
+    // The customer states more than the rejection names: the resolver strikes it, so it is a collision.
+    expect(collidesWith({ kind: "rejected", value: { pacing: { opening: RANGE } } }, [fastOpening])?.id).toBe(fastOpening.id);
+    expect(collidesWith({ kind: "explicit", value: { pacing: { opening: { ...RANGE, rhythm: "fast" } } } }, [noRange])?.id).toBe(noRange.id);
+    // A rejection that names more than the stated value says is not had by it, and does not strike it.
+    const justRange = pace({ source: DECISION_SOURCE.added, value: { pacing: { opening: RANGE } } });
+    expect(collidesWith({ kind: "rejected", value: { pacing: { opening: { ...RANGE, rhythm: "fast" } } } }, [justRange])).toBeNull();
+    expect(collidesWith({ kind: "rejected", value: { pacing: { opening: { rhythm: "slow" } } } }, [fastOpening])).toBeNull();
+    expect(collidesWith({ kind: "rejected", value: { pacing: { opening: { rhythm: "fast" } } } }, [fastOpening])?.id).toBe(fastOpening.id);
+    // A list: every rejected item has to be in the stated list.
+    const cuts = pace({ source: DECISION_SOURCE.added, category: "transitions", value: { transitions: { preferred: ["cut", "fade"] } } });
+    expect(collidesWith({ kind: "rejected", value: { transitions: { preferred: ["fade"] } } }, [cuts])?.id).toBe(cuts.id);
+    expect(collidesWith({ kind: "rejected", value: { transitions: { preferred: ["zoom"] } } }, [cuts])).toBeNull();
+  });
+
+  it("across what they are for: wanted and not wanted collide wherever the two can meet on one video; two stated values only for exactly the same videos", () => {
+    const forTalking = added({ value: CUTS, formats: ["talking_head"], name: "TEST talking: 20 to 30" });
+    const forInstagram = added({ value: CUTS, platforms: ["instagram"], name: "TEST instagram: 20 to 30" });
+    // A brand-wide rejection would strike the customer's value for one format or one platform on those videos.
+    expect(collidesWith({ kind: "rejected", value: CUTS }, [forTalking])?.id).toBe(forTalking.id);
+    expect(collidesWith({ kind: "rejected", value: CUTS }, [forInstagram])?.id).toBe(forInstagram.id);
+    // And a rejection for one format strikes a brand-wide stated value on that format.
+    const noForTalking = no({ formats: ["talking_head"] });
+    expect(collidesWith({ kind: "explicit", value: CUTS }, [noForTalking])?.id).toBe(noForTalking.id);
+    // Two that never meet do not collide: different formats; the same format on different platforms.
+    expect(collidesWith({ kind: "rejected", value: CUTS, formats: ["restaurant"] }, [forTalking])).toBeNull();
+    expect(collidesWith({ kind: "rejected", value: CUTS, formats: ["talking_head"], platforms: ["tiktok"] }, [added({ value: CUTS, formats: ["talking_head"], platforms: ["instagram"] })])).toBeNull();
+    expect(collidesWith({ kind: "rejected", value: CUTS, formats: ["talking_head"] }, [forInstagram])?.id).toBe(forInstagram.id);
+    // A stated value for the whole brand beside one for a format is the format's own value coming first, not a collision.
+    expect(collidesWith({ kind: "explicit", value: OTHER }, [forTalking])).toBeNull();
+    expect(collidesWith({ kind: "explicit", value: OTHER }, [forInstagram])).toBeNull();
+    expect(collidesWith({ kind: "explicit", value: OTHER, platforms: ["instagram"] }, [forInstagram])?.id).toBe(forInstagram.id);
+    expect(collidesWith({ kind: "explicit", value: OTHER, platforms: ["tiktok"] }, [forInstagram])).toBeNull();
+    expect(collidesWith({ kind: "explicit", value: OTHER, formats: ["talking_head"] }, [added()])).toBeNull();
+    expect(collidesWith({ kind: "explicit", value: OTHER, formats: ["talking_head"] }, [forTalking])?.id).toBe(forTalking.id);
+    // The same rejection twice is a repeat only for exactly the same videos.
+    expect(collidesWith({ kind: "rejected", value: CUTS, formats: ["talking_head"] }, [noForTalking])?.id).toBe(noForTalking.id);
+    expect(collidesWith({ kind: "rejected", value: CUTS }, [noForTalking])).toBeNull();
   });
 });

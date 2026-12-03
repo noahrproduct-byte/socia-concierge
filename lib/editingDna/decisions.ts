@@ -29,7 +29,7 @@ import {
 } from "@/lib/editingKnowledge/store";
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
+import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { patternsOf } from "./patterns";
 import { listVideos } from "./store";
 
@@ -41,8 +41,10 @@ export const DECISION_NOTES = {
   oneProject: "This preference belongs to one project and is changed there.",
   nothingToChange: "Say what to change: the name, the value, or both.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
-  alreadyYours: (name: string) => `You already have a preference of your own about this ("${name}"). Change or remove that one first.`,
+  alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
 } as const;
+/** How the sentence that names the customer's own colliding preference begins; what follows holds their own words. */
+export { ALREADY_YOURS };
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
 
@@ -151,7 +153,7 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
   const category = categoryOf(patch.value) ?? cur.data.category;
   const held = await listPreferences(ctx, { category });
   if (!held.ok) return held;
-  const theirs = collidesWith({ kind, value: patch.value }, held.data, id);
+  const theirs = collidesWith({ kind, value: patch.value, formats: cur.data.formats, platforms: cur.data.platforms }, held.data, id);
   if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
   const wasAnswer = cur.data.source === DECISION_SOURCE.confirmed || cur.data.source === DECISION_SOURCE.rejected;
   return updatePreference(ctx, id, {

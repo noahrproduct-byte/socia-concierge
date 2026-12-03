@@ -140,7 +140,7 @@ describe("one preference", () => {
 
 describe("confirming the profile", () => {
   it("is done for the brand the server resolved, and says only when it was confirmed", async () => {
-    for (const body of [undefined, {}, "", "  "]) {
+    for (const body of [undefined, {}, "", "  ", "null"]) {
       confirmProfile.mockClear();
       const yes = await confirm.POST(req("POST", body));
       expect(confirmProfile.mock.calls, JSON.stringify(body)).toEqual([[STORE]]);
@@ -153,8 +153,8 @@ describe("confirming the profile", () => {
 
   it("a request that names anything is refused and nothing is written: a date, a brand, an owner, a list, words that are not JSON", async () => {
     confirmProfile.mockClear(); clearConfirmation.mockClear();
-    for (const body of [{ confirmedAt: "1999-01-01T00:00:00.000Z" }, { workspaceId: "ws-2" }, { ownerId: "owner-2" }, [], "not json", 5, null]) {
-      for (const call of [() => confirm.POST(req("POST", body === null ? "null" : body)), () => confirm.DELETE(req("DELETE", body === null ? "null" : body))]) {
+    for (const body of [{ confirmedAt: "1999-01-01T00:00:00.000Z" }, { workspaceId: "ws-2" }, { ownerId: "owner-2" }, [], "not json", 5, "\"yes\""]) {
+      for (const call of [() => confirm.POST(req("POST", body)), () => confirm.DELETE(req("DELETE", body))]) {
         const res = await call();
         expect([JSON.stringify(body), res.status, await res.json()]).toEqual([JSON.stringify(body), 400, { error: "Confirming takes no fields: send nothing." }]);
       }
@@ -191,7 +191,8 @@ describe("what a person is told when something cannot be done", () => {
     const { plain } = await import("@/lib/editingDna/routeAnswers");
     expect(plain("value: The value must describe captions only.")).toBe("The value must describe captions only.");
     expect(plain("value.captions.style: Invalid option; name: Too long")).toBe("Invalid option; Too long");
-    for (const fixed of ["A decision about a brand's editing style is made by a person; no one was named.", 'You already have a preference of your own about this ("TEST mine: fast"). Change or remove that one first.', "This brand's videos do not agree on that, so there is nothing to confirm or reject."]) expect(plain(fixed)).toBe(fixed);
+    // The sentence that names the customer's own preference quotes their words, whatever they wrote: it is passed on whole.
+    for (const fixed of ["A decision about a brand's editing style is made by a person; no one was named.", 'You already have a preference of your own about this ("TEST mine: fast"). Change or remove that one first.', 'You already have a preference of your own about this ("fast; Note: big; value: x"). Change or remove that one first.', "This brand's videos do not agree on that, so there is nothing to confirm or reject."]) expect(plain(fixed)).toBe(fixed);
     addPreference.mockResolvedValueOnce({ ok: false, code: "invalid", error: "value: The value must describe captions only." });
     const res = await decide.POST(req("POST", { add: { category: "captions", name: "TEST", value: { captions: { style: "subtitle" } } } }));
     expect([res.status, await res.json()]).toEqual([400, { error: "The value must describe captions only." }]);

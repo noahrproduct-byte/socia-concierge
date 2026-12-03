@@ -118,7 +118,7 @@ describe("a preference of the customer's own", () => {
   it("is added as stated for the whole brand, checked by the style schema, and marked with what the editor does with it", async () => {
     const added = await addPreference(mine(), { category: "captions", name: "TEST captions at the top", value: { captions: { placement: { slot: "top" } } } }, NOW);
     if (!added.ok) throw new Error(added.error);
-    expect(added.data).toMatchObject({ kind: "explicit", confidence: "confirmed", source: DECISION_SOURCE.added, evidence: [], observations: 0, formats: [], platforms: [], workspaceId: MINE });
+    expect(added.data).toMatchObject({ kind: "explicit", confidence: "confirmed", source: DECISION_SOURCE.added, evidence: [], observations: 0, formats: [], platforms: [], workspaceId: MINE, confirmedAt: NOW.toISOString() });
     const shown = (await view(mine())).preferences.find((p) => p.id === added.data.id)!;
     expect([shown.standing, shown.support.map((m) => [m.path, m.level])]).toEqual(["stated", [["captions.placement", "set_by_rule"]]]);
     // A value that is not one the schema has, or that speaks to another category, is refused and nothing is kept.
@@ -139,9 +139,10 @@ describe("a preference of the customer's own", () => {
     expect(h.ok && h.data.map((e) => e.change)).toEqual(["create", "override"]);
     const no = await createPreference(mine(), { kind: "rejected", confidence: "confirmed", category: "animation", name: "TEST no glitch", value: { animation: { avoidEffects: ["glitch"] } }, source: "TEST customer", isSynthetic: true });
     if (!no.ok) throw new Error(no.error);
-    const renamed = await changePreference(mine(), no.data.id, { name: "TEST no glitch or shake" });
-    // It was already the customer's: it keeps where it came from.
-    expect(renamed.ok && [renamed.data.kind, renamed.data.name, renamed.data.value, renamed.data.source]).toEqual(["rejected", "TEST no glitch or shake", { animation: { avoidEffects: ["glitch"] } }, "TEST customer"]);
+    const LATER = new Date("2026-12-05T09:00:00.000Z");
+    const renamed = await changePreference(mine(), no.data.id, { name: "TEST no glitch or shake" }, LATER);
+    // It was already the customer's: it keeps where it came from, and their change is when they last confirmed it.
+    expect(renamed.ok && [renamed.data.kind, renamed.data.name, renamed.data.value, renamed.data.source, renamed.data.confirmedAt]).toEqual(["rejected", "TEST no glitch or shake", { animation: { avoidEffects: ["glitch"] } }, "TEST customer", LATER.toISOString()]);
     // The value must still be of the preference's own category, and something must be changed.
     expect((await changePreference(mine(), no.data.id, { value: { pacing: { rhythm: "fast" } } })).ok).toBe(false);
     expect(await changePreference(mine(), no.data.id, {})).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.nothingToChange });
@@ -272,7 +273,9 @@ describe("an answer never touches what the customer wrote themselves, and a bran
     const settled = await decidePattern(clash(), path, "confirm", new Date("2026-12-04T00:00:00.000Z"));
     if (!settled.ok) throw new Error(settled.error);
     const left = await at();
-    expect(left.map((p) => [p.id, p.kind])).toEqual([[settled.data.id, "explicit"]]);
+    // The answer is written to the row changed last (the twin, made after the first), and that is the one kept.
+    expect(settled.data.id).toBe(twin.data.id);
+    expect(left.map((p) => [p.id, p.kind])).toEqual([[twin.data.id, "explicit"]]);
     expect((await pattern(path)).answer).toEqual({ preferenceId: settled.data.id, standing: "stated", matches: true });
     const gone = [one, twin.data].find((p) => p.id !== settled.data.id)!;
     const h = await listHistory(svc, "preferences", gone.id, clash());
@@ -315,6 +318,65 @@ describe("an answer never touches what the customer wrote themselves, and a bran
     expect(renamed.ok && [renamed.data.name, renamed.data.kind, renamed.data.confidence, renamed.data.source, renamed.data.confirmedAt]).toEqual(["TEST quiet music", "observed", "low", "TEST scan", null]);
     const set = await changePreference(clash(), seen.data.id, { value: { audio: { musicVolume: 0.3 } } }, NOW);
     expect(set.ok && [set.data.kind, set.data.confidence, set.data.source]).toEqual(["explicit", "confirmed", DECISION_SOURCE.changed]);
+  });
+});
+
+describe("what a cut would quietly not use is refused, by the resolver's own test", () => {
+  const CONT = "99999999-5555-4000-8000-000000000006";
+  const cont = () => brand(U.B, CONT);
+  const all = async () => JSON.stringify((await prefs(cont())).map((p) => [p.id, p.status, p.kind, p.value, p.version]));
+  const opening = async () => (await view(cont())).patterns.all.find((p) => p.path === "pacing.opening")!;
+  const YOURS = /^You already have a preference of your own about this \("/;
+  beforeAll(async () => {
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST contains', false)`, [CONT, U.B]);
+    for (const secs of [20, 21, 19, 20, 22]) await read(cont(), secs, 2);
+  });
+
+  it("a stated value that has what SOCIA found cannot sit beside a rejection of it: rejecting is refused while the customer holds it, and so is stating it after rejecting", async () => {
+    const found = await opening();
+    expect(found.usual).toBe(true);
+    const range = (found.value as { pacing: { opening: object } }).pacing.opening;
+    const FAST = { pacing: { opening: { ...range, rhythm: "fast" as const } } };
+    const mine = await addPreference(cont(), { category: "pacing", name: "TEST my fast opening", value: FAST }, NOW);
+    if (!mine.ok) throw new Error(mine.error);
+    const before = await all();
+    // The resolver would strike "TEST my fast opening" on every cut: the rejection is refused and names it.
+    expect(await decidePattern(cont(), "pacing.opening", "reject", NOW)).toEqual({ ok: false, code: "invalid", error: 'You already have a preference of your own about this ("TEST my fast opening"). Change or remove that one first.' });
+    expect(await all()).toBe(before);
+    // The other way round: the pattern is rejected first, then the customer tries to state a value that has it.
+    expect((await resetPreference(cont(), mine.data.id)).ok).toBe(true);
+    const no = await decidePattern(cont(), "pacing.opening", "reject", NOW);
+    if (!no.ok) throw new Error(no.error);
+    const held = await all();
+    expect(await addPreference(cont(), { category: "pacing", name: "TEST my fast opening again", value: FAST }, NOW)).toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(YOURS) });
+    expect(await all()).toBe(held);
+    // A stated value that does not have what was rejected is theirs to add.
+    const calm = await addPreference(cont(), { category: "pacing", name: "TEST a calm opening", value: { pacing: { opening: { rhythm: "slow" } } } }, NOW);
+    if (!calm.ok) throw new Error(calm.error);
+    // Changing the rejection onto something that stated value has is refused; onto something it does not have is not.
+    const kept = await all();
+    expect(await changePreference(cont(), no.data.id, { value: { pacing: { opening: { rhythm: "slow" } } } }, NOW)).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("TEST a calm opening") });
+    expect(await all()).toBe(kept);
+    const moved = await changePreference(cont(), no.data.id, { value: { pacing: { opening: { rhythm: "fast" } } } }, NOW);
+    expect(moved.ok && [moved.data.kind, moved.data.value, moved.data.source]).toEqual(["rejected", { pacing: { opening: { rhythm: "fast" } } }, DECISION_SOURCE.changed]);
+  });
+
+  it("the customer's own value for one kind of video counts too: a rejection for the whole brand would strike it there", async () => {
+    const length = (await view(cont())).patterns.all.find((p) => p.path === "pacing.durationSec")!;
+    const scoped = await createPreference(cont(), { kind: "explicit", confidence: "confirmed", category: "pacing", name: "TEST talking videos run that long", value: length.value!, formats: ["talking_head"], source: "TEST customer instruction", isSynthetic: true });
+    if (!scoped.ok) throw new Error(scoped.error);
+    const before = await all();
+    expect(await decidePattern(cont(), "pacing.durationSec", "reject", NOW)).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("TEST talking videos run that long") });
+    expect(await all()).toBe(before);
+    // Confirming it for the whole brand beside their value for one kind is not a contradiction: the kind's own value comes first there.
+    const yes = await decidePattern(cont(), "pacing.durationSec", "confirm", NOW);
+    expect(yes.ok && [yes.data.kind, yes.data.formats]).toEqual(["explicit", []]);
+    const still = await getPreference(cont(), scoped.data.id);
+    expect(still.ok && [still.data.status, still.data.version]).toEqual(["active", 1]);
+    // And their value for that kind can be changed beside the brand's: it is checked as what it is for, not as a second value for the whole brand.
+    const LONGER = { pacing: { durationSec: { min: 30, max: 40 } } };
+    const changed = await changePreference(cont(), scoped.data.id, { value: LONGER }, NOW);
+    expect(changed.ok && [changed.data.value, changed.data.formats, changed.data.source]).toEqual([LONGER, ["talking_head"], "TEST customer instruction"]);
   });
 });
 

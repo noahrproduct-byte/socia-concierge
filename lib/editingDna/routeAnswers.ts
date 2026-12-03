@@ -5,6 +5,7 @@
 
 import { NextResponse } from "next/server";
 import type { StoreError } from "@/lib/editingKnowledge/store";
+import { ALREADY_YOURS } from "./answers";
 
 export const NOT_SAVED = "SOCIA couldn't save that just now. Try again in a minute.";
 
@@ -23,7 +24,10 @@ export function storeFailure(what: string, e: StoreError): NextResponse {
   return NextResponse.json({ error: NOT_SAVED }, { status: 502 });
 }
 
-/** The store's sentence without the field names it puts in front of a schema rule ("a.b: Sentence; c: Sentence"). */
-export const plain = (error: string): string => error.split("; ").map((part) => part.replace(/^[A-Za-z0-9_.]+: /, "")).join("; ");
+/**
+ * The store's sentence without the field names it puts in front of a schema rule ("a.b: Sentence; c: Sentence"). The
+ * sentence that names the customer's own preference is passed on whole: what it quotes is their own words.
+ */
+export const plain = (error: string): string => (error.startsWith(ALREADY_YOURS) ? error : error.split("; ").map((part) => part.replace(/^[A-Za-z0-9_.]+: /, "")).join("; "));
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

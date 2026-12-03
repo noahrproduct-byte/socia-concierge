@@ -845,11 +845,21 @@ made it, is Phase 2's own.
   has is about the value it has now (`matches`). When a brand's videos change, an old answer is shown as given
   about another value, never as an answer to the new one; answering again moves that same answer.
 - **Nothing of the customer's own is contradicted or repeated silently.** A decision is refused, naming the
-  customer's preference it collides with, when it would give the brand a second stated value for one thing, want
-  and reject the same value, or reject the same value twice. This holds for confirming, adding and changing. So
-  the customer cannot confirm what SOCIA found while they hold their own value for the same thing: they change or
-  remove theirs first. Rejecting what SOCIA found beside their own, different value is allowed: the two say
-  different things.
+  customer's preference it collides with (`answers.ts` `collidesWith`), in three cases, for confirming, adding
+  and changing alike:
+  - *Wanted and not wanted.* The test is the one Phase 2's resolver uses on a cut (`conflicts.ts`
+    `hasRejected`): a stated value that has a rejected value, meaning every key the rejection names. A stated
+    "20 to 30 cuts a minute, fast" has a rejected "20 to 30 cuts a minute", and the resolver would strike it. This
+    counts wherever the two can meet on one video: both for the whole brand, one for the whole brand and one for a
+    format or platform, or both for the same format.
+  - *Two stated values for one thing*, for exactly the same videos. A value for one format beside a value for the
+    whole brand is not a collision: the format's own value comes first on that format, by design.
+  - *The same rejection twice*, for exactly the same videos.
+
+  So the customer cannot confirm what SOCIA found while they hold their own value for the same thing, or reject it
+  while they hold a value that has it: they change or remove theirs first. Rejecting what SOCIA found beside a
+  value of their own that does not have it is allowed: the two say different things. One project's instruction is
+  never part of this.
 - **Two answers arriving together.** Each can be written before either sees the other. Every answer ends by
   looking again and keeping the one written last; the other is no longer used and its history says why. Until
   then, where a brand holds a stated and a rejected answer for the same value, the profile shows the rejection,
@@ -876,7 +886,10 @@ Not done here: no screen; nothing by kind of video; no "reset everything" in one
 handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
 being written at the same moment: keeping one is done by the code after each answer, so between two servers a
 brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
-way; nothing settles those, and the resolver uses the newer.
+way; nothing settles those, and the resolver uses the newer. The collision check looks at the customer's own
+preferences as they are when a decision is made; it does not look again when something else changes them later
+(a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
+own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
 
 ## Not built yet
 
