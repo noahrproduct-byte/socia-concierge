@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BEAT_ROLES, PACE_PARTS, STYLE_CATEGORIES, styleSpec, TEXT_PURPOSES, VISUAL_SECTIONS } from "./style";
+import { PACE_PARTS, STYLE_CATEGORIES, styleSpec, TEXT_PURPOSES, VISUAL_SECTIONS } from "./style";
 import { CONFIDENCE, EVIDENCE_KINDS, evidence, observedConfidence } from "./evidence";
 import {
   allowedIn, ASSET_ROLES, metadataOnlyIssues, PACKAGE_PARTS, PART_KINDS, preferenceInput, referenceInput, techniqueInput,
@@ -94,20 +94,10 @@ describe("the shared style schema", () => {
     expect(styleSpec.safeParse({ pacing: { shotLengthCv: { min: 0, max: 10.5 } } }).success).toBe(false);
   });
 
-  it("holds a video's beats in order, from a closed list, beside the sentence about its structure (brief 17)", () => {
-    const beats = [{ role: "hook" }, { role: "problem" }, { role: "solution", note: "the dish, plated" }, { role: "cta" }] as const;
-    const s = styleSpec.parse({ storytelling: { structure: "TEST hook, problem, solution, ask", beats: [...beats] } });
-    expect(s.storytelling?.beats?.map((b) => b.role)).toEqual(["hook", "problem", "solution", "cta"]);
-    expect(BEAT_ROLES).toContain("other");
-    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "other", note: "TEST the owner waves" }] } }).success).toBe(true);
-    // "other" says what it is; a role nobody defined, an empty list and a thirteenth beat are refused.
-    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "other" }] } }).success).toBe(false);
-    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "twist" }] } }).success).toBe(false);
-    expect(styleSpec.safeParse({ storytelling: { beats: [] } }).success).toBe(false);
-    expect(styleSpec.safeParse({ storytelling: { beats: Array.from({ length: 13 }, () => ({ role: "step" })) } }).success).toBe(false);
-    expect(styleSpec.safeParse({ storytelling: { beats: Array.from({ length: 12 }, () => ({ role: "step" })) } }).success).toBe(true);
-    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook", atSec: 0 }] } }).success).toBe(false);
-    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook", note: "TEST a", atSec: 0 }] } }).success).toBe(false);
+  it("a video's structure has one place, the sentence it always had: no second place holds the same fact", () => {
+    expect(styleSpec.safeParse({ storytelling: { structure: "TEST hook, problem, solution, ask" } }).success).toBe(true);
+    expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook" }] } }).success).toBe(false);
+    expect(Object.keys(styleSpec.shape.storytelling.unwrap().shape)).toEqual(["opening", "structure", "productPresentation", "ending"]);
   });
 
   it("what was stored before the wider schema still reads the same", () => {

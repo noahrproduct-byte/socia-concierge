@@ -227,11 +227,10 @@ describe("Test K: cross-customer access is refused", () => {
 });
 
 describe("the wider style schema (Phase 3)", () => {
-  it("a preference keeps a look for one kind of text, the pace of a part and an order of beats, and gives them back as stored", async () => {
+  it("a preference keeps a look for one kind of text and the pace of a part, and gives them back as stored", async () => {
     const values: [StyleCategory, StyleSpec][] = [
       ["typography", { typography: { headline: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, italic: true }, label: { case: "upper", sizeFrac: 0.02 } } }],
       ["pacing", { pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 } }, middle: { rhythm: "slow" }, shotLengthCv: { min: 0.4, max: 0.9 } } }],
-      ["storytelling", { storytelling: { beats: [{ role: "hook" }, { role: "demonstration" }, { role: "result" }] } }],
     ];
     for (const [category, value] of values) {
       const made = await createPreference(A, { ...stated, category, name: `TEST A wider ${category}`, value }, "TEST created");
@@ -245,7 +244,7 @@ describe("the wider style schema (Phase 3)", () => {
     }
     // What the schema refuses is refused here too, before anything is written.
     expect((await createPreference(A, { ...stated, category: "typography", name: "TEST A empty look", value: { typography: { headline: {} } } }, "TEST")).ok).toBe(false);
-    expect((await createPreference(A, { ...stated, category: "storytelling", name: "TEST A unnamed beat", value: { storytelling: { beats: [{ role: "other" }] } } }, "TEST")).ok).toBe(false);
+    expect((await createPreference(A, { ...stated, category: "pacing", name: "TEST A empty part", value: { pacing: { opening: {} } } }, "TEST")).ok).toBe(false);
   });
 });
 

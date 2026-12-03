@@ -276,11 +276,10 @@ describe("what a video may claim", () => {
     expect((await db.query(`select 1 from public.editing_dna_videos where source_ref = 'TEST-yt2'`)).rows).toEqual([]);
   });
 
-  it("a video SOCIA saw keeps a look for each kind of text, the pace of each part and its beats; one it did not see may claim none of them", async () => {
+  it("a video SOCIA saw keeps a look for each kind of text and the pace of each part; one it did not see may claim none of them", async () => {
     const wide = {
       typography: { headline: { italic: true, case: "title" as const, color: "#ffd400" }, endCard: { align: "center" as const } },
       pacing: { opening: { cutsPerMin: { min: 40, max: 60 } }, ending: { rhythm: "fast" as const }, shotLengthCv: { min: 0.3, max: 0.3 } },
-      storytelling: { beats: [{ role: "hook" as const }, { role: "other" as const, note: "TEST the owner waves" }] },
     };
     const kept = await saveVideo(brand(U.O, W.W1), video("TEST-wide", { characteristics: wide }));
     if (!kept.ok) throw new Error(kept.error);

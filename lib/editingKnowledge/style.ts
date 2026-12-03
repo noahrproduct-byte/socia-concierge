@@ -24,8 +24,8 @@
 //   - shotLengthCv is the spread of a video's shot lengths: their standard
 //     deviation divided by their mean. 0 = every shot the same length.
 //
-// Three places are wider than one value for the whole video (Phase 3, brief
-// sections 9, 11 and 17):
+// Two places are wider than one value for the whole video (Phase 3, brief
+// sections 9 and 11):
 //   - Typography by purpose. The flat typography leaves describe all on-screen
 //     text; typography.headline, .supporting, .label, .callToAction, .endCard
 //     and .animated each hold a look for that one kind of text. A look is how
@@ -33,26 +33,9 @@
 //     typography.slot and the call to action's is cta.placement, and there is
 //     no second place for either. Captions keep their own section.
 //   - Pacing by part of the video (above), beside the whole-video values.
-//   - storytelling.beats: the order of a video's beats, from a closed list of
-//     roles, beside the sentence in storytelling.structure.
-//
-// Preference categories are exactly the twelve sections below. The brief's
-// section 3 headings map onto them like this:
-//   Typography          -> typography
-//   Captions            -> captions
-//   Pacing              -> pacing
-//   Visual identity     -> color (brand colours, grade, brightness, contrast,
-//                          saturation) + composition (framing, logo, consistency)
-//   Transitions/effects -> transitions (joins, how often) + animation (zoom,
-//                          motion and visual effects, effects the customer dislikes)
-//   Audio               -> audio
-//   Storytelling        -> storytelling (opening, structure, product, ending),
-//                          hooks (hook styles), cta (calls to action)
-//   (shot selection)    -> shots
-// Content formats are not a section: a preference lists the formats it holds for.
-//
-// STYLE_CAPABILITY names the editor capability each leaf needs, where one
-// exists (the capability map itself is lib/editingKnowledge/capabilities.ts).
+// A video's structure stays the sentence in storytelling.structure. An ordered
+// list of beats would be a second place for the same fact, and nothing decides
+// between two places that hold one fact.
 
 import { z } from "zod";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
@@ -258,23 +241,9 @@ export const animation = z.object({
   avoidEffects: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
 }).strict();
 
-/**
- * What a beat of a video does (brief section 17's structures, taken apart:
- * "Hook, Problem, Solution, CTA", "Hook, Demonstration, Result", a reveal, a
- * story, an explanation, the steps of a preparation, a testimonial, before and
- * after, a montage). "These are possible structures, not mandatory templates":
- * a beat that is none of them is "other" and says what it is.
- */
-export const BEAT_ROLES = ["hook", "problem", "solution", "demonstration", "result", "reveal", "story", "explanation", "step", "testimonial", "before", "after", "montage", "cta", "other"] as const;
-export type BeatRole = (typeof BEAT_ROLES)[number];
-export const beat = z.object({ role: z.enum(BEAT_ROLES), note: short.optional() }).strict().refine((b) => b.role !== "other" || !!b.note, "A beat called other says what it is.");
-export type Beat = z.infer<typeof beat>;
-
 export const storytelling = z.object({
   opening: short.optional(),
   structure: short.optional(),
-  /** The video's beats in order. */
-  beats: z.array(beat).min(1).max(12).optional(),
   productPresentation: short.optional(),
   ending: short.optional(),
 }).strict();
@@ -327,7 +296,7 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "typography.label": "text_look_per_purpose",
   "typography.callToAction": "text_look_per_purpose",
   "typography.animated": "text_look_per_purpose",
-  "typography.endCard": "end_card_style",
+  "typography.endCard": "text_look_per_purpose",
   "captions.highlight": "caption_word_highlight",
   "captions.style": "caption_style",
   "captions.placement": "caption_placement",

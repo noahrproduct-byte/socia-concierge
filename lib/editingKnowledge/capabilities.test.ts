@@ -39,34 +39,33 @@ describe("the capability map", () => {
   });
 
   it("typography by purpose, pacing by part: what the editor has for each (Phase 3)", () => {
-    // A look for one kind of text can only be picked from the editor's presets: partial, and the limit is said with it.
-    expect(CAPABILITIES.text_look_per_purpose.status).toBe("partial");
-    for (const purpose of ["headline", "supporting", "label", "callToAction", "animated"] as const) {
+    // A look set field by field for one kind of text has no editor field at all, the end card's included: not
+    // executable, and the reason says what can be done instead (a whole look picked from the presets).
+    expect(CAPABILITIES.text_look_per_purpose).toMatchObject({ status: "none", editorFields: [] });
+    expect(CAPABILITIES.text_look_per_purpose.what).toBe(
+      "Setting the look of one kind of on-screen text field by field: a font, size, colour, case, background or animation that a brand names for its headlines, its labels, its calls to action or its end card. The editor has no field for any of these. A line's look can only be picked whole from the editor's locked presets (text_preset), and the end card's from its two looks (end_card_style).",
+    );
+    // What it points to instead exists, as it says.
+    expect([CAPABILITIES.text_preset.status, CAPABILITIES.end_card_style.status]).toEqual(["full", "partial"]);
+    for (const purpose of ["headline", "supporting", "label", "callToAction", "endCard", "animated"] as const) {
       const r = canExecute({ style: { typography: { [purpose]: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, color: "#ff0000" } } } });
-      expect([r.executable, r.fully, r.missing], purpose).toEqual([true, false, []]);
-      expect(r.partial.map((g) => [g.id, g.neededBy]), purpose).toEqual([["text_look_per_purpose", [`typography.${purpose}`]]]);
-      // The verdict is never given without what the editor cannot do.
-      expect(r.partial[0].reason, purpose).toMatch(/^Partly supported: .*A look can only be picked from the presets\..*is not set: the nearest preset is the most the editor can do\./s);
+      expect([r.executable, r.fully], purpose).toEqual([false, false]);
+      expect(r.missing.map((g) => [g.id, g.neededBy]), purpose).toEqual([["text_look_per_purpose", [`typography.${purpose}`]]]);
+      expect(r.missing[0].reason, purpose).toBe(`Not supported: ${CAPABILITIES.text_look_per_purpose.what}`);
     }
-    // The end card takes the video's look or bold capitals, and nothing of its own: partial, with that limit said.
-    const card = canExecute({ style: { typography: { endCard: { color: "#ff0000", font: { category: "serif", match: "exact" } } } } });
-    expect([card.executable, card.fully, card.partial.map((g) => g.id)]).toEqual([true, false, ["end_card_style"]]);
-    expect(card.partial[0].reason).toMatch(/^Partly supported: .*cannot have a font of its own/s);
     // The pace of a part is made with the same cuts as the pace of the whole.
     expect(canExecute({ style: { pacing: { opening: { rhythm: "fast" }, middle: { rhythm: "slow" }, ending: { rhythm: "fast" }, shotLengthCv: { min: 0.2, max: 0.6 } } } }).needed)
       .toEqual([{ id: "cut_trim_reorder", neededBy: ["pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"] }]);
-    // Beats have no editor operation: nothing is needed, so nothing is claimed either way.
-    expect(canExecute({ style: { storytelling: { beats: [{ role: "hook" }] } } }).needed).toEqual([]);
   });
 
   it("the new entry points at the lines it says it read", () => {
     const line = (file: string, n: number) => readFileSync(join(process.cwd(), file), "utf8").split("\n")[n - 1];
     const refs = [...CAPABILITIES.text_look_per_purpose.ref.matchAll(/((?:lib|components|app)\/[\w./[\]-]+\.tsx?):(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
-    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 115], ["lib/textPresets.ts", 206], ["lib/textPresets.ts", 219]]);
+    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 115], ["lib/studioClips/types.ts", 467]]);
     expect(line("lib/studioClips/types.ts", 303)).toMatch(/^export type EdlText = \{/);
     expect(line("lib/textPresets.ts", 115)).toMatch(/^export const TEXT_PRESETS\b/);
-    expect(line("lib/textPresets.ts", 206)).toMatch(/^export function presetInFont\(/);
-    expect(line("lib/textPresets.ts", 219)).toMatch(/^export function presetInStyle\(/);
+    expect(line("lib/studioClips/types.ts", 467)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
+    expect(line("lib/studioClips/types.ts", 468)).toBe('export type EndCardLook = "style" | "bold";');
     // What the entry says of the editor, held against the editor: a line stores a preset and a role and no field of its look.
     const edlText = readFileSync(join(process.cwd(), "lib/studioClips/types.ts"), "utf8").split("\n").slice(302, 317).join("\n");
     expect(edlText).toMatch(/presetId\?: TextPresetId/);

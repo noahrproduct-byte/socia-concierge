@@ -47,11 +47,11 @@ from the top-left plus the editor's slot (top, middle, bottom), font size as a f
 `approximation` or `unknown`. Every object is strict: a description the editor could not turn into an
 operation is refused. `STYLE_CAPABILITY` names the editor capability each style field needs.
 
-Since Phase 3 three places are wider than one value for the whole video, all optional, so nothing stored before
+Since Phase 3 two places are wider than one value for the whole video, all optional, so nothing stored before
 reads differently: a look for each kind of on-screen text (`typography.headline`, `.supporting`, `.label`,
 `.callToAction`, `.endCard`, `.animated`); the pace of
 each third of a video (`pacing.opening`, `.middle`, `.ending`) and the spread of its shot lengths
-(`pacing.shotLengthCv`); and a video's beats in order (`storytelling.beats`). What the editor does with each is
+(`pacing.shotLengthCv`). What the editor does with each is
 in `PERSONAL-DNA.md`, "What a profile can hold, and what the editor does with it".
 
 ## Brand key

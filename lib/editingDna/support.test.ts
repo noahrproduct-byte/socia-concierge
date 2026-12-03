@@ -10,6 +10,7 @@ import type { Edl } from "@/lib/studioClips/types";
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
 import { RULE_PATHS, RULE_PATHS_READ_WITH, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import { STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { WS_A, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
@@ -39,7 +40,7 @@ describe("every path the profile can hold has one mark", () => {
     expect(new Set(paths).size).toBe(paths.length);
     expect(paths).toContain("typography.headline");
     expect(paths).toContain("pacing.opening");
-    expect(paths).toContain("storytelling.beats");
+    expect(paths).not.toContain("storytelling.beats");
     for (const [section, optional] of Object.entries(styleSpec.shape)) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       for (const leaf of Object.keys((optional as any).unwrap().shape)) expect(paths, `${section}.${leaf}`).toContain(`${section}.${leaf}`);
@@ -53,16 +54,14 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([80, { set_by_rule: 8, editor_only: 26, unsupported: 1, not_recorded: 45 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([79, { set_by_rule: 8, editor_only: 20, unsupported: 7, not_recorded: 44 }]);
     expect(marks.filter((m) => m.level === "set_by_rule").map((m) => m.path)).toEqual([
       "typography.font", "typography.background", "typography.outline", "typography.shadow",
       "captions.style", "captions.placement", "captions.highlight", "captions.background",
     ]);
-    expect(marks.filter((m) => m.level === "unsupported").map((m) => m.path)).toEqual(["typography.position"]);
-    // A look for one kind of text, and the end card's, are things the editor does in part, with the limit said.
-    expect(marks.filter((m) => m.status === "partial" && m.path.startsWith("typography.")).map((m) => [m.path, m.level, m.capability])).toEqual([
-      ["typography.headline", "editor_only", "text_look_per_purpose"], ["typography.supporting", "editor_only", "text_look_per_purpose"], ["typography.label", "editor_only", "text_look_per_purpose"],
-      ["typography.callToAction", "editor_only", "text_look_per_purpose"], ["typography.endCard", "editor_only", "end_card_style"], ["typography.animated", "editor_only", "text_look_per_purpose"],
+    expect(marks.filter((m) => m.level === "unsupported").map((m) => [m.path, m.capability])).toEqual([
+      ["typography.position", "text_free_position"], ["typography.headline", "text_look_per_purpose"], ["typography.supporting", "text_look_per_purpose"], ["typography.label", "text_look_per_purpose"],
+      ["typography.callToAction", "text_look_per_purpose"], ["typography.endCard", "text_look_per_purpose"], ["typography.animated", "text_look_per_purpose"],
     ]);
   });
 
@@ -88,10 +87,13 @@ describe("every path the profile can hold has one mark", () => {
       if (m.level === "unsupported") expect(m.says, m.path).toMatch(/^SOCIA's editor cannot do this\. .* nothing applies it\.$/s);
     }
     // A partial capability says its limit; one not checked says so.
-    expect(supportOfPath("typography.endCard").says).toMatch(/does part of this.*cannot have a font of its own/s);
-    expect(supportOfPath("typography.headline").says).toMatch(/^The editor does part of this: .*A look can only be picked from the presets\..*No rule sets it from a preference\./s);
-    // Every mark for a capability the editor has only in part says what part is missing.
-    for (const m of schemaSupport().filter((x) => x.level === "editor_only" && x.status === "partial")) expect(m.says.length, m.path).toBeGreaterThan(200);
+    // What the editor cannot do is said with what it can do instead, word for word from the capability map.
+    for (const path of ["typography.headline", "typography.endCard"]) {
+      expect(supportOfPath(path).says, path).toBe(`SOCIA's editor cannot do this. It would need: ${CAPABILITIES.text_look_per_purpose.what} It is kept in the profile and nothing applies it.`);
+    }
+    // A capability the editor has only in part is never named in a mark without what is missing.
+    for (const m of schemaSupport().filter((x) => x.status === "partial" && x.level === "editor_only")) expect(m.says, m.path).toContain((CAPABILITIES[m.capability!] as { limits: string }).limits);
+    expect(supportOfPath("color.grade").says).toMatch(/^The editor does part of this: .*the preview drops it/s);
     expect(supportOfPath("pacing.speedRamps").says).toMatch(/has not been checked/);
     expect(supportOfPath("captions.highlight").says).toMatch(/sets part of this.*key words in the highlight colour/s);
     expect(supportOfPath("typography.outline").says).toBe("Read only as part of the rule for typography.background; it sets nothing by itself.");
@@ -103,12 +105,11 @@ describe("every path the profile can hold has one mark", () => {
     for (const odd of ["constructor", "toString", "hasOwnProperty", "__proto__", "", "typography", "typography.font.family"]) expect(supportOfPath(odd), odd).toMatchObject({ path: odd, level: "not_recorded", capability: null });
     expect(supportOf(null)).toEqual([]);
     expect(supportOf({})).toEqual([]);
-    const marks = supportOf({ typography: { headline: { italic: true }, font: { category: "serif", match: "exact", supportedFontId: "playfair" } }, pacing: { opening: { rhythm: "fast" } }, storytelling: { beats: [{ role: "hook" }] } });
+    const marks = supportOf({ typography: { headline: { italic: true }, font: { category: "serif", match: "exact", supportedFontId: "playfair" } }, pacing: { opening: { rhythm: "fast" } }, storytelling: { structure: "TEST hook, demonstration, result" } });
     expect(marks.map((m) => [m.path, m.level])).toEqual([
-      ["pacing.opening", "editor_only"], ["storytelling.beats", "not_recorded"], ["typography.font", "set_by_rule"], ["typography.headline", "editor_only"],
+      ["pacing.opening", "editor_only"], ["storytelling.structure", "not_recorded"], ["typography.font", "set_by_rule"], ["typography.headline", "unsupported"],
     ]);
-    expect(supportCounts(marks)).toEqual({ set_by_rule: 1, editor_only: 2, unsupported: 0, not_recorded: 1 });
-    expect(supportCounts(supportOf({ typography: { position: { x: 0.5, y: 0.5 } } }))).toEqual({ set_by_rule: 0, editor_only: 0, unsupported: 1, not_recorded: 0 });
+    expect(supportCounts(marks)).toEqual({ set_by_rule: 1, editor_only: 1, unsupported: 1, not_recorded: 1 });
   });
 });
 
@@ -119,28 +120,23 @@ describe("the marks against a real cut", () => {
     expect(done.changes.map((c) => [c.path, c.field, c.to])).toEqual([["typography.font", "style.font", "playfair"]]);
   });
 
-  it("unsupported: a confirmed free position for text wins nothing, is not set, and the cut says the editor cannot", async () => {
-    const { pkg, done } = await onACut({ typography: { position: { x: 0.2, y: 0.3 } } });
-    expect(supportOfPath("typography.position")).toMatchObject({ level: "unsupported", capability: "text_free_position", status: "none" });
-    const d = pkg.decisions.find((x) => x.path === "typography.position")!;
-    expect([d.winner.rank, d.winner.value]).toEqual(["capability_or_security", null]);
-    expect(pkg.constraints.some((c) => c.kind === "unsupported_capability" && c.text.startsWith("typography.position cannot be set"))).toBe(true);
-    expect(done.changes).toEqual([]);
-    expect(done.skipped.map((s) => [s.path, s.reason])).toEqual([["typography.position", "The editor cannot do this."]]);
-    expect(done.edl.style).toEqual(cut().style);
-  });
-
-  it("editor only, in part: a confirmed look for headlines is decided for the brand, and nothing of the cut is changed by it", async () => {
-    const look = { font: { family: "TEST Serif", category: "serif" as const, match: "approximation" as const }, italic: true };
-    const { pkg, done } = await onACut({ typography: { headline: look } });
-    expect(supportOfPath("typography.headline")).toMatchObject({ level: "editor_only", capability: "text_look_per_purpose", status: "partial" });
-    const d = pkg.decisions.find((x) => x.path === "typography.headline")!;
-    expect([d.winner.rank, d.winner.value]).toEqual(["confirmed_preference", look]);
-    // No rule sets a line's preset from it: the opening line, its preset and the cut's style are as they were.
-    expect(done.changes).toEqual([]);
-    expect(done.skipped.map((s) => s.path)).toEqual(["typography.headline"]);
-    expect(done.skipped[0].reason).toMatch(/No editor field is set for this by rule/);
-    expect([done.edl.style, done.edl.text]).toEqual([cut().style, cut().text]);
+  it("unsupported: a confirmed look for headlines or for the end card wins nothing, is not set, and the editing model is told it cannot be", async () => {
+    for (const purpose of ["headline", "endCard"] as const) {
+      const { pkg, done } = await onACut({ typography: { [purpose]: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, color: "#ff0000" } } });
+      const path = `typography.${purpose}`;
+      expect(supportOfPath(path)).toMatchObject({ level: "unsupported", capability: "text_look_per_purpose", status: "none" });
+      const d = pkg.decisions.find((x) => x.path === path)!;
+      expect([d.winner.rank, d.winner.value]).toEqual(["capability_or_security", null]);
+      expect(pkg.constraints.filter((c) => c.kind === "unsupported_capability").map((c) => c.text)).toEqual([`${path} cannot be set: the editor has no text_look_per_purpose (${CAPABILITIES.text_look_per_purpose.what})`]);
+      expect(done.changes).toEqual([]);
+      expect(done.skipped.map((s) => [s.path, s.reason])).toEqual([[path, "The editor cannot do this."]]);
+      expect([done.edl.style, done.edl.text, done.edl.endCard]).toEqual([cut().style, cut().text, cut().endCard]);
+      // What the model is sent: the look is not given to it as something decided for the brand, and it is told the
+      // editor cannot set it.
+      const block = contextBlock(pkg).text;
+      expect(block, purpose).toMatch(new RegExp(`${path.replace(".", "\\.")} cannot be set`));
+      expect(block, purpose).not.toMatch(new RegExp(`${path.replace(".", "\\.")}: \\{`));
+    }
   });
 
   it("editor only: a confirmed pace for the opening third is decided for the brand and no rule sets it", async () => {
@@ -156,19 +152,11 @@ describe("the marks against a real cut", () => {
     expect(done.edl.segments).toEqual(before.segments);
   });
 
-  it("editor only, in part: the end card's look is kept and not set", async () => {
-    const { pkg, done } = await onACut({ typography: { endCard: { case: "upper" } } });
-    expect(supportOfPath("typography.endCard")).toMatchObject({ level: "editor_only", capability: "end_card_style", status: "partial" });
-    expect(pkg.decisions.map((x) => [x.path, x.winner.rank])).toEqual([["typography.endCard", "confirmed_preference"]]);
+  it("not recorded: a confirmed structure is kept, decided, and no rule sets anything from it", async () => {
+    const { pkg, done } = await onACut({ storytelling: { structure: "TEST hook, demonstration, result" } });
+    expect(supportOfPath("storytelling.structure")).toMatchObject({ level: "not_recorded", capability: null });
+    expect(pkg.decisions.find((x) => x.path === "storytelling.structure")!.winner.value).toBe("TEST hook, demonstration, result");
     expect(done.changes).toEqual([]);
-    expect(done.edl.endCard).toEqual(cut().endCard);
-  });
-
-  it("not recorded: a confirmed order of beats is kept, decided, and no rule sets anything from it", async () => {
-    const { pkg, done } = await onACut({ storytelling: { beats: [{ role: "hook" }, { role: "demonstration" }, { role: "result" }] } });
-    expect(supportOfPath("storytelling.beats")).toMatchObject({ level: "not_recorded", capability: null });
-    expect(pkg.decisions.find((x) => x.path === "storytelling.beats")!.winner.value).toEqual([{ role: "hook" }, { role: "demonstration" }, { role: "result" }]);
-    expect(done.changes).toEqual([]);
-    expect(done.skipped.map((s) => s.path)).toEqual(["storytelling.beats"]);
+    expect(done.skipped.map((s) => s.path)).toEqual(["storytelling.structure"]);
   });
 });
