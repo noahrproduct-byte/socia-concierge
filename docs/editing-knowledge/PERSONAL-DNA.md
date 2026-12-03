@@ -350,8 +350,8 @@ Known limits of this part:
 ## A run
 
 `lib/editingDna/run.ts` is the run that studies a brand's sample. It takes what the brand's connections already
-hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. No route calls
-it yet.
+hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. Two routes
+call it, both only for an account the switch is on for (see "Starting and picking up a run").
 
 - There is no job table. The brand's profile row is the run (status, progress, sample, when it started and ended,
   what went wrong) and the brand's video rows are its work list: a video still to read is `pending`.
@@ -406,17 +406,67 @@ total over years must not run into them.
 
 Known limits of this part:
 
-- Nothing calls it: there is no route, no schedule and no screen. It has run only in tests, with a stand-in for the
-  reader.
+- It has run only in tests, with a stand-in for the reader.
 - A pick-up that finds, when it goes to record a file's cost, that it has lost the run still saves the reading on
   the video's row (the file was read), but that one file's cost is then on the row and not on the run's total.
 - The protection against two writers is a write on a known version, not a lock, and the tests run on one
   connection.
 - Only Instagram videos have a file to find. Uploads have no route yet.
 
+## Starting and picking up a run
+
+Two routes, and one schedule. Nothing in the product's screens links to either route yet.
+
+| What | Where | Who |
+| --- | --- | --- |
+| How a brand's study stands, and starting it | `app/api/editing-dna/run` (GET, POST) | The brand's owner and Admins, signed in, for an account the switch is on for |
+| Picking waiting runs up | `app/api/jobs/editing-dna` | The scheduler only (the cron secret) |
+| The schedule, every two minutes | `supabase/editing-dna-cron.sql` | Run by Noah, not yet |
+
+The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the master setting on the server and the
+brand's owner on the account list. On production today the master setting is off and the list is empty, so:
+
+- `app/api/editing-dna/run` answers 404, "Not found.", to everyone, signed in or not allowed alike. For an account
+  that is switched on, a Member is refused (403); the owner and Admins may see the study and start it.
+- `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
+
+With the switch on:
+
+- Starting a run reads no file. It lists the brand's videos to study from the Instagram media SOCIA already holds,
+  then asks the job to pick the run up. A person may start one six times an hour at most.
+- The job picks up at most three waiting runs a call, within 240 seconds, and does not begin one with less than a
+  minute left. A run is waiting when it is queued, or running and not heard from for 280 seconds.
+- The switch is asked again for every brand at every pick-up, before anything of that brand is read. A brand whose
+  account is no longer switched on, or is paused by a plan change, has its run stopped, saying so, with what it
+  read kept. A switch that cannot be read counts as off.
+- One brand's trouble is that brand's alone: it is recorded and the next brand is picked up.
+- What a person is shown (`lib/editingDna/runView.ts`) is the stored progress in words: the eight steps with their
+  counts and notes, when the run started and ended, why it stopped if it did, and how many videos were looked at
+  and chosen. It adds no number of its own and leaves out what the run cost.
+
+Before this is switched on for any account, in this order:
+
+1. `supabase/editing-dna.sql` run on production (the two tables). Until then a start fails with "couldn't start"
+   and the job finds no runs.
+2. This change deployed, so the job's route ships the reading tool (`next.config.mjs`).
+3. `supabase/editing-dna-cron.sql` run, with the cron secret filled in.
+4. The privacy policy read against what is now kept: per-video measurements of a brand's own Reels, kept with the
+   brand and deleted with it. No new service and no new permission is used.
+5. One real Reel read, to learn whether Instagram's files pass the reader's layout check at all.
+
+Known limits of this part:
+
+- Neither route has been called on a deployed server, and the job has never run on a schedule. Whether the reading
+  tool is shipped with the job's route can only be seen on a deployment.
+- No screen calls the start route or shows the progress.
+- If the master setting is turned off while runs are under way, they stay as they are, waiting, until it is on
+  again: the job reads nothing while it is off, so it does not stop them either.
+- The job reads only Instagram. A brand with no Instagram connected gets a run that ends at once, saying there are
+  no videos to study.
+
 ## Not built yet
 
-The route and schedule that start and pick up a run, anything a model describes or interprets,
+A screen that starts a run and shows its progress, anything a model describes or interprets,
 pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
 the screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

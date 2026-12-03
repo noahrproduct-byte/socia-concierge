@@ -199,15 +199,33 @@ async function sampleRows(ctx: BrandCtx, chosen: Chosen): Promise<StoreResult<{ 
  * written as failed with the reason, what it cost is added to the profile's
  * total, and what it read is kept. Works even when the rows cannot be read.
  */
-async function close(ctx: BrandCtx, run: Hold, now: Date, why: "start" | "long"): Promise<StoreResult<{ profile: DnaProfile | null; status: ProfileStatus; rows: DnaVideo[] }>> {
+async function close(ctx: BrandCtx, run: Hold, now: Date, why: "start" | "long" | { reason: string }): Promise<StoreResult<{ profile: DnaProfile | null; status: ProfileStatus; rows: DnaVideo[] }>> {
   const p = run.profile;
   const progress = p.progress ?? freshProgress(iso(now));
-  const got = why === "long" ? await sampleRows(ctx, chosenOf(p)) : null;
+  const got = why === "start" ? null : await sampleRows(ctx, chosenOf(p));
   const rows = got?.ok ? got.data.rows : [];
   const status: ProfileStatus = rows.some(wasRead) ? "partial" : "failed";
-  const ended = await run.end(progress, status, now, { error: why === "start" ? RUN_NOTES.startStopped : RUN_NOTES.stopped, failedStep: openStep(progress) });
+  const error = why === "start" ? RUN_NOTES.startStopped : why === "long" ? RUN_NOTES.stopped : why.reason.trim().slice(0, 300) || RUN_NOTES.stopped;
+  const ended = await run.end(progress, status, now, { error, failedStep: openStep(progress) });
   if (!ended.ok) return ended;
   return { ok: true, data: { profile: ended.data, status, rows } };
+}
+
+/**
+ * Stops the brand's run for a stated reason (the account is no longer switched
+ * on, say): the step it was in is written as failed with that reason, what it
+ * cost is added to the profile's total, and what it read is kept. A run
+ * someone is working on right now is left to them (`held`); there being no run
+ * under way is not an error.
+ */
+export async function stopRun(ctx: BrandCtx, reason: string, now: Date = new Date()): Promise<StoreResult<{ stopped: boolean; why?: "no_run" | "held"; status?: ProfileStatus }>> {
+  const got = await getProfile(ctx);
+  if (!got.ok) return got;
+  if (!got.data || !underWay(got.data)) return { ok: true, data: { stopped: false, why: "no_run" } };
+  if (held(got.data, now)) return { ok: true, data: { stopped: false, why: "held" } };
+  const closed = await close(ctx, holding(ctx, got.data), now, { reason });
+  if (!closed.ok) return closed;
+  return closed.data.profile ? { ok: true, data: { stopped: true, status: closed.data.status } } : { ok: true, data: { stopped: false, why: "held" } };
 }
 
 export type StartResult =

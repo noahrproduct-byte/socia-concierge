@@ -56,6 +56,8 @@ const nextConfig = {
     // Reading the account's own Reels (lib/intel/reelRead.ts) and its video style (lib/videoStyleLoad.ts).
     "/api/understand": ["./node_modules/ffmpeg-static/ffmpeg"],
     "/api/video-style": ["./node_modules/ffmpeg-static/ffmpeg"],
+    // Personal Editing DNA's scheduled job reads a brand's own Reels (lib/editingDna/readFile.ts).
+    "/api/jobs/editing-dna": ["./node_modules/ffmpeg-static/ffmpeg"],
     // Stabilization (lib/studioClips/stabilize.ts) runs ffmpeg's vidstab on the clip.
     "/api/studio/clips/[id]/stabilize": ["./node_modules/ffmpeg-static/ffmpeg"],
   },

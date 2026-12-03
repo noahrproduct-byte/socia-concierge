@@ -1,0 +1,71 @@
+// The scheduled job's door (app/api/jobs/editing-dna): who may call it, and that with the master switch off it
+// does nothing at all. What it does once inside is tested on the database (supabase/tests/editingDnaJob.test.ts).
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = { svc: {} as object | null };
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => state.svc }));
+const work: Promise<unknown>[] = [];
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<unknown>) => { work.push(fn()); } }));
+const pickUpRuns = vi.fn(async (..._a: unknown[]) => [] as unknown[]);
+vi.mock("@/lib/editingDna/runJob", () => ({ pickUpRuns: (...a: unknown[]) => pickUpRuns(...a) }));
+const runDeps = vi.fn((svc: unknown) => ({ svc }));
+vi.mock("@/lib/editingDna/runDeps", () => ({ runDeps: (svc: unknown) => runDeps(svc) }));
+
+const { GET, POST } = await import("./route");
+const call = (auth?: string, method: "GET" | "POST" = "POST") => (method === "GET" ? GET : POST)(new Request("https://sociaos.com/api/jobs/editing-dna", { method, headers: auth ? { authorization: auth } : {} }));
+
+beforeEach(() => {
+  state.svc = {};
+  work.length = 0;
+  pickUpRuns.mockClear();
+  runDeps.mockClear();
+  process.env.CRON_SECRET = "test-cron-secret";
+  process.env.EDITING_KNOWLEDGE = "1";
+});
+
+describe("the job's door", () => {
+  it("opens only to the scheduler's secret", async () => {
+    for (const auth of [undefined, "Bearer wrong", "test-cron-secret", "Bearer ", "Basic test-cron-secret"]) {
+      for (const method of ["GET", "POST"] as const) expect((await call(auth, method)).status, `${method} ${auth}`).toBe(401);
+    }
+    delete process.env.CRON_SECRET;
+    expect((await call("Bearer test-cron-secret")).status).toBe(401);
+    expect(pickUpRuns).not.toHaveBeenCalled();
+    expect(runDeps).not.toHaveBeenCalled();
+  });
+
+  it("with the master switch off it does nothing at all: no table is read and no run is picked up", async () => {
+    for (const value of [undefined, "0", "true", " "]) {
+      if (value === undefined) delete process.env.EDITING_KNOWLEDGE; else process.env.EDITING_KNOWLEDGE = value;
+      const res = await call("Bearer test-cron-secret");
+      expect([res.status, await res.json()], String(value)).toEqual([200, { off: true }]);
+    }
+    expect(work).toEqual([]);
+    expect(pickUpRuns).not.toHaveBeenCalled();
+    expect(runDeps).not.toHaveBeenCalled();
+  });
+
+  it("with it on, answers at once and picks the waiting runs up afterwards, with the server's own access", async () => {
+    for (const method of ["GET", "POST"] as const) {
+      const res = await call("Bearer test-cron-secret", method);
+      expect([res.status, await res.json()]).toEqual([202, { started: true }]);
+    }
+    await Promise.all(work);
+    expect(pickUpRuns).toHaveBeenCalledTimes(2);
+    expect(runDeps).toHaveBeenCalledWith(state.svc);
+  });
+
+  it("without server access it says so and does nothing", async () => {
+    state.svc = null;
+    expect((await call("Bearer test-cron-secret")).status).toBe(503);
+    expect(pickUpRuns).not.toHaveBeenCalled();
+  });
+
+  it("a pick-up that throws is caught: the scheduler is not answered with a crash", async () => {
+    pickUpRuns.mockRejectedValueOnce(new Error("TEST the database went away"));
+    const res = await call("Bearer test-cron-secret");
+    expect(res.status).toBe(202);
+    await expect(Promise.all(work)).resolves.toBeDefined();
+  });
+});
