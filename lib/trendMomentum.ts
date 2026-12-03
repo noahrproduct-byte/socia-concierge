@@ -17,9 +17,9 @@ export const STATUS_LABEL: Record<TrendStatus, string> = { emerging: "Emerging",
 /** What each status means, for the chip's title. */
 export const STATUS_MEANS: Record<TrendStatus, string> = {
   emerging: "Posted in the last 3 days and already ahead of its creator's usual, gaining faster, or using a hook or topic only just appearing in your niche.",
-  rising: "Gaining views faster than before, or a hook or topic more accounts in your niche used this week than last.",
+  rising: "Gaining views faster than before, or a hook or topic more of the niche accounts SOCIA reads for you used this week than last.",
   trending: "Well past its creator's usual this week.",
-  saturated: "Many accounts in your niche used this hook or topic this week and most did no better than usual.",
+  saturated: "Many of the niche accounts SOCIA reads for you used this hook or topic this week and most did no better than usual.",
   declining: "Still gaining views, but more slowly than before.",
 };
 /** Order in Trending: early first. */
@@ -209,8 +209,8 @@ export function trendRead(r: MomentumReel, obs: Observation[], patterns: Map<str
   if (pat) {
     const before = pat.creatorsBefore == null ? "" : `, ${pat.creatorsBefore === 0 ? "none" : pat.creatorsBefore} the week before`;
     lines.push({ kind: "pattern", text: pat.kind === "hook"
-      ? `${pat.creatorsNow} accounts in your niche used the "${pat.label}" hook in the last 7 days${before}`
-      : `${pat.creatorsNow} accounts in your niche posted about ${pat.label} in the last 7 days${before}` });
+      ? `${pat.creatorsNow} niche accounts SOCIA reads for you used the "${pat.label}" hook in the last 7 days${before}`
+      : `${pat.creatorsNow} niche accounts SOCIA reads for you posted about ${pat.label} in the last 7 days${before}` });
     if (status === "saturated" && pat.medianMult != null) lines.push({ kind: "patternResult", text: `Their Reels did ${times(pat.medianMult)} their usual on the median` });
   }
   const restsOn: (typeof lines)[number]["kind"][] =

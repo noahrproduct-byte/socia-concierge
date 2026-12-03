@@ -8,7 +8,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { igPosts } from "@/lib/trendSignalsLoad";
 import { isViralFor, provenReels, rankTrendingReels, type TrendAccount } from "@/lib/trendSignals";
-import type { IgCompetitor, IgCompetitorPost } from "@/lib/igCompetitorData";
+import { POSTS_READ, type IgCompetitor, type IgCompetitorPost } from "@/lib/igCompetitorData";
 import { feedScore, type FeedReel } from "@/lib/discoverFeed";
 import { isOwnAccount, type OwnAccounts } from "@/lib/ownAccounts";
 import { reelKey } from "@/lib/discoverStyle";
@@ -50,7 +50,11 @@ export function poolFromRows(rows: SnapRow[], now: Date): FeedReel[] {
 }
 
 /** The niche Trending's pool: every recent Reel SOCIA holds, and every reading of each one. */
-export type RecentPool = { reels: FeedReel[]; obs: Map<string, Observation[]> };
+/**
+ * `covered`: for each account, the time from which SOCIA's latest read holds every post it made (0 when the read
+ * holds all of its posts). Hook counts compare weeks only across accounts read that far back (lib/trendNiche.ts).
+ */
+export type RecentPool = { reels: FeedReel[]; obs: Map<string, Observation[]>; covered: Map<string, number> };
 
 /**
  * The recent pool from saved rows: each account's latest read gives its Reels of the last RECENT_DAYS with their
@@ -74,6 +78,12 @@ export function recentFromRows(rows: SnapRow[], kept: Map<string, Observation[]>
     }
   }
   for (const list of obs.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const covered = new Map<string, number>();
+  for (const [k, r] of latest) {
+    const media = Array.isArray(r.media) ? r.media : [];
+    const times = media.map((m) => (m?.timestamp ? Date.parse(m.timestamp) : NaN)).filter(Number.isFinite);
+    covered.set(k, media.length < POSTS_READ ? 0 : times.length ? Math.min(...times) : Number.POSITIVE_INFINITY);
+  }
   const cutoff = now.getTime() - RECENT_DAYS * 86_400_000;
   const accounts: TrendAccount[] = [...latest.values()].map((r) => ({
     platform: "instagram", name: r.display_name || `@${r.handle}`, handle: r.handle, avatar: r.profile_picture,
@@ -82,7 +92,7 @@ export function recentFromRows(rows: SnapRow[], kept: Map<string, Observation[]>
   const recent = rankTrendingReels(accounts, [], now).filter((r) => r.publishedAt && Date.parse(r.publishedAt) >= cutoff);
   const reels = provenReels(recent, { max: RECENT_MAX, perAccount: 30, fill: true })
     .map((r, i): FeedReel => ({ ...r, source: "trending", id: `N${i + 1}` }));
-  return { reels, obs };
+  return { reels, obs, covered };
 }
 
 let rowsInFlight: { at: number; rows: Promise<SnapRow[]> } | null = null;
@@ -111,7 +121,7 @@ async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createService
 export async function recentPool(now = new Date()): Promise<RecentPool> {
   if (cachedRecent && now.getTime() - cachedRecent.at < TTL_MS) return cachedRecent.pool;
   const svc = createServiceClient();
-  if (!svc) return { reels: [], obs: new Map() };
+  if (!svc) return { reels: [], obs: new Map(), covered: new Map() };
   try {
     const [rows, kept] = await Promise.all([snapshotRows(svc, now), recentObservations(now)]);
     const pool = recentFromRows(rows, kept, now);
@@ -119,7 +129,7 @@ export async function recentPool(now = new Date()): Promise<RecentPool> {
     return pool;
   } catch (e) {
     console.error("[discover/trending] recent pool unreadable:", (e as Error)?.message ?? e);
-    return cachedRecent?.pool ?? { reels: [], obs: new Map() };
+    return cachedRecent?.pool ?? { reels: [], obs: new Map(), covered: new Map() };
   }
 }
 

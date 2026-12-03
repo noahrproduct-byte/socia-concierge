@@ -93,26 +93,25 @@ const accountOf = (r: Pick<FeedReel, "accountHandle" | "accountName">) => (r.acc
 
 const ageDays = (r: FeedReel, now: Date) => (now.getTime() - Date.parse(r.publishedAt!)) / 86_400_000;
 
-/**
- * Recent enough to be judged: posted in the last two weeks (last week's are needed to compare how many accounts
- * used a hook then and now), or older with readings (growth may bring it back). Pure.
- */
+/** Recent enough to be judged: posted in the window, or older with readings (growth may bring it back). Pure. */
 function inReach(r: FeedReel, obs: Map<string, Observation[]>, now: Date): boolean {
   if (r.views == null || r.views < MIN_VIEWS || !r.publishedAt) return false;
-  const age = ageDays(r, now);
-  return age <= 2 * WINDOW_DAYS || (obs.get(keyOf(r))?.length ?? 0) >= 3;
+  return ageDays(r, now) <= WINDOW_DAYS || (obs.get(keyOf(r))?.length ?? 0) >= 3;
 }
 
-export type NicheInput = { store: TrendNicheStore | null; profile: string; terms: string[]; nicheHandles: Set<string> };
+/**
+ * `covered`: per account, the time from which SOCIA's latest read holds every post (lib/discoverTrending.ts).
+ * Without it no hook or topic is counted.
+ */
+export type NicheInput = { store: TrendNicheStore | null; profile: string; terms: string[]; nicheHandles: Set<string>; covered?: Map<string, number> };
 
-/** The next Reels to judge: in reach, from the niche's accounts or naming its words, not judged yet; this week's first. Pure. */
+/** The next Reels to judge: in reach, from the niche's accounts or naming its words, not judged yet; newest first. Pure. */
 export function toJudge(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date, max = NICHE_PER_CALL): FeedReel[] {
   return pool
     .filter((r) => inReach(r, obs, now) && !judgmentOf(n.store, n.profile, r, now))
     .map((r) => ({ r, own: n.nicheHandles.has(accountOf(r)) }))
     .filter((x) => x.own || namesNiche(x.r, n.terms))
-    .map((x) => ({ ...x, thisWeek: ageDays(x.r, now) <= WINDOW_DAYS }))
-    .sort((a, b) => Number(b.thisWeek) - Number(a.thisWeek) || Number(b.own) - Number(a.own) || Date.parse(b.r.publishedAt!) - Date.parse(a.r.publishedAt!))
+    .sort((a, b) => Number(b.own) - Number(a.own) || Date.parse(b.r.publishedAt!) - Date.parse(a.r.publishedAt!))
     .slice(0, max)
     .map((x) => x.r);
 }
@@ -123,14 +122,12 @@ export function toJudge(pool: FeedReel[], obs: Map<string, Observation[]>, n: Ni
  */
 export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date): { reels: (FeedReel & { trend: TrendInfo })[]; waiting: number } {
   const inNiche = pool.map((r) => ({ r, j: judgmentOf(n.store, n.profile, r, now) })).filter((x): x is { r: FeedReel; j: NicheJudgment } => x.j?.niche === true);
-  // Hooks and topics are counted across the niche only: judged Reels and the niche's own accounts.
-  const counted = new Map<string, FeedReel>();
-  for (const r of pool) if (n.nicheHandles.has(accountOf(r))) counted.set(keyOf(r), r);
-  for (const x of inNiche) counted.set(keyOf(x.r), x.r);
-  // Last week can be compared with this one only when every candidate Reel of last week has been checked.
+  // Hooks and topics are counted only across the niche accounts SOCIA reads for this brand whose every post of the
+  // last two weeks SOCIA holds: each of their Reels, whatever its views, so this week and last are both complete.
+  const since = now.getTime() - 2 * WINDOW_DAYS * 86_400_000;
+  const counted = pool.filter((r) => { const a = accountOf(r); return n.nicheHandles.has(a) && (n.covered?.get(a) ?? Number.POSITIVE_INFINITY) <= since; });
   const unjudged = toJudge(pool, obs, n, now, Number.MAX_SAFE_INTEGER);
-  const beforeKnown = !unjudged.some((r) => { const a = ageDays(r, now); return a > WINDOW_DAYS && a <= 2 * WINDOW_DAYS; });
-  const patterns = patternsOf([...counted.values()], now, beforeKnown);
+  const patterns = patternsOf(counted, now);
   const read = inNiche
     .map(({ r, j }) => ({ r, j, trend: trendRead(r, obs.get(keyOf(r)) ?? [], patterns, now) }))
     .filter((x): x is { r: FeedReel; j: NicheJudgment; trend: NonNullable<typeof x.trend> } => x.trend != null);
@@ -219,7 +216,8 @@ export function judgmentsFrom(raw: unknown, reels: FeedReel[], now: Date): Recor
     const yes = o.in_niche && why.length > 0;
     out[keyOf(r)] = { niche: yes, why: yes ? why : "", adapt: yes ? clean(o.adapt, 200) : "", at: now.toISOString() };
   }
-  if (list.length) for (const r of reels) out[keyOf(r)] ??= { niche: false, why: "", adapt: "", at: now.toISOString() };
+  // Only when the reply answered by our ids at all: a malformed reply hides nothing.
+  if (Object.keys(out).length) for (const r of reels) out[keyOf(r)] ??= { niche: false, why: "", adapt: "", at: now.toISOString() };
   return out;
 }
 

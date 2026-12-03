@@ -76,7 +76,8 @@ function allMetrics(r: FeedReel): string {
 }
 
 /**
- * Trending's lines on a card: the status, then what SOCIA counted from Instagram's numbers, then, set apart and
+ * Trending's lines on a card: the status, then what SOCIA counted (Instagram's numbers, its readings, the niche
+ * accounts it reads), then, set apart and
  * labelled, SOCIA's read of the caption (why it fits the niche, a version for this business).
  */
 function TrendLines({ r }: { r: FeedReel }) {
@@ -87,7 +88,7 @@ function TrendLines({ r }: { r: FeedReel }) {
       <span className={`rf-status is-${t.status}`}>{STATUS_LABEL[t.status]}</span>
       {t.evidence[0] && (
         <div className="rf-group">
-          <small className="rf-src">From Instagram&apos;s numbers</small>
+          <small className="rf-src">What SOCIA counted</small>
           <p className="rf-why">{t.evidence[0]}</p>
         </div>
       )}
@@ -101,7 +102,7 @@ function TrendLines({ r }: { r: FeedReel }) {
       <details className="rf-more-why">
         <summary>How SOCIA knows</summary>
         <p className="rf-src"><b>{STATUS_LABEL[t.status]}:</b> {STATUS_MEANS[t.status]}</p>
-        <p className="rf-src">Counted from Instagram&apos;s numbers and SOCIA&apos;s earlier readings of this Reel:</p>
+        <p className="rf-src">Counted from Instagram&apos;s numbers, SOCIA&apos;s earlier readings of this Reel and the niche accounts SOCIA reads for you:</p>
         <ul>{t.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
         <p className="rf-src">&ldquo;Fits your niche&rdquo; and &ldquo;Your version&rdquo; are SOCIA&apos;s read of the caption and account, not of the video.</p>
       </details>

@@ -359,7 +359,7 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   const nicheIn = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
     nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
   const recentForBrand = trendingFor(recent.reels, { mine });
-  const trendRanked = rankNiche(recentForBrand, recent.obs, nicheIn, now);
+  const trendRanked = rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now);
   const trendingFirst = feedPage(trendRanked.reels, 0);
   // The background read checks Reels against the niche only when it can: the AI is set up and the owner's
   // monthly AI allowance isn't used up. Only then does the page say it is checking.

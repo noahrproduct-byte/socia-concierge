@@ -41,7 +41,7 @@ export async function GET(req: Request) {
   const n = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
     nicheHandlesFrom(handles.tracked, [...handles.suggested, ...Object.keys(memory?.nicheFound ?? {})], memory, now));
   const pool = await recentPool(now);
-  const ranked = rankNiche(trendingFor(pool.reels, { mine: own }), pool.obs, n, now);
+  const ranked = rankNiche(trendingFor(pool.reels, { mine: own }), pool.obs, { ...n, covered: pool.covered }, now);
   const page = feedPage(ranked.reels, offset);
   const reels = page.reels.map((r) => { const t = r.video && isPlatformMediaUrl(r.video) ? signRefUrl(user.id, r.video) : null; return t ? { ...r, refToken: t } : r; });
   return NextResponse.json({ reels, next: page.next });

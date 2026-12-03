@@ -33,7 +33,7 @@ const WORDS: Record<Niche, { handle: string; lines: string[]; hook: string; why:
 const OFF = ["Celebrity red carpet moment", "Crypto bot made me rich", "Cat reacts to cucumber"];
 
 /** One business's made-up pool, readings and verdicts: in-niche Reels at each stage, old viral ones, unrelated viral ones. */
-function fixture(niche: Niche, now: number): { pool: FeedReel[]; obs: Map<string, Observation[]>; store: TrendNicheStore } {
+function fixture(niche: Niche, now: number): { pool: FeedReel[]; obs: Map<string, Observation[]>; nicheHandles: Set<string>; store: TrendNicheStore } {
   const w = WORDS[niche];
   const reels: FeedReel[] = [];
   const obs = new Map<string, Observation[]>();
@@ -59,7 +59,9 @@ function fixture(niche: Niche, now: number): { pool: FeedReel[]; obs: Map<string
   add(`${niche}Old0006`, h(5), w.lines[5], 24, 2_400_000, 14, "POV", true);
   add(`${niche}Tiny007`, h(6), w.lines[0], 1, 1_200, 2, w.hook, true);
   OFF.forEach((t, k) => add(`${niche}Off00${k}8`, `viral_${k}`, t, 1, 3_000_000 + k * 400_000, 9 + k, "POV", false));
-  return { pool: reels, obs, store: { v: NICHE_VERSION, profile: niche, terms: [], termsAt: at, reels: judged } };
+  // Every in-niche account counts as one SOCIA reads for this business, read back further than two weeks.
+  const nicheHandles = new Set(reels.filter((r) => judged[r.id]?.niche).map((r) => r.accountHandle!.toLowerCase()));
+  return { pool: reels, obs, nicheHandles, store: { v: NICHE_VERSION, profile: niche, terms: [], termsAt: at, reels: judged } };
 }
 
 export default function FeedLab() {
@@ -67,7 +69,7 @@ export default function FeedLab() {
   const now = useMemo(() => Date.now(), []);
   const trending = useMemo(() => {
     const f = fixture(niche, now);
-    return rankNiche(f.pool, f.obs, { store: f.store, profile: niche, terms: [], nicheHandles: new Set() }, new Date(now)).reels;
+    return rankNiche(f.pool, f.obs, { store: f.store, profile: niche, terms: [], nicheHandles: f.nicheHandles, covered: new Map([...f.nicheHandles].map((h) => [h, 0])) }, new Date(now)).reels;
   }, [niche, now]);
   useEffect(() => {
     const real = window.fetch.bind(window);

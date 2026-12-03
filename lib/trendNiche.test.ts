@@ -108,33 +108,40 @@ describe("Late trends stay few", () => {
     const early = reel("fresh", "Pizza in 90 seconds", { multiplier: 3 });
     const all = [...sat, early];
     const store = withJudgments(null, "p", Object.fromEntries(all.map((r) => [code(r), yes()])));
-    const out = rankNiche(all, new Map(), { store, profile: "p", terms: [], nicheHandles: new Set() }, NOW);
+    const handles = new Set(sat.map((r) => r.accountHandle!));
+    const out = rankNiche(all, new Map(), { store, profile: "p", terms: [], nicheHandles: handles, covered: new Map([...handles].map((h) => [h, 0])) }, NOW);
     expect(out.reels.map((r) => r.trend.status)).toEqual(["emerging", "saturated"]);
-    expect(out.reels[1].trend.evidence[0]).toMatch(/6 accounts in your niche used the "Before and after" hook/);
+    expect(out.reels[1].trend.evidence[0]).toMatch(/6 niche accounts SOCIA reads for you used the "Before and after" hook/);
   });
 });
 
-describe("Review round 1: last week must be checked before it's compared", () => {
-  it("drops the week-before count while last week's Reels in reach are unchecked, and judges this week's first", () => {
-    const now7 = (d: number) => new Date(NOW.getTime() - d * DAY).toISOString();
-    const fresh = ["a", "b", "c"].map((h) => reel(h, `Pizza POV ${h}`, { publishedAt: now7(2), multiplier: 1.6, structures: ["POV"] }));
-    const lastWeek = ["a", "b", "c"].map((h) => reel(h, `Pizza POV old ${h}`, { publishedAt: now7(10), multiplier: 1, structures: ["POV"] }));
-    const store = withJudgments(null, "p", Object.fromEntries(fresh.map((r) => [code(r), yes()])));
-    const input = { store, profile: "p", terms: ["pizza"], nicheHandles: new Set<string>() };
-    const out = rankNiche([...fresh, ...lastWeek], new Map(), input, NOW);
-    expect(out.reels.every((r) => !/week before/.test(r.trend.evidence.join(" ")))).toBe(true);
-    expect(out.waiting).toBe(3);
-    // Once last week is checked, it is counted: these accounts used it then too, so it isn't new.
-    const all = withJudgments(store, "p", Object.fromEntries(lastWeek.map((r) => [code(r), yes()])));
-    const after = rankNiche([...fresh, ...lastWeek], new Map(), { ...input, store: all }, NOW);
-    expect(after.reels.some((r) => /3 the week before/.test(r.trend.evidence.join(" ")))).toBe(true);
-    const order = toJudge([...lastWeek, fresh[0]], new Map(), { ...input, store: null }, NOW);
-    expect(order[0].url).toBe(fresh[0].url);
+describe("Review round 2: hooks are counted only where SOCIA sees both weeks whole", () => {
+  const d = (k: number) => new Date(NOW.getTime() - k * DAY).toISOString();
+  const fresh = ["a", "b", "c"].map((h) => reel(h, `Pizza POV ${h}`, { publishedAt: d(2), multiplier: 1.2, views: 20_000, structures: ["POV"] }));
+  const lastWeek = ["a", "b", "c"].map((h) => reel(h, `Pizza POV old ${h}`, { publishedAt: d(10), multiplier: 1, views: 4_000, structures: ["POV"] }));
+  const store = withJudgments(null, "p", Object.fromEntries(fresh.map((r) => [code(r), yes()])));
+  const handles = new Set(["a", "b", "c"]);
+  it("counts last week's low-view Reels of fully read niche accounts, so the comparison is true", () => {
+    const out = rankNiche([...fresh, ...lastWeek], new Map(), { store, profile: "p", terms: [], nicheHandles: handles, covered: new Map([["a", 0], ["b", 0], ["c", 0]]) }, NOW);
+    expect(out.reels).toEqual([]);
+    const hookOnly = rankNiche(fresh, new Map(), { store, profile: "p", terms: [], nicheHandles: handles, covered: new Map([["a", 0], ["b", 0], ["c", 0]]) }, NOW);
+    expect(hookOnly.reels.map((r) => r.trend.evidence[0])).toContain('3 niche accounts SOCIA reads for you used the "POV" hook in the last 7 days, none the week before');
   });
-  it("counts a Reel the model left out as not in the niche", () => {
+  it("never counts accounts SOCIA doesn't read for the brand, or reads only part of the last two weeks", () => {
+    const untracked = rankNiche([...fresh, ...lastWeek], new Map(), { store, profile: "p", terms: ["pizza"], nicheHandles: new Set(), covered: new Map() }, NOW);
+    expect(untracked.reels).toEqual([]);
+    const short = rankNiche(fresh, new Map(), { store, profile: "p", terms: [], nicheHandles: handles, covered: new Map([["a", NOW.getTime() - 3 * DAY], ["b", 0], ["c", 0]]) }, NOW);
+    // Only b and c are read back two weeks: the count covers them alone.
+    expect(short.reels.flatMap((r) => r.trend.evidence).filter((e) => /hook/.test(e)).every((e) => e.startsWith("2 niche accounts"))).toBe(true);
+  });
+  it("judges this week's Reels only", () => {
+    expect(toJudge([...lastWeek.map((r) => ({ ...r, views: 9000 })), fresh[0]], new Map(), { store: null, profile: "p", terms: ["pizza"], nicheHandles: new Set() }, NOW).map((r) => r.url)).toEqual([fresh[0].url]);
+  });
+  it("counts a Reel the model left out as not in the niche, but a reply with no ids it knows hides nothing", () => {
     const list = [reel("a", "A"), reel("b", "B")];
     const got = judgmentsFrom({ reels: [{ id: "T1", in_niche: true, why: "Pizza", adapt: "x" }] }, list, NOW);
     expect(got[code(list[1])].niche).toBe(false);
+    expect(judgmentsFrom({ reels: [{ id: "1", in_niche: true, why: "Pizza", adapt: "x" }] }, list, NOW)).toEqual({});
     expect(judgmentsFrom(null, list, NOW)).toEqual({});
   });
 });

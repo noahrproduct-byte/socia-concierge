@@ -74,7 +74,7 @@ describe("A Reel's place in its life", () => {
     const rs = Array.from({ length: 5 }, (_, k) => reel({ accountHandle: `s${k}`, structures: ["Before and after"], multiplier: 0.9, publishedAt: ago(24 + k * 12) }));
     const r = trendRead(rs[0], [], patternsOf(rs, NOW), NOW)!;
     expect(r.status).toBe("saturated");
-    expect(r.evidence[0]).toMatch(/^5 accounts in your niche used the "Before and after" hook in the last 7 days, none the week before/);
+    expect(r.evidence[0]).toMatch(/^5 niche accounts SOCIA reads for you used the "Before and after" hook in the last 7 days, none the week before/);
     expect(r.evidence[1]).toBe("Their Reels did 0.9× their usual on the median");
   });
   it("puts early Reels first: Emerging, Rising, Trending, then Saturated and Declining", () => {
