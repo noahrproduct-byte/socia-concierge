@@ -8,6 +8,8 @@ import type { Edl } from "@/lib/studioClips/types";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
 import { handOverCut } from "@/lib/studioClips/cutMeter";
+import { createServiceClient } from "@/lib/supabase/service";
+import { noteEdit } from "@/lib/editingDna/feedbackStore";
 
 export const runtime = "nodejs";
 
@@ -61,7 +63,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (denied) return denied;
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
     if (!handed.ok) return handed.res;
-    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl);
+    // What the person changed by hand is kept as evidence for the brand's editing style (lib/editingDna/feedbackStore.ts),
+    // only on an account Personal Editing DNA is switched on for. It never fails or changes the save, makes no server
+    // access with the server's setting off, and keeps the save waiting 1.5 seconds at most.
+    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl, (saved) =>
+      noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, viewerId: ctx.viewerId, buildId: id, ...saved }));
     return NextResponse.json(build);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

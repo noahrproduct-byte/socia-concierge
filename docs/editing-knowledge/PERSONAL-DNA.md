@@ -184,6 +184,11 @@ and is safe to run again over itself. It is written for a database that has neve
 drafts lived only on this change's branch and its in-memory test databases, and none was applied anywhere. It is not needed on production until a later change reads these tables; nothing on main
 reads them yet.
 
+`supabase/editing-dna-feedback.sql` after `editing-dna.sql` and `studio.sql`. It adds one table
+(`editing_dna_feedback`) and nothing else. Until it is run nothing is recorded and nothing breaks: a save of a cut
+never waits on, or fails because of, that table. Not to be run until Personal Editing DNA is switched on for an
+account.
+
 ## Choosing what to study
 
 `lib/editingDna/sampling.ts` chooses about fifteen of a brand's videos, never more than twenty. In this order,
@@ -671,7 +676,8 @@ content format, contradictory examples, customer feedback, analysis reliability)
 number of examples and the contradicting videos are in every pattern; recency is shown; reliability is handled by
 leaving a video whose picture was not scanned to its end out of every measure of pace (its length still counts).
 Content format is considered by working the same patterns out for each kind of video (the next section).
-Customer feedback is not considered yet.
+Customer feedback is not considered yet: what a person changes by hand is recorded (see "What a person changes
+by hand, kept as evidence") and nothing reads it.
 
 ## Patterns by kind of video
 
@@ -1037,10 +1043,50 @@ Not done here: no confirmed preference sets anything the Phase 2 rules did not a
 "What a profile can hold"); the editor's own screens do not say which system governed a cut; an edit made by hand
 in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
 
+## What a person changes by hand, kept as evidence
+
+Brief section 25: "Record meaningful customer feedback that can support future learning... A single manual change
+does not necessarily represent a permanent preference... Do not implement uncontrolled automatic preference
+changes."
+
+When a person saves a cut by hand in the editor (`PATCH app/api/studio/builds/[id]`), SOCIA keeps what they
+changed on that cut (`lib/editingDna/feedback.ts`, `feedbackStore.ts`, table `editing_dna_feedback`). Only for a
+brand whose account Personal Editing DNA is switched on for: with the server's setting off, which is every account
+today, nothing is read or written.
+
+- **What is compared is a fixed list of fourteen things the editor has a setting for:** the font, the captions'
+  font, the text background, the brand colour, the caption style, position, size, highlight colour and the way
+  captions come in, whether captions are shown, the transitions (counted by kind), the opening shot, the cut's
+  length and its number of shots. Anything else a person changes is not recorded, and is not said to be unchanged.
+- **What is kept is the net change on one cut:** the thing's state before the person's first change to it and its
+  state now, as the editor holds them, with how many saves moved it, who made the cut (SOCIA, or the person's own
+  edit), which making of the cut it was (a cut SOCIA made again starts a new record; the earlier one stays) and who
+  changed it. A thing put back where it started has no record: in the end the person did not change it.
+- **No reason is guessed and nothing is concluded.** A row says "the font on this cut went from Montserrat to
+  Anton". It does not say the brand prefers Anton.
+- **Nothing reads these rows to set or change a preference.** There is no path from this table to the preference
+  store. It is evidence for a later analysis, which is not built.
+- **The save comes first.** Recording happens after the cut is saved and never fails it; whatever goes wrong
+  goes to the server log only. It runs inside every customer's save, so with the server's setting off it reads
+  nothing and does not even make the server's own access, and with it on it keeps a save waiting 1.5 seconds at
+  most (the limit a cut's own knowledge has). A recorder that ran out of time may still finish afterwards or may
+  not; that save's changes can be missed.
+- **Server only.** Row level security is on with no policy; no browser session can read or write the table. A row
+  names the brand and its owner (the same guard as the other tables) and goes when its cut, its brand or its
+  owner goes.
+
+Not done here: nothing shows these rows to anyone (no route reads them); "remember this" (saving a change as a
+stated preference) is not built; rejecting a cut SOCIA made, or asking for another, is not recorded as such (a new
+making only starts a new record); changes to on-screen text lines, single captions, sound levels, music, B-roll,
+colour corrections and graphic scenes are not on the list; a person's instruction typed to the editor is not
+recorded here. The privacy policy (`/privacy`) does not mention this table yet and has to before the table is used
+for any customer.
+
 ## Not built yet
 
 Anything a model describes or interprets, patterns in anything but length and pace, preferences by kind of
 video (only the patterns by kind exist), the rest of the My editing style screen (forms to add or change a
 preference, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
-already set, and feedback recording. The acceptance tracker
+already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
+analysis of it). The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

@@ -501,8 +501,14 @@ export async function clipBuild(client: Supa, args: { ownerId: string; wsId: str
   return rowToBuild(data as BuildRow, rows);
 }
 
-/** A person's edit, re-validated and saved; the guide is re-rendered from the same EDL. */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl): Promise<StudioBuild> {
+/** What a save by hand changed, for whoever wants to keep a record of it: the cut before, the cut as saved, and which cut it is. */
+export type SavedEdit = { before: Edl; after: Edl; projectId: string; cutRound: number; cutBy: "socia" | "person" };
+
+/**
+ * A person's edit, re-validated and saved; the guide is re-rendered from the same EDL. `onSaved` is told what the save
+ * changed, after the save has succeeded. It is awaited, and whatever it throws is ignored: the save has happened.
+ */
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   const rows = await clipRows(client, row.project_id);
@@ -525,6 +531,10 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const guide = guideFromEdl(edl, forEdl);
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: now() }).eq("id", buildId).eq("user_id", ownerId), wsId);
   if (error) throw error;
+  if (onSaved) {
+    try { await onSaved({ before: row.edl, after: edl, projectId: row.project_id, cutRound: row.regenerations ?? 0, cutBy: isOwnCutIdx(row.opportunity_idx) ? "person" : "socia" }); }
+    catch (e) { console.error("[studio] the save's follow-up failed; the cut is saved:", e instanceof Error ? e.message : e); }
+  }
   return rowToBuild({ ...row, edl, edl_history: history, guide, caption: edl.caption || null }, rows);
 }
 
