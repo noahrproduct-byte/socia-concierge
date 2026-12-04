@@ -9,6 +9,7 @@ import ReelFeed from "./ReelFeed";
 import type { FeedReel, FeedSource } from "@/lib/discoverFeed";
 import { NICHE_VERSION, rankNiche, type NicheJudgment, type TrendNicheStore } from "@/lib/trendNiche";
 import type { Observation } from "@/lib/trendMomentum";
+import type { Watch } from "@/lib/trendWatch";
 
 const PICS = ["beans", "cold-brew", "espresso", "iced-latte", "open", "pastry", "pour-over", "regulars", "roast", "storefront"];
 const DAY = 86_400_000;
@@ -69,13 +70,24 @@ export default function FeedLab() {
   const now = useMemo(() => Date.now(), []);
   const trending = useMemo(() => {
     const f = fixture(niche, now);
-    return rankNiche(f.pool, f.obs, { store: f.store, profile: niche, terms: [], nicheHandles: f.nicheHandles, covered: new Map([...f.nicheHandles].map((h) => [h, 0])) }, new Date(now)).reels;
+    // Made-up watches: two Reels in the same format, so the format line shows.
+    const cam: Watch = { format: "Camcorder REC overlay", opening: "A plate sits alone on a steel kitchen counter, filmed through a fake camcorder frame with REC and a timer.", editing: "One continuous handheld shot with the camcorder overlay throughout.", onScreen: ["REC"], people: "no people" };
+    const watches = new Map<string, Watch>([[`${niche}Emerg01`, cam], [`${niche}Trend03`, { ...cam, opening: "The camcorder frame opens on the kitchen pass." }]]);
+    return rankNiche(f.pool, f.obs, { store: f.store, profile: niche, terms: [], nicheHandles: f.nicheHandles, covered: new Map([...f.nicheHandles].map((h) => [h, 0])), watches }, new Date(now)).reels;
   }, [niche, now]);
   useEffect(() => {
     const real = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       const u = String(url);
       const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (u.includes("/api/discover/trending/settings")) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        return json({ auto: body.auto === true });
+      }
+      if (u.includes("/api/discover/trending/refresh")) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return new Response(JSON.stringify({ error: "Trends were refreshed a moment ago. You can refresh again in 28 minutes." }), { status: 429, headers: { "Content-Type": "application/json" } });
+      }
       if (u.includes("/api/discover/trending")) {
         await new Promise((r) => setTimeout(r, 900));
         return json({ reels: [], next: null });
@@ -105,7 +117,7 @@ export default function FeedLab() {
           <button key={x.id} type="button" className={`ov-btn small ${niche === x.id ? "primary" : "ghost"}`} aria-pressed={niche === x.id} onClick={() => setNiche(x.id)}>{x.label}</button>
         ))}
       </div>
-      <ReelFeed key={niche} recommended={recommended} trending={trending} trendingNext={null} trendingWaiting={0} adapted={[]} now={new Date(now).toISOString()} nicheAccess nicheUpgrade={null} emptyWhy="" />
+      <ReelFeed key={niche} recommended={recommended} trending={trending} trendingNext={null} trendingWaiting={0} trendAuto={false} trendUpdatedAt={new Date(now - 3 * 3_600_000).toISOString()} trendCanManage adapted={[]} now={new Date(now).toISOString()} nicheAccess nicheUpgrade={null} emptyWhy="" />
     </div>
   );
 }

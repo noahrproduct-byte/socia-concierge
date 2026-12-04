@@ -51,6 +51,12 @@ export type DiscoverData = {
   trendingNext: number | null;
   /** Recent Reels SOCIA can still check against the niche before they can show in Trending. */
   trendingWaiting: number;
+  /** Automatic trend discovery for this brand (off until the customer turns it on). */
+  trendAuto: boolean;
+  /** When this brand's trends were last refreshed (manually or automatically); null before the first time. */
+  trendUpdatedAt: string | null;
+  /** Whether the viewer may turn automatic trend discovery on or off (owner or admin). */
+  trendCanManage: boolean;
   /** Reels with a saved adaptation for the business as it is now (their keys): reopening one is free. */
   adapted: string[];
   /** "Reels to copy" accounts: the ones the person added, then the ones SOCIA found from them. */
