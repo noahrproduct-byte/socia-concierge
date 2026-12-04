@@ -21,6 +21,7 @@ import {
   Globe,
   Eye,
   Palette,
+  Scissors,
   SunMoon,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ const GROUPS: Group[] = [
     items: [
       { id: "about", label: "About your account", Icon: Eye },
       { id: "video-style", label: "Your video style", Icon: Palette },
+      { id: "editing-style", label: "My editing style", Icon: Scissors },
       { id: "brand", label: "Profile & Brand", Icon: UserRound },
       { id: "offer", label: "What you offer", Icon: Globe },
       { id: "place", label: "Your place", Icon: MapPin },

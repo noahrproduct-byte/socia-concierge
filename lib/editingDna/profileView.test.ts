@@ -158,6 +158,10 @@ describe("what a person is shown of their brand's editing profile", () => {
       ["TEST A maybe fast", "inferred", [["pacing.rhythm", "not_recorded"]]],
     ]);
     expect(v.preferences[0].value).toEqual(prefs[0].value);
+    // None of these was made in My Editing Style (their sources are from elsewhere), and the view says so.
+    expect(v.preferences.map((p) => p.madeHere)).toEqual([false, false, false, false]);
+    const here = profileView(profile(), [], Object.values(DECISION_SOURCE).map((source) => pref(WS_A, { ...stated, source, category: "pacing", name: `TEST ${source}`, value: { pacing: { rhythm: "fast" } } })));
+    expect(here.preferences.map((p) => [p.source, p.madeHere])).toEqual(Object.values(DECISION_SOURCE).map((s) => [s, true]));
     // How sure each one is, is the stored word: SOCIA's are never shown as confirmed.
     expect(v.preferences.map((p) => p.confidence)).toEqual(["confirmed", "confirmed", "low", "low"]);
   });

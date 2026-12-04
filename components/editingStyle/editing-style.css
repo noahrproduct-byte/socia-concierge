@@ -1,0 +1,89 @@
+/* My editing style (components/editingStyle/EditingStyle.tsx). Built on the
+   system primitives; tokens only. Lists and a table, not a wall of cards: the
+   page is read top to bottom and answered line by line. */
+
+.es { display: flex; flex-direction: column; gap: var(--sp-5); max-width: 980px; }
+/* What the last action answered, shown beside the control that was used. */
+.es-notice { margin: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); }
+.es-notice--error { color: var(--negative-ink); }
+.es-confirm .es-notice { flex: 1 1 100%; }
+.es-table .es-notice { font-size: var(--fs-meta); line-height: var(--lh-meta); margin-top: var(--sp-1); }
+.es-muted { color: var(--ink-3); }
+.es-note { margin: 0; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.es-lead { margin: 0 0 var(--sp-3); max-width: 68ch; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); }
+.es-h2 { margin: 0 0 var(--sp-1); color: var(--ink); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); }
+.es-panel { padding-top: var(--sp-5); }
+.es-section { margin-top: var(--sp-8); }
+.es-panel > .es-section:first-child { margin-top: 0; }
+
+/* The study's steps: a plain ordered list with each step's real state. */
+.es-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.es-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-4); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); font-size: var(--fs-body); line-height: var(--lh-body); }
+.es-step:first-child { border-top: 0; }
+.es-step-label { color: var(--ink); }
+.es-step-state { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.es-step--waiting .es-step-label, .es-step--skipped .es-step-label { color: var(--ink-3); }
+.es-step--running .es-step-state { color: var(--ink); font-weight: var(--fw-medium); }
+.es-step--failed .es-step-state { color: var(--negative-ink); }
+.es-step-note { grid-column: 1 / -1; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+
+/* Confirming: one statement and one action, side by side; stacked on a phone. */
+.es-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-5); }
+.es-confirm > div { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.es-confirm .es-note { max-width: 68ch; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+
+/* One thing per row, divided by a rule. */
+.es-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.es-item { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) 0; border-bottom: 1px solid var(--border); }
+.es-list--plain { border-top: 0; }
+.es-list--plain .es-item { padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
+.es-list--plain .es-item:last-child { border-bottom: 0; }
+.es-item-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.es-item-head h3 { margin: 0; min-width: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.es-item-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
+.es-says { margin: 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
+.es-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
+.es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
+
+.es-why > summary { width: fit-content; cursor: pointer; color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); border-radius: var(--r-chip); }
+.es-why > summary:hover { color: var(--ink); }
+.es-why > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.es-why[open] > summary { margin-bottom: var(--sp-2); }
+.es-facts { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.es-facts > div { display: contents; }
+.es-facts dt { color: var(--ink-3); }
+.es-facts dd { margin: 0; min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.es-facts--open { font-size: var(--fs-body); line-height: var(--lh-body); }
+.es-facts--open dd { color: var(--ink); }
+@media (max-width: 560px) {
+  .es-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .es-facts dd { margin-bottom: var(--sp-2); }
+}
+.es-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
+.es-links a, .es-video-title a { display: inline-flex; align-items: center; gap: var(--sp-1); color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.es-links a:hover, .es-video-title a:hover { text-decoration-color: currentColor; }
+
+.es-kind { padding: var(--sp-4) 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-2); }
+.es-notes { margin: 0; padding-left: var(--sp-5); max-width: 68ch; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); display: flex; flex-direction: column; gap: var(--sp-1); }
+
+/* The videos table. */
+.es-table td { vertical-align: top; }
+.es-video-title { display: block; color: var(--ink); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.es-table .sub { display: block; }
+.es-kind-input { width: 100%; min-width: 140px; max-width: 220px; }
+.es-table .act { white-space: nowrap; }
+.es-table .act .s-btn { margin-left: var(--sp-1); }
+.es-out .es-video-title, .es-out td:first-child .sub { color: var(--ink-3); }
+/* On a phone each video is a block: its name, then each column as a labelled line, then its actions. Nothing is dropped. */
+@media (max-width: 720px) {
+  .es-table thead { display: none; }
+  .es-table, .es-table tbody { display: block; }
+  .es-table tr { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) 0; border-top: 1px solid var(--rule); }
+  .es-table tr:first-child { border-top: 0; }
+  .es-table td { display: block; padding: 0; border: 0; }
+  .es-table td[data-label]::before { content: attr(data-label); display: block; color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+  .es-table td.act { width: auto; text-align: left; white-space: normal; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .es-table .act .s-btn { margin: 0; }
+  .es-kind-input { max-width: none; }
+}

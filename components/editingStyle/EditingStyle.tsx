@@ -1,0 +1,480 @@
+"use client";
+
+// My editing style (app/(app)/settings/editing-style): what SOCIA found in a
+// brand's own videos, the brand's editing preferences, and the videos it
+// studied, for the owner or an Admin to answer, correct and confirm.
+//
+// Everything shown is the profile view (lib/editingDna/profileView.ts) as the
+// server gave it. The screen adds no number of its own: counts, sentences,
+// confidence and what the editor does with each thing all come from the view.
+// Every control calls a real route and then loads the view again, so what is
+// on screen is what is stored.
+
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { ExternalLink, Star } from "lucide-react";
+import { Button, Card, CardHeader, ConfirmDialog, Empty, Input, PageTitle, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
+import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
+import type { RunView } from "@/lib/editingDna/runView";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, callError, count, dayWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
+
+const POLL_MS = 5000;
+
+// Every date on the screen is said in one time zone, handed in by the page, so the server's drawing of the screen
+// and the browser's say the same day.
+const Zone = createContext("UTC");
+function useDay(): (iso: string | null | undefined) => string {
+  const zone = useContext(Zone);
+  return (iso) => dayWords(iso, zone);
+}
+
+type Call = { ok: true; body: Record<string, unknown> } | { ok: false; error: string };
+/**
+ * One request to one of the screen's routes. A failure is the route's own sentence, or a plain one when there is
+ * none (lib/editingDna/words.ts callError). A change that got no answer that can be read is not said to have been
+ * made or not made: it is not known.
+ */
+async function call(url: string, method: "GET" | "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Call> {
+  const changes = method !== "GET";
+  try {
+    const res = await fetch(url, { method, ...(body !== undefined ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok || !json) return { ok: false, error: callError(res.status, json?.error, changes) };
+    return { ok: true, body: json };
+  } catch {
+    return { ok: false, error: callError(0, null, changes) };
+  }
+}
+
+const STANDING_GROUPS: { standing: PreferenceView["standing"][]; title: string; note: string }[] = [
+  { standing: ["stated"], title: "What you said", note: "Yours: you stated or confirmed each of these." },
+  { standing: ["rejected"], title: "What you do not want", note: "You have said no to each of these." },
+  { standing: ["observed", "inferred"], title: "What SOCIA noticed, not confirmed by you", note: "SOCIA's notes, not your instructions. No editor setting is made from them." },
+  { standing: ["this_project_only"], title: "For one project only", note: "Each applies to its own project and is changed there." },
+];
+
+/** The one sentence under the title: how things stand, in the brand's own numbers. */
+function nextLine(v: ProfileView, day: (iso: string | null | undefined) => string): string {
+  const r = v.run;
+  if (r.status === "none") return "SOCIA has not studied this brand's videos yet. A study reads a sample of its published videos and measures their length and pace.";
+  if (r.underWay) {
+    const footage = r.steps.find((s) => s.step === "footage");
+    // "Gone through", not "read": the step counts every video it is finished with, the ones it could not read too.
+    return footage?.total ? `SOCIA is studying this brand's videos: ${footage.done ?? 0} of ${footage.total} gone through so far.` : "SOCIA is studying this brand's videos.";
+  }
+  if (r.problem && !r.ready) return `The last study did not finish. ${r.problem}`;
+  // Waiting: what the videos agree on now and the customer has not answered as it stands now.
+  const open = v.patterns.all.filter((p) => p.usual && !p.answer?.matches).length;
+  const counted = `${count(v.counts.counted, "video")} counted`;
+  if (v.confirmedAt) return `You confirmed this editing style on ${day(v.confirmedAt)}. ${counted}.`;
+  return open ? `${counted}. ${open === 1 ? "1 thing they have in common is" : `${open} things they have in common are`} waiting for your answer.` : `${counted}. Nothing is waiting for your answer.`;
+}
+
+function StudySteps({ run }: { run: RunView }) {
+  if (!run.steps.length) return null;
+  return (
+    <ol className="es-steps">
+      {run.steps.map((s) => (
+        <li key={s.step} className={`es-step es-step--${s.state}`}>
+          <span className="es-step-label">{s.label}</span>
+          <span className="es-step-state">
+            {STEP_STATE_WORDS[s.state]}
+            {s.total != null ? `, ${s.done ?? 0} of ${s.total}` : ""}
+          </span>
+          {s.note && <span className="es-step-note">{s.note}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function VideoLinks({ ids, videos }: { ids: string[]; videos: Map<string, VideoView> }) {
+  const day = useDay();
+  if (!ids.length) return <span className="es-muted">None</span>;
+  return (
+    <ul className="es-links">
+      {ids.map((id, i) => {
+        const v = videos.get(id);
+        const label = v?.label || (v?.publishedAt ? `Video from ${day(v.publishedAt)}` : `Video ${i + 1}`);
+        return <li key={id}>{v?.permalink ? <a href={v.permalink} target="_blank" rel="noreferrer">{label}<ExternalLink size={12} aria-hidden /><span className="s-sr"> (opens in a new tab)</span></a> : label}</li>;
+      })}
+    </ul>
+  );
+}
+
+type Rules = Record<PatternView["confidence"], string>;
+/** What the last action answered, and where on the page it was made, so the answer is shown beside the control that was used. */
+type Notice = { tone: "ok" | "error"; text: string; at: string } | null;
+
+function Note({ notice, at }: { notice: Notice; at: string }) {
+  if (!notice || notice.at !== at) return null;
+  return <p className={`es-notice${notice.tone === "error" ? " es-notice--error" : ""}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>;
+}
+
+function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean }) {
+  const Name = under ? "h4" : "h3";
+  // An answer counts as this pattern's only while it is about the value the pattern has now (lib/editingDna/answers.ts).
+  const stated = Boolean(p.answer?.matches) && p.answer?.standing === "stated";
+  const rejected = Boolean(p.answer?.matches) && p.answer?.standing === "rejected";
+  const earlier = p.answer && !p.answer.matches ? p.answer.standing : null;
+  return (
+    <li className="es-item">
+      <div className="es-item-head">
+        <Name>{patternName(p)}</Name>
+        <span className="es-item-meta">
+          <StatusPill tone={p.confidence === "high" ? "positive" : p.confidence === "medium" ? "neutral" : "outline"}>{CONFIDENCE_WORDS[p.confidence]}</StatusPill>
+        </span>
+      </div>
+      <p className="es-says">{p.says}</p>
+      {onAnswer && p.usual && (
+        <div className="es-answer">
+          {stated && <span className="es-answered">You said this is your style.</span>}
+          {rejected && <span className="es-answered">You said this is not your style.</span>}
+          {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when these videos were different. That answer is in your preferences; answering now replaces it.</span>}
+          {!stated && <Button size="sm" busy={busy === `confirm:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
+          {!rejected && <Button size="sm" variant="ghost" busy={busy === `reject:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
+        </div>
+      )}
+      {onAnswer && <Note notice={notice ?? null} at={`pattern:${p.path}`} />}
+      <details className="es-why">
+        <summary>Why SOCIA says this</summary>
+        <dl className="es-facts">
+          <dt>How consistent</dt>
+          <dd>{rules[p.confidence]}</dd>
+          <dt>What was measured</dt>
+          <dd>The middle value of {p.what} is {p.typical}. The lowest measured is {p.spread.min} and the highest is {p.spread.max}.</dd>
+          {p.recent && (<><dt>Newest videos</dt><dd>{p.recent.seen} of the newest {p.recent.of} agree.</dd></>)}
+          <dt>Videos that agree</dt>
+          <dd><VideoLinks ids={p.agreeing} videos={videos} /></dd>
+          <dt>Videos that differ</dt>
+          <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
+          <dt>In the editor today</dt>
+          <dd>{supportWords(p.support, "pattern")}</dd>
+        </dl>
+      </details>
+    </li>
+  );
+}
+
+function KindBlock({ k, videos, rules }: { k: KindView; videos: Map<string, VideoView>; rules: Rules }) {
+  return (
+    <section className="es-kind">
+      <div className="es-item-head">
+        <h3>{k.kind}</h3>
+        <span className="es-item-meta">{count(k.videos, "video")}</span>
+      </div>
+      {k.notes.map((n) => <p key={n} className="es-note">{n}</p>)}
+      {k.differs.length > 0 && <p className="es-note">Differs from the brand&apos;s other kinds of video in: {k.differs.join("; ")}.</p>}
+      {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={null} under />)}</ul>}
+    </section>
+  );
+}
+
+function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; confirmed: boolean; busy: string | null; onRemove?: (p: PreferenceView) => void }) {
+  // Nothing made on this page is used by a cut until the profile is confirmed; a preference from anywhere else is.
+  const notUsedYet = p.madeHere && !confirmed;
+  const lines = styleWords(p.value);
+  const day = useDay();
+  const scope = scopeWords(p);
+  return (
+    <li className="es-item">
+      <div className="es-item-head">
+        <h3>{p.name}</h3>
+        {onRemove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove</Button>}
+      </div>
+      {lines.length > 0 && (
+        <dl className="es-facts es-facts--open">
+          {lines.map((l) => (<div key={l.path}><dt>{l.section}: {l.label.toLowerCase()}</dt><dd>{l.words}</dd></div>))}
+        </dl>
+      )}
+      {scope && <p className="es-note">{scope}</p>}
+      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
+      {p.support.length > 0 && (
+        <details className="es-why">
+          <summary>What the editor does with this today</summary>
+          <dl className="es-facts">
+            {p.support.map((m) => { const line = lines.find((l) => l.path === m.path); return (<div key={m.path}><dt>{line ? line.label : m.path}</dt><dd>{supportWords(m, p.standing, { notUsedYet })}</dd></div>); })}
+          </dl>
+        </details>
+      )}
+    </li>
+  );
+}
+
+function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: string[]; busy: string | null; notice: Notice; onMark: (id: string, change: { excluded: boolean } | { kind: string | null } | { favorite: boolean }, key: string) => Promise<boolean> }) {
+  const stored = v.kind?.name ?? "";
+  const [kind, setKind] = useState(stored);
+  useEffect(() => { setKind(stored); }, [stored]);
+  const day = useDay();
+  const favourite = v.reasons.includes("customer_favorite");
+  const commitKind = () => {
+    const next = kind.trim().replace(/\s+/g, " ");
+    if (next === stored) { setKind(next); return; }
+    // A name that was not saved does not stay in the field as if it had been: the field goes back to what is stored,
+    // and the reason is said under the video's title.
+    void onMark(v.id, { kind: next || null }, `kind:${v.id}`).then((saved) => { if (!saved) setKind(stored); });
+  };
+  const title = v.label || (v.publishedAt ? `Video from ${day(v.publishedAt)}` : "Untitled video");
+  const listId = `es-kinds-${v.id}`;
+  return (
+    <tr className={v.excluded ? "es-out" : undefined}>
+      <td>
+        <span className="es-video-title">
+          {v.permalink ? <a href={v.permalink} target="_blank" rel="noreferrer">{title}<ExternalLink size={12} aria-hidden /><span className="s-sr"> (opens in a new tab)</span></a> : title}
+        </span>
+        <span className="sub">
+          {[v.excluded ? "Taken out of this brand's style" : null, v.whose === "reference" ? "A reference you picked, not counted as your own" : null, v.publishedAt ? `Posted ${day(v.publishedAt)}` : null, v.lengthSec != null ? `${Math.round(v.lengthSec)} seconds` : null, ...v.reasons.filter((r) => r !== "customer_favorite").map((r) => REASON_WORDS[r])].filter(Boolean).join(". ")}
+        </span>
+        {v.notes.map((n) => <span key={n} className="sub">{n}</span>)}
+        <Note notice={notice} at={`video:${v.id}`} />
+      </td>
+      <td data-label="SOCIA read">
+        {v.stateLabel}
+        {v.access === "metadata_only" && <span className="sub">Only what the platform publishes about the post</span>}
+      </td>
+      <td data-label="Kind of video">
+        <label className="s-sr" htmlFor={`es-kind-${v.id}`}>Kind of video for {title}</label>
+        <Input id={`es-kind-${v.id}`} className="es-kind-input" list={listId} value={kind} maxLength={80} placeholder="Not set" disabled={busy != null}
+          onChange={(e) => setKind(e.target.value)} onBlur={commitKind} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+        <datalist id={listId}>{kinds.map((k) => <option key={k} value={k} />)}</datalist>
+        {v.kind && <span className="sub">{v.kind.by === "you" ? "Set by you" : "SOCIA's suggestion"}</span>}
+        {/* A suggestion becomes the customer's own only by their say: typing the same name changes nothing, so this says it. */}
+        {v.kind && v.kind.by !== "you" && <Button size="sm" variant="ghost" busy={busy === `kind:${v.id}`} disabled={busy != null} onClick={() => void onMark(v.id, { kind: stored }, `kind:${v.id}`)}>Use this name<span className="s-sr"> for {title}</span></Button>}
+      </td>
+      <td className="act">
+        {/* A favourite is only acted on for the brand's own videos (lib/editingDna/samplePlan.ts), so a reference has no such control. */}
+        {v.whose === "own" && <Button size="sm" variant="ghost" aria-pressed={favourite} busy={busy === `fav:${v.id}`} disabled={busy != null} onClick={() => onMark(v.id, { favorite: !favourite }, `fav:${v.id}`)}>
+          <Star size={14} aria-hidden fill={favourite ? "currentColor" : "none"} />{favourite ? "Favourite" : "Mark as favourite"}
+        </Button>}
+        <Button size="sm" variant="ghost" busy={busy === `out:${v.id}`} disabled={busy != null} onClick={() => onMark(v.id, { excluded: !v.excluded }, `out:${v.id}`)}>
+          {v.excluded ? "Put back" : "Take out"}
+        </Button>
+      </td>
+    </tr>
+  );
+}
+
+/** `rules`: the rule behind each confidence word (lib/editingDna/patterns.ts PATTERN_CONFIDENCE), handed in by the page. */
+export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string }) {
+  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} /></Zone.Provider>;
+}
+
+function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
+  const day = useDay();
+  const [view, setView] = useState<ProfileView>(initial);
+  // Set while a study is under way and its progress could not be read: what is shown is then not the latest.
+  const [staleProgress, setStaleProgress] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [removing, setRemoving] = useState<PreferenceView | null>(null);
+  const [stopping, setStopping] = useState(false);
+
+  const say = useCallback((tone: "ok" | "error", text: string, at: string) => setNotice({ tone, text, at }), []);
+  /** Loads the stored profile again, so the screen shows what the server holds. `at`: where a failure to load is said. */
+  const reload = useCallback(async (at: string): Promise<ProfileView | null> => {
+    const r = await call("/api/editing-dna/profile", "GET");
+    if (!r.ok) { say("error", `${r.error} The page may not show the latest state until it is loaded again.`, at); return null; }
+    const loaded = r.body.profile as ProfileView;
+    setView(loaded);
+    return loaded;
+  }, [say]);
+
+  /** One change: the request, then the stored profile again. `done` is said, beside the control at `at`, only once both have worked. */
+  const change = useCallback(async (key: string, at: string, request: () => Promise<Call>, done: string) => {
+    setBusy(key); setNotice(null);
+    const r = await request();
+    if (!r.ok) { say("error", r.error, at); setBusy(null); return false; }
+    const loaded = Boolean(await reload(at));
+    if (loaded) say("ok", done, at);
+    setBusy(null);
+    return loaded;
+  }, [reload, say]);
+
+  // While a study is under way, its real status is read every few seconds; when it ends, the profile is loaded again.
+  const underWay = view.run.underWay;
+  useEffect(() => {
+    if (!underWay) { setStaleProgress(null); return; }
+    let stopped = false;
+    let asking = false;
+    const tick = async () => {
+      // One question at a time: a slow answer is waited for, not asked again over.
+      if (stopped || asking || document.hidden) return;
+      asking = true;
+      try {
+        const r = await call("/api/editing-dna/run", "GET");
+        if (stopped) return;
+        // Progress that could not be read is said, so numbers that have stopped moving are not taken for the study's.
+        if (!r.ok) { setStaleProgress(progressNotRead(r.error)); return; }
+        setStaleProgress(null);
+        const run = r.body.run as RunView;
+        if (run.underWay) setView((v) => ({ ...v, run }));
+        else await reload("study");
+      } finally { asking = false; }
+    };
+    const id = window.setInterval(() => void tick(), POLL_MS);
+    return () => { stopped = true; window.clearInterval(id); };
+  }, [underWay, reload]);
+
+  const study = async () => {
+    setBusy("study"); setNotice(null);
+    const r = await call("/api/editing-dna/run", "POST");
+    if (!r.ok) { say("error", r.error, "study"); setBusy(null); return; }
+    const run = r.body.run as RunView;
+    setView((v) => ({ ...v, run }));
+    // The answer normally carries the study as it now stands. Where it does not (the profile could not be read back),
+    // the stored profile is loaded, so the page starts following the study; if that fails too, the page says so.
+    let following = run.underWay;
+    if (!following) {
+      const loaded = await reload("study");
+      if (!loaded) { setBusy(null); return; }
+      following = loaded.run.underWay;
+    }
+    // Progress is promised only where the page is in fact following the study.
+    say("ok", !following ? "The study was asked for. Load the page again in a minute to see how it is going." : r.body.started ? "The study has started. This page shows its progress as it goes." : "A study is already under way.", "study");
+    setBusy(null);
+  };
+
+  const videos = new Map(view.videos.map((v) => [v.id, v]));
+  const kinds = Array.from(new Set(view.videos.map((v) => v.kind?.name).filter((k): k is string => Boolean(k)))).sort();
+  const studied = view.run.status !== "none";
+  // The server confirms a profile only when there is something to confirm: a video that counts, or a preference the
+  // customer stated for the whole brand (lib/editingDna/store.ts confirmProfile). The action is offered on the same terms.
+  const somethingToConfirm = view.counts.counted > 0 || view.preferences.some((p) => p.standing === "stated");
+  // A confirmed style can be stopped at any time, a study under way or not; confirming waits for the study to end.
+  const canConfirm = Boolean(view.confirmedAt) || (studied && !underWay && somethingToConfirm);
+  const shownPrefs = STANDING_GROUPS.map((g) => ({ ...g, items: view.preferences.filter((p) => g.standing.includes(p.standing)) })).filter((g) => g.items.length);
+
+  return (
+    <div className="es">
+      <PageTitle
+        title="My editing style"
+        next={nextLine(view, day)}
+        stamp={view.run.finishedAt ? `Last study ended ${day(view.run.finishedAt)}` : undefined}
+        actions={!underWay && <Button variant={studied ? "secondary" : "primary"} busy={busy === "study"} disabled={busy != null} onClick={() => void study()}>{studied ? "Study my videos again" : "Study my videos"}</Button>}
+      />
+
+      <Note notice={notice} at="study" />
+
+      {(underWay || (view.run.problem && !view.run.ready)) && (
+        <Card>
+          <CardHeader title={underWay ? "The study so far" : "How the last study went"} period={view.run.sample ? `${view.run.sample.chosen} of ${count(view.run.sample.considered, "video")} chosen to study` : undefined} />
+          <StudySteps run={view.run} />
+          {underWay && staleProgress && <p className="es-notice es-notice--error" role="status">{staleProgress}</p>}
+        </Card>
+      )}
+
+      {canConfirm && (
+        <Card className="es-confirm">
+          {view.confirmedAt ? (
+            <>
+              <div>
+                <h2 className="s-card-title">In use since {day(view.confirmedAt)}</h2>
+                <p className="es-note">Each time SOCIA makes a new cut for this brand it reads what you set here. Each item says what the editor does with it today.</p>
+              </div>
+              <Button disabled={busy != null} onClick={() => setStopping(true)}>Stop using it</Button>
+              <Note notice={notice} at="confirm" />
+            </>
+          ) : (
+            <>
+              <div>
+                <h2 className="s-card-title">Use this as your editing style</h2>
+                <p className="es-note">Until you confirm, what you make on this page is kept but not used. Once you do, SOCIA reads it each time it makes a new cut for this brand, and no longer applies a look it read from the account&apos;s Reels that nobody saved.</p>
+              </div>
+              <Button variant="primary" busy={busy === "confirm"} disabled={busy != null} onClick={() => void change("confirm", "confirm", () => call("/api/editing-dna/confirm", "POST"), "Confirmed. SOCIA reads this editing style from the next new cut it makes.")}>Confirm my editing style</Button>
+              <Note notice={notice} at="confirm" />
+            </>
+          )}
+        </Card>
+      )}
+
+      <Tabs defaultValue="found">
+        <TabList>
+          <Tab value="found" count={view.patterns.all.filter((p) => p.usual).length}>What SOCIA found</Tab>
+          <Tab value="preferences" count={view.preferences.length}>Your preferences</Tab>
+          <Tab value="videos" count={view.videos.length}>Videos</Tab>
+        </TabList>
+
+        <TabPanel value="found" className="es-panel">
+          {view.patterns.all.length === 0 ? (
+            <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
+          ) : (
+            <>
+              <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
+              <h2 className="s-sr">Found across this brand&apos;s videos</h2>
+              <ul className="es-list">
+                {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")} />)}
+              </ul>
+            </>
+          )}
+          {view.patterns.kinds.length > 0 && (
+            <section className="es-section">
+              <h2 className="es-h2">By kind of video</h2>
+              <p className="es-lead">The same measures within each kind. A kind is yours where you set it on a video; otherwise it is SOCIA&apos;s suggestion. These cannot be answered yet.</p>
+              {view.patterns.kinds.map((k) => <KindBlock key={k.kind} k={k} videos={videos} rules={rules} />)}
+            </section>
+          )}
+          {view.patterns.all.length > 0 && view.patterns.notes.length > 0 && (
+            <section className="es-section">
+              <h2 className="es-h2">What SOCIA does not know yet</h2>
+              <ul className="es-notes">{view.patterns.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            </section>
+          )}
+        </TabPanel>
+
+        <TabPanel value="preferences" className="es-panel">
+          <Note notice={notice} at="preferences" />
+          {shownPrefs.length === 0 ? (
+            <Empty>This brand has no editing preferences yet. When you answer something SOCIA found, your answer is kept here.</Empty>
+          ) : shownPrefs.map((g) => (
+            <section key={g.title} className="es-section">
+              <h2 className="es-h2">{g.title}</h2>
+              <p className="es-lead">{g.note}</p>
+              <ul className="es-list">
+                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={Boolean(view.confirmedAt)} busy={busy} onRemove={p.standing === "this_project_only" ? undefined : setRemoving} />)}
+              </ul>
+            </section>
+          ))}
+        </TabPanel>
+
+        <TabPanel value="videos" className="es-panel">
+          {view.videos.length === 0 ? (
+            <Empty>No videos have been listed for this brand yet. A study lists the brand&apos;s published videos and reads a sample of them.</Empty>
+          ) : (
+            <>
+              <p className="es-lead">{count(view.counts.own, "video")} of this brand&apos;s own{view.counts.references ? ` and ${count(view.counts.references, "reference")} you picked` : ""}. {view.counts.read} read, {view.counts.excluded} taken out. The patterns rest on {view.counts.counted}: the brand&apos;s own, read, not taken out, each file once. The next time SOCIA studies this brand&apos;s videos it takes favourites first, among the recent posts the connected account still offers.</p>
+              <TableWrap>
+                <table className="s-table es-table">
+                  <thead><tr><th scope="col">Video</th><th scope="col">SOCIA read</th><th scope="col">Kind of video</th><th scope="col"><span className="s-sr">Actions</span></th></tr></thead>
+                  <tbody>
+                    {view.videos.map((v) => <VideoRow key={v.id} v={v} kinds={kinds} busy={busy} notice={notice} onMark={(id, body, key) => change(key, `video:${id}`, () => call(`/api/editing-dna/videos/${id}`, "PATCH", body), "Saved.")} />)}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </>
+          )}
+        </TabPanel>
+      </Tabs>
+
+      <ConfirmDialog
+        open={removing != null}
+        onOpenChange={(open) => { if (!open) setRemoving(null); }}
+        title={removing ? `Remove "${removing.name}"?` : ""}
+        body={removing?.madeHere && !view.confirmedAt
+          ? "It is taken out of your editing style. Its history is kept, and you can state it again later."
+          : "It is no longer read when SOCIA makes a new cut for this brand. Its history is kept, and you can state it again later."}
+        confirmLabel="Remove"
+        danger
+        busy={busy === "remove"}
+        onConfirm={async () => { if (!removing) return; const id = removing.id; await change("remove", "preferences", () => call(`/api/editing-dna/preferences/${id}`, "DELETE"), "Removed."); setRemoving(null); }}
+      />
+      <ConfirmDialog
+        open={stopping}
+        onOpenChange={setStopping}
+        title="Stop using this editing style?"
+        body="SOCIA goes back to making this brand's cuts as it did before you confirmed. Your preferences and videos stay as they are, and you can confirm again at any time."
+        confirmLabel="Stop using it"
+        busy={busy === "unconfirm"}
+        onConfirm={async () => { await change("unconfirm", "confirm", () => call("/api/editing-dna/confirm", "DELETE"), "Stopped. SOCIA makes this brand's cuts as it did before."); setStopping(false); }}
+      />
+    </div>
+  );
+}

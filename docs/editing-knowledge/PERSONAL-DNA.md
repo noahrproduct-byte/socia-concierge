@@ -491,7 +491,8 @@ Known limits of this part:
 
 - Neither route has been called on a deployed server, and the job has never run on a schedule. Whether the reading
   tool is shipped with the job's route can only be seen on a deployment.
-- No screen calls the start route or shows the progress.
+- The My editing style screen calls the start route and shows the progress (see "The My editing style screen").
+  It has not been used signed in on a real account.
 - The check that Instagram is connected asks for the brand's own connection by its brand and its paused mark. On
   a database where `instagram_connections` lacks either column, the check fails, every start answers "could not
   load", and every run ends as one that went on too long. Whether production has both columns was not looked at.
@@ -712,7 +713,7 @@ fixed formats and a brand's own kinds are still two different lists); no screen 
 
 `GET app/api/editing-dna/profile` gives the brand's owner or an Admin the profile as a screen would show it
 (`lib/editingDna/profileView.ts`). It only reads: nothing is written, no file is fetched and no model is called.
-No screen calls it yet.
+The My editing style screen loads it again after every change.
 
 Who may ask is decided in one place for every Personal Editing DNA route (`lib/editingDna/routeGate.ts`), in this
 order: not signed in, 401; signed in on an account the switch is off for, 404 "Not found." whatever the role,
@@ -760,12 +761,12 @@ Known limits of the view and its route:
 - Not reachable today: if the earliest post of a file were unread while a later post of it was read, a pattern
   would name the unread row as its evidence. No writer makes such a pair.
 
-Not done here: no screen; visual previews; a single preference's history.
+Not done here: visual previews; a single preference's history.
 
 ## The customer's own marks on a video
 
 `PATCH app/api/editing-dna/videos/[id]` lets the brand's owner or an Admin make one mark on one video of the
-brand, behind the same gate as the other routes. No screen calls it yet.
+brand, behind the same gate as the other routes. The My editing style screen calls it.
 
 | Mark | What it does | Stored by |
 | --- | --- | --- |
@@ -813,7 +814,9 @@ Not done here: a customer cannot yet add a video of their own or a reference (up
 
 ## The customer's decisions
 
-Three routes, behind the same gate as the others, for the brand's owner and Admins. No screen calls them yet.
+Three routes, behind the same gate as the others, for the brand's owner and Admins. The My editing style screen
+calls four of the seven actions below: confirm and reject what SOCIA found, reset a preference, and confirm or
+take back the profile. Adding a preference and changing one have no form yet.
 
 | What | Route | What it does |
 | --- | --- | --- |
@@ -881,7 +884,7 @@ made it, is Phase 2's own.
 What a decision does to a cut is not decided here: see "One style system for a cut" below. In short, nothing
 made through these routes is read by a cut until the customer has confirmed the profile.
 
-Not done here: no screen; nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
+Not done here: nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
 handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
 being written at the same moment: keeping one is done by the code after each answer, so between two servers a
 brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
@@ -889,6 +892,89 @@ way; nothing settles those, and the resolver uses the newer. The collision check
 preferences as they are when a decision is made; it does not look again when something else changes them later
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
+
+## The My editing style screen
+
+`/settings/editing-style` (`app/(app)/settings/editing-style/page.tsx`, `components/editingStyle/EditingStyle.tsx`)
+is where the brand's owner or an Admin sees the profile and answers it. It is the first slice of the brief's
+section 21. It adds no route and stores nothing of its own.
+
+Who gets it is the routes' own gate, read as data (`lib/editingDna/page.ts` on `routeGate.ts` `dnaAccess`): signed
+out, to sign in; not switched on for the brand's account, the page does not exist (404) whoever asks; a Member,
+one sentence saying who can open it and nothing of the profile; the owner or an Admin, the screen. Settings links
+to it only where the same two things hold (`page.ts` `editingStyleLinked`), and asking never holds Settings up:
+with the server's setting off nothing is read, and with it on a switch that fails or does not answer within 1.5
+seconds is no link. On production today nobody is shown the link or the page.
+
+What is on it, all of it the profile view as the server gave it (`profileView.ts`):
+
+- **The title's one line** says how things stand in the brand's own numbers: not studied, studying (videos read
+  so far), the last study's problem, how many things are waiting for an answer, or when the style was confirmed.
+- **A study** is started from the page. While it runs the page reads the status route every 5 seconds while the
+  tab is visible (one question at a time) and shows the run's own steps, states, counts and notes. Nothing about
+  progress is made up; the title's count is of videos "gone through", since the step counts the ones it could not
+  read too. The page promises to show progress only where it is in fact following the study. When the status cannot be read, the study's card says so and that what it shows may be out
+  of date, until a read works again.
+- **What SOCIA found:** each pattern with its sentence and how consistent it is, two answers ("That is my style",
+  "Not my style") that can be changed, a line saying so when the customer's answer was given about a different
+  value (the videos have changed since), and "Why SOCIA says this": the rule behind the consistency word, what was
+  measured, the videos that agree and differ (linked), and what the editor does with it today. Patterns by kind of
+  video are shown and cannot be answered. What SOCIA does not measure yet is said in the view's own notes.
+- **Your preferences:** grouped by standing (what you said, what you do not want, what SOCIA noticed, for one
+  project), each value in words, where it came from, what the editor does with it, and Remove behind a dialog
+  that states the consequence. A preference made on this page before the profile is confirmed says "Not used
+  until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
+  `madeHere`; see "One style system for a cut"). A preference from anywhere else is in use and says so.
+- **Videos:** every row with how far SOCIA got, why the sample took it, what could not be read, and three marks:
+  its kind, a favourite (the brand's own videos only), and taking it out or putting it back. A kind SOCIA
+  suggested becomes the customer's by "Use this name". A kind that could not be saved does not stay in the field:
+  the field goes back to what is stored and the reason is shown on the row.
+- **Confirming** is offered on the terms the server confirms on, with what it changes stated first; once
+  confirmed, "Stop using it" with its consequence, which stays on the page while a study runs.
+
+How it behaves:
+
+- Every control calls a route and then loads the stored profile again, so the screen shows what is stored. The
+  answer to an action, success or refusal, is shown beside the control that was used. A refusal is the route's
+  own sentence; a signed-out answer says nothing was changed; a route's bare "Not found." (the feature is no
+  longer switched on for the account) is said in words (`words.ts` `callError`). A change that got no answer the
+  page can read (the request failed on the way, the server failed without a sentence) is not said to have been
+  made or not made: the page says it is not known and to load the page again. A failed read says nothing about
+  a change.
+- Codes are worded in one place (`lib/editingDna/words.ts`): why the sample took a video, how consistent a
+  pattern is, a stored style value, and what the editor does with a thing. That last sentence is made from the
+  support mark (`support.ts`: its level for who holds the value, and how a rule uses the path) and is written to
+  be true of every value and every cut, which is why it says little:
+  - where a rule stands behind the path and the customer stated the value: "SOCIA's editor has a setting for
+    this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own
+    choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is
+    kept as guidance." Two earlier wordings tried to summarise the rules ("on each new cut", "where it has a
+    setting that matches the value exactly") and each was false for some value: the rules
+    (`lib/editingKnowledge/personalize.ts`) set an exact font and not a near one, a text background only where
+    it is one of the editor's, a caption box on or off whatever its colour, a caption position's slot and not its
+    exact place, "no key words" only on a cut the person typed nothing for, and a soft shadow depending on the
+    cut's text background. The page does not work out what happens to one stored value on one cut;
+  - a text outline is read only together with the text background and says it sets nothing by itself;
+  - a font the editor only has something near to is shown as "the nearest of the editor's fonts", and any font
+    match that is not exact is marked "not set automatically";
+  - "a new cut this applies to", never "each new cut": a preference for some kinds of video or some platforms
+    is read only for a request that names one of them, and its row says that limit (`words.ts` `scopeWords`);
+  - "guidance" is what reaches the editing model as knowledge and sets nothing by itself.
+  A pattern's sentence answers "if you make this your style". It is given the pattern's own mark, which is right
+  while no measured pattern sits on a path a rule sets (true today, and a test fails if that changes).
+- Every date on the screen is said in one time zone, the reader's own as their browser last reported it (UTC
+  when none is stored), chosen on the server and used by the browser too, so the two never show different days.
+- A brand with more videos than are read at once (10,000) gets a page that says so. It is not told to load the
+  page again.
+- The page adds no number, score or prediction of its own.
+- Its sentences say "a new cut", which is exact: a cut made from a brief or from one of SOCIA's suggestions reads
+  the brand's preferences; making an existing cut again does not (see "One style system for a cut").
+
+Not done here: forms to add a preference or change a value; anything about typography, captions, visuals, music,
+transitions or hooks (nothing measures them); visual previews; answers by kind of video; a cold start from uploads
+or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
+375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
+seen to succeed in a browser. The screen has no rendering test.
 
 ## One style system for a cut
 
@@ -953,8 +1039,8 @@ in the editor after the cut is not looked at; nothing was rendered, and no cut w
 
 ## Not built yet
 
-A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
-anything but length and pace, preferences by kind of video (only the patterns by kind exist), the
-My Editing Style screen, confirmed preferences setting more of a cut than Phase 2's rules already set, and
-feedback recording. The acceptance tracker
+Anything a model describes or interprets, patterns in anything but length and pace, preferences by kind of
+video (only the patterns by kind exist), the rest of the My editing style screen (forms to add or change a
+preference, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
+already set, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

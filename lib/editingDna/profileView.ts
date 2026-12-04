@@ -26,7 +26,7 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
-import { answerTo, type PatternAnswer } from "./answers";
+import { DECISION_SOURCE, answerTo, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
@@ -92,6 +92,12 @@ export type PreferenceView = {
   formats: Preference["formats"];
   platforms: Preference["platforms"];
   source: string;
+  /**
+   * Made in My Editing Style (its source is one of the four sentences decisions.ts writes). Such a preference is
+   * not read by a cut until the customer has confirmed the profile (./cutAuthority.ts HELD_UNTIL_CONFIRMED); every
+   * other preference is read as it always was.
+   */
+  madeHere: boolean;
   confidence: Preference["confidence"];
   /** Why it is held: what kind of support each piece is and what it says. Where a piece points inside SOCIA (a file, an entry) is not shown. */
   evidence: { kind: Preference["evidence"][number]["kind"]; source: string; note: string; observedAt: string | null }[];
@@ -121,6 +127,7 @@ export type ProfileView = {
   preferences: PreferenceView[];
 };
 
+const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
 const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({ ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null });
@@ -129,7 +136,7 @@ const withSupport = (p: ObservedPattern, preferences: Preference[] | null): Patt
 export function preferenceView(p: Preference): PreferenceView {
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
-    source: p.source, confidence: p.confidence, updatedAt: p.updatedAt,
+    source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
   };
