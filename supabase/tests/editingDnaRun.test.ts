@@ -11,8 +11,9 @@ import type { BrandCtx } from "@/lib/editingKnowledge/store";
 import { RUN, RUN_NOTES, instagramFiles, instagramGone, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { runView } from "@/lib/editingDna/runView";
+import { KIND_NOTES } from "@/lib/editingDna/kindPatterns";
 import { PATTERN_NOTES } from "@/lib/editingDna/patterns";
-import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, brandPatterns, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
+import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, brandPatterns, brandPatternsByKind, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
 import { LISTING_NOTES } from "@/lib/editingDna/types";
 import { analysisProgress, readyForReview, type DnaProfile } from "@/lib/editingDna/types";
 
@@ -1195,5 +1196,54 @@ describe("identifying editing patterns is real work or it is not claimed", () =>
     // Someone naming this brand under another owner gets nothing of it.
     const wrong = await brandPatterns({ client: svc, ownerId: U.A, workspace: { id: mine.workspace!.id } });
     expect(wrong.ok && wrong.data.videos).toBe(0);
+  });
+});
+
+describe("a brand's patterns by kind of video, on the database", () => {
+  it("each kind is read from the rows as they stand, on whose word each video is in it, and a kind the customer sets later is counted as theirs at once", async () => {
+    const b = await newBrand("99999999-3333-4000-8300-000000000006");
+    // SOCIA's read has grouped the six posts into two kinds.
+    await startRun(b, { ...sources(6), readFormats: [{ name: "TEST talking", ids: ["TEST-r00", "TEST-r01", "TEST-r02"] }, { name: "TEST food", ids: ["TEST-r03", "TEST-r04", "TEST-r05"] }], keptFormats: [] }, { now: at(0) });
+    await toTheEnd(b, 6, reader());
+    const found = await brandPatternsByKind(b);
+    if (!found.ok) throw new Error(found.error);
+    expect(found.data.all.videos).toBe(6);
+    expect(found.data.kinds.map((k) => [k.kind, k.videos, k.byCustomer, k.bySocia, k.notes[0]])).toEqual([
+      ["TEST food", 3, 0, 3, KIND_NOTES.suggested], ["TEST talking", 3, 0, 3, KIND_NOTES.suggested],
+    ]);
+    // The customer says one video is food: that row is theirs, and the kind says so the next time it is asked for.
+    const rows = await listVideos(b);
+    if (!rows.ok) throw new Error(rows.error);
+    const one = rows.data.find((v) => v.sourceRef === "TEST-r03")!;
+    await db.query(`update public.editing_dna_videos set format_basis = 'customer' where id = $1`, [one.id]);
+    const again = await brandPatternsByKind(b);
+    expect(again.ok && again.data.kinds.map((k) => [k.kind, k.byCustomer, k.bySocia])).toEqual([["TEST food", 1, 2], ["TEST talking", 0, 3]]);
+    // Asking changed nothing: every row's kind and who named it are as they were.
+    const after = await listVideos(b);
+    expect(after.ok && after.data.map((v) => [v.sourceRef, v.format, v.formatBasis]).sort()).toEqual([
+      ["TEST-r00", "TEST talking", "observed"], ["TEST-r01", "TEST talking", "observed"], ["TEST-r02", "TEST talking", "observed"],
+      ["TEST-r03", "TEST food", "customer"], ["TEST-r04", "TEST food", "observed"], ["TEST-r05", "TEST food", "observed"],
+    ]);
+    // Another owner naming this brand gets nothing of it.
+    const wrong = await brandPatternsByKind({ client: svc, ownerId: U.A, workspace: { id: b.workspace!.id } });
+    expect(wrong.ok && [wrong.data.all.videos, wrong.data.kinds]).toEqual([0, []]);
+    // Every post of the brand is read, not only the one that counts for each file: the customer's word on a later
+    // post of a file is that video's kind. (An upload of the same file as TEST-r00, stored later, named by the customer.)
+    const first = after.ok ? after.data.find((v) => v.sourceRef === "TEST-r00")! : null;
+    const upload = await saveVideo(b, { origin: "own_upload", sourceRef: "upload:TEST-same-file", fingerprint: first!.fingerprint, label: "TEST the same file, uploaded", isSynthetic: true,
+      availability: { metadata: true, thumbnail: false, footage: true, audio: true, transcript: false } });
+    if (!upload.ok) throw new Error(upload.error);
+    await db.query(`update public.editing_dna_videos set format = 'TEST tour', format_basis = 'customer' where id = $1`, [upload.data.id]);
+    const moved = await brandPatternsByKind(b);
+    expect(moved.ok && moved.data.kinds.map((k) => [k.kind, k.videos, k.byCustomer])).toEqual([["TEST food", 3, 1], ["TEST talking", 2, 0], ["TEST tour", 1, 1]]);
+    expect(moved.ok && moved.data.all.videos).toBe(6);
+    const whole = await brandPatterns(b);
+    expect(moved.ok && whole.ok && moved.data.all).toEqual(whole.ok && whole.data);
+    // Rows that cannot be read are a failure, not a brand with no kinds.
+    const refused = { rpc: svc.rpc.bind(svc), from: () => { const gone = { data: null, error: { message: "TEST the rows could not be read" } };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const q: any = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(gone).then(ok) : () => q) }); return q; } };
+    expect(await brandPatternsByKind({ ...b, client: refused })).toMatchObject({ ok: false });
+    expect(await brandPatterns({ ...b, client: refused })).toMatchObject({ ok: false });
   });
 });
