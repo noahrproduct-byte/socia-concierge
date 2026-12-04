@@ -27,6 +27,7 @@ import StoryboardReview from "./StoryboardReview";
 import StyleSheetDialog from "./StyleSheetDialog";
 import { CUT_PAUSES_LINE } from "@/lib/studioClips/storyboard";
 import { STYLE_TEMPLATES, templateById } from "@/lib/studioClips/styleTemplates";
+import { myStyleLabel, styleInForceLine } from "@/lib/studioClips/styleInForce";
 import StyleAutoRead from "@/components/StyleAutoRead";
 import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
@@ -289,6 +290,8 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   // A ready-made style picked instead of the account's own; kept on this device (QuickEdit reads the same key).
   const [template, setTemplate] = useState<string | null>(null);
   const [auto, setAuto] = useState<StyleSheet | null>(null);
+  // The customer's confirmed editing profile governs their cuts (GET /api/studio/style, lib/editingDna/cutAuthority.ts).
+  const [profileGoverns, setProfileGoverns] = useState(false);
   const directionOf = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>;
   const pickTemplate = (id: string | null) => {
     setTemplate(id);
@@ -296,9 +299,11 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
     const t = templateById(id);
     setDirection((d) => ({ ...d, ...(t ? t.direction : directionOf((sheet ?? auto)?.direction ?? {})) }));
   };
-  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null }) | null) => {
+  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null; profileGoverns?: boolean }) | null) => {
     const next = p?.sheet ?? null;
     setAuto(p?.auto ?? null);
+    // Only the read of the style says so (it carries `auto`); a save's answer does not, and leaves it as it was.
+    if (p && "auto" in p) setProfileGoverns(p.profileGoverns === true);
     setSheet(next);
     let saved: string | null = null;
     try { saved = localStorage.getItem("socia.editor.style"); } catch { /* storage may be off */ }
@@ -308,9 +313,12 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
     setCutPauses(next?.cutPauses ?? false);
     if (next && !initialStyle) setDirection((d) => ({ ...d, ...(Object.fromEntries(Object.entries(next.direction).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>) }));
   };
+  /** Reads the style in force from the server (the one place that knows the account's own look and which system governs). */
+  const loadStyle = (live: () => boolean = () => true) =>
+    fetch("/api/studio/style").then((r) => (r.ok ? r.json() : null)).then((j: VideoPresets | null) => { if (live() && j) applySheet(j); }).catch(() => {});
   useEffect(() => {
     let live = true;
-    fetch("/api/studio/style").then((r) => (r.ok ? r.json() : null)).then((j: VideoPresets | null) => { if (live && j) applySheet(j); }).catch(() => {});
+    void loadStyle(() => live);
     return () => { live = false; };
     // Read once when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -406,10 +414,10 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
               <span className="cbr-ref-label">Editing style</span>
               <button type="button" className="ov-btn ghost small" onClick={() => setSheetOpen(true)}>{sheet ? "Change" : "Learn my style from videos"}</button>
             </div>
-            <p className="cbp-muted">{template ? `${templateById(template)?.label} style is on for this device.` : sheet ? `Your approved sheet is on, learned from ${sheet.sources.length || "your"} ${sheet.sources.length === 1 ? "video" : "videos"}.` : auto ? "Your own style is on: read from your Reels and the best-edited Reels in your niche." : "SOCIA reads your Reels and your competitors' to learn your style. Until then it uses its own."}</p>
+            <p className="cbp-muted">{styleInForceLine({ template: template ? templateById(template)?.label ?? null : null, sheet: sheet ? { sources: sheet.sources.length } : null, auto: Boolean(auto), profileGoverns })}</p>
             <div className="ss-pick" role="radiogroup" aria-label="Change style">
               <span className="cbr-ref-label">Change style</span>
-              <button type="button" role="radio" aria-checked={!template} className={!template ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(null)}><b>My style</b><small>{sheet ? "Your approved sheet" : "From your account"}</small></button>
+              <button type="button" role="radio" aria-checked={!template} className={!template ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(null)}><b>My style</b><small>{myStyleLabel({ sheet: sheet ? { sources: sheet.sources.length } : null, auto: Boolean(auto), profileGoverns })}</small></button>
               {STYLE_TEMPLATES.map((t) => (
                 <button key={t.id} type="button" role="radio" aria-checked={template === t.id} className={template === t.id ? "on" : undefined} disabled={busy} onClick={() => pickTemplate(t.id)}><b>{t.label}</b><small>{t.sub}</small></button>
               ))}
@@ -533,7 +541,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
           ))}
         </ul>
       )}
-      {sheetOpen && <StyleSheetDialog viewerId={viewerId} current={sheet} canSave onClose={() => setSheetOpen(false)} onSaved={(p) => { applySheet(p); setSheetOpen(false); }} />}
+      {sheetOpen && <StyleSheetDialog viewerId={viewerId} current={sheet} canSave onClose={() => setSheetOpen(false)} onSaved={(p) => { applySheet(p); setSheetOpen(false); void loadStyle(); }} />}
       {board && <StoryboardReview key={board.id} buildId={board.id} title={board.title} onDone={() => { const b = board; setBoard(null); onOpen(b.id, b.title); }} onClose={() => setBoard(null)} />}
     </section>
   );

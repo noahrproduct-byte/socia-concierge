@@ -79,7 +79,15 @@ export type CutKnowledgeInputs = {
   lookChosen?: boolean;
   /** The brand's niche scan scope (lib/context.ts nicheScopeId). */
   patternScope?: string | null;
+  /**
+   * Which style system governs the personal side of this cut, decided once by whoever starts it
+   * (lib/editingDna/cutAuthority.ts). Absent: decided where the cut is built.
+   */
+  personal?: { governs: "legacy" | "dna"; reason: string };
 };
+
+/** Preferences a cut leaves unread: the ones whose `source` is one of these, and what the package says about them. */
+export type HeldBack = { sources: readonly string[]; inventory: string; what: string; reason: string };
 
 export type CutKnowledgeArgs = {
   client: Supa;
@@ -99,6 +107,11 @@ export type CutKnowledgeArgs = {
   platform?: Platform | null;
   objective?: string | null;
   projectId?: string | null;
+  /**
+   * Preferences this cut does not read, told by where they were stated, with why (recorded in the package's counts
+   * under `inventory`). Null or absent: every preference of the brand is read.
+   */
+  holdBack?: HeldBack | null;
 };
 
 /**
@@ -136,6 +149,26 @@ function depsFor(a: CutKnowledgeArgs, svc: Supa | null): RetrievalDeps | null {
   return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
 }
 
+/**
+ * The same loaders, with the preferences named by `hold` left unread. They are read here, once, so that what is
+ * held back is counted before retrieval starts and the package says how many there were and why
+ * (package.filtered.counts, under `hold.inventory`). A read that fails is failed again inside retrieval, which says
+ * the library could not be read, exactly as without this.
+ */
+async function holdingBack(deps: RetrievalDeps, hold: HeldBack): Promise<RetrievalDeps> {
+  let loaded: Awaited<ReturnType<RetrievalDeps["loadPreferences"]>> | null = null;
+  let failed: unknown = null;
+  try { loaded = await deps.loadPreferences(); } catch (e) { failed = e ?? new Error("the preferences could not be read"); }
+  if (!loaded) return { ...deps, loadPreferences: async () => { throw failed; } };
+  const held = loaded.filter((p) => hold.sources.includes(p.source));
+  const kept = loaded.filter((p) => !hold.sources.includes(p.source));
+  return {
+    ...deps,
+    loadPreferences: async () => kept,
+    knownGaps: [...(deps.knownGaps ?? []), ...(held.length ? [{ inventory: hold.inventory, stage: "load" as const, library: "preferences" as const, what: hold.what, reason: hold.reason, count: held.length }] : [])],
+  };
+}
+
 /** The retrieval request for this cut (also the admin page's debug request). */
 export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
   if (!a.wsId) return null;
@@ -167,8 +200,9 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
       // The account that owns the brand decides, from the database; nothing from the request can turn it on.
       if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return null;
       const req = cutRequest(a);
-      const d = deps ?? depsFor(a, svc);
-      if (!req || !d) return null;
+      const loaders = deps ?? depsFor(a, svc);
+      if (!req || !loaders) return null;
+      const d = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
       const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });

@@ -22,7 +22,11 @@ import { hasRejected, leaves, same } from "@/lib/editingKnowledge/conflicts";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 
-/** Where a preference made in My Editing Style says it came from: one of four fixed sentences, written by ./decisions.ts and by nothing else. */
+/**
+ * Where a preference made in My Editing Style says it came from: one of four fixed sentences, written by
+ * ./decisions.ts and by nothing else. A cut made before the customer has confirmed the profile leaves the
+ * preferences that carry one of them unread (./cutAuthority.ts HELD_UNTIL_CONFIRMED).
+ */
 export const DECISION_SOURCE = {
   confirmed: "Confirmed in My Editing Style",
   rejected: "Rejected in My Editing Style",

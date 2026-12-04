@@ -15,8 +15,8 @@ export const maxDuration = 30;
 // confirmProfile: a video SOCIA read that still counts, or a preference the
 // customer stated) and is refused while a study is under way. Nothing else is
 // written: preferences and videos are not touched. Which system governs a cut
-// once a profile is confirmed is lib/editingDna/authority.ts, which nothing
-// in the editor reads yet. The request says nothing: a body that names
+// once a profile is confirmed is lib/editingDna/authority.ts, read for each
+// cut by lib/editingDna/cutAuthority.ts. The request says nothing: a body that names
 // anything is refused.
 
 const MEMBER = "Only the workspace owner or an admin can confirm this brand's editing style.";

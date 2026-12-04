@@ -6,6 +6,8 @@ import { sanitizeSheet, sanitizeStyle } from "@/lib/studioClips/style";
 import { changePresets, readPresets } from "@/lib/studioClips/styleStore";
 import { sheetFromVideoStyle } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
+import { createServiceClient } from "@/lib/supabase/service";
+import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 
 export const runtime = "nodejs";
 
@@ -16,9 +18,19 @@ export async function GET() {
   const r = await studioRequest();
   if (!r.ok) return r.res;
   const presets = await readPresets(r.ctx);
-  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts).
-  const auto = presets.sheet ? null : sheetFromVideoStyle(await savedVideoStyle(r.ctx).catch(() => null));
-  return NextResponse.json({ ...presets, auto });
+  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts), by the
+  // same rule the cut itself is made by (lib/editingDna/cutAuthority.ts): once the customer's confirmed editing
+  // profile governs, a read of the Reels that nobody saved is not in force. With Personal Editing DNA not switched on,
+  // which is every account today, this is as before and reads nothing more.
+  // With an approved sheet the account's own look is not read (as before); which system governs is still said, so the
+  // panel is right the moment the sheet is removed.
+  const [read, personal] = await Promise.all([
+    presets.sheet ? null : savedVideoStyle(r.ctx).catch(() => null),
+    personalStyleFor(() => createServiceClient(), { ownerId: r.ctx.ownerId, wsId: r.ctx.workspace?.id ?? null }),
+  ]);
+  // `profileGoverns`: the customer's confirmed editing profile governs their cuts, so the panel can say that instead of
+  // a sentence about the account's own style that would no longer be true.
+  return NextResponse.json({ ...presets, auto: presets.sheet ? null : sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}) });
 }
 
 export async function POST(req: Request) {

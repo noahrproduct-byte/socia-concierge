@@ -15,6 +15,8 @@ import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, tem
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse, publicMessage } from "@/lib/dbError";
+import { createServiceClient } from "@/lib/supabase/service";
+import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -105,7 +107,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // the owner approved, else the account's own, read from its Reels and its competitors'. Added here, after the
     // prompt's intent was read above. A reference video is its own style, so nothing is added to it.
     const presets = await readPresets(ctx).catch(() => null);
-    const own = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
+    // Which style system governs the personal side of this cut, decided once and handed on to the build
+    // (lib/editingDna/cutAuthority.ts). For every account Personal Editing DNA is not switched on for, and for every
+    // brand whose customer has not confirmed a profile, it is the existing behaviour and nothing below changes. Once a
+    // profile is confirmed, the look SOCIA read from the account's Reels by itself is not applied beside it while
+    // nobody has saved it (no confirmed_at, the same test as the brand's Video style card): the two are never combined
+    // on one cut. What a person chose is theirs and stays: a ready-made style, the sheet the owner approved, the
+    // brand's saved look, and a video style the owner or an Admin saved.
+    const personal = await personalStyleFor(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null });
+    const read = presets?.sheet ? null : await savedVideoStyle(ctx).catch(() => null);
+    const own = ownLookFor(personal, read);
     const template = templateById(body?.styleTemplate);
     const inForce = template ?? presets?.sheet ?? sheetFromVideoStyle(own);
     // Whose the style is decides where its lines go. A ready-made style the person picked and the sheet the owner
@@ -122,7 +133,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const preset = presets?.brand ?? (ownLook ? { style: ownLook, width: 1080, height: 1920 } : null);
     // For the editing knowledge (EDITING_KNOWLEDGE=1 only): the look the person chose and the brand's pattern scope.
     // The brief's parts reach it from buildFromBrief, kept apart as above.
-    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx) };
+    const knowledge = { lookChosen: Boolean(template), patternScope: nicheScopeId(ctx), personal };
     const build = await buildFromBrief(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, project, acct, prompt, expanded, chosen, guide, reference: ref, preset, voiceover, knowledge });
     release = null;
     // Already counted: opening it in the editor doesn't count it again (lib/studioClips/cutMeter.ts).
