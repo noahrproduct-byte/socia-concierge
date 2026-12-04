@@ -5,7 +5,7 @@
 // recent Reels in the brand's niche with a lifecycle status counted from Instagram's numbers, early ones first,
 // with "Adapt to my business". Browsing costs nothing; an adaptation is written only when asked
 // (app/api/discover/adapt) and opens in a side panel, so the page and its scroll position stay put.
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Clapperboard, Copy, ExternalLink, Lock, Plus, RefreshCw, Shuffle, ThumbsUp, TrendingUp } from "lucide-react";
@@ -139,9 +139,9 @@ function SkeletonCards({ n }: { n: number }) {
 
 /** "Updated 3 hours ago", from when the brand's trends were last refreshed. */
 function updatedLine(iso: string | null, now: Date): string {
-  if (!iso) return "Not refreshed yet";
+  if (!iso) return "";
   const mins = Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 60_000));
-  if (!Number.isFinite(mins)) return "Not refreshed yet";
+  if (!Number.isFinite(mins)) return "";
   if (mins < 2) return "Updated just now";
   if (mins < 60) return `Updated ${mins} minutes ago`;
   const h = Math.round(mins / 60);
@@ -151,8 +151,15 @@ function updatedLine(iso: string | null, now: Date): string {
 }
 
 /** Trending's own controls: automatic discovery On / Off, when trends were last updated, and Refresh. */
-function TrendControls({ auto: firstAuto, updatedAt, canManage, now }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date }) {
+function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date }) {
   const router = useRouter();
+  // "Updated ... ago" follows the viewer's clock, so a tab left open doesn't keep saying "just now".
+  const [now, setNow] = useState(serverNow);
+  useEffect(() => {
+    setNow(new Date());
+    const t = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
   const [auto, setAuto] = useState(firstAuto);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -174,9 +181,10 @@ function TrendControls({ auto: firstAuto, updatedAt, canManage, now }: { auto: b
     setRefreshing(true); setNote(null);
     try {
       const res = await fetch("/api/discover/trending/refresh", { method: "POST" });
-      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      const j = (await res.json().catch(() => ({}))) as { error?: string; note?: string; updated?: boolean };
       if (!res.ok) throw new Error(j.error || "SOCIA couldn't refresh trends just now.");
-      router.refresh();
+      if (j.note) setNote({ text: j.note, error: false });
+      if (j.updated) router.refresh();
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -187,13 +195,13 @@ function TrendControls({ auto: firstAuto, updatedAt, canManage, now }: { auto: b
     <div className="rf-controls">
       {canManage ? (
         <label className="rf-auto">
-          <input type="checkbox" role="switch" checked={auto} disabled={saving} onChange={(e) => toggle(e.target.checked)} aria-describedby="rf-auto-note" />
+          <input type="checkbox" role="switch" checked={auto} disabled={saving} onChange={(e) => toggle(e.target.checked)} aria-describedby={updatedAt ? "rf-auto-note" : undefined} />
           <span>Automatic trend discovery: {auto ? "On" : "Off"}</span>
         </label>
       ) : (
-        <span className="rf-auto">Automatic trend discovery: {auto ? "On" : "Off"}</span>
+        <span className="rf-auto">Automatic trend discovery: {auto ? "On" : "Off"}<small className="rf-updated">Set by the workspace owner or an admin</small></span>
       )}
-      <small id="rf-auto-note" className="rf-updated">{refreshing ? "Refreshing trends. This can take a minute." : updatedLine(updatedAt, now)}</small>
+      {(refreshing || updatedAt) && <small id="rf-auto-note" className="rf-updated">{refreshing ? "Refreshing trends. This can take a minute." : updatedLine(updatedAt, now)}</small>}
       <Button size="sm" variant="ghost" busy={refreshing} disabled={refreshing} onClick={refresh}><RefreshCw size={13} aria-hidden /> Refresh</Button>
       {note && <p className={note.error ? "rf-error" : "rf-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
     </div>
@@ -205,7 +213,10 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const [shown, setShown] = useState(FEED_PAGE);
   const [trending, setTrending] = useState(firstTrending);
+  // A refresh brings new server data: show it (the first page again, and its "Load more" position).
+  useEffect(() => { setTrending(firstTrending); }, [firstTrending]);
   const [next, setNext] = useState(trendingNext);
+  useEffect(() => { setNext(trendingNext); }, [trendingNext]);
   const [loading, setLoading] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);

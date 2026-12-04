@@ -10,7 +10,8 @@
 --
 -- trend_discovery: one row per brand (brand_key = the workspace id, or 'default' for the account's own brand):
 -- whether automatic trend discovery is on (off until the customer turns it on), when Discover was last opened for
--- it, and when its trends were last refreshed. Only the service role reads or writes either table.
+-- it, when the newest data behind its trends was read (refreshed_at), when an automatic run last served it
+-- (auto_at) and when its last manual refresh started (manual_at, for the cooldown). Only the service role reads or writes either table.
 
 create table if not exists public.reel_watches (
   reel_key text primary key,                -- Instagram's short code
@@ -26,6 +27,7 @@ create table if not exists public.reel_watches (
   watched_at timestamptz
 );
 create index if not exists reel_watches_watched on public.reel_watches (watched_at desc);
+create index if not exists reel_watches_claimed on public.reel_watches (claimed_at desc);
 alter table public.reel_watches enable row level security;
 
 create table if not exists public.trend_discovery (
@@ -35,9 +37,11 @@ create table if not exists public.trend_discovery (
   seen_at timestamptz,
   refreshed_at timestamptz,
   auto_at timestamptz,
+  manual_at timestamptz,
   updated_at timestamptz not null default now(),
   primary key (owner_id, brand_key)
 );
+alter table public.trend_discovery add column if not exists manual_at timestamptz;
 create index if not exists trend_discovery_auto on public.trend_discovery (auto) where auto;
 alter table public.trend_discovery enable row level security;
 

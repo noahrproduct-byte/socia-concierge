@@ -32,10 +32,11 @@ describe("What SOCIA saw", () => {
     expect(sanitizeWatch({ format: "x" })).toBeNull();
     expect(formatKey("Camcorder: REC overlay!")).toBe("camcorder rec overlay");
   });
-  it("never asks the model about sound, and hands it the labels already in use", () => {
-    expect(WATCH_SYSTEM).toMatch(/You never hear it/);
+  it("gives the model only frames of the video: no sound, no caption, no cover", () => {
+    expect(WATCH_SYSTEM).toMatch(/You never hear it, and you are not given its caption or cover/);
     expect(WATCH_SYSTEM).toMatch(/Never guess the sound, music, speech/);
-    expect(watchInput({ accountHandle: "osh", accountName: "Osh", title: "Manti" }, ["Camcorder REC overlay"], ["0.5 s", "2 s"])).toContain('Known formats: "Camcorder REC overlay"');
+    const text = watchInput(["0.5 s", "2 s"], ["Camcorder REC overlay"]);
+    expect(text).toBe('Images, in order: a frame at 0.5 s, a frame at 2 s.\nKnown formats: "Camcorder REC overlay"');
   });
 });
 
@@ -94,11 +95,20 @@ describe("Cost protection", () => {
     expect(server.notNow({ status: "failed", attempts: 1, claimed_at: at(2) }, NOW)).toBe(true);
     expect(server.notNow({ status: "failed", attempts: 1, claimed_at: at(7) }, NOW)).toBe(false);
     expect(server.notNow({ status: "failed", attempts: 2, claimed_at: at(70) }, NOW)).toBe(true);
+    // A second try that never finished is final too: no third paid try.
+    expect(server.notNow({ status: "pending", attempts: 2, claimed_at: at(5) }, NOW)).toBe(true);
   });
-  it("serves brands with automatic discovery most recently opened first, skips dormant ones and ones just refreshed", () => {
-    const row = (b: string, seenH: number | null, refH: number | null) => ({ owner_id: "o", brand_key: b, seen_at: seenH == null ? null : new Date(NOW.getTime() - seenH * 3_600_000).toISOString(), refreshed_at: refH == null ? null : new Date(NOW.getTime() - refH * 3_600_000).toISOString(), auto_at: null });
-    const out = server.autoOrder([row("old", 24 * 40, null), row("b", 30, 8), row("a", 2, null), row("fresh", 1, 2), row("never", null, null)], NOW);
-    expect(out.map((r) => r.brand_key)).toEqual(["a", "b"]);
+  it("counts what every try cost, and each running watch at its estimate, against SOCIA's day", () => {
+    expect(server.spendOf([{ status: "ok", cost_micros: 20_000 }, { status: "failed", cost_micros: 45_000 }, { status: "pending", cost_micros: 25_000 }])).toBeCloseTo(0.02 + 0.045 + 0.025 + 0.03);
+  });
+  it("serves this week's brands first, the one waiting longest first, and skips dormant and just-served brands", () => {
+    const h = (x: number | null) => (x == null ? null : new Date(NOW.getTime() - x * 3_600_000).toISOString());
+    const row = (b: string, seenH: number | null, autoH: number | null) => ({ owner_id: "o", brand_key: b, seen_at: h(seenH), refreshed_at: null, auto_at: h(autoH) });
+    const out = server.autoOrder([
+      row("dormant", 24 * 40, null), row("monthOld", 24 * 20, null), row("busyServed", 1, 6), row("quietWaiting", 30, 30),
+      row("justServed", 1, 2), row("never", null, null), row("neverServed", 50, null),
+    ], NOW);
+    expect(out.map((r) => r.brand_key)).toEqual(["neverServed", "quietWaiting", "busyServed", "monthOld"]);
   });
   it("is off until the customer turns it on, and the brand key is the workspace", () => {
     expect(server.brandKeyOf({ workspace: null })).toBe("default");

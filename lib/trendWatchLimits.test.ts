@@ -36,7 +36,8 @@ describe("the routes", () => {
   it("lets only the owner or an admin change the setting, and keeps refreshes behind a cooldown and a daily number", () => {
     expect(read("app/api/discover/trending/settings/route.ts")).toMatch(/can\(ctx, "manage_workspace"\)/);
     const refresh = read("app/api/discover/trending/refresh/route.ts");
-    expect(refresh).toMatch(/tw:cool:/);
+    expect(refresh).toMatch(/startManual\(/);
+    expect(refresh).toMatch(/undoManual\(/);
     expect(refresh).toMatch(/manualRefreshesPerAccountDay/);
     expect(refresh).not.toMatch(/import [^\n]*(credit|meter|usage)/i);
   });

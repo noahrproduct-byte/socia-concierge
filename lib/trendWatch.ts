@@ -57,7 +57,7 @@ export const WATCH_SCHEMA = {
   },
 } as const;
 
-export const WATCH_SYSTEM = `You describe what is visible in one Instagram Reel from its cover and a few frames taken across the video, in order. You never hear it.
+export const WATCH_SYSTEM = `You describe what is visible in one Instagram Reel from a few frames taken across its video, in order. You never hear it, and you are not given its caption or cover.
 - format: the video's format in 2 to 6 words, as a creator would name it (e.g. "Camcorder REC overlay", "Top-down cooking process", "Talking head to camera", "Before and after reveal"). If one of the known formats listed matches, use that exact label; coin a new one only for a format that isn't listed.
 - opening: what the first frames show, at most 25 words.
 - editing: how it is shot and cut as far as the frames show (one continuous shot, quick cuts, overlays, text styles, camera movement), at most 25 words.
@@ -65,12 +65,13 @@ export const WATCH_SYSTEM = `You describe what is visible in one Instagram Reel 
 - people: on camera, hands only, no people, or unclear.
 Describe only what the frames show. Never guess the sound, music, speech, story or result. Plain text, no em dashes.`;
 
-/** The watching call's text: what SOCIA knows of the Reel, and the format labels already in use. Pure. */
-export function watchInput(r: { accountHandle: string | null; accountName: string; title: string | null }, known: string[], frames: string[]): string {
+/**
+ * The watching call's text: which frames these are, and the format labels already in use. Only frames from the
+ * video go to the model (no caption, no cover), so what it describes is what the video shows. Pure.
+ */
+export function watchInput(frames: string[], known: string[]): string {
   return [
-    `Account: @${(r.accountHandle ?? r.accountName).replace(/^@/, "")}`,
-    `Caption: ${(r.title ?? "none").replace(/\s+/g, " ").slice(0, 300)}`,
-    `Images, in order: ${["the cover", ...frames.map((f) => `a frame at ${f}`)].join(", ")}.`,
+    `Images, in order: ${frames.map((f) => `a frame at ${f}`).join(", ")}.`,
     known.length ? `Known formats: ${known.slice(0, 40).map((k) => `"${k}"`).join(", ")}` : "Known formats: none yet.",
   ].join("\n");
 }

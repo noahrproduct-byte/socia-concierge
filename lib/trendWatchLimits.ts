@@ -1,11 +1,11 @@
 // How much Trending may spend watching Reels (P28.2, Noah 2026-12-03). Every number is a ceiling, not a target,
-// and each can be changed without a deploy of new code through its environment variable (a whole number; an
-// invalid or missing value keeps the default). Pure and browser-safe (the page shows the cooldown).
+// and each can be changed without new code through its environment variable (counts are whole numbers, rounded
+// down; dollar amounts may have cents; an invalid or missing value keeps the default). Pure and browser-safe (the page shows the cooldown).
 
-function num(name: string, fallback: number): number {
+function num(name: string, fallback: number, whole = true): number {
   const raw = typeof process !== "undefined" ? process.env?.[name] : undefined;
   const v = raw == null || raw === "" ? NaN : Number(raw);
-  return Number.isFinite(v) && v >= 0 ? v : fallback;
+  return Number.isFinite(v) && v >= 0 ? (whole ? Math.floor(v) : v) : fallback;
 }
 
 export const TREND_LIMITS = {
@@ -24,7 +24,9 @@ export const TREND_LIMITS = {
   /** New Reels watched per day across all of SOCIA. */
   globalWatchesDay: num("TREND_GLOBAL_WATCHES_DAY", 600),
   /** What all of SOCIA may spend watching Reels in a day, in US dollars (counted from recorded actual costs). */
-  globalUsdDay: num("TREND_GLOBAL_USD_DAY", 15),
+  globalUsdDay: num("TREND_GLOBAL_USD_DAY", 15, false),
+  /** What one watch is counted at, in dollars, while it is still running (its real cost replaces this when done). */
+  watchUsdEstimate: num("TREND_WATCH_USD_ESTIMATE", 0.03, false),
   /** Tries per Reel in all, the first included. */
   maxAttempts: num("TREND_WATCH_MAX_ATTEMPTS", 2),
   /** Hours before a failed watch is tried again. */
