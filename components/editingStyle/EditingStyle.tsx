@@ -10,15 +10,22 @@
 // Every control calls a real route and then loads the view again, so what is
 // on screen is what is stored.
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Input, PageTitle, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, count, dayWords, patternName, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, TRY_AGAIN, callError, count, dayWords, patternName, progressNotRead, styleWords, supportWords } from "@/lib/editingDna/words";
 
-const TRY_AGAIN = "SOCIA couldn't reach the server just now. Nothing was changed. Try again in a minute.";
 const POLL_MS = 5000;
+
+// Every date on the screen is said in one time zone, handed in by the page, so the server's drawing of the screen
+// and the browser's say the same day.
+const Zone = createContext("UTC");
+function useDay(): (iso: string | null | undefined) => string {
+  const zone = useContext(Zone);
+  return (iso) => dayWords(iso, zone);
+}
 
 type Call = { ok: true; body: Record<string, unknown> } | { ok: false; error: string };
 /** One request to one of the screen's routes. A failure is the route's own sentence, or a plain one when there is none. */
@@ -26,8 +33,7 @@ async function call(url: string, method: "GET" | "POST" | "PATCH" | "DELETE", bo
   try {
     const res = await fetch(url, { method, ...(body !== undefined ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (res.status === 401) return { ok: false, error: "You are signed out, so nothing was changed. Sign in again, then try once more." };
-    if (!res.ok || !json) return { ok: false, error: typeof json?.error === "string" ? json.error : TRY_AGAIN };
+    if (!res.ok || !json) return { ok: false, error: callError(res.status, json?.error) };
     return { ok: true, body: json };
   } catch {
     return { ok: false, error: TRY_AGAIN };
@@ -42,7 +48,7 @@ const STANDING_GROUPS: { standing: PreferenceView["standing"][]; title: string; 
 ];
 
 /** The one sentence under the title: how things stand, in the brand's own numbers. */
-function nextLine(v: ProfileView): string {
+function nextLine(v: ProfileView, day: (iso: string | null | undefined) => string): string {
   const r = v.run;
   if (r.status === "none") return "SOCIA has not studied this brand's videos yet. A study reads a sample of its published videos and measures their length and pace.";
   if (r.underWay) {
@@ -53,7 +59,7 @@ function nextLine(v: ProfileView): string {
   // Waiting: what the videos agree on now and the customer has not answered as it stands now.
   const open = v.patterns.all.filter((p) => p.usual && !p.answer?.matches).length;
   const counted = `${count(v.counts.counted, "video")} counted`;
-  if (v.confirmedAt) return `You confirmed this editing style on ${dayWords(v.confirmedAt)}. ${counted}.`;
+  if (v.confirmedAt) return `You confirmed this editing style on ${day(v.confirmedAt)}. ${counted}.`;
   return open ? `${counted}. ${open === 1 ? "1 thing they have in common is" : `${open} things they have in common are`} waiting for your answer.` : `${counted}. Nothing is waiting for your answer.`;
 }
 
@@ -76,12 +82,13 @@ function StudySteps({ run }: { run: RunView }) {
 }
 
 function VideoLinks({ ids, videos }: { ids: string[]; videos: Map<string, VideoView> }) {
+  const day = useDay();
   if (!ids.length) return <span className="es-muted">None</span>;
   return (
     <ul className="es-links">
       {ids.map((id, i) => {
         const v = videos.get(id);
-        const label = v?.label || (v?.publishedAt ? `Video from ${dayWords(v.publishedAt)}` : `Video ${i + 1}`);
+        const label = v?.label || (v?.publishedAt ? `Video from ${day(v.publishedAt)}` : `Video ${i + 1}`);
         return <li key={id}>{v?.permalink ? <a href={v.permalink} target="_blank" rel="noreferrer">{label}<ExternalLink size={12} aria-hidden /><span className="s-sr"> (opens in a new tab)</span></a> : label}</li>;
       })}
     </ul>
@@ -134,7 +141,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer }: { p: PatternVi
           <dt>Videos that differ</dt>
           <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
           <dt>In the editor today</dt>
-          <dd>{supportWords(p.support.level, "pattern")}</dd>
+          <dd>{supportWords(p.support, "pattern")}</dd>
         </dl>
       </details>
     </li>
@@ -159,6 +166,7 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
   // Nothing made on this page is used by a cut until the profile is confirmed; a preference from anywhere else is.
   const notUsedYet = p.madeHere && !confirmed;
   const lines = styleWords(p.value);
+  const day = useDay();
   return (
     <li className="es-item">
       <div className="es-item-head">
@@ -170,12 +178,12 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
           {lines.map((l) => (<div key={l.path}><dt>{l.section}: {l.label.toLowerCase()}</dt><dd>{l.words}</dd></div>))}
         </dl>
       )}
-      <p className="es-note">From: {p.source}. Last changed {dayWords(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
+      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
       {p.support.length > 0 && (
         <details className="es-why">
           <summary>What the editor does with this today</summary>
           <dl className="es-facts">
-            {p.support.map((m) => { const line = lines.find((l) => l.path === m.path); return (<div key={m.path}><dt>{line ? line.label : m.path}</dt><dd>{supportWords(m.level, p.standing, { notUsedYet })}</dd></div>); })}
+            {p.support.map((m) => { const line = lines.find((l) => l.path === m.path); return (<div key={m.path}><dt>{line ? line.label : m.path}</dt><dd>{supportWords(m, p.standing, { notUsedYet })}</dd></div>); })}
           </dl>
         </details>
       )}
@@ -183,16 +191,20 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
   );
 }
 
-function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: string[]; busy: string | null; notice: Notice; onMark: (id: string, change: { excluded: boolean } | { kind: string | null } | { favorite: boolean }, key: string) => void }) {
-  const [kind, setKind] = useState(v.kind?.name ?? "");
-  useEffect(() => { setKind(v.kind?.name ?? ""); }, [v.kind?.name]);
+function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: string[]; busy: string | null; notice: Notice; onMark: (id: string, change: { excluded: boolean } | { kind: string | null } | { favorite: boolean }, key: string) => Promise<boolean> }) {
+  const stored = v.kind?.name ?? "";
+  const [kind, setKind] = useState(stored);
+  useEffect(() => { setKind(stored); }, [stored]);
+  const day = useDay();
   const favourite = v.reasons.includes("customer_favorite");
   const commitKind = () => {
     const next = kind.trim().replace(/\s+/g, " ");
-    if (next === (v.kind?.name ?? "")) { setKind(next); return; }
-    onMark(v.id, { kind: next || null }, `kind:${v.id}`);
+    if (next === stored) { setKind(next); return; }
+    // A name that was not saved does not stay in the field as if it had been: the field goes back to what is stored,
+    // and the reason is said under the video's title.
+    void onMark(v.id, { kind: next || null }, `kind:${v.id}`).then((saved) => { if (!saved) setKind(stored); });
   };
-  const title = v.label || (v.publishedAt ? `Video from ${dayWords(v.publishedAt)}` : "Untitled video");
+  const title = v.label || (v.publishedAt ? `Video from ${day(v.publishedAt)}` : "Untitled video");
   const listId = `es-kinds-${v.id}`;
   return (
     <tr className={v.excluded ? "es-out" : undefined}>
@@ -201,7 +213,7 @@ function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: str
           {v.permalink ? <a href={v.permalink} target="_blank" rel="noreferrer">{title}<ExternalLink size={12} aria-hidden /><span className="s-sr"> (opens in a new tab)</span></a> : title}
         </span>
         <span className="sub">
-          {[v.excluded ? "Taken out of this brand's style" : null, v.whose === "reference" ? "A reference you picked, not counted as your own" : null, v.publishedAt ? `Posted ${dayWords(v.publishedAt)}` : null, v.lengthSec != null ? `${Math.round(v.lengthSec)} seconds` : null, ...v.reasons.filter((r) => r !== "customer_favorite").map((r) => REASON_WORDS[r])].filter(Boolean).join(". ")}
+          {[v.excluded ? "Taken out of this brand's style" : null, v.whose === "reference" ? "A reference you picked, not counted as your own" : null, v.publishedAt ? `Posted ${day(v.publishedAt)}` : null, v.lengthSec != null ? `${Math.round(v.lengthSec)} seconds` : null, ...v.reasons.filter((r) => r !== "customer_favorite").map((r) => REASON_WORDS[r])].filter(Boolean).join(". ")}
         </span>
         {v.notes.map((n) => <span key={n} className="sub">{n}</span>)}
         <Note notice={notice} at={`video:${v.id}`} />
@@ -216,6 +228,8 @@ function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: str
           onChange={(e) => setKind(e.target.value)} onBlur={commitKind} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         <datalist id={listId}>{kinds.map((k) => <option key={k} value={k} />)}</datalist>
         {v.kind && <span className="sub">{v.kind.by === "you" ? "Set by you" : "SOCIA's suggestion"}</span>}
+        {/* A suggestion becomes the customer's own only by their say: typing the same name changes nothing, so this says it. */}
+        {v.kind && v.kind.by !== "you" && <Button size="sm" variant="ghost" busy={busy === `kind:${v.id}`} disabled={busy != null} onClick={() => void onMark(v.id, { kind: stored }, `kind:${v.id}`)}>Use this name<span className="s-sr"> for {title}</span></Button>}
       </td>
       <td className="act">
         {/* A favourite is only acted on for the brand's own videos (lib/editingDna/samplePlan.ts), so a reference has no such control. */}
@@ -231,8 +245,15 @@ function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: str
 }
 
 /** `rules`: the rule behind each confidence word (lib/editingDna/patterns.ts PATTERN_CONFIDENCE), handed in by the page. */
-export default function EditingStyle({ initial, rules }: { initial: ProfileView; rules: Rules }) {
+export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string }) {
+  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} /></Zone.Provider>;
+}
+
+function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
+  const day = useDay();
   const [view, setView] = useState<ProfileView>(initial);
+  // Set while a study is under way and its progress could not be read: what is shown is then not the latest.
+  const [staleProgress, setStaleProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [removing, setRemoving] = useState<PreferenceView | null>(null);
@@ -261,15 +282,23 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
   // While a study is under way, its real status is read every few seconds; when it ends, the profile is loaded again.
   const underWay = view.run.underWay;
   useEffect(() => {
-    if (!underWay) return;
+    if (!underWay) { setStaleProgress(null); return; }
     let stopped = false;
+    let asking = false;
     const tick = async () => {
-      if (stopped || document.hidden) return;
-      const r = await call("/api/editing-dna/run", "GET");
-      if (stopped || !r.ok) return;
-      const run = r.body.run as RunView;
-      if (run.underWay) setView((v) => ({ ...v, run }));
-      else await reload("study");
+      // One question at a time: a slow answer is waited for, not asked again over.
+      if (stopped || asking || document.hidden) return;
+      asking = true;
+      try {
+        const r = await call("/api/editing-dna/run", "GET");
+        if (stopped) return;
+        // Progress that could not be read is said, so numbers that have stopped moving are not taken for the study's.
+        if (!r.ok) { setStaleProgress(progressNotRead(r.error)); return; }
+        setStaleProgress(null);
+        const run = r.body.run as RunView;
+        if (run.underWay) setView((v) => ({ ...v, run }));
+        else await reload("study");
+      } finally { asking = false; }
     };
     const id = window.setInterval(() => void tick(), POLL_MS);
     return () => { stopped = true; window.clearInterval(id); };
@@ -279,7 +308,11 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
     setBusy("study"); setNotice(null);
     const r = await call("/api/editing-dna/run", "POST");
     if (!r.ok) { say("error", r.error, "study"); setBusy(null); return; }
-    setView((v) => ({ ...v, run: r.body.run as RunView }));
+    const run = r.body.run as RunView;
+    setView((v) => ({ ...v, run }));
+    // The answer normally carries the study as it now stands. Where it does not (the profile could not be read back),
+    // the stored profile is loaded, so the page starts following the study; if that fails too, the page says so.
+    if (!run.underWay && !(await reload("study"))) { setBusy(null); return; }
     say("ok", r.body.started ? "The study has started. This page shows its progress as it goes." : "A study is already under way.", "study");
     setBusy(null);
   };
@@ -290,15 +323,16 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
   // The server confirms a profile only when there is something to confirm: a video that counts, or a preference the
   // customer stated for the whole brand (lib/editingDna/store.ts confirmProfile). The action is offered on the same terms.
   const somethingToConfirm = view.counts.counted > 0 || view.preferences.some((p) => p.standing === "stated");
-  const canConfirm = studied && !underWay && (Boolean(view.confirmedAt) || somethingToConfirm);
+  // A confirmed style can be stopped at any time, a study under way or not; confirming waits for the study to end.
+  const canConfirm = Boolean(view.confirmedAt) || (studied && !underWay && somethingToConfirm);
   const shownPrefs = STANDING_GROUPS.map((g) => ({ ...g, items: view.preferences.filter((p) => g.standing.includes(p.standing)) })).filter((g) => g.items.length);
 
   return (
     <div className="es">
       <PageTitle
         title="My editing style"
-        next={nextLine(view)}
-        stamp={view.run.finishedAt ? `Last study ended ${dayWords(view.run.finishedAt)}` : undefined}
+        next={nextLine(view, day)}
+        stamp={view.run.finishedAt ? `Last study ended ${day(view.run.finishedAt)}` : undefined}
         actions={!underWay && <Button variant={studied ? "secondary" : "primary"} busy={busy === "study"} disabled={busy != null} onClick={() => void study()}>{studied ? "Study my videos again" : "Study my videos"}</Button>}
       />
 
@@ -308,6 +342,7 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
         <Card>
           <CardHeader title={underWay ? "The study so far" : "How the last study went"} period={view.run.sample ? `${view.run.sample.chosen} of ${count(view.run.sample.considered, "video")} chosen to study` : undefined} />
           <StudySteps run={view.run} />
+          {underWay && staleProgress && <p className="es-notice es-notice--error" role="status">{staleProgress}</p>}
         </Card>
       )}
 
@@ -316,7 +351,7 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
           {view.confirmedAt ? (
             <>
               <div>
-                <h2 className="s-card-title">In use since {dayWords(view.confirmedAt)}</h2>
+                <h2 className="s-card-title">In use since {day(view.confirmedAt)}</h2>
                 <p className="es-note">Each time SOCIA makes a new cut for this brand it reads what you set here. Each item says what the editor does with it today.</p>
               </div>
               <Button disabled={busy != null} onClick={() => setStopping(true)}>Stop using it</Button>
@@ -347,7 +382,8 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
             <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
           ) : (
             <>
-              <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used on a video until you say it is your style.</p>
+              <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
+              <h2 className="s-sr">Found across this brand&apos;s videos</h2>
               <ul className="es-list">
                 {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")} />)}
               </ul>
@@ -393,7 +429,7 @@ export default function EditingStyle({ initial, rules }: { initial: ProfileView;
                 <table className="s-table es-table">
                   <thead><tr><th scope="col">Video</th><th scope="col">SOCIA read</th><th scope="col">Kind of video</th><th scope="col"><span className="s-sr">Actions</span></th></tr></thead>
                   <tbody>
-                    {view.videos.map((v) => <VideoRow key={v.id} v={v} kinds={kinds} busy={busy} notice={notice} onMark={(id, body, key) => void change(key, `video:${id}`, () => call(`/api/editing-dna/videos/${id}`, "PATCH", body), "Saved.")} />)}
+                    {view.videos.map((v) => <VideoRow key={v.id} v={v} kinds={kinds} busy={busy} notice={notice} onMark={(id, body, key) => change(key, `video:${id}`, () => call(`/api/editing-dna/videos/${id}`, "PATCH", body), "Saved.")} />)}
                   </tbody>
                 </table>
               </TableWrap>

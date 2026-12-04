@@ -37,5 +37,15 @@ export default async function EditingStylePage() {
       </div>
     );
   }
-  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} />;
+  if (page.show === "too_many") {
+    return (
+      <div className="es">
+        <PageTitle title="My editing style" />
+        <Empty full action={<Link href="/settings" className="s-btn s-btn--secondary">Back to settings</Link>}>
+          This brand&apos;s editing profile holds more videos than SOCIA can show at once, so it is not shown in part. Nothing was changed.
+        </Empty>
+      </div>
+    );
+  }
+  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} timeZone={page.timeZone} />;
 }

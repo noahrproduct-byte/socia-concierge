@@ -13,7 +13,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { profileView, type ProfileView } from "./profileView";
 import { dnaAccess } from "./routeGate";
 import { runDeps } from "./runDeps";
-import { getProfile, listVideos } from "./store";
+import { safeZone } from "@/lib/postingStreak";
+import { TOO_MANY_VIDEOS, getProfile, listVideos } from "./store";
 
 export type EditingStylePage =
   /** Not signed in: sent to sign in. */
@@ -24,19 +25,37 @@ export type EditingStylePage =
   | { show: "member" }
   /** The profile could not be loaded. The reason goes to the server log only. */
   | { show: "not_loaded" }
-  | { show: "screen"; view: ProfileView };
+  /** The brand has more videos than are read at once (./store.ts MAX_BRAND_VIDEOS): loading again will not help, so the page says what it is. */
+  | { show: "too_many" }
+  /** `timeZone` is the one zone every date on the screen is said in, on the server and in the browser alike. */
+  | { show: "screen"; view: ProfileView; timeZone: string };
+
+/**
+ * The reader's own time zone, as their browser last reported it (app/api/timezone keeps it on the person's own
+ * profile row), or UTC. The screen is drawn on the server and again in the browser; a date said in each one's own
+ * zone can differ by a day between the two, so one zone is chosen here and both use it. Never fails the page.
+ */
+async function readerZone(store: { client: unknown; viewerId?: string | null }): Promise<string> {
+  try {
+    if (!store.viewerId) return "UTC";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (store.client as any).from("profiles").select("brand_detail").eq("user_id", store.viewerId).maybeSingle();
+    return safeZone((data as { brand_detail?: { timezone?: string } } | null)?.brand_detail?.timezone);
+  } catch { return "UTC"; }
+}
 
 export async function editingStylePage(): Promise<EditingStylePage> {
   const who = await dnaAccess();
   if (who.state === "signed_out") return { show: "sign_in" };
   if (who.state === "off") return { show: "not_found" };
   if (who.state === "member") return { show: "member" };
-  const [profile, videos, preferences] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store)]);
+  const [profile, videos, preferences, timeZone] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), readerZone(who.store)]);
+  if (!videos.ok && videos.error === TOO_MANY_VIDEOS) return { show: "too_many" };
   if (!profile.ok || !videos.ok || !preferences.ok) {
     console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return { show: "not_loaded" };
   }
-  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data) };
+  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data), timeZone };
 }
 
 /**

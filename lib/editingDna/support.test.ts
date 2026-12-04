@@ -9,7 +9,7 @@ import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
-import { REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import { STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
@@ -97,6 +97,22 @@ describe("every path the profile can hold has one mark", () => {
     expect(supportOfPath("pacing.speedRamps").says).toMatch(/has not been checked/);
     expect(supportOfPath("captions.highlight").says).toMatch(/sets part of this.*key words in the highlight colour/s);
     expect(supportOfPath("typography.outline").says).toBe("Read only as part of the rule for typography.background; it sets nothing by itself.");
+  });
+
+  it("a mark a rule stands behind notes how the rule uses the path, so a screen need not read the sentence; no other mark carries the note", () => {
+    const noted = Object.fromEntries(schemaSupport().filter((m) => m.rule).map((m) => [m.path, m.rule]));
+    expect(noted).toEqual({
+      "typography.font": { kind: "whole" }, "typography.background": { kind: "whole" }, "typography.shadow": { kind: "whole" },
+      "captions.style": { kind: "whole" }, "captions.placement": { kind: "whole" }, "captions.background": { kind: "whole" },
+      "captions.highlight": { kind: "part", part: INSIDE_SUPPORTED_PART.caption_word_highlight },
+      "typography.outline": { kind: "with", path: "typography.background" },
+    });
+    for (const m of schemaSupport()) expect(Boolean(m.rule), m.path).toBe(m.level === "set_by_rule");
+    // Held by anyone a rule does not set from, the mark is no longer "set by rule" and the note goes with it.
+    for (const path of Object.keys(noted)) {
+      for (const holder of ["rejected", "observed", "inferred", "pattern"] as const) expect("rule" in supportFor(path, holder), `${path} ${holder}`).toBe(false);
+      for (const holder of ["stated", "this_project_only"] as const) expect(supportFor(path, holder).rule, `${path} ${holder}`).toEqual(noted[path]);
+    }
   });
 
   it("a path nobody defined is not recorded, and a style's marks are one for each path it speaks to, in order", () => {

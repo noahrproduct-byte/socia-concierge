@@ -9,7 +9,8 @@ vi.mock("./routeGate", () => ({ dnaAccess: async () => access.value }));
 const getProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: null }) as unknown);
 const listVideos = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
 const listPreferences = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
-vi.mock("./store", () => ({ getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a) }));
+const TOO_MANY_VIDEOS = "TEST more videos than are read at once";
+vi.mock("./store", () => ({ TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a) }));
 vi.mock("@/lib/editingKnowledge/store", () => ({ listPreferences: (...a: unknown[]) => listPreferences(...a) }));
 
 const svcMade = vi.fn(() => ({ tag: "service" }) as object | null);
@@ -38,6 +39,43 @@ describe("the My editing style page", () => {
     const page = await editingStylePage();
     for (const m of [getProfile, listVideos, listPreferences]) expect(m.mock.calls).toEqual([[STORE]]);
     expect(page).toMatchObject({ show: "screen", view: { run: { status: "none" }, confirmedAt: null, videos: [], preferences: [], counts: { counted: 0 } } });
+  });
+
+  it("every date on the screen is said in one time zone: the reader's own as their browser last reported it, or UTC, and reading it never fails the page", async () => {
+    const asked: unknown[][] = [];
+    const clientSaying = (answer: () => unknown) => ({ from: (t: string) => ({ select: (c: string) => ({ eq: (k: string, v: string) => ({ maybeSingle: async () => { asked.push([t, c, k, v]); return answer(); } }) }) }) });
+    const zoneWith = async (answer: () => unknown, viewerId: string | undefined = "viewer-1") => {
+      access.value = { ...OK, store: { ...STORE, viewerId, client: clientSaying(answer) } };
+      const page = await editingStylePage();
+      return page.show === "screen" ? page.timeZone : page.show;
+    };
+    expect(await zoneWith(() => ({ data: { brand_detail: { timezone: "America/Chicago" } } }))).toBe("America/Chicago");
+    // The reader's own row, not the owner's: an Admin reads dates in their own zone.
+    expect(asked).toEqual([["profiles", "brand_detail", "user_id", "viewer-1"]]);
+    expect(await zoneWith(() => ({ data: { brand_detail: { timezone: "Not/AZone" } } }))).toBe("UTC");
+    expect(await zoneWith(() => ({ data: { brand_detail: {} } }))).toBe("UTC");
+    expect(await zoneWith(() => ({ data: null }))).toBe("UTC");
+    expect(await zoneWith(() => { throw new Error("TEST profiles could not be read"); })).toBe("UTC");
+    asked.length = 0;
+    expect(await zoneWith(() => ({ data: { brand_detail: { timezone: "America/Chicago" } } }), "")).toBe("UTC");
+    expect(asked).toEqual([]);
+    // A stand-in with no database at all (the other tests here) still gets the screen.
+    access.value = OK;
+    expect(await editingStylePage()).toMatchObject({ show: "screen", timeZone: "UTC" });
+  });
+
+  it("a brand with more videos than are read at once is told that, not told to load the page again", async () => {
+    access.value = OK;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      listVideos.mockResolvedValueOnce({ ok: false, code: "db", error: TOO_MANY_VIDEOS });
+      expect(await editingStylePage()).toEqual({ show: "too_many" });
+      // Only that one failure: any other failure of the videos, and that failure of anything else, is a failed load.
+      listVideos.mockResolvedValueOnce({ ok: false, code: "db", error: "TEST something else" });
+      expect(await editingStylePage()).toEqual({ show: "not_loaded" });
+      getProfile.mockResolvedValueOnce({ ok: false, code: "db", error: TOO_MANY_VIDEOS });
+      expect(await editingStylePage()).toEqual({ show: "not_loaded" });
+    } finally { spy.mockRestore(); }
   });
 
   it("a load that fails is that and no more, whichever part failed: the reason goes to the log only", async () => {
@@ -88,5 +126,21 @@ describe("whether Settings links to the page", () => {
     const started = Date.now();
     expect(await editingStyleLinked(owner, { timeoutMs: 50 })).toBe(false);
     expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("left to itself the wait is 1.5 seconds, the same as a cut's own knowledge: no answer before that, no link at it", async () => {
+    vi.useFakeTimers();
+    try {
+      enabled.mockImplementationOnce(() => new Promise(() => {}));
+      let answer: boolean | "waiting" = "waiting";
+      void editingStyleLinked(owner).then((a) => { answer = a; });
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(answer).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toBe(false);
+      // An answer that comes in time is the answer, and the wait is not left running.
+      expect(await editingStyleLinked(owner)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });

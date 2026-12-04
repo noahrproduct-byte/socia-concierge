@@ -911,7 +911,9 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
 - **The title's one line** says how things stand in the brand's own numbers: not studied, studying (videos read
   so far), the last study's problem, how many things are waiting for an answer, or when the style was confirmed.
 - **A study** is started from the page. While it runs the page reads the status route every 5 seconds while the
-  tab is visible and shows the run's own steps, states, counts and notes. Nothing about progress is made up.
+  tab is visible (one question at a time) and shows the run's own steps, states, counts and notes. Nothing about
+  progress is made up. When the status cannot be read, the study's card says so and that what it shows may be out
+  of date, until a read works again.
 - **What SOCIA found:** each pattern with its sentence and how consistent it is, two answers ("That is my style",
   "Not my style") that can be changed, a line saying so when the customer's answer was given about a different
   value (the videos have changed since), and "Why SOCIA says this": the rule behind the consistency word, what was
@@ -923,19 +925,37 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
   `madeHere`; see "One style system for a cut"). A preference from anywhere else is in use and says so.
 - **Videos:** every row with how far SOCIA got, why the sample took it, what could not be read, and three marks:
-  its kind, a favourite (the brand's own videos only), and taking it out or putting it back.
+  its kind, a favourite (the brand's own videos only), and taking it out or putting it back. A kind SOCIA
+  suggested becomes the customer's by "Use this name". A kind that could not be saved does not stay in the field:
+  the field goes back to what is stored and the reason is shown on the row.
 - **Confirming** is offered on the terms the server confirms on, with what it changes stated first; once
-  confirmed, "Stop using it" with its consequence.
+  confirmed, "Stop using it" with its consequence, which stays on the page while a study runs.
 
 How it behaves:
 
 - Every control calls a route and then loads the stored profile again, so the screen shows what is stored. The
   answer to an action, success or refusal, is shown beside the control that was used. A refusal is the route's
-  own sentence; a signed-out answer says nothing was changed.
+  own sentence; a signed-out answer says nothing was changed; a route's bare "Not found." (the feature is no
+  longer switched on for the account) is said in words (`words.ts` `callError`).
 - Codes are worded in one place (`lib/editingDna/words.ts`): why the sample took a video, how consistent a
-  pattern is, a stored style value, and what the editor does with a thing. That last sentence says the same as
-  the support mark (`support.ts`) in the customer's words: only what the customer stated is ever said to be set
-  on a video; "guidance" is what reaches the editing model as knowledge and sets nothing by itself.
+  pattern is, a stored style value, and what the editor does with a thing. That last sentence is made from the
+  support mark (`support.ts`: its level for who holds the value, and how a rule uses the path) and claims no more
+  than the rules do (`lib/editingKnowledge/personalize.ts`):
+  - "sets" is said only of a path a rule sets, from what the customer stated, and always with the condition:
+    where the editor has a setting that matches the value exactly. A value with no exact setting (a font the
+    editor only has something near to, a text background that is not black or white, "every word" highlighting)
+    is kept as guidance and not set, and the sentence says so;
+  - the key word highlight is set in part and says so ("only where it is chosen key words in the highlight
+    colour"); a text outline is read only together with the text background and says it sets nothing by itself;
+  - a font the editor only has something near to is shown as "the nearest of the editor's fonts", marked "not
+    set automatically";
+  - "guidance" is what reaches the editing model as knowledge and sets nothing by itself.
+  A pattern's sentence answers "if you make this your style". It is given the pattern's own mark, which is right
+  while no measured pattern sits on a path a rule sets (true today, and a test fails if that changes).
+- Every date on the screen is said in one time zone, the reader's own as their browser last reported it (UTC
+  when none is stored), chosen on the server and used by the browser too, so the two never show different days.
+- A brand with more videos than are read at once (10,000) gets a page that says so. It is not told to load the
+  page again.
 - The page adds no number, score or prediction of its own.
 - Its sentences say "a new cut", which is exact: a cut made from a brief or from one of SOCIA's suggestions reads
   the brand's preferences; making an existing cut again does not (see "One style system for a cut").

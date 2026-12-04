@@ -365,11 +365,13 @@ export default async function SettingsPage({
   );
 
   // The video style is read for animated videos, so it shows on plans that have them.
+  // Asked for at the same time as the video style, so it adds no wait of its own to Settings.
+  const editingStyleAsked = editingStyleLinked(connCtx).catch(() => false);
   const videoStyleOn = await animatedAllowed(connCtx.client, connCtx.ownerId).catch(() => false);
   // My editing style (Personal Editing DNA) is linked only for a brand whose account it is switched on for, and only
   // for the people who may open it: the same two checks as the page itself (lib/editingDna/routeGate.ts). With the
   // server's setting off, which is every account today, this reads nothing.
-  const editingStyleOn = await editingStyleLinked(connCtx);
+  const editingStyleOn = await editingStyleAsked;
   // Fresh covers for the Reels SOCIA read: Instagram's image links expire, the latest sync's don't yet.
   const reelThumbs: Record<string, string> = Object.fromEntries((snap?.media ?? []).filter((m) => m.id && m.thumbnail_url).map((m) => [m.id!, m.thumbnail_url!]));
 

@@ -47,6 +47,14 @@ export type SupportMark = {
   status: CapabilityStatus | null;
   /** What happens to this part of a profile on a cut, in words. */
   says: string;
+  /**
+   * For a mark at level set_by_rule, how the rule uses the path, so a screen need not read `says`:
+   *   whole  the rule sets the editor's field from it (where the editor has a setting that matches the value);
+   *   part   the rule sets only the part named;
+   *   with   the path is read only as part of another path's rule and sets nothing by itself.
+   * Absent at every other level.
+   */
+  rule?: { kind: "whole" } | { kind: "part"; part: string } | { kind: "with"; path: string };
 };
 
 const NO_RULE = "No rule sets it from a preference. It can reach the editing model as knowledge, which is not the same as setting it.";
@@ -60,15 +68,15 @@ export function supportOfPath(path: string): SupportMark {
   if (ruleCap) {
     const status = CAPABILITIES[ruleCap].status;
     const part = INSIDE_SUPPORTED_PART[ruleCap];
-    if (status === "full") return { path, level: "set_by_rule", capability: ruleCap, status, says: "A rule sets this on a cut from a confirmed preference." };
-    if (part) return { path, level: "set_by_rule", capability: ruleCap, status, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.` };
+    if (status === "full") return { path, level: "set_by_rule", capability: ruleCap, status, says: "A rule sets this on a cut from a confirmed preference.", rule: { kind: "whole" } };
+    if (part) return { path, level: "set_by_rule", capability: ruleCap, status, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.`, rule: { kind: "part", part } };
     // personalize.ts does not run a rule whose capability is not full, outside the parts it names.
     return { path, level: "editor_only", capability: ruleCap, status, says: `A rule exists for this, but it is not run: the editor's support is ${status === "partial" ? "partial" : "not checked"}. ${limitsOf(ruleCap)}`.trim() };
   }
   const withPath = own(RULE_PATHS_READ_WITH, path);
   if (withPath) {
     const cap = RULE_PATHS[withPath];
-    return { path, level: "set_by_rule", capability: cap, status: CAPABILITIES[cap].status, says: `Read only as part of the rule for ${withPath}; it sets nothing by itself.` };
+    return { path, level: "set_by_rule", capability: cap, status: CAPABILITIES[cap].status, says: `Read only as part of the rule for ${withPath}; it sets nothing by itself.`, rule: { kind: "with", path: withPath } };
   }
   const id = own(STYLE_CAPABILITY, path);
   if (!id || !isCapabilityId(id)) {
@@ -110,7 +118,7 @@ export function supportFor(path: string, holder: Holder): SupportMark {
   if (holder === "stated") return m;
   if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
   if (m.level !== "set_by_rule") return m;
-  return { ...m, level: "editor_only", says: `${ONLY_FROM_STATED} ${NOT_SET_FROM[holder]}` };
+  return { path: m.path, level: "editor_only", capability: m.capability, status: m.status, says: `${ONLY_FROM_STATED} ${NOT_SET_FROM[holder]}` };
 }
 
 /** One mark for each path a style speaks to, in path order. With a holder, the marks are that holder's. Pure. */
