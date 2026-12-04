@@ -8,8 +8,9 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
-import { RUN, RUN_NOTES, instagramFiles, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
+import { RUN, RUN_NOTES, instagramFiles, instagramGone, nothingRead, outcome, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
+import { runView } from "@/lib/editingDna/runView";
 import { ROW_BUSY, SAME_ID_OTHER_PLATFORM, confirmProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveVideo, setVideoExcluded, updateProfileAt } from "@/lib/editingDna/store";
 import { LISTING_NOTES } from "@/lib/editingDna/types";
 import { analysisProgress, readyForReview, type DnaProfile } from "@/lib/editingDna/types";
@@ -68,8 +69,12 @@ const hooked = (when: (table: string, op: "update" | "upsert", row: any) => bool
         q[op] = (...args: any[]) => {
           const w = real(...args);
           if (left > 0 && when(table, op, args[0])) {
-            const run = w.maybeSingle.bind(w);
-            w.maybeSingle = async () => { if (left > 0) { left--; await hook(); } return run(); };
+            // However the write is awaited (as one row, as maybe one row, or as it is), the hook runs first, once.
+            const before = async () => { if (left > 0) { left--; await hook(); } };
+            for (const how of ["maybeSingle", "single"] as const) { const run = w[how].bind(w); w[how] = async () => { await before(); return run(); }; }
+            const then = w.then.bind(w);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            w.then = (ok: any, bad: any) => before().then(() => new Promise((res, rej) => then(res, rej))).then(ok, bad);
           }
           return w;
         };
@@ -274,8 +279,8 @@ describe("a run lost at the very end", () => {
 
 describe("files that cannot be read", () => {
   it("each is recorded with its reason and cost, the others are read, and the run says it is partial", async () => {
-    // One post has no file at all; the others are answered as below.
-    const files = instagramFiles(media(6).filter((m) => m.id !== "TEST-r00"));
+    // One post is held with no file at all; the others are answered as below.
+    const files = instagramFiles(media(6).map((m) => (m.id === "TEST-r00" ? { ...m, media_url: undefined } : m)));
     const b2 = await newBrand("99999999-3333-4000-8000-000000000007");
     await startRun(b2, sources(6), { now: at(0) });
     const r2 = reader({
@@ -291,7 +296,8 @@ describe("files that cannot be read", () => {
     // The step counts the videos no longer waiting, read or not: four were tried, none was read.
     expect((await profile(b2)).progress!.steps.footage).toMatchObject({ state: "running", done: 4, total: 6 });
     const two = await runSlice(b2, { read: r2.read, fileFor: files, now: () => at(600_000) });
-    expect(two.ok && two.data).toEqual({ ran: true, read: 1, unread: 5, left: 0, ended: true, status: "partial" });
+    // What went wrong inside is handed back for the server's log, and only there.
+    expect(two.ok && two.data).toEqual({ ran: true, read: 1, unread: 5, left: 0, ended: true, status: "partial", trouble: [expect.stringMatching(/^reading of [0-9a-f-]{36} not kept: A reading is completed only when/)] });
     // The post with no file was never asked for.
     expect(r2.asked.some((u) => u.includes("TEST-r00"))).toBe(false);
     const rows = await listVideos(b2);
@@ -302,7 +308,8 @@ describe("files that cannot be read", () => {
     expect(by.get("TEST-r02")!.analysisStatus).toBe("unavailable");
     expect([by.get("TEST-r03")!.analysisStatus, by.get("TEST-r03")!.cost]).toEqual(["failed", { seconds: 2, bytes: 500 }]);
     expect(by.get("TEST-r04")!.analysisStatus).toBe("failed");
-    expect(by.get("TEST-r04")!.limitations[0]).toMatch(/^The reading could not be kept: A reading is completed only when/);
+    // The row says it in plain words; what the store answered is not written on it.
+    expect(by.get("TEST-r04")!.limitations).toEqual([RUN_NOTES.notKept]);
     // The file was read, so what that cost is on its row even though the reading could not be kept.
     expect(by.get("TEST-r04")!.cost).toEqual({ seconds: 1.5, bytes: 1000 });
     expect([by.get("TEST-r05")!.analysisStatus, by.get("TEST-r05")!.availability.audio]).toEqual(["partial", false]);
@@ -720,6 +727,108 @@ describe("a video the customer excludes while a run is under way", () => {
   });
 });
 
+describe("videos that were read and then taken out", () => {
+  const exclude = async (b: BrandCtx, ...refs: string[]) => { const rows = await listVideos(b); if (!rows.ok) throw new Error(rows.error); for (const ref of refs) await setVideoExcluded(b, rows.data.find((v) => v.sourceRef === ref)!.id, true); };
+
+  it("count for nothing, and the reason the run gives never says they were not read", async () => {
+    // Four of five are read, then the customer takes all five out.
+    const b = await newBrand("99999999-3333-4000-8000-000000000050");
+    await startRun(b, sources(5), { now: at(0) });
+    await runSlice(b, deps(5, reader(), 1000));
+    await exclude(b, "TEST-r00", "TEST-r01", "TEST-r02", "TEST-r03", "TEST-r04");
+    const s = await runSlice(b, deps(5, reader(), 300_000));
+    expect(s.ok && s.data).toMatchObject({ ended: true, status: "failed", read: 0 });
+    const p = await profile(b);
+    expect(p.analysisError).toBe(RUN_NOTES.allExcluded);
+    expect(p.analysisError).not.toMatch(/before it was read|could not be read/);
+    // Four are read and taken out, and the fifth's file cannot be fetched: nothing still in the profile was read.
+    const c = await newBrand("99999999-3333-4000-8000-000000000051");
+    await startRun(c, sources(5), { now: at(0) });
+    await runSlice(c, deps(5, reader(), 1000));
+    await exclude(c, "TEST-r00", "TEST-r01", "TEST-r02", "TEST-r03");
+    await runSlice(c, deps(5, reader({ "TEST-r04": { ok: false, reason: "fetch_failed", detail: "The file could not be fetched.", cost: {} } }), 300_000));
+    const q = await profile(c);
+    expect([q.analysisStatus, q.analysisError]).toEqual(["failed", RUN_NOTES.noneRead]);
+    expect(RUN_NOTES.noneRead).toMatch(/still in the profile/);
+    // The cost of the four readings is on the total all the same: they were made.
+    expect(q.cost).toMatchObject({ seconds: 6, runs: 1 });
+  });
+
+  it("the two reasons, told from the chosen videos and the ones taken out", () => {
+    expect(nothingRead(["a", "b"], new Set(["a", "b"]))).toBe(RUN_NOTES.allExcluded);
+    expect(nothingRead(["a", "a"], new Set(["a"]))).toBe(RUN_NOTES.allExcluded);
+    expect(nothingRead(["a", "b"], new Set(["a"]))).toBe(RUN_NOTES.noneRead);
+    expect(nothingRead(["a"], new Set())).toBe(RUN_NOTES.noneRead);
+    // No chosen video at all is not "every chosen video was taken out".
+    expect(nothingRead([], new Set(["a"]))).toBe(RUN_NOTES.noneRead);
+  });
+
+  it("taken out at the very moment its reading is being saved: the reading is not kept, the run goes on, and its cost is counted", async () => {
+    const b = await newBrand("99999999-3333-4000-8000-000000000052");
+    await startRun(b, sources(2), { now: at(0) });
+    // Just as the first reading is about to be written to its row, the customer takes that video out.
+    const taking = hooked((t, o, row) => t === "editing_dna_videos" && o === "update" && row.fingerprint != null, () => exclude(b, "TEST-r00"));
+    const s = await runSlice({ ...b, client: taking }, deps(2, reader(), 1000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 1, unread: 0, left: 0, ended: true, status: "completed" });
+    const rows = await listVideos(b);
+    const gone = rows.ok ? rows.data.find((v) => v.sourceRef === "TEST-r00")! : null;
+    expect(gone).toMatchObject({ analysisStatus: "pending", fingerprint: null, measurements: {}, limitations: [], cost: {} });
+    expect(gone!.excludedAt).not.toBeNull();
+    expect((await profile(b)).cost).toMatchObject({ seconds: 3, runs: 1 });
+  });
+});
+
+describe("the process stopping at any write", () => {
+  it("at every write of a start and its pick-ups in turn: the run always ends, its progress is always true to its rows, and its cost is never counted twice", async () => {
+    const N = 3;
+    /** A client that dies on its k-th write to either table, and counts its writes. */
+    const dyingAt = (k: number) => { const c = { writes: 0, died: false }; return { c, client: hooked(() => c.writes++ === k, async () => { c.died = true; throw new Error("TEST the process died"); }, 1) }; };
+    let k = 0, ended = 0;
+    for (; k < 200; k++) {
+      const id = `99999999-3333-4000-8100-${String(k).padStart(12, "0")}`;
+      const b = await newBrand(id);
+      const r = reader();
+      const { c, client } = dyingAt(k);
+      // One client for the whole life of the run until it dies: a start, then pick-ups each after the lease.
+      let t = 0, died = false;
+      try {
+        await startRun({ ...b, client }, sources(N), { now: at(t) });
+        for (let i = 0; i < 4 && !died; i++) { t += 300_000; const s = await runSlice({ ...b, client }, deps(N, r, t)); if (s.ok && s.data.ran && s.data.ended) break; }
+      } catch { died = true; }
+      expect(died, `write ${k}`).toBe(c.died);
+      if (!c.died) break; // every write has had its turn
+      // Whatever it left, pick-ups and, if the run was closed as never started, a new start, finish the job.
+      let done = false;
+      for (let i = 0; i < 8 && !done; i++) {
+        t += 300_000;
+        const p = await getProfile(b);
+        if (p.ok && p.data && (p.data.analysisStatus === "queued" || p.data.analysisStatus === "running")) { const s = await runSlice(b, deps(N, r, t)); if (!s.ok) throw new Error(`write ${k}: ${s.error}`); }
+        else if (!p.ok || !p.data || p.data.analysisStatus !== "completed") { const s = await startRun(b, sources(N), { now: at(t) }); if (!s.ok) throw new Error(`write ${k}: ${s.error}`); }
+        const now = await profile(b);
+        done = now.analysisStatus === "completed";
+      }
+      const p = await profile(b);
+      expect(p.analysisStatus, `write ${k}`).toBe("completed");
+      expect(analysisProgress.safeParse(p.progress).success, `write ${k}`).toBe(true);
+      // An ended run has no step still running or waiting to be picked up half way.
+      expect(Object.values(p.progress!.steps).some((x) => x.state === "running"), `write ${k}`).toBe(false);
+      expect(await statuses(b), `write ${k}`).toEqual(Array(N).fill("completed"));
+      // True to its rows: the footage step counts exactly the rows there are, all of them no longer waiting.
+      expect(p.progress!.steps.footage, `write ${k}`).toMatchObject({ state: "done", done: N, total: N });
+      expect(p.progress!.steps.footage.note, `write ${k}`).toBe(`${N} of ${N} files read.`);
+      // Every try the reader made cost 1.5 s. The total is that sum, less at most the one try whose cost was the
+      // very write that died; never more.
+      const tries = r.asked.length * 1.5;
+      const total = p.cost.seconds ?? 0;
+      expect(total === tries || total === tries - 1.5, `write ${k}: total ${total}, tries ${tries}`).toBe(true);
+      ended++;
+    }
+    // A start of three videos and its one pick-up make 18 writes; each was stopped once.
+    expect(ended).toBe(18);
+    expect(k).toBe(ended);
+  }, 300_000);
+});
+
 describe("progress while a pick-up is at work", () => {
   it("after each file the stored progress is the count of rows at that moment, not the count the pick-up began with", async () => {
     const b = await newBrand("99999999-3333-4000-8000-000000000044");
@@ -801,6 +910,8 @@ describe("the two writes a run is built on", () => {
     expect((await updateProfileAt(b, p.version - 1, { analysisError: "TEST stale" })).ok && (await profile(b)).analysisError).toBeNull();
     expect((await updateProfileAt(b, p.version, {})).ok).toBe(false);
     for (const cost of [{ seconds: -1 }, { runs: 1.5 }, { runs: -1 }, { lastRun: { seconds: -2 } }, { dollars: 3 } as never]) expect((await updateProfileAt(b, p.version, { cost })).ok, JSON.stringify(cost)).toBe(false);
+    // More runs than a count can be: refused here, by name, before the database is asked.
+    expect(await updateProfileAt(b, p.version, { cost: { runs: 1_000_000_001 } })).toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(/^runs: /) });
     expect(await profile(b)).toEqual(p);
     const landed = await updateProfileAt(b, p.version, { analysisError: "TEST mine", cost: { seconds: 2, runs: 1, lastRun: { seconds: 2 } } });
     expect(landed.ok && landed.data && [landed.data.analysisError, landed.data.cost, landed.data.version]).toEqual(["TEST mine", { seconds: 2, runs: 1, lastRun: { seconds: 2 } }, p.version + 1]);
@@ -842,5 +953,119 @@ describe("one brand's run is that brand's", () => {
     const wrong = brand(U.A, mine.workspace!.id, U.A);
     expect((await runSlice(wrong, deps(3, r, 2000, "TEST-m"))).ok && (await runSlice(wrong, deps(3, r, 2000, "TEST-m")))).toMatchObject({ data: { ran: false, reason: "no_run" } });
     expect((await startRun(wrong, sources(3, "TEST-m"), { now: at(0) })).ok).toBe(false);
+  });
+});
+
+describe("what a person can be shown of a run never holds what the database said", () => {
+  it("a start that cannot read the brand's rows ends the run in plain words, and hands the database's words back to its caller only", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000001");
+    // The profile is written as usual; the read of the brand's videos is refused.
+    const refusing = { rpc: svc.rpc.bind(svc), from: (table: string) => {
+      const q = svc.from(table);
+      if (table !== "editing_dna_videos") return q;
+      const refused = { data: null, error: { message: "permission denied for table editing_dna_videos (TEST internal)" } };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const dead: any = new Proxy({}, { get: (_t, k) => (k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(refused).then(ok) : () => dead) });
+      return dead;
+    } };
+    const started = await startRun({ ...b, client: refusing }, sources(3), { now: at(0) });
+    expect(started.ok).toBe(false);
+    expect(!started.ok && started.error).toMatch(/permission denied/);
+    const p = await profile(b);
+    expect([p.analysisStatus, p.analysisError]).toEqual(["failed", RUN_NOTES.rowsNotRead]);
+    expect(p.progress!.steps.retrieving).toMatchObject({ state: "failed", note: RUN_NOTES.rowsNotRead });
+    const shown = JSON.stringify(runView(p));
+    expect(shown).not.toMatch(/permission denied|TEST internal|editing_dna_videos|couldn't save/);
+    expect(runView(p).problem).toBe(RUN_NOTES.rowsNotRead);
+  });
+});
+
+describe("a pick-up that cannot look any file up", () => {
+  it("touches no video, is still counted, and the run goes on when the files can be looked up again", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000002");
+    await startRun(b, sources(3), { now: at(0) });
+    const r = reader();
+    const blind = await runSlice(b, { read: r.read, fileFor: null, now: () => at(300_000) });
+    expect(blind.ok && blind.data).toEqual({ ran: true, read: 0, unread: 0, left: 3, ended: false, status: "queued" });
+    expect(r.asked).toEqual([]);
+    const rows = await listVideos(b);
+    expect(rows.ok && rows.data.map((v) => [v.analysisStatus, v.limitations])).toEqual(Array(3).fill(["pending", []]));
+    const p = await profile(b);
+    expect([p.analysisStatus, p.progress!.slices, p.progress!.steps.footage]).toEqual(["queued", 1, { state: "running", done: 0, total: 3, startedAt: at(300_000).toISOString() }]);
+    const seeing = await runSlice(b, deps(3, r, 600_000));
+    expect(seeing.ok && seeing.data).toMatchObject({ ran: true, read: 3, left: 0, ended: true, status: "completed" });
+  });
+
+  it("is not left waiting for ever: the pick-up after as many as a run may have stops it, saying it ran too long", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000003");
+    await startRun(b, sources(3), { now: at(0) });
+    const r = reader();
+    let last: Awaited<ReturnType<typeof runSlice>> | null = null;
+    let n = 0;
+    for (; n < RUN.maxSlices + 2; n++) {
+      last = await runSlice(b, { read: r.read, fileFor: null, now: () => at((n + 1) * 60_000) });
+      if (last.ok && last.data.ran && last.data.ended) break;
+    }
+    // n counts the pick-ups before the one that stopped it.
+    expect(n).toBe(RUN.maxSlices);
+    expect(last?.ok && last.data).toMatchObject({ ran: true, read: 0, left: 3, ended: true, status: "failed" });
+    const p = await profile(b);
+    expect([p.analysisStatus, p.analysisError]).toEqual(["failed", RUN_NOTES.stopped]);
+    expect(r.asked).toEqual([]);
+    expect(await statuses(b)).toEqual(["pending", "pending", "pending"]);
+  });
+});
+
+describe("a video removed from the profile while its file is being read", () => {
+  it("is not an error: nothing is kept for it, what the try cost is counted, and the run goes on to its end", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000004");
+    await startRun(b, sources(3), { now: at(0) });
+    const gone = async () => { await db.query(`delete from public.editing_dna_videos where workspace_id = $1 and source_ref = 'TEST-r00'`, [b.workspace!.id]); };
+    const r = reader();
+    const read: typeof r.read = async (url) => { if (url.includes("TEST-r00")) await gone(); return r.read(url); };
+    const s = await runSlice(b, { read, fileFor: (v) => FILE(v.sourceRef), now: () => at(300_000) });
+    expect(s.ok && s.data).toMatchObject({ ran: true, read: 2, left: 0, ended: true });
+    expect(await statuses(b)).toEqual(["completed", "completed"]);
+    // Three files were fetched and read; all three tries are on the run's cost.
+    expect((await profile(b)).cost.seconds).toBe(4.5);
+  });
+});
+
+describe("why a video has no file, said as what it is", () => {
+  it("a post SOCIA no longer holds, a post held without a file, and Instagram no longer connected are three different notes", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000005");
+    await startRun(b, sources(3), { now: at(0) });
+    // Since the start: r00 has left the posts SOCIA holds, r01 is held but has no file SOCIA may read.
+    const held = media(3).filter((m) => m.id !== "TEST-r00").map((m) => (m.id === "TEST-r01" ? { ...m, media_url: "https://example.com/not-instagram.mp4" } : m));
+    const r = reader();
+    const s = await runSlice(b, { read: r.read, fileFor: instagramFiles(held), now: () => at(300_000) });
+    expect(s.ok && s.data).toMatchObject({ ran: true, read: 1, unread: 2, ended: true, status: "partial" });
+    expect(r.asked).toHaveLength(1);
+    const rows = await listVideos(b);
+    if (!rows.ok) throw new Error(rows.error);
+    const by = new Map(rows.data.map((v) => [v.sourceRef, [v.analysisStatus, v.limitations]]));
+    expect(by.get("TEST-r00")).toEqual(["unavailable", [RUN_NOTES.notHeld]]);
+    expect(by.get("TEST-r01")).toEqual(["unavailable", [RUN_NOTES.noFile]]);
+    expect(by.get("TEST-r02")![0]).toBe("completed");
+    // The look-ups themselves.
+    const files = instagramFiles(held);
+    expect(files({ platform: "instagram", sourceRef: "TEST-r00" })).toEqual({ none: "notHeld" });
+    expect(files({ platform: "instagram", sourceRef: "TEST-r01" })).toBeNull();
+    expect(files({ platform: "instagram", sourceRef: "TEST-r02" })).toBe(FILE("TEST-r02"));
+    // Another platform's post with the same id is not an Instagram post: no file, and no word about Instagram.
+    expect(files({ platform: "tiktok", sourceRef: "TEST-r02" })).toBeNull();
+    expect(instagramGone({ platform: "instagram" })).toEqual({ none: "notConnected" });
+    expect(instagramGone({ platform: "youtube" })).toBeNull();
+    expect(new Set([RUN_NOTES.noFile, RUN_NOTES.notHeld, RUN_NOTES.notConnected, RUN_NOTES.lookupFailed]).size).toBe(4);
+  });
+});
+
+describe("what went wrong inside is handed back whether or not the run ends", () => {
+  it("a reading that could not be kept, with files still waiting: the pick-up says so in what it hands back", async () => {
+    const b = await newBrand("99999999-3333-4000-8200-000000000006");
+    await startRun(b, sources(6), { now: at(0) });
+    const r = reader({ "TEST-r00": (url) => whole(url, { measurements: { durationSec: 12 } }) });
+    const s = await runSlice(b, deps(6, r, 300_000));
+    expect(s.ok && s.data).toEqual({ ran: true, read: 3, unread: 1, left: 2, ended: false, status: "queued", trouble: [expect.stringMatching(/^reading of [0-9a-f-]{36} not kept: /)] });
   });
 });

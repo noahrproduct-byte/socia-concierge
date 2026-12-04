@@ -17,7 +17,7 @@ import { planSample } from "@/lib/editingDna/samplePlan";
 import { styleAuthority } from "@/lib/editingDna/authority";
 import { COST_KINDS, LISTING_NOTES, OBSERVATION_BASES, METRIC_KEYS, freshProgress, type DnaVideoInput } from "@/lib/editingDna/types";
 const metricsShape = Object.fromEntries(METRIC_KEYS.map((k) => [k, true]));
-import { ROW_BUSY, type ReadingInput } from "@/lib/editingDna/store";
+import { ROW_BUSY, VIDEO_EXCLUDED, type ReadingInput } from "@/lib/editingDna/store";
 import { SAME_ID_OTHER_PLATFORM } from "@/lib/editingDna/store";
 import { KIND_IS_THE_CUSTOMERS, LISTING_BUSY, LISTING_HOLDS_NO_READING, MAX_BRAND_VIDEOS, NOTHING_TO_CONFIRM, STILL_STUDYING, TOO_MANY_VIDEOS } from "@/lib/editingDna/store";
 import { STYLE_CATEGORIES, audio as audioSection } from "@/lib/editingKnowledge/style";
@@ -604,7 +604,7 @@ describe("keeping what was read from a video's file", () => {
     await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST reading', false)`, [ws, U.B]);
     const row = await planned("TEST-read-1");
     // The customer marks it before it is read.
-    await db.query(`update public.editing_dna_videos set format = 'TEST theirs', format_basis = 'customer', sample_reasons = array['customer_favorite','recent']::text[], excluded_at = now(), excluded_by = $2 where id = $1`, [row.id, U.B]);
+    await db.query(`update public.editing_dna_videos set format = 'TEST theirs', format_basis = 'customer', sample_reasons = array['customer_favorite','recent']::text[] where id = $1`, [row.id]);
     const saved = await saveReading(b(), row.id, reading());
     if (!saved.ok) throw new Error(saved.error);
     expect(saved.data).toMatchObject({ analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, fingerprint: fp, access: "audiovisual", cost: { seconds: 2.5, bytes: 4000 } });
@@ -613,7 +613,34 @@ describe("keeping what was read from a video's file", () => {
     expect(saved.data.limitations).toEqual(["TEST cuts are found where the picture changes sharply"]);
     expect([saved.data.format, saved.data.formatBasis, saved.data.sampleReasons, saved.data.metrics, saved.data.metricsAt, saved.data.performance, saved.data.permalink])
       .toEqual(["TEST theirs", "customer", ["customer_favorite", "recent"], { views: 50 }, NOW, "typical", "https://www.instagram.com/reel/TEST/"]);
-    expect(saved.data.excludedAt).not.toBeNull();
+  });
+
+  it("nothing is saved on a video the customer has taken out, also when they take it out as the reading is being saved; what was read before stays", async () => {
+    const row = await planned("TEST-read-out");
+    const first = await saveReading(b(), row.id, reading({ fingerprint: "2".repeat(64) }));
+    if (!first.ok) throw new Error(first.error);
+    await setVideoExcluded(b(), row.id, true);
+    const before = await getVideo(b(), row.id);
+    // A new reading and a failed read are both refused, and the row is as the customer left it.
+    const again = await saveReading(b(), row.id, reading({ fingerprint: "3".repeat(64), cost: { seconds: 9 } }));
+    expect(again).toMatchObject({ ok: false, code: "invalid", error: VIDEO_EXCLUDED });
+    expect(await saveReadFailure(b(), row.id, { status: "failed", reason: "TEST could not be fetched", cost: { seconds: 9 } })).toMatchObject({ ok: false, error: VIDEO_EXCLUDED });
+    expect(await getVideo(b(), row.id)).toEqual(before);
+    expect(before.ok && [before.data.analysisStatus, before.data.fingerprint, before.data.cost]).toEqual(["completed", "2".repeat(64), { seconds: 2.5, bytes: 4000 }]);
+    // The exclusion lands between the save's own read of the row and its write: the write misses, the row is read
+    // again, and the save is refused. Nothing of the reading is on the row.
+    const racing = await planned("TEST-read-out-2");
+    const exclude = () => setVideoExcluded(b(), racing.id, true);
+    const lost = await saveReading({ ...b(), client: interleaved("update", exclude) }, racing.id, reading({ fingerprint: "4".repeat(64) }));
+    expect(lost).toMatchObject({ ok: false, error: VIDEO_EXCLUDED });
+    const after = await getVideo(b(), racing.id);
+    expect(after.ok && [after.data.analysisStatus, after.data.fingerprint, after.data.measurements, after.data.cost, after.data.excludedAt !== null]).toEqual(["pending", null, {}, {}, true]);
+    // The same for a failed read.
+    const third = await planned("TEST-read-out-3");
+    const lostFailure = await saveReadFailure({ ...b(), client: interleaved("update", () => setVideoExcluded(b(), third.id, true)) }, third.id, { status: "failed", reason: "TEST could not be fetched", cost: { seconds: 1 } });
+    expect(lostFailure).toMatchObject({ ok: false, error: VIDEO_EXCLUDED });
+    const thirdAfter = await getVideo(b(), third.id);
+    expect(thirdAfter.ok && [thirdAfter.data.analysisStatus, thirdAfter.data.limitations, thirdAfter.data.cost]).toEqual(["pending", [], {}]);
   });
 
   it("adds each reading's cost to the row's own, and a second reading replaces the first's measurements", async () => {

@@ -350,8 +350,8 @@ Known limits of this part:
 ## A run
 
 `lib/editingDna/run.ts` is the run that studies a brand's sample. It takes what the brand's connections already
-hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. No route calls
-it yet.
+hold, a reader for one file and a way to find a video's file, so it is the same whoever starts it. Two routes
+call it, both only for an account the switch is on for (see "Starting and picking up a run").
 
 - There is no job table. The brand's profile row is the run (status, progress, sample, when it started and ended,
   what went wrong) and the brand's video rows are its work list: a video still to read is `pending`.
@@ -369,7 +369,8 @@ it yet.
   that post; a row another platform holds under the same id is not read.
 - The work list is read again before every file. A video the customer has excluded by then is not fetched, and
   leaves the run's counts. A video excluded while its own file is being read has had that file fetched already:
-  nothing read from it is kept, and what the try cost is still counted.
+  nothing read from it is kept, and what the try cost is still counted. That is held by the save itself, which
+  refuses to write to a video the customer has taken out, on the row as it stands at the moment of the write.
 - Progress is a count of rows, taken when it is written: videos found, videos listed, videos no longer waiting,
   files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
   preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
@@ -377,16 +378,18 @@ it yet.
 - A file that cannot be read is recorded on its row with the reason and what the try cost, and the run goes on. So
   is a reader or a look-up that throws. When the reading tool is not there at all, the run stops and the videos
   stay waiting: none is called unreadable.
-- How a run ended is told from the videos it chose: `completed` only when every one the customer has not since
-  excluded has a row that was read whole, `failed` when none was read at all (saying whether every chosen video
-  was excluded or no file could be read), `partial` otherwise. A chosen video
-  that could not be listed has no row, so it keeps a run from being called completed. A run with no file it can
-  open (no videos, or platforms that give none) ends at once as `failed`, saying which. A run whose chosen videos
-  were all read before ends at once too, as its rows stand.
+- How a run ended is told from the videos it chose that are still in the profile. A video the customer has since
+  taken out counts for nothing, read or not. `completed` only when every one of them has a row that was read whole,
+  `failed` when none of them was read (saying whether none is left in the profile or none of those left could be
+  read), `partial` otherwise. A chosen video that could not be listed has no row, so it keeps a run from being
+  called completed. A run with no file it can open (no videos, or platforms that give none) ends at once as
+  `failed`, saying which. A run whose chosen videos were all read before ends at once too, as its rows stand.
 
 What a crash leaves, and who clears it. A process can stop at any line. What it leaves is a run still `running`
 that nobody is working on, and once 280 seconds have passed the next pick-up or the next start takes it. A test
-stops the process at each kind of write in turn:
+stops the process at each of the 18 writes of a three-video start and its one pick-up, one after the other, and
+checks that the run still ends, that its footage step then counts exactly the rows there are, and that no cost is
+counted twice. It does not stop inside a second pick-up, a stop, or a run being closed as too long:
 
 - A start that died before it had listed its sample: the run is closed as `failed`, saying so, with the step it
   stopped in written as failed. It can then be started again.
@@ -404,17 +407,101 @@ total over years must not run into them.
 
 Known limits of this part:
 
-- Nothing calls it: there is no route, no schedule and no screen. It has run only in tests, with a stand-in for the
-  reader.
+- It has run only in tests, with a stand-in for the reader.
 - A pick-up that finds, when it goes to record a file's cost, that it has lost the run still saves the reading on
   the video's row (the file was read), but that one file's cost is then on the row and not on the run's total.
 - The protection against two writers is a write on a known version, not a lock, and the tests run on one
   connection.
 - Only Instagram videos have a file to find. Uploads have no route yet.
 
+## Starting and picking up a run
+
+Two routes, and one schedule. Nothing in the product's screens links to either route yet.
+
+| What | Where | Who |
+| --- | --- | --- |
+| How a brand's study stands, and starting it | `app/api/editing-dna/run` (GET, POST) | The brand's owner and Admins, signed in, for an account the switch is on for |
+| Picking waiting runs up | `app/api/jobs/editing-dna` | The scheduler only (the cron secret) |
+| The schedule, every two minutes | `supabase/editing-dna-cron.sql` | Run by Noah, not yet |
+
+The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the master setting on the server and the
+brand's owner on the account list. On production today the master setting is off and the list is empty, so:
+
+- `app/api/editing-dna/run` answers 401, "Not signed in.", to someone who is not signed in, as every route of the
+  app does, so a signed-out caller can tell the address exists. (A POST sent from another site is refused first,
+  with 403, whoever sent it.) To everyone signed in it answers 404, "Not found.",
+  whatever their role. For an account that is switched on, a Member is refused (403); the owner and Admins may see
+  the study and start it.
+- `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
+
+With the switch on:
+
+- Starting a run reads no file. It lists the brand's videos to study from the brand's Instagram media, then asks
+  the job to pick the run up. A person may start one six times an hour at most.
+- The brand's media is loaded the way the rest of the product loads it (`lib/instagramSync.ts` `getIgSnapshot`), at
+  a start and at every pick-up, and that loader writes as it always does: every load notes the day's follower
+  count if the day has none yet, and when what SOCIA holds is old it reads the account from Instagram again, which
+  rewrites what SOCIA holds of the account (its profile and posts), its daily numbers and its Reels' history.
+  This happens only for an account that is switched on.
+- What that loader hands back is used only when it is this brand's and whole. It looks the connection up again
+  itself, and when that look-up fails it falls back to the owner's active account, which can be another brand's:
+  media that is not from the account this brand's own connection names is refused as "could not be loaded". So is
+  an empty list of posts for an account that has posts.
+- "Instagram is not connected" and "the media could not be loaded" are kept apart. Not connected: a start ends at
+  once saying there are no videos to study, and a pick-up records each waiting Instagram video as unavailable
+  because Instagram is no longer connected. A post that is not among the posts SOCIA holds any more (it holds an
+  account's newest 50, so a post can leave that list while a run waits) is recorded as that, and a post held with
+  no file SOCIA may read as that: three different notes. Could not be loaded (the connection or the media could not be read, this time): a start is refused with
+  nothing started and says so (503), and a pick-up marks no video and writes no reason about any file. That
+  pick-up is still counted, so a run whose media never loads is stopped in the end as one that went on too long,
+  with its videos still waiting.
+- Time. The job's route may run 300 seconds. One file's timed steps can take up to 150 seconds (the fetch 20,
+  opening it 20, the scan 60, the packet list 20, the listen 30). So the job begins no file, and picks up no run,
+  after the first 120 seconds of a call: a file begun at the last allowed moment still ends with 30 seconds to
+  spare. The time the switch and the media take is counted in those 120 seconds; a brand whose turn comes with
+  none left is left waiting, untouched. The load of the media is not timed by the job: one begun just inside the
+  120 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
+  that happens, and the run is picked up again. The job picks up at most three
+  waiting runs a call. A run is waiting when it is queued, or running and not heard from for 280 seconds.
+- The job first reads which runs are waiting, from the profiles' own rows. Then the switch is asked again for
+  every such brand, at every pick-up, before any of that brand's videos, media or files is read. A brand whose
+  account is no longer switched on, or is paused by a plan change, has its run stopped, saying so, with what it
+  read kept. A switch that cannot be read counts as off.
+- One brand's trouble is that brand's alone: it is reported in the server's log and the next brand is picked up.
+- Nothing the database or the store answered is written where a person is shown it. A start that cannot read the
+  brand's rows ends the run with a plain sentence, and a reading that cannot be kept is recorded on its video in
+  plain words; what was answered goes to the server's log.
+- What a person is shown (`lib/editingDna/runView.ts`) is the stored progress in words: the eight steps with their
+  counts and notes, when the run started and ended, why it stopped if it did, and how many videos were looked at
+  and chosen. It adds no number of its own and leaves out what the run cost.
+
+Before this is switched on for any account, in this order:
+
+1. `supabase/editing-dna.sql` run on production (the two tables). Until then a start fails with "couldn't start"
+   and the job finds no runs.
+2. This change deployed, so the job's route ships the reading tool (`next.config.mjs`).
+3. `supabase/editing-dna-cron.sql` run, with the cron secret filled in.
+4. The privacy policy read against what is now kept: per-video measurements of a brand's own Reels, kept with the
+   brand and deleted with it. No new service and no new permission is used.
+5. One real Reel read, to learn whether Instagram's files pass the reader's layout check at all.
+
+Known limits of this part:
+
+- Neither route has been called on a deployed server, and the job has never run on a schedule. Whether the reading
+  tool is shipped with the job's route can only be seen on a deployment.
+- No screen calls the start route or shows the progress.
+- The check that Instagram is connected asks for the brand's own connection by its brand and its paused mark. On
+  a database where `instagram_connections` lacks either column, the check fails, every start answers "could not
+  load", and every run ends as one that went on too long. Whether production has both columns was not looked at.
+- If the master setting is turned off while runs are under way, they stay as they are, waiting, until it is on
+  again: the job reads nothing while it is off, so it does not stop them either.
+- The job reads only Instagram. A brand with no Instagram connected gets a run that ends at once, saying there are
+  no videos to study.
+
 ## Not built yet
 
-The route and schedule that start and pick up a run, anything a model describes or interprets,
-pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes and
-the screen, the editor integration, and feedback recording. The acceptance tracker
+A screen that starts a run and shows its progress, anything a model describes or interprets,
+pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes for
+confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
+My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.
