@@ -912,7 +912,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   so far), the last study's problem, how many things are waiting for an answer, or when the style was confirmed.
 - **A study** is started from the page. While it runs the page reads the status route every 5 seconds while the
   tab is visible (one question at a time) and shows the run's own steps, states, counts and notes. Nothing about
-  progress is made up. When the status cannot be read, the study's card says so and that what it shows may be out
+  progress is made up; the title's count is of videos "gone through", since the step counts the ones it could not
+  read too. The page promises to show progress only where it is in fact following the study. When the status cannot be read, the study's card says so and that what it shows may be out
   of date, until a read works again.
 - **What SOCIA found:** each pattern with its sentence and how consistent it is, two answers ("That is my style",
   "Not my style") that can be changed, a line saying so when the customer's answer was given about a different
@@ -936,19 +937,28 @@ How it behaves:
 - Every control calls a route and then loads the stored profile again, so the screen shows what is stored. The
   answer to an action, success or refusal, is shown beside the control that was used. A refusal is the route's
   own sentence; a signed-out answer says nothing was changed; a route's bare "Not found." (the feature is no
-  longer switched on for the account) is said in words (`words.ts` `callError`).
+  longer switched on for the account) is said in words (`words.ts` `callError`). A change that got no answer the
+  page can read (the request failed on the way, the server failed without a sentence) is not said to have been
+  made or not made: the page says it is not known and to load the page again. A failed read says nothing about
+  a change.
 - Codes are worded in one place (`lib/editingDna/words.ts`): why the sample took a video, how consistent a
   pattern is, a stored style value, and what the editor does with a thing. That last sentence is made from the
-  support mark (`support.ts`: its level for who holds the value, and how a rule uses the path) and claims no more
-  than the rules do (`lib/editingKnowledge/personalize.ts`):
-  - "sets" is said only of a path a rule sets, from what the customer stated, and always with the condition:
-    where the editor has a setting that matches the value exactly. A value with no exact setting (a font the
-    editor only has something near to, a text background that is not black or white, "every word" highlighting)
-    is kept as guidance and not set, and the sentence says so;
-  - the key word highlight is set in part and says so ("only where it is chosen key words in the highlight
-    colour"); a text outline is read only together with the text background and says it sets nothing by itself;
-  - a font the editor only has something near to is shown as "the nearest of the editor's fonts", marked "not
-    set automatically";
+  support mark (`support.ts`: its level for who holds the value, and how a rule uses the path) and is written to
+  be true of every value and every cut, which is why it says little:
+  - where a rule stands behind the path and the customer stated the value: "SOCIA's editor has a setting for
+    this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own
+    choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is
+    kept as guidance." Two earlier wordings tried to summarise the rules ("on each new cut", "where it has a
+    setting that matches the value exactly") and each was false for some value: the rules
+    (`lib/editingKnowledge/personalize.ts`) set an exact font and not a near one, a text background only where
+    it is one of the editor's, a caption box on or off whatever its colour, a caption position's slot and not its
+    exact place, "no key words" only on a cut the person typed nothing for, and a soft shadow depending on the
+    cut's text background. The page does not work out what happens to one stored value on one cut;
+  - a text outline is read only together with the text background and says it sets nothing by itself;
+  - a font the editor only has something near to is shown as "the nearest of the editor's fonts", and any font
+    match that is not exact is marked "not set automatically";
+  - "a new cut this applies to", never "each new cut": a preference for some kinds of video or some platforms
+    is read only for a request that names one of them, and its row says that limit (`words.ts` `scopeWords`);
   - "guidance" is what reaches the editing model as knowledge and sets nothing by itself.
   A pattern's sentence answers "if you make this your style". It is given the pattern's own mark, which is right
   while no measured pattern sits on a path a rule sets (true today, and a test fails if that changes).

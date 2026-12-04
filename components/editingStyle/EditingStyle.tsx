@@ -15,7 +15,7 @@ import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Input, PageTitle, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, TRY_AGAIN, callError, count, dayWords, patternName, progressNotRead, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, callError, count, dayWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -28,15 +28,20 @@ function useDay(): (iso: string | null | undefined) => string {
 }
 
 type Call = { ok: true; body: Record<string, unknown> } | { ok: false; error: string };
-/** One request to one of the screen's routes. A failure is the route's own sentence, or a plain one when there is none. */
+/**
+ * One request to one of the screen's routes. A failure is the route's own sentence, or a plain one when there is
+ * none (lib/editingDna/words.ts callError). A change that got no answer that can be read is not said to have been
+ * made or not made: it is not known.
+ */
 async function call(url: string, method: "GET" | "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Call> {
+  const changes = method !== "GET";
   try {
     const res = await fetch(url, { method, ...(body !== undefined ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!res.ok || !json) return { ok: false, error: callError(res.status, json?.error) };
+    if (!res.ok || !json) return { ok: false, error: callError(res.status, json?.error, changes) };
     return { ok: true, body: json };
   } catch {
-    return { ok: false, error: TRY_AGAIN };
+    return { ok: false, error: callError(0, null, changes) };
   }
 }
 
@@ -53,7 +58,8 @@ function nextLine(v: ProfileView, day: (iso: string | null | undefined) => strin
   if (r.status === "none") return "SOCIA has not studied this brand's videos yet. A study reads a sample of its published videos and measures their length and pace.";
   if (r.underWay) {
     const footage = r.steps.find((s) => s.step === "footage");
-    return footage?.total ? `SOCIA is studying this brand's videos: ${footage.done ?? 0} of ${footage.total} read so far.` : "SOCIA is studying this brand's videos.";
+    // "Gone through", not "read": the step counts every video it is finished with, the ones it could not read too.
+    return footage?.total ? `SOCIA is studying this brand's videos: ${footage.done ?? 0} of ${footage.total} gone through so far.` : "SOCIA is studying this brand's videos.";
   }
   if (r.problem && !r.ready) return `The last study did not finish. ${r.problem}`;
   // Waiting: what the videos agree on now and the customer has not answered as it stands now.
@@ -104,7 +110,8 @@ function Note({ notice, at }: { notice: Notice; at: string }) {
   return <p className={`es-notice${notice.tone === "error" ? " es-notice--error" : ""}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-function PatternRow({ p, videos, rules, busy, notice, onAnswer }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void }) {
+function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean }) {
+  const Name = under ? "h4" : "h3";
   // An answer counts as this pattern's only while it is about the value the pattern has now (lib/editingDna/answers.ts).
   const stated = Boolean(p.answer?.matches) && p.answer?.standing === "stated";
   const rejected = Boolean(p.answer?.matches) && p.answer?.standing === "rejected";
@@ -112,7 +119,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer }: { p: PatternVi
   return (
     <li className="es-item">
       <div className="es-item-head">
-        <h3>{patternName(p)}</h3>
+        <Name>{patternName(p)}</Name>
         <span className="es-item-meta">
           <StatusPill tone={p.confidence === "high" ? "positive" : p.confidence === "medium" ? "neutral" : "outline"}>{CONFIDENCE_WORDS[p.confidence]}</StatusPill>
         </span>
@@ -157,7 +164,7 @@ function KindBlock({ k, videos, rules }: { k: KindView; videos: Map<string, Vide
       </div>
       {k.notes.map((n) => <p key={n} className="es-note">{n}</p>)}
       {k.differs.length > 0 && <p className="es-note">Differs from the brand&apos;s other kinds of video in: {k.differs.join("; ")}.</p>}
-      {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={null} />)}</ul>}
+      {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={null} under />)}</ul>}
     </section>
   );
 }
@@ -167,6 +174,7 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
   const notUsedYet = p.madeHere && !confirmed;
   const lines = styleWords(p.value);
   const day = useDay();
+  const scope = scopeWords(p);
   return (
     <li className="es-item">
       <div className="es-item-head">
@@ -178,6 +186,7 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
           {lines.map((l) => (<div key={l.path}><dt>{l.section}: {l.label.toLowerCase()}</dt><dd>{l.words}</dd></div>))}
         </dl>
       )}
+      {scope && <p className="es-note">{scope}</p>}
       <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
       {p.support.length > 0 && (
         <details className="es-why">
@@ -261,11 +270,12 @@ function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
 
   const say = useCallback((tone: "ok" | "error", text: string, at: string) => setNotice({ tone, text, at }), []);
   /** Loads the stored profile again, so the screen shows what the server holds. `at`: where a failure to load is said. */
-  const reload = useCallback(async (at: string): Promise<boolean> => {
+  const reload = useCallback(async (at: string): Promise<ProfileView | null> => {
     const r = await call("/api/editing-dna/profile", "GET");
-    if (!r.ok) { say("error", `${r.error} The page may not show the latest state until it is loaded again.`, at); return false; }
-    setView(r.body.profile as ProfileView);
-    return true;
+    if (!r.ok) { say("error", `${r.error} The page may not show the latest state until it is loaded again.`, at); return null; }
+    const loaded = r.body.profile as ProfileView;
+    setView(loaded);
+    return loaded;
   }, [say]);
 
   /** One change: the request, then the stored profile again. `done` is said, beside the control at `at`, only once both have worked. */
@@ -273,7 +283,7 @@ function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
     setBusy(key); setNotice(null);
     const r = await request();
     if (!r.ok) { say("error", r.error, at); setBusy(null); return false; }
-    const loaded = await reload(at);
+    const loaded = Boolean(await reload(at));
     if (loaded) say("ok", done, at);
     setBusy(null);
     return loaded;
@@ -312,8 +322,14 @@ function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
     setView((v) => ({ ...v, run }));
     // The answer normally carries the study as it now stands. Where it does not (the profile could not be read back),
     // the stored profile is loaded, so the page starts following the study; if that fails too, the page says so.
-    if (!run.underWay && !(await reload("study"))) { setBusy(null); return; }
-    say("ok", r.body.started ? "The study has started. This page shows its progress as it goes." : "A study is already under way.", "study");
+    let following = run.underWay;
+    if (!following) {
+      const loaded = await reload("study");
+      if (!loaded) { setBusy(null); return; }
+      following = loaded.run.underWay;
+    }
+    // Progress is promised only where the page is in fact following the study.
+    say("ok", !following ? "The study was asked for. Load the page again in a minute to see how it is going." : r.body.started ? "The study has started. This page shows its progress as it goes." : "A study is already under way.", "study");
     setBusy(null);
   };
 

@@ -87,9 +87,11 @@ function known(path: string, v: unknown): string | null {
   if (path === "typography.font" && isObj(v)) {
     const label = fontLabel(v.supportedFontId);
     const family = typeof v.family === "string" ? v.family : null;
-    // An approximation is the nearest of the editor's fonts, and is not set by rule (personalize.ts): say so.
+    // Only an exact match is set by rule (personalize.ts). An approximation is the nearest of the editor's fonts;
+    // anything else that is not exact is not said to be near anything. Neither is set, and each says so.
+    const exact = v.match === "exact";
     const near = v.match === "approximation";
-    if (label) return near ? `${label}, the nearest of the editor's fonts${family ? ` to ${family}` : ""} (not set automatically)` : label;
+    if (label) return exact ? label : near ? `${label}, the nearest of the editor's fonts${family ? ` to ${family}` : ""} (not set automatically)` : `${label} (not set automatically)`;
     if (family) return near ? `${family} (not one of the editor's fonts)` : family;
   }
   if (path === "captions.style") return captionLabel(v);
@@ -108,14 +110,20 @@ function known(path: string, v: unknown): string | null {
 }
 
 /**
- * What SOCIA does with one part of a brand's style today, said to the customer. It says what the mark it is given
- * says (./support.ts: the level, for who holds the value, and how a rule uses the path) in plain words, and no more:
- *   - "sets" is said only of a path a rule sets, held by the customer, and always with its condition: a rule sets
- *     the editor's field only where the editor has a setting that matches the value exactly (an approximate font, a
- *     background colour that is not black or white, "every word" highlighting are not set:
- *     lib/editingKnowledge/personalize.ts);
- *   - a path a rule sets in part says "only where it is" that part; a path read only together with another says it
- *     sets nothing;
+ * What SOCIA does with one part of a brand's style today, said to the customer. It is made from the mark it is given
+ * (./support.ts: the level, for who holds the value, and how a rule uses the path) and claims no more than is true
+ * of every value and every cut:
+ *   - where a rule stands behind the path, it says the editor has a setting for this and that SOCIA sets it from the
+ *     preference "as far as the editor's own choices allow: all of it, part of it or none of it, depending on the
+ *     value and on the cut". That is all a sentence about a path can say truly. The rules
+ *     (lib/editingKnowledge/personalize.ts) set an exact font and not a near one; a text background only where it
+ *     is one of the editor's; a caption box on or off whatever its colour; a caption position's slot and not its
+ *     exact place; no highlighted key words only on a cut the person typed nothing for; a soft shadow depending on
+ *     the cut's text background. No summary of those is attempted here;
+ *   - a path read only together with another says it sets nothing by itself;
+ *   - "a new cut this applies to", never "each new cut": a preference for some kinds of video or some platforms is
+ *     read only for a request that names one of them (lib/editingKnowledge/retrieve.ts), and one project's
+ *     instruction only for that project. The row says the limit (scopeWords);
  *   - "guidance" is what reaches the editing model as knowledge, which sets nothing by itself.
  * For a pattern the question is what would happen if the customer made it their style. "A new cut" is exact: a cut
  * SOCIA makes from a brief or from one of its suggestions reads the brand's preferences; making an existing cut
@@ -133,8 +141,7 @@ export function supportWords(mark: Pick<SupportMark, "path" | "level" | "rule">,
   if (mark.level === "set_by_rule") {
     const rule = mark.rule ?? { kind: "whole" as const };
     if (rule.kind === "with") return `${low(`Used only together with the ${LEAF_WORDS[rule.path] ?? split(rule.path.split(".")[1] ?? rule.path)}. It sets nothing by itself.`)}${whose}`;
-    if (rule.kind === "part") return `${low(`SOCIA's editor sets this on each new cut it makes for this brand only where it is ${PART_WORDS[mark.path] ?? rule.part}. Anything else here is kept as guidance and not set.`)}${whose}`;
-    return `${low(SETS_WHERE_EXACT)}${whose}`;
+    return `${low(SETS_AS_FAR)}${whose}`;
   }
   if (mark.level === "unsupported") return `${low("SOCIA's editor cannot do this yet. It is kept and not applied.")}${whose}`;
   return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it yet.")}${whose}`;
@@ -143,10 +150,16 @@ export function supportWords(mark: Pick<SupportMark, "path" | "level" | "rule">,
 /** After a lead that ends in a colon a sentence starts in lower case, except where it starts with a name. */
 const afterLead = (s: string) => (s.startsWith("SOCIA") ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-/** The part of a path a rule sets, said to the customer. A path with no entry says the part as ./support.ts names it. */
-const PART_WORDS: Record<string, string> = { "captions.highlight": "chosen key words in the highlight colour" };
+export const SETS_AS_FAR = "SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.";
 
-export const SETS_WHERE_EXACT = "SOCIA's editor sets this on each new cut it makes for this brand, where it has a setting that matches the value exactly. A value it has no exact setting for is kept as guidance and not set.";
+/** The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none. */
+export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
+  const list = (xs: readonly string[]) => xs.map((x) => split(x)).join(", ");
+  const kinds = p.formats?.length ? `Only for these kinds of video: ${list(p.formats)}.` : "";
+  const where = p.platforms?.length ? `Only on: ${list(p.platforms)}.` : "";
+  const both = [kinds, where].filter(Boolean).join(" ");
+  return both ? `${both} It is read only when SOCIA is asked for a video that names one of them.` : "";
+}
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 
 export type StyleLine = { path: string; section: string; label: string; words: string };
@@ -177,26 +190,39 @@ export function dayWords(iso: string | null | undefined, timeZone?: string): str
 /** "1 video", "3 videos". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Said when a request did not get through at all, or the answer had no sentence of its own. */
-export const TRY_AGAIN = "SOCIA couldn't reach the server just now. Nothing was changed. Try again in a minute.";
+/** Said when a read did not get through, or its answer had no sentence of its own. */
+export const TRY_AGAIN = "SOCIA couldn't reach the server just now. Try again in a minute.";
+/**
+ * Said when a change did not get an answer that can be read: the request failed on the way, the server failed
+ * without a sentence, or the answer could not be read. The change may or may not have been made, so the screen
+ * does not say either.
+ */
+export const NOT_KNOWN = "SOCIA didn't get an answer it could read, so it is not known whether this was saved. Load the page again to see what is stored.";
 export const SIGNED_OUT = "You are signed out, so nothing was changed. Sign in again, then try once more.";
+export const SIGNED_OUT_READ = "You are signed out. Sign in again, then try once more.";
 /** Said in the study's own card while its progress cannot be read. */
 export const PROGRESS_NOT_READ = "SOCIA couldn't read the study's progress just now, so what is shown here may be out of date. It tries again every few seconds.";
 
 /** What the study's card says for one failed read of its progress: why, where there is a reason worth saying, and that what is shown may be old. */
 export function progressNotRead(error: string): string {
-  if (error === SIGNED_OUT) return "You are signed out, so the study's progress is no longer read here and what is shown may be out of date. Sign in again to see it.";
+  if (error === SIGNED_OUT || error === SIGNED_OUT_READ) return "You are signed out, so the study's progress cannot be read and what is shown here may be out of date. Sign in again to see it.";
   return error === TRY_AGAIN ? PROGRESS_NOT_READ : `${error} ${PROGRESS_NOT_READ}`;
 }
 
 /**
- * What the screen says when one of its routes refuses or fails: the route's own sentence where it has one worth
- * showing, and a plain one where it does not. A route's bare "Not found." (the feature is not switched on for the
- * brand's account: ./routeGate.ts) is not a sentence for a person beside a button, so it is said in words.
+ * What the screen says when one of its routes refuses or fails. `status` 0: the request did not get an answer at
+ * all. `changes`: the request was one that changes something (anything but a read).
+ *   - a route's own sentence is shown as it is, except its bare "Not found." (the feature is not switched on for
+ *     the brand's account: ./routeGate.ts), which is said in words;
+ *   - with no sentence, a refusal (4xx) of a change says nothing was changed, which a refusal means; no answer, a
+ *     server failure or an answer that cannot be read does not say so, because it is not known (NOT_KNOWN);
+ *   - a read never says anything about a change.
  */
-export function callError(status: number, error: unknown): string {
-  if (status === 401) return SIGNED_OUT;
-  if (typeof error !== "string" || !error.trim()) return TRY_AGAIN;
-  if (status === 404 && error.trim() === "Not found.") return "My editing style is not available for this brand right now. Nothing was changed.";
-  return error;
+export function callError(status: number, error: unknown, changes: boolean): string {
+  if (status === 401) return changes ? SIGNED_OUT : SIGNED_OUT_READ;
+  const said = typeof error === "string" ? error.trim() : "";
+  if (status === 404 && said === "Not found.") return `My editing style is not available for this brand right now.${changes ? " Nothing was changed." : ""}`;
+  if (said) return said;
+  if (!changes) return TRY_AGAIN;
+  return status >= 400 && status < 500 ? "That was refused, so nothing was changed. Try again in a minute." : NOT_KNOWN;
 }
