@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
 import { patternsByKind } from "./kindPatterns";
+import { DECISION_SOURCE } from "./answers";
 import { VIDEO_STATES, profileView } from "./profileView";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
@@ -120,6 +121,19 @@ describe("what a person is shown of their brand's editing profile", () => {
     const stray = patternsByKind(withStray);
     expect(stray.notes.length).toBe(1);
     expect(profileView(profile(), withStray, []).patterns.notes).toEqual([...stray.all.notes, ...stray.notes]);
+    // Nothing has been answered, and a kind's own pattern never carries an answer.
+    expect(v.patterns.all.every((p) => p.answer === null)).toBe(true);
+    // An answer is a preference made by answering the pattern; it says whether it is about the value the pattern has now.
+    const mk = (source: string, value: object) => pref(WS_A, { ...stated, source, category: "pacing", name: "TEST A length", value: value as never });
+    const answered = profileView(profile(), rows, [mk(DECISION_SOURCE.confirmed, length.value!)]);
+    expect(answered.patterns.all.map((p) => [p.path, p.answer?.standing ?? null, p.answer?.matches ?? null]).filter(([, a]) => a)).toEqual([["pacing.durationSec", "stated", true]]);
+    const stale = profileView(profile(), rows, [mk(DECISION_SOURCE.rejected, { pacing: { durationSec: { min: 1, max: 2 } } })]);
+    expect(stale.patterns.all.find((p) => p.path === "pacing.durationSec")!.answer).toMatchObject({ standing: "stated", matches: false });
+    // A preference the customer wrote themselves about the same thing is theirs, and is not shown as an answer to what SOCIA found.
+    for (const source of [DECISION_SOURCE.added, DECISION_SOURCE.changed, "TEST customer instruction"]) {
+      expect(profileView(profile(), rows, [mk(source, length.value!)]).patterns.all.every((p) => p.answer === null), source).toBe(true);
+    }
+    expect(answered.patterns.kinds.flatMap((k) => k.patterns).every((p) => p.answer === null)).toBe(true);
     // Every video a pattern names is one of the videos shown.
     const ids = new Set(v.videos.map((x) => x.id));
     for (const p of v.patterns.all) for (const id of [...p.agreeing, ...p.differing]) expect(ids.has(id)).toBe(true);

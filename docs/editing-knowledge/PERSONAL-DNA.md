@@ -759,8 +759,7 @@ Known limits of the view and its route:
 - Not reachable today: if the earliest post of a file were unread while a later post of it was read, a pattern
   would name the unread row as its evidence. No writer makes such a pair.
 
-Not done here: no screen; no preference can be confirmed, rejected, changed, added or reset through a route yet;
-visual previews; a single preference's history.
+Not done here: no screen; visual previews; a single preference's history.
 
 ## The customer's own marks on a video
 
@@ -811,11 +810,90 @@ About a kind:
 
 Not done here: a customer cannot yet add a video of their own or a reference (uploads), or remove a row.
 
+## The customer's decisions
+
+Three routes, behind the same gate as the others, for the brand's owner and Admins. No screen calls them yet.
+
+| What | Route | What it does |
+| --- | --- | --- |
+| Confirm what SOCIA found | `POST app/api/editing-dna/preferences` `{ "confirm": path }` | The pattern at that style path becomes the customer's stated preference |
+| Reject it | the same, `{ "reject": path }` | Its value is kept as something the customer does not want |
+| Add a preference of their own | the same, `{ "add": { category, name, value } }` | A stated preference for the whole brand, checked by the style schema |
+| Change one | `PATCH app/api/editing-dna/preferences/[id]` `{ name, value }` | Changes its name, its value or both |
+| Reset one | `DELETE app/api/editing-dna/preferences/[id]` | It is no longer used; its history stays |
+| Confirm the profile | `POST app/api/editing-dna/confirm` | Records that the customer confirmed it, and when |
+| Take that back | `DELETE app/api/editing-dna/confirm` | Clears the confirmation; preferences and videos are not touched |
+
+Every decision is kept as one of Phase 2's preferences of the brand (`lib/editingDna/decisions.ts` on
+`lib/editingKnowledge/store.ts`). There is no second place for them, and the history of every change, with who
+made it, is Phase 2's own.
+
+- **The value of a confirmed or rejected pattern is never taken from the request.** It is worked out again from
+  the brand's videos at that moment, and the count it had then is kept with it as evidence ("Videos run 15 to 25
+  seconds in 5 of 5 videos. That was the count when this was confirmed.").
+- **Only what the videos agree on can be answered.** Where there is no usual value there is nothing to confirm or
+  reject, and the route says so.
+- **Only the brand as a whole.** A pattern of one kind of video cannot be confirmed yet: a brand's own kinds and
+  the style schema's ten formats are two different lists, and nothing ties one to the other.
+- **An answer is a preference made by answering.** The customer's answer to a pattern is a preference whose source
+  says it was confirmed or rejected in My Editing Style, for the whole brand, that speaks to exactly that style
+  path and nothing else (`lib/editingDna/answers.ts`). A preference the customer added or changed by hand is
+  theirs and is not an answer, whatever it is about: it is never shown as "you confirmed what SOCIA found", and
+  no answer ever replaces it.
+- **A second answer to the same pattern changes the first**, and only that.
+- **An answer is about the value the pattern had then.** The profile says, for each pattern, whether the answer it
+  has is about the value it has now (`matches`). When a brand's videos change, an old answer is shown as given
+  about another value, never as an answer to the new one; answering again moves that same answer.
+- **Nothing of the customer's own is contradicted or repeated silently.** A decision is refused, naming the
+  customer's preference it collides with (`answers.ts` `collidesWith`), in three cases, for confirming, adding
+  and changing alike:
+  - *Wanted and not wanted.* The test is the one Phase 2's resolver uses on a cut (`conflicts.ts`
+    `hasRejected`): a stated value that has a rejected value, meaning every key the rejection names. A stated
+    "20 to 30 cuts a minute, fast" has a rejected "20 to 30 cuts a minute", and the resolver would strike it. This
+    counts wherever the two can meet on one video: both for the whole brand, one for the whole brand and one for a
+    format or platform, or both for the same format.
+  - *Two stated values for one thing*, for exactly the same videos. A value for one format beside a value for the
+    whole brand is not a collision: the format's own value comes first on that format, by design.
+  - *The same rejection twice*, for exactly the same videos.
+
+  So the customer cannot confirm what SOCIA found while they hold their own value for the same thing, or reject it
+  while they hold a value that has it: they change or remove theirs first. Rejecting what SOCIA found beside a
+  value of their own that does not have it is allowed: the two say different things. One project's instruction is
+  never part of this.
+- **Two answers arriving together.** Each can be written before either sees the other. Every answer ends by
+  looking again and keeping the one written last; the other is no longer used and its history says why. Until
+  then, where a brand holds a stated and a rejected answer for the same value, the profile shows the rejection,
+  because that is the one a cut obeys (Phase 2's resolver strikes the stated one).
+- **Changing a preference.** Setting the value of something SOCIA observed or inferred makes it the customer's:
+  stated, confirmed, and it says it was made theirs here. A new name alone renames it and leaves it SOCIA's.
+  Setting the value of an answer makes it a preference the customer wrote by hand, so it stops being the
+  pattern's answer. Anything else that was already the customer's keeps where it came from. A rejection stays a
+  rejection. A preference that belongs to one project is not changed here.
+- **Every decision is a person's.** A caller that names no one is refused.
+- 120 decisions an hour per person. A request from another site is refused first. A request that names a brand,
+  an owner, a kind, a confidence or any other field is refused, on every one of these routes; confirming the
+  profile and taking that back take no fields at all.
+- What a person is told when something cannot be done is one of the store's own fixed sentences, or a rule of the
+  style schema about the value they sent, without the field's name in front. Nothing the database said is passed
+  on.
+
+What a decision does to a cut is not decided here. A stated preference is one of Phase 2's, so on an account the
+knowledge system is switched on for it is used by Phase 2's rules from the moment it is stated, whether or not the
+profile as a whole has been confirmed. Making the confirmed profile the one personal source for a cut is the
+editor integration, which is not built (`lib/editingDna/authority.ts` holds the rule and nothing reads it yet).
+
+Not done here: no screen; nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
+handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
+being written at the same moment: keeping one is done by the code after each answer, so between two servers a
+brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
+way; nothing settles those, and the resolver uses the newer. The collision check looks at the customer's own
+preferences as they are when a decision is made; it does not look again when something else changes them later
+(a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
+own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
-anything but length and pace, preferences by kind of video (only the patterns by kind exist), the routes for
-confirming, rejecting and changing preferences (the two routes so far start a run, show how it stands and show the
-profile), the
+anything but length and pace, preferences by kind of video (only the patterns by kind exist), the
 My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.
