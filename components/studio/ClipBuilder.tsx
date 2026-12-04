@@ -37,6 +37,7 @@ import EndCardPanel from "./EndCardPanel";
 import { timeline } from "@/lib/studioClips/timeline";
 import { speechShare, speechSpans } from "@/lib/studioClips/musicDuck";
 import { autoLook, wantsAutoLook } from "@/lib/studioClips/autoLook";
+import { KIND, type FeedbackKind } from "@/lib/editingDna/feedback";
 import type { ClipMeasure } from "@/lib/studioClips/measure";
 import { alignToBeats, beatFromStart } from "@/lib/studioClips/beats";
 import { beatOfTrack } from "@/lib/studioClips/beatClient";
@@ -73,6 +74,8 @@ import { CAPCUT_FONTS, CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, THEME_FONTS, L
 import { ASPECTS, clipLabel, fmtClock, OUTPUT, REGENERATE_OPTIONS, MAX_REGENERATIONS, TRANSITIONS, type BuildPlayerData, type BuildSource, type Edl, type RegenerateDirective, type StudioBuild, type TransitionKind } from "@/lib/studioClips/types";
 
 const MIN_SEG = 0.8;
+/** What a hand change to the shots can move, of the things kept as evidence (lib/editingDna/feedback.ts). */
+const SHAPE: FeedbackKind[] = [KIND.opening_shot, KIND.length, KIND.shots];
 const r2 = (n: number) => Number(n.toFixed(2));
 
 /**
@@ -167,6 +170,23 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [past, setPast] = useState<Edl[]>([]);
   const [future, setFuture] = useState<Edl[]>([]);
   const [dirty, setDirty] = useState(false);
+  // Which of the unsaved changes are the person's own hand work, for the one thing the server uses that for
+  // (lib/editingDna/feedbackStore.ts keeps what a person changed by hand as evidence). Two things are kept:
+  //   touched  the things whose own control the person has used since the last save, each with the count at
+  //            which it was last used (hand() below is called from those controls and nowhere else);
+  //   worked   how many times anything else that can move those things went into the cut: what SOCIA works out
+  //            (a theme given to a cut on opening it, captions switched on when words arrive, an answer applied
+  //            from Ask SOCIA, a theme or saved look applied whole, the theme's own re-cut, cuts moved onto the
+  //            beat, the Finish panel's changes, a clip swapped in at the moment SOCIA picked, a draft brought
+  //            back from an earlier visit) and undo and redo, which bring back whatever was there before.
+  // A save names the touched things only while `worked` is where it was at the last save, so a control missed
+  // here costs a record and a control wrongly listed here cannot be made up for by anything else.
+  const touched = useRef(new Map<FeedbackKind, number>());
+  const touchTick = useRef(0);
+  const worked = useRef(0);
+  const workedAtSave = useRef(0);
+  const hand = (...kinds: FeedbackKind[]) => { touchTick.current += 1; for (const k of kinds) touched.current.set(k, touchTick.current); };
+  const sociaWork = () => { worked.current += 1; };
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [regen, setRegen] = useState<RegenerateDirective | null>(null);
@@ -240,6 +260,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (theme) {
         const words = Object.fromEntries((j.sources as BuildSource[]).map((x) => [x.clipId, x.words]));
         const themed = muteSilentShots(applyTheme(loaded, theme, { words }), words).edl;
+        worked.current += 1;
         edlRef.current = themed; setEdl(themed); setDirty(true);
       } else setEdl(loaded);
       const kept = readLocalDraft(buildId, j.build.edl);
@@ -303,6 +324,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     // never against the look: background talk in a muted clip used to put captions over a whole food Reel.
     const next = has && cur ? captionsForSpeech(cur, resolveTheme(cur), Object.fromEntries(data.sources.map((x) => [x.clipId, x.words]))) : cur;
     if (cur && next && next !== cur) {
+      worked.current += 1;
       edlRef.current = next; setEdl(next); setDirty(true);
       if (hadWords.current === false) setHereNote("The words are in: captions are on from the transcript.");
     }
@@ -353,15 +375,6 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const edlRef = useRef<Edl | null>(null);
   const dirtyRef = useRef(false);
   useEffect(() => { edlRef.current = edl; dirtyRef.current = dirty; }, [edl, dirty]);
-  // Whether the unsaved edit is the person's own work only. `worked` counts the times something SOCIA worked out
-  // went into the cut here (an answer applied from Ask SOCIA, a theme or a saved look applied whole, the theme's own
-  // re-cut, cuts moved onto the beat, a draft brought back from an earlier visit); `workedAtSave` is that count at
-  // the last successful save. A save is marked as the person's own edit only while the two are equal, which is all
-  // the server uses the mark for (lib/editingDna/feedbackStore.ts): a save that holds SOCIA's work is not recorded
-  // as a change made by hand.
-  const worked = useRef(0);
-  const workedAtSave = useRef(0);
-  const sociaWork = () => { worked.current += 1; };
   const sourceCount = data?.sources?.length ?? 0;
   useEffect(() => {
     if (fixture || !data?.canEdit || !edl || lookTried.current || !sourceCount) return;
@@ -481,20 +494,24 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const cur = edlRef.current, prev = past[past.length - 1];
     if (!prev || !cur) return;
     setPast((p) => p.slice(0, -1)); setFuture((f) => [cur, ...f]);
+    sociaWork();
     edlRef.current = prev; setEdl(prev); setDirty(true);
   };
   const redo = () => {
     const cur = edlRef.current, next = future[0];
     if (!next || !cur) return;
     setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
+    sociaWork();
     edlRef.current = next; setEdl(next); setDirty(true);
   };
 
-  const move = (i: number, dir: -1 | 1) => { if (!edl) return; const j = i + dir; if (j < 0 || j >= edl.segments.length) return; const segs = [...edl.segments]; [segs[i], segs[j]] = [segs[j], segs[i]]; commit({ ...edl, segments: segs }); };
-  const remove = (i: number) => { if (!edl || edl.segments.length <= 1) return; commit({ ...edl, segments: edl.segments.filter((_, k) => k !== i) }); };
+  const move = (i: number, dir: -1 | 1) => { if (!edl) return; const j = i + dir; if (j < 0 || j >= edl.segments.length) return; const segs = [...edl.segments]; [segs[i], segs[j]] = [segs[j], segs[i]]; hand(...SHAPE); commit({ ...edl, segments: segs }); };
+  const remove = (i: number) => { if (!edl || edl.segments.length <= 1) return; hand(...SHAPE); commit({ ...edl, segments: edl.segments.filter((_, k) => k !== i) }); };
   const replace = (i: number, clipId: string) => {
     if (!edl) return; const src = sources[clipId]; if (!src) return;
     const m = bestMomentFor(src);
+    // The person chose the clip; where in it the shot starts and ends is SOCIA's pick.
+    sociaWork();
     commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, clipId, in: r2(m.start), out: r2(Math.max(m.end, m.start + MIN_SEG)), note: "" } : x)) });
     setHereNote(`Swapped in ${m.why}`);
   };
@@ -502,6 +519,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const toggleCaptions = () => {
     if (!edl) return;
     const { captionsOff: _off, ...rest } = edl; void _off;
+    hand(KIND.captions_shown);
     commit(edl.captions ? { ...rest, captions: null, captionsOff: true } : { ...rest, captions: { source: "transcript" } });
   };
   // Highlighted words in the captions (lib/studioClips/emphasis.ts): on picks numbers and names in what is said; off clears them.
@@ -524,13 +542,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const seg = tl.segments[k];
     return { sec, i: k, clipT: r2(seg.in + Math.max(0, sec - seg.startSec)) };
   };
-  const startHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (s.out - p.clipT < MIN_SEG) return setHereNote(`Too close to the end of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, in: p.clipT } : x)) }); };
-  const endHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (p.clipT - s.in < MIN_SEG) return setHereNote(`Too close to the start of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, out: p.clipT } : x)) }); };
+  const startHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (s.out - p.clipT < MIN_SEG) return setHereNote(`Too close to the end of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, in: p.clipT } : x)) }); };
+  const endHere = () => { const p = at(); if (!edl || !p) return; const s = edl.segments[p.i]; if (p.clipT - s.in < MIN_SEG) return setHereNote(`Too close to the start of that cut; a cut needs ${MIN_SEG}s.`); setHereNote(null); hand(...SHAPE); commit({ ...edl, segments: edl.segments.map((x, k) => (k === p.i ? { ...x, out: p.clipT } : x)) }); };
   const splitHere = () => {
     const p = at(); if (!edl || !p) return; const s = edl.segments[p.i];
     if (p.clipT - s.in < MIN_SEG || s.out - p.clipT < MIN_SEG) return setHereNote(`Move the playhead at least ${MIN_SEG}s from either end of the cut to split it.`);
     setHereNote(null);
     const a = { ...s, out: p.clipT }, b = { ...s, id: `s${Date.now()}`, in: p.clipT, role: "body" as const };
+    hand(...SHAPE);
     commit({ ...edl, segments: [...edl.segments.slice(0, p.i), a, b, ...edl.segments.slice(p.i + 1)] });
   };
 
@@ -547,8 +566,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // Style (Editor V2): discrete choices are one undo step each; the colour picker is live after one.
   const st: EdlStyle = edl?.style ?? LEGACY_STYLE;
   const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
-  const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
-  const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
+  const liveAccent = (accent: string) => { if (!edl) return; hand(KIND.brand_colour); setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
+  const liveHighlight = (highlight: string) => { if (!edl) return; hand(KIND.caption_highlight); setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
   const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; sociaWork(); commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
   const savePreset = async (body: Record<string, unknown>, ok: string) => {
     if (!edl) return;
@@ -586,6 +605,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   /** A style change: an override on the theme when there is one (so Reset can take it back), the cut's own style otherwise. */
   const styleChange = (asked: Partial<EdlStyle>) => {
     if (!edl) return;
+    if (asked.font) hand(KIND.font);
+    if (asked.textBox) hand(KIND.text_background);
+    if (asked.accent) hand(KIND.brand_colour);
     // On a cut built with the clean default, the lines' font or background never reaches the captions: they keep theirs.
     const patch = pinCaptionLook(st, asked, edl.textLook === "clean");
     if (!edl.theme) { setStyle(patch); return; }
@@ -618,7 +640,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     captionsFollow: captionsOn && !st.captions.textBox && captionEdgeChoice(st) !== null,
     endCardStyle: Boolean(edl?.endCard) && endCardLookOf(edl?.endCard) === "style",
   });
-  const captionChange = (patch: Partial<EdlStyle["captions"]>) => styleChange({ captions: { ...st.captions, ...patch } });
+  const captionChange = (patch: Partial<EdlStyle["captions"]>) => {
+    // The one thing the person set. (A caption style is picked from its own row below, which names itself.)
+    if ("font" in patch || "followFont" in patch) hand(KIND.caption_font);
+    if (patch.position) hand(KIND.caption_position);
+    if (patch.size) hand(KIND.caption_size);
+    if (patch.highlight) hand(KIND.caption_highlight);
+    if (patch.animation) hand(KIND.caption_animation);
+    styleChange({ captions: { ...st.captions, ...patch } });
+  };
   const setMotion = (i: number, patch: Partial<NonNullable<Edl["segments"][number]["motion"]>> | null) => {
     if (!edl) return;
     commit({ ...edl, segments: edl.segments.map((x, k) => {
@@ -631,30 +661,32 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (!edl) return;
     commit({ ...edl, segments: edl.segments.map((x, k) => { if (k !== i) return x; if (!strength) { const { stabilize: _s, ...rest } = x; void _s; return rest; } return { ...x, stabilize: { strength } }; }) });
   };
-  const setAllTransitions = (t: TransitionKind) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === 0 ? x : { ...x, transition: t === "cut" ? undefined : t })) }); };
+  const setAllTransitions = (t: TransitionKind) => { if (!edl) return; hand(KIND.transitions); commit({ ...edl, segments: edl.segments.map((x, k) => (k === 0 ? x : { ...x, transition: t === "cut" ? undefined : t })) }); };
   const setVolume = (i: number, v: number) => { if (!edl) return; setEdl({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: v } : x)) }); setDirty(true); };
-  const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
+  const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; hand(KIND.transitions); commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
   const toggleMute = (i: number) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: (x.volume ?? 1) === 0 ? 1 : 0 } : x)) }); };
 
   /**
    * Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved.
-   * `own: false`: a save SOCIA makes by itself (the automatic look), never marked as the person's own edit.
+   * `own: false`: a save SOCIA makes by itself (the automatic look), which names nothing as changed by hand.
    */
   const save = async (next?: Edl, opts: { own?: boolean } = {}): Promise<Edl | null> => {
     const body = next ?? edlRef.current;
     if (!body) return null;
     const workedNow = worked.current;
-    const byHand = opts.own !== false && workedNow === workedAtSave.current;
+    const tickNow = touchTick.current;
+    const byHand = opts.own !== false && workedNow === workedAtSave.current ? [...touched.current.keys()] : [];
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(byHand ? { edl: body, byHand: true } : { edl: body }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(byHand.length ? { edl: body, byHand } : { edl: body }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
       const b = j as StudioBuild;
-      // What SOCIA worked out up to this save is saved now; anything it works out from here on counts again.
+      // Everything up to this save is saved now, named or not: what is touched or worked out from here on counts again.
       workedAtSave.current = workedNow;
+      for (const [k, t] of touched.current) if (t <= tickNow) touched.current.delete(k);
       // Edits made while the save was in flight are kept: only an unchanged cut takes the server's re-snapped copy.
       const unchanged = edlRef.current === body;
       setData((d) => (d ? { ...d, build: b } : d));
@@ -677,6 +709,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       commit(b.edl);
       // The cut is the server's new one and nothing is unsaved: what SOCIA worked out before it is not in the next edit.
       workedAtSave.current = worked.current;
+      touched.current.clear();
       setData((d) => (d ? { ...d, build: b } : d)); setDirty(false);
     } finally {
       setRegen(null);
@@ -883,6 +916,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   /** A caption style on every caption, in one undo step: the track's style changes and the styles single captions carried go. */
   const applyTrackPreset = (id: CaptionStyleId) => {
     if (!edl) return;
+    hand(KIND.caption_style);
     const next = withCaptionStyle(st, id);
     const all = Object.fromEntries(Object.entries(edl.captionOverrides ?? {}).flatMap(([k, o]) => { const { preset: _p, ...keep } = o; void _p; return Object.keys(keep).length ? [[k, keep]] : []; }));
     const { captionOverrides: _o, ...rest } = edl; void _o;
@@ -914,10 +948,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const s = base?.segments[i];
     if (!base || !s) return;
     const next = trimCut(s, edge, delta, sources[s.clipId]?.durationSec ?? s.out);
+    hand(...SHAPE);
     setEdl({ ...base, segments: base.segments.map((x, k) => (k === i ? { ...x, ...next } : x)) });
     setDirty(true);
   };
-  const cutMove = (from: number, to: number) => { if (!edl) return; commit({ ...edl, segments: reorder(edl.segments, from, to) }); setSel({ kind: "cut", index: to }); };
+  const cutMove = (from: number, to: number) => { if (!edl) return; hand(...SHAPE); commit({ ...edl, segments: reorder(edl.segments, from, to) }); setSel({ kind: "cut", index: to }); };
   const deleteSelected = () => {
     if (!edl || !sel) return;
     if (sel.kind === "cut") {
@@ -1450,7 +1485,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 <b>Caption style</b>
                 <div className="cbb-capstyles" role="radiogroup" aria-label="Caption style">
                   {CAPTION_STYLES.map((c) => (
-                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); styleChange({ captions: { ...next.captions, animation: c.animation } }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
+                    <button key={c.id} type="button" role="radio" aria-checked={st.captions.preset === c.id} className={`cbb-capstyle is-${c.id}${st.captions.preset === c.id ? " on" : ""}`} disabled={!data.canEdit || busy} onClick={() => { const next = withCaptionStyle(st, c.id); hand(KIND.caption_style); styleChange({ captions: { ...next.captions, animation: c.animation } }); setStyleNote(`${c.label} captions: ${c.hint}`); }}>
                       <span className="cbb-capstyle-demo" aria-hidden style={{ "--cap-hi": st.captions.highlight } as React.CSSProperties}><i>know</i> <em>what</em> <i>to post</i></span>
                       <span className="cbb-capstyle-name">{c.label}</span>
                     </button>
@@ -1674,7 +1709,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             </div>
           )}
           {lookTab === "fix" && (
-            <FinishPanel edl={edl} sources={sources} canEdit={data.canEdit} busy={busy} initialMeasures={measures} onCommit={(next) => { commit(next); setCompare("after"); }} />
+            <FinishPanel edl={edl} sources={sources} canEdit={data.canEdit} busy={busy} initialMeasures={measures} onCommit={(next) => { sociaWork(); commit(next); setCompare("after"); }} />
           )}
           </section>
         )}

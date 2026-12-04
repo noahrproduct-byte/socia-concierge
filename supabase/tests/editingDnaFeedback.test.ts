@@ -18,6 +18,7 @@ import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { saveBuildEdl } from "@/lib/studioClips/server";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
+import { FEEDBACK_KINDS, type FeedbackKind } from "@/lib/editingDna/feedback";
 import { NOTE_EDIT_TIMEOUT_MS, listFeedback, noteEdit, type EditArgs } from "@/lib/editingDna/feedbackStore";
 
 let db: Db;
@@ -50,12 +51,12 @@ type Kept = { build_id: string; kind: string; path: string | null; from_value: {
 const rows = async (build?: string) => (await db.query<Kept>(
   `select build_id, kind, path, from_value, to_value, changes, net, cut_round, cut_by, user_id, workspace_id from public.editing_dna_feedback ${build ? "where build_id = $1" : ""} order by cut_round, kind`, build ? [build] : [])).rows;
 const brief = (rs: Kept[]) => rs.map((r) => [r.kind, r.from_value.v, r.to_value.v, r.changes, r.net]);
-/** A hand save through the editor's own save, as the route makes it: the person changes the stored cut and saves. */
-async function save(ws: string, change: (e: Edl) => void, build: string = BUILD[ws]) {
+/** A hand save through the editor's own save, as the route makes it: the person changes the stored cut and saves, and the editor names what they changed by hand (every listed thing, unless a test says which). */
+async function save(ws: string, change: (e: Edl) => void, build: string = BUILD[ws], kinds: readonly FeedbackKind[] = FEEDBACK_KINDS) {
   const edited = await stored(build);
   change(edited);
   const noted: unknown[] = [];
-  const saved = await saveBuildEdl(svc, OWNER[ws], ws, build, edited, async (s) => { noted.push(await noteEdit(svc, { ownerId: OWNER[ws], wsId: ws, buildId: build, ...s }, PATIENT)); });
+  const saved = await saveBuildEdl(svc, OWNER[ws], ws, build, edited, async (s) => { noted.push(await noteEdit(svc, { ownerId: OWNER[ws], wsId: ws, buildId: build, kinds, ...s }, PATIENT)); });
   return { saved, noted: noted[0] as Awaited<ReturnType<typeof noteEdit>> };
 }
 /** A cut like the first one with one thing set, for steps handed to the recorder directly. */
@@ -85,7 +86,7 @@ beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("recording is only for a brand Personal Editing DNA is switched on for", () => {
-  const args = (over: Partial<EditArgs> = {}): EditArgs => ({ ownerId: U.O, wsId: W.W1, buildId: BUILD[W.W1], cutBy: "socia", before: firstCut(W.W1), after: withFont(W.W1, "anton"), savedAt: T(0), ...over });
+  const args = (over: Partial<EditArgs> = {}): EditArgs => ({ ownerId: U.O, wsId: W.W1, buildId: BUILD[W.W1], cutBy: "socia", kinds: ["font"], before: firstCut(W.W1), after: withFont(W.W1, "anton"), savedAt: T(0), ...over });
   /** A client that may read only the account switch's two tables. */
   const switchOnly = () => ({ rpc: svc.rpc.bind(svc), from: (table: string) => { if (table === "editing_dna_feedback") throw new Error("TEST the feedback table must not be touched"); return svc.from(table); } });
   /** A client that must not be used at all. */
@@ -192,6 +193,22 @@ describe("what a hand save records, through the editor's own save", () => {
     await save(W.W1, (e) => { e.style!.font = DEFAULT_STYLE.font; });
   });
 
+  it("only a thing the editor names as changed by hand is recorded: everything else that differs in the same save is left out, and a save that names nothing records nothing", async () => {
+    const before = firstCut(W.W2);
+    const after = firstCut(W.W2);
+    after.style!.font = "anton"; after.style!.captions.position = "top"; after.style!.textBox = "dark"; after.segments[1].transition = "fade";
+    const note = (kinds: EditArgs["kinds"], at: number) => noteEdit(svc, { ownerId: U.O, wsId: W.W2, buildId: BUILD[W.W2], cutBy: "socia", kinds, before, after, savedAt: T(at) }, PATIENT);
+    for (const none of [[], null, undefined, ["mood"], "font", { font: true }] as never[]) expect(await note(none, 1), JSON.stringify(none)).toEqual({ outcome: "nothing", steps: 0 });
+    // Named, but not changed by this save: nothing to write for it.
+    expect(await note(["caption_size", "length"], 1)).toEqual({ outcome: "nothing", steps: 0 });
+    expect(await rows(BUILD[W.W2])).toEqual([]);
+    expect(await note(["caption_position", "caption_size", "mood" as never], 2)).toEqual({ outcome: "recorded", steps: 1 });
+    expect(brief(await rows(BUILD[W.W2]))).toEqual([["caption_position", DEFAULT_STYLE.captions.position, "top", 1, true]]);
+    expect(await note(["font", "transitions"], 3)).toEqual({ outcome: "recorded", steps: 2 });
+    expect((await rows(BUILD[W.W2])).map((r) => r.kind)).toEqual(["caption_position", "font", "transitions"]);
+    await db.query(`delete from public.editing_dna_feedback where build_id = $1`, [BUILD[W.W2]]);
+  });
+
   it("a change to a cut SOCIA has made again is a change to that making: earlier records stay as they were", async () => {
     await db.query(`update public.studio_builds set regenerations = 1, edl = $2::jsonb where id = $1`, [BUILD[W.W1], JSON.stringify(firstCut(W.W1))]);
     const r = await save(W.W1, (e) => { e.style!.captions.position = "middle"; });
@@ -211,7 +228,7 @@ describe("what a hand save records, through the editor's own save", () => {
 
 describe("recorders that run together or out of order end at the same true row", () => {
   const step = (from: string, to: string, at: string, over: Partial<EditArgs> = {}) =>
-    noteEdit(svc, { ownerId: U.O, wsId: W.W1, buildId: ORDER_CUT, cutBy: "socia", before: withFont(W.W1, from), after: withFont(W.W1, to), savedAt: at, ...over }, PATIENT);
+    noteEdit(svc, { ownerId: U.O, wsId: W.W1, buildId: ORDER_CUT, cutBy: "socia", kinds: ["font"], before: withFont(W.W1, from), after: withFont(W.W1, to), savedAt: at, ...over }, PATIENT);
   const font = async (round = 0) => brief((await rows(ORDER_CUT)).filter((r) => r.cut_round === round)).find((r) => r[0] === "font");
   const clear = () => db.query(`delete from public.editing_dna_feedback where build_id = $1`, [ORDER_CUT]);
 
@@ -235,15 +252,35 @@ describe("recorders that run together or out of order end at the same true row",
     await clear();
   });
 
-  it("recorders running at the same moment, in every order: the same row each time", async () => {
+  it("four saves recorded in each of the 24 orders, one after another and all at once: the same row every time", async () => {
     const saves: [string, string, string][] = [["montserrat", "anton", T(1)], ["anton", "playfair", T(2)], ["playfair", "montserrat", T(3)], ["montserrat", "inter", T(4)]];
-    for (let round = 0; round < 6; round += 1) {
-      const order = [...saves].sort((a, b) => ((saves.indexOf(a) * 7 + round * 3) % 5) - ((saves.indexOf(b) * 7 + round * 3) % 5));
-      const noted = await Promise.all(order.map(([from, to, at]) => step(from, to, at)));
-      expect(noted.map((n) => n.outcome), String(round)).toEqual(["recorded", "recorded", "recorded", "recorded"]);
-      expect(await font(), String(round)).toEqual(["font", "montserrat", "inter", 4, true]);
+    const orders = (xs: number[]): number[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
+    const all = orders([0, 1, 2, 3]);
+    expect(all.length).toBe(24);
+    for (const order of all) {
+      for (const i of order) expect((await step(...saves[i])).outcome).toBe("recorded");
+      expect(await font(), order.join("")).toEqual(["font", "montserrat", "inter", 4, true]);
+      await clear();
+      // The test database has one connection, so "at once" here is the four started together and interleaved.
+      await Promise.all(order.map((i) => step(...saves[i])));
+      expect(await font(), `together ${order.join("")}`).toEqual(["font", "montserrat", "inter", 4, true]);
       await clear();
     }
+  }, 120_000);
+
+  it("two steps with the same time: the one recorded first stands at that end, and the other still counts", async () => {
+    await step("montserrat", "anton", T(5));
+    await step("montserrat", "playfair", T(5));
+    expect(await font()).toEqual(["font", "montserrat", "anton", 2, true]);
+    // A later step still moves where it is now; an earlier one still moves where it started.
+    await step("anton", "inter", T(6));
+    await step("bebas", "montserrat", T(4));
+    expect(await font()).toEqual(["font", "bebas", "inter", 4, true]);
+    // A step at exactly the start's time, or the end's, moves neither.
+    await step("lato", "lato2", T(4));
+    await step("lato3", "lato4", T(6));
+    expect(await font()).toEqual(["font", "bebas", "inter", 6, true]);
+    await clear();
   });
 
   it("two saves that started from the same cut (two people at once): where it started, and where the later save left it", async () => {
@@ -283,7 +320,7 @@ describe("recording never gets in the way of the save", () => {
     try {
       const edited = await stored(BUILD[W.W2]); edited.style!.font = "anton";
       let noted: unknown = null;
-      const saved = await saveBuildEdl(svc, U.O, W.W2, BUILD[W.W2], edited, async (s) => { noted = await noteEdit(failing, { ownerId: U.O, wsId: W.W2, buildId: BUILD[W.W2], ...s }, PATIENT); });
+      const saved = await saveBuildEdl(svc, U.O, W.W2, BUILD[W.W2], edited, async (s) => { noted = await noteEdit(failing, { ownerId: U.O, wsId: W.W2, buildId: BUILD[W.W2], kinds: FEEDBACK_KINDS, ...s }, PATIENT); });
       expect(noted).toEqual({ outcome: "failed", steps: 0 });
       expect([saved.edl.style!.font, (await stored(BUILD[W.W2])).style!.font]).toEqual(["anton", "anton"]);
       expect(String(spy.mock.calls[0])).toContain("TEST relation editing_dna_feedback does not exist");
@@ -305,7 +342,13 @@ describe("recording never gets in the way of the save", () => {
   it("the save tells its own time, the one the cut was written with", async () => {
     const edited = await stored(BUILD[W.W2]); edited.style!.captions.position = "bottom";
     let told: { savedAt?: string; before?: unknown } = {};
-    await saveBuildEdl(svc, U.O, W.W2, BUILD[W.W2], edited, (s) => { told = s; });
+    // Every reading of the clock inside the save comes out a second later than the last, so a time read twice
+    // (once for the cut, once for the follow-up) would differ.
+    const real = Date.prototype.toISOString;
+    let reads = 0;
+    const spy = vi.spyOn(Date.prototype, "toISOString").mockImplementation(function (this: Date) { reads += 1; return real.call(new Date(Date.UTC(2026, 11, 3, 12, 0, reads))); });
+    try { await saveBuildEdl(svc, U.O, W.W2, BUILD[W.W2], edited, (s) => { told = s; }); } finally { spy.mockRestore(); }
+    expect(reads).toBeGreaterThan(0);
     const at = (await db.query<{ updated_at: string }>(`select updated_at from public.studio_builds where id = $1`, [BUILD[W.W2]])).rows[0].updated_at;
     expect(new Date(told.savedAt!).getTime()).toBe(new Date(at).getTime());
     expect((told.before as Edl).style!.captions.position).toBe("top");

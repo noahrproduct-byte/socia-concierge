@@ -17,9 +17,9 @@
 // from the cut. A thing the list does not name is not recorded, and is not
 // said to be unchanged.
 //
-// This file says what one save changed (stepsBetween). Which saves count as a
-// person's own edit, and how the steps of many saves become one record per
-// thing, are the store's and the table's (./feedbackStore.ts,
+// This file says what one save changed (stepsBetween). Which of those changes
+// count as a person's own hand work, and how the steps of many saves become
+// one record per thing, are the store's and the table's (./feedbackStore.ts,
 // supabase/editing-dna-feedback.sql).
 
 import type { Edl } from "@/lib/studioClips/types";
@@ -30,6 +30,8 @@ export const FEEDBACK_KINDS = [
   "transitions", "opening_shot", "length", "shots",
 ] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+/** Each kind by its own name, so code that names one spells it here and nowhere else: KIND.font is "font". */
+export const KIND = Object.fromEntries(FEEDBACK_KINDS.map((k) => [k, k])) as { readonly [K in FeedbackKind]: K };
 
 /** A state as it is kept: a small value that can be compared and stored as it is. */
 export type FeedbackValue = string | number | boolean | null | { [key: string]: string | number | boolean | null };
@@ -76,6 +78,15 @@ export const FEEDBACK_THINGS: Record<FeedbackKind, Thing> = {
   length: { what: "the length", path: "pacing.durationSec", read: (e) => (e.segments.length ? round1(e.segments.reduce((t, s) => t + Math.max(0, s.out - s.in), 0)) : null) },
   shots: { what: "the number of shots", path: null, read: (e) => e.segments.length },
 };
+
+/**
+ * The things a save names as changed by the person's own hand, read from a request: the listed kinds in it, each
+ * once, and nothing else. Anything that is not a list, or names nothing listed, is no kinds at all.
+ */
+export function handKinds(v: unknown): FeedbackKind[] {
+  if (!Array.isArray(v)) return [];
+  return FEEDBACK_KINDS.filter((k) => v.includes(k));
+}
 
 /** Whether two states are the same state. */
 export function sameValue(a: FeedbackValue, b: FeedbackValue): boolean {

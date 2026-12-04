@@ -2,25 +2,36 @@
 // editing_dna_feedback (supabase/editing-dna-feedback.sql). Server only.
 //
 // Two entry points:
-//   noteEdit      called after a save the editor marked as the person's own
-//                 edit. It never throws and never holds the save up for a
+//   noteEdit      called after a save that names things the person changed by
+//                 hand. It never throws and never holds the save up for a
 //                 reason of its own: recording is evidence, the person's save
 //                 is the product.
 //   listFeedback  what is kept for a brand, newest first.
 //
-// Which saves are recorded. Many things save a cut through the same route, and
-// most of them are SOCIA saving a cut it worked out itself (Help me make a
-// video, the automatic text and fix step, a storyboard, a batch). Recording
-// those as a person's change would make up an observation. So the route calls
-// noteEdit only for a save whose request says `byHand: true`, and only the
-// video editor's own save says so (components/studio/ClipBuilder.tsx), and only
-// when nothing SOCIA worked out has gone into the unsaved edit since the last
-// save: an answer applied from Ask SOCIA, a theme or a saved look applied
-// whole, a theme's own re-cut, cuts moved onto the beat, a draft brought back
-// from an earlier visit. A save that holds any of those is not recorded at
-// all, the person's other changes in it included: fewer records, none made up.
-// The mark is the editor's own word (SOCIA's own page says it); the server has
-// no second way to tell.
+// What is recorded. Many things save a cut through the same route, and most
+// of them are SOCIA saving a cut it worked out itself (Help me make a video,
+// the automatic text and fix step, a storyboard, a batch). Recording those as
+// a person's change would make up an observation. So:
+//   - the route calls noteEdit only for a save whose request names the things
+//     the person changed by hand (`byHand`, a list of FEEDBACK_KINDS), and a
+//     step is written only for a thing on that list;
+//   - only the video editor's own save sends the list
+//     (components/studio/ClipBuilder.tsx). It lists a thing when the person
+//     used that thing's own control since the last save, and sends no list at
+//     all when anything else that can move those things went into the same
+//     unsaved edit: something SOCIA worked out (a theme given to a cut on
+//     opening, captions switched on when words arrive, an answer from Ask
+//     SOCIA, a theme or saved look applied whole, a theme's re-cut, cuts moved
+//     onto the beat, the Finish panel, a clip swapped in, a restored draft),
+//     or an undo or redo.
+// This is the editor's own bookkeeping and the server has no second way to
+// tell. It fails towards silence: a control the editor does not list costs a
+// record. What it cannot rule out is said in
+// docs/editing-knowledge/PERSONAL-DNA.md, "What a person changes by hand".
+//
+// "Before" is the cut as it was stored when the save arrived, not the cut the
+// person's editor opened. If someone else saved the same thing in between,
+// the step for a listed thing runs from their value to this person's.
 //
 // What a record is. One row for each listed thing on one making of one cut:
 // its state before the earliest recorded save that changed it, and its state
@@ -37,7 +48,7 @@
 import type { Edl } from "@/lib/studioClips/types";
 import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
 import { editingKnowledgeFor, editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
-import { stepsBetween, type FeedbackKind, type FeedbackValue } from "./feedback";
+import { handKinds, stepsBetween, type FeedbackKind, type FeedbackValue } from "./feedback";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -64,7 +75,7 @@ export type EditNoted = {
   /**
    * off: not recorded because it is not switched on for the brand, or there is no brand, cut or server access to
    *   record with. With the server's setting off nothing was read to find that out; with it on, the account list was.
-   * nothing: the save changed none of the listed things.
+   * nothing: the save changed none of the things it named as changed by hand, or named none.
    * late: the recorder did not finish within its time limit; the save was not kept waiting for it.
    */
   outcome: "off" | "nothing" | "recorded" | "failed" | "late";
@@ -80,7 +91,9 @@ export type EditArgs = {
   cutRound?: number | null;
   /** Who made the cut the person changed. */
   cutBy: "socia" | "person";
-  /** The cut before this save, and as saved. */
+  /** The things the editor says the person changed by hand in this save. A step is written for these and no others. */
+  kinds: readonly FeedbackKind[] | null | undefined;
+  /** The cut as it was stored before this save, and as saved. */
   before: Edl | null | undefined; after: Edl | null | undefined;
   /** The time the save was written with (the cut's own updated_at): what orders one save's step against another's. */
   savedAt: string | null | undefined;
@@ -90,7 +103,7 @@ export type EditArgs = {
 export const NOTE_EDIT_TIMEOUT_MS = CUT_RETRIEVAL_TIMEOUT_MS;
 
 /**
- * Records what a save by hand changed on a cut. Never throws: whatever goes wrong is written to the server log and
+ * Records what a save changed on a cut, of the things it names as changed by hand. Never throws: whatever goes wrong is written to the server log and
  * answered as "failed". `access` is the server's own access (service role), or a function that makes it.
  *
  * This runs inside a customer's save, so:
@@ -112,7 +125,8 @@ async function record(access: Supa | null | (() => Supa | null), a: EditArgs): P
     const svc: Supa | null = typeof access === "function" ? access() : access;
     if (!svc || !a.wsId || !a.ownerId || !a.buildId) return { outcome: "off", steps: 0 };
     if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return { outcome: "off", steps: 0 };
-    const steps = stepsBetween(a.before, a.after);
+    const named = handKinds(a.kinds);
+    const steps = stepsBetween(a.before, a.after).filter((s) => named.includes(s.kind));
     if (!steps.length) return { outcome: "nothing", steps: 0 };
     // A step with no time of its own cannot be put in order, so it is not written on a guess.
     const at = typeof a.savedAt === "string" && !Number.isNaN(Date.parse(a.savedAt)) ? new Date(a.savedAt).toISOString() : null;

@@ -1049,23 +1049,36 @@ Brief section 25: "Record meaningful customer feedback that can support future l
 does not necessarily represent a permanent preference... Do not implement uncontrolled automatic preference
 changes."
 
-When a person saves their own edit in the video editor, SOCIA keeps what that save changed on the cut
-(`lib/editingDna/feedback.ts`, `feedbackStore.ts`, table `editing_dna_feedback`). Only for a brand whose account
+When a person saves their own edit in the video editor, SOCIA keeps what that save changed in the things the
+editor says they changed by hand (`lib/editingDna/feedback.ts`, `feedbackStore.ts`, table `editing_dna_feedback`). Only for a brand whose account
 Personal Editing DNA is switched on for: with the server's setting off, which is every account today, nothing is
 read or written.
 
-- **Which saves are recorded.** Many things save a cut through the same route (`PATCH
+- **What is recorded, and how the editor decides.** Many things save a cut through the same route (`PATCH
   app/api/studio/builds/[id]`), and most are SOCIA saving a cut it worked out itself: Help me make a video, the
   automatic text and fix step, a storyboard, a batch. Recording those as a person's change would make up an
-  observation, so the route hands a save to the recorder only when the request says `byHand: true`, and only the
-  video editor's own save says so (`components/studio/ClipBuilder.tsx`). The editor does not say so when the
-  unsaved edit holds anything SOCIA worked out since the last save: an answer applied from Ask SOCIA, a theme or a
-  saved look applied whole, the theme's own re-cut, cuts moved onto the beat, a draft brought back from an earlier
-  visit; nor for the save it makes by itself after colouring a cut. A save that holds any of those is not
-  recorded at all, the person's other changes in it included. So the records are fewer than the changes people
-  make, and none is of something a person did not do by hand. The mark is the editor's own word: the server has
-  no second way to tell, and a request written by hand could carry the mark. That is the customer's own data
-  about their own cut, and nothing reads these rows to decide anything.
+  observation. So a step is written only for a thing the save names as changed by the person's own hand
+  (`byHand`, a list), and only the video editor's own save sends that list
+  (`components/studio/ClipBuilder.tsx`):
+  - the editor lists a thing when the person used that thing's own control since the last save: the font, text
+    background and brand colour controls; each caption control (style, font, position, size, highlight colour,
+    the way captions come in); the captions switch; a transition picked for one join or for all; and, for the
+    opening shot, the length and the number of shots together, removing, moving, splitting or trimming a shot;
+  - it sends no list at all when anything else that can move those things went into the same unsaved edit:
+    something SOCIA worked out (a theme given to an old cut on opening it, captions switched on when the words
+    arrive, an answer applied from Ask SOCIA, a theme or a saved look applied whole, the theme's own re-cut,
+    cuts moved onto the beat, anything from the Finish panel including "Cut the pauses", a clip swapped in at
+    the moment SOCIA picked, a draft brought back from an earlier visit), or an undo or a redo, which bring
+    back whatever was there before. The save it makes by itself after colouring a cut names nothing.
+  So the records are fewer than the changes people make. The editor fails towards silence: a control it does
+  not list costs a record. **What this cannot rule out:** (a) it is the editor's own bookkeeping, read by eye,
+  with no test that draws the editor; a source of change added to the editor later and not counted would let a
+  thing the person also touched be recorded with that change inside it; (b) picking a caption style, or a
+  transition for every join, is one hand choice that is recorded as that one thing only, though the style
+  brings its own face and position with it; (c) "before" is the cut as stored when the save arrived, not the
+  cut the editor opened, so if someone else saved the same thing in between, the step runs from their value to
+  this person's; (d) a request written by hand could name things, which is a customer's own data about their
+  own cut. Nothing reads these rows to decide anything.
 - **What is compared is a fixed list of fourteen things the editor has a setting for:** the font, the captions'
   font, the text background, the brand colour, the caption style, position, size, highlight colour and the way
   captions come in, whether captions are shown, the transitions (counted by kind), the opening shot, the cut's
@@ -1083,8 +1096,9 @@ read or written.
 - **Saves recorded at the same moment or out of order end at the same row.** Each save's step is written with
   one statement carrying the time the cut was saved with, and the row merges it itself in the database
   (`socia_dna_feedback_merge`): the earlier "from" of the two and the later "to". Nothing is read before writing.
-  Two saves written in the same millisecond are ordered by which was recorded first; the times are the app
-  server's own clocks, so two servers a few milliseconds apart could order two near-simultaneous saves wrongly.
+  Of two saves with the same time to the millisecond, the one recorded first stands at that end; the times are
+  the app server's own clocks, so two servers a few milliseconds apart could order two near-simultaneous saves
+  wrongly.
 - **No reason is guessed and nothing is concluded.** A row says "the font on this cut went from Montserrat to
   Anton". It does not say the brand prefers Anton.
 - **Nothing reads these rows to set or change a preference.** There is no path from this table to the preference
@@ -1102,8 +1116,9 @@ Not done here: nothing shows these rows to anyone (no route reads them); "rememb
 stated preference) is not built; rejecting a cut SOCIA made, or asking for another, is not recorded as such (a new
 making only starts a new record); changes to on-screen text lines, single captions, sound levels, music, B-roll,
 colour corrections and graphic scenes are not on the list; what a person asks the editor for in words, and what
-SOCIA then changes, is not recorded. The editor's mark has no test that draws the editor (the test runner does
-not draw React components): what is tested is that the route records only a marked save.
+SOCIA then changes, is not recorded. The editor's list has no test that draws the editor (the test runner does
+not draw React components): what is tested is that the route and the recorder write only the things a save
+names.
 
 Privacy: the privacy policy (`/privacy`) does not mention this table yet and has to before the table is used for
 any customer. What it will need to say: SOCIA keeps a record of settings changed by hand on a cut (which setting,

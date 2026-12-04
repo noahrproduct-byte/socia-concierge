@@ -3,7 +3,7 @@ import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
-import { FEEDBACK_KINDS, FEEDBACK_THINGS, sameValue, stepsBetween } from "./feedback";
+import { FEEDBACK_KINDS, FEEDBACK_THINGS, KIND, handKinds, sameValue, stepsBetween } from "./feedback";
 import { schemaPaths } from "./support";
 
 const forEdl: ClipForEdl[] = FIXTURE_CLIPS.map((c) => ({
@@ -78,5 +78,15 @@ describe("what a save changed on a cut", () => {
   it("two states are the same state whatever the order of their keys", () => {
     expect(sameValue({ cut: 1, fade: 2 }, { fade: 2, cut: 1 })).toBe(true);
     expect([sameValue({ cut: 1 }, { cut: 2 }), sameValue({ cut: 1 }, { cut: 1, fade: 1 }), sameValue(null, { cut: 1 }), sameValue("a", "b"), sameValue(null, null), sameValue(1, 1)]).toEqual([false, false, false, false, true, true]);
+  });
+
+  it("the things a save names as changed by hand: the listed kinds in a list, each once, in the list's own order, and nothing else", () => {
+    // Each kind is spelled once: its name in KIND is the kind itself.
+    expect(Object.entries(KIND).every(([name, kind]) => name === kind)).toBe(true);
+    expect(Object.keys(KIND)).toEqual([...FEEDBACK_KINDS]);
+    expect(handKinds(["font", "length"])).toEqual(["font", "length"]);
+    expect(handKinds(["length", "font", "font", "mood", 7, null, "FONT", " font"])).toEqual(["font", "length"]);
+    expect(handKinds([...FEEDBACK_KINDS])).toEqual([...FEEDBACK_KINDS]);
+    for (const not of [undefined, null, true, "font", 1, {}, { 0: "font", length: 1 }, [], ["mood"], [["font"]]]) expect(handKinds(not), JSON.stringify(not)).toEqual([]);
   });
 });

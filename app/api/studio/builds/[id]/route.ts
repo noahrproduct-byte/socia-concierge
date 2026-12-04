@@ -9,6 +9,7 @@ import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
 import { handOverCut } from "@/lib/studioClips/cutMeter";
 import { createServiceClient } from "@/lib/supabase/service";
+import { handKinds } from "@/lib/editingDna/feedback";
 import { noteEdit } from "@/lib/editingDna/feedbackStore";
 
 export const runtime = "nodejs";
@@ -65,12 +66,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!handed.ok) return handed.res;
     // What a person changed by hand in the editor is kept as evidence for the brand's editing style
     // (lib/editingDna/feedbackStore.ts), only on an account Personal Editing DNA is switched on for. Many things save a
-    // cut through this route, most of them SOCIA's own steps; only a save the video editor marks as the person's own
-    // edit (`byHand: true`, and nothing else counts) is handed to the recorder. It never fails or changes the save,
-    // makes no server access with the server's setting off, and keeps the save waiting 1.5 seconds at most.
-    const byHand = body.byHand === true;
-    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl, byHand
-      ? (saved) => noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, ...saved })
+    // cut through this route, most of them SOCIA's own steps; only a save that names things changed by hand (`byHand`,
+    // a list of the kinds in lib/editingDna/feedback.ts, which the video editor alone sends) is handed to the recorder,
+    // and only those things are recorded. It never fails or changes the save, makes no server access with the
+    // server's setting off, and keeps the save waiting 1.5 seconds at most.
+    const kinds = handKinds(body.byHand);
+    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl, kinds.length
+      ? (saved) => noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, kinds, ...saved })
       : undefined);
     return NextResponse.json(build);
   } catch (e) {

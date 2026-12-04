@@ -3,9 +3,9 @@
 -- each thing changed on one making of one cut: its state before the first
 -- recorded save that changed it, and its state after the latest.
 --
--- Only a save the editor itself marks as the person's own edit is recorded
--- (lib/editingDna/feedbackStore.ts says which saves those are). A cut SOCIA
--- saved by itself is never recorded.
+-- A step is written only for a thing the video editor names as changed by the
+-- person's own hand in that save (lib/editingDna/feedbackStore.ts says how the
+-- editor decides, and what it cannot rule out). SOCIA's own saves name nothing.
 --
 -- Nothing reads this table to set or change a preference. It is evidence for
 -- later analysis only.
@@ -80,8 +80,8 @@ create index if not exists editing_dna_feedback_brand_idx on public.editing_dna_
 --   update  one more step (the upsert's "do update"). What arrives is the step;
 --           what is kept is the earlier "from" of the two and the later "to".
 --           Nothing else about the row can be changed.
--- It runs before the shared guard (triggers fire in name order), which then
--- checks the brand and moves version and updated_at.
+-- The shared guard below checks the brand and moves version and updated_at;
+-- neither trigger depends on which of the two runs first.
 create or replace function public.socia_dna_feedback_merge()
 returns trigger
 language plpgsql
