@@ -94,6 +94,13 @@ export const CAPABILITIES = {
     editorFields: [],
     ref: "lib/studioClips/types.ts:303-316; lib/textPresets.ts:217; audit.md section 5",
   },
+  text_look_per_purpose: {
+    status: "none",
+    what: "Setting the look of one kind of on-screen text field by field: a font, size, colour, case, background or animation that a brand names for its headlines, its labels, its calls to action or its end card. The editor has no field for any of these. A line's look can only be picked whole from the editor's locked presets (text_preset), and the end card's from its two looks (end_card_style).",
+    editorFields: [],
+    // Read at 1d1ef7f3 (2026-12-02), for Phase 3's typography by purpose; the file's other entries were read at ce233cce.
+    ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:115 (the presets a line's look is picked from); lib/studioClips/types.ts:467 (the end card's look is one of two)",
+  },
   brand_accent: {
     status: "full",
     what: "A brand colour for the call-to-action line and accent text boxes.",

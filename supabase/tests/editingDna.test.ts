@@ -276,6 +276,27 @@ describe("what a video may claim", () => {
     expect((await db.query(`select 1 from public.editing_dna_videos where source_ref = 'TEST-yt2'`)).rows).toEqual([]);
   });
 
+  it("a video SOCIA saw keeps a look for each kind of text and the pace of each part; one it did not see may claim none of them", async () => {
+    const wide = {
+      typography: { headline: { italic: true, case: "title" as const, color: "#ffd400" }, endCard: { align: "center" as const } },
+      pacing: { opening: { cutsPerMin: { min: 40, max: 60 } }, ending: { rhythm: "fast" as const }, shotLengthCv: { min: 0.3, max: 0.3 } },
+    };
+    const kept = await saveVideo(brand(U.O, W.W1), video("TEST-wide", { characteristics: wide }));
+    if (!kept.ok) throw new Error(kept.error);
+    const back = await getVideo(brand(U.O, W.W1), kept.data.id);
+    expect(back.ok && back.data.characteristics).toEqual(wide);
+    // A look that says nothing is refused by the store before anything is written.
+    expect((await saveVideo(brand(U.O, W.W1), video("TEST-wide-empty", { characteristics: { typography: { headline: {} } } }))).ok).toBe(false);
+    const unseen = { metadata: true, thumbnail: true, footage: false, audio: false, transcript: false };
+    for (const [name, characteristics] of Object.entries(wide)) {
+      const r = await saveVideo(brand(U.O, W.W1), video(`TEST-wide-unseen-${name}`, { availability: unseen, characteristics: { [name]: (wide as Record<string, unknown>)[name] } }));
+      expect(r.ok, name).toBe(false);
+      expect(!r.ok && r.error, name).toMatch(/Without the footage there are no visual characteristics/);
+      await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, platform, source_ref, access, availability, characteristics) values ($1, $2, 'connected', 'youtube', $3, 'metadata_only', $4, $5)`,
+        [W.W1, U.O, `TEST-wide-sql-${name}`, JSON.stringify(unseen), JSON.stringify({ [name]: characteristics })]), name).rejects.toThrow(/claims_check/);
+    }
+  });
+
   it("a connected video names its platform and a format names who said so, in the database too", async () => {
     await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref) values ($1, $2, 'connected', 'TEST-c1')`, [W.W1, U.O])).rejects.toThrow(/connected_check/);
     await expect(db.query(`insert into public.editing_dna_videos (workspace_id, user_id, origin, source_ref, format) values ($1, $2, 'own_upload', 'TEST-c2', 'TEST kind')`, [W.W1, U.O])).rejects.toThrow(/format_basis_check/);

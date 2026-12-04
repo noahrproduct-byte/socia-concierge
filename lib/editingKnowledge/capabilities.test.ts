@@ -2,7 +2,7 @@
 // operation the editor does not have is reported as not executable, with the
 // reason, and is never promised.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BRIEF_16_EXAMPLES, CAPABILITIES, CAPABILITY_IDS, canExecute, type Capability } from "./capabilities";
@@ -36,6 +36,41 @@ describe("the capability map", () => {
       expect(paths.length, `${id} has no path:line`).toBeGreaterThan(0);
       for (const p of paths) expect(existsSync(join(process.cwd(), p)), `${id}: ${p}`).toBe(true);
     }
+  });
+
+  it("typography by purpose, pacing by part: what the editor has for each (Phase 3)", () => {
+    // A look set field by field for one kind of text has no editor field at all, the end card's included: not
+    // executable, and the reason says what can be done instead (a whole look picked from the presets).
+    expect(CAPABILITIES.text_look_per_purpose).toMatchObject({ status: "none", editorFields: [] });
+    expect(CAPABILITIES.text_look_per_purpose.what).toBe(
+      "Setting the look of one kind of on-screen text field by field: a font, size, colour, case, background or animation that a brand names for its headlines, its labels, its calls to action or its end card. The editor has no field for any of these. A line's look can only be picked whole from the editor's locked presets (text_preset), and the end card's from its two looks (end_card_style).",
+    );
+    // What it points to instead exists, as it says.
+    expect([CAPABILITIES.text_preset.status, CAPABILITIES.end_card_style.status]).toEqual(["full", "partial"]);
+    for (const purpose of ["headline", "supporting", "label", "callToAction", "endCard", "animated"] as const) {
+      const r = canExecute({ style: { typography: { [purpose]: { font: { family: "TEST Serif", category: "serif", match: "approximation" }, color: "#ff0000" } } } });
+      expect([r.executable, r.fully], purpose).toEqual([false, false]);
+      expect(r.missing.map((g) => [g.id, g.neededBy]), purpose).toEqual([["text_look_per_purpose", [`typography.${purpose}`]]]);
+      expect(r.missing[0].reason, purpose).toBe(`Not supported: ${CAPABILITIES.text_look_per_purpose.what}`);
+    }
+    // The pace of a part is made with the same cuts as the pace of the whole.
+    expect(canExecute({ style: { pacing: { opening: { rhythm: "fast" }, middle: { rhythm: "slow" }, ending: { rhythm: "fast" }, shotLengthCv: { min: 0.2, max: 0.6 } } } }).needed)
+      .toEqual([{ id: "cut_trim_reorder", neededBy: ["pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"] }]);
+  });
+
+  it("the new entry points at the lines it says it read", () => {
+    const line = (file: string, n: number) => readFileSync(join(process.cwd(), file), "utf8").split("\n")[n - 1];
+    const refs = [...CAPABILITIES.text_look_per_purpose.ref.matchAll(/((?:lib|components|app)\/[\w./[\]-]+\.tsx?):(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
+    expect(refs).toEqual([["lib/studioClips/types.ts", 303], ["lib/textPresets.ts", 115], ["lib/studioClips/types.ts", 467]]);
+    expect(line("lib/studioClips/types.ts", 303)).toMatch(/^export type EdlText = \{/);
+    expect(line("lib/textPresets.ts", 115)).toMatch(/^export const TEXT_PRESETS\b/);
+    expect(line("lib/studioClips/types.ts", 467)).toMatch(/^export type EndCard = \{ location: string; cta: string; site: string; look\?: EndCardLook \};$/);
+    expect(line("lib/studioClips/types.ts", 468)).toBe('export type EndCardLook = "style" | "bold";');
+    // What the entry says of the editor, held against the editor: a line stores a preset and a role and no field of its look.
+    const edlText = readFileSync(join(process.cwd(), "lib/studioClips/types.ts"), "utf8").split("\n").slice(302, 317).join("\n");
+    expect(edlText).toMatch(/presetId\?: TextPresetId/);
+    expect(edlText).toMatch(/role: "opening" \| "mid" \| "cta"/);
+    expect(edlText).not.toMatch(/\b(font|color|size|uppercase|animation|box)\??:/);
   });
 
   it("covers brief 16's examples", () => {
