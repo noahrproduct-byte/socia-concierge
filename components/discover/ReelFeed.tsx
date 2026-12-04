@@ -151,7 +151,7 @@ function updatedLine(iso: string | null, now: Date): string {
 }
 
 /** Trending's own controls: automatic discovery On / Off, when trends were last updated, and Refresh. */
-function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date }) {
+function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow, onRefreshed }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date; onRefreshed: () => void }) {
   const router = useRouter();
   // "Updated ... ago" follows the viewer's clock, so a tab left open doesn't keep saying "just now".
   const [now, setNow] = useState(serverNow);
@@ -184,7 +184,7 @@ function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow }
       const j = (await res.json().catch(() => ({}))) as { error?: string; note?: string; updated?: boolean };
       if (!res.ok) throw new Error(j.error || "SOCIA couldn't refresh trends just now.");
       if (j.note) setNote({ text: j.note, error: false });
-      if (j.updated) router.refresh();
+      if (j.updated) { onRefreshed(); router.refresh(); }
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -214,9 +214,18 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
   const [shown, setShown] = useState(FEED_PAGE);
   const [trending, setTrending] = useState(firstTrending);
   // A refresh brings new server data: show it (the first page again, and its "Load more" position).
-  useEffect(() => { setTrending(firstTrending); }, [firstTrending]);
+  // New server data replaces the list only after Trending's own Refresh, or while nobody has loaded more: a
+  // background refresh of the page never drops the Reels a person loaded with "Load more".
+  const resetOnData = useRef(false);
+  const loadedMore = useRef(false);
+  useEffect(() => {
+    if (!resetOnData.current && loadedMore.current) return;
+    resetOnData.current = false;
+    loadedMore.current = false;
+    setTrending(firstTrending);
+    setNext(trendingNext);
+  }, [firstTrending, trendingNext]);
   const [next, setNext] = useState(trendingNext);
-  useEffect(() => { setNext(trendingNext); }, [trendingNext]);
   const [loading, setLoading] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -237,6 +246,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
       const res = await fetch(`/api/discover/trending?offset=${next}`);
       const j = (await res.json().catch(() => ({}))) as { reels?: FeedReel[]; next?: number | null; error?: string };
       if (!res.ok) { setMoreError(j.error ?? "SOCIA couldn't load more Reels. Try again."); return; }
+      loadedMore.current = true;
       setTrending((t) => { const have = new Set(t.map((r) => r.url)); return [...t, ...(j.reels ?? []).filter((r) => !have.has(r.url))]; });
       setNext(j.next ?? null);
     } catch {
@@ -340,7 +350,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         <div className="cx2-card-head">
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
-        {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} canManage={trendCanManage} now={now} />}
+        {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} canManage={trendCanManage} now={now} onRefreshed={() => { resetOnData.current = true; }} />}
         <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
         {trending.length === 0 ? (
           <p className="rf-empty">{trendingWaiting > 0

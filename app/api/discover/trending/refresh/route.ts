@@ -40,13 +40,14 @@ export async function POST(req: Request) {
   }
   try {
     const res = await refreshTrending(ctx, "manual", now, Date.now() + 240_000);
-    if (res.reason === "not_connected" || res.reason === "no_accounts" || res.reason === "nothing_read") {
-      await undoManual(ctx.ownerId, brandKey, started.previous);
+    if (res.reason === "not_connected" || res.reason === "no_accounts" || res.reason === "nothing_read" || res.reason === "read_failed") {
+      // Nothing to read here gives the cooldown back; Instagram not answering keeps it, so retries don't pile up.
+      if (res.reason === "not_connected" || res.reason === "no_accounts") await undoManual(ctx.ownerId, brandKey, started.previous);
       const note = res.reason === "not_connected"
         ? "Instagram isn't connected for this brand, so there was nothing new to read."
         : res.reason === "no_accounts"
           ? "This brand has no accounts in its niche to read yet. Add competitors and refresh again."
-          : "Instagram didn't return any of this brand's niche accounts just now. Try again later.";
+          : "Instagram didn't answer for this brand's niche accounts just now. Try again later.";
       return NextResponse.json({ ok: true, updated: false, note });
     }
     return NextResponse.json({ ok: true, updated: true, watched: res.watched, reused: res.reused, updatedAt: res.updatedAt });

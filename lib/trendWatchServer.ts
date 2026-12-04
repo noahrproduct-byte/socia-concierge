@@ -272,8 +272,12 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   const svc = createServiceClient();
   if (!svc) return { ...out, reason: "unavailable" };
   const ent = await getEntitlements(ctx.client, ctx.ownerId);
-  if (!canUseFeature(ent, "niche_intelligence")) return { ...out, reason: "plan" };
   const brandKey = brandKeyOf(ctx);
+  if (!canUseFeature(ent, "niche_intelligence")) {
+    // A downgraded brand still counts as served, so it doesn't stay first in line for every automatic run.
+    if (mode === "auto") await setDiscovery(ctx.ownerId, brandKey, { auto_at: now.toISOString() });
+    return { ...out, reason: "plan" };
+  }
 
   // 1. Read the niche accounts on Instagram (cached reads younger than six hours are reused).
   const memory = await readStyleMemory(ctx).catch(() => null);
@@ -283,8 +287,23 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
   // An automatic run counts as served even when there was nothing to read, so other brands get their turn.
   const served = async () => { if (mode === "auto") await setDiscovery(ctx.ownerId, brandKey, { auto_at: now.toISOString() }); };
   if (!toRead.length) { await served(); return { ...out, ok: true, reason: "no_accounts" }; }
-  const res = await igCompetitorRows(ctx.client, ctx.ownerId, toRead, mode === "manual", { max: toRead.length }).catch(() => null);
-  if (!res?.enabled) { await served(); return { ...out, ok: true, reason: "not_connected" }; }
+  // A manual refresh reads the first niche accounts afresh (tracked competitors come first), the rest from reads
+  // younger than six hours, so one person's refreshes can't spend the shared research account's Instagram limit.
+  const fresh = mode === "manual" ? toRead.slice(0, TREND_LIMITS.manualFreshReads) : [];
+  const rest = toRead.filter((h) => !fresh.includes(h));
+  let res: Awaited<ReturnType<typeof igCompetitorRows>> | null;
+  try {
+    const parts = await Promise.all([
+      fresh.length ? igCompetitorRows(ctx.client, ctx.ownerId, fresh, true, { max: fresh.length }) : null,
+      rest.length ? igCompetitorRows(ctx.client, ctx.ownerId, rest, false, { max: rest.length }) : null,
+    ]);
+    const got = parts.filter((p): p is NonNullable<typeof p> => p != null);
+    res = { enabled: got.every((p) => p.enabled), reason: got.find((p) => !p.enabled)?.reason, competitors: got.flatMap((p) => p.competitors) };
+  } catch {
+    res = null;
+  }
+  if (!res) { await served(); return { ...out, ok: true, reason: "read_failed" }; }
+  if (!res.enabled) { await served(); return { ...out, ok: true, reason: "not_connected" }; }
   const found = res.competitors.filter((c) => c.found);
   out.read = found.length;
   const newest = found.map((c) => c.fetchedAt).filter((t): t is string => Boolean(t)).sort().pop() ?? null;

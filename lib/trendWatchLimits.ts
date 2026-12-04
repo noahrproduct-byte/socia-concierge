@@ -19,6 +19,8 @@ export const TREND_LIMITS = {
   manualPerAccountDay: num("TREND_MANUAL_PER_ACCOUNT_DAY", 15),
   /** Minutes between manual refreshes of one brand. */
   manualCooldownMinutes: num("TREND_MANUAL_COOLDOWN_MINUTES", 30),
+  /** Niche accounts a manual refresh reads afresh from Instagram (the rest reuse reads younger than six hours). */
+  manualFreshReads: num("TREND_MANUAL_FRESH_READS", 10),
   /** Manual refreshes per day across one account. */
   manualRefreshesPerAccountDay: num("TREND_MANUAL_REFRESHES_PER_DAY", 12),
   /** New Reels watched per day across all of SOCIA. */
