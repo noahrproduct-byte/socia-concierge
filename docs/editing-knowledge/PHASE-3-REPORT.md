@@ -1,6 +1,6 @@
 # Phase 3, Personal Editing DNA: consolidated implementation and acceptance report
 
-State on 2026-12-03, late evening (US Central), after #461 and #462 were merged. This is the report the brief asks for in section 32, written
+State on 2026-12-03, late evening (US Central), after #461, #462 and #463 were merged. This is the report the brief asks for in section 32, written
 before Phase 3 is finished, so that what exists, what does not and what has not been checked are in one place. It
 is updated as parts land. Nothing in it is a pass: Noah, 2026-12-01, "Do not confuse implementation completion
 with final product acceptance."
@@ -25,7 +25,7 @@ rendered video. Every customer is on the behaviour they had before Phase 3.
 
 ## Where the work is
 
-Sixteen pull requests so far. Seven are merged. The nine that are not are stacked in this order, each on the one
+Sixteen pull requests so far. Eight are merged. The eight that are not are stacked in this order, each on the one
 above it (the first on main); the last is this report.
 
 | PR | Part | What | Reviews | State |
@@ -37,7 +37,7 @@ above it (the first on main); the last is this report.
 | #460 | 3b fixes | Fixes for #459's second review | Its review was still running | Merged on Noah's word. That review then failed it on three points (among them an exclusion that was not honoured); fixed in #461 |
 | #461 | 3c | The route that starts a run and shows progress; the scheduled pick-up | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (8b5faadb). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,030 tests pass |
 | #462 | 4 | What a profile can hold; one mark per style path saying what the editor does with it | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (8baa7ef8). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,049 tests pass |
-| #463 | 5 | Patterns in length and pace | 2 failed, fixed | Blocked for Noah |
+| #463 | 5 | Patterns in length and pace | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (f5861097). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,092 tests pass |
 | #464 | 6 | The same patterns by kind of video | 2 failed, fixed | Blocked for Noah |
 | #466 | 7a | The profile as a person is shown it; one gate for every route | 2 failed, fixed | Blocked for Noah |
 | #467 | 7b | The customer's marks on a video | 2 failed, fixed | Blocked for Noah |
@@ -334,7 +334,7 @@ Not done: a security review by a person; any check on production.
   exist and an account is switched on.
 - The real Instagram file layout is unchecked. If Reels are served fragmented, no video is read.
 - A study sees only the latest sync's 50 posts.
-- Every pull request of this work after #462 is unmerged, and all nine are blocked after two failed reviews
+- Every pull request of this work after #463 is unmerged, and all eight are blocked after two failed reviews
   each, this report among them. The last fix of each is unreviewed.
 - One change in the unmerged work reaches every customer when merged, switch or no switch: the video editor's
   save request can carry a list naming what the person changed by hand (#471). The server ignores it while the
@@ -358,14 +358,14 @@ For Phase 4 itself there is no recommendation yet beyond the choice in item 4: P
 
 Before Phase 4, in this order:
 
-1. Decide the nine blocked PRs: a third review each, or merge. #471 deserves the third review most: its editor
+1. Decide the eight blocked PRs: a third review each, or merge. #471 deserves the third review most: its editor
    side is untested, and it is the one part that touches a file every customer's editor loads.
 2. Consider one check ahead of Phase 8, as "the smallest necessary test": one real Instagram Reel put through
    the file reader (no model, no cost, no account switched on). Everything Phase 3 measures depends on the
    reader accepting the files Instagram serves, and that is unknown. This brings one Phase 8 check forward and
    needs Noah's word.
 3. A study on a real account (Salvo's Pizza, switched on for that account only) is Phase 8 work. If Noah wants
-   it sooner, it needs, in this order: #463 onward merged and deployed (#461 and #462 are merged); `supabase/editing-dna.sql` run on
+   it sooner, it needs, in this order: #464 onward merged and deployed (#461 to #463 are merged); `supabase/editing-dna.sql` run on
    production, and a look at whether production's `instagram_connections` table has the two columns the
    study's account check asks for (the brand and its paused mark; without either, every start answers "could
    not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes); `supabase/editing-dna-cron.sql` run with the cron secret
