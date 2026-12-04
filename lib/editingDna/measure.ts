@@ -45,6 +45,7 @@ export const MEASURE_LIMITS = {
   noLength: "The picture was scanned, but there is no usable length for the video, so the cuts are kept and no shot length was measured.",
   manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
   odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
+  oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
 } as const;
@@ -156,8 +157,12 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     if (l && fin(l.lufs)) {
       if (l.lufs >= LOUD.lufsMin && l.lufs <= LOUD.lufsMax) {
         m.loudnessLufs = r1(l.lufs);
-        if (fin(l.peakDb) && l.peakDb >= LOUD.lufsMin && l.peakDb <= LOUD.peakMax) m.truePeakDb = r1(l.peakDb);
-      } else limitations.push(MEASURE_LIMITS.odd("loudness"));
+        // No peak (a peak of nothing) is simply absent; one outside what is recorded is left out and said.
+        if (fin(l.peakDb)) {
+          if (l.peakDb >= LOUD.lufsMin && l.peakDb <= LOUD.peakMax) m.truePeakDb = r1(l.peakDb);
+          else limitations.push(MEASURE_LIMITS.oddMeasured("true peak"));
+        }
+      } else limitations.push(MEASURE_LIMITS.oddMeasured("loudness"));
     }
   }
   // The look is four numbers from the same frames: all of them, or none.
@@ -168,7 +173,7 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     if (ok) {
       Object.assign(m, { brightness: r2(k.brightness), contrast: r2(k.contrast), saturation: r2(k.saturation), warmth: r2(k.warmth), lookFrames: k.frames });
       limitations.push(MEASURE_LIMITS.look);
-    } else limitations.push(MEASURE_LIMITS.odd("picture"));
+    } else limitations.push(MEASURE_LIMITS.oddMeasured("look of the picture"));
   }
   // The store's schema has the last word. Whatever it would refuse is not kept, and the caller is told, not thrown at.
   const checked = measurements.safeParse(m);

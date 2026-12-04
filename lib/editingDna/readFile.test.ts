@@ -68,6 +68,10 @@ beforeAll(() => {
   make("hush.mp4", ["-f", "lavfi", "-i", "color=c=gray:s=180x320:d=3:r=30", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-map", "0:v", "-map", "1:a", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   // A quiet tone and a loud one: the same picture, the sound 20 dB apart.
   for (const [name, vol] of [["quiet.mp4", "0.05"], ["loud.mp4", "0.5"]] as const) make(name, ["-f", "lavfi", "-i", "color=c=gray:s=180x320:d=3:r=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-map", "0:v", "-map", "1:a", "-af", `volume=${vol}/0.125`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // One test pattern stored two ways, each file saying which matrix it uses.
+  for (const [name, matrix, tag] of [["m709.mp4", "bt709", "bt709"], ["m601.mp4", "bt601", "smpte170m"]] as const) make(name, ["-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=3", "-vf", `scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p`, "-colorspace", tag, "-color_primaries", tag, "-color_trc", tag, "-c:v", "libx264"]);
+  // A third of a second of picture under a loud tone of the same length.
+  make("blip.mp4", ["-f", "lavfi", "-i", "testsrc2=s=160x120:r=30:d=0.3", "-f", "lavfi", "-i", "sine=f=1000:d=0.3:sample_rate=48000,volume=4", "-map", "0", "-map", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
   const blank = new Uint8Array(made["big.mp4"]);
   const at = Buffer.from(blank).indexOf("mdat");
   blank.fill(0, at + 8);
@@ -131,11 +135,15 @@ describe("reading a video's file", () => {
       near(m.warmth, 0, 0.03, `${name} warmth`);
       near(m.contrast, 0, 0.03, `${name} contrast`);
     }
-    // Red is warm, blue is cold, both strongly coloured, and red is the brighter of the two.
+    // Red is warm, blue is cold, both strongly coloured, and red is the brighter of the two. Neither is held at
+    // the top of the scale: a pure colour is about seven tenths of the strongest the range can hold.
     expect(red.warmth).toBeGreaterThan(0.5);
     expect(blue.warmth).toBeLessThan(-0.4);
-    expect(red.saturation).toBeGreaterThan(0.8);
-    expect(blue.saturation).toBeGreaterThan(0.8);
+    for (const m of [red, blue]) { expect(m.saturation!).toBeGreaterThan(0.65); expect(m.saturation!).toBeLessThan(0.8); }
+    // The same test pattern stored with the BT.709 matrix and with the BT.601 one, each saying which: one picture, one look.
+    const [hd, sd] = [await look("m709.mp4"), await look("m601.mp4")];
+    for (const k of ["brightness", "contrast", "saturation", "warmth"] as const) near(sd[k], hd[k]!, 0.015, `${k}, BT.601 against BT.709`);
+    expect(hd.contrast!).toBeGreaterThan(0.8);
     expect(red.brightness!).toBeGreaterThan(blue.brightness!);
     // Half red, half blue: between the two, and the light and dark halves do not make "contrast" (that is within a frame).
     const cut = await look("cut.mp4");
@@ -159,9 +167,15 @@ describe("reading a video's file", () => {
     expect(l.truePeakDb!).toBeGreaterThan(l.loudnessLufs!);
     expect(l.truePeakDb!).toBeLessThanOrEqual(1);
     // A sound track of nothing: the share of silence is all of it, and no loudness is made up for it.
-    expect([hush.measurements.silenceShare, "loudnessLufs" in hush.measurements, hush.limitations.includes(READ_NOTES.tooQuiet), hush.status]).toEqual([1, false, true, "completed"]);
+    expect([hush.measurements.silenceShare, "loudnessLufs" in hush.measurements, hush.limitations.includes(READ_NOTES.noLoudness), hush.status]).toEqual([1, false, true, "completed"]);
+    // A loud tone too short for the measure to work on: no loudness, and the reading does not call it quiet.
+    const blip = await read("blip.mp4");
+    expect(["loudnessLufs" in blip.measurements, blip.limitations.includes(READ_NOTES.noLoudness)]).toEqual([false, true]);
+    expect(READ_NOTES.noLoudness).toMatch(/shorter than the 0\.4 seconds .* or nothing in it is loud enough/);
+    // A picture that short still gives a frame to measure.
+    expect(blip.measurements.lookFrames).toBe(1);
     // No sound track: nothing asked, nothing said about loudness.
-    expect(["loudnessLufs" in none.measurements, none.limitations.includes(READ_NOTES.tooQuiet), none.limitations.includes(READ_NOTES.loudNotRead)]).toEqual([false, false, false]);
+    expect(["loudnessLufs" in none.measurements, none.limitations.includes(READ_NOTES.noLoudness), none.limitations.includes(READ_NOTES.loudNotRead)]).toEqual([false, false, false]);
     // The look pass and the loudness pass stopped at once: each is said, neither is guessed, and the rest stands.
     const hurried = await readVideoFile(URL_OK, { fetchImpl: serve(made["loud.mp4"]), bin, limits: { lookMs: 1, loudMs: 1 } });
     if (!hurried.ok) throw new Error(hurried.detail);
@@ -496,16 +510,17 @@ describe("reading a video's file", () => {
 
       it("measured over the whole video, they are given with the frames they are an average of, and the reading says what they are", async () => {
         const r = await ok({});
-        // Against the broadcast range every frame is brought into: luma 16 to 235, colour 16 to 240.
-        expect(r.measurements).toMatchObject({ brightness: 0.5, contrast: 0.6, saturation: 0.25, warmth: 0.1, lookFrames: 20, loudnessLufs: -16.3, truePeakDb: -1.1 });
+        // Against the broadcast range every frame is brought into: luma 16 to 235, colour 16 to 240 (saturation 28 of the 158 a colour can reach).
+        expect(r.measurements).toMatchObject({ brightness: 0.5, contrast: 0.6, saturation: 0.18, warmth: 0.1, lookFrames: 20, loudnessLufs: -16.3, truePeakDb: -1.1 });
         expect("loudnessRangeLu" in r.measurements).toBe(false);
         expect(r.limitations).toContain(MEASURE_LIMITS.look);
         expect(r.status).toBe("completed");
         // A reading that can hold these is the second version of the reader's: rows read by the first have neither.
         expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([2, 2]);
-        // The look is asked for at two frames a second, small, 8 bits deep; an error in decoding ends the pass.
+        // The look is asked for at two frames a second (a picture shorter than that gap still gives its one frame),
+        // small, in the broadcast range and the BT.709 matrix, 8 bits deep; an error in decoding ends the pass.
         const look = seen.filter((a) => a.some((x) => x.includes("signalstats"))).at(-1)!;
-        expect(look[look.indexOf("-vf") + 1]).toBe("fps=2,scale=160:-2:out_range=tv,format=yuv420p,signalstats,metadata=mode=print:file=-");
+        expect(look[look.indexOf("-vf") + 1]).toBe("fps=2:eof_action=pass,scale=160:-2:out_range=tv:out_color_matrix=bt709,format=yuv420p,signalstats,metadata=mode=print:file=-");
         expect(look.includes("-xerror") && look.includes("-an")).toBe(true);
         const loud = seen.filter((a) => a.includes("-af")).at(-1)!;
         expect([loud[loud.indexOf("-af") + 1], loud.includes("-xerror"), loud.includes("-vn")]).toEqual(["ebur128=peak=true:framelog=quiet", true, true]);
@@ -515,11 +530,14 @@ describe("reading a video's file", () => {
         // Frames to 9.5 s of a 10 s picture reach its end (the last frame stands for the half second after it).
         expect((await ok({ look: { out: frames(9.5) } })).measurements.lookFrames).toBe(19);
         for (const [what, look, note] of [
+          // The last frame stands for the half second after it, and from there the usual half second is allowed:
+          // frames to 9.5 s reach the end of a 10 s picture, frames to 9 s (the last one at 8.5 s) do not.
+          ["frames stop a second short", { out: frames(9) }, READ_NOTES.lookShort],
           ["frames stop a second and a half short", { out: frames(8.5) }, READ_NOTES.lookShort],
-          ["nothing printed", { out: Buffer.alloc(0) }, READ_NOTES.lookNotRead],
-          ["frames with a value missing", { out: Buffer.from(frames(10).toString().replace(/lavfi\.signalstats\.VAVG=[^\n]*\n/g, "")) }, READ_NOTES.lookNotRead],
+          ["a clean pass that printed nothing", { out: Buffer.alloc(0) }, READ_NOTES.lookNoFrames],
+          ["frames with a value missing", { out: Buffer.from(frames(10).toString().replace(/lavfi\.signalstats\.VAVG=[^\n]*\n/g, "")) }, READ_NOTES.lookNoFrames],
           ["ended in an error with every frame printed", { out: frames(10), code: 1 }, READ_NOTES.lookNotRead],
-          ["stopped for time with every frame printed", { out: frames(10), code: null, stopped: true }, READ_NOTES.lookStopped],
+          ["stopped for time or size with every frame printed", { out: frames(10), code: null, stopped: true }, READ_NOTES.lookStopped],
         ] as [string, Step, string][]) {
           const r = await ok({ look });
           expect([what, has(r.measurements, lookKeys), r.limitations.includes(note), r.limitations.includes(MEASURE_LIMITS.look)]).toEqual([what, 0, true, false]);
@@ -546,7 +564,8 @@ describe("reading a video's file", () => {
         }
         seen.length = 0;
         const slow = await ok({ scan: { err: CUTS, code: null, stopped: true } });
-        expect([has(slow.measurements, lookKeys), slow.limitations.includes(READ_NOTES.lookStopped), seen.some((a) => a.some((x) => x.includes("signalstats")))]).toEqual([0, true, false]);
+        // It was not tried, and the reading says that, not that it was tried and ran out of time.
+        expect([has(slow.measurements, lookKeys), slow.limitations.includes(READ_NOTES.lookNotTried), slow.limitations.includes(READ_NOTES.lookStopped), seen.some((a) => a.some((x) => x.includes("signalstats")))]).toEqual([0, true, false, false]);
       });
 
       it("loudness is given only for sound that covers the video and was loud enough to measure", async () => {
@@ -559,8 +578,9 @@ describe("reading a video's file", () => {
         for (const [what, loud, note] of [
           ["ended in an error with a summary printed", { err: SUMMARY, code: 1 }, READ_NOTES.loudNotRead],
           ["stopped for time", { err: SUMMARY, code: null, stopped: true }, READ_NOTES.loudNotRead],
-          ["no summary", { err: "TEST nothing here\n" }, READ_NOTES.tooQuiet],
-          ["at the tool's floor", { err: SUMMARY.replace("-16.3 LUFS", "-70.0 LUFS") }, READ_NOTES.tooQuiet],
+          // A clean pass with no summary told nothing: that is not evidence of quiet.
+          ["no summary", { err: "TEST nothing here\n" }, READ_NOTES.loudNotRead],
+          ["at the tool's floor", { err: SUMMARY.replace("-16.3 LUFS", "-70.0 LUFS") }, READ_NOTES.noLoudness],
         ] as [string, Step, string][]) {
           const r = await ok({ loud });
           expect([what, has(r.measurements, loudKeys), r.limitations.includes(note)]).toEqual([what, 0, true]);

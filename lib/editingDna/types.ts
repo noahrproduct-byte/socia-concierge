@@ -109,7 +109,8 @@ export const measurements = z.object({
   compositionChanges: count.optional(),
   /**
    * How the picture measures, averaged over frames taken through the whole video (./look.ts): brightness 0 (black)
-   * to 1 (white); contrast 0 to 1; saturation 0 (grey) to 1; warmth -1 (blue) to 1 (red and orange). Present
+   * to 1 (white); contrast 0 to 1; saturation 0 (grey) to 1 (the strongest colour the range can hold; a pure red
+   * measures about 0.7); warmth -1 (blue) to 1 (red and orange). Present
    * together or not at all, with how many frames they are the average of.
    */
   brightness: z.number().min(0).max(1).optional(),

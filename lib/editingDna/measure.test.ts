@@ -155,7 +155,7 @@ describe("the picture's look and the sound's loudness", () => {
     for (const bad of [{ brightness: 1.2 }, { brightness: Number.NaN }, { contrast: -0.1 }, { saturation: 2 }, { warmth: 1.5 }, { warmth: -1.5 }, { warmth: Number.NEGATIVE_INFINITY }, { frames: 0 }, { frames: 2.5 }, { frames: 100_001 }]) {
       const { measurements: m, limitations } = measurementsFrom({ ...base, look: { ...look, ...bad } });
       expect(["brightness", "contrast", "saturation", "warmth", "lookFrames"].some((k) => k in m), JSON.stringify(bad)).toBe(false);
-      expect(limitations, JSON.stringify(bad)).toContain(MEASURE_LIMITS.odd("picture"));
+      expect(limitations, JSON.stringify(bad)).toContain(MEASURE_LIMITS.oddMeasured("look of the picture"));
       expect(limitations).not.toContain(MEASURE_LIMITS.look);
       expect(m).toMatchObject({ cuts: 1, silenceShare: 0.2 });
       expect(limitations).not.toContain(MEASURE_LIMITS.unrecorded);
@@ -168,13 +168,17 @@ describe("the picture's look and the sound's loudness", () => {
     expect([noPeak.loudnessLufs, "truePeakDb" in noPeak]).toEqual([-16.3, false]);
     // A peak above full scale is real (it is a true peak) and kept; one outside what is recorded is left out alone.
     expect(measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: 0.4 } }).measurements).toMatchObject({ loudnessLufs: -6, truePeakDb: 0.4 });
-    const oddPeak = measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: 40 } }).measurements;
-    expect([oddPeak.loudnessLufs, "truePeakDb" in oddPeak]).toEqual([-6, false]);
+    const oddPeak = measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: 40 } });
+    expect([oddPeak.measurements.loudnessLufs, "truePeakDb" in oddPeak.measurements, oddPeak.limitations.includes(MEASURE_LIMITS.oddMeasured("true peak"))]).toEqual([-6, false, true]);
+    // A peak of nothing is simply absent: nothing was left out, so nothing is said.
+    expect(measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: null } }).limitations).not.toContain(MEASURE_LIMITS.oddMeasured("true peak"));
+    // These were measured, not stated by the file, and the sentence says so.
+    expect(MEASURE_LIMITS.oddMeasured("loudness")).toBe("The loudness that was measured is outside what SOCIA records, so it was left out.");
     // A loudness outside what is recorded takes its peak with it and says so.
     for (const lufs of [-70.5, 6, Number.POSITIVE_INFINITY]) {
       const out = measurementsFrom({ ...base, loudness: { lufs, peakDb: -1 } });
       expect(["loudnessLufs" in out.measurements, "truePeakDb" in out.measurements], String(lufs)).toEqual([false, false]);
-      if (Number.isFinite(lufs)) expect(out.limitations).toContain(MEASURE_LIMITS.odd("loudness"));
+      if (Number.isFinite(lufs)) expect(out.limitations).toContain(MEASURE_LIMITS.oddMeasured("loudness"));
       expect(measurements.safeParse(out.measurements).success).toBe(true);
     }
     for (const silent of [{ ...base, hasAudio: false, silenceShare: undefined, loudness: { lufs: -16, peakDb: -1 } }]) {

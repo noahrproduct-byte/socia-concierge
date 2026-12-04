@@ -18,9 +18,9 @@
 // stated length by more than an ordinary file's does (./measure.ts covers)
 // makes the reading partial and says for how many seconds; a sound track
 // that does not cover the video gives no share of silence and no loudness;
-// the picture's look is given only when the frames measured reach the end of
-// the picture, and not at all for an HDR file, whose values mean something
-// else.
+// the picture's look is given only when the frames measured cover the picture
+// to its end, by the same allowance, and not at all for an HDR file, whose
+// values mean something else.
 //
 // Only MP4 and MOV files that are not written in fragments are read. Such a
 // file states how long each of its parts is and where its media lies, apart
@@ -77,12 +77,14 @@ export const READ_NOTES = {
   scanStopped: "The scan of the picture did not finish in time, so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
-  lookStopped: "Measuring the picture's brightness and colour did not finish in time, so neither was measured.",
-  lookNotRead: "The picture's brightness and colour could not be measured.",
-  lookShort: "The frames measured for brightness and colour do not reach the end of the picture, so neither was measured.",
+  lookNotTried: "The scan of the picture did not finish in time, so its brightness and colour were not measured either.",
+  lookStopped: "Measuring the picture's brightness and colour was stopped before it finished (it took too long, or printed more than is kept), so neither was measured.",
+  lookNotRead: "The pass that measures the picture's brightness and colour ended in an error, so neither was measured.",
+  lookNoFrames: "The pass that measures the picture's brightness and colour gave no frame it could read, so neither was measured.",
+  lookShort: "The frames measured for brightness and colour stop too far short of the end of the picture, so neither was measured.",
   lookHdr: "This file's picture is HDR, whose brightness and colour SOCIA does not measure.",
   loudNotRead: "How loud the sound is could not be measured.",
-  tooQuiet: "Nothing in the sound is loud enough for its loudness to be measured.",
+  noLoudness: "No loudness was measured: the sound is shorter than the 0.4 seconds a loudness measurement works on, or nothing in it is loud enough.",
 } as const;
 
 /** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
@@ -245,13 +247,17 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     // finished (a picture too slow to scan is too slow for this), and given only when the frames reach the end of
     // the picture: an average over part of a video is not the video's.
     if (probe.hdr) limitations.push(READ_NOTES.lookHdr);
-    else if (scan.stopped) limitations.push(READ_NOTES.lookStopped);
+    else if (scan.stopped) limitations.push(READ_NOTES.lookNotTried);
     else {
-      const look = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${LOOK_FPS},scale=160:-2:out_range=tv,format=yuv420p,signalstats,metadata=mode=print:file=-`, "-f", "null", "-"], L.lookMs, 20_000_000);
+      // `eof_action=pass` gives a picture shorter than the gap between two frames its one frame.
+      const look = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${LOOK_FPS}:eof_action=pass,scale=160:-2:out_range=tv:out_color_matrix=bt709,format=yuv420p,signalstats,metadata=mode=print:file=-`, "-f", "null", "-"], L.lookMs, 20_000_000);
       const stats = look.code === 0 ? lookFrom(look.out.toString("latin1")) : null;
       const end = raw.pictureSec ?? probe.durationSec;
-      if (!stats) limitations.push(look.stopped ? READ_NOTES.lookStopped : READ_NOTES.lookNotRead);
-      // The last frame taken stands for the stretch up to the next one that would have been.
+      if (look.stopped) limitations.push(READ_NOTES.lookStopped);
+      else if (look.code !== 0) limitations.push(READ_NOTES.lookNotRead);
+      else if (!stats) limitations.push(READ_NOTES.lookNoFrames);
+      // The last frame taken stands for the stretch up to the next one that would have been (1 / LOOK_FPS seconds);
+      // from there the frames must cover the picture as everything else here must (./measure.ts covers).
       else if (end == null || !covers(stats.lastSec + 1 / LOOK_FPS, end)) limitations.push(READ_NOTES.lookShort);
       else raw.look = stats;
     }
@@ -274,13 +280,17 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
           const samples = new Float32Array(pcm.out.buffer.slice(pcm.out.byteOffset, pcm.out.byteOffset + n * 4));
           const audible = analyzeAudio(samples, L.rate).audibleRatio;
           if (Number.isFinite(audible)) raw.silenceShare = Math.min(1, Math.max(0, 1 - audible));
-          // How loud it is, on the file's own sound (all its channels), under the same condition: sound that covers
-          // the video.
+          // How loud it is, on the file's own sound as it is (not the single channel listened to above), under the
+          // same condition: sound that covers the video.
           const loud = await exec(bin, ["-hide_banner", "-nostdin", "-nostats", "-xerror", "-i", file, "-map", "0:a:0", "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], L.loudMs, 5_000_000);
           if (loud.code !== 0) limitations.push(READ_NOTES.loudNotRead);
           else {
+            // No summary, or one that cannot be read, is a pass that told nothing; the tool's floor is its way of
+            // saying it measured no loudness.
             const loudness = loudnessFrom(loud.err);
-            if (loudness) raw.loudness = loudness; else limitations.push(READ_NOTES.tooQuiet);
+            if (loudness === null) limitations.push(READ_NOTES.loudNotRead);
+            else if (loudness === "none") limitations.push(READ_NOTES.noLoudness);
+            else raw.loudness = loudness;
           }
         }
       }

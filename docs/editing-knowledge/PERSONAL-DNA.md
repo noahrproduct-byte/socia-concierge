@@ -314,20 +314,33 @@ already uses. No model is asked anything.
     the reason.
   - A scan of the picture that does not finish in 60 seconds gives no cuts.
 - How the picture measures (`look.ts`, reader version 2). After the scan, two frames a second of the whole video
-  are made small, 8 bits deep and brought into the broadcast range (so a file kept in the full range and one kept
-  in the broadcast range measure the same picture the same), and four numbers are the plain average over them:
-  brightness (0 black to 1 white), contrast (how far apart a frame's dark and light parts are, 0 to 1),
-  saturation (strength of colour, 0 grey to 1) and warmth (red against blue, -1 to 1). They are kept together
-  with how many frames they are the average of, or not at all. The four definitions are SOCIA's own: they say how
-  the picture measures, not which grade, filter or preset was used, and every reading that has them says so.
-  They are given only when the pass finished cleanly and its frames reach the end of the picture (the last frame
-  stands for the half second after it). Not measured, with the reason: an HDR file (PQ or HLG), whose values mean
-  something else; a pass that does not finish in 30 seconds; a picture whose scan ran out of time.
-- How loud the sound is (`look.ts`): the integrated loudness in LUFS and the true peak in dBFS, measured the way
-  broadcast and the platforms do (EBU R 128, ffmpeg's `ebur128`), on the file's own sound. Given under the same
-  conditions as the share of silence (sound that covers the video, up to 300 seconds) and only when the pass
-  finished cleanly. Sound with nothing loud enough to measure has no loudness, and the reading says so. The
+  are made small, 8 bits deep, and brought into one range and one colour matrix (the broadcast range and BT.709),
+  and four numbers are the plain average over them: brightness (0 black to 1 white), contrast (how far apart a
+  frame's dark and light parts are, 0 to 1), saturation (strength of colour, 0 grey to 1, where 1 is the
+  strongest colour the range can hold and a pure red measures about 0.7) and warmth (red against blue, -1 to 1).
+  They are kept together with how many frames they are the average of, or not at all. The four definitions are
+  SOCIA's own: they say how the picture measures, not which grade, filter or preset was used, and every reading
+  that has them says so.
+  - Two files of the same picture that each say how they are stored (which range, which matrix) measure the
+    same. A file that does not say is taken the way ffmpeg takes it (broadcast range, BT.601); that is right for
+    most files and cannot be checked from the file.
+  - They are given only when the pass finished cleanly and its frames cover the picture to its end: the last
+    frame stands for the half second after it, and from there the same allowance applies as everywhere else here
+    (half a second, or 2% of a long video). So the frames may stop up to about a second before the picture does.
+  - A picture shorter than the half second between two frames still gives its one frame.
+  - Not measured, each with its own reason in the reading: an HDR file (PQ or HLG), whose values mean something
+    else; a pass that was stopped (30 seconds, or more printed than is kept); a pass that ended in an error; a
+    pass that gave no frame it could read; a picture whose scan ran out of time (the look is then not tried).
+  - Known limit: when the picture starts later than the file does, the frames counted include the first frame
+    repeated for the gap before it.
+  - Text and graphics on screen are part of the picture and are measured with it.
+- How loud the sound is (`look.ts`): the integrated loudness in LUFS and the true peak in dBFS, measured by the
+  broadcast standard EBU R 128 (ffmpeg's `ebur128`) on the file's own sound. Given under the same conditions as
+  the share of silence (sound that covers the video, up to 300 seconds) and only when the pass finished cleanly
+  and printed a summary. The measure works on stretches of 0.4 seconds: sound shorter than that, or with nothing
+  loud enough in it, has no loudness, and the reading says it is one of those two without claiming which. The
   loudness range is not kept: over a video this short it rests on too few stretches of sound to mean anything.
+  A true peak outside what is recorded is left out and the reading says so.
 - The look and the loudness are stored on the video's row and nothing else is done with them yet: no pattern is
   made from them and no screen shows them. A row read by reader version 1 does not have them; nothing reads a
   video again because the reader changed.
@@ -637,10 +650,11 @@ for, and nothing kept can drift from its evidence. A pattern is not a preference
 `editing_preferences`, reaches no cut and no model, and becomes a preference only when the customer confirms it,
 which is not built. No route or screen shows patterns yet.
 
-**Only length and pace.** They are what a file reading measures today. Eight measures: the video's length, the
-average shot length, the first shot's length, cuts a minute over the whole video, cuts a minute in each third,
-and the spread of shot lengths. Nothing about typography, captions, transitions, sound, colour, hooks or
-structure is measured from a file, so none of them has a pattern and none is invented; every result says so.
+**Only length and pace.** Eight measures: the video's length, the average shot length, the first shot's length,
+cuts a minute over the whole video, cuts a minute in each third, and the spread of shot lengths. A file reading
+also measures how the picture looks and how loud the sound is (above), and no pattern is made from those yet.
+Nothing about typography, captions, transitions, hooks or structure is measured from a file at all. None of
+them has a pattern and none is invented; every result says patterns are found only in length and pace.
 
 **The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is
 the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the
