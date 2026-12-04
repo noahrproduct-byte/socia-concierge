@@ -1,8 +1,8 @@
 # Phase 3, Personal Editing DNA: consolidated implementation and acceptance report
 
-State on 2026-12-03, late evening (US Central), after #461 to #464 and #466 to #469 were merged. This is the report the brief asks for in section 32, written
-before Phase 3 is finished, so that what exists, what does not and what has not been checked are in one place. It
-is updated as parts land. Nothing in it is a pass: Noah, 2026-12-01, "Do not confuse implementation completion
+State in the night of 2026-12-03 to 12-04 (US Central), after every pull request of this work was merged on
+Noah's word. This is the report the brief asks for in section 32, written before Phase 3 is finished, so that
+what exists, what does not and what has not been checked are in one place. It is updated as parts land. Nothing in it is a pass: Noah, 2026-12-01, "Do not confuse implementation completion
 with final product acceptance."
 
 **What is deferred, by Noah's decision of 2026-12-01, and not done:** every live model evaluation, production
@@ -20,13 +20,16 @@ of video, a start from uploads or references, forms to add or change a preferenc
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
 style panel in the state a confirmed profile puts it in, and the video editor's list of hand changes (not opened
-in a browser at all). No part has run on production, on a real account, on a real Instagram file, or produced a
-rendered video. Every customer is on the behaviour they had before Phase 3.
+in a browser at all). The code is on main, which production is built from, and is switched on for no account:
+nothing of it has run for a real account, on a real Instagram file, or produced a rendered video. Every customer
+is on the behaviour they had before Phase 3, with three pieces of the new code running for everyone and written
+to do nothing while the switch is off (see "Known limitations").
 
 ## Where the work is
 
-Sixteen pull requests so far. Thirteen are merged. The three that are not are stacked in this order, each on the one
-above it (the first on main); the last is this report.
+Sixteen pull requests, all merged on Noah's word; the last is this report. From #461 on, each was merged after
+two failed reviews with every finding fixed and **the last fix checked only by its author**. Before each of those
+merges the result was run locally against that day's main (the full test suite and the type check).
 
 | PR | Part | What | Reviews | State |
 | --- | --- | --- | --- | --- |
@@ -43,14 +46,13 @@ above it (the first on main); the last is this report.
 | #467 | 7b | The customer's marks on a video | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (800dafd3). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,152 tests pass |
 | #468 | 7c | The customer's decisions | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (a894fdcc). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,204 tests pass |
 | #469 | 9 | One style system for a cut | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (c755f948). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,238 tests pass. It runs for every customer (see "Known limitations") |
-| #470 | 8a | The My editing style screen, first slice | 2 failed, fixed | Blocked for Noah |
-| #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Blocked for Noah |
-| #472 | 11 | This report | 2 failed, fixed | Blocked for Noah |
+| #470 | 8a | The My editing style screen, first slice | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (27c03b03). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,260 tests pass |
+| #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (f0cf1931), after he was asked about it by name. Its last fix is unreviewed on main, and the video editor's side of it has no test. The merge result was run against that day's main first: 4,299 tests pass |
+| #472 | 11 | This report | 2 failed, fixed | Merged on Noah's word with the rest; its last fixes, and every update made as the others were merged, are unreviewed |
 
-"Blocked for Noah" means two independent reviews failed the change, every finding of both was fixed, and the last
-fix has been checked only by its author. A third review and the merge need Noah's word. Every reviewer found that
-nothing these changes do can reach a customer while the switch is off, with one exception that is not behaviour
-but a field: #471 adds a list to the save request every customer's video editor sends (see "Known limitations").
+Every reviewer found that nothing these changes do can reach a customer while the switch is off, with one
+exception that is not behaviour but a field: #471 adds a list to the save request every customer's video editor
+sends (see "Known limitations").
 
 What the reviews found, in kind, because it says where this work is weakest: sentences that claimed more than
 the code did (docs, comments, and words shown to a person); rules written by their author as plain equality where
@@ -334,17 +336,20 @@ Not done: a security review by a person; any check on production.
   exist and an account is switched on.
 - The real Instagram file layout is unchecked. If Reels are served fragmented, no video is read.
 - A study sees only the latest sync's 50 posts.
-- Every pull request of this work after #469 is unmerged, and all three are blocked after two failed reviews
-  each, this report among them. The last fix of each is unreviewed.
-- **One part of the merged work runs for every customer today (#469):** each time a cut is built, and each time
-  the editor's style panel loads, the server asks which style system governs. With the server's setting off it
-  answers "the existing behaviour" at once, reads nothing and makes no server access of its own. That is tested;
-  it has not been watched on production.
-- One change in the unmerged work reaches every customer when merged, switch or no switch: the video editor's
-  save request can carry a list naming what the person changed by hand (#471). The server ignores it while the
-  switch is off, and the cut that is saved is the same.
+- Everything from #461 on is on main with its last fix unreviewed.
+- **Three pieces of the merged work run for every customer today, switch or no switch.** Each is written to do
+  nothing while the server's setting is off, and that is tested; none has been watched on production.
+  - Each time a cut is built, and each time the editor's style panel loads, the server asks which style system
+    governs (#469). With the setting off it answers "the existing behaviour" at once and reads nothing.
+  - Each time Settings loads, the server asks whether to show the link to My editing style (#470). With the
+    setting off it answers no at once and reads nothing; with it on it waits 1.5 seconds at most.
+  - The video editor's save request can carry a list naming what the person changed with their own controls
+    (#471). The server reads the list only to decide what to record and records nothing while the setting is
+    off; the cut that is saved is the same. The editor's side of this has no test and was not opened in a
+    browser before it was merged.
 - Two SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`. A third,
-  `editing-dna-cron.sql`, schedules the pick-up and must wait for the route to be deployed.
+  `editing-dna-cron.sql`, schedules the pick-up and must wait until the tables exist and an account is switched
+  on. None is needed while no account is switched on.
 - The privacy policy (`/privacy`) describes only "Your video style" (up to eight Reels). It does not mention
   what Phase 3 keeps, and has to before any account is switched on:
   - a row for each of a brand's videos a study chose (`editing-dna.sql`): the post's link, its publish date, the
@@ -362,21 +367,22 @@ For Phase 4 itself there is no recommendation yet beyond the choice in item 4: P
 
 Before Phase 4, in this order:
 
-1. Decide the three blocked PRs: a third review each, or merge. #471 deserves the third review most: its editor
-   side is untested, and it is the one part that touches a file every customer's editor loads. Two of the three
-   touch code every customer runs, each in a way meant to do nothing while the switch is off: #470 adds a check
-   to the Settings page; #471 adds a field to the editor's save.
+1. Everything is merged, with the last fix of each part from #461 on unreviewed. One review of what is now on
+   main would cover them together. The part that most deserves it is the video editor's list of hand changes
+   (`components/studio/ClipBuilder.tsx`, from #471): it has no test, was wrong in two reviews running, and is
+   loaded by every customer's editor. Opening the editor once in a browser, signed in, and saving a cut would
+   show that the save still works as before.
 2. Consider one check ahead of Phase 8, as "the smallest necessary test": one real Instagram Reel put through
    the file reader (no model, no cost, no account switched on). Everything Phase 3 measures depends on the
    reader accepting the files Instagram serves, and that is unknown. This brings one Phase 8 check forward and
    needs Noah's word.
 3. A study on a real account (Salvo's Pizza, switched on for that account only) is Phase 8 work. If Noah wants
-   it sooner, it needs, in this order: #470 onward merged and deployed (#461 to #464 and #466 to #469 are merged); `supabase/editing-dna.sql` run on
-   production, and a look at whether production's `instagram_connections` table has the two columns the
+   it sooner, it needs, in this order: `supabase/editing-dna.sql` run on production (the code is merged), and a
+   look at whether production's `instagram_connections` table has the two columns the
    study's account check asks for (the brand and its paused mark; without either, every start answers "could
-   not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes); `supabase/editing-dna-cron.sql` run with the cron secret
-   filled in; `supabase/editing-dna-feedback.sql` run too if #471 is merged, since switching an account on also
-   switches on the recording of hand edits for it; the privacy policy brought up to date; and item 2 done first.
+   not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes);
+   `supabase/editing-dna-cron.sql` run with the cron secret filled in; `supabase/editing-dna-feedback.sql` run too, since switching an account on also switches on the
+   recording of hand edits for it; the privacy policy brought up to date; and item 2 done first.
 4. Decide whether the next work is the editor setting pace from a confirmed preference (the smallest step that
    makes what a customer confirms change a cut), or recognising typography and captions with a model (the larger
    part of the brief, with a real cost per video).
@@ -388,11 +394,11 @@ Before Phase 4, in this order:
 - A deleted cut takes its feedback rows with it. Keep them instead?
 - A customer who holds their own value for something cannot confirm SOCIA's finding for it until they change or
   remove theirs. Should confirming offer to replace it in one step?
-- The privacy policy: who writes the two additions (above, under "Known limitations"), and are they wanted
-  before the unmerged work is merged or only before an account is switched on?
+- The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
+  any account is switched on.
 - Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the
   customer already had, and changing the value of something SOCIA noticed. Against "Preserve existing customer
   behavior until a customer confirms", should both wait for confirmation, or is the customer's own act on the
   screen enough?
-- #471 adds a field to every customer's editor save request when merged. Is that acceptable ahead of the
-  feature being switched on, or should the field wait behind the switch too?
+- #471's field on every customer's editor save request is on main now, by Noah's decision when asked. Should
+  it still be put behind the switch in a later change?
