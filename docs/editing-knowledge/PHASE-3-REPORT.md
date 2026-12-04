@@ -13,7 +13,8 @@ step truly needs a live check sooner, his rule is to report it and ask for "the 
 **In one paragraph.** SOCIA can list a brand's published videos, pick a representative sample, read each video's
 file with ffmpeg (length, cuts, silence; no model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
-confirm the profile; a cut then reads what they set, through Phase 2's one resolver. **Not built:** anything a
+confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
+confirmed a cut is made as before, with two exceptions that start on the screen (section 13). **Not built:** anything a
 model sees or describes (typography, captions, composition, music, colour, hooks, structure), preferences by kind
 of video, a start from uploads or references, forms to add or change a preference, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
@@ -29,8 +30,9 @@ it; the last is this report.
 
 | PR | Part | What | Reviews | State |
 | --- | --- | --- | --- | --- |
-| #454 | 1 | Tables | 3 failed, fixed | Merged on Noah's word, the last fix unreviewed |
-| #457, #458 | 2, 3a | Sampling; the file reader | 2 failed each, fixed | Blocked, then merged on Noah's word with the last fixes checked only by their author |
+| #454 | 1 | Tables | 3 failed, fixed | Merged on Noah's word. Its last fix was not reviewed under #454; the author's notes say it was given to #457's reviewer, which #457's description does not record |
+| #457 | 2 | Sampling | 2 failed, fixed | Blocked, then merged on Noah's word. Its last fix was reviewed afterwards, in #458's review |
+| #458 | 3a | The file reader | 2 failed, fixed | Blocked, then merged on Noah's word. Its last fix was reviewed afterwards, in the first round of #459's review |
 | #459 | 3b | The run | 1 failed, fixed; the second was still running | Merged on Noah's word. That review then failed it; fixed in #460 |
 | #460 | 3b fixes | Fixes for #459's second review | Its review was still running | Merged on Noah's word. That review then failed it on three points (among them an exclusion that was not honoured). **The fixes are in #461, which is not merged, so main carries those faults today.** Nothing in the product calls that code |
 | #461 | 3c | The route that starts a run and shows progress; the scheduled pick-up | 2 failed, fixed | Blocked for Noah |
@@ -43,7 +45,7 @@ it; the last is this report.
 | #469 | 9 | One style system for a cut | 2 failed, fixed | Blocked for Noah |
 | #470 | 8a | The My editing style screen, first slice | 2 failed, fixed | Blocked for Noah |
 | #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Blocked for Noah |
-| #472 | 11 | This report | first review failed, fixed | In review |
+| #472 | 11 | This report | 2 failed, fixed | Blocked for Noah |
 
 "Blocked for Noah" means two independent reviews failed the change, every finding of both was fixed, and the last
 fix has been checked only by its author. A third review and the merge need Noah's word. Every reviewer found that
@@ -69,11 +71,17 @@ The two newest failed on the same weakness, harder:
   as changed with the person's own control. That last part is the editor's own bookkeeping, has no test that
   draws the editor, and was wrong in two reviews running; what it cannot rule out is listed in
   `PERSONAL-DNA.md`.
+- **#472, this report.** Both reviews failed it for saying more than is so: first that a confirmed profile
+  changes a cut "only through guidance", and for classes higher than the tracker's; then that a cut is "made as
+  before" until the profile is confirmed, when two things on the screen change one sooner, and again for classes.
 
 ## How each capability is classified
 
-The brief's five classes. Every piece of Phase 3 work below is in exactly one; what Phase 3 reuses and did not
-change is marked "existing, unchanged" and is not classified.
+The brief's five classes, given to capabilities as the brief and `ACCEPTANCE-TRACKER.md` name them, and matching
+the tracker row where there is one (its "built in part" is "Partly built" here). A file of code is not classed:
+section 2 lists the code and names the class of the capability it serves. What Phase 3 reuses is not classed
+either: Phase 2's parts keep whatever Phase 2's own deferred acceptance decides, and older parts are marked
+"existing, unchanged".
 
 - **Verified**: fully implemented and verified. Nothing in Phase 3 is in this class. Verification means a real
   account, a real file or a rendered video, and none has been run.
@@ -85,12 +93,12 @@ change is marked "existing, unchanged" and is not classified.
 
 ## 1. Existing architecture reused
 
-| What | From | Class |
+| What | From | State |
 | --- | --- | --- |
-| The preference store, its history, "a weaker observation never replaces a confirmed preference" | Phase 2 (`lib/editingKnowledge/store.ts`) | Built, partly verified |
-| The one resolver and the rules that set a cut | Phase 2 (`conflicts.ts`, `personalize.ts`, `cut.ts`) | Built, partly verified |
-| The shared style schema and the capability map | Phase 2 (`style.ts`, `capabilities.ts`) | Built, partly verified |
-| The account-by-account switch | Phase 2 (`flag.ts`) | Built, partly verified. This work switched no account on; the setting on production cannot be read from the repository |
+| The preference store, its history, "a weaker observation never replaces a confirmed preference" | Phase 2 (`lib/editingKnowledge/store.ts`) | Phase 2's; its live acceptance is deferred |
+| The one resolver and the rules that set a cut | Phase 2 (`conflicts.ts`, `personalize.ts`, `cut.ts`) | Phase 2's; its live acceptance is deferred. Changed once by Phase 3 (below) |
+| The shared style schema and the capability map | Phase 2 (`style.ts`, `capabilities.ts`) | Phase 2's, widened by #462 |
+| The account-by-account switch | Phase 2 (`flag.ts`) | Phase 2's. This work switched no account on; the setting on production cannot be read from the repository |
 | The connected account's media | The existing Instagram sync (`lib/instagramSync.ts`) | Existing, unchanged |
 | ffmpeg shipped with the server | The existing clip pipeline | Existing, unchanged |
 | The design system | `app/styles/*`, `components/system/*` | Existing, unchanged |
@@ -102,26 +110,29 @@ has been checked by no one but its author.
 
 ## 2. New architecture implemented
 
-| What | Where | Class |
+This table lists code. Each piece exists and has automated tests unless the last column says otherwise; none has
+run on production. The class is that of the capability the code serves, with its tracker row.
+
+| What | Where | The capability it serves, and its class |
 | --- | --- | --- |
-| A profile row per brand (the run, its progress, its sample, its cost, the confirmation) and a row per studied video | `supabase/editing-dna.sql` | Built, partly verified. **Not run on production** |
-| Sampling | `lib/editingDna/sampling.ts`, `samplePlan.ts` | Built, partly verified |
-| Reading one video's file | `readFile.ts`, `probe.ts`, `measure.ts`, `fingerprint.ts` | Built, partly verified |
-| The run: start, pick-ups, who holds it, progress counted from rows, cost once | `run.ts`, `runJob.ts`, `runDeps.ts` | Built, partly verified |
-| Patterns, computed when asked and never stored | `patterns.ts`, `pace.ts`, `kindPatterns.ts` | Built, partly verified |
-| What the editor does with each style path | `support.ts` | Built, partly verified |
-| The profile as a person is shown it | `profileView.ts`, `words.ts` | Built, partly verified |
-| The customer's answers and decisions | `answers.ts`, `decisions.ts` | Built, partly verified |
-| Which system governs a cut | `authority.ts`, `cutAuthority.ts` | Built, partly verified |
-| Feedback from hand edits | `feedback.ts`, `feedbackStore.ts`, `supabase/editing-dna-feedback.sql`, a list sent by the video editor's save (`components/studio/ClipBuilder.tsx`) | Built, partly verified: the table, the recorder and the route by tests; the editor's side by no test and not opened in a browser. **Not run on production** |
-| Routes | `app/api/editing-dna/*`, `app/api/jobs/editing-dna` | Built, partly verified. Never called on a deployed server |
-| The screen | `app/(app)/settings/editing-style`, `components/editingStyle/` | Built, partly verified, and less than the rest: who gets the page and every sentence on it are tested; the screen itself is drawn by no test and was seen in a browser only from a made-up fixture, signed out |
+| A profile row per brand (the run, its progress, its sample, its cost, the confirmation) and a row per studied video | `supabase/editing-dna.sql` | Storage for everything below. **Not run on production** |
+| Sampling | `lib/editingDna/sampling.ts`, `samplePlan.ts` | Representative sampling (tracker 4): Built, partly verified |
+| Reading one video's file | `readFile.ts`, `probe.ts`, `measure.ts`, `fingerprint.ts` | Audiovisual analysis (2, 7, 9): Partly built |
+| The run: start, pick-ups, who holds it, progress counted from rows, cost once | `run.ts`, `runJob.ts`, `runDeps.ts` | Cost measurement and failure recovery (25, 26): Partly built |
+| Patterns, computed when asked and never stored | `patterns.ts`, `pace.ts`, `kindPatterns.ts` | Pattern aggregation, evidence and confidence (12, 13): Partly built |
+| What the editor does with each style path | `support.ts` | Unsupported capability reporting (27): Partly built |
+| The profile as a person is shown it | `profileView.ts`, `words.ts` | The My editing style screen (section 10): Partly built |
+| The customer's answers and decisions | `answers.ts`, `decisions.ts` | Confirming, rejecting and editing preferences (14, 15, 16): Partly built |
+| Which system governs a cut | `authority.ts`, `cutAuthority.ts` | Editor integration (20): Partly built |
+| Feedback from hand edits | `feedback.ts`, `feedbackStore.ts`, `supabase/editing-dna-feedback.sql`, a list sent by the video editor's save (`components/studio/ClipBuilder.tsx`) | The feedback foundation (brief section 25; no tracker row): Partly built. Recording only: nothing reads it and "remember this" is not built. The editor's side has no test and was not opened in a browser |
+| Routes | `app/api/editing-dna/*`, `app/api/jobs/editing-dna` | Team-member authorization (19): Partly built. Never called on a deployed server |
+| The screen | `app/(app)/settings/editing-style`, `components/editingStyle/` | The My editing style screen (section 10): Partly built. Who gets the page and every sentence on it are tested; the screen itself is drawn by no test and was seen in a browser only from a made-up fixture, signed out |
 
 ## 3. Social media content access
 
 | Platform | What SOCIA can read today | Class |
 | --- | --- | --- |
-| Instagram | The connected account's latest sync: one page of up to 50 posts, each with a file link | Built, partly verified. **The file layout Instagram really serves has not been checked**: the reader takes unfragmented MP4 and MOV only |
+| Instagram | The connected account's latest sync: one page of up to 50 posts, each with a file link | Partly built (tracker 1). **The file layout Instagram really serves has not been checked**: the reader takes unfragmented MP4 and MOV only |
 | Facebook, YouTube, TikTok | Published details only (no file is fetched) | Partly built: listed as rows, never read |
 | Uploads and customer-picked references | A row can hold one | Not built: nothing creates such a row |
 
@@ -152,7 +163,8 @@ no text on screen is read, and music and voice are not told apart from other sou
 ## 7. Profile structure
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
-when asked, and the brand's Phase 2 preferences. **Class: Built, partly verified.** The schema can hold 79 style paths.
+when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
+fills in: see sections 5 and 6). The schema can hold 79 style paths.
 What the editor does with them today: set by a rule 8, the editor has the operation but no rule sets it 20, the
 editor cannot 7, not recorded in the capability map 44.
 
@@ -204,9 +216,28 @@ schema's ten formats. A cut sends no format, so no preference for one kind reach
 
 ## 13. Editor integration (section 23)
 
-**Partly built.** Decided once per cut: until the customer confirms the profile, a cut is made as before and
-does not read what was made in My editing style; once confirmed, those preferences go through Phase 2's resolver
-and rules, and a read of the account's Reels that nobody saved is no longer handed to the cut. Asking which of
+**Partly built.** Decided once per cut: until the customer confirms the profile, a cut does not read what was
+made in My editing style; once confirmed, those preferences go through Phase 2's resolver and rules, and a read
+of the account's Reels that nobody saved is no longer handed to the cut.
+
+**Two things on the screen change a cut before the profile is confirmed.** Noah's rule is "Preserve existing
+customer behavior until a customer confirms their new Personal Editing DNA profile", and these two do not wait
+for that:
+
+- **Remove.** The screen's Remove button works on any of the brand's preferences, including one the customer
+  already had from the editor (Phase 2). Removing such a preference stops the next new cut reading it, confirmed
+  profile or not. The dialog says so before the customer agrees ("It is no longer read when SOCIA makes a new
+  cut for this brand"), so it is the customer's own act; it is still a change to existing behaviour made from an
+  unconfirmed profile.
+- **Changing the value of something SOCIA noticed.** Through the route for changing a preference (no form calls
+  it yet), setting a new value on a preference SOCIA observed or inferred makes it the customer's own, "changed
+  in My editing style". From then on it is held back like everything else made there, so until the profile is
+  confirmed a cut reads neither the new value nor the one SOCIA held before.
+
+Both were chosen and written down in `PERSONAL-DNA.md` ("One style system for a cut"); neither has been put to
+Noah as a decision until now (see "Questions for Noah").
+
+ Asking which of
 the two governs has the same 1.5 second limit as the cut's own knowledge. The editor's style panel is written to
 say which is in force; the sentence it picks is tested, but the panel has not been drawn by a test or seen in a
 browser in that state. Not built: the ten steps of section 23 as one flow, identifying the kind of video,
@@ -222,10 +253,11 @@ and the key-word highlight. That is not eight things always set:
 - the text background only when the stored value is none, or a box in black or in white (any other colour is
   not set);
 - the text outline sets nothing by itself: it is read only together with the text background;
+- the caption style only when it is one of the editor's caption styles;
 - the caption box is switched on or off whatever colour was stored, and a caption position's slot is set without
   its exact place;
-- the key-word highlight is set in part (chosen key words, and their colour when one is stored), and "no key
-  words" only on a cut the person typed nothing for;
+- the key-word highlight is set in part: chosen key words, and their colour when one is stored; "no key words"
+  only on a cut the person typed nothing for; "every word" sets nothing;
 - the shadow depends on the cut's own text background.
 
 Everything about length and pace, which is all Phase 3 can find so far, is **not** among the eight: a confirmed
@@ -237,16 +269,20 @@ pace reaches the editing model as guidance and no editor setting is made from it
    guidance. No editor setting is made from them.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
-3. A preference added through the route for adding one (no form calls it yet) can name any style path. If it
-   names one of the eight above, Phase 2's rules set it on the cut once the profile is confirmed.
+3. A preference added, or one whose value is changed, through the routes for that (no form calls either yet)
+   can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
+   rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
+   instruction typed for that video, for one) decides the same thing.
 
 So through the screen as built, nothing the customer confirms becomes an editor setting; 2 and 3 are the only
-ways a confirmed profile moves a setting, and neither is the customer's own measured style being applied. That
-is not personalization in the brief's sense (section 23).
+ways confirming moves a setting, and neither is the customer's own measured style being applied. That is not
+personalization in the brief's sense (section 23). **Class of "confirmed preferences become editor settings or
+timeline operations" (tracker 20): Partly built.**
 
-The editor cannot, among the profile's 79 paths: place text freely (it has three slots), and set the look of one
-kind of on-screen text field by field (headline, supporting text, label, call to action, end card, animated text).
-Seven paths. The wider list of what the editor lacks, including Noah's ten, is in
+**Class: Editor cannot**, for seven of the profile's 79 paths: placing text freely (the editor has three slots),
+and setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
+action, end card, animated text). A preference for any of them is stored and reported as unsupported, never
+applied. The wider list of what the editor lacks, including Noah's ten, is in
 `EDITOR-CAPABILITY-BACKLOG.md`.
 
 ## 16 to 21. Live results
@@ -255,7 +291,7 @@ Seven paths. The wider list of what the editor lacks, including Noah's ten, is i
 | --- | --- |
 | Keybits test results | **Not run** (deferred to Phase 8). Keybits has not been identified or inspected |
 | Salvo's Pizza test results | **Not run** (deferred to Phase 8) |
-| Cross-account isolation | Automated only: every store call is scoped to the owner and brand the server resolved, tested on the real migrations with two owners and sibling brands. Not run with the two real accounts |
+| Cross-account isolation | Built, partly verified (tracker 18, for the new tables): every store call is scoped to the owner and brand the server resolved, tested on the real migrations with two owners and sibling brands. Not run with the two real accounts |
 | Rendered video comparisons | **None** (deferred to Phase 8) |
 | Video quality benchmark | **None** (deferred to Phase 8) |
 | Processing time | Not measured on real videos. Limits in code: 150 seconds to read one file; four files a pick-up; one call of the scheduled job may run 300 seconds, takes up to three runs, and begins no file or run after its first 120 seconds; a run nobody has heard from for 280 seconds may be taken over by the next pick-up |
@@ -266,12 +302,14 @@ No model is called anywhere in Phase 3's code, so the analysis has no AI cost. R
 and the bytes fetched, which each video and each run record; no real figure exists because no real run has been
 made. A start and every pick-up also load the connected Instagram account through the existing sync, which
 re-reads the account from Instagram and rewrites what SOCIA holds when that is stale: calls to Instagram's API
-that are not counted in the run's cost. No customer credit is charged for any of it, and none was introduced (Noah: "Do not introduce a new
-customer credit charge yet").
+that are not counted in the run's cost. No customer credit is charged for any of it, and none was introduced
+(Noah: "Do not introduce a new customer credit charge yet"). **Class of cost measurement (tracker 25): Partly
+built.**
 
 ## 24. Security verification
 
-**Built, partly verified.**
+**Class: brand and account isolation, Built, partly verified (tracker 18, for the new tables); team-member
+authorization, Partly built (tracker 19: the routes built so far).**
 
 - The feature is off for every account unless the server's setting is on and the owner is listed. Off, a
   signed-in person is answered 404 on every route and the page, and no Personal Editing DNA table is read. Tested
@@ -286,23 +324,29 @@ Not done: a security review by a person; any check on production.
 ## 25. Known limitations
 
 - Only length and pace are found. A profile today says nothing about how a brand's videos look or sound.
-- Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways a
-  confirmed profile can still move one).
+- Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
+  confirming can still move one).
+- Two things on the screen change a cut before the profile is confirmed: removing a preference the customer
+  already had, and changing the value of something SOCIA noticed (section 13).
 - Main carries the faults #460's review found until #461 is merged (see "Where the work is").
 - The real Instagram file layout is unchecked. If Reels are served fragmented, no video is read.
 - A study sees only the latest sync's 50 posts.
-- Every PR after #460 is unmerged, and ten are blocked after two failed reviews each. The last fix of each is
-  unreviewed.
+- Every pull request of this work after #460 is unmerged, and all eleven are blocked after two failed reviews
+  each, this report among them. The last fix of each is unreviewed.
 - One change in the unmerged work reaches every customer when merged, switch or no switch: the video editor's
   save request can carry a list naming what the person changed by hand (#471). The server ignores it while the
   switch is off, and the cut that is saved is the same.
 - Two SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`. A third,
   `editing-dna-cron.sql`, schedules the pick-up and must wait for the route to be deployed.
 - The privacy policy (`/privacy`) describes only "Your video style" (up to eight Reels). It does not mention
-  what Phase 3 keeps, and has to before any account is switched on: per-video measurements and a file
-  fingerprint for up to 60 of a brand's own Reels, kept with the brand and deleted with it
-  (`editing-dna.sql`); and, for hand edits, which setting changed on a cut, its value before and after, and when,
-  for as long as the cut exists, with no person named (`editing-dna-feedback.sql`).
+  what Phase 3 keeps, and has to before any account is switched on:
+  - a row for each of a brand's videos a study chose (`editing-dna.sql`): the post's link, its publish date, the
+    platform's numbers for it and how it did against the brand's others, why the sample took it, what was
+    measured in its file, and a fingerprint of the file. One study takes up to 60; rows are never deleted while
+    the brand exists, so further studies add to them (the code reads up to 10,000 for a brand). They go when the
+    brand is deleted;
+  - for hand edits (`editing-dna-feedback.sql`): which setting changed on a cut, its value before and after,
+    and when, for as long as the cut exists, with no person named.
 - Phase 2's own live acceptance is still deferred, and Phase 3 stands on it.
 
 ## 26. Recommendations
@@ -311,7 +355,7 @@ For Phase 4 itself there is no recommendation yet beyond the choice in item 4: P
 
 Before Phase 4, in this order:
 
-1. Decide the ten blocked PRs: a third review each, or merge. #471 deserves the third review most: its editor
+1. Decide the eleven blocked PRs: a third review each, or merge. #471 deserves the third review most: its editor
    side is untested, and it is the one part that touches a file every customer's editor loads. #461 matters for
    another reason: it holds the fixes for faults that are on main now.
 2. Consider one check ahead of Phase 8, as "the smallest necessary test": one real Instagram Reel put through
@@ -320,8 +364,11 @@ Before Phase 4, in this order:
    needs Noah's word.
 3. A study on a real account (Salvo's Pizza, switched on for that account only) is Phase 8 work. If Noah wants
    it sooner, it needs, in this order: #461 onward merged and deployed; `supabase/editing-dna.sql` run on
-   production; `supabase/editing-dna-cron.sql` run with the cron secret filled in; the privacy policy brought up
-   to date; and item 2 done first.
+   production, and a look at whether production's `instagram_connections` table has the two columns the
+   study's account check asks for (the brand and its paused mark; without either, every start answers "could
+   not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes); `supabase/editing-dna-cron.sql` run with the cron secret
+   filled in; `supabase/editing-dna-feedback.sql` run too if #471 is merged, since switching an account on also
+   switches on the recording of hand edits for it; the privacy policy brought up to date; and item 2 done first.
 4. Decide whether the next work is the editor setting pace from a confirmed preference (the smallest step that
    makes what a customer confirms change a cut), or recognising typography and captions with a model (the larger
    part of the brief, with a real cost per video).
@@ -335,5 +382,9 @@ Before Phase 4, in this order:
   remove theirs. Should confirming offer to replace it in one step?
 - The privacy policy: who writes the two additions (above, under "Known limitations"), and are they wanted
   before the unmerged work is merged or only before an account is switched on?
+- Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the
+  customer already had, and changing the value of something SOCIA noticed. Against "Preserve existing customer
+  behavior until a customer confirms", should both wait for confirmation, or is the customer's own act on the
+  screen enough?
 - #471 adds a field to every customer's editor save request when merged. Is that acceptable ahead of the
   feature being switched on, or should the field wait behind the switch too?
