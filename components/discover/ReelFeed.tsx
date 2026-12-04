@@ -27,6 +27,10 @@ type Props = {
   trendingNext: number | null;
   /** Recent Reels SOCIA can still check against the niche (they show once checked). */
   trendingWaiting: number;
+  /** Automatic trend discovery for this brand, when its trends were last updated, and who may change the setting. */
+  trendAuto: boolean;
+  trendUpdatedAt: string | null;
+  trendCanManage: boolean;
   /** Reels with a saved adaptation for the current business profile (their keys). */
   adapted: string[];
   now: string;
@@ -92,6 +96,15 @@ function TrendLines({ r }: { r: FeedReel }) {
           <p className="rf-why">{t.evidence[0]}</p>
         </div>
       )}
+      {t.watch && (
+        <div className="rf-group rf-read">
+          <small className="rf-src">What SOCIA saw in the video</small>
+          <p className="rf-why"><b>{t.watch.format}.</b> {t.watch.opening}</p>
+          {t.watch.editing && <p className="rf-why">{t.watch.editing}</p>}
+          {t.watch.onScreen.length > 0 && <p className="rf-why">On screen: {t.watch.onScreen.map((w) => `\u201c${w}\u201d`).join(", ")}</p>}
+          {t.watch.formatLine && <p className="rf-why">{t.watch.formatLine}</p>}
+        </div>
+      )}
       {(t.why || t.adapt) && (
         <div className="rf-group rf-read">
           <small className="rf-src">SOCIA&apos;s read of the caption</small>
@@ -104,7 +117,8 @@ function TrendLines({ r }: { r: FeedReel }) {
         <p className="rf-src"><b>{STATUS_LABEL[t.status]}:</b> {STATUS_MEANS[t.status]}</p>
         <p className="rf-src">Counted from Instagram&apos;s numbers, SOCIA&apos;s earlier readings of this Reel and the niche accounts SOCIA reads for you:</p>
         <ul>{t.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
-        <p className="rf-src">&ldquo;Fits your niche&rdquo; and &ldquo;Your version&rdquo; are SOCIA&apos;s read of the caption and account, not of the video.</p>
+        {t.watch && <p className="rf-src">&ldquo;What SOCIA saw&rdquo; comes from frames of the video, without its sound.</p>}
+        <p className="rf-src">&ldquo;Fits your niche&rdquo; and &ldquo;Your version&rdquo; are SOCIA&apos;s read of the caption and account.</p>
       </details>
     </div>
   );
@@ -123,7 +137,70 @@ function SkeletonCards({ n }: { n: number }) {
   );
 }
 
-export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, trendingWaiting, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
+/** "Updated 3 hours ago", from when the brand's trends were last refreshed. */
+function updatedLine(iso: string | null, now: Date): string {
+  if (!iso) return "Not refreshed yet";
+  const mins = Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 60_000));
+  if (!Number.isFinite(mins)) return "Not refreshed yet";
+  if (mins < 2) return "Updated just now";
+  if (mins < 60) return `Updated ${mins} minutes ago`;
+  const h = Math.round(mins / 60);
+  if (h < 36) return `Updated ${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.round(h / 24);
+  return `Updated ${d} days ago`;
+}
+
+/** Trending's own controls: automatic discovery On / Off, when trends were last updated, and Refresh. */
+function TrendControls({ auto: firstAuto, updatedAt, canManage, now }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date }) {
+  const router = useRouter();
+  const [auto, setAuto] = useState(firstAuto);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  const toggle = async (on: boolean) => {
+    setSaving(true); setNote(null);
+    try {
+      const res = await fetch("/api/discover/trending/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auto: on }) });
+      const j = (await res.json().catch(() => ({}))) as { auto?: boolean; error?: string };
+      if (!res.ok) throw new Error(j.error || "That couldn't be saved just now.");
+      setAuto(j.auto === true);
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const refresh = async () => {
+    setRefreshing(true); setNote(null);
+    try {
+      const res = await fetch("/api/discover/trending/refresh", { method: "POST" });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error || "SOCIA couldn't refresh trends just now.");
+      router.refresh();
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  return (
+    <div className="rf-controls">
+      {canManage ? (
+        <label className="rf-auto">
+          <input type="checkbox" role="switch" checked={auto} disabled={saving} onChange={(e) => toggle(e.target.checked)} aria-describedby="rf-auto-note" />
+          <span>Automatic trend discovery: {auto ? "On" : "Off"}</span>
+        </label>
+      ) : (
+        <span className="rf-auto">Automatic trend discovery: {auto ? "On" : "Off"}</span>
+      )}
+      <small id="rf-auto-note" className="rf-updated">{refreshing ? "Refreshing trends. This can take a minute." : updatedLine(updatedAt, now)}</small>
+      <Button size="sm" variant="ghost" busy={refreshing} disabled={refreshing} onClick={refresh}><RefreshCw size={13} aria-hidden /> Refresh</Button>
+      {note && <p className={note.error ? "rf-error" : "rf-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
+    </div>
+  );
+}
+
+export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, trendingWaiting, trendAuto, trendUpdatedAt, trendCanManage, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
   const router = useRouter();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const [shown, setShown] = useState(FEED_PAGE);
@@ -252,6 +329,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         <div className="cx2-card-head">
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
+        {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} canManage={trendCanManage} now={now} />}
         <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
         {trending.length === 0 ? (
           <p className="rf-empty">{trendingWaiting > 0

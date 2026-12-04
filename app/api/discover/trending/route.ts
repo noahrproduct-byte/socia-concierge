@@ -13,6 +13,8 @@ import { recentPool, trendingFor } from "@/lib/discoverTrending";
 import { feedPage } from "@/lib/discoverFeed";
 import { signRefUrl } from "@/lib/studioClips/refToken";
 import { isPlatformMediaUrl } from "@/lib/fetchGuard";
+import { readWatches } from "@/lib/trendWatchServer";
+import { reelKey } from "@/lib/discoverStyle";
 
 export const runtime = "nodejs";
 
@@ -41,7 +43,10 @@ export async function GET(req: Request) {
   const n = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
     nicheHandlesFrom(handles.tracked, [...handles.suggested, ...Object.keys(memory?.nicheFound ?? {})], memory, now));
   const pool = await recentPool(now);
-  const ranked = rankNiche(trendingFor(pool.reels, { mine: own }), pool.obs, { ...n, covered: pool.covered }, now);
+  const forBrand = trendingFor(pool.reels, { mine: own });
+  const first = rankNiche(forBrand, pool.obs, { ...n, covered: pool.covered }, now);
+  const watches = (await readWatches(first.niche.map((r) => reelKey(r.url) ?? r.url)).catch(() => null))?.ok;
+  const ranked = watches?.size ? rankNiche(forBrand, pool.obs, { ...n, covered: pool.covered, watches }, now) : first;
   const page = feedPage(ranked.reels, offset);
   const reels = page.reels.map((r) => { const t = r.video && isPlatformMediaUrl(r.video) ? signRefUrl(user.id, r.video) : null; return t ? { ...r, refToken: t } : r; });
   return NextResponse.json({ reels, next: page.next });

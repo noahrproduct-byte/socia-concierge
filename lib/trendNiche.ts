@@ -12,6 +12,7 @@
 import type { FeedReel } from "./discoverFeed";
 import { reelKey } from "./discoverStyle";
 import { MIN_VIEWS, WINDOW_DAYS, byLifecycle, patternsOf, trendRead, type Observation, type TrendStatus } from "./trendMomentum";
+import { formatKey, formatLines, type Watch, type WatchView } from "./trendWatch";
 
 /** The store's shape version: older stores (adaptability scores) are dropped and every Reel judged again. */
 export const NICHE_VERSION = 2;
@@ -32,7 +33,7 @@ export type NicheJudgment = { niche: boolean; why: string; adapt: string; at: st
 export type TrendNicheStore = { v: number; profile: string; terms: string[]; termsAt: string | null; reels: Record<string, NicheJudgment> };
 
 /** What a Trending card shows beyond the Reel: counted lines, and SOCIA's read of the caption (labelled as such). */
-export type TrendInfo = { status: TrendStatus; evidence: string[]; why: string; adapt: string };
+export type TrendInfo = { status: TrendStatus; evidence: string[]; why: string; adapt: string; watch?: WatchView };
 
 const keyOf = (r: { url: string }) => reelKey(r.url) ?? r.url;
 const clean = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/\s*[—–]\s*/g, ", ").trim().slice(0, n) : "");
@@ -103,7 +104,11 @@ function inReach(r: FeedReel, obs: Map<string, Observation[]>, now: Date): boole
  * `covered`: per account, the time from which SOCIA's latest read holds every post (lib/discoverTrending.ts).
  * Without it no hook or topic is counted.
  */
-export type NicheInput = { store: TrendNicheStore | null; profile: string; terms: string[]; nicheHandles: Set<string>; covered?: Map<string, number> };
+export type NicheInput = {
+  store: TrendNicheStore | null; profile: string; terms: string[]; nicheHandles: Set<string>; covered?: Map<string, number>;
+  /** What SOCIA saw in the Reels it watched (lib/trendWatch.ts), by Reel key. */
+  watches?: Map<string, Watch>;
+};
 
 /** The next Reels to judge: in reach, from the niche's accounts or naming its words, not judged yet; newest first. Pure. */
 export function toJudge(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date, max = NICHE_PER_CALL): FeedReel[] {
@@ -120,7 +125,7 @@ export function toJudge(pool: FeedReel[], obs: Map<string, Observation[]>, n: Ni
  * Trending in its final order: judged in the niche, with a lifecycle status, early first, two per account.
  * `waiting`: Reels that could be judged and aren't yet. Pure.
  */
-export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date): { reels: (FeedReel & { trend: TrendInfo })[]; waiting: number } {
+export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: NicheInput, now: Date): { reels: (FeedReel & { trend: TrendInfo })[]; waiting: number; niche: FeedReel[] } {
   const inNiche = pool.map((r) => ({ r, j: judgmentOf(n.store, n.profile, r, now) })).filter((x): x is { r: FeedReel; j: NicheJudgment } => x.j?.niche === true);
   // Hooks and topics are counted only across the niche accounts SOCIA reads for this brand whose every post of the
   // last two weeks SOCIA holds: each of their Reels, whatever its views, so this week and last are both complete.
@@ -131,6 +136,10 @@ export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: 
   const read = inNiche
     .map(({ r, j }) => ({ r, j, trend: trendRead(r, obs.get(keyOf(r)) ?? [], patterns, now) }))
     .filter((x): x is { r: FeedReel; j: NicheJudgment; trend: NonNullable<typeof x.trend> } => x.trend != null);
+  // Formats are counted only among the niche Reels SOCIA watched (a sample, and the line says so).
+  const watched = inNiche.flatMap(({ r }) => { const w = n.watches?.get(keyOf(r)); return w ? [{ ...r, format: w.format }] : []; });
+  const lines = formatLines(watched, now);
+  const viewOf = (r: FeedReel): WatchView | undefined => { const w = n.watches?.get(keyOf(r)); return w ? { ...w, formatLine: lines.get(formatKey(w.format)) ?? null } : undefined; };
   const per = new Map<string, number>();
   const reels: (FeedReel & { trend: TrendInfo })[] = [];
   const latePatterns = new Set<string>();
@@ -142,9 +151,10 @@ export function rankNiche(pool: FeedReel[], obs: Map<string, Observation[]>, n: 
     if (isLate && (late >= LATE_MAX || (x.trend.status === "saturated" && x.trend.pattern && latePatterns.has(x.trend.pattern.key)))) continue;
     if (isLate) { late++; if (x.trend.pattern && x.trend.status === "saturated") latePatterns.add(x.trend.pattern.key); }
     per.set(a, (per.get(a) ?? 0) + 1);
-    reels.push({ ...x.r, fitStructure: x.j.adapt || undefined, trend: { status: x.trend.status, evidence: x.trend.evidence, why: x.j.why, adapt: x.j.adapt } });
+    const watch = viewOf(x.r);
+    reels.push({ ...x.r, fitStructure: x.j.adapt || undefined, trend: { status: x.trend.status, evidence: x.trend.evidence, why: x.j.why, adapt: x.j.adapt, ...(watch ? { watch } : {}) } });
   }
-  return { reels, waiting: unjudged.length };
+  return { reels, waiting: unjudged.length, niche: inNiche.map((x) => x.r) };
 }
 
 /** The store with new judgments (a new profile starts afresh, keeping nothing). Pure. */

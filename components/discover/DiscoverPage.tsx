@@ -224,7 +224,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
       {readError && <div className="dsc-note" role="status">{readError}</div>}
 
       <ReelFeed
-        recommended={d.recommended} trending={d.trending} trendingNext={d.trendingNext} trendingWaiting={d.trendingWaiting} adapted={d.adapted}
+        recommended={d.recommended} trending={d.trending} trendingNext={d.trendingNext} trendingWaiting={d.trendingWaiting} trendAuto={d.trendAuto} trendUpdatedAt={d.trendUpdatedAt} trendCanManage={d.trendCanManage} adapted={d.adapted}
         now={d.now} nicheAccess={d.nicheAccess} nicheUpgrade={d.nicheUpgrade}
         emptyWhy={d.igEnabled || d.ytConfigured
           ? d.competitors.length ? "None of the Reels SOCIA has read went viral in the last 30 days yet. Track more accounts, or wait for SOCIA to finish reading them." : "Track a few competitors above and SOCIA fills this with their best Reels and others like them."

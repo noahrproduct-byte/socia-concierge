@@ -117,9 +117,10 @@ async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createService
   return (data ?? []) as SnapRow[];
 }
 
-/** The niche Trending's pool, kept half an hour per server. Empty when the store can't be read. */
-export async function recentPool(now = new Date()): Promise<RecentPool> {
-  if (cachedRecent && now.getTime() - cachedRecent.at < TTL_MS) return cachedRecent.pool;
+/** The niche Trending's pool, kept half an hour per server (`fresh`: read again now, after new reads). Empty when the store can't be read. */
+export async function recentPool(now = new Date(), opts: { fresh?: boolean } = {}): Promise<RecentPool> {
+  if (!opts.fresh && cachedRecent && now.getTime() - cachedRecent.at < TTL_MS) return cachedRecent.pool;
+  if (opts.fresh) rowsInFlight = null;
   const svc = createServiceClient();
   if (!svc) return { reels: [], obs: new Map(), covered: new Map() };
   try {

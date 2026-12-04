@@ -72,3 +72,11 @@
 .rf-more-why summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-chip); }
 .rf-more-why ul { margin: var(--sp-1) 0; padding-left: var(--sp-4); }
 .rf-src { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+
+/* Trending's controls (TrendControls): automatic discovery, last update, Refresh, in one wrapping row. */
+.rf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rf-auto { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.rf-auto input { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; }
+.rf-auto input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.rf-updated { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); }
+.rf-controls .rf-error, .rf-controls .rf-note { flex-basis: 100%; }

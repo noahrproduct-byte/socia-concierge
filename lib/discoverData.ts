@@ -23,7 +23,7 @@ import { igPosts, ytPosts } from "@/lib/trendSignalsLoad";
 import { getEntitlements, getLimit, canUseFeature, upgradeFor } from "@/lib/entitlements";
 import { isOwnAccount, ownAccounts, type OwnAccounts } from "@/lib/ownAccounts";
 import { listTracked } from "@/lib/trackedCompetitors";
-import { resolveContext, brandWorkspace } from "@/lib/context";
+import { resolveContext, brandWorkspace, can } from "@/lib/context";
 import { createServiceClient } from "@/lib/supabase/service";
 import { dismissedHandles } from "@/lib/competitorAutoPick";
 import { fitOf, reelKey, reelVerdictOf, tooSmallToSuggest, mainPlatform, sameStyle, styleKey, styleStale, styleWord, triedRecently, type AccountStyle, type StyleMemory } from "@/lib/discoverStyle";
@@ -36,6 +36,7 @@ import { adaptedKeys } from "@/lib/discoverAdaptServer";
 import { nicheHandlesFrom, trendNicheOf } from "@/lib/discoverIntel";
 import { discoverHandles } from "@/lib/discoverRead";
 import { aiBudgetDenied } from "@/lib/aiSpend";
+import { brandKeyOf, discoveryRow, noteSeen, readWatches } from "@/lib/trendWatchServer";
 import { rankNiche, termsDue, toJudge } from "@/lib/trendNiche";
 import { openAutoSlots, qualifies } from "@/lib/competitorTopUp";
 import type { BrandDetail } from "@/lib/profile";
@@ -359,7 +360,15 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   const nicheIn = trendNicheOf((profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null,
     nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
   const recentForBrand = trendingFor(recent.reels, { mine });
-  const trendRanked = rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now);
+  const brandKey = brandKeyOf(ctx);
+  const [discovery, firstPass] = await Promise.all([
+    discoveryRow(ctx.ownerId, brandKey).catch(() => null),
+    Promise.resolve(rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now)),
+  ]);
+  // What SOCIA saw in the Reels it watched (shared by every brand), shown on their cards.
+  const watches = (await readWatches(firstPass.niche.map((r) => reelKey(r.url) ?? r.url)).catch(() => null))?.ok;
+  const trendRanked = watches?.size ? rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered, watches }, now) : firstPass;
+  await noteSeen(ctx.ownerId, brandKey, discovery, now).catch(() => undefined);
   const trendingFirst = feedPage(trendRanked.reels, 0);
   // The background read checks Reels against the niche only when it can: the AI is set up and the owner's
   // monthly AI allowance isn't used up. Only then does the page say it is checking.
@@ -399,6 +408,9 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     trending: withRef(trendingFirst.reels),
     trendingNext: trendingFirst.next,
     trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
+    trendAuto: discovery?.auto === true,
+    trendUpdatedAt: discovery?.refreshed_at ?? null,
+    trendCanManage: can(ctx, "manage_workspace"),
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],
     reelsRead: { reels: allReels.length, accounts: new Set(allReels.map((r) => (r.accountHandle ?? r.accountName).toLowerCase())).size },
