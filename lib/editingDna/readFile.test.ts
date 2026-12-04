@@ -70,6 +70,8 @@ beforeAll(() => {
   for (const [name, vol] of [["quiet.mp4", "0.05"], ["loud.mp4", "0.5"]] as const) make(name, ["-f", "lavfi", "-i", "color=c=gray:s=180x320:d=3:r=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-map", "0:v", "-map", "1:a", "-af", `volume=${vol}/0.125`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   // One test pattern stored two ways, each file saying which matrix it uses.
   for (const [name, matrix, tag] of [["m709.mp4", "bt709", "bt709"], ["m601.mp4", "bt601", "smpte170m"]] as const) make(name, ["-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=3", "-vf", `scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p`, "-colorspace", tag, "-color_primaries", tag, "-color_trc", tag, "-c:v", "libx264"]);
+  // Four seconds of picture under ten seconds of sound.
+  make("partpic.mp4", ["-f", "lavfi", "-i", "color=c=red:s=160x120:d=4:r=10", "-f", "lavfi", "-i", "sine=f=440:d=10", "-map", "0:v", "-map", "1:a", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   // A third of a second of picture under a loud tone of the same length.
   make("blip.mp4", ["-f", "lavfi", "-i", "testsrc2=s=160x120:r=30:d=0.3", "-f", "lavfi", "-i", "sine=f=1000:d=0.3:sample_rate=48000,volume=4", "-map", "0", "-map", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
   const blank = new Uint8Array(made["big.mp4"]);
@@ -153,6 +155,19 @@ describe("reading a video's file", () => {
     near(cut.brightness, (red.brightness! + blue.brightness!) / 2, 0.03, "half red, half blue");
     near(cut.contrast, 0, 0.03, "flat frames");
   }, 120_000);
+
+  withFfmpeg("a real file whose picture stops part way through the video has no look of the video's", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["partpic.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    const m = r.data.measurements;
+    expect(m.durationSec).toBeGreaterThan(9.9);
+    // The cuts are said to be of the first four seconds only, and for the same reason no brightness or colour is given.
+    expect([r.data.status, m.cutScanSec, "brightness" in m, "lookFrames" in m]).toEqual(["partial", 4, false, false]);
+    expect(r.data.limitations.some((l) => /^The picture runs for 4 of the video's 10(\.\d+)? seconds, so its brightness and colour were not measured as the video's\.$/.test(l))).toBe(true);
+    expect(r.data.limitations).not.toContain(MEASURE_LIMITS.look);
+    // The sound does cover the video, and is measured.
+    expect(m.loudnessLufs).toBeLessThan(0);
+  }, 60_000);
 
   withFfmpeg("measures how loud real sound is, and says when there is nothing loud enough to measure", async () => {
     const read = async (name: string) => { const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin }); if (!r.ok) throw new Error(`${name}: ${r.detail}`); return r.data; };
@@ -544,15 +559,39 @@ describe("reading a video's file", () => {
           // The cuts, the silence and the loudness stand, and the reading is still whole.
           expect([what, r.status, r.measurements.cuts, r.measurements.loudnessLufs]).toEqual([what, "completed", 2, -16.3]);
         }
-        // A picture that ends at 4 s of a file that says 10: the frames must reach the picture's end, not the file's.
-        expect(has((await ok({ extent: { out: Buffer.from(packets(4)) }, look: { out: frames(4) } })).measurements, lookKeys)).toBe(5);
         // Where the picture ends could not be read: the file's stated length is what the frames must reach.
         expect(has((await ok({ extent: { code: 1 }, look: { out: frames(10) } })).measurements, lookKeys)).toBe(5);
         const short = await ok({ extent: { code: 1 }, look: { out: frames(6) } });
         expect([has(short.measurements, lookKeys), short.limitations.includes(READ_NOTES.lookShort)]).toEqual([0, true]);
-        // Neither is known: nothing says the frames cover the video.
-        const unknown = await ok({ duration: "N/A", extent: { code: 1 }, look: { out: frames(10) } });
-        expect([has(unknown.measurements, lookKeys), unknown.limitations.includes(READ_NOTES.lookShort)]).toEqual([0, true]);
+      });
+
+      it("a picture that covers only part of the video has no look of the video's, however well its own frames were measured", async () => {
+        // Four seconds of picture in a file of ten: the frames reach the picture's end, and the look is still not the video's.
+        seen.length = 0;
+        const part = await ok({ extent: { out: Buffer.from(packets(4)) }, look: { out: frames(4) } });
+        expect([has(part.measurements, lookKeys), part.limitations.includes(MEASURE_LIMITS.look)]).toEqual([0, false]);
+        expect(part.limitations).toContain("The picture runs for 4 of the video's 10 seconds, so its brightness and colour were not measured as the video's.");
+        // It is not even asked for: nothing that pass could print would make it the video's.
+        expect(seen.some((a) => a.some((x) => x.includes("signalstats")))).toBe(false);
+        // The same reading says the same of its cuts.
+        expect([part.status, part.measurements.cutScanSec]).toEqual(["partial", 4]);
+        // A picture that stops short by no more than an ordinary file's does is the whole video's picture.
+        const near = await ok({ extent: { out: Buffer.from(packets(9.5)) }, look: { out: frames(9.5) } });
+        expect(has(near.measurements, lookKeys)).toBe(5);
+        const under = await ok({ extent: { out: Buffer.from(packets(9.4)) }, look: { out: frames(9.4) } });
+        expect([has(under.measurements, lookKeys), under.limitations.includes(READ_NOTES.lookPartPicture(9.4, 10))]).toEqual([0, true]);
+      });
+
+      it("a video that does not state its length has no look: nothing says a measurement of its picture covers it", async () => {
+        // The length is not stated, whether or not where the picture ends could be read.
+        for (const o of [{ duration: "N/A" }, { duration: "N/A", extent: { code: 1 } }] as Parameters<typeof tool>[0][]) {
+          seen.length = 0;
+          const r = await ok({ ...o, look: { out: frames(10) } });
+          expect([has(r.measurements, lookKeys), r.limitations.includes(READ_NOTES.lookNoLength), seen.some((a) => a.some((x) => x.includes("signalstats")))], JSON.stringify(o)).toEqual([0, true, false]);
+          // It is not said to stop short of an end nobody knows.
+          expect(r.limitations).not.toContain(READ_NOTES.lookShort);
+        }
+        expect(READ_NOTES.lookNoLength).toBe("The video's length is not known, so nothing says a measurement of its picture covers it, and its brightness and colour were not measured.");
       });
 
       it("an HDR picture is not measured for its look, and a scan that ran out of time is not followed by another pass over the picture", async () => {
@@ -564,7 +603,9 @@ describe("reading a video's file", () => {
         }
         seen.length = 0;
         const slow = await ok({ scan: { err: CUTS, code: null, stopped: true } });
-        // It was not tried, and the reading says that, not that it was tried and ran out of time.
+        // It was not tried, and the reading says that, not that it was tried and ran out of time. A scan is stopped
+        // for taking too long or for printing too much, and the sentences say "stopped", not "in time".
+        expect([READ_NOTES.scanStopped, READ_NOTES.lookNotTried].some((n) => /in time/.test(n))).toBe(false);
         expect([has(slow.measurements, lookKeys), slow.limitations.includes(READ_NOTES.lookNotTried), slow.limitations.includes(READ_NOTES.lookStopped), seen.some((a) => a.some((x) => x.includes("signalstats")))]).toEqual([0, true, false, false]);
       });
 

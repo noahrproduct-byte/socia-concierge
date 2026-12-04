@@ -26,8 +26,10 @@
 // before it is measured, so the numbers here are always shares of that one
 // range, and two files of the same picture that each say how they are stored
 // measure the same. A file that does not say is taken the way ffmpeg takes
-// it (broadcast range, BT.601), which is right for most files and cannot be
-// checked from the file.
+// it (broadcast range, BT.601). Whether that is right for a given file cannot
+// be checked from the file; where it is wrong (an untagged file stored with
+// BT.709, which is common for HD video) its colours measure a little off: in
+// one test a strength of colour of 0.65 where the tagged file gave 0.68.
 //
 // The sound. ffmpeg's `ebur128` filter measures loudness by the broadcast
 // standard EBU R 128: the programme's integrated loudness in LUFS and its

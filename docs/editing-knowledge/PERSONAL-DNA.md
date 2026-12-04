@@ -322,17 +322,26 @@ already uses. No model is asked anything.
   SOCIA's own: they say how the picture measures, not which grade, filter or preset was used, and every reading
   that has them says so.
   - Two files of the same picture that each say how they are stored (which range, which matrix) measure the
-    same. A file that does not say is taken the way ffmpeg takes it (broadcast range, BT.601); that is right for
-    most files and cannot be checked from the file.
-  - They are given only when the pass finished cleanly and its frames cover the picture to its end: the last
-    frame stands for the half second after it, and from there the same allowance applies as everywhere else here
-    (half a second, or 2% of a long video). So the frames may stop up to about a second before the picture does.
+    same. A file that does not say is taken the way ffmpeg takes it (broadcast range, BT.601). Whether that is
+    right for a given file cannot be checked from the file; where it is wrong (an untagged file stored with
+    BT.709, which is common for HD video) its colours measure a little off: in one test a strength of colour of
+    0.65 where the tagged file gave 0.68.
+  - They are given only when three things hold, because an average over part of a video is not the video's: the
+    video states its length; its picture runs to that length, by the allowance used everywhere else here (half a
+    second, or 2% of a long video); and the pass finished cleanly with frames that cover the picture to its end.
+    For that last one the last frame stands for the half second after it, and from there the same allowance
+    applies: so the frames may stop about a second before the picture does in a short video, 1.7 seconds in one
+    of a minute, 6.5 seconds in one of five minutes.
   - A picture shorter than the half second between two frames still gives its one frame.
   - Not measured, each with its own reason in the reading: an HDR file (PQ or HLG), whose values mean something
-    else; a pass that was stopped (30 seconds, or more printed than is kept); a pass that ended in an error; a
-    pass that gave no frame it could read; a picture whose scan ran out of time (the look is then not tried).
-  - Known limit: when the picture starts later than the file does, the frames counted include the first frame
-    repeated for the gap before it.
+    else; a video that does not state its length; a picture that stops well short of the video's length (it is
+    then not tried); a picture whose scan was stopped (not tried either); a pass that was stopped (30 seconds,
+    or more printed than is kept); a pass that ended in an error; a pass that gave no frame it could read.
+  - Known limits: the look pass decodes the whole picture as the scan does and has 30 seconds where the scan has
+    60, so a video whose scan took longer than 30 seconds will usually lose its look, with the reason. When the
+    picture starts later than the file does and the file has no edit list saying so, the frames counted include
+    the first frame repeated for the gap before it (with an edit list, which is how such files are normally
+    written, nothing is repeated).
   - Text and graphics on screen are part of the picture and are measured with it.
 - How loud the sound is (`look.ts`): the integrated loudness in LUFS and the true peak in dBFS, measured by the
   broadcast standard EBU R 128 (ffmpeg's `ebur128`) on the file's own sound. Given under the same conditions as
@@ -341,9 +350,11 @@ already uses. No model is asked anything.
   loud enough in it, has no loudness, and the reading says it is one of those two without claiming which. The
   loudness range is not kept: over a video this short it rests on too few stretches of sound to mean anything.
   A true peak outside what is recorded is left out and the reading says so.
-- The look and the loudness are stored on the video's row and nothing else is done with them yet: no pattern is
-  made from them and no screen shows them. A row read by reader version 1 does not have them; nothing reads a
-  video again because the reader changed.
+- The look and the loudness are stored on the video's row and nothing else is done with the numbers yet: no
+  pattern is made from them and no screen shows them. The sentences a reading carries about them (what the four
+  numbers are; why one was not measured) are among the video's notes, which the My editing style screen does
+  show on each video's row. A row read by reader version 1 does not have them; nothing reads a video again
+  because the reader changed.
 - Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
   so they are not written into the measured numbers. Every reading says so.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the

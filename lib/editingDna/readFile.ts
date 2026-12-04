@@ -18,9 +18,10 @@
 // stated length by more than an ordinary file's does (./measure.ts covers)
 // makes the reading partial and says for how many seconds; a sound track
 // that does not cover the video gives no share of silence and no loudness;
-// the picture's look is given only when the frames measured cover the picture
-// to its end, by the same allowance, and not at all for an HDR file, whose
-// values mean something else.
+// the picture's look is given only when the video states its length, its
+// picture runs to that length and the frames measured cover it to its end,
+// each by the same allowance, and not at all for an HDR file, whose values
+// mean something else.
 //
 // Only MP4 and MOV files that are not written in fragments are read. Such a
 // file states how long each of its parts is and where its media lies, apart
@@ -74,10 +75,12 @@ export const READ_NOTES = {
   soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence was measured.`,
   soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence was measured.`,
   noLengthForSound: "The video's length is not known, so no share of silence was measured.",
-  scanStopped: "The scan of the picture did not finish in time, so no cut or shot length was measured.",
+  scanStopped: "The scan of the picture was stopped before it finished (it took too long, or printed more than is kept), so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
-  lookNotTried: "The scan of the picture did not finish in time, so its brightness and colour were not measured either.",
+  lookNotTried: "The scan of the picture was stopped before it finished, so its brightness and colour were not measured either.",
+  lookNoLength: "The video's length is not known, so nothing says a measurement of its picture covers it, and its brightness and colour were not measured.",
+  lookPartPicture: (picture: number, length: number) => `The picture runs for ${picture} of the video's ${length} seconds, so its brightness and colour were not measured as the video's.`,
   lookStopped: "Measuring the picture's brightness and colour was stopped before it finished (it took too long, or printed more than is kept), so neither was measured.",
   lookNotRead: "The pass that measures the picture's brightness and colour ended in an error, so neither was measured.",
   lookNoFrames: "The pass that measures the picture's brightness and colour gave no frame it could read, so neither was measured.",
@@ -243,22 +246,28 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     }
 
     // How the picture measures: a few frames a second of the whole video, made small, 8 bits deep and brought into
-    // the broadcast range, so every file is measured against the same range (./look.ts). Tried only when the scan
-    // finished (a picture too slow to scan is too slow for this), and given only when the frames reach the end of
-    // the picture: an average over part of a video is not the video's.
+    // the broadcast range and one colour matrix, so every file is measured against the same scale (./look.ts).
+    // An average over part of a video is not the video's, so the look is tried only when the scan finished (a
+    // picture too slow to scan is too slow for this) and given only when three things hold: the video states its
+    // length; its picture runs to that length (a picture that stops well short of it is part of the video, and
+    // its cuts are marked partial for the same reason); and the frames measured reach the end.
+    const length = probe.durationSec;
     if (probe.hdr) limitations.push(READ_NOTES.lookHdr);
     else if (scan.stopped) limitations.push(READ_NOTES.lookNotTried);
+    else if (length == null) limitations.push(READ_NOTES.lookNoLength);
+    else if (raw.pictureSec != null && !covers(raw.pictureSec, length)) limitations.push(READ_NOTES.lookPartPicture(Math.round(raw.pictureSec * 100) / 100, Math.round(length * 100) / 100));
     else {
       // `eof_action=pass` gives a picture shorter than the gap between two frames its one frame.
       const look = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${LOOK_FPS}:eof_action=pass,scale=160:-2:out_range=tv:out_color_matrix=bt709,format=yuv420p,signalstats,metadata=mode=print:file=-`, "-f", "null", "-"], L.lookMs, 20_000_000);
       const stats = look.code === 0 ? lookFrom(look.out.toString("latin1")) : null;
-      const end = raw.pictureSec ?? probe.durationSec;
+      // Where the picture ends: read from its packets when that could be, else the length the video states.
+      const end = raw.pictureSec ?? length;
       if (look.stopped) limitations.push(READ_NOTES.lookStopped);
       else if (look.code !== 0) limitations.push(READ_NOTES.lookNotRead);
       else if (!stats) limitations.push(READ_NOTES.lookNoFrames);
       // The last frame taken stands for the stretch up to the next one that would have been (1 / LOOK_FPS seconds);
       // from there the frames must cover the picture as everything else here must (./measure.ts covers).
-      else if (end == null || !covers(stats.lastSec + 1 / LOOK_FPS, end)) limitations.push(READ_NOTES.lookShort);
+      else if (!covers(stats.lastSec + 1 / LOOK_FPS, end)) limitations.push(READ_NOTES.lookShort);
       else raw.look = stats;
     }
 
