@@ -6,7 +6,9 @@
 // what the cost record holds: seconds of work and bytes fetched. Server only.
 //
 // What it measures: the content fingerprint, the length, the frame's size and
-// rate, where the picture cuts, and the share of the sound that is silence.
+// rate, where the picture cuts, the share of the sound that is silence, how
+// the picture measures (brightness, contrast, saturation, warmth) and how
+// loud the sound is (./look.ts).
 // The length, the frame's size and its rate are what the file states about
 // itself, and are given whenever the file opens. Everything else is given
 // only when the tool finished without an error and what it read covers the
@@ -15,7 +17,10 @@
 // and shot lengths are measured to there; a picture that stops short of the
 // stated length by more than an ordinary file's does (./measure.ts covers)
 // makes the reading partial and says for how many seconds; a sound track
-// that does not cover the video gives no share of silence.
+// that does not cover the video gives no share of silence and no loudness;
+// the picture's look is given only when the frames measured reach the end of
+// the picture, and not at all for an HDR file, whose values mean something
+// else.
 //
 // Only MP4 and MOV files that are not written in fragments are read. Such a
 // file states how long each of its parts is and where its media lies, apart
@@ -36,8 +41,9 @@
 // into the measured numbers here.
 //
 // Limits, all said in the reading itself when they bite: a file larger than
-// READ_LIMITS.maxBytes is not read; the scan and the listen each stop at their
-// time limit; sound longer than READ_LIMITS.listenMaxSec is not measured in part.
+// READ_LIMITS.maxBytes is not read; the scan, the look, the listen and the
+// loudness each stop at their time limit; sound longer than
+// READ_LIMITS.listenMaxSec is not measured in part.
 
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -47,19 +53,20 @@ import { analyzeAudio } from "@/lib/audio/features";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { fingerprintBytes } from "./fingerprint";
+import { LOOK_FPS, lookFrom, loudnessFrom } from "./look";
 import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
 import { mp4Layout, packetsEnd, probeFrom } from "./probe";
 import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
 
-export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, listenMs: 30_000, listenMaxSec: 300, rate: 16_000 } as const;
+export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: 16_000 } as const;
 
 /**
  * The longest the timed steps of one read can take in all: the fetch, opening the file, the scan of the picture,
- * the list of its packets and the listen. What runs between them (writing the file, the fingerprint, the arithmetic
+ * the list of its packets, the look, the listen and the loudness. What runs between them (writing the file, the fingerprint, the arithmetic
  * on the sound) is not timed and is short.
  */
-export const READ_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.extentMs + READ_LIMITS.listenMs;
+export const READ_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.extentMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs;
 
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
@@ -70,13 +77,19 @@ export const READ_NOTES = {
   scanStopped: "The scan of the picture did not finish in time, so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
+  lookStopped: "Measuring the picture's brightness and colour did not finish in time, so neither was measured.",
+  lookNotRead: "The picture's brightness and colour could not be measured.",
+  lookShort: "The frames measured for brightness and colour do not reach the end of the picture, so neither was measured.",
+  lookHdr: "This file's picture is HDR, whose brightness and colour SOCIA does not measure.",
+  loudNotRead: "How loud the sound is could not be measured.",
+  tooQuiet: "Nothing in the sound is loud enough for its loudness to be measured.",
 } as const;
 
 /** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
-export const READER_VERSION = 1;
+export const READER_VERSION = 2;
 
 export type FileReading = {
-  /** As ./measure.ts wholeReading says of the measurements: completed, or partial when something this reader measures is missing. */
+  /** As ./measure.ts wholeReading says of the measurements: completed, or partial when the cuts or the silence are missing or cover only part of the video. */
   status: "completed" | "partial";
   fingerprint: string;
   measurements: Measurements;
@@ -227,6 +240,22 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
       }
     }
 
+    // How the picture measures: a few frames a second of the whole video, made small, 8 bits deep and brought into
+    // the broadcast range, so every file is measured against the same range (./look.ts). Tried only when the scan
+    // finished (a picture too slow to scan is too slow for this), and given only when the frames reach the end of
+    // the picture: an average over part of a video is not the video's.
+    if (probe.hdr) limitations.push(READ_NOTES.lookHdr);
+    else if (scan.stopped) limitations.push(READ_NOTES.lookStopped);
+    else {
+      const look = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${LOOK_FPS},scale=160:-2:out_range=tv,format=yuv420p,signalstats,metadata=mode=print:file=-`, "-f", "null", "-"], L.lookMs, 20_000_000);
+      const stats = look.code === 0 ? lookFrom(look.out.toString("latin1")) : null;
+      const end = raw.pictureSec ?? probe.durationSec;
+      if (!stats) limitations.push(look.stopped ? READ_NOTES.lookStopped : READ_NOTES.lookNotRead);
+      // The last frame taken stands for the stretch up to the next one that would have been.
+      else if (end == null || !covers(stats.lastSec + 1 / LOOK_FPS, end)) limitations.push(READ_NOTES.lookShort);
+      else raw.look = stats;
+    }
+
     let heard = false;
     if (probe.hasAudio) {
       const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(L.listenMaxSec), "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(L.rate), "-f", "f32le", "pipe:1"], L.listenMs, L.listenMaxSec * L.rate * 4 + 1_000_000);
@@ -245,6 +274,14 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
           const samples = new Float32Array(pcm.out.buffer.slice(pcm.out.byteOffset, pcm.out.byteOffset + n * 4));
           const audible = analyzeAudio(samples, L.rate).audibleRatio;
           if (Number.isFinite(audible)) raw.silenceShare = Math.min(1, Math.max(0, 1 - audible));
+          // How loud it is, on the file's own sound (all its channels), under the same condition: sound that covers
+          // the video.
+          const loud = await exec(bin, ["-hide_banner", "-nostdin", "-nostats", "-xerror", "-i", file, "-map", "0:a:0", "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], L.loudMs, 5_000_000);
+          if (loud.code !== 0) limitations.push(READ_NOTES.loudNotRead);
+          else {
+            const loudness = loudnessFrom(loud.err);
+            if (loudness) raw.loudness = loudness; else limitations.push(READ_NOTES.tooQuiet);
+          }
         }
       }
     } else if (probe.hasAudio === false) limitations.push(READ_NOTES.noSound);

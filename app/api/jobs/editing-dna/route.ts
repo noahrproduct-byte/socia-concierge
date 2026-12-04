@@ -14,8 +14,8 @@ export const maxDuration = 300;
 // two minutes) and its kick (app/api/editing-dna/run calls this when a person
 // starts a run). It picks up the runs that are waiting and reads a few files
 // of each (lib/editingDna/runJob.ts pickUpRuns). It begins no file after the
-// first 120 s of a call, so that a file begun last, which can take up to
-// 150 s, still ends inside the limit above.
+// first 75 s of a call, so that a file begun last, which can take up to
+// 195 s, still ends inside the limit above.
 //
 // With the master switch off it does nothing at all: it reads no table and
 // answers at once. With it on, it reads which runs are waiting, and each of

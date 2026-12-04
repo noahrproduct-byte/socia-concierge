@@ -313,11 +313,30 @@ already uses. No model is asked anything.
     longer than 300 seconds, sound that failed or was stopped, or a video of unknown length gives no share, with
     the reason.
   - A scan of the picture that does not finish in 60 seconds gives no cuts.
+- How the picture measures (`look.ts`, reader version 2). After the scan, two frames a second of the whole video
+  are made small, 8 bits deep and brought into the broadcast range (so a file kept in the full range and one kept
+  in the broadcast range measure the same picture the same), and four numbers are the plain average over them:
+  brightness (0 black to 1 white), contrast (how far apart a frame's dark and light parts are, 0 to 1),
+  saturation (strength of colour, 0 grey to 1) and warmth (red against blue, -1 to 1). They are kept together
+  with how many frames they are the average of, or not at all. The four definitions are SOCIA's own: they say how
+  the picture measures, not which grade, filter or preset was used, and every reading that has them says so.
+  They are given only when the pass finished cleanly and its frames reach the end of the picture (the last frame
+  stands for the half second after it). Not measured, with the reason: an HDR file (PQ or HLG), whose values mean
+  something else; a pass that does not finish in 30 seconds; a picture whose scan ran out of time.
+- How loud the sound is (`look.ts`): the integrated loudness in LUFS and the true peak in dBFS, measured the way
+  broadcast and the platforms do (EBU R 128, ffmpeg's `ebur128`), on the file's own sound. Given under the same
+  conditions as the share of silence (sound that covers the video, up to 300 seconds) and only when the pass
+  finished cleanly. Sound with nothing loud enough to measure has no loudness, and the reading says so. The
+  loudness range is not kept: over a video this short it rests on too few stretches of sound to mean anything.
+- The look and the loudness are stored on the video's row and nothing else is done with them yet: no pattern is
+  made from them and no screen shows them. A row read by reader version 1 does not have them; nothing reads a
+  video again because the reader changed.
 - Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
   so they are not written into the measured numbers. Every reading says so.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
-  frame's size and rate are not part of that: a file may not state them. The store refuses `completed` for a
+  frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
+  which were added later: a reading without them is still `completed`, and its notes say why they are missing. The store refuses `completed` for a
   reading that is not whole.
 - A file that cannot be fetched, is too large, is not MP4 or MOV, holds no picture or cannot be decoded is a plain
   refusal with its reason and with what the try cost. So is a tool that cannot be run. Nothing throws.
@@ -465,12 +484,12 @@ With the switch on:
   nothing started and says so (503), and a pick-up marks no video and writes no reason about any file. That
   pick-up is still counted, so a run whose media never loads is stopped in the end as one that went on too long,
   with its videos still waiting.
-- Time. The job's route may run 300 seconds. One file's timed steps can take up to 150 seconds (the fetch 20,
-  opening it 20, the scan 60, the packet list 20, the listen 30). So the job begins no file, and picks up no run,
-  after the first 120 seconds of a call: a file begun at the last allowed moment still ends with 30 seconds to
-  spare. The time the switch and the media take is counted in those 120 seconds; a brand whose turn comes with
-  none left is left waiting, untouched. The load of the media is not timed by the job: one begun just inside the
-  120 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
+- Time. The job's route may run 300 seconds. One file's timed steps can take up to 195 seconds (the fetch 20,
+  opening it 20, the scan 60, the packet list 20, the look 30, the listen 30, the loudness 15). So the job begins
+  no file, and picks up no run, after the first 75 seconds of a call: a file begun at the last allowed moment
+  still ends with 30 seconds to spare. The time the switch and the media take is counted in those 75 seconds; a
+  brand whose turn comes with none left is left waiting, untouched. The load of the media is not timed by the
+  job: one begun just inside the 75 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
   that happens, and the run is picked up again. The job picks up at most three
   waiting runs a call. A run is waiting when it is queued, or running and not heard from for 280 seconds.
 - The job first reads which runs are waiting, from the profiles' own rows. Then the switch is asked again for

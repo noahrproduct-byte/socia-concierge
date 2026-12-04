@@ -257,8 +257,11 @@ describe("the job picking runs up", () => {
   });
 
   it("the time a call may take: the longest read begun at the last allowed moment still ends inside the route's limit", () => {
-    expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + 2 * READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.listenMs);
-    expect([READ_MAX_MS, JOB.limitMs, JOB.marginMs, JOB.startWithinMs]).toEqual([150_000, 300_000, 30_000, 120_000]);
+    // Every timed step of a read is in the sum: a step added to the reader without its limit here would let a call run over.
+    const timed = Object.entries(READ_LIMITS).filter(([k]) => k.endsWith("Ms"));
+    expect(timed.map(([k]) => k).sort()).toEqual(["extentMs", "fetchMs", "listenMs", "lookMs", "loudMs", "scanMs"]);
+    expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + 2 * READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
+    expect([READ_MAX_MS, JOB.limitMs, JOB.marginMs, JOB.startWithinMs]).toEqual([195_000, 300_000, 30_000, 75_000]);
     expect(JOB.startWithinMs + READ_MAX_MS + JOB.marginMs).toBe(JOB.limitMs);
   });
 
@@ -266,19 +269,20 @@ describe("the job picking runs up", () => {
     await clear();
     const [a, b] = [await newBrand(55), await newBrand(56)];
     for (const x of [a, b]) await startBrandRun(stand(0, { videos: 6 }).deps, x, U.B);
-    // A clock the stand-ins move: asking the switch takes 50 s, each file 40 s.
+    // A clock the stand-ins move: asking the switch takes 30 s, each file 25 s.
     let t = 10_000;
     const began = t;
     const begun: number[] = [];
     const s = stand(0, { videos: 6, clock: () => at(t) });
     const deps: JobDeps = {
       ...s.deps,
-      enabled: async () => { t += 50_000; return true; },
-      read: async (url) => { begun.push(t - began); t += 40_000; return s.deps.read(url); },
+      enabled: async () => { t += 30_000; return true; },
+      read: async (url) => { begun.push(t - began); t += 25_000; return s.deps.read(url); },
     };
     const picked = await pickUpRuns(deps);
-    // 120 s in all. The switch took 50, so the pick-up had 70: files begun at 50 and 90, none at 130. No time is left for the second run.
-    expect(begun).toEqual([50_000, 90_000]);
+    // 75 s in all. The switch took 30, so the pick-up had 45: files begun at 30 and 55, none at 80. No time is left for the second run.
+    expect(JOB.startWithinMs).toBe(75_000);
+    expect(begun).toEqual([30_000, 55_000]);
     expect(begun.every((ms) => ms < JOB.startWithinMs)).toBe(true);
     expect(picked.map((p) => [p.brand.wsId, p.outcome, p.slice && p.slice.ran && [p.slice.read, p.slice.left]])).toEqual([[a.wsId, "slice", [2, 4]]]);
     expect((await status(b))?.analysisStatus).toBe("queued");
@@ -288,7 +292,8 @@ describe("the job picking runs up", () => {
     const slow: number[] = [];
     const q = stand(0, { videos: 6, clock: () => at(2_000_000 + u) });
     await pickUpRuns({ ...q.deps, read: async (url) => { slow.push(u); u += 50_000; return q.deps.read(url); } }, { startWithinMs: 10 * JOB.limitMs });
-    expect(slow).toEqual([0, 50_000, 100_000]);
+    // Asked for ten times the limit, it still keeps to its own 75 s: files begun at 0 and 50 s, none at 100.
+    expect(slow).toEqual([0, 50_000]);
   });
 
   it("the time the media takes is counted too, and a brand left with no time is reported as that, untouched", async () => {
@@ -300,15 +305,15 @@ describe("the job picking runs up", () => {
     const begun: number[] = [];
     const loaded: string[] = [];
     const s = stand(0, { videos: 6, clock: () => at(t) });
-    // Loading the media takes 90 s for the first brand, and each file 20 s; for the second brand it takes the rest.
+    // Loading the media takes 50 s for the first brand, and each file 15 s; for the second brand it takes the rest.
     const deps: JobDeps = {
       ...s.deps,
-      instagram: async (x) => { loaded.push(x.wsId); t += x.wsId === a.wsId ? 90_000 : 40_000; return s.deps.instagram(x); },
-      read: async (url) => { begun.push(t - began); t += 20_000; return s.deps.read(url); },
+      instagram: async (x) => { loaded.push(x.wsId); t += x.wsId === a.wsId ? 50_000 : 40_000; return s.deps.instagram(x); },
+      read: async (url) => { begun.push(t - began); t += 15_000; return s.deps.read(url); },
     };
     const picked = await pickUpRuns(deps);
-    // 120 s in all. The media took 90, so the first pick-up had 30: files begun at 90 and 110, none at 130.
-    expect(begun).toEqual([90_000, 110_000]);
+    // 75 s in all. The media took 50, so the first pick-up had 25: files begun at 50 and 65, none at 80.
+    expect(begun).toEqual([50_000, 65_000]);
     // No time is left when the second brand comes up, so nothing of it is asked or loaded.
     expect(s.checked).toEqual([a.wsId]);
     expect(loaded).toEqual([a.wsId]);

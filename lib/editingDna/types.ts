@@ -107,9 +107,25 @@ export const measurements = z.object({
   musicPresent: z.boolean().optional(),
   /** How many times the framing or layout changed without a cut, when counted. */
   compositionChanges: count.optional(),
+  /**
+   * How the picture measures, averaged over frames taken through the whole video (./look.ts): brightness 0 (black)
+   * to 1 (white); contrast 0 to 1; saturation 0 (grey) to 1; warmth -1 (blue) to 1 (red and orange). Present
+   * together or not at all, with how many frames they are the average of.
+   */
+  brightness: z.number().min(0).max(1).optional(),
+  contrast: z.number().min(0).max(1).optional(),
+  saturation: z.number().min(0).max(1).optional(),
+  warmth: z.number().min(-1).max(1).optional(),
+  lookFrames: z.number().int().min(1).max(100_000).optional(),
+  /** How loud the sound is (EBU R 128): integrated loudness in LUFS, and the true peak in dBFS. */
+  loudnessLufs: z.number().min(-70).max(5).optional(),
+  truePeakDb: z.number().min(-70).max(10).optional(),
 }).strict().superRefine((m, ctx) => {
   if (m.cutTimes && m.cutTimes.some((t, i) => i > 0 && t < m.cutTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["cutTimes"], message: "Cut times are in order." });
   if (m.cutTimes && m.cuts != null && m.cuts !== m.cutTimes.length) ctx.addIssue({ code: "custom", path: ["cuts"], message: "The number of cuts is the number of cut times." });
+  const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
+  if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
+  if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });
 });
 export type Measurements = z.infer<typeof measurements>;
 /** The one measurement a platform publishes without the file. */

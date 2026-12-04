@@ -20,7 +20,18 @@ Output #0, null, to 'pipe:':
 
 describe("what ffmpeg says about a file it opened", () => {
   it("gives the length, the picture's size and rate, and whether there is sound", () => {
-    expect(probeFrom(INPUT + OUTPUT)).toEqual({ formats: ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"], videoIndex: 0, durationSec: 74.03, width: 1080, height: 1920, fps: 29.97, hasVideo: true, hasAudio: true });
+    expect(probeFrom(INPUT + OUTPUT)).toEqual({ formats: ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"], videoIndex: 0, durationSec: 74.03, width: 1080, height: 1920, fps: 29.97, hasVideo: true, hasAudio: true, hdr: false });
+  });
+
+  it("says when the picture's stream is HDR, and only then", () => {
+    const hdr = (as: string) => probeFrom(INPUT.replace("yuv420p(tv, bt709, progressive)", as)).hdr;
+    expect(hdr("yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive)")).toBe(true);
+    expect(hdr("yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67)")).toBe(true);
+    // Ordinary pictures, wide colour that is not HDR, and a stream that says nothing.
+    for (const as of ["yuv420p(tv, bt709, progressive)", "yuvj420p(pc, bt470bg/unknown/unknown)", "yuv420p10le(tv, bt2020nc/bt2020/bt709)", "yuv420p(tv, smpte170m/bt470bg/smpte170m, progressive)", "yuv420p", "yuv420p(progressive)"]) expect(hdr(as), as).toBe(false);
+    // What a cover image says is not what the picture says.
+    const cover = INPUT.replace("  Stream #0:0", "  Stream #0:2[0x0]: Video: mjpeg (Baseline), yuvj420p(pc, bt2020nc/bt2020/smpte2084), 600x600, 90k tbr, 90k tbn (attached pic)\n  Stream #0:0");
+    expect(probeFrom(cover).hdr).toBe(false);
   });
 
   it("reads the file it opened, not what it was told to write", () => {
@@ -48,13 +59,13 @@ describe("what ffmpeg says about a file it opened", () => {
     const two = INPUT.replace("  Stream #0:1", "  Stream #0:2: Video: h264, yuv420p, 180x320, 25 fps, 25 tbr (default)\n  Stream #0:1");
     expect(probeFrom(two)).toMatchObject({ width: 1080, height: 1920, fps: 29.97, videoIndex: 0 });
     const onlyCover = "Input #0, mp3, from 'TEST':\n  Duration: 00:00:30.00, start: 0.0\n  Stream #0:0: Audio: mp3, 44100 Hz, stereo\n  Stream #0:1: Video: mjpeg, yuvj420p, 600x600, 90k tbr (attached pic)\n";
-    expect(probeFrom(onlyCover)).toEqual({ formats: ["mp3"], videoIndex: null, durationSec: 30, width: null, height: null, fps: null, hasVideo: false, hasAudio: true });
+    expect(probeFrom(onlyCover)).toEqual({ formats: ["mp3"], videoIndex: null, durationSec: 30, width: null, height: null, fps: null, hasVideo: false, hasAudio: true, hdr: false });
   });
 
   it("says nothing it was not told: a missing rate, size or length is null, and a log with no file is all unknown", () => {
     const bare = "Input #0, matroska,webm, from 'TEST':\n  Duration: N/A, start: 0.000000, bitrate: N/A\n  Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv), 720x1280, SAR 1:1 DAR 9:16, 1k tbr, 1k tbn (default)\n";
-    expect(probeFrom(bare)).toEqual({ formats: ["matroska", "webm"], videoIndex: 0, durationSec: null, width: 720, height: 1280, fps: null, hasVideo: true, hasAudio: false });
-    expect(probeFrom("TEST: No such file or directory\n")).toEqual({ formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null });
+    expect(probeFrom(bare)).toEqual({ formats: ["matroska", "webm"], videoIndex: 0, durationSec: null, width: 720, height: 1280, fps: null, hasVideo: true, hasAudio: false, hdr: false });
+    expect(probeFrom("TEST: No such file or directory\n")).toEqual({ formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null, hdr: false });
     expect(probeFrom("")).toMatchObject({ hasVideo: null, hasAudio: null });
     expect(probeFrom("Input #0, mov, from 'TEST':\n  Duration: 00:00:00.00, start: 0\n").durationSec).toBeNull();
   });

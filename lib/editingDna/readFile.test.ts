@@ -57,6 +57,17 @@ beforeAll(() => {
   made["cutoff.mp4"] = made["big.mp4"].slice(0, Math.floor(made["big.mp4"].byteLength * 0.45));
   // The same file cut exactly after its description: every box that is left fits, and there is no media at all.
   made["headeronly.mp4"] = made["big.mp4"].slice(0, Buffer.from(made["big.mp4"]).indexOf("mdat") - 4);
+  // Plain pictures whose look is known, three seconds each, with a steady tone; and one under digital silence.
+  const flat = (name: string, colour: string, extra: string[] = []) => make(name, ["-f", "lavfi", "-i", `color=c=${colour}:s=180x320:d=3:r=30`, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", ...extra, "-c:a", "aac"]);
+  for (const c of ["white", "black", "gray", "red", "blue"]) flat(`${c}.mp4`, c);
+  // A dark grey (a tenth of the way from black to white) kept in the broadcast range, and the same grey kept in
+  // the full range of values and marked as such: one picture, stored as different numbers.
+  flat("dim.mp4", "0x1a1a1a");
+  flat("dim-full.mp4", "0x1a1a1a", ["-vf", "scale=out_range=full", "-color_range", "pc", "-pix_fmt", "yuvj420p"]);
+  flat("white-full.mp4", "white", ["-vf", "scale=out_range=full", "-color_range", "pc", "-pix_fmt", "yuvj420p"]);
+  make("hush.mp4", ["-f", "lavfi", "-i", "color=c=gray:s=180x320:d=3:r=30", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-map", "0:v", "-map", "1:a", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // A quiet tone and a loud one: the same picture, the sound 20 dB apart.
+  for (const [name, vol] of [["quiet.mp4", "0.05"], ["loud.mp4", "0.5"]] as const) make(name, ["-f", "lavfi", "-i", "color=c=gray:s=180x320:d=3:r=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-map", "0:v", "-map", "1:a", "-af", `volume=${vol}/0.125`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   const blank = new Uint8Array(made["big.mp4"]);
   const at = Buffer.from(blank).indexOf("mdat");
   blank.fill(0, at + 8);
@@ -92,6 +103,73 @@ describe("reading a video's file", () => {
     // The file is gone when the call returns.
     expect(tempFolders()).toBe(before);
   }, 60_000);
+
+  withFfmpeg("measures how a real picture looks: plain pictures come out as what they are", async () => {
+    const look = async (name: string) => {
+      const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin });
+      if (!r.ok) throw new Error(`${name}: ${r.detail}`);
+      expect(measurements.safeParse(r.data.measurements).success, name).toBe(true);
+      expect([name, r.data.status, r.data.limitations.includes(MEASURE_LIMITS.look)]).toEqual([name, "completed", true]);
+      return r.data.measurements;
+    };
+    const near = (got: number | undefined, want: number, by: number, what: string) => { expect(got, what).toBeGreaterThanOrEqual(want - by); expect(got, what).toBeLessThanOrEqual(want + by); };
+    const [white, black, gray, red, blue, full] = [await look("white.mp4"), await look("black.mp4"), await look("gray.mp4"), await look("red.mp4"), await look("blue.mp4"), await look("white-full.mp4")];
+    // Three seconds at two frames a second.
+    for (const m of [white, black, gray, red, blue, full]) expect(m.lookFrames).toBe(6);
+    near(white.brightness, 1, 0.03, "white is as bright as the range goes");
+    near(black.brightness, 0, 0.03, "black is as dark as it goes");
+    near(gray.brightness, 0.5, 0.05, "grey is in the middle");
+    // The same white kept in the full range is still white, and the same dark grey measures the same in either
+    // range: read as stored, the full-range one would come out near 0.04.
+    near(full.brightness, 1, 0.03, "full-range white");
+    const [dim, dimFull] = [await look("dim.mp4"), await look("dim-full.mp4")];
+    near(dim.brightness, 0.1, 0.02, "dark grey, broadcast range");
+    near(dimFull.brightness, 0.1, 0.02, "dark grey, full range");
+    // No colour in white, black or grey; a flat picture has no contrast.
+    for (const [name, m] of [["white", white], ["black", black], ["gray", gray], ["full", full]] as const) {
+      near(m.saturation, 0, 0.03, `${name} saturation`);
+      near(m.warmth, 0, 0.03, `${name} warmth`);
+      near(m.contrast, 0, 0.03, `${name} contrast`);
+    }
+    // Red is warm, blue is cold, both strongly coloured, and red is the brighter of the two.
+    expect(red.warmth).toBeGreaterThan(0.5);
+    expect(blue.warmth).toBeLessThan(-0.4);
+    expect(red.saturation).toBeGreaterThan(0.8);
+    expect(blue.saturation).toBeGreaterThan(0.8);
+    expect(red.brightness!).toBeGreaterThan(blue.brightness!);
+    // Half red, half blue: between the two, and the light and dark halves do not make "contrast" (that is within a frame).
+    const cut = await look("cut.mp4");
+    expect(cut.lookFrames).toBe(8);
+    expect(cut.warmth!).toBeLessThan(red.warmth!);
+    expect(cut.warmth!).toBeGreaterThan(blue.warmth!);
+    near(cut.brightness, (red.brightness! + blue.brightness!) / 2, 0.03, "half red, half blue");
+    near(cut.contrast, 0, 0.03, "flat frames");
+  }, 120_000);
+
+  withFfmpeg("measures how loud real sound is, and says when there is nothing loud enough to measure", async () => {
+    const read = async (name: string) => { const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin }); if (!r.ok) throw new Error(`${name}: ${r.detail}`); return r.data; };
+    const [quiet, loud, hush, none] = [await read("quiet.mp4"), await read("loud.mp4"), await read("hush.mp4"), await read("silent.mp4")];
+    // A steady tone: 20 dB apart going in, 20 LU apart measured, with next to no range.
+    const [q, l] = [quiet.measurements, loud.measurements];
+    expect(l.loudnessLufs! - q.loudnessLufs!).toBeGreaterThan(19);
+    expect(l.loudnessLufs! - q.loudnessLufs!).toBeLessThan(21);
+    expect(l.loudnessLufs!).toBeGreaterThan(-12);
+    expect(l.loudnessLufs!).toBeLessThan(-3);
+    expect("loudnessRangeLu" in l).toBe(false);
+    expect(l.truePeakDb!).toBeGreaterThan(l.loudnessLufs!);
+    expect(l.truePeakDb!).toBeLessThanOrEqual(1);
+    // A sound track of nothing: the share of silence is all of it, and no loudness is made up for it.
+    expect([hush.measurements.silenceShare, "loudnessLufs" in hush.measurements, hush.limitations.includes(READ_NOTES.tooQuiet), hush.status]).toEqual([1, false, true, "completed"]);
+    // No sound track: nothing asked, nothing said about loudness.
+    expect(["loudnessLufs" in none.measurements, none.limitations.includes(READ_NOTES.tooQuiet), none.limitations.includes(READ_NOTES.loudNotRead)]).toEqual([false, false, false]);
+    // The look pass and the loudness pass stopped at once: each is said, neither is guessed, and the rest stands.
+    const hurried = await readVideoFile(URL_OK, { fetchImpl: serve(made["loud.mp4"]), bin, limits: { lookMs: 1, loudMs: 1 } });
+    if (!hurried.ok) throw new Error(hurried.detail);
+    expect(["brightness" in hurried.data.measurements, "loudnessLufs" in hurried.data.measurements]).toEqual([false, false]);
+    expect(hurried.data.limitations).toEqual(expect.arrayContaining([READ_NOTES.lookStopped, READ_NOTES.loudNotRead]));
+    expect([hurried.data.status, hurried.data.measurements.cuts]).toEqual(["completed", 0]);
+    expect(hurried.data.measurements.silenceShare).toBeLessThan(0.05);
+  }, 120_000);
 
   withFfmpeg("a file with no sound track says so and measures nothing heard", async () => {
     const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["silent.mp4"]), bin });
@@ -244,12 +322,20 @@ describe("reading a video's file", () => {
     const seen: string[][] = [];
     /** A packet list for a picture that ends at `sec` seconds, with its frames stored out of order. */
     const packets = (sec: number) => `#tb 0: 1/1000\n0, -66, 0, 33, 100, 0x1\n0, -33, ${Math.round(sec * 1000) - 33}, 33, 100, 0x2\n0, 0, 33, 33, 100, 0x3\n`;
-    /** A tool that answers the opening of the file, the scan, the packet list and the listen as told. */
-    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; listen?: Step }): Exec => async (_bin, args) => {
+    /** What the look pass prints for frames taken twice a second up to `sec` seconds, each measuring the same. */
+    const frames = (sec: number, v: Partial<Record<"YAVG" | "YLOW" | "YHIGH" | "SATAVG" | "UAVG" | "VAVG", number>> = {}) => {
+      const stats = { YAVG: 125.5, YLOW: 60, YHIGH: 191.4, SATAVG: 28, UAVG: 120, VAVG: 142.4, ...v };
+      return Buffer.from(Array.from({ length: Math.round(sec * 2) }, (_, i) => `frame:${i}    pts:${i}       pts_time:${i / 2}\n${Object.entries(stats).map(([k, x]) => `lavfi.signalstats.${k}=${x}`).join("\n")}\nlavfi.signalstats.YMIN=16\n`).join(""));
+    };
+    const SUMMARY = "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -16.3 LUFS\n    Threshold: -26.3 LUFS\n\n  Loudness range:\n    LRA:         4.2 LU\n    Threshold: -36.3 LUFS\n    LRA low:   -19.0 LUFS\n    LRA high:  -14.8 LUFS\n\n  True peak:\n    Peak:       -1.1 dBFS\n";
+    /** A tool that answers the opening of the file, the scan, the packet list, the look, the listen and the loudness as told. */
+    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; look?: Step; listen?: Step; loud?: Step }): Exec => async (_bin, args) => {
       seen.push(args);
       const step = (s: Step | undefined, d: Step) => ({ out: Buffer.alloc(0), err: "", code: 0, stopped: false, ...d, ...(s ?? {}) });
       if (args.includes("f32le")) return step(o.listen, { out: tone(10) });
       if (args.includes("framecrc")) return step(o.extent, { out: Buffer.from(packets(10)) });
+      if (args.includes("-af")) return step(o.loud, { err: SUMMARY });
+      if (args.some((a) => a.includes("signalstats"))) return step(o.look, { out: frames(10) });
       if (args.includes("-vf")) return step(o.scan, { err: header(o.duration ?? "00:00:10.00") + CUTS });
       // Opening a file with no output to write always ends with a failure code; the header is what counts.
       return step(o.open, { err: header(o.duration ?? "00:00:10.00"), code: 1 });
@@ -299,8 +385,10 @@ describe("reading a video's file", () => {
       expect(new Set(r.limitations).size).toBe(r.limitations.length);
       // The listen is told to stop at the most it may hear, and listens to the first sound stream.
       expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20" && a[a.indexOf("-map") + 1] === "0:a:0")).toBe(true);
-      // The scan and the packet list are both of the picture the size and rate were read from.
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0"]);
+      // The scan, the packet list and the look are all of the picture the size and rate were read from.
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0", "0:0"]);
+      // The loudness is of the same sound stream the listen hears.
+      expect(seen.filter((a) => a.includes("-af")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:a:0"]);
     });
 
     it("a file whose picture is not its first stream is still read as one picture: the one the file lists first", async () => {
@@ -308,7 +396,7 @@ describe("reading a video's file", () => {
       seen.length = 0;
       const r = await ok({ open: { err: second, code: 1 } });
       expect(r.status).toBe("completed");
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2"]);
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2", "0:2"]);
     });
 
     it("a file that will not open in time, or a tool that cannot be run, is said to be that, not 'no picture'", async () => {
@@ -399,6 +487,96 @@ describe("reading a video's file", () => {
       // A video only just longer than can be heard at once is over the limit, not rounded under it.
       const over = await ok({ duration: "00:00:20.40", extent: { out: Buffer.from(packets(20.4)) }, listen: { out: tone(20) } });
       expect(over.limitations).toContain(READ_NOTES.soundTooLong(20));
+    });
+
+    describe("the picture's look and the sound's loudness", () => {
+      const lookKeys = ["brightness", "contrast", "saturation", "warmth", "lookFrames"] as const;
+      const loudKeys = ["loudnessLufs", "truePeakDb"] as const;
+      const has = (m: object, keys: readonly string[]) => keys.filter((k) => k in m).length;
+
+      it("measured over the whole video, they are given with the frames they are an average of, and the reading says what they are", async () => {
+        const r = await ok({});
+        // Against the broadcast range every frame is brought into: luma 16 to 235, colour 16 to 240.
+        expect(r.measurements).toMatchObject({ brightness: 0.5, contrast: 0.6, saturation: 0.25, warmth: 0.1, lookFrames: 20, loudnessLufs: -16.3, truePeakDb: -1.1 });
+        expect("loudnessRangeLu" in r.measurements).toBe(false);
+        expect(r.limitations).toContain(MEASURE_LIMITS.look);
+        expect(r.status).toBe("completed");
+        // A reading that can hold these is the second version of the reader's: rows read by the first have neither.
+        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([2, 2]);
+        // The look is asked for at two frames a second, small, 8 bits deep; an error in decoding ends the pass.
+        const look = seen.filter((a) => a.some((x) => x.includes("signalstats"))).at(-1)!;
+        expect(look[look.indexOf("-vf") + 1]).toBe("fps=2,scale=160:-2:out_range=tv,format=yuv420p,signalstats,metadata=mode=print:file=-");
+        expect(look.includes("-xerror") && look.includes("-an")).toBe(true);
+        const loud = seen.filter((a) => a.includes("-af")).at(-1)!;
+        expect([loud[loud.indexOf("-af") + 1], loud.includes("-xerror"), loud.includes("-vn")]).toEqual(["ebur128=peak=true:framelog=quiet", true, true]);
+      });
+
+      it("the look is not the video's unless the frames reach the end of the picture; it never changes whether the reading is whole", async () => {
+        // Frames to 9.5 s of a 10 s picture reach its end (the last frame stands for the half second after it).
+        expect((await ok({ look: { out: frames(9.5) } })).measurements.lookFrames).toBe(19);
+        for (const [what, look, note] of [
+          ["frames stop a second and a half short", { out: frames(8.5) }, READ_NOTES.lookShort],
+          ["nothing printed", { out: Buffer.alloc(0) }, READ_NOTES.lookNotRead],
+          ["frames with a value missing", { out: Buffer.from(frames(10).toString().replace(/lavfi\.signalstats\.VAVG=[^\n]*\n/g, "")) }, READ_NOTES.lookNotRead],
+          ["ended in an error with every frame printed", { out: frames(10), code: 1 }, READ_NOTES.lookNotRead],
+          ["stopped for time with every frame printed", { out: frames(10), code: null, stopped: true }, READ_NOTES.lookStopped],
+        ] as [string, Step, string][]) {
+          const r = await ok({ look });
+          expect([what, has(r.measurements, lookKeys), r.limitations.includes(note), r.limitations.includes(MEASURE_LIMITS.look)]).toEqual([what, 0, true, false]);
+          // The cuts, the silence and the loudness stand, and the reading is still whole.
+          expect([what, r.status, r.measurements.cuts, r.measurements.loudnessLufs]).toEqual([what, "completed", 2, -16.3]);
+        }
+        // A picture that ends at 4 s of a file that says 10: the frames must reach the picture's end, not the file's.
+        expect(has((await ok({ extent: { out: Buffer.from(packets(4)) }, look: { out: frames(4) } })).measurements, lookKeys)).toBe(5);
+        // Where the picture ends could not be read: the file's stated length is what the frames must reach.
+        expect(has((await ok({ extent: { code: 1 }, look: { out: frames(10) } })).measurements, lookKeys)).toBe(5);
+        const short = await ok({ extent: { code: 1 }, look: { out: frames(6) } });
+        expect([has(short.measurements, lookKeys), short.limitations.includes(READ_NOTES.lookShort)]).toEqual([0, true]);
+        // Neither is known: nothing says the frames cover the video.
+        const unknown = await ok({ duration: "N/A", extent: { code: 1 }, look: { out: frames(10) } });
+        expect([has(unknown.measurements, lookKeys), unknown.limitations.includes(READ_NOTES.lookShort)]).toEqual([0, true]);
+      });
+
+      it("an HDR picture is not measured for its look, and a scan that ran out of time is not followed by another pass over the picture", async () => {
+        for (const said of ["yuv420p10le(tv, bt2020nc/bt2020/smpte2084),", "yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67),"]) {
+          seen.length = 0;
+          const r = await ok({ open: { err: header("00:00:10.00").replace("yuv420p,", said), code: 1 } });
+          expect([has(r.measurements, lookKeys), r.limitations.includes(READ_NOTES.lookHdr), seen.some((a) => a.some((x) => x.includes("signalstats")))], said).toEqual([0, true, false]);
+          expect(r.measurements.cuts).toBe(2);
+        }
+        seen.length = 0;
+        const slow = await ok({ scan: { err: CUTS, code: null, stopped: true } });
+        expect([has(slow.measurements, lookKeys), slow.limitations.includes(READ_NOTES.lookStopped), seen.some((a) => a.some((x) => x.includes("signalstats")))]).toEqual([0, true, false]);
+      });
+
+      it("loudness is given only for sound that covers the video and was loud enough to measure", async () => {
+        // The same conditions as the share of silence: sound that is short, failed, too long or of unknown length gives none, and is not even asked.
+        for (const o of [{ listen: { out: tone(3) } }, { listen: { out: tone(10), code: 1 } }, { duration: "00:00:30.00", extent: { out: Buffer.from(packets(30)) }, listen: { out: tone(20) } }, { duration: "N/A" }] as Parameters<typeof tool>[0][]) {
+          seen.length = 0;
+          const r = await ok(o);
+          expect([has(r.measurements, loudKeys), seen.some((a) => a.includes("-af"))], JSON.stringify({ ...o, listen: undefined })).toEqual([0, false]);
+        }
+        for (const [what, loud, note] of [
+          ["ended in an error with a summary printed", { err: SUMMARY, code: 1 }, READ_NOTES.loudNotRead],
+          ["stopped for time", { err: SUMMARY, code: null, stopped: true }, READ_NOTES.loudNotRead],
+          ["no summary", { err: "TEST nothing here\n" }, READ_NOTES.tooQuiet],
+          ["at the tool's floor", { err: SUMMARY.replace("-16.3 LUFS", "-70.0 LUFS") }, READ_NOTES.tooQuiet],
+        ] as [string, Step, string][]) {
+          const r = await ok({ loud });
+          expect([what, has(r.measurements, loudKeys), r.limitations.includes(note)]).toEqual([what, 0, true]);
+          expect([what, r.status, r.measurements.silenceShare, r.measurements.brightness]).toEqual([what, "completed", 0, 0.5]);
+        }
+        // A peak of nothing keeps the loudness and leaves the peak out.
+        const bare = await ok({ loud: { err: SUMMARY.replace("-1.1 dBFS", "-inf dBFS") } });
+        expect([bare.measurements.loudnessLufs, "truePeakDb" in bare.measurements]).toEqual([-16.3, false]);
+      });
+
+      it("a file with no sound track is asked nothing about its sound", async () => {
+        seen.length = 0;
+        const silent = header("00:00:10.00").split("\n").filter((l) => !/Audio:/.test(l)).join("\n");
+        const r = await ok({ open: { err: silent, code: 1 } });
+        expect([has(r.measurements, loudKeys), seen.some((a) => a.includes("-af") || a.includes("f32le")), r.limitations.includes(READ_NOTES.noSound), r.measurements.brightness]).toEqual([0, false, true, 0.5]);
+      });
     });
   });
 

@@ -130,6 +130,79 @@ describe("a video's measured numbers", () => {
   });
 });
 
+describe("the picture's look and the sound's loudness", () => {
+  const base = { durationSec: 10, cutTimes: [3], hasAudio: true, silenceShare: 0.2 };
+  const look = { frames: 20, brightness: 0.4567, contrast: 0.611, saturation: 0.2549, warmth: -0.1051 };
+
+  it("a look is kept to two places with the frames it is the average of, and the reading says what the numbers are", () => {
+    const { measurements: m, limitations } = measurementsFrom({ ...base, look });
+    expect(m).toMatchObject({ brightness: 0.46, contrast: 0.61, saturation: 0.25, warmth: -0.11, lookFrames: 20 });
+    expect(limitations).toContain(MEASURE_LIMITS.look);
+    expect(measurements.safeParse(m).success).toBe(true);
+    // Not measured: absent, with no word about it, never zero.
+    for (const none of [{ ...base }, { ...base, look: null }]) {
+      const out = measurementsFrom(none);
+      expect(["brightness", "contrast", "saturation", "warmth", "lookFrames"].some((k) => k in out.measurements)).toBe(false);
+      expect(out.limitations).not.toContain(MEASURE_LIMITS.look);
+    }
+    // A black, grey, flat picture measures as zero, and zero is kept: it is a measurement, not "nothing measured".
+    expect(measurementsFrom({ ...base, look: { frames: 4, brightness: 0, contrast: 0, saturation: 0, warmth: 0 } }).measurements).toMatchObject({ brightness: 0, contrast: 0, saturation: 0, warmth: 0, lookFrames: 4 });
+    // The look does not need sound, and is kept for a file with none.
+    expect(measurementsFrom({ durationSec: 10, cutTimes: [], hasAudio: false, look }).measurements.brightness).toBe(0.46);
+  });
+
+  it("a look with any number outside what it can mean is left out whole, with the reason, and the rest is kept", () => {
+    for (const bad of [{ brightness: 1.2 }, { brightness: Number.NaN }, { contrast: -0.1 }, { saturation: 2 }, { warmth: 1.5 }, { warmth: -1.5 }, { warmth: Number.NEGATIVE_INFINITY }, { frames: 0 }, { frames: 2.5 }, { frames: 100_001 }]) {
+      const { measurements: m, limitations } = measurementsFrom({ ...base, look: { ...look, ...bad } });
+      expect(["brightness", "contrast", "saturation", "warmth", "lookFrames"].some((k) => k in m), JSON.stringify(bad)).toBe(false);
+      expect(limitations, JSON.stringify(bad)).toContain(MEASURE_LIMITS.odd("picture"));
+      expect(limitations).not.toContain(MEASURE_LIMITS.look);
+      expect(m).toMatchObject({ cuts: 1, silenceShare: 0.2 });
+      expect(limitations).not.toContain(MEASURE_LIMITS.unrecorded);
+    }
+  });
+
+  it("loudness is kept to a tenth, with its peak when there is one; a file with no sound has none", () => {
+    expect(measurementsFrom({ ...base, loudness: { lufs: -16.34, peakDb: -1.06 } }).measurements).toMatchObject({ loudnessLufs: -16.3, truePeakDb: -1.1 });
+    const noPeak = measurementsFrom({ ...base, loudness: { lufs: -16.34, peakDb: null } }).measurements;
+    expect([noPeak.loudnessLufs, "truePeakDb" in noPeak]).toEqual([-16.3, false]);
+    // A peak above full scale is real (it is a true peak) and kept; one outside what is recorded is left out alone.
+    expect(measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: 0.4 } }).measurements).toMatchObject({ loudnessLufs: -6, truePeakDb: 0.4 });
+    const oddPeak = measurementsFrom({ ...base, loudness: { lufs: -6, peakDb: 40 } }).measurements;
+    expect([oddPeak.loudnessLufs, "truePeakDb" in oddPeak]).toEqual([-6, false]);
+    // A loudness outside what is recorded takes its peak with it and says so.
+    for (const lufs of [-70.5, 6, Number.POSITIVE_INFINITY]) {
+      const out = measurementsFrom({ ...base, loudness: { lufs, peakDb: -1 } });
+      expect(["loudnessLufs" in out.measurements, "truePeakDb" in out.measurements], String(lufs)).toEqual([false, false]);
+      if (Number.isFinite(lufs)) expect(out.limitations).toContain(MEASURE_LIMITS.odd("loudness"));
+      expect(measurements.safeParse(out.measurements).success).toBe(true);
+    }
+    for (const silent of [{ ...base, hasAudio: false, silenceShare: undefined, loudness: { lufs: -16, peakDb: -1 } }]) {
+      const m = measurementsFrom(silent).measurements;
+      expect("loudnessLufs" in m || "truePeakDb" in m).toBe(false);
+    }
+    // Not measured: absent.
+    expect("loudnessLufs" in measurementsFrom({ ...base, loudness: null }).measurements).toBe(false);
+  });
+
+  it("neither is part of what makes a reading whole", () => {
+    const m = measurementsFrom({ ...base }).measurements;
+    expect([wholeReading(m), "brightness" in m, "loudnessLufs" in m]).toEqual([true, false, false]);
+    expect(wholeReading(measurementsFrom({ ...base, look, loudness: { lufs: -16, peakDb: -1 } }).measurements)).toBe(true);
+    // And having them does not make a partial reading whole.
+    expect(wholeReading(measurementsFrom({ durationSec: 10, cutTimes: [3], scanSec: 4, hasAudio: true, silenceShare: 0.2, look, loudness: { lufs: -16, peakDb: -1 } }).measurements)).toBe(false);
+  });
+
+  it("whatever it is handed for them, the result fits what the store accepts", () => {
+    const odd = [Number.NaN, Number.POSITIVE_INFINITY, -71, -70, -1.5, -1, 0, 0.5, 1, 1.01, 5, 6, 10, 11, 1e9];
+    for (const a of odd) for (const b of odd) {
+      const out = measurementsFrom({ ...base, look: { frames: Math.round(Number.isFinite(b) ? b : 3), brightness: a, contrast: b, saturation: a, warmth: b }, loudness: { lufs: a, peakDb: b } });
+      expect(measurements.safeParse(out.measurements).success, JSON.stringify([a, b])).toBe(true);
+      expect(out.limitations).not.toContain(MEASURE_LIMITS.unrecorded);
+    }
+  });
+});
+
 describe("a whole reading", () => {
   const whole = { durationSec: 10, cutTimes: [3], cuts: 1, avgShotSec: 5, medianShotSec: 5, openingShotSec: 3, hasAudio: true, silenceShare: 0.2 };
   it("holds the cuts and shot lengths to the end of the file and, unless there is no sound, the share of silence", () => {

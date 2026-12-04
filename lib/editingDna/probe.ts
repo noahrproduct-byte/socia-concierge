@@ -17,9 +17,11 @@ export type FileProbe = {
   /** null when the log has no input section at all, so nothing is known. */
   hasVideo: boolean | null;
   hasAudio: boolean | null;
+  /** The picture's stream says it is HDR (PQ or HLG). Its values do not mean what an ordinary picture's do. */
+  hdr: boolean;
 };
 
-const EMPTY: FileProbe = { formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null };
+const EMPTY: FileProbe = { formats: [], videoIndex: null, durationSec: null, width: null, height: null, fps: null, hasVideo: null, hasAudio: null, hdr: false };
 
 export function probeFrom(log: string): FileProbe {
   const start = log.search(/^Input #0,/m);
@@ -36,7 +38,15 @@ export function probeFrom(log: string): FileProbe {
   const at = lines.findIndex((l) => /^\s*Stream #\d+:\d+.*: Video:/.test(l) && !/attached pic/.test(l));
   let width: number | null = null, height: number | null = null, fps: number | null = null;
   let videoIndex: number | null = null;
+  let hdr = false;
   if (at >= 0) {
+    // "yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive)": the pixel format, then what the stream says of its
+    // range and colour. PQ (smpte2084) and HLG (arib-std-b67) are the two HDR kinds.
+    const pix = lines[at].match(/: Video: [^,]+,\s*[a-z0-9]+\(([^)]*)\)/);
+    if (pix) {
+      const said = pix[1].split(/[,/]\s*|\s+/);
+      hdr = said.includes("smpte2084") || said.includes("arib-std-b67");
+    }
     const index = lines[at].match(/^\s*Stream #\d+:(\d+)/);
     if (index) videoIndex = Number(index[1]);
     const size = lines[at].match(/,\s*(\d{2,5})x(\d{2,5})(?=[\s,\[]|$)/);
@@ -57,6 +67,7 @@ export function probeFrom(log: string): FileProbe {
     width, height, fps,
     hasVideo: at >= 0,
     hasAudio: lines.some((l) => /^\s*Stream #\d+:\d+.*: Audio:/.test(l)),
+    hdr,
   };
 }
 
