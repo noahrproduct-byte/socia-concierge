@@ -70,6 +70,7 @@ export const MIGRATIONS = [
   "editing-knowledge-seed.sql",
   "editing-knowledge-rollout.sql",
   "editing-dna.sql",
+  "editing-dna-feedback.sql",
 ];
 
 const SUPABASE_STANDIN = `

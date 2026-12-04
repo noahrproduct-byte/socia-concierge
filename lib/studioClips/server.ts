@@ -501,8 +501,15 @@ export async function clipBuild(client: Supa, args: { ownerId: string; wsId: str
   return rowToBuild(data as BuildRow, rows);
 }
 
-/** A person's edit, re-validated and saved; the guide is re-rendered from the same EDL. */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl): Promise<StudioBuild> {
+/** What a save changed, for whoever wants to keep a record of it: the cut before (none, for a row that held no cut), the cut as saved, the time it was saved with, and which cut it is. */
+export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRound: number; cutBy: "socia" | "person" };
+
+/**
+ * An edited cut, re-validated and saved; the guide is re-rendered from the same EDL. Not every caller is a person:
+ * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
+ * is awaited, and whatever it throws is ignored: the save has happened.
+ */
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   const rows = await clipRows(client, row.project_id);
@@ -523,8 +530,13 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
-  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: now() }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  const savedAt = now();
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: savedAt }).eq("id", buildId).eq("user_id", ownerId), wsId);
   if (error) throw error;
+  if (onSaved) {
+    try { await onSaved({ before: row.edl ?? null, after: edl, savedAt, cutRound: row.regenerations ?? 0, cutBy: isOwnCutIdx(row.opportunity_idx) ? "person" : "socia" }); }
+    catch (e) { console.error("[studio] the save's follow-up failed; the cut is saved:", e instanceof Error ? e.message : e); }
+  }
   return rowToBuild({ ...row, edl, edl_history: history, guide, caption: edl.caption || null }, rows);
 }
 

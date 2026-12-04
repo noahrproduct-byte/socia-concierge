@@ -8,6 +8,9 @@ import type { Edl } from "@/lib/studioClips/types";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
 import { handOverCut } from "@/lib/studioClips/cutMeter";
+import { createServiceClient } from "@/lib/supabase/service";
+import { handKinds } from "@/lib/editingDna/feedback";
+import { noteEdit } from "@/lib/editingDna/feedbackStore";
 
 export const runtime = "nodejs";
 
@@ -52,7 +55,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
@@ -61,7 +64,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (denied) return denied;
     const handed = await handOverCut(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { id, opportunity_idx: manual ? -1 : 0 });
     if (!handed.ok) return handed.res;
-    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl);
+    // What a person changed by hand in the editor is kept as evidence for the brand's editing style
+    // (lib/editingDna/feedbackStore.ts), only on an account Personal Editing DNA is switched on for. Many things save a
+    // cut through this route, most of them SOCIA's own steps; only a save that names things changed by hand (`byHand`,
+    // a list of the kinds in lib/editingDna/feedback.ts, which the video editor alone sends) is handed to the recorder,
+    // and only those things are recorded. It never fails or changes the save, makes no server access with the
+    // server's setting off, and keeps the save waiting 1.5 seconds at most.
+    const kinds = handKinds(body.byHand);
+    const build = await saveBuildEdl(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, body.edl, kinds.length
+      ? (saved) => noteEdit(() => createServiceClient(), { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, kinds, ...saved })
+      : undefined);
     return NextResponse.json(build);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
