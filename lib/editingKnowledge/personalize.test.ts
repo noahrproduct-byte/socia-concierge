@@ -188,3 +188,40 @@ describe("the saved caption edge", () => {
     expect(personalizeNote(p.changes)).toBe("SOCIA used the editing choices confirmed for this brand: caption edge Outline; the soft shadow removed from the text lines (text background None).");
   });
 });
+
+describe("a rejection sets nothing", () => {
+  const outline = { color: "#000000", widthFrac: 0.1 };
+  const noBackground = () => pref(WS_A, { ...stated, category: "typography", name: "TEST no text background", value: { typography: { background: { kind: "none" } } } });
+  const observedOutline = () => pref(WS_A, { kind: "observed", confidence: "high", category: "typography", name: "TEST outline seen", value: { typography: { outline } }, source: "TEST scan", observations: 9, isSynthetic: true });
+  const rejectedOutline = () => pref(WS_A, { ...stated, kind: "rejected", category: "typography", name: "TEST no outline", value: { typography: { outline } } });
+  const boxOf = async (prefs: ReturnType<typeof pref>[]) => {
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
+    const p = personalizeEdl(cut({ ...DEFAULT_STYLE, textBox: "dark" }), pkg);
+    return { box: p.edl.style!.textBox, p, pkg };
+  };
+
+  it("an outline the customer rejected is not read as an outline they confirmed: 'no text background' stays the soft shadow", async () => {
+    // What the customer stated outright does turn the outline on.
+    expect((await boxOf([noBackground(), pref(WS_A, { ...stated, category: "typography", name: "TEST outline stated", value: { typography: { outline } } })])).box).toBe("outline");
+    expect((await boxOf([noBackground()])).box).toBe("none");
+    expect((await boxOf([noBackground(), observedOutline()])).box).toBe("none");
+    // The rejection strikes the observed outline and is all that is left at the path. It is not an outline to use.
+    const struck = await boxOf([noBackground(), observedOutline(), rejectedOutline()]);
+    expect(struck.pkg.decisions.find((d) => d.path === "typography.outline")!.winner).toMatchObject({ rank: "confirmed_preference", value: { avoid: outline } });
+    expect(struck.box).toBe("none");
+    expect(struck.p.changes.map((c) => [c.path, c.to])).toEqual([["typography.background", "none"]]);
+    expect(struck.p.skipped.filter((s) => s.path === "typography.outline").map((s) => s.reason)).toEqual(["The customer rejected this, so nothing is set from it; the model is told to avoid it."]);
+    expect((await boxOf([noBackground(), rejectedOutline()])).box).toBe("none");
+  });
+
+  it("a rejected value at a path a rule sets is skipped with that reason, not handed to the rule as a value", async () => {
+    const font = { category: "serif" as const, weight: 700, match: "exact" as const, supportedFontId: "playfair" as const };
+    const prefs = [
+      pref(WS_A, { kind: "observed", confidence: "high", category: "typography", name: "TEST serif seen", value: { typography: { font } }, source: "TEST scan", observations: 9, isSynthetic: true }),
+      pref(WS_A, { ...stated, kind: "rejected", category: "typography", name: "TEST no serif", value: { typography: { font } } }),
+    ];
+    const { p } = await boxOf(prefs);
+    expect(p.changes).toEqual([]);
+    expect(p.skipped.map((s) => [s.path, s.reason])).toEqual([["typography.font", "The customer rejected this, so nothing is set from it; the model is told to avoid it."]]);
+  });
+});

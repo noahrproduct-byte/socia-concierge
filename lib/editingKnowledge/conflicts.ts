@@ -120,6 +120,16 @@ const setPath = (s: Record<string, Record<string, unknown>>, path: string, value
   (s[section] ??= {})[leaf] = value;
 };
 
+const REJECTED_RULE = "The customer rejected this value.";
+/**
+ * Whether a path was decided by a rejection: every source that spoke to it had the value the customer rejected, so
+ * the winner is the rejection itself and its value is `{ avoid: <what was rejected> }`, never a value to use. Pure.
+ */
+export function decidedByRejection(d: Pick<StyleDecision, "winner" | "rule">): boolean {
+  const v = d.winner.value;
+  return isObj(v) && Object.keys(v).length === 1 && "avoid" in v && d.rule.endsWith(REJECTED_RULE);
+}
+
 /**
  * Resolves every style path any candidate speaks to. Pure: the same inputs
  * always give the same decisions.
@@ -161,7 +171,7 @@ export function resolveConflicts(candidates: Candidate[], rejections: Rejection[
       const r = rej.find((y) => list.some((x) => struck.get(x.c) === y.r))!;
       decisions.push({
         path, winner: { rank: r.r.rank, provenance: r.r.provenance, value: { avoid: r.value } }, losers: list.map(loser),
-        rule: `${RANK_RULE[r.r.rank]} The customer rejected this value.`,
+        rule: `${RANK_RULE[r.r.rank]} ${REJECTED_RULE}`,
         why: `The customer rejected ${JSON.stringify(r.value)} for ${path} (${r.r.label}), so ${list.map((x) => x.c.label).join(", ")} is not used.`,
       });
       continue;

@@ -560,6 +560,24 @@ That is how Phase 2 was built, and this change does not touch it.
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
 font that is not one of the editor's), and says so on the cut.
 
+These marks are of a path. A rule sets a cut only from a preference the customer stated or confirmed, for the
+brand or for one project (`personalize.ts`), so the mark of one preference or one pattern also depends on who
+holds the value (`supportFor`):
+
+- At a path with a rule, what SOCIA observed or inferred, what the customer rejected and a measured pattern are
+  marked editor only, each with its own reason in words.
+- One project's instruction keeps the path's mark and says, at every path, that it is that project's only: "set
+  on that project's cuts only" where a rule sets the path, "read for that project's cuts only" elsewhere.
+- Otherwise the mark is the path's own.
+
+A rejection sets nothing. On a cut it applies to (one made for a format or platform decides a path only on
+cuts known to be for it: `README.md`, the format filters), the editing model is told to avoid the value, and a source of the same or lower priority that says the
+same thing is not used. The second review of this part found one case where that was false in Phase 2's rules:
+with "no text background" stated, an outline the customer had rejected was read as an outline they had confirmed
+whenever the rejection was all that was left at the path, and the outline was switched on. Fixed here in
+`personalize.ts`: a path decided by a rejection (`conflicts.ts` `decidedByRejection`) is never read as a value
+and is skipped with its own reason. A test holds this at every path a rule sets or reads.
+
 Editor only and not recorded are not personalisation. A preference at either mark can reach the editing model as
 knowledge; no editor setting is made from it. The brief's words: "Do not treat adding a brand description to a
 model prompt as completed personalization."
@@ -690,10 +708,66 @@ Not done here: a kind's patterns are not preferences and are tied to no format o
 fixed formats and a brand's own kinds are still two different lists); no route or screen shows them; a customer
 cannot yet set or correct a video's kind.
 
+## Seeing a brand's profile
+
+`GET app/api/editing-dna/profile` gives the brand's owner or an Admin the profile as a screen would show it
+(`lib/editingDna/profileView.ts`). It only reads: nothing is written, no file is fetched and no model is called.
+No screen calls it yet.
+
+Who may ask is decided in one place for every Personal Editing DNA route (`lib/editingDna/routeGate.ts`), in this
+order: not signed in, 401; signed in on an account the switch is off for, 404 "Not found." whatever the role,
+before any Personal Editing DNA table is read (the 404 is the route's own JSON, not the app's page for an address
+that does not exist, so the two can be told apart); switched on and a Member, 403, before anything of the profile
+is read. The brand is the one the server resolved for the person; nothing in a request can
+name another owner or brand. On production today the answer is 401 or 404 for everyone.
+
+What is shown:
+
+- How the study stands (the run's own view) and when the customer confirmed the profile, if they have. When a
+  study ended is the run's `finishedAt` and nowhere else. It is empty while a study is under way, including a
+  second study of a brand studied before: a new run clears the earlier end time, and the earlier study's videos
+  and patterns stay shown, so a screen reads "a study is under way" from the run and never "not studied yet" from
+  an empty time.
+- Five counts of the video rows shown, each row once: the brand's own, references, read (in whole or in part,
+  own and reference alike, taken out or not; a row read by an older reader is not counted), taken out, and
+  counted. Only "counted" says how much evidence the patterns rest on: the brand's own videos, read, not taken
+  out, each file once.
+- Every video row of the brand, newest first: whose it is (the brand's own, or a reference the customer picked),
+  how far SOCIA got with it, whether the customer took it out, its kind and on whose word, why the sample took it,
+  its length, and what could not be read or measured, in words.
+- The patterns in the brand's own videos, as a whole and by kind, each marked observed, with its count, the videos
+  that agree and differ, and what the editor does with that part of a profile today. A pattern is never marked
+  as set by rule: it is not a preference and reaches no cut.
+- The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
+  customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
+  editor does with each part of it today as that preference: only what the customer stated, for the brand or for one project, is marked as set by
+  rule, and one project's instruction says it is set on that project's cuts only.
+
+What is left out: what a run cost, who owns a row, who took a video out, a file's fingerprint, row versions, a
+post's numbers, which project a one-project instruction belongs to, and where a piece of evidence points inside
+SOCIA.
+
+Known limits of the view and its route:
+
+- It holds codes as well as words. Why the sample took a video, what SOCIA had of it, a preference's value and a
+  pattern's numbers are the stored ones; only a video's state has a label. The screen has to word the rest.
+- A brand with more than 10,000 video rows is not shown in part: the route answers 422 and does not say to try
+  again. Any other failed load is 502 with a fixed sentence; the reason goes to the server log only.
+- The brand's preferences are read in one query without paging (Phase 2's `listPreferences`), so a brand with
+  more preferences than the database returns in one answer would be shown short with nothing saying so. Not
+  changed here.
+- Loading is limited to 600 an hour for each person, counted after the gate.
+- Not reachable today: if the earliest post of a file were unread while a later post of it was read, a pattern
+  would name the unread row as its evidence. No writer makes such a pair.
+
+Not done here: no screen; nothing can be confirmed, rejected, changed, added, taken out or reset through a route
+yet; visual previews; a single preference's history.
+
 ## Not built yet
 
 A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
 anything but length and pace, preferences by kind of video (only the patterns by kind exist), the routes for
-confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
+confirming, rejecting and changing preferences (the two routes so far start a run, show how it stands and show the
+profile), the
 My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

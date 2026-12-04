@@ -1,0 +1,162 @@
+// What a person is shown of their brand's editing profile (brief section 21,
+// "My Editing Style"): how the study stands, the videos that were studied,
+// what they have in common with the evidence for it, and the preferences the
+// brand holds. Pure: it puts stored rows into the shape a screen reads. It
+// adds no number and no judgement of its own, and it leaves out what is
+// SOCIA's own business or nobody's to see: what a run cost, who owns a row,
+// a file's fingerprint, row versions.
+//
+// Three things are kept visibly apart, because they are not equally certain
+// (brief sections 8, 19 and 20):
+//   - a pattern: what SOCIA measured across the brand's own videos. Status
+//     "observed". It is not a preference and reaches no cut.
+//   - a preference the customer stated or confirmed (Phase 2 kinds explicit
+//     and temporary), and one they rejected.
+//   - a preference SOCIA holds as observed or inferred from elsewhere.
+// Every pattern and every preference carries what the editor does with it
+// today (./support.ts), as that pattern or that preference: a rule sets a
+// cut only from what the customer stated or confirmed, so what SOCIA
+// observed or inferred, what the customer rejected, and a pattern are never
+// marked as set by rule, and one project's instruction says it is that
+// project's only.
+//
+// The view holds codes as well as words: why the sample took a video
+// (reasons), what SOCIA had of it (access), a preference's value and a
+// pattern's numbers are the stored ones. A screen words them.
+
+import type { Preference } from "@/lib/editingKnowledge/types";
+import { leaves } from "@/lib/editingKnowledge/conflicts";
+import { patternsByKind } from "./kindPatterns";
+import type { ObservedPattern } from "./patterns";
+import { runView, type RunView } from "./runView";
+import { supportFor, supportOf, type SupportMark } from "./support";
+import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
+
+/** How far SOCIA got with one video, in the words a person reads. */
+export const VIDEO_STATES = {
+  read: "Read",
+  read_in_part: "Read in part",
+  waiting: "Waiting to be read",
+  could_not_be_read: "Could not be read",
+  no_file: "No file SOCIA may read",
+  out_of_date: "Read by an older reader",
+} as const;
+export type VideoState = keyof typeof VIDEO_STATES;
+
+const STATE_OF: Record<DnaVideo["analysisStatus"], VideoState> = {
+  completed: "read", partial: "read_in_part", pending: "waiting", processing: "waiting", failed: "could_not_be_read", unavailable: "no_file", outdated: "out_of_date",
+};
+
+export type VideoView = {
+  id: string;
+  label: string | null;
+  platform: DnaVideo["platform"];
+  permalink: string | null;
+  publishedAt: string | null;
+  /** own: the brand's published work. reference: an example the customer picked; never counted as what the brand does. */
+  whose: "own" | "reference";
+  state: VideoState;
+  stateLabel: string;
+  /** SOCIA had the picture, or only what the platform publishes about the post. */
+  access: DnaVideo["access"];
+  /** The customer took it out of the profile. */
+  excluded: boolean;
+  /** The kind of video, and on whose word: the customer's, or SOCIA's grouping (a suggestion). */
+  kind: { name: string; by: "you" | "socia" } | null;
+  /** Why the sample took it. */
+  reasons: SampleReason[];
+  lengthSec: number | null;
+  /** What could not be measured or read, in words. */
+  notes: string[];
+};
+
+export type PatternView = ObservedPattern & { support: SupportMark };
+export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
+
+export type PreferenceView = {
+  id: string;
+  category: Preference["category"];
+  name: string;
+  /** stated: the customer said or confirmed it. rejected: the customer does not want it. observed and inferred: SOCIA's, not confirmed. */
+  standing: "stated" | "rejected" | "observed" | "inferred" | "this_project_only";
+  value: Preference["value"];
+  formats: Preference["formats"];
+  platforms: Preference["platforms"];
+  source: string;
+  confidence: Preference["confidence"];
+  /** Why it is held: what kind of support each piece is and what it says. Where a piece points inside SOCIA (a file, an entry) is not shown. */
+  evidence: { kind: Preference["evidence"][number]["kind"]; source: string; note: string; observedAt: string | null }[];
+  updatedAt: string;
+  /** What the editor does with each part of it today. */
+  support: SupportMark[];
+};
+
+export type ProfileView = {
+  /** How the study stands. When it ended is run.finishedAt, which is empty while a study is under way: a new study clears the time the one before it ended. */
+  run: RunView;
+  /** When the customer confirmed the profile; null until they do. Until then nothing of it governs a cut. */
+  confirmedAt: string | null;
+  videos: VideoView[];
+  /**
+   * Counts of the rows in `videos`, each row once (a file posted twice is two rows):
+   *   own         rows of the brand's own work
+   *   references  rows the customer picked as examples
+   *   read        rows read in whole or in part, the brand's own and references alike, taken out or not.
+   *               A row read by an older reader is not counted.
+   *   excluded    rows the customer took out
+   *   counted     the videos the patterns rest on: the brand's own, read, not taken out, each file once.
+   *               This is the only one of the five that says how much evidence there is.
+   */
+  counts: { own: number; references: number; read: number; excluded: number; counted: number };
+  patterns: { all: PatternView[]; kinds: KindView[]; notes: string[] };
+  preferences: PreferenceView[];
+};
+
+const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
+
+const withSupport = (p: ObservedPattern): PatternView => ({ ...p, support: supportFor(p.path, "pattern") });
+
+function videoView(v: DnaVideo): VideoView {
+  const state = STATE_OF[v.analysisStatus];
+  return {
+    id: v.id, label: v.label, platform: v.platform, permalink: v.permalink, publishedAt: v.publishedAt,
+    whose: isReference(v.origin) ? "reference" : "own",
+    state, stateLabel: VIDEO_STATES[state], access: v.access,
+    excluded: v.excludedAt != null,
+    kind: v.format && v.formatBasis !== "unknown" ? { name: v.format, by: v.formatBasis === "customer" ? "you" : "socia" } : null,
+    reasons: v.sampleReasons,
+    lengthSec: v.measurements.durationSec ?? null,
+    notes: v.limitations,
+  };
+}
+
+/** The view of one brand's profile from its stored rows. Pure; never throws. */
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[]): ProfileView {
+  const found = patternsByKind(videos);
+  const views = videos.map(videoView);
+  // Newest first, undated last, in one fixed order.
+  views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
+  return {
+    run: runView(profile),
+    confirmedAt: profile?.confirmedAt ?? null,
+    videos: views,
+    counts: {
+      own: views.filter((v) => v.whose === "own").length,
+      references: views.filter((v) => v.whose === "reference").length,
+      read: views.filter((v) => v.state === "read" || v.state === "read_in_part").length,
+      excluded: views.filter((v) => v.excluded).length,
+      counted: found.all.videos,
+    },
+    patterns: {
+      all: found.all.patterns.map(withSupport),
+      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map(withSupport), notes: k.notes })),
+      notes: [...found.all.notes, ...found.notes],
+    },
+    preferences: preferences.filter((p) => p.status === "active").map((p) => ({
+      id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
+      source: p.source, confidence: p.confidence, updatedAt: p.updatedAt,
+      evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
+      support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+    })),
+  };
+}

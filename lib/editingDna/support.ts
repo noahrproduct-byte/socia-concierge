@@ -10,16 +10,20 @@
 //   - lib/editingKnowledge/conflicts.ts blockedPath: the paths the editor
 //     cannot do, where nothing wins;
 //   - lib/editingKnowledge/capabilities.ts: the capability map those two read.
-// A mark is about the path, not about one value: a rule can still skip a
-// value the editor has no setting for (a font that is not one of the
-// editor's), and says so on the cut.
+// A mark from supportOfPath is about the path, not about one value: a rule
+// can still skip a value the editor has no setting for (a font that is not
+// one of the editor's), and says so on the cut. Nor is it about who holds the
+// value: a rule sets a cut only from what the customer stated or confirmed
+// (personalize.ts APPLIED_RANKS, confidence "confirmed"). supportFor is the
+// mark for one holder: a preference of one standing, or a measured pattern.
 //
 // The four levels, kept apart because they are not the same thing (Noah's
 // brief, section 23: "Do not treat adding a brand description to a model
 // prompt as completed personalization"):
 //   set_by_rule   a rule sets an editor field from it
 //   editor_only   the editor has the operation, in whole or in part, and no
-//                 rule sets it from a preference
+//                 rule sets it: none exists for the path, or (supportFor) the
+//                 holder is not one a rule sets a cut from
 //   unsupported   the editor does not have the operation; it is stored and
 //                 nothing applies it
 //   not_recorded  the capability map names no operation for it, so SOCIA
@@ -78,9 +82,40 @@ export function supportOfPath(path: string): SupportMark {
   return { path, level: "editor_only", capability: id, status: c.status, says: `${can} ${NO_RULE}` };
 }
 
-/** One mark for each path a style speaks to, in path order. Pure. */
-export function supportOf(style: StyleSpec | null | undefined): SupportMark[] {
-  return Array.from(leaves(style).keys()).sort().map(supportOfPath);
+/**
+ * Who holds a value: a preference by its standing (what the customer stated; one project's instruction; what the
+ * customer rejected; what SOCIA observed or inferred), or a pattern SOCIA measured, which is no preference at all.
+ */
+export type Holder = "stated" | "this_project_only" | "rejected" | "observed" | "inferred" | "pattern";
+
+const ONLY_FROM_STATED = "A rule sets this on a cut only from a preference the customer stated or confirmed.";
+const NOT_SET_FROM: Record<Exclude<Holder, "stated" | "this_project_only">, string> = {
+  observed: "This one is what SOCIA observed and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.",
+  inferred: "This one is what SOCIA inferred and the customer has not confirmed, so no rule sets it. It can reach the editing model as knowledge, which is not the same as setting it.",
+  rejected: "This one is a rejection, so nothing is set from it. On a cut it applies to, the editing model is told to avoid it, and a source of the same or lower priority that says the same thing is not used.",
+  pattern: "This is a pattern SOCIA measured, not a preference, so no rule sets it and it reaches no cut.",
+};
+export const ONE_PROJECT_ONLY = "This one is an instruction for one project, so it is set on that project's cuts only.";
+/** The same limit, at a path no rule sets. */
+export const ONE_PROJECT_READ = "This one is an instruction for one project, so it is read for that project's cuts only.";
+
+/**
+ * The mark for one style path as one holder holds it. Pure. Where the path has a rule: a rule runs from what the
+ * customer stated or confirmed, for the brand or for one project, and from nothing else, so a value held any other
+ * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
+ * Otherwise the mark is the path's own.
+ */
+export function supportFor(path: string, holder: Holder): SupportMark {
+  const m = supportOfPath(path);
+  if (holder === "stated") return m;
+  if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
+  if (m.level !== "set_by_rule") return m;
+  return { ...m, level: "editor_only", says: `${ONLY_FROM_STATED} ${NOT_SET_FROM[holder]}` };
+}
+
+/** One mark for each path a style speaks to, in path order. With a holder, the marks are that holder's. Pure. */
+export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated"): SupportMark[] {
+  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder));
 }
 
 /** How many of the marks are at each level. Pure. */
