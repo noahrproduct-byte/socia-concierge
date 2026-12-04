@@ -8,7 +8,7 @@
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
-import { patternsByKind, type PatternsByKind } from "./kindPatterns";
+import { kindName, patternsByKind, type PatternsByKind } from "./kindPatterns";
 import { patternsOf, type BrandPatterns } from "./patterns";
 import { wholeReading } from "./measure";
 import {
@@ -312,8 +312,9 @@ export type SavedVideo = DnaVideo & {
  * Saves one studied video: creates it, or updates the row the brand already
  * has for that origin and post. Every post keeps its own row, whatever file it
  * holds, so a save never refuses, redirects or rewrites another row.
- * Kept across saves: an exclusion the customer made, and a fingerprint already
- * stored (a later save that does not know the file never erases it).
+ * Kept across saves: an exclusion the customer made, a kind the customer set,
+ * their favourite and added marks, and a fingerprint already stored (a later
+ * save that does not know the file never erases it).
  * Two saves of the same post arriving together are one row: the write is an
  * upsert on the brand, the origin and the post.
  */
@@ -327,8 +328,14 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   const found = await scope().eq("origin", v.origin).eq("source_ref", v.sourceRef).maybeSingle();
   if (found.error) return dbError(found.error);
   const fingerprint = v.fingerprint ?? found.data?.fingerprint ?? null;
+  // What the customer marked on the row stays theirs: a kind they set, and their favourite and added marks. A save
+  // carries what SOCIA knows about the post; it is not the customer speaking, so it neither sets nor clears these.
+  const had = found.data ? toVideo(found.data) : null;
+  const kind = had?.formatBasis === "customer" ? { format: had.format, formatBasis: "customer" as const } : v.formatBasis === "customer" ? null : { format: v.format, formatBasis: v.formatBasis };
+  if (!kind) return fail("invalid", KIND_IS_THE_CUSTOMERS_TO_SET);
+  const sampleReasons = Array.from(new Set([...(had?.sampleReasons.filter(isCustomerMark) ?? []), ...v.sampleReasons.filter((r) => !isCustomerMark(r) || had?.sampleReasons.includes(r))]));
   const { data, error } = await ctx.client.from("editing_dna_videos")
-    .upsert({ ...videoRow(v), fingerprint, user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
+    .upsert({ ...videoRow({ ...v, ...kind, sampleReasons }), fingerprint, user_id: b.owner, workspace_id: b.ws }, { onConflict: "workspace_id,origin,source_ref" }).select(VIDEO_COLS).single();
   if (error || !data) return dbError(error);
   const saved = toVideo(data);
   let same = { sameClass: [] as string[], otherClass: [] as string[] };
@@ -340,6 +347,8 @@ export async function saveVideo(ctx: BrandCtx, input: DnaVideoInput): Promise<St
   return { ok: true, data: { ...saved, created: !found.data, sameFile: same } };
 }
 
+// Returned only for a kind. A favourite or an "added by hand" mark handed to a save is not refused: it is left out, and the stored ones are kept.
+export const KIND_IS_THE_CUSTOMERS_TO_SET = "A video's kind is marked as the customer's only by the customer (setVideoKind). A save of what SOCIA knows about a post cannot mark one.";
 export const KIND_IS_THE_CUSTOMERS = "A video's kind is marked as the customer's only when the customer sets it. Listing a video for study never does.";
 export const LISTING_HOLDS_NO_READING = "Listing a video for study holds only what is known before its file is opened. What is read from the file is saved by the analysis.";
 export const SAME_ID_OTHER_PLATFORM = "This brand already has a video with this id from another platform, and its videos are told apart by that id. Nothing was changed.";
@@ -691,11 +700,83 @@ export async function setVideoExcluded(ctx: BrandCtx, id: string, excluded: bool
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
   if (excluded && !ctx.viewerId) return fail("invalid", "A video is excluded by a person; no one was named.");
-  const { data, error } = await ctx.client.from("editing_dna_videos")
+  // Only a row that is not already that way is written, so taking a video out twice keeps who took it out first
+  // and when, and putting back a video that is in changes nothing.
+  const write = ctx.client.from("editing_dna_videos")
     .update(excluded ? { excluded_at: now.toISOString(), excluded_by: ctx.viewerId } : { excluded_at: null, excluded_by: null })
+    .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws);
+  const { data, error } = await (excluded ? write.is("excluded_at", null) : write.not("excluded_at", "is", null)).select(VIDEO_COLS).maybeSingle();
+  if (error) return dbError(error);
+  if (data) return { ok: true, data: toVideo(data) };
+  const as = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).maybeSingle();
+  if (as.error) return dbError(as.error);
+  return as.data ? { ok: true, data: toVideo(as.data) } : fail("not_found", "That video is not in this brand's editing profile.");
+}
+
+const NOT_THIS_BRANDS = "That video is not in this brand's editing profile.";
+export const NO_PERSON = "This is the customer's own mark, made by a person; no one was named.";
+export const KIND_NAME = "A kind of video needs a name you can see, of 1 to 80 characters.";
+/**
+ * A kind's name as it is kept: the customer's own word, in the form the patterns group by (./kindPatterns.ts kindName:
+ * one way of writing each accent, the ends trimmed, runs of spaces made one), with control characters taken as spaces.
+ * Nothing else is changed: a joiner inside an emoji or inside a word is part of the word and stays.
+ */
+export const kindNameOf = (name: string): string => kindName(name.replace(/\p{Cc}+/gu, " "));
+/**
+ * Whether a name can be told from the absence of one: it shows something (at least one character that is not white
+ * space, not a control character and not one drawn as nothing: Unicode's default-ignorable characters and the blank
+ * braille pattern) and is 1 to 80 characters long, counted as the database counts them (code points).
+ */
+export const kindNameOk = (kind: string): boolean => {
+  const length = Array.from(kind).length;
+  return length >= 1 && length <= 80 && kind.replace(/[\p{White_Space}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/gu, "").length > 0;
+};
+
+/**
+ * The customer says what kind of video this one is, or takes their word back. This is the only write that marks a
+ * kind as the customer's (format_basis "customer"). Taking it back leaves the video with no kind until the
+ * customer or a new read of the account gives it one; it does not bring back an earlier suggestion. (Where the
+ * same file sits under another post that has a kind, the patterns by kind still group the file under that one:
+ * ./kindPatterns.ts.) The row is written whether or not the name differs from the one it had.
+ */
+export async function setVideoKind(ctx: BrandCtx, id: string, name: string | null): Promise<StoreResult<DnaVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const kind = typeof name === "string" ? kindNameOf(name) : null;
+  if (name !== null && (typeof name !== "string" || !kindNameOk(kind!))) return fail("invalid", KIND_NAME);
+  const { data, error } = await ctx.client.from("editing_dna_videos")
+    .update(kind ? { format: kind, format_basis: "customer" } : { format: null, format_basis: "unknown" })
     .eq("id", id).eq("user_id", b.owner).eq("workspace_id", b.ws).select(VIDEO_COLS).maybeSingle();
   if (error) return dbError(error);
-  return data ? { ok: true, data: toVideo(data) } : fail("not_found", "That video is not in this brand's editing profile.");
+  return data ? { ok: true, data: toVideo(data) } : fail("not_found", NOT_THIS_BRANDS);
+}
+
+/**
+ * The customer marks a video as one of their favourites, or unmarks it. The next sample takes favourites first
+ * (./sampling.ts), with limits it states itself: when there are more favourites than one study holds the newest are
+ * taken; a favourite whose file SOCIA may not read, or that the customer took out, is not taken; and only a favourite
+ * on a video of the connected account is counted (./samplePlan.ts). It says nothing about how the video did. Written on the version that was read, so a mark set
+ * while something else changes the row is neither lost nor undoes that change.
+ */
+export async function setVideoFavorite(ctx: BrandCtx, id: string, favorite: boolean): Promise<StoreResult<DnaVideo>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const found = await ctx.client.from("editing_dna_videos").select(VIDEO_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("id", id).maybeSingle();
+    if (found.error) return dbError(found.error);
+    if (!found.data) return fail("not_found", NOT_THIS_BRANDS);
+    const had = toVideo(found.data);
+    const others = had.sampleReasons.filter((r) => r !== "customer_favorite");
+    const reasons = favorite ? [...others, "customer_favorite" as const] : others;
+    if (reasons.length === had.sampleReasons.length) return { ok: true, data: had };
+    const { data, error } = await ctx.client.from("editing_dna_videos").update({ sample_reasons: reasons })
+      .eq("id", had.id).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("version", had.version).select(VIDEO_COLS).maybeSingle();
+    if (error) return dbError(error);
+    if (data) return { ok: true, data: toVideo(data) };
+  }
+  return fail("db", ROW_BUSY);
 }
 
 /** Removes a studied video and everything SOCIA read from it. */
