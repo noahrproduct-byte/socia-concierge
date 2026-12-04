@@ -141,7 +141,7 @@ treated as equally certain.
 
 ## Progress that is real
 
-A run has the eight steps of the brief. The job that will write them is not built yet; what exists is the shape
+A run has the eight steps of the brief. The run that writes them is described under "A run"; this is the shape
 it must write, which holds each step's state as written when the step really starts or ends. The shape refuses a step that runs or finishes before the steps ahead of it, a finished step with no end
 time, a step that finished more than it had, and a skipped or failed step with no reason. "Ready for your review" is true only when the last step is done
 and none is left open.
@@ -372,9 +372,10 @@ call it, both only for an account the switch is on for (see "Starting and pickin
   nothing read from it is kept, and what the try cost is still counted. That is held by the save itself, which
   refuses to write to a video the customer has taken out, on the row as it stands at the moment of the write.
 - Progress is a count of rows, taken when it is written: videos found, videos listed, videos no longer waiting,
-  files whose sound was read. The steps this build cannot do yet (finding patterns, building the profile,
-  preparing recommendations, the review) are written as skipped with that reason, never as done, and nothing is
-  called ready for review.
+  files whose sound was read. Finding patterns is done at the end of a run, in the brand's rows as they then stand
+  (see "Patterns in a brand's own videos"), and the step says what it found then; with no video read it is written
+  as skipped, saying so. The steps this build cannot do yet (building the profile, preparing recommendations, the
+  review) are written as skipped with that reason, never as done, and nothing is called ready for review.
 - A file that cannot be read is recorded on its row with the reason and what the try cost, and the run goes on. So
   is a reader or a look-up that throws. When the reading tool is not there at all, the run stops and the videos
   stay waiting: none is called unreadable.
@@ -577,10 +578,84 @@ no cut was rendered to show it. The entry also adds one row to the capability ta
 Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
 capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).
 
+## Patterns in a brand's own videos
+
+What a brand's videos have in common, with the evidence for it (`lib/editingDna/patterns.ts`, `pace.ts`; brief
+section 19). The brief's example is the shape: "Observed in 12 of 15 analyzed talking-head videos. Confidence:
+High. Status: Observed, not yet confirmed."
+
+**Nothing is stored.** A pattern is worked out from the brand's video rows as they stand whenever it is asked for
+(`brandPatterns` in `store.ts`). Taking a video out of the profile changes the counts the next time they are asked
+for, and nothing kept can drift from its evidence. A pattern is not a preference: it writes nothing to
+`editing_preferences`, reaches no cut and no model, and becomes a preference only when the customer confirms it,
+which is not built. No route or screen shows patterns yet.
+
+**Only length and pace.** They are what a file reading measures today. Eight measures: the video's length, the
+average shot length, the first shot's length, cuts a minute over the whole video, cuts a minute in each third,
+and the spread of shot lengths. Nothing about typography, captions, transitions, sound, colour, hooks or
+structure is measured from a file, so none of them has a pattern and none is invented; every result says so.
+
+**The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is
+the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the
+later, worked out in whole hundredths of a second (the precision a reading keeps), so a cut exactly on a line is
+on it. The spread is the standard deviation of all the shot lengths (not of a sample of them) over their mean.
+The cuts are the reading's own. A file's picture and its stated length ordinarily differ by a little (half a
+second, or 2% of a long video, the same line the reader draws): within that, a cut after the stated length still
+counts, in the last part, and the shots run from cut to cut and from the last cut to the stated length, so the
+little of the picture past the stated length is left out of the spread. Past that line (a cut that late, or shot
+lengths that add up to that much more than the stated length) the stated length is not the length of the picture
+the cuts were found in, and nothing about pace is stated for the video; its average and first shot length, which
+the reading measured to the picture's end, still count. Not stated: anything by part for a video whose picture was not scanned to
+its end, or that is shorter than 6 seconds; a spread for fewer than 3 shots; anything by part, or a spread, for a
+video with more cuts than a reading keeps one by one (over 2,000: only cuts a minute is stated); and no word such
+as slow or fast, because a word needs a line drawn somewhere and these are numbers.
+
+**The rule, for one measure.**
+
+- The videos counted are the brand's own, each file once, none the customer took out, and only those whose file
+  SOCIA read (`evidence.ts`). A file stored under two posts is one video, with the measurements of one reading of
+  it, chosen the same way whatever order the rows come in: a whole reading before a partial one, then the row
+  stored first. References the customer picked are not the brand's work and are not counted.
+- With nothing to count, the result says which it is: none of the brand's own videos has been read, or every one
+  that was read has been taken out of the profile.
+- Fewer than 3 measured videos: no pattern, and the result says for which measure. The brief: "SOCIA should not
+  turn a single observation into a permanent editing preference."
+- The usual value is the middle one (the median). A video agrees when its value is within a quarter of it, either
+  way. The range that is stated is that range to two places, rounded inward (the low end up, the high end down),
+  and a video agrees when it is inside the range as stated, ends included. So no video more than a quarter away is
+  ever counted, and the count always matches the range a person reads.
+- "N of M videos": M had the measure, N of them agree. The videos that agree and the ones that do not are named,
+  so each can be looked at.
+- Fewer than three in five agreeing: there is no usual value. The pattern says the measure varies, gives the
+  lowest and the highest, says how many videos are inside the same stated range, and suggests no preference. The brief: "Preserve uncertainty rather than manufacturing
+  consistency."
+- Confidence is a word from the counts. High: at least 8 measured videos and at least three in four agreeing.
+  Medium: at least 5 measured videos and a usual value. Low: fewer videos, or no usual value. It says how many
+  videos agree out of how many, nothing about how good the style is.
+- Recency is shown beside the count, not folded into it: of the newest third (rounded up) of the measured videos
+  that have a date, by the moment each was published, how many agree. With fewer than three dated videos nothing is said.
+- A usual range the style schema has no room for (a video hours long) is still reported, and suggests no
+  preference.
+
+The numbers in the rule (a quarter, three, three in five, five, eight, three in four, six seconds) are SOCIA's own.
+They are stated in the code and here, and they were not tuned on real accounts: whether they call the right things
+"usual" for Keybits and Salvo's Pizza is for the Phase 8 evaluation.
+
+One thing here is narrower than a plain reading of "a video the customer took out is out": taking out a row
+that is a reference does not take out the brand's own row of the same file, and the other way round. A file can
+be both an example the customer picked and the brand's own post, and the two are counted apart (`evidence.ts`,
+part 1). Whether that is what Noah wants is his to say.
+
+Of the things the brief asks aggregation to consider (frequency, consistency, recency, number of examples,
+content format, contradictory examples, customer feedback, analysis reliability): frequency, consistency, the
+number of examples and the contradicting videos are in every pattern; recency is shown; reliability is handled by
+leaving a video whose picture was not scanned to its end out of every measure of pace (its length still counts). Content format and customer feedback are not
+considered yet: every video of the brand is aggregated together.
+
 ## Not built yet
 
-A screen that starts a run and shows its progress, anything a model describes or interprets,
-pattern aggregation, the confidence rule for one brand's own videos, format-specific preferences, the routes for
+A screen that starts a run and shows its progress, anything a model describes or interprets, patterns in
+anything but length and pace, format-specific preferences, the routes for
 confirming, rejecting and changing preferences (the one route so far starts a run and shows how it stands), the
 My Editing Style screen, the editor integration, and feedback recording. The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

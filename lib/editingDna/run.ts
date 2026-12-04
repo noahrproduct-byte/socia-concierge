@@ -39,14 +39,17 @@
 //
 // Progress is what was done. Every count on a step is a count of rows, taken
 // when it is written: videos found, videos chosen, files read, sound heard.
-// Steps this build cannot do yet (finding patterns, building the profile,
-// preparing recommendations, the review) are written as skipped, with that
-// reason, never as done.
+// Finding patterns is done when a run reaches its end, in the brand's rows as
+// they then stand, and the step says what it found; with nothing to look in
+// it is written as skipped, saying why. Steps this build cannot do yet
+// (building the profile, preparing recommendations, the review) are written
+// as skipped, with that reason, never as done.
 
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import type { IgMediaItem } from "@/lib/instagramSync";
 import { readableVideo } from "@/lib/nicheScan/frames";
 import { wasRead } from "./evidence";
+import { MEASURES, PATTERN_NOTES, patternsOf } from "./patterns";
 import { readingInput, type ReadResult } from "./readFile";
 import { planSample, type SampleSources } from "./samplePlan";
 import { DEFAULT_SAMPLING, type SamplingConfig } from "./sampling";
@@ -68,7 +71,7 @@ export const RUN = {
 
 export const RUN_NOTES = {
   notBuilt: "This step is not built yet.",
-  noReview: "There is no profile to review yet: finding patterns in the videos is not built.",
+  noReview: "There is nothing to review yet: the screen that shows what SOCIA found, and the way to confirm it, are not built.",
   noFiles: "SOCIA could not read any of these videos' files, so only what the platforms publish about each post is listed.",
   nothingToRead: "No video was left to read.",
   noVideos: "There are no videos to study yet.",
@@ -492,11 +495,24 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
     return waiting.data ? { ok: true, data: { ran: true, read, unread: unreadOf(rows), left, ended: false, status: "queued", ...(trouble.length ? { trouble } : {}) } } : HELD;
   }
 
-  // Every file was tried. Sound is read in the same pass as the picture; the steps after that are not built yet.
+  // Every file was tried. Sound is read in the same pass as the picture.
   const readRows = rows.filter(wasRead);
   const heard = readRows.filter((r) => r.availability.audio).length;
   progress = step(progress, "audio", { state: "done", done: heard, total: readRows.length, startedAt: progress.steps.footage.startedAt ?? iso(at), endedAt: iso(at), note: `Sound was read in ${heard} of the ${many(readRows.length, "file")} read.` });
-  for (const s of ["patterns", "profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
+  // Patterns: what the brand's own videos have in common, from every row of the brand that counts, not this run's
+  // sample only (./patterns.ts). They are worked out again whenever they are asked for and are not stored: the step
+  // records that the work was done now, and what it found now.
+  const whole = await listVideos(ctx);
+  if (!whole.ok) return whole;
+  const found = patternsOf(whole.data);
+  const usual = found.patterns.filter((p) => p.usual).length;
+  const vary = found.patterns.length - usual;
+  const few = MEASURES.length - found.patterns.length;
+  progress = step(progress, "patterns", found.videos
+    ? { state: "done", done: MEASURES.length, total: MEASURES.length, startedAt: iso(at), endedAt: iso(at),
+        note: `Looked at ${MEASURES.length} measures of length and pace across ${many(found.videos, "video")}: ${usual} with a usual value, ${vary} that vary, ${few} with too few videos to say.` }
+    : { state: "skipped", note: found.notes[0] ?? PATTERN_NOTES.noVideos, endedAt: iso(at) });
+  for (const s of ["profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
   progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
   const status = outcome(chosen.keys(), rows, last.data.excluded);
   const ended = await run.end(progress, status, at, { error: status === "failed" ? nothingRead(chosen.keys(), last.data.excluded) : null });
