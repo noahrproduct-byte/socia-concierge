@@ -1049,38 +1049,66 @@ Brief section 25: "Record meaningful customer feedback that can support future l
 does not necessarily represent a permanent preference... Do not implement uncontrolled automatic preference
 changes."
 
-When a person saves a cut by hand in the editor (`PATCH app/api/studio/builds/[id]`), SOCIA keeps what they
-changed on that cut (`lib/editingDna/feedback.ts`, `feedbackStore.ts`, table `editing_dna_feedback`). Only for a
-brand whose account Personal Editing DNA is switched on for: with the server's setting off, which is every account
-today, nothing is read or written.
+When a person saves their own edit in the video editor, SOCIA keeps what that save changed on the cut
+(`lib/editingDna/feedback.ts`, `feedbackStore.ts`, table `editing_dna_feedback`). Only for a brand whose account
+Personal Editing DNA is switched on for: with the server's setting off, which is every account today, nothing is
+read or written.
 
+- **Which saves are recorded.** Many things save a cut through the same route (`PATCH
+  app/api/studio/builds/[id]`), and most are SOCIA saving a cut it worked out itself: Help me make a video, the
+  automatic text and fix step, a storyboard, a batch. Recording those as a person's change would make up an
+  observation, so the route hands a save to the recorder only when the request says `byHand: true`, and only the
+  video editor's own save says so (`components/studio/ClipBuilder.tsx`). The editor does not say so when the
+  unsaved edit holds anything SOCIA worked out since the last save: an answer applied from Ask SOCIA, a theme or a
+  saved look applied whole, the theme's own re-cut, cuts moved onto the beat, a draft brought back from an earlier
+  visit; nor for the save it makes by itself after colouring a cut. A save that holds any of those is not
+  recorded at all, the person's other changes in it included. So the records are fewer than the changes people
+  make, and none is of something a person did not do by hand. The mark is the editor's own word: the server has
+  no second way to tell, and a request written by hand could carry the mark. That is the customer's own data
+  about their own cut, and nothing reads these rows to decide anything.
 - **What is compared is a fixed list of fourteen things the editor has a setting for:** the font, the captions'
   font, the text background, the brand colour, the caption style, position, size, highlight colour and the way
   captions come in, whether captions are shown, the transitions (counted by kind), the opening shot, the cut's
   length and its number of shots. Anything else a person changes is not recorded, and is not said to be unchanged.
-- **What is kept is the net change on one cut:** the thing's state before the person's first change to it and its
-  state now, as the editor holds them, with how many saves moved it, who made the cut (SOCIA, or the person's own
-  edit), which making of the cut it was (a cut SOCIA made again starts a new record; the earlier one stays) and who
-  changed it. A thing put back where it started has no record: in the end the person did not change it.
+- **What a record is:** one row for each thing on one making of one cut, with the thing's state before the
+  earliest recorded save that changed it and its state after the latest, as the editor holds them; the times of
+  those two saves; how many recorded saves changed it; who made the cut (SOCIA, or the person's own edit); and
+  which making of the cut it was (a cut SOCIA made again starts a new record; the earlier one stays). Where a
+  save that was not recorded changed the thing in between, the row still runs from the first recorded state to
+  the last: it says where the thing stood before and after the person's hand edits, not that every step between
+  was theirs. A thing put back where it started keeps its row, marked as not changed in the end (`net` false),
+  and is left out of what a reader is given.
+- **Who made the change is not kept.** No row names a person on the brand's team. (An earlier draft kept "who
+  changed it" and overwrote it with whoever saved last, which put one person's change in another's name.)
+- **Saves recorded at the same moment or out of order end at the same row.** Each save's step is written with
+  one statement carrying the time the cut was saved with, and the row merges it itself in the database
+  (`socia_dna_feedback_merge`): the earlier "from" of the two and the later "to". Nothing is read before writing.
+  Two saves written in the same millisecond are ordered by which was recorded first; the times are the app
+  server's own clocks, so two servers a few milliseconds apart could order two near-simultaneous saves wrongly.
 - **No reason is guessed and nothing is concluded.** A row says "the font on this cut went from Montserrat to
   Anton". It does not say the brand prefers Anton.
 - **Nothing reads these rows to set or change a preference.** There is no path from this table to the preference
   store. It is evidence for a later analysis, which is not built.
 - **The save comes first.** Recording happens after the cut is saved and never fails it; whatever goes wrong
-  goes to the server log only. It runs inside every customer's save, so with the server's setting off it reads
-  nothing and does not even make the server's own access, and with it on it keeps a save waiting 1.5 seconds at
-  most (the limit a cut's own knowledge has). A recorder that ran out of time may still finish afterwards or may
-  not; that save's changes can be missed.
-- **Server only.** Row level security is on with no policy; no browser session can read or write the table. A row
-  names the brand and its owner (the same guard as the other tables) and goes when its cut, its brand or its
-  owner goes.
+  goes to the server log only. With the server's setting off it reads nothing and does not even make the
+  server's own access; with it on it keeps a save waiting 1.5 seconds at most (the limit a cut's own knowledge
+  has). A recorder that ran out of time may still finish afterwards, even after a later save's recorder, and the
+  row comes out the same; if it never finishes, that save's step is missing.
+- **Server only.** Row level security is on with no policy, and neither browser role holds any privilege on the
+  table. A row names the brand, its owner and a cut of that same brand (checked in the database), cannot be moved
+  or rewritten except by a step, and goes when its cut, its brand or its owner goes.
 
 Not done here: nothing shows these rows to anyone (no route reads them); "remember this" (saving a change as a
 stated preference) is not built; rejecting a cut SOCIA made, or asking for another, is not recorded as such (a new
 making only starts a new record); changes to on-screen text lines, single captions, sound levels, music, B-roll,
-colour corrections and graphic scenes are not on the list; a person's instruction typed to the editor is not
-recorded here. The privacy policy (`/privacy`) does not mention this table yet and has to before the table is used
-for any customer.
+colour corrections and graphic scenes are not on the list; what a person asks the editor for in words, and what
+SOCIA then changes, is not recorded. The editor's mark has no test that draws the editor (the test runner does
+not draw React components): what is tested is that the route records only a marked save.
+
+Privacy: the privacy policy (`/privacy`) does not mention this table yet and has to before the table is used for
+any customer. What it will need to say: SOCIA keeps a record of settings changed by hand on a cut (which setting,
+its value before and after, when), for as long as the cut exists, for the brand's own editing style; no person is
+named in it.
 
 ## Not built yet
 

@@ -1,6 +1,6 @@
-// A hand save of a cut tells the feedback recorder what changed (app/api/studio/builds/[id] PATCH, with
-// lib/editingDna/feedbackStore.ts noteEdit): for the brand and the person the server resolved, with the server's own
-// access, and only after the save. Everything the route calls is a stand-in; what is recorded and when is tested on
+// A save the video editor marks as the person's own edit tells the feedback recorder what changed
+// (app/api/studio/builds/[id] PATCH, with lib/editingDna/feedbackStore.ts noteEdit): for the brand the server
+// resolved, with the server's own access, and only after the save. Any other save never reaches the recorder. Everything the route calls is a stand-in; what is recorded and when is tested on
 // the database (supabase/tests/editingDnaFeedback.test.ts).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,34 +12,49 @@ vi.mock("@/lib/planGuard", () => ({ requireFeature: async () => ({ denied: null 
 vi.mock("@/lib/entitlements", () => ({ getEntitlements: async () => ({}), checkFeature: () => ({ ok: true }) }));
 vi.mock("@/lib/studioClips/cutMeter", () => ({ handOverCut: async () => ({ ok: true }) }));
 vi.mock("@/lib/studioClips/styleStore", () => ({ readPresets: async () => null }));
-const SAVED = { before: { segments: [] }, after: { segments: [] }, projectId: "p-1", cutRound: 2, cutBy: "socia" };
+const SAVED = { before: { segments: [] }, after: { segments: [] }, savedAt: "2026-12-03T10:00:00.000Z", cutRound: 2, cutBy: "socia" };
 const saveBuildEdl = vi.fn(async (...a: unknown[]) => { const onSaved = a[5] as ((s: unknown) => unknown) | undefined; await onSaved?.(SAVED); return { id: "b-1", edl: {} }; });
 vi.mock("@/lib/studioClips/server", () => ({ saveBuildEdl: (...a: unknown[]) => saveBuildEdl(...a), isManualBuild: async () => false, buildFeature: () => "auto_build", buildPlayerData: async () => null }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({ tag: "service" }) }));
-const noteEdit = vi.fn(async (..._a: unknown[]) => ({ outcome: "recorded", inserted: 1, updated: 0, deleted: 0 }));
+const noteEdit = vi.fn(async (..._a: unknown[]) => ({ outcome: "recorded", steps: 1 }));
 vi.mock("@/lib/editingDna/feedbackStore", () => ({ noteEdit: (...a: unknown[]) => noteEdit(...a) }));
 
 const { PATCH } = await import("./route");
-const patch = (body: unknown = { edl: { segments: [{}] } }) =>
+const HAND = { edl: { segments: [{}] }, byHand: true };
+const patch = (body: unknown = HAND) =>
   PATCH(new Request("https://sociaos.com/api/studio/builds/b-1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: "b-1" }) });
 
 beforeEach(() => { saveBuildEdl.mockClear(); noteEdit.mockClear(); ctx.workspace = { id: "ws-1" }; });
 
-describe("a hand save of a cut and the feedback recorder", () => {
-  it("the recorder is told what the save changed, for the brand and the person the server resolved, with the server's own access", async () => {
+describe("a save of a cut and the feedback recorder", () => {
+  it("a save the editor marks as the person's own edit tells the recorder what it changed, for the brand the server resolved, with the server's own access", async () => {
     const res = await patch();
     expect(res.status).toBe(200);
     expect(noteEdit).toHaveBeenCalledTimes(1);
-    // A way to make the server's own access (made only if it is needed), and what the save changed.
-    const [access, args] = noteEdit.mock.calls[0] as [() => unknown, unknown];
-    expect([access(), args]).toEqual([{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1", viewerId: "viewer-1", buildId: "b-1", ...SAVED }]);
+    // A way to make the server's own access (made only if it is needed), and what the save changed. Nobody is named:
+    // who on the team saved is not kept.
+    const [access, args, ...rest] = noteEdit.mock.calls[0] as [() => unknown, unknown, ...unknown[]];
+    expect([access(), args]).toEqual([{ tag: "service" }, { ownerId: "owner-1", wsId: "ws-1", buildId: "b-1", ...SAVED }]);
+    // No time limit of the route's own: the recorder's default (1.5 seconds) is the one in force.
+    expect(rest).toEqual([]);
     // The save itself is made as before: the session's client, the same brand, the same cut.
     expect(saveBuildEdl.mock.calls[0].slice(0, 5)).toEqual([{ tag: "session" }, "owner-1", "ws-1", "b-1", { segments: [{}] }]);
   });
 
-  it("nothing in the request reaches the recorder but the cut: a brand, an owner or a person named in the body is ignored", async () => {
-    await patch({ edl: { segments: [{}] }, ownerId: "owner-2", wsId: "ws-2", viewerId: "viewer-2", cutBy: "person" });
-    expect(noteEdit.mock.calls[0][1]).toMatchObject({ ownerId: "owner-1", wsId: "ws-1", viewerId: "viewer-1", cutBy: "socia" });
+  it("any other save is saved the same and never reaches the recorder: SOCIA's own steps save through this route and do not carry the mark", async () => {
+    for (const body of [{ edl: { segments: [{}] } }, { edl: { segments: [{}] }, byHand: false }, { edl: { segments: [{}] }, byHand: "true" }, { edl: { segments: [{}] }, byHand: 1 }, { edl: { segments: [{}], byHand: true } }, { edl: { segments: [{}] }, byhand: true }]) {
+      saveBuildEdl.mockClear();
+      expect((await patch(body)).status, JSON.stringify(body)).toBe(200);
+      expect(saveBuildEdl).toHaveBeenCalledTimes(1);
+      // The save is given nothing to tell afterwards.
+      expect(saveBuildEdl.mock.calls[0][5], JSON.stringify(body)).toBeUndefined();
+    }
+    expect(noteEdit).not.toHaveBeenCalled();
+  });
+
+  it("nothing in the request reaches the recorder but the cut: a brand, an owner or a time named in the body is ignored", async () => {
+    await patch({ ...HAND, ownerId: "owner-2", wsId: "ws-2", viewerId: "viewer-2", cutBy: "person", savedAt: "1999-01-01T00:00:00.000Z", cutRound: 9 });
+    expect(noteEdit.mock.calls[0][1]).toEqual({ ownerId: "owner-1", wsId: "ws-1", buildId: "b-1", ...SAVED });
   });
 
   it("an account with no brand workspace passes that on as it is, for the recorder to refuse", async () => {
@@ -49,7 +64,7 @@ describe("a hand save of a cut and the feedback recorder", () => {
   });
 
   it("a request that is not a save never reaches the save or the recorder, and a save that fails records nothing", async () => {
-    expect((await patch({ nothing: 1 })).status).toBe(400);
+    expect((await patch({ nothing: 1, byHand: true })).status).toBe(400);
     expect(saveBuildEdl).not.toHaveBeenCalled();
     saveBuildEdl.mockRejectedValueOnce(new Error("TEST the save failed"));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

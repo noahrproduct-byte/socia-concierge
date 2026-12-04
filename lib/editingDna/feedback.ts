@@ -9,18 +9,18 @@
 //   - "Do not implement uncontrolled automatic preference changes": there is
 //     no path from here to the preference store.
 //   - "Record other relevant feedback as evidence for future analysis": what
-//     is kept is the state of one thing before the person touched it and its
-//     state now, as the editor holds them. No reason is guessed.
+//     is kept is the state of one thing before a save and after it, as the
+//     editor holds them. No reason is guessed.
 //
 // What is compared is a fixed list of things the editor has a setting for
 // (FEEDBACK_KINDS). Each has one state per cut: a small value read straight
 // from the cut. A thing the list does not name is not recorded, and is not
 // said to be unchanged.
 //
-// A cut is saved many times while a person works on it, so what is kept for a
-// thing is its NET change on that cut: its state before the person's first
-// change and its state now. Undoing a change back to where it started removes
-// the record (netChanges below): the person did not, in the end, change it.
+// This file says what one save changed (stepsBetween). Which saves count as a
+// person's own edit, and how the steps of many saves become one record per
+// thing, are the store's and the table's (./feedbackStore.ts,
+// supabase/editing-dna-feedback.sql).
 
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -98,29 +98,4 @@ export function stepsBetween(before: Edl | null | undefined, after: Edl | null |
     if (!sameValue(from, to)) out.push({ kind, path: t.path, from, to });
   }
   return out;
-}
-
-/** What is kept for one thing on one cut: where it started and where it is now. */
-export type NetChange = { kind: FeedbackKind; from: FeedbackValue; to: FeedbackValue; changes: number };
-export type NetOp =
-  | { op: "insert"; kind: FeedbackKind; path: string | null; from: FeedbackValue; to: FeedbackValue }
-  | { op: "update"; kind: FeedbackKind; to: FeedbackValue; changes: number }
-  /** The person put it back where it started: in the end they did not change it. */
-  | { op: "delete"; kind: FeedbackKind };
-
-/**
- * What to write after a save, given what is already kept for the cut. A thing changed for the first time is kept with
- * the state it had before; changed again, only where it is now moves; brought back to where it started, its record
- * goes. Pure.
- */
-export function netChanges(kept: readonly NetChange[], steps: readonly FeedbackStep[]): NetOp[] {
-  const by = new Map(kept.map((k) => [k.kind, k]));
-  const ops: NetOp[] = [];
-  for (const s of steps) {
-    const had = by.get(s.kind);
-    if (!had) { ops.push({ op: "insert", kind: s.kind, path: s.path, from: s.from, to: s.to }); continue; }
-    if (sameValue(had.from, s.to)) ops.push({ op: "delete", kind: s.kind });
-    else if (!sameValue(had.to, s.to)) ops.push({ op: "update", kind: s.kind, to: s.to, changes: had.changes + 1 });
-  }
-  return ops;
 }

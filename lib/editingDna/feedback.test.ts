@@ -3,7 +3,7 @@ import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
-import { FEEDBACK_KINDS, FEEDBACK_THINGS, netChanges, sameValue, stepsBetween, type NetChange } from "./feedback";
+import { FEEDBACK_KINDS, FEEDBACK_THINGS, sameValue, stepsBetween } from "./feedback";
 import { schemaPaths } from "./support";
 
 const forEdl: ClipForEdl[] = FIXTURE_CLIPS.map((c) => ({
@@ -78,28 +78,5 @@ describe("what a save changed on a cut", () => {
   it("two states are the same state whatever the order of their keys", () => {
     expect(sameValue({ cut: 1, fade: 2 }, { fade: 2, cut: 1 })).toBe(true);
     expect([sameValue({ cut: 1 }, { cut: 2 }), sameValue({ cut: 1 }, { cut: 1, fade: 1 }), sameValue(null, { cut: 1 }), sameValue("a", "b"), sameValue(null, null), sameValue(1, 1)]).toEqual([false, false, false, false, true, true]);
-  });
-});
-
-describe("what is kept for a cut after a save: the net change", () => {
-  const step = (kind: "font" | "length", from: string | number, to: string | number) => ({ kind, path: null, from, to });
-  it("a first change is kept with where the thing started", () => {
-    expect(netChanges([], [step("font", "montserrat", "anton")])).toEqual([{ op: "insert", kind: "font", path: null, from: "montserrat", to: "anton" }]);
-  });
-  it("a later change moves only where it is now, and counts", () => {
-    const kept: NetChange[] = [{ kind: "font", from: "montserrat", to: "anton", changes: 1 }];
-    expect(netChanges(kept, [step("font", "anton", "playfair")])).toEqual([{ op: "update", kind: "font", to: "playfair", changes: 2 }]);
-  });
-  it("back where it started: the record goes, because in the end nothing was changed", () => {
-    const kept: NetChange[] = [{ kind: "font", from: "montserrat", to: "playfair", changes: 2 }];
-    expect(netChanges(kept, [step("font", "playfair", "montserrat")])).toEqual([{ op: "delete", kind: "font" }]);
-  });
-  it("where it started is the first state ever seen, even when a save in between went unrecorded; other things are untouched", () => {
-    const kept: NetChange[] = [{ kind: "font", from: "montserrat", to: "anton", changes: 1 }, { kind: "length", from: 20, to: 18, changes: 3 }];
-    // The step says it came from "inter" (a save nobody recorded): what is kept still starts at "montserrat".
-    expect(netChanges(kept, [step("font", "inter", "playfair")])).toEqual([{ op: "update", kind: "font", to: "playfair", changes: 2 }]);
-    // A step that lands where the record already is writes nothing.
-    expect(netChanges(kept, [step("font", "inter", "anton")])).toEqual([]);
-    expect(netChanges(kept, [])).toEqual([]);
   });
 });

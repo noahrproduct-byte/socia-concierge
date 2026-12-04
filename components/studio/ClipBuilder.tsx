@@ -353,6 +353,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const edlRef = useRef<Edl | null>(null);
   const dirtyRef = useRef(false);
   useEffect(() => { edlRef.current = edl; dirtyRef.current = dirty; }, [edl, dirty]);
+  // Whether the unsaved edit is the person's own work only. `worked` counts the times something SOCIA worked out
+  // went into the cut here (an answer applied from Ask SOCIA, a theme or a saved look applied whole, the theme's own
+  // re-cut, cuts moved onto the beat, a draft brought back from an earlier visit); `workedAtSave` is that count at
+  // the last successful save. A save is marked as the person's own edit only while the two are equal, which is all
+  // the server uses the mark for (lib/editingDna/feedbackStore.ts): a save that holds SOCIA's work is not recorded
+  // as a change made by hand.
+  const worked = useRef(0);
+  const workedAtSave = useRef(0);
+  const sociaWork = () => { worked.current += 1; };
   const sourceCount = data?.sources?.length ?? 0;
   useEffect(() => {
     if (fixture || !data?.canEdit || !edl || lookTried.current || !sourceCount) return;
@@ -371,7 +380,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const next: Edl = { ...cur, ...(out.edl.finish ? { finish: out.edl.finish } : {}), lookAuto: out.edl.lookAuto };
       commit(next);
       // Saved right away unless the person has unsaved edits, which then save together.
-      if (!dirtyRef.current) await save(next);
+      if (!dirtyRef.current) await save(next, { own: false });
     })();
     return () => ctrl.abort();
     // Once per opened cut, after it and its clips load.
@@ -423,7 +432,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const cur = edlRef.current;
     if (!cur || cur.segments.length < 2) return;
     const r = alignToBeats(cur, clipsForEdl(sources), b);
-    if (r.moved) commit(r.edl);
+    if (r.moved) { sociaWork(); commit(r.edl); }
     if (note) setHereNote(r.moved ? `${r.moved} of ${r.total} cut${r.total === 1 ? "" : "s"} moved onto the beat (${Math.round(b.bpm)} BPM).` : `Every cut already lands on the beat (${Math.round(b.bpm)} BPM).`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources]);
@@ -540,7 +549,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setStyle = (patch: Partial<EdlStyle>) => { if (edl) commit({ ...edl, style: { ...st, ...patch } }); };
   const liveAccent = (accent: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, accent } }); setDirty(true); };
   const liveHighlight = (highlight: string) => { if (!edl) return; setEdl({ ...edl, style: { ...st, captions: { ...st.captions, highlight } } }); setDirty(true); };
-  const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
+  const applyPreset = (p: { style: EdlStyle; width: number; height: number }, label: string) => { if (!edl) return; sociaWork(); commit({ ...edl, style: p.style, width: p.width, height: p.height }); setStyleNote(`${label} applied.`); };
   const savePreset = async (body: Record<string, unknown>, ok: string) => {
     if (!edl) return;
     setStyleNote(null);
@@ -560,6 +569,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const applyThemeHere = (t: Theme) => {
     if (!edl) return;
     if (edl.theme?.id === t.id) { setHereNote(`${t.name} is already on. Reset to theme takes your changes on top of it back.`); return; }
+    sociaWork();
     commit(captionsForSpeech(applyTheme(edl, t, applyCtx), t, applyCtx.words));
     setHereNote(`${t.name} applied: the look, the motion and the joins. Your shots and words are as they were.`);
   };
@@ -567,10 +577,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const recutInTheme = () => {
     if (!edl || !theme) return;
     const r = autoEdit(edl, theme, { clips: clipsForEdl(sources), words: applyCtx.words, beat, sources });
+    sociaWork();
     commit(r.edl);
     setHereNote(r.notes.length ? r.notes.join(" ") : `${theme.name} found nothing to change in the cut.`);
   };
-  const resetThemeHere = () => { if (edl) commit(resetToTheme(edl, applyCtx)); };
+  const resetThemeHere = () => { if (edl) { sociaWork(); commit(resetToTheme(edl, applyCtx)); } };
   const override = (patch: Record<string, unknown>) => { if (edl?.theme) commit(setThemeOverride(edl, patch, applyCtx)); };
   /** A style change: an override on the theme when there is one (so Reset can take it back), the cut's own style otherwise. */
   const styleChange = (asked: Partial<EdlStyle>) => {
@@ -625,18 +636,25 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
   const toggleMute = (i: number) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: (x.volume ?? 1) === 0 ? 1 : 0 } : x)) }); };
 
-  /** Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved. */
-  const save = async (next?: Edl): Promise<Edl | null> => {
+  /**
+   * Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved.
+   * `own: false`: a save SOCIA makes by itself (the automatic look), never marked as the person's own edit.
+   */
+  const save = async (next?: Edl, opts: { own?: boolean } = {}): Promise<Edl | null> => {
     const body = next ?? edlRef.current;
     if (!body) return null;
+    const workedNow = worked.current;
+    const byHand = opts.own !== false && workedNow === workedAtSave.current;
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(byHand ? { edl: body, byHand: true } : { edl: body }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
       const b = j as StudioBuild;
+      // What SOCIA worked out up to this save is saved now; anything it works out from here on counts again.
+      workedAtSave.current = workedNow;
       // Edits made while the save was in flight are kept: only an unchanged cut takes the server's re-snapped copy.
       const unchanged = edlRef.current === body;
       setData((d) => (d ? { ...d, build: b } : d));
@@ -657,6 +675,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setRegenErr(j?.error ?? "Couldn't regenerate. The current cut is unchanged."); return; }
       const b = j as StudioBuild;
       commit(b.edl);
+      // The cut is the server's new one and nothing is unsaved: what SOCIA worked out before it is not in the next edit.
+      workedAtSave.current = worked.current;
       setData((d) => (d ? { ...d, build: b } : d)); setDirty(false);
     } finally {
       setRegen(null);
@@ -676,7 +696,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting]);
-  const takeLocalDraft = () => { if (localDraft) { commit(localDraft); setLocalDraft(null); } };
+  // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
+  const takeLocalDraft = () => { if (localDraft) { sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);
@@ -1190,7 +1211,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             canEdit={data.canEdit}
             busy={busy}
             fixture={Boolean(fixture)}
-            onApply={(next) => { commit(next); setSel(null); }}
+            onApply={(next) => { sociaWork(); commit(next); setSel(null); }}
             onRegenerate={(directive) => { if (!data.manual) void regenerate(directive); }}
           />
           </section>
