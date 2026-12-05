@@ -223,6 +223,11 @@ export const audio = z.object({
   musicVolume: frac.optional(),
   beatSync: z.boolean().optional(),
   ducking: z.boolean().optional(),
+  /**
+   * How loud the finished video's sound measures, as a range of integrated loudness in LUFS (EBU R 128; nearer 0
+   * is louder). A measurement of the whole sound (lib/editingDna/look.ts), not the level of one part of it.
+   */
+  loudnessLufs: rangeOf(z.number().min(-70).max(5)).optional(),
 }).strict();
 
 export const color = z.object({
@@ -232,7 +237,45 @@ export const color = z.object({
   brightness: signed.optional(),
   contrast: signed.optional(),
   saturation: signed.optional(),
+  /**
+   * How the finished video's picture measures, each as a range on a scale of 100 (lib/editingDna/look.ts): its
+   * brightness (0 black, 100 white), its contrast (0 flat, 100 the widest there is), the strength of its colour
+   * (0 grey; no colour reaches 100, and a pure red measures about 72) and its colour balance (below 0 is cooler,
+   * towards blue; above 0 is warmer, towards red and orange; no colour reaches either end). These say where a picture ends up, whatever was
+   * done to get it there; the three adjustments above say how far to push one, and `grade` names a look in
+   * words. A measured range names no grade, filter or preset, and nothing compares it with those other leaves
+   * (MEASURED_LEAVES below): a brand can hold "bright, punchy colour" and a measured strength of colour of 10 to
+   * 15, and both are kept.
+   */
+  pictureBrightness: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureContrast: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureSaturation: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureWarmth: rangeOf(z.number().min(-100).max(100)).optional(),
 }).strict();
+
+/**
+ * The leaves that say how a finished video measures. Each has:
+ *   gloss   what the number is (how the finished picture or sound measures, and on what scale), for the editing
+ *           model, which is otherwise given a bare path and two numbers. Short: it has to fit a line of the block. It
+ *           also says what the model cannot know: no check measures a cut against the range, and (for the picture)
+ *           nothing compares the range with a look in words or an adjustment. It does NOT say the range is unchecked
+ *           against other preferences in general: at its own place it is ranked against every other source like any
+ *           value (conflicts.ts), and the block may name it as the one that won.
+ *   beside  the leaves that speak about the same property another way (an adjustment, a look in words). A measured
+ *           range and one of those cannot be compared by any rule, so a contradiction between them is not detected.
+ *           What is done instead: the person is told when they hold both (lib/editingDna/answers.ts besideMeasured),
+ *           and the model is told by the gloss.
+ * Loudness has no leaf beside it: `audio.musicVolume` is the level of the music alone, not of the whole sound.
+ */
+const ON_A_CUT = "not checked on a cut";
+const UNCHECKED = `${ON_A_CUT} or against a grade or adjustment`;
+export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly string[] }> = {
+  "color.pictureBrightness": { gloss: `measured, 0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
+  "color.pictureContrast": { gloss: `measured, 0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
+  "color.pictureSaturation": { gloss: `measured, 0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
+  "color.pictureWarmth": { gloss: `measured, below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
+  "audio.loudnessLufs": { gloss: `measured in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
+};
 
 export const animation = z.object({
   zoom: usage.optional(),

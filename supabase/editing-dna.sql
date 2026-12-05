@@ -168,7 +168,7 @@ create index if not exists editing_dna_videos_samefile_idx on public.editing_dna
 --      characteristics  an object whose keys are among the twelve style
 --                       sections, each an object; with no footage only
 --                       `audio`, and with no sound or transcript not that
---                       either; `audio` holds only its eight keys, each of its
+--                       either; `audio` holds only its nine keys, each of its
 --                       JSON type, and for energy, soundEffects and voiceover
 --                       a word from their lists
 --      measurements     an object; with no footage only durationSec;
@@ -221,7 +221,7 @@ revoke execute on function public.socia_dna_metrics_ok(jsonb) from public, anon,
 grant execute on function public.socia_dna_metrics_ok(jsonb) to service_role;
 
 -- The audio section, key by key and type by type (lib/editingKnowledge/style.ts
--- `audio`): eight keys, none of which can hold an object of other fields.
+-- `audio`): nine keys, none of which can hold an object of other fields.
 create or replace function public.socia_dna_audio_ok(a jsonb)
 returns boolean
 language sql
@@ -229,7 +229,7 @@ immutable
 set search_path = public, pg_temp
 as $$
   select jsonb_typeof(a) is not distinct from 'object'
-    and (a - 'musicGenres' - 'tempoBpm' - 'energy' - 'soundEffects' - 'voiceover' - 'musicVolume' - 'beatSync' - 'ducking') = '{}'::jsonb
+    and (a - 'musicGenres' - 'tempoBpm' - 'energy' - 'soundEffects' - 'voiceover' - 'musicVolume' - 'beatSync' - 'ducking' - 'loudnessLufs') = '{}'::jsonb
     and (not a ? 'musicGenres' or (jsonb_typeof(a -> 'musicGenres') = 'array'
           and not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(a -> 'musicGenres') = 'array' then a -> 'musicGenres' else '[]'::jsonb end) g where jsonb_typeof(g) <> 'string')))
     and (not a ? 'tempoBpm' or (jsonb_typeof(a -> 'tempoBpm') = 'object'
@@ -241,7 +241,11 @@ as $$
     and (not a ? 'voiceover' or (jsonb_typeof(a -> 'voiceover') = 'string' and (a ->> 'voiceover') in ('none', 'own_voice', 'ai_voice', 'any')))
     and (not a ? 'musicVolume' or jsonb_typeof(a -> 'musicVolume') = 'number')
     and (not a ? 'beatSync' or jsonb_typeof(a -> 'beatSync') = 'boolean')
-    and (not a ? 'ducking' or jsonb_typeof(a -> 'ducking') = 'boolean');
+    and (not a ? 'ducking' or jsonb_typeof(a -> 'ducking') = 'boolean')
+    and (not a ? 'loudnessLufs' or (jsonb_typeof(a -> 'loudnessLufs') = 'object'
+          and ((a -> 'loudnessLufs') - 'min' - 'max') = '{}'::jsonb
+          and jsonb_typeof(a #> '{loudnessLufs,min}') is not distinct from 'number'
+          and jsonb_typeof(a #> '{loudnessLufs,max}') is not distinct from 'number'));
 $$;
 revoke execute on function public.socia_dna_audio_ok(jsonb) from public, anon, authenticated;
 grant execute on function public.socia_dna_audio_ok(jsonb) to service_role;
@@ -278,7 +282,7 @@ as $$
          or (not a.seen and c.key <> 'audio')
          -- ...and without the sound or a transcript, not that either.
          or (not a.heard and c.key = 'audio')
-         -- The audio section holds only its own eight typed fields: no field of another kind fits inside it at any depth.
+         -- The audio section holds only its own nine typed fields: no field of another kind fits inside it at any depth.
          or (c.key = 'audio' and not public.socia_dna_audio_ok(c.value)))
     -- Measurements: without the picture, only the published length. The length is a number not below zero, seen or not.
     and (a.seen or (p_measurements - 'durationSec') = '{}'::jsonb)

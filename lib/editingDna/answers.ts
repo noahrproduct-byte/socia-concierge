@@ -19,7 +19,7 @@
 // an answer to a new value.
 
 import { hasRejected, leaves, same } from "@/lib/editingKnowledge/conflicts";
-import type { StyleSpec } from "@/lib/editingKnowledge/style";
+import { MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 
 /**
@@ -82,6 +82,23 @@ export function answerTo(pattern: { path: string; value: StyleSpec | null }, pre
   if (!matching.length) return view(newest(mine), false);
   const rejected = matching.filter((p) => p.kind === "rejected");
   return view(newest(rejected.length ? rejected : matching), true);
+}
+
+/**
+ * The brand's active preferences that speak about the same property as a measured finding in another way (a look
+ * in words, an adjustment): lib/editingKnowledge/style.ts MEASURED_LEAVES. Whoever holds them (the customer's own,
+ * or something SOCIA noticed) and whatever videos they are for; not one project's instruction, and not a rejection
+ * (which says what is not wanted, and does not sit beside a range as a second wish).
+ *
+ * This is not a collision (collidesWith): no rule can say whether "bright, punchy colour" and a strength of colour
+ * of 10 to 15 disagree, so an answer is never refused for it. It is what the screen tells the person before they
+ * answer, so that the two are not kept side by side without a word. Only stored preferences are seen: a look saved
+ * in the brand's video style is read when a cut is made (lib/editingKnowledge/existingStyle.ts) and is not here.
+ */
+export function besideMeasured<T extends Pick<Row, "id" | "kind" | "status" | "value" | "projectId">>(path: string, preferences: T[]): T[] {
+  const beside = MEASURED_LEAVES[path]?.beside ?? [];
+  if (!beside.length) return [];
+  return preferences.filter((p) => p.status === "active" && p.kind !== "rejected" && p.kind !== "temporary" && p.projectId == null && beside.some((b) => leaves(p.value).has(b)));
 }
 
 /** The customer's own preference, whatever it is for: stated or rejected by them, active, not one project's instruction. */

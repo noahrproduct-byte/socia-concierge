@@ -510,7 +510,7 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
   const few = MEASURES.length - found.patterns.length;
   progress = step(progress, "patterns", found.videos
     ? { state: "done", done: MEASURES.length, total: MEASURES.length, startedAt: iso(at), endedAt: iso(at),
-        note: `Looked at ${MEASURES.length} measures of length and pace across ${many(found.videos, "video")}: ${usual} with a usual value, ${vary} that vary, ${few} with too few videos to say.` }
+        note: `Looked at ${MEASURES.length} measures of length, pace, picture and sound across ${many(found.videos, "video")}: ${usual} with a usual value, ${vary} that vary, ${few} with too few videos to say.` }
     : { state: "skipped", note: found.notes[0] ?? PATTERN_NOTES.noVideos, endedAt: iso(at) });
   for (const s of ["profile", "recommendations"] as const) progress = step(progress, s, { state: "skipped", note: RUN_NOTES.notBuilt, endedAt: iso(at) });
   progress = step(progress, "review", { state: "skipped", note: RUN_NOTES.noReview, endedAt: iso(at) });
