@@ -17,7 +17,8 @@ and pace, with counts. The owner can see that on a screen, say yes or no to each
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before, with two exceptions that start on the screen (section 13). **Not built:** anything a
 model sees or describes (typography, captions, composition, music, colour, hooks, structure), preferences by kind
-of video, a start from uploads or references, forms to add or change a preference, and previews. **Verified by
+of video, a start from uploads or references, forms to add or change a preference other than a range of
+numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
 style panel in the state a confirmed profile puts it in, and the video editor's list of hand changes (not opened
@@ -203,7 +204,7 @@ signed out. The routes behind the actions are tested.
 | --- | --- |
 | Confirm or reject a finding; exclude a video; name its kind; mark a favourite; ask for another study; remove a preference; see why a finding was made; confirm the profile or stop using it | Built, partly verified (routes tested; no action seen to succeed in a browser) |
 | See which of their preferences are not used yet (made on the page before the profile is confirmed) | Built, partly verified (seen from a fixture only) |
-| Change a preference; add one by hand | Partly built: the routes exist and are tested; there is no form |
+| Change a preference; add one by hand | Partly built: a form adds a range of numbers for one of the things SOCIA measures, and the numbers of a range made on the page can be changed (routes and rule tested; seen from a fixture only). Any other kind of preference has routes and no form |
 
 ## 11. Preference management
 
@@ -211,7 +212,10 @@ signed out. The routes behind the actions are tested.
 answer never replaces one. A decision that would contradict or repeat the customer's own preference is refused
 and names it, by the resolver's own test. Every change is in Phase 2's history with who made it. Known limits:
 nothing in the database stops two answers written at the same moment (the code settles them after each answer).
-Not built: a form to add or change a preference, "reset everything", and preferences for one kind of video.
+A range of numbers can be added by hand and the numbers of one made on the page changed, neither of which
+changes a cut before the profile is confirmed. Not built: a form for any other kind of preference, changing the
+numbers of a range that came from somewhere else or that SOCIA noticed (both wait on a question for Noah),
+"reset everything", and preferences for one kind of video.
 
 ## 12. Content-format-specific profiles (section 18)
 
@@ -396,8 +400,9 @@ Before Phase 4, in this order:
 - Uploads that are not MP4 or MOV: refuse, or convert?
 - Excluding a reference: should it also exclude the brand's own post of the same file?
 - A deleted cut takes its feedback rows with it. Keep them instead?
-- A customer who holds their own value for something cannot confirm SOCIA's finding for it until they change or
-  remove theirs. Should confirming offer to replace it in one step?
+- A customer who holds their own stated value for something cannot confirm SOCIA's finding for it until they
+  remove theirs (changing its numbers does not help). The screen now says so under the finding. Should confirming
+  offer to replace it in one step?
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
   any account is switched on.
 - Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the

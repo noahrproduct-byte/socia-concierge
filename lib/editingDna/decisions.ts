@@ -30,6 +30,7 @@ import {
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
+import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
 import { patternsOf } from "./patterns";
 import { listVideos } from "./store";
 
@@ -42,6 +43,17 @@ export const DECISION_NOTES = {
   nothingToChange: "Say what to change: the name, the value, or both.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
+  /**
+   * Said when "that is my style" is refused for a preference of the customer's own about the same thing. Where
+   * theirs is a stated value, changing it would not help (two stated values for one thing are refused whatever
+   * their numbers); where theirs is a rejection of this very value, changing or removing it would. Removing works
+   * in both cases, so that is what is named.
+   */
+  yoursBlocksYes: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first if you want to answer this instead.`,
+  /** Said when a range added by hand is refused for a stated one the customer already has, whose numbers the screen can change. */
+  changeYoursInstead: (name: string) => `${ALREADY_YOURS} ("${name}"). Change that one's numbers instead.`,
+  /** The same, where theirs is not one the screen can change, or is a rejection (whose numbers, changed, would still be a rejection and not the range they asked to add). */
+  removeYoursFirst: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first.`,
 } as const;
 /** How the sentence that names the customer's own colliding preference begins; what follows holds their own words. */
 export { ALREADY_YOURS };
@@ -49,6 +61,8 @@ const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
 
 const fail = <T>(code: "invalid" | "not_found", error: string): StoreResult<T> => ({ ok: false, code, error });
+/** Made in My Editing Style: its source is one of the four sentences this file writes. */
+export const madeHere = (source: string): boolean => (Object.values(DECISION_SOURCE) as string[]).includes(source);
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(value)[0] as StyleCategory | undefined) ?? null;
 
@@ -87,7 +101,7 @@ export async function decidePattern(ctx: BrandCtx, path: string, answer: "confir
   const before = answerFor(path, held.data);
   // Anything of the customer's own that is not an earlier answer to this pattern stays as it is.
   const theirs = collidesWith(decided, held.data.filter((p) => !earlier.includes(p)));
-  if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
+  if (theirs) return fail("invalid", answer === "confirm" ? DECISION_NOTES.yoursBlocksYes(theirs.name) : DECISION_NOTES.alreadyYours(theirs.name));
   const saved = before
     ? await updatePreference(ctx, before.id, decided, { reason: decided.source, change: "update" })
     : await createPreference(ctx, { category, ...decided }, decided.source);
@@ -161,6 +175,55 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
     ...(mine ? (wasAnswer ? { source: DECISION_SOURCE.changed } : {}) : { kind: "explicit" as const, confidence: "confirmed" as const, source: DECISION_SOURCE.changed }),
     confirmedAt: now.toISOString(),
   }, { reason: DECISION_SOURCE.changed, change: mine ? "update" : "override" });
+}
+
+/**
+ * The customer adds a range of their own for one of the things SOCIA measures (./ownRange.ts). The value and the
+ * name are built here from the measure and the two numbers; a request supplies no style value. Then it is a
+ * preference they added by hand like any other: not read by a cut until the profile is confirmed, and refused
+ * where they already hold one of their own about the same thing. That refusal says what will work: change theirs,
+ * where it is a stated range the screen can change (./ownRange.ts changeableRange), or else remove it.
+ */
+export async function addRange(ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const r = rangeValue(input.path, input.min, input.max);
+  if (!r.ok) return fail("invalid", r.error);
+  const held = await listPreferences(ctx, { category: r.category });
+  if (!held.ok) return held;
+  const theirs = collidesWith({ kind: "explicit", value: r.value }, held.data);
+  if (theirs) return fail("invalid", theirs.kind === "explicit" && changeableRange(theirs) ? DECISION_NOTES.changeYoursInstead(theirs.name) : DECISION_NOTES.removeYoursFirst(theirs.name));
+  return addPreference(ctx, { category: r.category, name: r.name, value: r.value }, now);
+}
+
+/**
+ * The customer changes the two numbers of a range that is theirs and was made in My Editing Style: an answer to
+ * a finding, or a range they added or changed there, holding exactly one range at one measure's place. What it is
+ * about cannot be changed here, only its numbers, and everything changePreference says about a changed value
+ * holds (an answer becomes a preference written by hand; a rejection stays a rejection).
+ *
+ * Two kinds of preference are not changed through here, because changing either changes what a cut reads before
+ * the profile is confirmed, and whether that should wait for confirmation is the owner's open question
+ * (docs/editing-knowledge/PHASE-3-REPORT.md, "Questions for Noah"): something SOCIA noticed (making it the
+ * customer's own takes it away from the cut until confirmation), and a preference the customer already had from
+ * somewhere else (a cut reads it today, so new numbers would reach the next cut at once). What was made in My
+ * Editing Style is read by no cut until the profile is confirmed (./cutAuthority.ts HELD_UNTIL_CONFIRMED), so
+ * changing it changes nothing before then.
+ */
+export async function changeRange(ctx: BrandCtx, id: string, input: { min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const cur = await getPreference(ctx, id);
+  if (!cur.ok) return cur;
+  if (cur.data.status !== "active") return fail("not_found", "That preference is not part of this brand.");
+  if (cur.data.kind === "temporary") return fail("invalid", DECISION_NOTES.oneProject);
+  if (cur.data.kind !== "explicit" && cur.data.kind !== "rejected") return fail("invalid", RANGE_NOTES.notYours);
+  if (!madeHere(cur.data.source)) return fail("invalid", RANGE_NOTES.notMadeHere);
+  // The same test the view offers the control by (./ownRange.ts): what is left to refuse here is a value that is not one range.
+  const held = changeableRange(cur.data);
+  if (!held) return fail("invalid", RANGE_NOTES.notRange);
+  const r = rangeValue(held.path, input.min, input.max);
+  if (!r.ok) return fail("invalid", r.error);
+  if (r.range.min === held.min && r.range.max === held.max) return fail("invalid", RANGE_NOTES.unchanged);
+  return changePreference(ctx, id, { value: r.value }, now);
 }
 
 /** The customer resets a preference: it is no longer used. Its history stays. */

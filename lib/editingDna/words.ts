@@ -60,6 +60,40 @@ const fontLabel = (id: unknown) => FONTS.find((f) => f.id === id)?.label ?? null
 const captionLabel = (id: unknown) => CAPTION_STYLES.find((c) => c.id === id)?.label ?? null;
 const num = (n: number) => String(Math.round(n * 100) / 100);
 const UNIT: Record<string, string> = { durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute" };
+/**
+ * What a measure's numbers mean, where a number alone would not say: said beside the two fields when a person sets
+ * a range for it by hand. "" for a measure whose unit says it all.
+ */
+const RANGE_SCALE: Record<string, string> = {
+  "pacing.shotLengthCv": "0 means every shot is the same length. A higher number means the shots differ more in length.",
+};
+export const rangeNote = (path: string): string => RANGE_SCALE[path] ?? "";
+
+/**
+ * Said under a finding when the customer holds a preference of their own about the same thing, so that an answer
+ * the screen would otherwise offer is not offered because it would be refused (./decisions.ts): which answer is
+ * missing, what stands in the way, and something that clears it. `answered`: the answer the finding has now, if
+ * it is about the value it has now; that answer's own button is not offered anyway, so it is not what is missing.
+ * "" when nothing the screen would offer is missing: the line never contradicts a button that is there.
+ */
+export function ownBlocksWords(own: { name: string; blocksYes: boolean; blocksNo: boolean }, answered: "stated" | "rejected" | null = null): string {
+  const [noYes, noNo] = [own.blocksYes && answered !== "stated", own.blocksNo && answered !== "rejected"];
+  const lead = `You have a preference of your own about this ("${own.name}")`;
+  if (noYes && noNo) return `${lead}, so this cannot be answered. Remove yours if you want to answer this instead.`;
+  if (noYes) return `${lead}, so you cannot also say this is your style. Remove yours if you want to say that instead.`;
+  if (noNo) return `${lead}, so you cannot say this is not your style. Remove yours if you want to say that instead.`;
+  return "";
+}
+
+/**
+ * Whether a finding is waiting for the customer's answer: it has a usual value, no answer about the value it has
+ * now, and at least one answer the screen offers for it (one their own preference does not stand in the way of).
+ */
+export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean } | null }): boolean =>
+  p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.own?.blocksNo);
+
+/** The unit a style path's numbers are in, "" where it has none. A third's pace is counted in cuts a minute. */
+export const unitOf = (path: string): string => { const leaf = path.split(".").pop() ?? ""; return UNIT[leaf] ?? (path.startsWith("pacing.") && ["opening", "middle", "ending"].includes(leaf) ? UNIT.cutsPerMin : ""); };
 
 /** One stored value in words. `key` is the field it sits under, for its unit. */
 function valueWords(v: unknown, key: string): string {
