@@ -109,7 +109,9 @@ describe("a pattern needs more than one observation", () => {
       const found = patternsOf(Array.from({ length: count }, () => video(20, 2)));
       expect(found.videos).toBe(count);
       expect(found.patterns).toEqual([]);
-      expect(found.notes).toHaveLength(MEASURES.length + 1);
+      // One note for each measure, the picture's four said once (a video has all of them or none), and what patterns are found in at all.
+      expect(found.notes).toHaveLength(MEASURES.length - 3 + 1);
+      expect(found.notes.filter((n) => /picture|colour/.test(n))).toEqual([PATTERN_NOTES.tooFew(PATTERN_NOTES.picture, 0), PATTERN_NOTES.onlyPace]);
       expect(found.notes[0]).toBe(count === 1 ? "Only 1 video has a measured value for the length in seconds, so no pattern is stated for it." : "Only 2 videos have a measured value for the length in seconds, so no pattern is stated for it.");
     }
     expect(PATTERN_RULE.minVideos).toBe(3);
@@ -117,7 +119,17 @@ describe("a pattern needs more than one observation", () => {
     // each measure of the picture and the sound, which none of them has.
     const three = patternsOf(Array.from({ length: 3 }, () => video(20, 2)));
     expect(three.patterns.map((p) => p.path)).toEqual(PACE.map((m) => m.path));
-    expect(three.notes.slice(0, -1)).toEqual(LOOK.map((m) => PATTERN_NOTES.tooFew(m.what, 0)));
+    expect(three.notes.slice(0, -1)).toEqual([
+      "No video has a measured value for the picture (its brightness, contrast and colour), so no pattern is stated for it.",
+      "No video has a measured value for the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder), so no pattern is stated for it.",
+    ]);
+    // Two videos with a measured picture: still said once, with their number.
+    expect(patternsOf([looked(), looked(), video(20, 2)]).notes.slice(0, -1)).toEqual([PATTERN_NOTES.tooFew(PATTERN_NOTES.picture, 2), PATTERN_NOTES.tooFew(LOOK[4].what, 2)]);
+    // Said once only while the four have the same number. A stored row whose colour balance is no value (which the
+    // store's schema refuses, and this code does not rely on that) leaves each measure its own note and its own count.
+    const odd = looked();
+    const uneven = patternsOf([looked(), { ...odd, measurements: { ...odd.measurements, warmth: 5 } }]).notes;
+    expect(uneven.filter((n) => /picture|colour/.test(n))).toEqual([...LOOK.slice(0, 3).map((m) => PATTERN_NOTES.tooFew(m.what, 2)), PATTERN_NOTES.tooFew(LOOK[3].what, 1), PATTERN_NOTES.onlyPace]);
     expect(patternsOf(Array.from({ length: 3 }, () => looked())).patterns).toHaveLength(MEASURES.length);
   });
 
@@ -369,16 +381,17 @@ describe("how the picture measures and how loud the sound is, across a brand's v
     expect(LOOK.map((m) => [m.path, at(found, m.path)!.typical, at(found, m.path)!.range, at(found, m.path)!.says])).toEqual([
       ["color.pictureBrightness", 50, { min: 40, max: 60 }, "The picture's brightness is 40 to 60, where 0 is black and 100 is white, in 5 of 5 videos."],
       ["color.pictureContrast", 60, { min: 50, max: 70 }, "The picture's contrast is 50 to 70, where 0 is flat and 100 is the widest there is, in 5 of 5 videos."],
-      ["color.pictureSaturation", 20, { min: 15, max: 25 }, "The strength of colour in the picture is 15 to 25, where 0 is grey and 100 is the strongest colour there is, in 5 of 5 videos."],
+      ["color.pictureSaturation", 20, { min: 15, max: 25 }, "The strength of colour in the picture is 15 to 25, where 0 is grey and a pure red is about 72, in 5 of 5 videos."],
       ["color.pictureWarmth", 5, { min: 2, max: 8 }, "The picture's colour balance is 2 to 8, where below 0 leans blue and above 0 leans red and orange, in 5 of 5 videos."],
-      ["audio.loudnessLufs", -14, { min: -16, max: -12 }, "The sound's loudness is -16 to -12 LUFS (nearer 0 is louder) in 5 of 5 videos."],
+      ["audio.loudnessLufs", -14, { min: -16, max: -12 }, "The sound's loudness is -16 to -12 LUFS, the standard measure of loudness (nearer 0 is louder), in 5 of 5 videos."],
     ]);
     expect(PATTERN_RULE.near).toEqual({ brightness: 10, contrast: 10, saturation: 5, warmth: 3, loudness: 2 });
     // What each would become if the customer made it their style.
     expect(at(found, "color.pictureWarmth")!.value).toEqual({ color: { pictureWarmth: { min: 2, max: 8 } } });
     expect(at(found, "audio.loudnessLufs")!.value).toEqual({ audio: { loudnessLufs: { min: -16, max: -12 } } });
-    // Nothing in any of them names a grade, a filter or a preset.
-    for (const m of LOOK) expect(`${at(found, m.path)!.says} ${m.what}`).not.toMatch(/grade|filter|preset/i);
+    // Nothing in any of them names a grade, a filter or a preset, or claims a top of the scale that no picture reaches:
+    // the strength of colour has no "strongest colour" at 100 (a pure red measures 72, and the purest colours 58 to 84).
+    for (const m of LOOK) expect(`${at(found, m.path)!.says} ${m.what}`).not.toMatch(/grade|filter|preset|strongest/i);
   });
 
   it("a video agrees when it is inside the stated range, ends included, and not a step outside it", () => {
@@ -389,7 +402,7 @@ describe("how the picture measures and how loud the sound is, across a brand's v
     // Loudness, below zero: the middle is -14, so -16 to -12.
     const l = at(some([{ lufs: -14 }, { lufs: -14 }, { lufs: -14 }, { lufs: -16 }, { lufs: -12 }, { lufs: -16.1 }, { lufs: -11.9 }]), "audio.loudnessLufs")!;
     expect([l.typical, l.range, l.seen, l.of]).toEqual([-14, { min: -16, max: -12 }, 5, 7]);
-    // A quarter of the middle value is not the rule here: a strength of colour of 26 is outside 15 to 25, though it is within a quarter of... nothing the rule uses.
+    // A quarter of the middle value is not the rule here: a strength of colour of 24 is inside 15 to 25 and 26 is outside it, 5 either side of 20.
     const far = at(some([{ saturation: 0.2 }, { saturation: 0.2 }, { saturation: 0.2 }, { saturation: 0.24 }, { saturation: 0.26 }]), "color.pictureSaturation")!;
     expect([far.range, far.seen, far.of]).toEqual([{ min: 15, max: 25 }, 4, 5]);
   });
@@ -419,7 +432,7 @@ describe("how the picture measures and how loud the sound is, across a brand's v
     expect([p.usual, p.value, p.confidence]).toEqual([false, null, "low"]);
     expect(p.says).toBe("No usual value for the picture's brightness (0 is black, 100 is white): it ranges from 10 to 90 across 5 videos, and 1 is between 40 and 60, 10 either side of the middle.");
     const l = at(some([{ lufs: -30 }, { lufs: -20 }, { lufs: -14 }, { lufs: -9 }, { lufs: -5 }]), "audio.loudnessLufs")!;
-    expect(l.says).toBe("No usual value for the sound's loudness in LUFS (nearer 0 is louder): it ranges from -30 to -5 across 5 videos, and 1 is between -16 and -12, 2 either side of the middle.");
+    expect(l.says).toBe("No usual value for the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder): it ranges from -30 to -5 across 5 videos, and 1 is between -16 and -12, 2 either side of the middle.");
     // The length and the pace still speak of a quarter.
     expect(at(patternsOf([8, 12, 20, 34, 55].map((x) => video(x, 2))), "pacing.durationSec")!.says).toMatch(/a quarter either side of the middle\.$/);
   });
@@ -432,10 +445,35 @@ describe("how the picture measures and how loud the sound is, across a brand's v
     const { loudnessLufs: _l, truePeakDb: _p, ...noSound } = quiet.measurements; void _l; void _p;
     const mixed = patternsOf([looked(), looked(), { ...quiet, measurements: noSound }]);
     expect([at(mixed, "color.pictureBrightness")!.of, at(mixed, "audio.loudnessLufs")]).toEqual([3, undefined]);
-    expect(mixed.notes).toContain(PATTERN_NOTES.tooFew("the sound's loudness in LUFS (nearer 0 is louder)", 2));
+    expect(mixed.notes).toContain(PATTERN_NOTES.tooFew("the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder)", 2));
     // A reference the customer picked, or a video they took out, is no evidence of the brand's look either.
     const own = patternsOf([looked(), looked(), looked(), looked({ brightness: 0.9 }, { origin: "selected_reference" }), looked({ brightness: 0.9 }, { excludedAt: "2026-11-20T00:00:00.000Z" })]);
     expect([at(own, "color.pictureBrightness")!.of, at(own, "color.pictureBrightness")!.spread]).toEqual([3, { min: 50, max: 50 }]);
+  });
+
+  it("a share kept to two places is a whole number on the scale of 100, so a video at the end of the range agrees", () => {
+    // 0.29 * 100 is 28.999999999999996 in a computer's arithmetic, a hair under the 29 the range starts at.
+    expect(0.29 * 100).toBeLessThan(29);
+    const b = at(some([{ brightness: 0.39 }, { brightness: 0.39 }, { brightness: 0.39 }, { brightness: 0.29 }, { brightness: 0.49 }]), "color.pictureBrightness")!;
+    expect([b.typical, b.range, b.seen, b.of, b.spread]).toEqual([39, { min: 29, max: 49 }, 5, 5, { min: 29, max: 49 }]);
+    const w = at(some([{ warmth: -0.26 }, { warmth: -0.26 }, { warmth: -0.26 }, { warmth: -0.29 }, { warmth: -0.23 }]), "color.pictureWarmth")!;
+    expect([w.typical, w.range, w.seen, w.of]).toEqual([-26, { min: -29, max: -23 }, 5, 5]);
+  });
+
+  it("the scale each range is held inside is the style schema's own, end for end", () => {
+    // The ends are written twice (the rule here, the schema in lib/editingKnowledge/style.ts). If they drift apart a
+    // usual value near an end is refused by the schema and can no longer be answered, without a word.
+    for (const m of LOOK) {
+      const s = m.scale!;
+      const ok = (r: { min: number; max: number }) => styleSpec.safeParse(m.value(r)).success;
+      expect([ok({ min: s.min, max: s.min }), ok({ min: s.max, max: s.max }), ok({ min: s.min, max: s.max })], m.path).toEqual([true, true, true]);
+      expect([ok({ min: s.min - 0.1, max: s.min }), ok({ min: s.max, max: s.max + 0.1 })], m.path).toEqual([false, false]);
+    }
+    // And a brand at the very end of a scale has a value it can be asked about.
+    const quiet = at(some([{ lufs: -69 }, { lufs: -69 }, { lufs: -69.5 }]), "audio.loudnessLufs")!;
+    expect([quiet.range, quiet.usual, quiet.value]).toEqual([{ min: -70, max: -67 }, true, { audio: { loudnessLufs: { min: -70, max: -67 } } }]);
+    const cool = at(some([{ warmth: -1 }, { warmth: -1 }, { warmth: -0.99 }]), "color.pictureWarmth")!;
+    expect(cool.value).toEqual({ color: { pictureWarmth: { min: -100, max: -97 } } });
   });
 
   it("the same rows always give the same look and loudness, whatever order they come in", () => {

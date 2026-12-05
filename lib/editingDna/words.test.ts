@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MEASURES } from "./patterns";
 import { SAMPLE_REASONS, STEP_STATES } from "./types";
 import { schemaSupport, supportFor, supportOfPath } from "./support";
-import { CONFIDENCE_WORDS, NOT_USED_YET, PROGRESS_NOT_READ, NOT_KNOWN, REASON_WORDS, SETS_AS_FAR, SIGNED_OUT, STEP_STATE_WORDS, TRY_AGAIN, callError, count, dayWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "./words";
+import { CONFIDENCE_WORDS, NOT_USED_YET, PROGRESS_NOT_READ, NOT_KNOWN, REASON_WORDS, SETS_AS_FAR, SIGNED_OUT, STEP_STATE_WORDS, TRY_AGAIN, besideWords, callError, count, dayWords, differsWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "./words";
 
 describe("words for what the profile holds as codes", () => {
   it("every code has words: each reason the sample has, each state a step has, each confidence", () => {
@@ -27,9 +27,23 @@ describe("words for what the profile holds as codes", () => {
     expect(styleWords({ color: { pictureBrightness: { min: 44, max: 64 }, pictureWarmth: { min: -9, max: -3 } }, audio: { loudnessLufs: { min: -16, max: -12 } } }).map((l) => [l.section, l.label, l.words])).toEqual([
       ["Colour", "Brightness of the picture", "44 to 64 (0 is black, 100 is white)"],
       ["Colour", "Colour balance", "-9 to -3 (below 0 leans blue, above 0 leans red and orange)"],
-      ["Sound", "Loudness", "-16 to -12 LUFS"],
+      ["Sound", "Loudness", "-16 to -12 LUFS (nearer 0 is louder)"],
     ]);
+    // The strength of colour says what a real colour measures, not a top that none reaches.
+    expect(styleWords({ color: { pictureSaturation: { min: 15, max: 25 } } })[0].words).toBe("15 to 25 (0 is grey, a pure red is about 72)");
     expect(patternName({ path: "pacing.somethingNew", what: "the something new" })).toBe("The something new");
+  });
+
+  it("what a kind of video differs in is said by the findings' names, never by where a value is kept", () => {
+    expect(differsWords(["pacing.cutsPerMin", "color.pictureBrightness", "audio.loudnessLufs"])).toBe("cuts a minute, brightness of the picture, loudness");
+    for (const m of MEASURES) expect(differsWords([m.path]), m.path).not.toMatch(/\.|[A-Z]/);
+    expect(differsWords(["pacing.somethingNew"])).toBe("something new");
+  });
+
+  it("a finding about the picture says when the brand also holds a preference in other words, and that SOCIA does not compare them", () => {
+    expect(besideWords([])).toBe("");
+    expect(besideWords(["TEST bright, punchy colour"])).toBe('This brand also has a preference that says this in other words: "TEST bright, punchy colour". SOCIA cannot compare a measured range with it, so it does not check whether they agree. If you say this is your style, both are kept as they are.');
+    expect(besideWords(["TEST a", "TEST b", "TEST c"])).toBe('This brand also has preferences that say this in other words: "TEST a", "TEST b" and "TEST c". SOCIA cannot compare a measured range with them, so it does not check whether they agree. If you say this is your style, all are kept as they are.');
   });
 
   it("a stored value is said as it is stored: ranges with their unit, the editor's own names, one line for each thing", () => {

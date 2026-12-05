@@ -168,7 +168,7 @@ create index if not exists editing_dna_videos_samefile_idx on public.editing_dna
 --      characteristics  an object whose keys are among the twelve style
 --                       sections, each an object; with no footage only
 --                       `audio`, and with no sound or transcript not that
---                       either; `audio` holds only its eight keys, each of its
+--                       either; `audio` holds only its nine keys, each of its
 --                       JSON type, and for energy, soundEffects and voiceover
 --                       a word from their lists
 --      measurements     an object; with no footage only durationSec;
@@ -221,7 +221,7 @@ revoke execute on function public.socia_dna_metrics_ok(jsonb) from public, anon,
 grant execute on function public.socia_dna_metrics_ok(jsonb) to service_role;
 
 -- The audio section, key by key and type by type (lib/editingKnowledge/style.ts
--- `audio`): eight keys, none of which can hold an object of other fields.
+-- `audio`): nine keys, none of which can hold an object of other fields.
 create or replace function public.socia_dna_audio_ok(a jsonb)
 returns boolean
 language sql
@@ -282,7 +282,7 @@ as $$
          or (not a.seen and c.key <> 'audio')
          -- ...and without the sound or a transcript, not that either.
          or (not a.heard and c.key = 'audio')
-         -- The audio section holds only its own eight typed fields: no field of another kind fits inside it at any depth.
+         -- The audio section holds only its own nine typed fields: no field of another kind fits inside it at any depth.
          or (c.key = 'audio' and not public.socia_dna_audio_ok(c.value)))
     -- Measurements: without the picture, only the published length. The length is a number not below zero, seen or not.
     and (a.seen or (p_measurements - 'durationSec') = '{}'::jsonb)

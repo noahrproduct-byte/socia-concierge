@@ -408,9 +408,9 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     expect(v.patterns.all.filter((p) => !p.path.startsWith("pacing.")).map((p) => [p.path, p.usual, p.says])).toEqual([
       ["color.pictureBrightness", true, "The picture's brightness is 60 to 80, where 0 is black and 100 is white, in 5 of 5 videos."],
       ["color.pictureContrast", true, "The picture's contrast is 50 to 70, where 0 is flat and 100 is the widest there is, in 5 of 5 videos."],
-      ["color.pictureSaturation", true, "The strength of colour in the picture is 15 to 25, where 0 is grey and 100 is the strongest colour there is, in 5 of 5 videos."],
+      ["color.pictureSaturation", true, "The strength of colour in the picture is 15 to 25, where 0 is grey and a pure red is about 72, in 5 of 5 videos."],
       ["color.pictureWarmth", true, "The picture's colour balance is -9 to -3, where below 0 leans blue and above 0 leans red and orange, in 5 of 5 videos."],
-      ["audio.loudnessLufs", true, "The sound's loudness is -13 to -9 LUFS (nearer 0 is louder) in 5 of 5 videos."],
+      ["audio.loudnessLufs", true, "The sound's loudness is -13 to -9 LUFS, the standard measure of loudness (nearer 0 is louder), in 5 of 5 videos."],
     ]);
     // What the editor does with each today: no setting aims at a measured value, and the view says so.
     for (const p of v.patterns.all.filter((x) => !x.path.startsWith("pacing."))) expect([p.path, p.support.level]).toEqual([p.path, "not_recorded"]);
@@ -432,10 +432,29 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     expect((await prefs(mine())).some((p) => /pictureBrightness|pictureWarmth|loudnessLufs/.test(JSON.stringify(p.value)))).toBe(false);
   });
 
-  it("a brand whose videos were read before the picture and sound were measured has nothing found about them, and is told why", async () => {
+  it("a brand that also holds a colour preference in other words is told so under the finding, and both are kept: SOCIA does not compare them", async () => {
+    const grade = await addPreference(looks(), { category: "color", name: "TEST bright, punchy colour", value: { color: { grade: "TEST bright, punchy colour" } } }, NOW);
+    if (!grade.ok) throw new Error(grade.error);
+    const v = await view(looks());
+    const beside = (path: string, of = v) => of.patterns.all.find((p) => p.path === path)!.beside;
+    expect([beside("color.pictureContrast"), beside("color.pictureSaturation"), beside("audio.loudnessLufs"), beside("pacing.durationSec")]).toEqual([["TEST bright, punchy colour"], ["TEST bright, punchy colour"], [], []]);
+    // Another brand's preference is never named here.
+    expect((await view(mine())).patterns.all.every((p) => p.beside.length === 0)).toBe(true);
+    // Saying yes is not refused, and neither preference is changed by the other.
+    const yes = await decidePattern(looks(), "color.pictureSaturation", "confirm", NOW);
+    expect(yes.ok && yes.data.value).toEqual({ color: { pictureSaturation: { min: 15, max: 25 } } });
+    const kept = await getPreference(looks(), grade.data.id);
+    expect(kept.ok && [kept.data.status, kept.data.version, kept.data.value]).toEqual(["active", 1, { color: { grade: "TEST bright, punchy colour" } }]);
+    expect(beside("color.pictureSaturation", await view(looks()))).toEqual(["TEST bright, punchy colour"]);
+  });
+
+  it("a brand whose videos have no measured picture or sound has nothing found about them, and the page says so once for each", async () => {
     const v = await view(mine());
     expect(v.patterns.all.some((p) => !p.path.startsWith("pacing."))).toBe(false);
-    expect(v.patterns.notes).toContain("No video has a measured value for the picture's brightness (0 is black, 100 is white), so no pattern is stated for it.");
+    expect(v.patterns.notes.filter((n) => n.startsWith("No video has") && /picture|colour|loudness/.test(n))).toEqual([
+      "No video has a measured value for the picture (its brightness, contrast and colour), so no pattern is stated for it.",
+      "No video has a measured value for the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder), so no pattern is stated for it.",
+    ]);
     expect(await decidePattern(mine(), "color.pictureBrightness", "confirm", NOW)).toEqual({ ok: false, code: "not_found", error: DECISION_NOTES.noPattern });
   });
 });

@@ -8,7 +8,7 @@
 // Nothing here is stored. A pattern is worked out from the video rows as they
 // stand whenever it is asked for, so taking a video out of the profile changes
 // the counts at once and nothing kept can drift from its evidence. A pattern
-// becomes a preference only when the customer confirms it (not built yet);
+// becomes a preference only when the customer answers it (./decisions.ts);
 // until then it reaches no cut.
 //
 // What is aggregated: what a file reading measures. The length and the pace;
@@ -81,6 +81,8 @@ const down2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100 + 0;
 type Measure = {
   /** The style path the pattern would become a preference at. */
   path: string;
+  /** Measures that a video has all of or none of (the picture's four), so what is missing is said once for them all. */
+  group?: "picture";
   /** The number, from one video's measurements; undefined when the video has none. */
   of: (m: Measurements) => number | undefined;
   /** The preference a usual range would suggest. */
@@ -108,7 +110,10 @@ const part = (name: PacePartName, label: string): Measure => ({
 });
 const PART_LABEL: Record<PacePartName, string> = { opening: "opening", middle: "middle", ending: "last" };
 
-/** A measurement kept as a share (0 to 1, or -1 to 1) on the scale of 100 it is stated on. */
+/**
+ * A measurement kept as a share (0 to 1, or -1 to 1) on the scale of 100 it is stated on, as a whole number: the
+ * share is stored to two places, and 0.29 * 100 is 28.999999999999996 in a computer's arithmetic.
+ */
 const on100 = (n: number | undefined): number | undefined => (typeof n === "number" ? Math.round(n * 100) : undefined);
 
 export const MEASURES: readonly Measure[] = [
@@ -119,32 +124,36 @@ export const MEASURES: readonly Measure[] = [
   ...PACE_PARTS.map((name) => part(name, PART_LABEL[name])),
   { path: "pacing.shotLengthCv", of: (m) => paceOf(m).shotLengthCv, value: (r) => ({ pacing: { shotLengthCv: r } }), usual: (r) => `The spread of shot lengths (deviation over mean) is ${r.min} to ${r.max}`, what: "the spread of shot lengths" },
   // How the picture measures (./look.ts), on a scale of 100. What the numbers are is said in every sentence: they
-  // are measurements of the picture, not a grade or a filter anyone named.
+  // are measurements of the picture, not a grade or a filter anyone named. No colour reaches 100 on the strength of
+  // colour: the scale's top is the corner of the colour square, and the purest colours measure 58 (orange) to 84
+  // (green, magenta) with the reader's own filter, a pure red 72. So the sentence gives the red, not a top.
   {
-    path: "color.pictureBrightness", of: (m) => on100(m.brightness), value: (r) => ({ color: { pictureBrightness: r } }), scale: { near: PATTERN_RULE.near.brightness, min: 0, max: 100 },
+    path: "color.pictureBrightness", group: "picture", of: (m) => on100(m.brightness), value: (r) => ({ color: { pictureBrightness: r } }), scale: { near: PATTERN_RULE.near.brightness, min: 0, max: 100 },
     usual: (r) => `The picture's brightness is ${r.min} to ${r.max}, where 0 is black and 100 is white,`, what: "the picture's brightness (0 is black, 100 is white)",
   },
   {
-    path: "color.pictureContrast", of: (m) => on100(m.contrast), value: (r) => ({ color: { pictureContrast: r } }), scale: { near: PATTERN_RULE.near.contrast, min: 0, max: 100 },
+    path: "color.pictureContrast", group: "picture", of: (m) => on100(m.contrast), value: (r) => ({ color: { pictureContrast: r } }), scale: { near: PATTERN_RULE.near.contrast, min: 0, max: 100 },
     usual: (r) => `The picture's contrast is ${r.min} to ${r.max}, where 0 is flat and 100 is the widest there is,`, what: "the picture's contrast (0 is flat, 100 is the widest there is)",
   },
   {
-    path: "color.pictureSaturation", of: (m) => on100(m.saturation), value: (r) => ({ color: { pictureSaturation: r } }), scale: { near: PATTERN_RULE.near.saturation, min: 0, max: 100 },
-    usual: (r) => `The strength of colour in the picture is ${r.min} to ${r.max}, where 0 is grey and 100 is the strongest colour there is,`, what: "the strength of colour in the picture (0 is grey, 100 is the strongest colour there is)",
+    path: "color.pictureSaturation", group: "picture", of: (m) => on100(m.saturation), value: (r) => ({ color: { pictureSaturation: r } }), scale: { near: PATTERN_RULE.near.saturation, min: 0, max: 100 },
+    usual: (r) => `The strength of colour in the picture is ${r.min} to ${r.max}, where 0 is grey and a pure red is about 72,`, what: "the strength of colour in the picture (0 is grey, a pure red is about 72)",
   },
   {
-    path: "color.pictureWarmth", of: (m) => on100(m.warmth), value: (r) => ({ color: { pictureWarmth: r } }), scale: { near: PATTERN_RULE.near.warmth, min: -100, max: 100 },
+    path: "color.pictureWarmth", group: "picture", of: (m) => on100(m.warmth), value: (r) => ({ color: { pictureWarmth: r } }), scale: { near: PATTERN_RULE.near.warmth, min: -100, max: 100 },
     usual: (r) => `The picture's colour balance is ${r.min} to ${r.max}, where below 0 leans blue and above 0 leans red and orange,`, what: "the picture's colour balance (below 0 leans blue, above 0 leans red and orange)",
   },
   {
     path: "audio.loudnessLufs", of: (m) => m.loudnessLufs, value: (r) => ({ audio: { loudnessLufs: r } }), scale: { near: PATTERN_RULE.near.loudness, min: -70, max: 5 },
-    usual: (r) => `The sound's loudness is ${r.min} to ${r.max} LUFS (nearer 0 is louder)`, what: "the sound's loudness in LUFS (nearer 0 is louder)",
+    usual: (r) => `The sound's loudness is ${r.min} to ${r.max} LUFS, the standard measure of loudness (nearer 0 is louder),`, what: "the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder)",
   },
 ];
 
 export const PATTERN_NOTES = {
   onlyPace: "Patterns are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Typography, captions, transitions, music, hooks and structure have none yet.",
   tooFew: (what: string, n: number) => `${n === 0 ? "No video has" : n === 1 ? "Only 1 video has" : `Only ${n} videos have`} a measured value for ${what}, so no pattern is stated for it.`,
+  /** The picture's four measures are given together or not at all, so what is missing is said once. */
+  picture: "the picture (its brightness, contrast and colour)",
   noVideos: "None of the brand's own videos has been read, so there is nothing to find a pattern in.",
   allTakenOut: "Every video of the brand that was read has been taken out of the profile, so there is nothing to find a pattern in.",
 } as const;
@@ -227,17 +236,43 @@ export function patternsOf(rows: Row[]): BrandPatterns {
   return patternsFrom(videos);
 }
 
+/**
+ * The notes with a group's own said once: where every measure of the picture has too few videos, and the same
+ * number of them, the four notes become one in the place of the first.
+ */
+function grouped(notes: string[], short: Map<string, number[]>): string[] {
+  const counts = short.get("picture") ?? [];
+  const all = MEASURES.filter((m) => m.group === "picture");
+  if (counts.length !== all.length || new Set(counts).size !== 1) return notes;
+  const theirs = new Set(all.map((m) => PATTERN_NOTES.tooFew(m.what, counts[0])));
+  let said = false;
+  return notes.flatMap((n) => {
+    if (!theirs.has(n)) return [n];
+    if (said) return [];
+    said = true;
+    return [PATTERN_NOTES.tooFew(PATTERN_NOTES.picture, counts[0])];
+  });
+}
+
 /** The patterns in a set of videos already chosen as evidence (measuredVideos). Pure; never throws. */
 export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
   if (!videos.length) return { videos: 0, patterns: [], notes: [PATTERN_NOTES.noVideos, PATTERN_NOTES.onlyPace] };
   const patterns: ObservedPattern[] = [];
   const notes: string[] = [];
+  /** The measures of a group that have too few videos, with how many each has. */
+  const short = new Map<string, number[]>();
   for (const measure of MEASURES) {
     const scale = measure.scale;
     // A measure on a fixed scale can be at or below zero and still be a value; any other is never below zero.
     const valid = (n: number) => Number.isFinite(n) && (scale ? n >= scale.min && n <= scale.max : n >= 0);
     const had = videos.flatMap((v) => { const n = measure.of(v.measurements); return typeof n === "number" && valid(n) ? [{ id: v.id, publishedAt: v.publishedAt, n }] : []; });
-    if (had.length < PATTERN_RULE.minVideos) { notes.push(PATTERN_NOTES.tooFew(measure.what, had.length)); continue; }
+    if (had.length < PATTERN_RULE.minVideos) {
+      // A group's measures come together or not at all, so one note says it for them all (below). Where they do
+      // differ, each keeps its own.
+      if (measure.group) short.set(measure.group, [...(short.get(measure.group) ?? []), had.length]);
+      notes.push(PATTERN_NOTES.tooFew(measure.what, had.length));
+      continue;
+    }
     const sorted = had.map((x) => x.n).sort((a, b) => a - b);
     const middle = median(sorted);
     const typical = r2(middle);
@@ -260,8 +295,8 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     const recent = dated.length >= 3 ? { seen: newest.filter((x) => agrees(x.n)).length, of: newest.length } : null;
     const count = `${agreeing.length} of ${had.length} videos`;
     // What is said of the videos near the middle is said of the range as stated, the one agreement was tested
-    // against, so the sentence and the count cannot disagree. A middle value so small that no two-place value is
-    // within a quarter of it has no such range to state.
+    // against, so the sentence and the count cannot disagree. A middle value of the length or the pace so small
+    // that no two-place value is within a quarter of it has no such range to state (a fixed scale always has one).
     const within = range.min > range.max ? "none is within a quarter of the middle value"
       : `${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} between ${range.min} and ${range.max}, ${either}`;
     // A range the style schema has no room for (a video hours long) is still an observation; it suggests no preference.
@@ -279,5 +314,5 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
         : `No usual value for ${measure.what}: it ranges from ${spread.min} to ${spread.max} across ${had.length} videos, and ${within}.`,
     });
   }
-  return { videos: videos.length, patterns, notes: [...notes, PATTERN_NOTES.onlyPace] };
+  return { videos: videos.length, patterns, notes: [...grouped(notes, short), PATTERN_NOTES.onlyPace] };
 }

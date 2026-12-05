@@ -63,6 +63,7 @@
 
 import { RANK_RULE } from "./conflicts";
 import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
+import { MEASURED_LEAVES } from "./style";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
 
 /** Target size of the block, in characters. */
@@ -192,12 +193,16 @@ export function compactValue(v: unknown): string {
     const name = typeof v.supportedFontId === "string" ? v.supportedFontId : typeof v.family === "string" ? v.family : v.category;
     return `${name}${typeof v.weight === "number" ? ` ${v.weight}` : ""}${v.match === "exact" ? "" : ` (${v.match})`}`;
   }
-  if (isObj(v) && typeof v.min === "number" && typeof v.max === "number" && Object.keys(v).length === 2) return v.min === v.max ? `${v.min}` : `${v.min}-${v.max}`;
+  // A range whose end is below zero is written with "to": "-9--3" reads as nothing.
+  if (isObj(v) && typeof v.min === "number" && typeof v.max === "number" && Object.keys(v).length === 2) return v.min === v.max ? `${v.min}` : v.min < 0 || v.max < 0 ? `${v.min} to ${v.max}` : `${v.min}-${v.max}`;
   return JSON.stringify(v).replace(/"([a-zA-Z]+)":/g, "$1:");
 }
 
+/** What a measured leaf's number is, in brackets after it (style.ts MEASURED_LEAVES); nothing for any other leaf. */
+const gloss = (path: string): string => (MEASURED_LEAVES[path] ? ` (${MEASURED_LEAVES[path].gloss})` : "");
+
 const styleText = (style: NonNullable<PackageItem["style"]>): string =>
-  Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => `${sec}.${leaf} ${compactValue(x)}`)).join("; ");
+  Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => `${sec}.${leaf} ${compactValue(x)}${gloss(`${sec}.${leaf}`)}`)).join("; ");
 
 const RANK_WORDS: Record<string, string> = {
   capability_or_security: "editor capability", project_instruction: "this project's instruction", brand_requirement: "brand requirement",
@@ -279,7 +284,7 @@ function dataLine(i: PackageItem): Built {
 function decisionLine(d: StyleDecision): Built {
   const w = d.winner;
   return built((c) => {
-    const value = w.rank === "capability_or_security" ? "not set (the editor cannot do it)" : c(compactValue(w.value), 50);
+    const value = w.rank === "capability_or_security" ? "not set (the editor cannot do it)" : `${c(compactValue(w.value), 50)}${gloss(d.path)}`;
     return `- ${d.path}: ${value}, by ${RANK_WORDS[w.rank]} [${c(w.provenance.source, 45)}] over ${d.losers.length} other source${d.losers.length === 1 ? "" : "s"}. ${RANK_RULE[w.rank].split(/[:,]/)[0]}.`;
   });
 }

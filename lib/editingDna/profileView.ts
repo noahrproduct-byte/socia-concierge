@@ -26,7 +26,7 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
-import { DECISION_SOURCE, answerTo, type PatternAnswer } from "./answers";
+import { DECISION_SOURCE, answerTo, besideMeasured, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
@@ -79,6 +79,12 @@ export type PatternView = ObservedPattern & {
    * wrote themselves about the same thing is not an answer and is not shown here. Never set for a kind's own pattern.
    */
   answer: PatternAnswer | null;
+  /**
+   * For a finding about how the picture measures: the names of the brand's stored preferences that speak about the
+   * same thing another way (./answers.ts besideMeasured). SOCIA cannot compare them with a measured range, and the
+   * screen says so. Empty for every other finding, and for a kind's own.
+   */
+  beside: string[];
 };
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
 
@@ -130,7 +136,10 @@ export type ProfileView = {
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
-const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({ ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null });
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
+  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null,
+  beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
+});
 
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference): PreferenceView {

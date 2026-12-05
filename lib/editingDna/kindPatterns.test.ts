@@ -64,8 +64,7 @@ describe("a brand's patterns by kind of video", () => {
     // videos (their picture and sound were not measured) and what patterns are found in at all.
     const food = kind(found, "TEST food").notes;
     expect(food.at(-1)).toBe(PATTERN_NOTES.onlyPace);
-    expect(food.slice(0, -1).every((n) => /^No video has a measured value for (the picture's|the strength of colour|the sound's)/.test(n))).toBe(true);
-    expect(food).toHaveLength(6);
+    expect(food.slice(0, -1)).toEqual([PATTERN_NOTES.tooFew(PATTERN_NOTES.picture, 0), PATTERN_NOTES.tooFew("the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder)", 0)]);
   });
 
   it("names that differ only in capitals or spacing are one kind, under the customer's own spelling when they used one", () => {
