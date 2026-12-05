@@ -173,3 +173,15 @@ describe("Markers and marks", () => {
     expect(timeMarks([b(0, 1), b(1, 30), b(30, 58), b(58, 60)], 60)).toEqual([0, 30]);
   });
 });
+
+// Sentinel's review of #480, 2026-12-05.
+describe("Still, and words that only start with a device", () => {
+  it("reads keeping the phone still as static", () => {
+    for (const t of ["Keep the phone still.", "Hold the phone still on the counter.", "Keep the camera perfectly still."]) expect(moveOf(t), t).toBe("Static");
+    expect(moveOf("Phone at eye level while the dough is still warm.")).toBeNull();
+  });
+  it("doesn't take a phone notification, a lens cap or a camera store for the camera", () => {
+    for (const t of ["Phone notification slides in from the right.", "The lens cap slides off to the right.", "The camera store owner walks in."]) expect(moveOf(t), t).toBeNull();
+    expect(moveOf("Phone on a stand, slide the phone right along the menu.")).toBe("Slide right");
+  });
+});
