@@ -31,7 +31,7 @@ describe("what a person is shown of their brand's editing profile", () => {
     expect(profileView(null, [], [])).toEqual({
       run: { status: "none", underWay: false, startedAt: null, finishedAt: null, problem: null, steps: [], sample: null, ready: false },
       confirmedAt: null, videos: [], counts: { own: 0, references: 0, read: 0, excluded: 0, counted: 0 },
-      patterns: { all: [], kinds: [], notes: ["None of the brand's own videos has been read, so there is nothing to find a pattern in.", expect.stringMatching(/^Only a video's length and pace are measured/)] },
+      patterns: { all: [], kinds: [], notes: ["None of the brand's own videos has been read, so there is nothing to find a pattern in.", expect.stringMatching(/^Patterns are found only in a video's length and pace today/)] },
       preferences: [],
     });
   });

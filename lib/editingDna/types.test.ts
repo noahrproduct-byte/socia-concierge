@@ -89,6 +89,21 @@ describe("measurements", () => {
   });
   it("refuses a measurement it does not know, so nothing unnamed is stored as measured", () => {
     expect(measurements.safeParse({ vibe: 7 }).success).toBe(false);
+    // A loudness range is not kept (it means nothing over a video this short), so it is not a measurement.
+    expect(measurements.safeParse({ loudnessLufs: -16, loudnessRangeLu: 4 }).success).toBe(false);
+  });
+  it("the picture's look is four numbers and the frames they are an average of, all or none, each inside what it can mean", () => {
+    const look = { brightness: 0.5, contrast: 0.6, saturation: 0.25, warmth: -0.1, lookFrames: 20 };
+    expect(measurements.safeParse(look).success).toBe(true);
+    for (const k of Object.keys(look)) { const { [k]: _gone, ...rest } = look as Record<string, number>; void _gone; expect(measurements.safeParse(rest).success, `without ${k}`).toBe(false); }
+    for (const bad of [{ brightness: 1.01 }, { brightness: -0.01 }, { contrast: 1.2 }, { saturation: -0.1 }, { warmth: 1.01 }, { warmth: -1.01 }, { lookFrames: 0 }, { lookFrames: 1.5 }]) expect(measurements.safeParse({ ...look, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    for (const edge of [{ brightness: 0 }, { brightness: 1 }, { warmth: -1 }, { warmth: 1 }, { lookFrames: 1 }]) expect(measurements.safeParse({ ...look, ...edge }).success, JSON.stringify(edge)).toBe(true);
+  });
+  it("a loudness stands alone or with its peak; a peak never stands without a loudness", () => {
+    expect(measurements.safeParse({ loudnessLufs: -16.3 }).success).toBe(true);
+    expect(measurements.safeParse({ loudnessLufs: -16.3, truePeakDb: -1.1 }).success).toBe(true);
+    expect(measurements.safeParse({ truePeakDb: -1.1 }).success).toBe(false);
+    for (const bad of [{ loudnessLufs: -70.1 }, { loudnessLufs: 5.1 }, { loudnessLufs: -16, truePeakDb: 10.1 }, { loudnessLufs: -16, truePeakDb: -70.1 }]) expect(measurements.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 });
 

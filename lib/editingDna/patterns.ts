@@ -11,10 +11,11 @@
 // becomes a preference only when the customer confirms it (not built yet);
 // until then it reaches no cut.
 //
-// What is aggregated: only what a file reading measures today, the length and
-// the pace. Nothing about typography, captions, transitions, sound, colour,
-// hooks or structure is measured from a file yet, so none of them has a
-// pattern, and none is invented.
+// What is aggregated: the length and the pace only. A file reading also
+// measures how the picture looks and how loud the sound is (./look.ts), and
+// no pattern is made from those yet. Nothing about typography, captions,
+// transitions, hooks or structure is measured from a file at all. None of
+// them has a pattern, and none is invented.
 //
 // The rule, for one measure (say, cuts a minute):
 //   - The videos counted are the brand's own, each file once, none the
@@ -101,7 +102,7 @@ export const MEASURES: readonly Measure[] = [
 ];
 
 export const PATTERN_NOTES = {
-  onlyPace: "Only a video's length and pace are measured from its file today, so only they have patterns. Typography, captions, transitions, sound, colour, hooks and structure have none yet.",
+  onlyPace: "Patterns are found only in a video's length and pace today. Typography, captions, transitions, sound, colour, hooks and structure have none yet.",
   tooFew: (what: string, n: number) => `${n === 0 ? "No video has" : n === 1 ? "Only 1 video has" : `Only ${n} videos have`} a measured value for ${what}, so no pattern is stated for it.`,
   noVideos: "None of the brand's own videos has been read, so there is nothing to find a pattern in.",
   allTakenOut: "Every video of the brand that was read has been taken out of the profile, so there is nothing to find a pattern in.",

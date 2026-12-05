@@ -313,11 +313,54 @@ already uses. No model is asked anything.
     longer than 300 seconds, sound that failed or was stopped, or a video of unknown length gives no share, with
     the reason.
   - A scan of the picture that does not finish in 60 seconds gives no cuts.
+- How the picture measures (`look.ts`, reader version 2). After the scan, two frames a second of the whole video
+  are made small, 8 bits deep, and brought into one range and one colour matrix (the broadcast range and BT.709),
+  and four numbers are the plain average over them: brightness (0 black to 1 white), contrast (how far apart a
+  frame's dark and light parts are, 0 to 1), saturation (strength of colour, 0 grey to 1, where 1 is the
+  strongest colour the range can hold and a pure red measures about 0.7) and warmth (red against blue, -1 to 1).
+  They are kept together with how many frames they are the average of, or not at all. The four definitions are
+  SOCIA's own: they say how the picture measures, not which grade, filter or preset was used, and every reading
+  that has them says so.
+  - Two files of the same picture that each say how they are stored (which range, which matrix) measure the
+    same. A file that does not say is taken the way ffmpeg takes it (broadcast range, BT.601). Whether that is
+    right for a given file cannot be checked from the file; where it is wrong (an untagged file stored with
+    BT.709, which is common for HD video) its colours measure a little off: in one test a strength of colour of
+    0.65 where the tagged file gave 0.68.
+  - They are given only when three things hold, because an average over part of a video is not the video's: the
+    video states its length; its picture runs to that length, by the allowance used everywhere else here (half a
+    second, or 2% of a long video); and the pass finished cleanly with frames that cover the picture to its end.
+    For that last one the last frame stands for the half second after it, and from there the same allowance
+    applies: so the frames may stop about a second before the picture does in a short video, 1.7 seconds in one
+    of a minute, 6.5 seconds in one of five minutes.
+  - A picture shorter than the half second between two frames still gives its one frame.
+  - Not measured, each with its own reason in the reading: an HDR file (PQ or HLG), whose values mean something
+    else; a video that does not state its length; a picture that stops well short of the video's length (it is
+    then not tried); a picture whose scan was stopped (not tried either); a pass that was stopped (30 seconds,
+    or more printed than is kept); a pass that ended in an error; a pass that gave no frame it could read.
+  - Known limits: the look pass decodes the whole picture as the scan does and has 30 seconds where the scan has
+    60, so a video whose scan took longer than 30 seconds will usually lose its look, with the reason. When the
+    picture starts later than the file does and the file has no edit list saying so, the frames counted include
+    the first frame repeated for the gap before it (with an edit list, which is how such files are normally
+    written, nothing is repeated).
+  - Text and graphics on screen are part of the picture and are measured with it.
+- How loud the sound is (`look.ts`): the integrated loudness in LUFS and the true peak in dBFS, measured by the
+  broadcast standard EBU R 128 (ffmpeg's `ebur128`) on the file's own sound. Given under the same conditions as
+  the share of silence (sound that covers the video, up to 300 seconds) and only when the pass finished cleanly
+  and printed a summary. The measure works on stretches of 0.4 seconds: sound shorter than that, or with nothing
+  loud enough in it, has no loudness, and the reading says it is one of those two without claiming which. The
+  loudness range is not kept: over a video this short it rests on too few stretches of sound to mean anything.
+  A true peak outside what is recorded is left out and the reading says so.
+- The look and the loudness are stored on the video's row and nothing else is done with the numbers yet: no
+  pattern is made from them and no screen shows them. The sentences a reading carries about them (what the four
+  numbers are; why one was not measured) are among the video's notes, which the My editing style screen does
+  show on each video's row. A row read by reader version 1 does not have them; nothing reads a video again
+  because the reader changed.
 - Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
   so they are not written into the measured numbers. Every reading says so.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
-  frame's size and rate are not part of that: a file may not state them. The store refuses `completed` for a
+  frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
+  which were added later: a reading without them is still `completed`, and its notes say why they are missing. The store refuses `completed` for a
   reading that is not whole.
 - A file that cannot be fetched, is too large, is not MP4 or MOV, holds no picture or cannot be decoded is a plain
   refusal with its reason and with what the try cost. So is a tool that cannot be run. Nothing throws.
@@ -465,12 +508,12 @@ With the switch on:
   nothing started and says so (503), and a pick-up marks no video and writes no reason about any file. That
   pick-up is still counted, so a run whose media never loads is stopped in the end as one that went on too long,
   with its videos still waiting.
-- Time. The job's route may run 300 seconds. One file's timed steps can take up to 150 seconds (the fetch 20,
-  opening it 20, the scan 60, the packet list 20, the listen 30). So the job begins no file, and picks up no run,
-  after the first 120 seconds of a call: a file begun at the last allowed moment still ends with 30 seconds to
-  spare. The time the switch and the media take is counted in those 120 seconds; a brand whose turn comes with
-  none left is left waiting, untouched. The load of the media is not timed by the job: one begun just inside the
-  120 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
+- Time. The job's route may run 300 seconds. One file's timed steps can take up to 195 seconds (the fetch 20,
+  opening it 20, the scan 60, the packet list 20, the look 30, the listen 30, the loudness 15). So the job begins
+  no file, and picks up no run, after the first 75 seconds of a call: a file begun at the last allowed moment
+  still ends with 30 seconds to spare. The time the switch and the media take is counted in those 75 seconds; a
+  brand whose turn comes with none left is left waiting, untouched. The load of the media is not timed by the
+  job: one begun just inside the 75 seconds that then hangs on Instagram can run past the route's limit. Nothing of a run is half written when
   that happens, and the run is picked up again. The job picks up at most three
   waiting runs a call. A run is waiting when it is queued, or running and not heard from for 280 seconds.
 - The job first reads which runs are waiting, from the profiles' own rows. Then the switch is asked again for
@@ -618,10 +661,11 @@ for, and nothing kept can drift from its evidence. A pattern is not a preference
 `editing_preferences`, reaches no cut and no model, and becomes a preference only when the customer confirms it,
 which is not built. No route or screen shows patterns yet.
 
-**Only length and pace.** They are what a file reading measures today. Eight measures: the video's length, the
-average shot length, the first shot's length, cuts a minute over the whole video, cuts a minute in each third,
-and the spread of shot lengths. Nothing about typography, captions, transitions, sound, colour, hooks or
-structure is measured from a file, so none of them has a pattern and none is invented; every result says so.
+**Only length and pace.** Eight measures: the video's length, the average shot length, the first shot's length,
+cuts a minute over the whole video, cuts a minute in each third, and the spread of shot lengths. A file reading
+also measures how the picture looks and how loud the sound is (above), and no pattern is made from those yet.
+Nothing about typography, captions, transitions, hooks or structure is measured from a file at all. None of
+them has a pattern and none is invented; every result says patterns are found only in length and pace.
 
 **The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is
 the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the

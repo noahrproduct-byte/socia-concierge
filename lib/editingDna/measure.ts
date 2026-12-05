@@ -32,6 +32,10 @@ export type RawMeasure = {
   speechShare?: number | null;
   silenceShare?: number | null;
   musicPresent?: boolean | null;
+  /** How the picture measures (./look.ts), only when the frames measured cover the video; null or absent when not measured. */
+  look?: { frames: number; brightness: number; contrast: number; saturation: number; warmth: number } | null;
+  /** How loud the sound is (./look.ts), only when the sound covers the video; null or absent when not measured. */
+  loudness?: { lufs: number; peakDb: number | null } | null;
 };
 
 export const MEASURE_LIMITS = {
@@ -41,7 +45,9 @@ export const MEASURE_LIMITS = {
   noLength: "The picture was scanned, but there is no usable length for the video, so the cuts are kept and no shot length was measured.",
   manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
   odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
+  oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
+  look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
 } as const;
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
@@ -57,6 +63,11 @@ const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2
 export const covers = (have: number, length: number): boolean => have >= length - Math.max(0.5, length * 0.02);
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const fin = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n);
+/** The limits of `measurements` for the look and the loudness. */
+const LOOK = { framesMax: 100_000 } as const;
+const LOUD = { lufsMin: -70, lufsMax: 5, peakMax: 10 } as const;
 const pos = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 const share = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 
@@ -140,6 +151,29 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     if (share(raw.speechShare)) m.speechShare = r2(raw.speechShare);
     if (share(raw.silenceShare)) m.silenceShare = r2(raw.silenceShare);
     if (typeof raw.musicPresent === "boolean") m.musicPresent = raw.musicPresent;
+    // Loudness is kept as the tool states it, to a tenth. A peak outside what SOCIA records is left out by itself; a
+    // loudness outside it takes the peak with it.
+    const l = raw.loudness;
+    if (l && fin(l.lufs)) {
+      if (l.lufs >= LOUD.lufsMin && l.lufs <= LOUD.lufsMax) {
+        m.loudnessLufs = r1(l.lufs);
+        // No peak (a peak of nothing) is simply absent; one outside what is recorded is left out and said.
+        if (fin(l.peakDb)) {
+          if (l.peakDb >= LOUD.lufsMin && l.peakDb <= LOUD.peakMax) m.truePeakDb = r1(l.peakDb);
+          else limitations.push(MEASURE_LIMITS.oddMeasured("true peak"));
+        }
+      } else limitations.push(MEASURE_LIMITS.oddMeasured("loudness"));
+    }
+  }
+  // The look is four numbers from the same frames: all of them, or none.
+  const k = raw.look;
+  if (k) {
+    const ok = Number.isInteger(k.frames) && k.frames >= 1 && k.frames <= LOOK.framesMax
+      && [k.brightness, k.contrast, k.saturation].every((v) => fin(v) && v >= 0 && v <= 1) && fin(k.warmth) && k.warmth >= -1 && k.warmth <= 1;
+    if (ok) {
+      Object.assign(m, { brightness: r2(k.brightness), contrast: r2(k.contrast), saturation: r2(k.saturation), warmth: r2(k.warmth), lookFrames: k.frames });
+      limitations.push(MEASURE_LIMITS.look);
+    } else limitations.push(MEASURE_LIMITS.oddMeasured("look of the picture"));
   }
   // The store's schema has the last word. Whatever it would refuse is not kept, and the caller is told, not thrown at.
   const checked = measurements.safeParse(m);
@@ -147,11 +181,13 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
 }
 
 /**
- * Whether a reading holds everything a file reading measures, over the whole
- * video: the cuts and the shot lengths to the end of the file (so the length
- * was known and the scan was not partial), and, unless the file has no sound
- * track, the share of silence. The frame's size and rate are not part of it:
- * a file may not state them. Anything less is a partial reading. Pure.
+ * Whether a reading holds the cuts and the silence over the whole video: the
+ * cuts and the shot lengths to the end of the file (so the length was known
+ * and the scan was not partial), and, unless the file has no sound track, the
+ * share of silence. Anything less is a partial reading. Not part of it: the
+ * frame's size and rate (a file may not state them), and the picture's look
+ * and the sound's loudness, which were added later and each say in the
+ * reading's own notes when they could not be measured. Pure.
  */
 export function wholeReading(m: Measurements): boolean {
   const picture = m.cuts != null && m.avgShotSec != null && m.cutScanSec == null;

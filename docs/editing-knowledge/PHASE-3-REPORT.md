@@ -11,7 +11,8 @@ activation, run on real footage and rendered comparison waits for Phase 8 (`ACCE
 step truly needs a live check sooner, his rule is to report it and ask for "the smallest necessary test".
 
 **In one paragraph.** SOCIA can list a brand's published videos, pick a representative sample, read each video's
-file with ffmpeg (length, cuts, silence; no model), and say what the brand's own videos have in common in length
+file with ffmpeg (length, cuts, silence, and since part 12a how the picture looks and how loud the sound is; no
+model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before, with two exceptions that start on the screen (section 13). **Not built:** anything a
@@ -141,7 +142,9 @@ run on production. The class is that of the capability the code serves, with its
 ## 4. Actual audiovisual analysis
 
 Measured from the file with ffmpeg, no model: length, frame size and rate, where the picture cuts, shot lengths,
-the first shot, whether there is sound, and the share that is silence. A file that is damaged, cut off or
+the first shot, whether there is sound, and the share that is silence. Added in part 12a (PR #474, not merged
+when this was written): the picture's brightness, contrast, saturation and warmth, and the sound's loudness and
+true peak. Those are stored on the video's row; no pattern is made from them and no screen shows them. A file that is damaged, cut off or
 fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
 built is tested on synthetic files only.
 
@@ -158,8 +161,8 @@ no text on screen is read, and music and voice are not told apart from other sou
 | Captions (10) | Not built | |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
-| Music, voice, sound effects (14) | Not built | |
-| Colour (15) | Not built | |
+| Music, voice, sound effects (14) | Partly built (part 12a, PR #474) | How loud the sound is, stored per video. Whether there is music or a voice is not measured. No pattern yet |
+| Colour (15) | Partly built (part 12a, PR #474) | The picture's brightness, contrast, saturation and warmth, stored per video: how it measures, not which grade or filter was used. No pattern yet |
 | Hooks (16), structure (17) | Not built | |
 
 ## 7. Profile structure
@@ -296,7 +299,7 @@ applied. The wider list of what the editor lacks, including Noah's ten, is in
 | Cross-account isolation | Built, partly verified (tracker 18, for the new tables): every store call is scoped to the owner and brand the server resolved, tested on the real migrations with two owners and sibling brands. Not run with the two real accounts |
 | Rendered video comparisons | **None** (deferred to Phase 8) |
 | Video quality benchmark | **None** (deferred to Phase 8) |
-| Processing time | Not measured on real videos. Limits in code: 150 seconds to read one file; four files a pick-up; one call of the scheduled job may run 300 seconds, takes up to three runs, and begins no file or run after its first 120 seconds; a run nobody has heard from for 280 seconds may be taken over by the next pick-up |
+| Processing time | Not measured on real videos. Limits in code: 195 seconds to read one file (150 before part 12a); four files a pick-up; one call of the scheduled job may run 300 seconds, takes up to three runs, and begins no file or run after its first 75 seconds (120 before part 12a); a run nobody has heard from for 280 seconds may be taken over by the next pick-up |
 
 ## 22 and 23. Costs and credits
 
@@ -325,7 +328,8 @@ Not done: a security review by a person; any check on production.
 
 ## 25. Known limitations
 
-- Only length and pace are found. A profile today says nothing about how a brand's videos look or sound.
+- Only length and pace are found. A profile today says nothing about how a brand's videos look or sound: part
+  12a measures brightness, colour and loudness for each video, and nothing is made of those numbers yet.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).
 - Two things on the screen change a cut before the profile is confirmed: removing a preference the customer
