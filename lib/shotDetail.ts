@@ -165,6 +165,13 @@ function deviceAt(clause: string): number[] {
   return out;
 }
 
+/**
+ * Between the device and a move, the person the camera is on is its target, not someone else acting: "hold the phone on
+ * her and push in", "the phone stays on the waiter and follows him". Those words are set aside before the check.
+ */
+const withoutTargets = (between: string) =>
+  between.replace(/\b(?:on|at|toward|towards|to|past|after|behind|with)\s+(?:the\s+|a\s+|your\s+)?(?:hands?|fingers?|thumbs?|customers?|guests?|owner|chef|cook|barista|bartender|waiter|waitress|server|staff|kids?|children|people|someone|couple|friends?|her|him|them)\b/gi, " ");
+
 type Rule = { re: RegExp; label: (m: RegExpExecArray) => string; anywhere?: boolean };
 
 /** How many words a phrase may sit from the camera or phone it is about. */
@@ -188,9 +195,13 @@ function firstLabel(rules: Rule[], text: string): string | null {
           const from = c.slice(0, m.index).split(/\s+/).filter(Boolean).length;
           const to = from + m[0].split(/\s+/).filter(Boolean).length - 1;
           const words = c.split(/\s+/).filter(Boolean);
-          // Near the device, with nobody else named between them: "phone propped as kids walk in" is the kids walking.
-          const near = devices.filter((d) => d >= from - NEAR && d <= to + NEAR);
-          if (!near.some((d) => !AGENT.test(words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" ")))) continue;
+          // Beside the device (the person the camera is on doesn't count), with nobody else named between them:
+          // "phone propped as kids walk in" is the kids walking; "phone on the chef and push in" is the camera.
+          const beside = devices.some((d) => {
+            const between = withoutTargets(words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" "));
+            return between.split(/\s+/).filter(Boolean).length < NEAR && !AGENT.test(between);
+          });
+          if (!beside) continue;
         }
         return r.label(m as RegExpExecArray);
       }

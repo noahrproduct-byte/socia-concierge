@@ -203,3 +203,15 @@ describe("More phone props and ways to say still", () => {
     expect(framingOf("Stand at your cut table with the phone at chest height.")).toBe("Chest height");
   });
 });
+
+// Sentinel's should-fix on #482: the person the camera is on is its target.
+describe("A camera kept on someone", () => {
+  it("keeps the move when the person is who the camera is on", () => {
+    expect(moveOf("Hold the phone on her and push in.")).toBe("Push in");
+    expect(moveOf("Phone on the chef and push in.")).toBe("Push in");
+    expect(moveOf("The phone stays on the waiter and follows him.")).toBe("Follow");
+  });
+  it("still drops someone else acting near the phone", () => {
+    for (const t of ["Phone propped as kids walk in.", "Phone at the counter as the chef walks in.", "Phone on the tripod as the barista walks in."]) expect(moveOf(t), t).toBeNull();
+  });
+});
