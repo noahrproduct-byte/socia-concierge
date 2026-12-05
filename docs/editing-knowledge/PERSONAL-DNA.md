@@ -869,7 +869,8 @@ Not done here: a customer cannot yet add a video of their own or a reference (up
 
 Three routes, behind the same gate as the others, for the brand's owner and Admins. The My editing style screen
 calls four of the seven actions below: confirm and reject what SOCIA found, reset a preference, and confirm or
-take back the profile. Adding a preference and changing one have no form yet.
+take back the profile. Adding a preference of any shape and changing one's name or value have no form. What has a
+form is narrower, and has its own two requests (below, "A range set by hand").
 
 | What | Route | What it does |
 | --- | --- | --- |
@@ -945,6 +946,48 @@ way; nothing settles those, and the resolver uses the newer. The collision check
 preferences as they are when a decision is made; it does not look again when something else changes them later
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
+
+
+### A range set by hand
+
+Brief section 21 asks that a customer can "modify a preference" and "add a preference manually". What the screen
+offers for that is one thing: a range of numbers for something SOCIA measures in a video (`ownRange.ts`,
+`rangeWords.ts`). That is exactly what a finding can be about, so a customer with no study yet, or one who
+disagrees with what was found, can say "my videos run 15 to 25 seconds" themselves. Text, captions and looks are
+chosen where they already are (the brand's video style and the editor); a second set of controls for them is not
+made here.
+
+- **Adding** (`addRange`; `POST /api/editing-dna/preferences {"addRange": {path, min, max}}`). The request names
+  what the range is about and two numbers. The server builds the style value and the name from the measure; a
+  request supplies neither. The result is a preference the customer added by hand like any other: stated,
+  "Added in My Editing Style", refused where they already hold one of their own about the same thing (and a
+  finding about that thing then cannot be said yes to until theirs is changed or removed).
+- **Changing the numbers** (`changeRange`; `PATCH /api/editing-dna/preferences/<id> {"range": {min, max}}`). Only
+  for a preference that is the customer's own, was made in My Editing Style, and holds exactly one range at one
+  measure's place. What it is about cannot be changed, only its numbers. An answer to a finding whose numbers
+  are changed becomes a preference written by hand ("Changed in My Editing Style") and is no longer an answer; a
+  rejection stays a rejection.
+- **The numbers** are kept to two places. A missing number, a first number above the second, and numbers the
+  style schema has no room for are each refused with a sentence that says what to do; the limits in that sentence
+  ("The length in seconds can be from 0 to 3600.") are read from the schema itself by trying numbers against it
+  (`limitsOf`), so they cannot drift from it. The screen checks the same things with the same sentences before
+  asking (`readRange`), and the server checks again.
+
+**Nothing here changes a cut before the profile is confirmed.** Everything added or changed this way carries one
+of the sources that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). That is why two
+kinds of preference are not offered a change of numbers: something SOCIA noticed (making it the customer's own
+would take it away from the cut until confirmation), and a range the customer already had from somewhere else (a
+cut reads it today, so new numbers would reach the next cut at once). Both are the owner's open question in
+`PHASE-3-REPORT.md`; the older routes (`add`, and `PATCH` with a name or value) still do what they did and still
+have no form.
+
+After the profile is confirmed, what the editor does with a range is what it does with a confirmed finding about
+the same thing: length and pace reach the editing model as guidance and set no editor field. Each preference's
+row on the screen says so.
+
+Not verified: no action has been seen to succeed in a browser (the screen was looked at signed out, from a
+fixture, where every request is refused); no test draws the screen, so the wiring of the two forms to their
+requests rests on that look and on the type check.
 
 ## The My editing style screen
 
@@ -1023,7 +1066,8 @@ How it behaves:
 - Its sentences say "a new cut", which is exact: a cut made from a brief or from one of SOCIA's suggestions reads
   the brand's preferences; making an existing cut again does not (see "One style system for a cut").
 
-Not done here: forms to add a preference or change a value; anything about typography, captions, visuals, music,
+Not done here: forms to add or change a preference of any other shape than a range (see "A range set by hand");
+anything about typography, captions, visuals, music,
 transitions or hooks (nothing measures them); visual previews; answers by kind of video; a cold start from uploads
 or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
 375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
@@ -1175,8 +1219,8 @@ named in it.
 ## Not built yet
 
 Anything a model describes or interprets, patterns in anything but length and pace, preferences by kind of
-video (only the patterns by kind exist), the rest of the My editing style screen (forms to add or change a
-preference, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
+video (only the patterns by kind exist), the rest of the My editing style screen (forms for anything but a
+range, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
 analysis of it). The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

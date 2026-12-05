@@ -3,7 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { Empty, ErrorBlock, PageTitle } from "@/components/system";
 import EditingStyle from "@/components/editingStyle/EditingStyle";
 import { editingStylePage } from "@/lib/editingDna/page";
+import { rangeThings } from "@/lib/editingDna/ownRange";
 import { PATTERN_CONFIDENCE } from "@/lib/editingDna/patterns";
+import { patternName, unitOf } from "@/lib/editingDna/words";
 import "@/components/editingStyle/editing-style.css";
 
 export const metadata = { title: "My editing style | SOCIA" };
@@ -47,5 +49,7 @@ export default async function EditingStylePage() {
       </div>
     );
   }
-  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} timeZone={page.timeZone} />;
+  // What a range can be set for by hand, with the numbers the style schema keeps for each, worked out on the server.
+  const things = rangeThings().map((t) => ({ ...t, name: patternName(t), unit: unitOf(t.path) }));
+  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} timeZone={page.timeZone} things={things} />;
 }

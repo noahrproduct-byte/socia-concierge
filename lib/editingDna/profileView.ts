@@ -28,6 +28,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
+import { rangeIn, type OwnRange } from "./ownRange";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
 import { supportFor, supportOf, type SupportMark } from "./support";
@@ -104,6 +105,12 @@ export type PreferenceView = {
   updatedAt: string;
   /** What the editor does with each part of it today. */
   support: SupportMark[];
+  /**
+   * The range it holds, when its two numbers can be changed on the screen (./decisions.ts changeRange): it is the
+   * customer's own (stated or rejected), was made in My Editing Style, and holds exactly one range at one
+   * measure's place. Null for everything else, and the screen offers no such change for those.
+   */
+  range: OwnRange | null;
 };
 
 export type ProfileView = {
@@ -139,6 +146,7 @@ export function preferenceView(p: Preference): PreferenceView {
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+    range: (p.kind === "explicit" || p.kind === "rejected") && MADE_HERE.includes(p.source) ? rangeIn(p.value) : null,
   };
 }
 

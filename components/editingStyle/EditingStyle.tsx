@@ -12,7 +12,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
-import { Button, Card, CardHeader, ConfirmDialog, Empty, Input, PageTitle, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
+import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
+import { rangeHint, readRange, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
 import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, callError, count, dayWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
@@ -169,9 +170,65 @@ function KindBlock({ k, videos, rules }: { k: KindView; videos: Map<string, Vide
   );
 }
 
-function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; confirmed: boolean; busy: string | null; onRemove?: (p: PreferenceView) => void }) {
+/** The two numbers of a range, typed. What is wrong with them is said by the same rule the server uses (lib/editingDna/rangeWords.ts). */
+function RangeFields({ from, to, setFrom, setTo, disabled, hintId }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; disabled: boolean; /** The id of the line that says which numbers the thing can hold (RangeHint), read out with each field. */ hintId: string }) {
+  return (
+    <>
+      <Field label="From" className="es-range-field"><Input inputMode="decimal" autoComplete="off" aria-describedby={hintId} value={from} disabled={disabled} onChange={(e) => setFrom(e.target.value)} /></Field>
+      <Field label="To" className="es-range-field"><Input inputMode="decimal" autoComplete="off" aria-describedby={hintId} value={to} disabled={disabled} onChange={(e) => setTo(e.target.value)} /></Field>
+    </>
+  );
+}
+/** Which numbers the thing can hold, under the fields. */
+const RangeHint = ({ thing, id }: { thing: RangeThing; id: string }) => <p id={id} className="es-note es-range-hint">Any number from {rangeHint(thing)}.</p>;
+
+/** A range of the customer's own for one of the things SOCIA measures. The server builds the value from the thing and the two numbers. */
+function AddRange({ things, busy, notice, onAdd, onRefuse }: { things: RangeThing[]; busy: string | null; notice: Notice; onAdd: (path: string, min: number, max: number) => Promise<boolean>; onRefuse: (error: string) => void }) {
+  const [path, setPath] = useState(things[0]?.path ?? "");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const thing = things.find((t) => t.path === path);
+  if (!thing) return null;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const read = readRange(from, to, thing);
+    if (!read.ok) { onRefuse(read.error); return; }
+    void onAdd(thing.path, read.min, read.max).then((saved) => { if (saved) { setFrom(""); setTo(""); } });
+  };
+  return (
+    <section className="es-section">
+      <h2 className="es-h2">Add a preference of your own</h2>
+      <p className="es-lead">Set a range for one of the things SOCIA measures in a video. It is kept with your preferences below, where each one says what the editor does with it today.</p>
+      <form className="es-range" onSubmit={submit} noValidate>
+        <Field label="What it is about" className="es-range-what">
+          <Select value={path} disabled={busy != null} onChange={(e) => setPath(e.target.value)}>
+            {things.map((t) => <option key={t.path} value={t.path}>{t.name}</option>)}
+          </Select>
+        </Field>
+        <RangeFields from={from} to={to} setFrom={setFrom} setTo={setTo} disabled={busy != null} hintId="es-add-range-hint" />
+        <Button type="submit" variant="secondary" busy={busy === "add-range"} disabled={busy != null}>Add</Button>
+        <RangeHint thing={thing} id="es-add-range-hint" />
+      </form>
+      <Note notice={notice} at="add-range" />
+    </section>
+  );
+}
+
+function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange, onRefuse }: { p: PreferenceView; confirmed: boolean; busy: string | null; notice: Notice; things: RangeThing[]; onRemove?: (p: PreferenceView) => void; onRange: (p: PreferenceView, min: number, max: number) => Promise<boolean>; onRefuse: (at: string, error: string) => void }) {
   // Nothing made on this page is used by a cut until the profile is confirmed; a preference from anywhere else is.
   const notUsedYet = p.madeHere && !confirmed;
+  // Its two numbers can be changed only where the server would change them (the view says so) and the thing is one the form knows.
+  const thing = p.range ? things.find((t) => t.path === p.range!.path) : undefined;
+  const [editing, setEditing] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const open = () => { setFrom(String(p.range!.min)); setTo(String(p.range!.max)); setEditing(true); };
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const read = readRange(from, to, thing!, p.range);
+    if (!read.ok) { onRefuse(`pref:${p.id}`, read.error); return; }
+    void onRange(p, read.min, read.max).then((saved) => { if (saved) setEditing(false); });
+  };
   const lines = styleWords(p.value);
   const day = useDay();
   const scope = scopeWords(p);
@@ -179,13 +236,25 @@ function PreferenceRow({ p, confirmed, busy, onRemove }: { p: PreferenceView; co
     <li className="es-item">
       <div className="es-item-head">
         <h3>{p.name}</h3>
-        {onRemove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove</Button>}
+        <span className="es-item-meta">
+          {thing && !editing && <Button size="sm" variant="ghost" disabled={busy != null} onClick={open}>Change the numbers<span className="s-sr"> of {p.name}</span></Button>}
+          {onRemove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove<span className="s-sr"> {p.name}</span></Button>}
+        </span>
       </div>
       {lines.length > 0 && (
         <dl className="es-facts es-facts--open">
           {lines.map((l) => (<div key={l.path}><dt>{l.section}: {l.label.toLowerCase()}</dt><dd>{l.words}</dd></div>))}
         </dl>
       )}
+      {thing && editing && (
+        <form className="es-range" onSubmit={save} noValidate>
+          <RangeFields from={from} to={to} setFrom={setFrom} setTo={setTo} disabled={busy != null} hintId={`es-range-hint-${p.id}`} />
+          <Button type="submit" variant="secondary" busy={busy === `range:${p.id}`} disabled={busy != null}>Save</Button>
+          <Button type="button" variant="ghost" disabled={busy != null} onClick={() => setEditing(false)}>Cancel</Button>
+          <RangeHint thing={thing} id={`es-range-hint-${p.id}`} />
+        </form>
+      )}
+      <Note notice={notice} at={`pref:${p.id}`} />
       {scope && <p className="es-note">{scope}</p>}
       <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
       {p.support.length > 0 && (
@@ -254,11 +323,11 @@ function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: str
 }
 
 /** `rules`: the rule behind each confidence word (lib/editingDna/patterns.ts PATTERN_CONFIDENCE), handed in by the page. */
-export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string }) {
-  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} /></Zone.Provider>;
+export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string; /** What a range can be set for by hand (lib/editingDna/ownRange.ts rangeThings), handed in by the page. */ things: RangeThing[] }) {
+  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} things={props.things} /></Zone.Provider>;
 }
 
-function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
+function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules; things: RangeThing[] }) {
   const day = useDay();
   const [view, setView] = useState<ProfileView>(initial);
   // Set while a study is under way and its progress could not be read: what is shown is then not the latest.
@@ -422,6 +491,8 @@ function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
 
         <TabPanel value="preferences" className="es-panel">
           <Note notice={notice} at="preferences" />
+          <AddRange things={things} busy={busy} notice={notice} onRefuse={(error) => say("error", error, "add-range")}
+            onAdd={(path, min, max) => change("add-range", "add-range", () => call("/api/editing-dna/preferences", "POST", { addRange: { path, min, max } }), "Added. It is in your preferences below.")} />
           {shownPrefs.length === 0 ? (
             <Empty>This brand has no editing preferences yet. When you answer something SOCIA found, your answer is kept here.</Empty>
           ) : shownPrefs.map((g) => (
@@ -429,7 +500,9 @@ function Screen({ initial, rules }: { initial: ProfileView; rules: Rules }) {
               <h2 className="es-h2">{g.title}</h2>
               <p className="es-lead">{g.note}</p>
               <ul className="es-list">
-                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={Boolean(view.confirmedAt)} busy={busy} onRemove={p.standing === "this_project_only" ? undefined : setRemoving} />)}
+                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={Boolean(view.confirmedAt)} busy={busy} notice={notice} things={things} onRemove={p.standing === "this_project_only" ? undefined : setRemoving}
+                  onRefuse={(at, error) => say("error", error, at)}
+                  onRange={(pref, min, max) => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", { range: { min, max } }), "Saved.")} />)}
               </ul>
             </section>
           ))}

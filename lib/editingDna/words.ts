@@ -60,6 +60,8 @@ const fontLabel = (id: unknown) => FONTS.find((f) => f.id === id)?.label ?? null
 const captionLabel = (id: unknown) => CAPTION_STYLES.find((c) => c.id === id)?.label ?? null;
 const num = (n: number) => String(Math.round(n * 100) / 100);
 const UNIT: Record<string, string> = { durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute" };
+/** The unit a style path's numbers are in, "" where it has none. A third's pace is counted in cuts a minute. */
+export const unitOf = (path: string): string => { const leaf = path.split(".").pop() ?? ""; return UNIT[leaf] ?? (path.startsWith("pacing.") && ["opening", "middle", "ending"].includes(leaf) ? UNIT.cutsPerMin : ""); };
 
 /** One stored value in words. `key` is the field it sits under, for its unit. */
 function valueWords(v: unknown, key: string): string {

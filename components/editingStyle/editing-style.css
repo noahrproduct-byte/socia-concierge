@@ -43,6 +43,12 @@
 .es-item-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .es-says { margin: 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
 .es-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* A range typed by hand: what it is about, two numbers, then the action, wrapping to one column on a phone. */
+.es-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); max-width: 68ch; }
+.es-range-what { flex: 1 1 220px; min-width: 0; }
+.es-range-field { flex: 0 1 140px; min-width: 96px; }
+.es-range .s-btn { flex: none; }
+.es-range-hint { flex: 1 1 100%; }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 

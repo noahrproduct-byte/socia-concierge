@@ -8,7 +8,9 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { DECISION_NOTES, DECISION_SOURCE, SETTLED, addPreference, changePreference, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
+import { DECISION_NOTES, DECISION_SOURCE, SETTLED, addPreference, addRange, changePreference, changeRange, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
+import { RANGE_NOTES } from "@/lib/editingDna/ownRange";
+import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
 import { NOTHING_TO_CONFIRM, clearConfirmation, confirmProfile, ensureProfile, getProfile, listVideos, saveVideo, setVideoExcluded } from "@/lib/editingDna/store";
@@ -17,7 +19,7 @@ let db: Db;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let svc: any;
 const NOW = new Date("2026-12-03T10:00:00.000Z");
-const MINE = "99999999-5555-4000-8000-000000000001", SIBLING = "99999999-5555-4000-8000-000000000002", EMPTY = "99999999-5555-4000-8000-000000000003";
+const MINE = "99999999-5555-4000-8000-000000000001", SIBLING = "99999999-5555-4000-8000-000000000002", EMPTY = "99999999-5555-4000-8000-000000000003", RANGES = "99999999-5555-4000-8000-0000000000f2";
 const brand = (owner: string, ws: string, viewer: string | undefined = owner): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
 const mine = () => brand(U.B, MINE);
 let n = 0;
@@ -42,7 +44,7 @@ const view = async (b: BrandCtx) => {
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
   svc = pgClient(db, { role: "service_role" });
-  for (const ws of [MINE, SIBLING, EMPTY]) await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST decisions', false)`, [ws, U.B]);
+  for (const ws of [MINE, SIBLING, EMPTY, RANGES]) await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST decisions', false)`, [ws, U.B]);
   // Mine: five videos of about 20 seconds, cut every 2 (a usual length and pace), and no usual first shot.
   for (const s of [20, 21, 19, 20, 22]) await read(mine(), s, 2);
   // The sibling brand: three of about a minute.
@@ -394,5 +396,104 @@ describe("confirming the profile", () => {
     const back = await clearConfirmation(mine());
     expect(back.ok && back.data?.confirmedAt).toBeNull();
     expect((await prefs(mine())).length).toBe(count);
+  });
+});
+
+describe("a range the customer sets or changes by hand", () => {
+  const ranges = () => brand(U.B, RANGES);
+  const made = async (r: Awaited<ReturnType<typeof addRange>>) => { if (!r.ok) throw new Error(r.error); return r.data; };
+
+  it("adding one makes it their stated preference, built from what it is about and the two numbers, and held until the profile is confirmed", async () => {
+    // Five videos of about 20 seconds, cut every 2, so the brand has findings to answer beside what is added by hand.
+    for (const s of [20, 21, 19, 20, 22]) await read(ranges(), s, 2);
+    const p = await made(await addRange(ranges(), { path: "pacing.avgShotSec", min: 1.5, max: 2.504 }, NOW));
+    expect(p).toMatchObject({
+      category: "pacing", name: "The average shot length in seconds", value: { pacing: { avgShotSec: { min: 1.5, max: 2.5 } } }, kind: "explicit", confidence: "confirmed", status: "active",
+      source: DECISION_SOURCE.added, formats: [], platforms: [], projectId: null, workspaceId: RANGES, observations: 0, evidence: [], confirmedAt: NOW.toISOString(),
+    });
+    // Made on the page, so a cut does not read it until the profile is confirmed.
+    expect(HELD_UNTIL_CONFIRMED.sources).toContain(p.source);
+    const shown = (await view(ranges())).preferences.find((x) => x.id === p.id)!;
+    expect([shown.standing, shown.madeHere, shown.range]).toEqual(["stated", true, { path: "pacing.avgShotSec", min: 1.5, max: 2.5 }]);
+    // Nobody is named, nothing is written.
+    const count = (await prefs(ranges())).length;
+    expect(await addRange({ ...ranges(), viewerId: undefined }, { path: "pacing.cutsPerMin", min: 20, max: 30 })).toMatchObject({ ok: false, code: "invalid", error: DECISION_NOTES.noPerson });
+    // What is wrong with the numbers is said, and nothing is written.
+    for (const [input, error] of [
+      [{ path: "pacing.cutsPerMin", min: 30, max: 20 }, RANGE_NOTES.order], [{ path: "pacing.cutsPerMin", min: 20, max: 601 }, "Cuts a minute can be from 0 to 600."],
+      [{ path: "pacing.cutsPerMin", min: "20", max: 30 }, RANGE_NOTES.numbers], [{ path: "pacing.rhythm", min: 1, max: 2 }, RANGE_NOTES.unknown], [{ path: "captions.style", min: 1, max: 2 }, RANGE_NOTES.unknown],
+    ] as const) expect(await addRange(ranges(), input, NOW)).toEqual({ ok: false, code: "invalid", error });
+    expect((await prefs(ranges())).length).toBe(count);
+    // Another brand of the same customer has none of it.
+    expect((await prefs(brand(U.B, SIBLING))).some((x) => x.name === "The average shot length in seconds")).toBe(false);
+  });
+
+  it("a second one about the same thing is refused and names theirs; so is a finding's answer about it, until theirs is changed or removed", async () => {
+    const again = await addRange(ranges(), { path: "pacing.avgShotSec", min: 3, max: 4 }, NOW);
+    expect(again).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours("The average shot length in seconds") });
+    expect(await decidePattern(ranges(), "pacing.avgShotSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours("The average shot length in seconds") });
+    // And the other way round: an answer first, then a range by hand about the same thing.
+    const yes = await made(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW));
+    expect(await addRange(ranges(), { path: "pacing.durationSec", min: 30, max: 40 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(yes.name) });
+  });
+
+  it("changing the numbers of an answer makes it a preference written by hand, with the same name and place and the change in the history", async () => {
+    const before = (await prefs(ranges())).find((p) => p.source === DECISION_SOURCE.confirmed)!;
+    expect(before.value).toEqual({ pacing: { durationSec: { min: 15, max: 25 } } });
+    const later = new Date(NOW.getTime() + 60_000);
+    const p = await made(await changeRange(ranges(), before.id, { min: 18, max: 30.004 }, later));
+    expect(p).toMatchObject({ id: before.id, name: before.name, category: "pacing", value: { pacing: { durationSec: { min: 18, max: 30 } } }, kind: "explicit", source: DECISION_SOURCE.changed, confirmedAt: later.toISOString(), version: before.version + 1 });
+    // It is no longer an answer to the finding: the finding shows as unanswered, and saying yes to it now is refused for theirs.
+    const v = await view(ranges());
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.answer).toBeNull();
+    expect(v.preferences.find((x) => x.id === before.id)!.range).toEqual({ path: "pacing.durationSec", min: 18, max: 30 });
+    expect(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(before.name) });
+    const h = await listHistory(svc, "preferences", before.id, ranges());
+    expect(h.ok && h.data.at(-1)).toMatchObject({ change: "update", reason: DECISION_SOURCE.changed, changedBy: U.B });
+    // The same numbers again are not a change; numbers the schema has no room for are refused with its limits.
+    expect(await changeRange(ranges(), before.id, { min: 18, max: 30 }, later)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.unchanged });
+    expect(await changeRange(ranges(), before.id, { min: 18, max: 4000 }, later)).toEqual({ ok: false, code: "invalid", error: "The length in seconds can be from 0 to 3600." });
+    expect(await changeRange(ranges(), before.id, { min: 18 }, later)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.numbers });
+    const still = await getPreference(ranges(), before.id);
+    expect(still.ok && [still.data.value, still.data.version]).toEqual([{ pacing: { durationSec: { min: 18, max: 30 } } }, before.version + 1]);
+  });
+
+  it("a rejection stays a rejection when its numbers change", async () => {
+    const no = await made(await decidePattern(ranges(), "pacing.cutsPerMin", "reject", NOW));
+    const held = (no.value as { pacing: { cutsPerMin: { min: number; max: number } } }).pacing.cutsPerMin;
+    const p = await made(await changeRange(ranges(), no.id, { min: held.min, max: held.max + 10 }, NOW));
+    expect([p.kind, p.source, p.value]).toEqual(["rejected", DECISION_SOURCE.changed, { pacing: { cutsPerMin: { min: held.min, max: held.max + 10 } } }]);
+    expect((await view(ranges())).preferences.find((x) => x.id === no.id)).toMatchObject({ standing: "rejected", range: { path: "pacing.cutsPerMin", min: held.min, max: held.max + 10 } });
+  });
+
+  it("only a range of their own is changed here: not something SOCIA noticed, not a value of another shape, not one project's, not another brand's", async () => {
+    const noticed = await createPreference(ranges(), { kind: "observed", confidence: "medium", category: "pacing", name: "TEST first shot noticed", value: { pacing: { openingShotSec: { min: 1, max: 2 } } }, source: "TEST scan", observations: 3, isSynthetic: true });
+    const words = await addPreference(ranges(), { category: "pacing", name: "TEST fast", value: { pacing: { rhythm: "fast" } } }, NOW);
+    const two = await addPreference(ranges(), { category: "pacing", name: "TEST two things", value: { pacing: { opening: { cutsPerMin: { min: 30, max: 40 }, avgShotSec: { min: 1, max: 2 } } } } }, NOW);
+    const project = await createPreference(ranges(), { kind: "temporary", confidence: "confirmed", category: "pacing", name: "TEST this project", value: { pacing: { middle: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST instruction", projectId: "99999999-5555-4000-8000-00000000aaaa", isSynthetic: true });
+    if (!noticed.ok || !words.ok || !two.ok || !project.ok) throw new Error("not made");
+    // A range the customer already had from somewhere else: a cut reads it today, so its numbers are not changed from here.
+    const elsewhere = await createPreference(ranges(), { kind: "explicit", confidence: "confirmed", category: "pacing", name: "TEST last third, said in the editor", value: { pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST customer instruction", isSynthetic: true });
+    if (!elsewhere.ok) throw new Error(elsewhere.error);
+    const all = JSON.stringify(await prefs(ranges()));
+    expect(await changeRange(ranges(), elsewhere.data.id, { min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: "Only a preference made on this page can be changed here." });
+    expect(await changeRange(ranges(), noticed.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notYours });
+    expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notRange });
+    expect(await changeRange(ranges(), two.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notRange });
+    expect(await changeRange(ranges(), project.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.oneProject });
+    expect(await changeRange({ ...ranges(), viewerId: undefined }, words.data.id, { min: 2, max: 3 })).toMatchObject({ ok: false, error: DECISION_NOTES.noPerson });
+    // One of this brand's ranges, asked for from the customer's other brand and from another customer, is not found.
+    const mineHere = (await prefs(ranges())).find((p) => p.source === DECISION_SOURCE.added)!;
+    expect(await changeRange(brand(U.B, SIBLING), mineHere.id, { min: 2, max: 3 }, NOW)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await changeRange(brand(U.A, W.WA), mineHere.id, { min: 2, max: 3 }, NOW)).toMatchObject({ ok: false, code: "not_found" });
+    // One that was removed is not part of the brand any more.
+    await resetPreference(ranges(), words.data.id);
+    expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toMatchObject({ ok: false, code: "not_found" });
+    expect(JSON.stringify((await prefs(ranges())).filter((p) => p.id !== words.data.id))).toBe(JSON.stringify(JSON.parse(all).filter((p: { id: string }) => p.id !== words.data.id)));
+    // What the view offers a change for is exactly what the rule changes.
+    const v = await view(ranges());
+    expect(v.preferences.filter((p) => p.range).map((p) => p.source).sort()).toEqual([DECISION_SOURCE.added, DECISION_SOURCE.changed, DECISION_SOURCE.changed].sort());
+    expect(v.preferences.find((p) => p.id === noticed.data.id)!.range).toBeNull();
+    expect(v.preferences.find((p) => p.id === elsewhere.data.id)).toMatchObject({ standing: "stated", madeHere: false, range: null });
   });
 });
