@@ -125,8 +125,9 @@ export const MEASURES: readonly Measure[] = [
   { path: "pacing.shotLengthCv", of: (m) => paceOf(m).shotLengthCv, value: (r) => ({ pacing: { shotLengthCv: r } }), usual: (r) => `The spread of shot lengths (deviation over mean) is ${r.min} to ${r.max}`, what: "the spread of shot lengths" },
   // How the picture measures (./look.ts), on a scale of 100. What the numbers are is said in every sentence: they
   // are measurements of the picture, not a grade or a filter anyone named. No colour reaches 100 on the strength of
-  // colour: the scale's top is the corner of the colour square, and the purest colours measure 58 (orange) to 84
-  // (green, magenta) with the reader's own filter, a pure red 72. So the sentence gives the red, not a top.
+  // colour: the scale's top is the corner of the colour square. With the reader's own filter a pure red measures
+  // 72, a pure green or magenta 84, a pure blue or yellow 71, and the oranges between red and yellow just under
+  // 60. So the sentence gives the red, not a top.
   {
     path: "color.pictureBrightness", group: "picture", of: (m) => on100(m.brightness), value: (r) => ({ color: { pictureBrightness: r } }), scale: { near: PATTERN_RULE.near.brightness, min: 0, max: 100 },
     usual: (r) => `The picture's brightness is ${r.min} to ${r.max}, where 0 is black and 100 is white,`, what: "the picture's brightness (0 is black, 100 is white)",
@@ -141,11 +142,11 @@ export const MEASURES: readonly Measure[] = [
   },
   {
     path: "color.pictureWarmth", group: "picture", of: (m) => on100(m.warmth), value: (r) => ({ color: { pictureWarmth: r } }), scale: { near: PATTERN_RULE.near.warmth, min: -100, max: 100 },
-    usual: (r) => `The picture's colour balance is ${r.min} to ${r.max}, where below 0 leans blue and above 0 leans red and orange,`, what: "the picture's colour balance (below 0 leans blue, above 0 leans red and orange)",
+    usual: (r) => `The picture's colour balance is ${r.min} to ${r.max}, where below 0 is cooler (towards blue) and above 0 is warmer (towards red and orange),`, what: "the picture's colour balance (below 0 is cooler, above 0 is warmer)",
   },
   {
     path: "audio.loudnessLufs", of: (m) => m.loudnessLufs, value: (r) => ({ audio: { loudnessLufs: r } }), scale: { near: PATTERN_RULE.near.loudness, min: -70, max: 5 },
-    usual: (r) => `The sound's loudness is ${r.min} to ${r.max} LUFS, the standard measure of loudness (nearer 0 is louder),`, what: "the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder)",
+    usual: (r) => `The sound's loudness is ${r.min} to ${r.max} LUFS, the standard measure of loudness (nearer 0 is louder),`, what: "the sound's loudness in LUFS (nearer 0 is louder)",
   },
 ];
 

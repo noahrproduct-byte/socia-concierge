@@ -194,15 +194,25 @@ export function compactValue(v: unknown): string {
     return `${name}${typeof v.weight === "number" ? ` ${v.weight}` : ""}${v.match === "exact" ? "" : ` (${v.match})`}`;
   }
   // A range whose end is below zero is written with "to": "-9--3" reads as nothing.
-  if (isObj(v) && typeof v.min === "number" && typeof v.max === "number" && Object.keys(v).length === 2) return v.min === v.max ? `${v.min}` : v.min < 0 || v.max < 0 ? `${v.min} to ${v.max}` : `${v.min}-${v.max}`;
+  if (isObj(v) && typeof v.min === "number" && typeof v.max === "number" && Object.keys(v).length === 2) return v.min === v.max ? `${v.min}` : v.min < 0 ? `${v.min} to ${v.max}` : `${v.min}-${v.max}`;
   return JSON.stringify(v).replace(/"([a-zA-Z]+)":/g, "$1:");
 }
 
 /** What a measured leaf's number is, in brackets after it (style.ts MEASURED_LEAVES); nothing for any other leaf. */
 const gloss = (path: string): string => (MEASURED_LEAVES[path] ? ` (${MEASURED_LEAVES[path].gloss})` : "");
 
-const styleText = (style: NonNullable<PackageItem["style"]>): string =>
-  Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => `${sec}.${leaf} ${compactValue(x)}${gloss(`${sec}.${leaf}`)}`)).join("; ");
+/**
+ * A preference's values, then what each measured one is. The values come first so that where the line is cut to
+ * its length, it is the explaining words that go and never a value: a preference of one measured leaf reads
+ * "color.pictureWarmth -9 to -3 (measured, ...)", and one of several reads "a 1; b 2-3 (b: measured, ...)".
+ */
+const styleText = (style: NonNullable<PackageItem["style"]>): string => {
+  const leaves = Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => ({ path: `${sec}.${leaf}`, leaf, text: `${sec}.${leaf} ${compactValue(x)}` })));
+  const measured = leaves.filter((l) => MEASURED_LEAVES[l.path]);
+  const values = leaves.map((l) => l.text).join("; ");
+  if (!measured.length) return values;
+  return leaves.length === 1 ? `${values}${gloss(measured[0].path)}` : `${values} (${measured.map((l) => `${l.leaf}: ${MEASURED_LEAVES[l.path].gloss}`).join("; ")})`;
+};
 
 const RANK_WORDS: Record<string, string> = {
   capability_or_security: "editor capability", project_instruction: "this project's instruction", brand_requirement: "brand requirement",

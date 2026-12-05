@@ -125,7 +125,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
         </span>
       </div>
       <p className="es-says">{p.says}</p>
-      {onAnswer && p.usual && p.beside.length > 0 && <p className="es-note">{besideWords(p.beside)}</p>}
+      {onAnswer && p.usual && p.beside.length > 0 && <p className="es-note">{besideWords(p.beside, stated)}</p>}
       {onAnswer && p.usual && (
         <div className="es-answer">
           {stated && <span className="es-answered">You said this is your style.</span>}

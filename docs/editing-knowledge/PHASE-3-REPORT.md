@@ -52,7 +52,7 @@ day's main (the full test suite and the type check).
 | #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (f0cf1931), after he was asked about it by name. Its last fix is unreviewed on main, and the video editor's side of it has no test. The merge result was run against that day's main first: 4,299 tests pass |
 | #472 | 11 | This report | 2 failed, fixed | Merged on Noah's word with the rest; its last fixes, and every update made as the others were merged, are unreviewed |
 | #474 | 12a | The file reader also measures how the picture looks and how loud the sound is | 2 failed, fixed | Merged on Noah's word, 2026-12-04 (0c4c0cf9). Its last fix is unreviewed on main. Main had not moved since the branch was cut, so what was merged is what passed: 4,322 tests |
-| #475 | 12b | Patterns in how the picture measures and how loud the sound is | 1 failed, fixed; the second not yet run when this was written | Not merged |
+| #475 | 12b | Patterns in how the picture measures and how loud the sound is | 2 failed, fixed | Not merged. Blocked for Noah after two failed reviews; its last fix is unreviewed |
 
 Every reviewer found that nothing these changes do can reach a customer while the switch is off, with one
 exception that is not behaviour but a field: #471 adds a list to the save request every customer's video editor

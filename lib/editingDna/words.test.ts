@@ -26,7 +26,7 @@ describe("words for what the profile holds as codes", () => {
     // A confirmed one is shown with its scale after the numbers.
     expect(styleWords({ color: { pictureBrightness: { min: 44, max: 64 }, pictureWarmth: { min: -9, max: -3 } }, audio: { loudnessLufs: { min: -16, max: -12 } } }).map((l) => [l.section, l.label, l.words])).toEqual([
       ["Colour", "Brightness of the picture", "44 to 64 (0 is black, 100 is white)"],
-      ["Colour", "Colour balance", "-9 to -3 (below 0 leans blue, above 0 leans red and orange)"],
+      ["Colour", "Colour balance", "-9 to -3 (below 0 is cooler, above 0 is warmer)"],
       ["Sound", "Loudness", "-16 to -12 LUFS (nearer 0 is louder)"],
     ]);
     // The strength of colour says what a real colour measures, not a top that none reaches.
@@ -43,6 +43,9 @@ describe("words for what the profile holds as codes", () => {
   it("a finding about the picture says when the brand also holds a preference in other words, and that SOCIA does not compare them", () => {
     expect(besideWords([])).toBe("");
     expect(besideWords(["TEST bright, punchy colour"])).toBe('This brand also has a preference that says this in other words: "TEST bright, punchy colour". SOCIA cannot compare a measured range with it, so it does not check whether they agree. If you say this is your style, both are kept as they are.');
+    // Once the person has said it is their style, nothing is said about what saying so would do.
+    expect(besideWords(["TEST bright, punchy colour"], true)).toBe('This brand also has a preference that says this in other words: "TEST bright, punchy colour". SOCIA cannot compare a measured range with it, so it does not check whether they agree. Both are kept as they are.');
+    expect(besideWords(["TEST a", "TEST b"], true)).toMatch(/whether they agree\. All are kept as they are\.$/);
     expect(besideWords(["TEST a", "TEST b", "TEST c"])).toBe('This brand also has preferences that say this in other words: "TEST a", "TEST b" and "TEST c". SOCIA cannot compare a measured range with them, so it does not check whether they agree. If you say this is your style, all are kept as they are.');
   });
 

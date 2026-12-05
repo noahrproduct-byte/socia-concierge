@@ -668,15 +668,19 @@ two answers.
   over the whole video, cuts a minute in each third, and the spread of shot lengths;
 - four of the picture (`look.ts`), each on a scale of 100: its brightness (0 black, 100 white), its contrast (0
   flat, 100 the widest there is), the strength of its colour (0 grey; a pure red is about 72) and its colour
-  balance (below 0 leans blue, above 0 leans red and orange);
+  balance (below 0 is cooler, above 0 is warmer);
 - one of the sound: its loudness in LUFS.
 
 The strength of colour has no top that a picture reaches. Its scale ends at the corner of the colour square,
 where no colour is: measured with the reader's own filter, a pure red is 72, a pure green or magenta 84, a pure
-blue or yellow 71 and a pure orange 58. An earlier wording called 100 "the strongest colour there is", which
+blue or yellow 71, and the oranges between red and yellow just under 60. An earlier wording called 100 "the strongest colour there is", which
 was false; the sentence a person reads now gives the red and claims no top. The colour balance does not reach
-its ends either (a pure red is 62, a pure cyan -62), and its sentence claims none. "LUFS" is the unit's own
-name and is kept, said each time with what it is ("the standard measure of loudness") and which way is louder.
+its ends either (a pure red is 62, a pure cyan -62), and its sentence claims none: it says below 0 is cooler
+and above 0 is warmer, because a green picture also measures a little below 0 and is not blue. "LUFS" is the
+unit's own name and is kept: the finding's sentence says what it is ("the standard measure of loudness"), and
+every place it appears says which way is louder. The finding's name is kept short on purpose: it becomes the
+name of the preference an answer makes, and a long one pushed a rejected range's numbers off the end of the line
+the editing model is given (found in review; `modelLines.test.ts` now holds every finding to it).
 
 Every sentence about the picture says what its numbers mean, and none names a grade, a filter or a preset: these
 are measurements of how the picture comes out. A video with no measured picture or sound (one read before they
@@ -704,14 +708,19 @@ which):
 - the person is told before they answer: under a finding about the picture, the screen names the brand's stored
   preferences that speak about the same thing and says SOCIA does not check whether they agree
   (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`);
-- the editing model is told on the line itself: a measured place is written with what its number is and "not
-  checked on a cut or against other preferences" (`contextBlock.ts`), and a range with an end below zero is
-  written "-9 to -3", not "-9--3".
+- the editing model is told on the line itself: a measured place of the picture is written with what its number
+  is and "not checked on a cut or against a grade or adjustment" (`contextBlock.ts`), and a range with an end
+  below zero is written "-9 to -3", not "-9--3". The words claim no more than that: at its own place a measured
+  range is ranked against every other source like any value, and the block may name it as the one that won.
+  Loudness has nothing beside it, so its words are only "not checked on a cut".
 
 Limits of that: only stored preferences are seen, so a look saved in the brand's video style (read when a cut is
 made, `lib/editingKnowledge/existingStyle.ts`) is not named on the screen; a rejected range reaches the model as
-something to avoid with its numbers and without those words; and which of two disagreeing wishes a cut follows
-is left to the editing model. The editor's own colour settings are made from `color.grade` and the adjustments
+something to avoid with its numbers and without those words; a preference that holds several values (none is
+made by answering a finding; the routes accept one) is written with every value first and the explaining words
+after, so where its line is cut for length it is those words that go; the screen's own lines (the note, and a
+kind's "differs in") are worded in tested code but no test draws the screen; and which of two disagreeing
+wishes a cut follows is left to the editing model. The editor's own colour settings are made from `color.grade` and the adjustments
 as before, never from a measured range.
 
 **The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is

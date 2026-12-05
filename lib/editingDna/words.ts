@@ -57,13 +57,14 @@ export const differsWords = (paths: string[]): string => paths.map((p) => (PATTE
  * Said under a finding about how the picture measures when the brand also holds a preference that speaks about the
  * same thing another way (a look in words, an adjustment): lib/editingKnowledge/style.ts MEASURED_LEAVES. No rule
  * can compare a measured range with one of those, so SOCIA does not, and says so instead of keeping both silently.
+ * `answered`: the person has already said the finding is their style, so nothing is said about what saying so does.
  */
-export function besideWords(names: string[]): string {
+export function besideWords(names: string[], answered = false): string {
   if (!names.length) return "";
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  return `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare a measured range with ${one ? "it" : "them"}, so it does not check whether they agree. If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
+  return `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare a measured range with ${one ? "it" : "them"}, so it does not check whether they agree. ${answered ? "" : "If you say this is your style, "}${answered ? (one ? "Both" : "All") : one ? "both" : "all"} are kept as they are.`;
 }
 export const patternName = (p: { path: string; what: string }): string => PATTERN_NAMES[p.path] ?? sentenceCase(p.what);
 
@@ -87,7 +88,7 @@ const num = (n: number) => String(Math.round(n * 100) / 100);
 const UNIT: Record<string, string> = {
   durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute", loudnessLufs: "LUFS (nearer 0 is louder)",
   pictureBrightness: "(0 is black, 100 is white)", pictureContrast: "(0 is flat, 100 is the widest there is)",
-  pictureSaturation: "(0 is grey, a pure red is about 72)", pictureWarmth: "(below 0 leans blue, above 0 leans red and orange)",
+  pictureSaturation: "(0 is grey, a pure red is about 72)", pictureWarmth: "(below 0 is cooler, above 0 is warmer)",
 };
 
 /** One stored value in words. `key` is the field it sits under, for its unit. */

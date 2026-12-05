@@ -409,7 +409,7 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
       ["color.pictureBrightness", true, "The picture's brightness is 60 to 80, where 0 is black and 100 is white, in 5 of 5 videos."],
       ["color.pictureContrast", true, "The picture's contrast is 50 to 70, where 0 is flat and 100 is the widest there is, in 5 of 5 videos."],
       ["color.pictureSaturation", true, "The strength of colour in the picture is 15 to 25, where 0 is grey and a pure red is about 72, in 5 of 5 videos."],
-      ["color.pictureWarmth", true, "The picture's colour balance is -9 to -3, where below 0 leans blue and above 0 leans red and orange, in 5 of 5 videos."],
+      ["color.pictureWarmth", true, "The picture's colour balance is -9 to -3, where below 0 is cooler (towards blue) and above 0 is warmer (towards red and orange), in 5 of 5 videos."],
       ["audio.loudnessLufs", true, "The sound's loudness is -13 to -9 LUFS, the standard measure of loudness (nearer 0 is louder), in 5 of 5 videos."],
     ]);
     // What the editor does with each today: no setting aims at a measured value, and the view says so.
@@ -453,7 +453,7 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     expect(v.patterns.all.some((p) => !p.path.startsWith("pacing."))).toBe(false);
     expect(v.patterns.notes.filter((n) => n.startsWith("No video has") && /picture|colour|loudness/.test(n))).toEqual([
       "No video has a measured value for the picture (its brightness, contrast and colour), so no pattern is stated for it.",
-      "No video has a measured value for the sound's loudness in LUFS, the standard measure of loudness (nearer 0 is louder), so no pattern is stated for it.",
+      "No video has a measured value for the sound's loudness in LUFS (nearer 0 is louder), so no pattern is stated for it.",
     ]);
     expect(await decidePattern(mine(), "color.pictureBrightness", "confirm", NOW)).toEqual({ ok: false, code: "not_found", error: DECISION_NOTES.noPattern });
   });
