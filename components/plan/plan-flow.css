@@ -101,62 +101,6 @@
   background: var(--positive);
 }
 
-/* ---- the video's length as one bar, a colour per shot ---- */
-.pl-time {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-.pl-time-bar {
-  display: flex;
-  gap: var(--sp-1);
-}
-.pl-time-bar i {
-  height: 8px;
-  flex-basis: 0;
-  border-radius: var(--r-pill);
-  background: var(--chart-series);
-}
-.pl-time-marks {
-  display: flex;
-  justify-content: space-between;
-  color: var(--ink-3);
-  font-size: var(--fs-meta);
-  line-height: var(--lh-meta);
-  font-variant-numeric: tabular-nums;
-}
-.pl-time-bar i.is-1,
-.pl-beat.is-1 .pf-beat-n,
-.pl-beat.is-1 .pl-move {
-  --pl-tone: var(--positive);
-}
-.pl-time-bar i.is-2,
-.pl-beat.is-2 .pf-beat-n,
-.pl-beat.is-2 .pl-move {
-  --pl-tone: var(--warning);
-}
-.pl-time-bar i.is-3,
-.pl-beat.is-3 .pf-beat-n,
-.pl-beat.is-3 .pl-move {
-  --pl-tone: var(--chart-series-2);
-}
-.pl-time-bar i.is-1,
-.pl-time-bar i.is-2,
-.pl-time-bar i.is-3 {
-  background: var(--pl-tone);
-}
-
-/* ---- a shot: its drawing, its move, its words ---- */
-.pl-board .pl-beat {
-  gap: var(--sp-2);
-}
-.pl-beat .sd {
-  display: block;
-  width: 100%;
-  max-width: 132px;
-  height: auto;
-  margin: 0 auto;
-}
 /* What is in the shot (lib/shotProps.ts), along the bottom of the phone frame, over the move's drawing. */
 .sd-wrap {
   position: relative;
@@ -165,9 +109,7 @@
   max-width: 132px;
   margin: 0 auto;
 }
-.pl-beat .sd-wrap .sd {
-  max-width: none;
-}
+
 .sd-props {
   position: absolute;
   left: 18%;
@@ -222,55 +164,6 @@
   stroke: var(--accent);
   stroke-width: 2;
 }
-.pl-beat-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.pl-move {
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--pl-tone, var(--accent));
-  border-radius: var(--r-pill);
-  color: var(--ink);
-  font-size: var(--fs-meta);
-  line-height: var(--lh-meta);
-  font-weight: var(--fw-medium);
-  white-space: nowrap;
-}
-.pl-beat .pf-beat-say {
-  padding-left: var(--sp-2);
-  border-left: 3px solid var(--pl-tone, var(--accent));
-}
-
-/* ---- who it is for, the ask, the goal ---- */
-.pl-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--sp-3);
-  margin: 0;
-}
-.pl-facts > div {
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface-raised);
-}
-.pl-facts dt {
-  color: var(--ink-3);
-  font-size: var(--fs-meta);
-  line-height: var(--lh-meta);
-  font-weight: var(--fw-medium);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.pl-facts dd {
-  margin: var(--sp-1) 0 0;
-  color: var(--ink);
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-  font-weight: var(--fw-medium);
-}
 
 /* ---- the long reading, closed until asked for ---- */
 .pl-more > summary {
@@ -304,23 +197,6 @@
   }
 }
 
-/* "Film it like this" (PostFocus FilmExample): the Reel to film from, before a filmed post's beats. Tokens only. */
-.pf-example { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-raised); min-width: 0; }
-.pf-example-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
-.pf-example-reel { display: flex; gap: var(--sp-3); align-items: flex-start; color: inherit; text-decoration: none; min-width: 0; }
-.pf-example-reel:hover .pf-example-meta b { text-decoration: underline; }
-.pf-example-reel:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-card); }
-.pf-example-reel img { flex: none; width: 72px; aspect-ratio: 9 / 16; max-width: 100%; object-fit: cover; border-radius: var(--r-card); background: var(--border); }
-.pf-example-meta { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
-.pf-example-meta b { color: var(--ink); font-size: var(--fs-body); }
-.pf-example-meta span { overflow-wrap: anywhere; }
-.pf-example-meta small { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink-2); }
-.pf-example-how, .pf-example-none { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); overflow-wrap: anywhere; }
-.pf-example-how b { color: var(--ink); }
-
-/* "Draw the storyboard" (DrawStoryboard.tsx): an AI-drawn still in place of the shot drawing, and the paid button under the board. */
-.pl-frame { display: block; width: 100%; max-width: 132px; margin: 0 auto; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-card); border: 1px solid var(--border); background: var(--surface-hover); }
-.pl-frame-wait { display: grid; place-items: center; padding: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); text-align: center; }
 .pl-draw { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); min-width: 0; }
 .pl-draw p { margin: 0; flex: 1 1 260px; min-width: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); }
 .pl-draw p b { color: var(--ink); font-variant-numeric: tabular-nums; }

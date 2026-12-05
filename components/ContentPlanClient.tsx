@@ -31,6 +31,8 @@ import {
   Undo2,
   ChevronLeft,
   ChevronRight,
+  MessageCircle,
+  Zap,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { AskDrawer } from "@/components/AskSocia";
@@ -60,7 +62,9 @@ import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
 import { cleanIdeas, MAX_IDEAS_TEXT } from "@/lib/planIdeas";
 import ContentIdeas from "@/components/plan/ContentIdeas";
 import VideoWorkspace from "@/components/plan/VideoWorkspace";
-import { FilmExample, PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import { clock as shotClock, noteParts } from "@/lib/shotDetail";
+import { FilmNotes } from "@/components/plan/ShotPlan";
 import { planStage, postBuilderHref } from "@/lib/planStage";
 import { animatedHour, weekdayOf } from "@/lib/animated/day";
 
@@ -719,6 +723,21 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     try { await persist(withItem(i, { made: { step, at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked ${step}.`); } finally { setItemBusy(null); }
     window.location.assign(go);
   };
+  // The person's mark that one shot is filmed, from the storyboard, saved on the plan. Nothing else changes. On a
+  // saved plan that couldn't be saved, the screen goes back to what the plan holds (the storyboard says so).
+  const markShot = async (i: number, shot: number, on: boolean): Promise<boolean> => {
+    const beats = data.weeklyPlan[i].beats;
+    if (!beats?.[shot]) return false;
+    const next = beats.map((b, k) => {
+      if (k !== shot) return b;
+      const { filmed: _was, ...rest } = b;
+      void _was;
+      return on ? { ...rest, filmed: true as const } : rest;
+    });
+    const ok = await persist(withItem(i, { beats: next }), "");
+    if (!ok && planId) onUpdate(data);
+    return ok || !planId;
+  };
   const onCalendar = (i: number) => (itemOutcome(i)?.state ?? "unscheduled") !== "unscheduled";
 
   // The hour a post goes out on its weekday: the audience's best hour; an animated post a few hours either side of it.
@@ -931,6 +950,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const pos = weekIdx.indexOf(i);
             const when = timeFor(post);
             const length = beatsLength(post.beats);
+            const duration = post.beats?.length ? shotClock(post.beats[post.beats.length - 1].to) : null;
             const basis = builtOn(post.ref);
             const calState = itemOutcome(i)?.state ?? null;
             const stage = planStage(post, calState);
@@ -960,25 +980,65 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       : <span className="pf-basis" title="From the numbers SOCIA read for that Reel; another account's result, not a prediction">{basis}</span>)}
                   </div>
                   {post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
-                  <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                  {post.hook.trim() && (
-                    <div className="pf-hook"><b>Hook</b><span>{post.hook}</span></div>
+                  {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
+                  <div className="pf-head">
+                    <h2 className="pf-title">{post.title ?? post.hook}</h2>
+                    {post.decision?.status !== "rejected" && <div className="pf-head-acts">
+                      {post.animated ? (
+                        planId && !onCalendar(i) && (
+                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
+                        )
+                      ) : stage === 1 ? (
+                        <>
+                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
+                        </>
+                      ) : stage === 2 ? (
+                        <>
+                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
+                        </>
+                      ) : stage === 3 ? (
+                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
+                      ) : (
+                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
+                      )}
+                    </div>}
+                  </div>
+                  {(post.successMetric || post.audience || duration || post.cta) && (
+                    <ul className="pf-meta" aria-label="About this video">
+                      {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {post.successMetric}</span></li>}
+                      {post.audience && <li><Users size={15} aria-hidden /><span><span className="pf-meta-k">Audience:</span> {post.audience}</span></li>}
+                      {duration && <li><Clock size={15} aria-hidden /><span><span className="pf-meta-k">Duration:</span> {duration}</span></li>}
+                      {post.cta && <li><MessageCircle size={15} aria-hidden /><span><span className="pf-meta-k">The ask:</span> {post.cta}</span></li>}
+                    </ul>
                   )}
-                  {/* A filmed post shows a Reel to film from before its beats. */}
-                  {!post.animated && <FilmExample r={post.filmRef} filmLike={post.filmRef ? post.filmLike : undefined} direction={post.direction} />}
+                  {post.hook.trim() && (
+                    <div className="pf-hook"><b><Zap size={15} aria-hidden /> Hook</b><span>{post.hook}</span></div>
+                  )}
                   {post.beats?.length ? (
-                    <DrawStoryboard beats={post.beats} planId={planId} itemId={post.id} niche={data.niche} canDraw={canSchedule} />
+                    <DrawStoryboard
+                      key={`${i}-${post.id ?? ""}`}
+                      beats={post.beats}
+                      planId={planId}
+                      itemId={post.id}
+                      niche={data.niche}
+                      canDraw={canSchedule}
+                      post={{
+                        direction: post.animated ? undefined : post.direction,
+                        editing: post.editing,
+                        filmLike: post.animated ? undefined : post.filmLike,
+                        filmRef: post.animated ? null : post.filmRef,
+                        onFilmed: post.animated || post.decision?.status === "rejected" ? undefined : (k, on) => markShot(i, k, on),
+                      }}
+                    />
+                  ) : !post.animated ? (
+                    // A filmed post written before plans had shots: its direction and example Reel, as written.
+                    <FilmNotes filming={noteParts(post.direction).map((n) => ({ text: n.text, shot: n.shot, last: n.last ?? null, ...(n.list ? { list: n.list } : {}) }))} editing={[]} filmLike={post.filmLike} filmRef={post.filmRef} />
                   ) : post.animated ? (
                     <p className="pf-note">Animated, no filming: SOCIA writes it as a comparison, a counter or words on screen and makes it in this browser. Make it to see every scene before it&apos;s saved.</p>
                   ) : null}
 
-                  {(post.audience || post.cta || post.successMetric) && (
-                    <dl className="pl-facts">
-                      {post.audience && <div><dt>For</dt><dd>{post.audience}</dd></div>}
-                      {post.cta && <div><dt>The ask</dt><dd>{post.cta}</dd></div>}
-                      {post.successMetric && <div><dt>Goal</dt><dd>{post.successMetric}</dd></div>}
-                    </dl>
-                  )}
                   <details className="pl-more">
                     <summary>Why SOCIA picked this</summary>
                     <p className="pf-concept">{post.concept}</p>
@@ -1033,27 +1093,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}
                   <div className="pf-actions">
-                    {post.decision?.status !== "rejected" && (
-                      post.animated ? (
-                        planId && !onCalendar(i) && (
-                          <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
-                        )
-                      ) : stage === 1 ? (
-                        <>
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
-                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
-                        </>
-                      ) : stage === 2 ? (
-                        <>
-                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
-                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
-                        </>
-                      ) : stage === 3 ? (
-                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
-                      ) : (
-                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
-                      )
-                    )}
                     {!post.decision && stage < 4 && (
                       <>
                         <Button onClick={() => setEditing(i)}><PenSquare size={14} aria-hidden /> Change the idea</Button>
