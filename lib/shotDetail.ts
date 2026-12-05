@@ -156,9 +156,9 @@ function deviceAt(clause: string): number[] {
   for (const m of clause.matchAll(DEVICE)) {
     const before = clause.slice(0, m.index);
     const after = clause.slice(m.index! + m[0].length);
-    if (/\b(her|his|their|its|a|an|someone'?s|customer'?s|my)\s+$/i.test(before)) continue;
+    if (/\b(her|his|their|its|a|an|someone'?s|customer'?s)\s+$/i.test(before)) continue;
     // The phone ringing, or the word naming something else ("phone notification", "lens cap", "camera store").
-    if (/^\s+(rings?|ringing|buzz(es|ing)?|vibrat\w*|screens?|case|cover|calls?|lights? up|glows?|notifications?|alerts?|messages?|texts?|apps?|caps?|stores?|shops?|bags?|straps?|battery|charger|number|roll|wallpaper|lock ?screen|ringtone)\b/i.test(after)) continue;
+    if (/^\s+(rings?|ringing|buzz(es|ing)?|vibrat\w*|screens?|case|cover|calls?|lights? up|glows?|notifications?|alerts?|messages?|texts?|apps?|caps?|stores?|shops?|bags?|straps?|battery|charger|number|roll|wallpaper|lock ?screen|ringtone|pop-?ups?|widgets?|icons?|banners?|badges?|keyboards?|home ?screen|alarms?|timer|flash|torch)\b/i.test(after)) continue;
     if (AGENT.test(before)) continue;
     out.push(before.split(/\s+/).filter(Boolean).length);
   }
@@ -187,7 +187,10 @@ function firstLabel(rules: Rule[], text: string): string | null {
         if (!r.anywhere) {
           const from = c.slice(0, m.index).split(/\s+/).filter(Boolean).length;
           const to = from + m[0].split(/\s+/).filter(Boolean).length - 1;
-          if (!devices.some((d) => d >= from - NEAR && d <= to + NEAR)) continue;
+          const words = c.split(/\s+/).filter(Boolean);
+          // Near the device, with nobody else named between them: "phone propped as kids walk in" is the kids walking.
+          const near = devices.filter((d) => d >= from - NEAR && d <= to + NEAR);
+          if (!near.some((d) => !AGENT.test(words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" ")))) continue;
         }
         return r.label(m as RegExpExecArray);
       }
@@ -238,7 +241,7 @@ const MOVES: Rule[] = [
   { re: /\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b/i, label: () => "Walk in" },
   { re: /\bscreen[ -]?record/i, label: () => "Screen recording", anywhere: true },
   { re: /\blocked[- ]off\b|\bon a tripod\b/i, label: () => "Static", anywhere: true },
-  { re: /\b(?:keep|hold|leave)(?:s|ing)?\s+(?:the |your )?(?:camera|phone)\s+(?:\w+\s+)?still\b|\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
+  { re: /\b(?:keep|hold|leave)(?:s|ing)?\s+(?:the |your |my )?(?:camera|phone)\s+(?:\w+\s+){0,3}still\b(?!\s+ring)|\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
 ];
 
 /** The camera move a shot's words name, as a short label; null when they name none. Pure. */

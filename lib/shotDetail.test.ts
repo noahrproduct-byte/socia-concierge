@@ -185,3 +185,21 @@ describe("Still, and words that only start with a device", () => {
     expect(moveOf("Phone on a stand, slide the phone right along the menu.")).toBe("Slide right");
   });
 });
+
+// Sentinel's review of #481, 2026-12-05.
+describe("More phone props and ways to say still", () => {
+  it("doesn't take app screens or a phone someone else is near for the camera", () => {
+    for (const t of ["The phone popup slides in from the right.", "Phone widget slides left.", "Phone propped as kids walk in.", "Phone alarm goes off at eye level."]) {
+      expect(moveOf(t) ?? framingOf(t), t).toBeNull();
+    }
+  });
+  it("reads more ways of keeping the phone still", () => {
+    for (const t of ["Keep the phone steady and still.", "Keep the phone in your hand still.", "Keep my phone still."]) expect(moveOf(t), t).toBe("Static");
+    expect(moveOf("Keep the phone still ringing in the shot.")).toBeNull();
+  });
+  it("keeps real directions", () => {
+    expect(moveOf("Walk in with the phone at eye level.")).toBe("Walk in");
+    expect(moveOf("Hold the camera low and follow the waiter.")).toBe("Follow");
+    expect(framingOf("Stand at your cut table with the phone at chest height.")).toBe("Chest height");
+  });
+});
