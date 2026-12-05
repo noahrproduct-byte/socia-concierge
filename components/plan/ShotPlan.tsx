@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Camera, Check, ChevronRight, ExternalLink, Lightbulb, Mic, Move, Music, Scan, Scissors, Type, Video } from "lucide-react";
 import type { PlanBeat } from "@/lib/schema";
 import type { ReelRef } from "@/lib/trendSignals";
-import { cardLabel, clock, shotPlanText, type ShotDetail, type WholeNote } from "@/lib/shotDetail";
+import { cardLabel, clock, shotPlanText, timeMarks, type ShotDetail, type WholeNote } from "@/lib/shotDetail";
 import { wholeSentences } from "@/lib/planItems";
 import { Button, SegmentedControl } from "@/components/system";
 import type { ShotFrame } from "./PostFocus";
@@ -214,8 +214,8 @@ export default function ShotPlan({ beats, direction, editing, filmLike, filmRef,
                 ))}
               </div>
               <div className="sp-tl-marks" aria-hidden>
-                {/* A mark too close to the end mark is left out rather than drawn over it. */}
-                {beats.filter((x) => (end - x.from) / end >= 0.1).map((x, k) => <small key={k} style={{ left: `${(x.from / end) * 100}%` }}>{clock(x.from)}</small>)}
+                {/* A mark too close to the one before it, or to the end mark, is left out rather than drawn over it. */}
+                {timeMarks(beats, end).map((t) => <small key={t} style={{ left: `${(t / end) * 100}%` }}>{clock(t)}</small>)}
                 <small className="sp-tl-end">{clock(end)}</small>
               </div>
             </div>

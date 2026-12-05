@@ -68,8 +68,8 @@ export type NotePart = { text: string; shot: number | null; last?: number; list?
 export function noteParts(text: string | undefined | null): NotePart[] {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
   if (!t) return [];
-  // "Shot 2:", "Shot 2 -", "Shots 1-3:", "Shots 1 and 3:"; only where a part can begin.
-  const marker = /(?:^|(?<=[.!?;]\s))shots?\s+(\d{1,2})(?:\s*(-|–|to|and|&)\s*(\d{1,2}))?(?:\s*:|\s+[-–]\s)\s*/gi;
+  // "Shot 2:", "Shot 2 -", "Shot 2. ", "Shots 1-3:", "Shots 1 and 3:", "Shots 1, 2 and 4:"; only where a part can begin.
+  const marker = /(?:^|(?<=[.!?;]\s))shots?\s+(\d{1,2})((?:\s*(?:,|and|&)\s*\d{1,2})+|\s*(?:-|–|to)\s*\d{1,2})?(?:\s*:|\s*[-–]\s|\.\s+(?=[A-Z]))\s*/gi;
   const hits = [...t.matchAll(marker)];
   const tidy = (x0: string) => {
     const x = x0.trim().replace(/^[,;.\s]+/, "").replace(/[,;\s]+$/, "");
@@ -83,10 +83,11 @@ export function noteParts(text: string | undefined | null): NotePart[] {
     const body = tidy(t.slice(h.index! + h[0].length, end));
     if (!body) return;
     const a = Number(h[1]);
-    const b = h[3] ? Number(h[3]) : null;
-    if (b == null || b === a) parts.push({ text: body, shot: a });
-    else if (/and|&/i.test(h[2] ?? "")) parts.push({ text: body, shot: a, list: [a, b] });
-    else if (b > a) parts.push({ text: body, shot: a, last: b });
+    const more = h[2] ?? "";
+    const nums = [a, ...(more.match(/\d{1,2}/g) ?? []).map(Number)];
+    if (nums.length === 1) parts.push({ text: body, shot: a });
+    else if (/,|and|&/i.test(more)) parts.push({ text: body, shot: a, list: [...new Set(nums)] });
+    else if (nums[1] > a) parts.push({ text: body, shot: a, last: nums[1] });
     else parts.push({ text: body, shot: a });
   });
   return parts;
@@ -141,22 +142,54 @@ function negated(text: string, at: number): boolean {
 
 /** The clauses of a text: what a camera label may be read from, one at a time. */
 const clauses = (text: string) => text.split(/[.;!?]+|,\s+/).map((c) => c.trim()).filter(Boolean);
-/** A clause that names the camera: only there may a move or a framing word be about the camera (Noah, 2026-12-05). */
-const NAMES_CAMERA = /\b(camera|phone|lens|tripod|gimbal)\b/i;
+/** The words that can be the filming device. */
+const DEVICE = /\b(camera|phone|lens|tripod|gimbal)\b/gi;
+/** Someone else who could be holding or using a phone or camera in the shot. */
+const AGENT = /\b(hands?|fingers?|thumbs?|customers?|guests?|owner|chef|cook|barista|bartender|waiter|waitress|server|staff|kids?|children|people|someone|couple|friends?|she|he|they|her|his|their)\b/i;
+
+/**
+ * Where a clause names the filming device: the camera or phone as the one filming, not a phone someone holds, uses or
+ * owns in the shot ("her phone", "the customer grabs the phone", "the phone rings"). Word positions, for nearness.
+ */
+function deviceAt(clause: string): number[] {
+  const out: number[] = [];
+  for (const m of clause.matchAll(DEVICE)) {
+    const before = clause.slice(0, m.index);
+    const after = clause.slice(m.index! + m[0].length);
+    if (/\b(her|his|their|its|a|an|someone'?s|customer'?s|my)\s+$/i.test(before)) continue;
+    if (/^\s+(rings?|ringing|buzz(es)?|screen|case|call|lights? up)\b/i.test(after)) continue;
+    if (AGENT.test(before)) continue;
+    out.push(before.split(/\s+/).filter(Boolean).length);
+  }
+  return out;
+}
 
 type Rule = { re: RegExp; label: (m: RegExpExecArray) => string; anywhere?: boolean };
 
+/** How many words a phrase may sit from the camera or phone it is about. */
+const NEAR = 4;
+
 /**
  * The first label a text gives: from a phrase that is always about the camera ("close-up", "wide shot", "dolly in")
- * anywhere, or from any other phrase only in a clause that names the camera or phone; never where it is turned down.
+ * anywhere, or from any other phrase only beside the filming device in the same clause ("slide the phone right",
+ * "the camera follows the blade", "phone at chest height"); never where it is turned down (Noah, 2026-12-05).
  */
 function firstLabel(rules: Rule[], text: string): string | null {
   const cs = clauses(text);
   for (const r of rules) {
     for (const c of cs) {
-      if (!r.anywhere && !NAMES_CAMERA.test(c)) continue;
+      const devices = r.anywhere ? [] : deviceAt(c);
+      if (!r.anywhere && !devices.length) continue;
       const g = new RegExp(r.re.source, r.re.flags.includes("g") ? r.re.flags : `${r.re.flags}g`);
-      for (const m of c.matchAll(g)) if (!negated(c, m.index!)) return r.label(m as RegExpExecArray);
+      for (const m of c.matchAll(g)) {
+        if (negated(c, m.index!)) continue;
+        if (!r.anywhere) {
+          const from = c.slice(0, m.index).split(/\s+/).filter(Boolean).length;
+          const to = from + m[0].split(/\s+/).filter(Boolean).length - 1;
+          if (!devices.some((d) => d >= from - NEAR && d <= to + NEAR)) continue;
+        }
+        return r.label(m as RegExpExecArray);
+      }
     }
   }
   return null;
@@ -204,7 +237,7 @@ const MOVES: Rule[] = [
   { re: /\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b/i, label: () => "Walk in" },
   { re: /\bscreen[ -]?record/i, label: () => "Screen recording", anywhere: true },
   { re: /\blocked[- ]off\b|\bon a tripod\b/i, label: () => "Static", anywhere: true },
-  { re: /\bstatic\b|\bstill\b|\bdoesn'?t move\b/i, label: () => "Static" },
+  { re: /\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
 ];
 
 /** The camera move a shot's words name, as a short label; null when they name none. Pure. */
@@ -261,3 +294,14 @@ export function cardLabel(s: ShotDetail): string | null {
 
 /** 0:03 style. Pure. */
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+/** The start times worth a mark on the timeline: each at least a tenth of the length from the last mark and the end. */
+export function timeMarks(beats: PlanBeat[], end: number): number[] {
+  const out: number[] = [];
+  for (const b of beats) {
+    if (end <= 0 || (end - b.from) / end < 0.1) continue;
+    if (out.length && (b.from - out[out.length - 1]) / end < 0.1) continue;
+    out.push(b.from);
+  }
+  return out;
+}
