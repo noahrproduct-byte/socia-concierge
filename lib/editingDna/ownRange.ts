@@ -15,7 +15,6 @@
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { DECISION_SOURCE } from "./answers";
 import { MEASURES } from "./patterns";
 import { RANGE_NOTES, type RangeThing } from "./rangeWords";
 import { patternName, rangeNote, unitOf } from "./words";
@@ -107,16 +106,15 @@ export function rangeIn(value: StyleSpec | null | undefined): OwnRange | null {
   return null;
 }
 
-const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 /**
  * The range of a preference whose numbers can be changed on the screen, or null. One test for the rule that changes
- * it (./decisions.ts changeRange), the view that offers the control (./profileView.ts) and the sentence that sends
- * a person to it: the preference is the customer's own (stated or rejected), was made in My Editing Style, holds
- * exactly one range at one measure's place, and that measure has limits to check new numbers against.
+ * it (./decisions.ts changeRange) and the view that offers the control (./profileView.ts): the preference is part
+ * of the brand's style (not one project's instruction), holds exactly one range at one measure's place, and that
+ * measure has limits to check new numbers against. Whose it is and where it was made decide HOW it is changed
+ * (where it is, or by a copy that takes its place: ./decisions.ts changePreference), not whether.
  */
-export function changeableRange(p: Pick<Preference, "kind" | "source" | "value">): OwnRange | null {
-  if (p.kind !== "explicit" && p.kind !== "rejected") return null;
-  if (!MADE_HERE.includes(p.source)) return null;
+export function changeableRange(p: Pick<Preference, "kind" | "value">): OwnRange | null {
+  if (p.kind === "temporary") return null;
   const held = rangeIn(p.value);
   return held && limitsOf(held.path) ? held : null;
 }

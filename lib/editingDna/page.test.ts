@@ -8,9 +8,10 @@ const access = { value: { state: "off" } as unknown };
 vi.mock("./routeGate", () => ({ dnaAccess: async () => access.value }));
 const getProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: null }) as unknown);
 const listVideos = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
+const listSetAside = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
 const listPreferences = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
 const TOO_MANY_VIDEOS = "TEST more videos than are read at once";
-vi.mock("./store", () => ({ TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a) }));
+vi.mock("./store", () => ({ TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a), listSetAside: (...a: unknown[]) => listSetAside(...a) }));
 vi.mock("@/lib/editingKnowledge/store", () => ({ listPreferences: (...a: unknown[]) => listPreferences(...a) }));
 
 const svcMade = vi.fn(() => ({ tag: "service" }) as object | null);

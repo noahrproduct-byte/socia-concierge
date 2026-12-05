@@ -49,6 +49,8 @@
 .es-range-field { flex: 0 1 140px; min-width: 96px; }
 .es-range .s-btn { flex: none; }
 .es-range-line { flex: 1 1 100%; margin: 0; }
+/* How a preference stands (still used today, set aside, held): said in the body colour, above its source line. */
+.es-stands { color: var(--ink-2); }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 

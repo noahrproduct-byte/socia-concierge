@@ -14,7 +14,7 @@ import { profileView, type ProfileView } from "./profileView";
 import { dnaAccess } from "./routeGate";
 import { runDeps } from "./runDeps";
 import { safeZone } from "@/lib/postingStreak";
-import { TOO_MANY_VIDEOS, getProfile, listVideos } from "./store";
+import { TOO_MANY_VIDEOS, getProfile, listVideos, listSetAside } from "./store";
 
 export type EditingStylePage =
   /** Not signed in: sent to sign in. */
@@ -49,13 +49,13 @@ export async function editingStylePage(): Promise<EditingStylePage> {
   if (who.state === "signed_out") return { show: "sign_in" };
   if (who.state === "off") return { show: "not_found" };
   if (who.state === "member") return { show: "member" };
-  const [profile, videos, preferences, timeZone] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), readerZone(who.store)]);
+  const [profile, videos, preferences, marks, timeZone] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), listSetAside(who.store), readerZone(who.store)]);
   if (!videos.ok && videos.error === TOO_MANY_VIDEOS) return { show: "too_many" };
-  if (!profile.ok || !videos.ok || !preferences.ok) {
-    console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
+  if (!profile.ok || !videos.ok || !preferences.ok || !marks.ok) {
+    console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences, marks].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return { show: "not_loaded" };
   }
-  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data), timeZone };
+  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data), timeZone };
 }
 
 /**

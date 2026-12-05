@@ -78,7 +78,8 @@ describe("which style system governs a cut", () => {
     await ensureProfile(w1());
     expect(await personalStyleFor(svc, O1)).toEqual({ governs: "legacy", reason: "The customer has not confirmed this brand's editing profile." });
     expect((await confirmProfile(w1(), NOW)).ok).toBe(true);
-    expect(await personalStyleFor(svc, O1)).toEqual({ governs: "dna", reason: "The customer confirmed this brand's editing profile." });
+    // With the profile governing, the cut is also told what the customer set aside on the screen: nothing, here.
+    expect(await personalStyleFor(svc, O1)).toEqual({ governs: "dna", reason: "The customer confirmed this brand's editing profile.", setAside: [] });
     // The owner's other brand is not moved by it.
     expect((await personalStyleFor(svc, { ownerId: U.O, wsId: W.W2 })).governs).toBe("legacy");
     // Taken off the account list, the confirmed brand is back on the existing behaviour at the next cut.
@@ -133,18 +134,22 @@ describe("what a cut reads of the brand's preferences", () => {
     expect(held(k)).toEqual([]);
   });
 
-  it("a preference SOCIA held that the customer made theirs in My Editing Style is held back like the rest; one that was already theirs is not", async () => {
+  it("changing a preference a cut already reads, in My Editing Style, changes nothing the cut reads: SOCIA's and the customer's own both stay, and the changed copies are held back", async () => {
     const observed = await createPreference(w1(), { kind: "observed", confidence: "low", category: "audio", name: "TEST W1 music low", value: { audio: { musicVolume: 0.2 } }, source: "TEST scan", observations: 1, isSynthetic: true });
     const theirs = await createPreference(w1(), { kind: "explicit", confidence: "confirmed", category: "color", name: "TEST W1 warm", value: { color: { grade: "TEST warm" } }, source: "TEST customer instruction in the editor", isSynthetic: true });
     if (!observed.ok || !theirs.ok) throw new Error("setup");
+    const before = (await cut(U.O, W.W1, "legacy"))!.block;
     const a = await changePreference(w1(), observed.data.id, { value: { audio: { musicVolume: 0.4 } } }, NOW);
     const b = await changePreference(w1(), theirs.data.id, { name: "TEST W1 warmer" }, NOW);
-    expect(a.ok && a.data.source).toBe(DECISION_SOURCE.changed);
-    expect(b.ok && b.data.source).toBe("TEST customer instruction in the editor");
+    // Each change is a copy made in My Editing Style; neither original was written to.
+    expect(a.ok && [a.data.id !== observed.data.id, a.data.source]).toEqual([true, DECISION_SOURCE.changed]);
+    expect(b.ok && [b.data.id !== theirs.data.id, b.data.source]).toEqual([true, DECISION_SOURCE.changed]);
     const k = await cut(U.O, W.W1, "legacy");
-    expect(k!.block).toContain("TEST W1 warmer");
-    expect(k!.block).not.toContain("TEST W1 music low");
-    expect(held(k)[0].count).toBe(3);
+    expect(k!.block).toBe(before);
+    expect(k!.block).toContain("TEST W1 music low");
+    expect(k!.block).toContain("TEST W1 warm");
+    expect(k!.block).not.toContain("TEST W1 warmer");
+    expect(held(k)[0].count).toBe(4);
   });
 
   it("a brand with nothing from My Editing Style reads the same either way, with nothing recorded as held back", async () => {

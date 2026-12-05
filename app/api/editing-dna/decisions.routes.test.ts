@@ -26,12 +26,13 @@ const ok = (over: object = {}) => ({ ok: true, data: { ...PREF, ...over } }) as 
 const decidePattern = vi.fn(async (..._a: unknown[]) => ok());
 const addPreference = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
 const changePreference = vi.fn(async (..._a: unknown[]) => ok({ name: "TEST renamed" }));
-const resetPreference = vi.fn(async (..._a: unknown[]) => ok({ status: "removed" }));
+const resetPreference = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { preference: { ...PREF, status: "removed" }, setAside: false } }) as unknown);
+const keepPreference = vi.fn(async (..._a: unknown[]) => ok());
 const addRange = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
 const changeRange = vi.fn(async (..._a: unknown[]) => ok({ value: { pacing: { cutsPerMin: { min: 22, max: 28 } } }, source: "Changed in My Editing Style" }));
 vi.mock("@/lib/editingDna/decisions", () => ({
   decidePattern: (...a: unknown[]) => decidePattern(...a), addPreference: (...a: unknown[]) => addPreference(...a),
-  changePreference: (...a: unknown[]) => changePreference(...a), resetPreference: (...a: unknown[]) => resetPreference(...a),
+  changePreference: (...a: unknown[]) => changePreference(...a), resetPreference: (...a: unknown[]) => resetPreference(...a), keepPreference: (...a: unknown[]) => keepPreference(...a),
   addRange: (...a: unknown[]) => addRange(...a), changeRange: (...a: unknown[]) => changeRange(...a),
 }));
 const confirmProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { confirmedAt: "2026-12-03T10:00:00.000Z", confirmedBy: "viewer-1", cost: { seconds: 9 }, version: 8 } }) as unknown);
@@ -48,7 +49,7 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
   new Request("https://sociaos.com/api/editing-dna/x", { method, headers: { "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 const at = (id = ID) => ({ params: Promise.resolve({ id }) });
 const STORE = { client: { tag: "service" }, ownerId: "owner-1", workspace: { id: "ws-1" }, viewerId: "viewer-1" };
-const writers = [decidePattern, addPreference, changePreference, resetPreference, addRange, changeRange, confirmProfile, clearConfirmation];
+const writers = [decidePattern, addPreference, changePreference, resetPreference, keepPreference, addRange, changeRange, confirmProfile, clearConfirmation];
 const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalled(); };
 /** Every way in, each with a body it would accept. */
 const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
@@ -152,15 +153,15 @@ describe("deciding about a pattern or adding a preference", () => {
 describe("one preference", () => {
   it("is changed or reset inside the brand the server resolved, and only a name or a value can be sent", async () => {
     const res = await one.PATCH(req("PATCH", { name: " TEST renamed ", value: { pacing: { rhythm: "fast" } } }), at());
-    expect(changePreference.mock.calls).toEqual([[STORE, ID, { name: "TEST renamed", value: { pacing: { rhythm: "fast" } } }]]);
+    expect(changePreference.mock.calls).toEqual([[STORE, ID, { name: "TEST renamed", value: { pacing: { rhythm: "fast" } } }, expect.any(Date), { applyNow: false }]]);
     expect((await res.json()).preference.name).toBe("TEST renamed");
     const gone = await one.DELETE(req("DELETE"), at());
-    expect(resetPreference.mock.calls).toEqual([[STORE, ID]]);
-    expect(await gone.json()).toEqual({ reset: true, id: ID });
+    expect(resetPreference.mock.calls).toEqual([[STORE, ID, { applyNow: false }]]);
+    expect(await gone.json()).toEqual({ reset: true, setAside: false, id: ID });
     for (const m of writers) m.mockClear();
     for (const body of [{}, { kind: "explicit" }, { name: "TEST", kind: "observed" }, { name: "TEST", confidence: "high" }, { name: "TEST", workspaceId: "ws-2" }, { status: "active" }, { name: "" }, { value: { mood: {} } }, { value: "fast" }, "not json", null]) {
       const bad = await one.PATCH(req("PATCH", body), at());
-      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone." }]);
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone; or keep alone." }]);
     }
     for (const id of ["1", "not-an-id", "'; drop table editing_preferences; --"]) {
       for (const res2 of [await one.PATCH(req("PATCH", { name: "TEST" }), at(id)), await one.DELETE(req("DELETE"), at(id))]) expect([id, res2.status, await res2.json()]).toEqual([id, 404, { error: "That preference is not part of this brand." }]);
@@ -172,23 +173,66 @@ describe("one preference", () => {
 describe("the two numbers of one preference", () => {
   it("are changed alone, inside the brand the server resolved; nothing else can ride along", async () => {
     const res = await one.PATCH(req("PATCH", changeRangeBody(22, 28)), at());
-    expect(changeRange.mock.calls).toEqual([[STORE, ID, { min: 22, max: 28 }]]);
+    expect(changeRange.mock.calls).toEqual([[STORE, ID, { min: 22, max: 28 }, expect.any(Date), { applyNow: false }]]);
     expect(changePreference).not.toHaveBeenCalled();
     expect((await res.json()).preference).toMatchObject({ id: ID, source: "Changed in My Editing Style", range: { path: "pacing.cutsPerMin", min: 22, max: 28 } });
-    changeRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Only a preference of your own can be changed here." });
+    changeRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "This preference is not a single range of numbers, so it cannot be changed here." });
     const no = await one.PATCH(req("PATCH", { range: { min: 22, max: 28 } }), at());
-    expect([no.status, await no.json()]).toEqual([400, { error: "Only a preference of your own can be changed here." }]);
+    expect([no.status, await no.json()]).toEqual([400, { error: "This preference is not a single range of numbers, so it cannot be changed here." }]);
     // A missing number reaches the rule, which says so in a sentence for a person.
     changeRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Give both numbers." });
     const half = await one.PATCH(req("PATCH", { range: { min: 22 } }), at());
-    expect([half.status, await half.json(), changeRange.mock.calls[2]]).toEqual([400, { error: "Give both numbers." }, [STORE, ID, { min: 22 }]]);
+    expect([half.status, await half.json(), changeRange.mock.calls[2]]).toEqual([400, { error: "Give both numbers." }, [STORE, ID, { min: 22 }, expect.any(Date), { applyNow: false }]]);
     for (const m of writers) m.mockClear();
     for (const body of [
       { range: { min: 22, max: 28 }, name: "TEST" }, { range: { min: 22, max: 28 }, value: { pacing: { rhythm: "fast" } } }, { range: { min: 22, max: 28, path: "pacing.durationSec" } },
       { range: { min: 22, max: 28, kind: "explicit" } }, { range: [22, 28] }, { range: "22-28" }, { range: { min: 22, max: 28 }, workspaceId: "ws-2" },
     ]) {
       const bad = await one.PATCH(req("PATCH", body), at());
-      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone." }]);
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone; or keep alone." }]);
+    }
+    untouched();
+  });
+});
+
+describe("staging: nothing is done to a preference a cut reads unless the request says now", () => {
+  it("a removal carries nothing, or now alone; what was done is said back", async () => {
+    const { removeNowBody, keepBody } = await import("@/lib/editingDna/rangeWords");
+    resetPreference.mockResolvedValueOnce({ ok: true, data: { preference: PREF, setAside: true } });
+    const staged = await one.DELETE(req("DELETE"), at());
+    expect(resetPreference.mock.calls[0]).toEqual([STORE, ID, { applyNow: false }]);
+    expect(await staged.json()).toEqual({ reset: false, setAside: true, id: ID });
+    // The body the screen builds for "Remove now".
+    const now = await one.DELETE(req("DELETE", removeNowBody()), at());
+    expect(resetPreference.mock.calls[1]).toEqual([STORE, ID, { applyNow: true }]);
+    expect(await now.json()).toEqual({ reset: true, setAside: false, id: ID });
+    for (const m of writers) m.mockClear();
+    for (const body of [{ now: false }, { now: "yes" }, { now: true, id: "x" }, { applyNow: true }, { workspaceId: "ws-2" }, [], "not json", 5]) {
+      const bad = await one.DELETE(req("DELETE", body), at());
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send nothing with a removal, or now alone." }]);
+    }
+    untouched();
+    // Keeping one that was set aside: the screen's body, and nothing beside it.
+    const kept = await one.PATCH(req("PATCH", keepBody()), at());
+    expect(keepPreference.mock.calls).toEqual([[STORE, ID]]);
+    expect((await kept.json()).preference).toMatchObject({ id: ID });
+    for (const m of writers) m.mockClear();
+    for (const body of [{ keep: false }, { keep: true, now: true }, { keep: true, name: "TEST" }, { keep: true, range: { min: 1, max: 2 } }]) {
+      const bad = await one.PATCH(req("PATCH", body), at());
+      expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
+    }
+    untouched();
+  });
+
+  it("a change says now only as the screen sends it, and now reaches the rule as that and nothing else", async () => {
+    await one.PATCH(req("PATCH", changeRangeBody(22, 28, true)), at());
+    expect(changeRange.mock.calls[0]).toEqual([STORE, ID, { min: 22, max: 28 }, expect.any(Date), { applyNow: true }]);
+    await one.PATCH(req("PATCH", { name: "TEST renamed", now: true }), at());
+    expect(changePreference.mock.calls[0]).toEqual([STORE, ID, { name: "TEST renamed", value: undefined }, expect.any(Date), { applyNow: true }]);
+    for (const m of writers) m.mockClear();
+    for (const body of [{ range: { min: 22, max: 28 }, now: false }, { range: { min: 22, max: 28 }, now: 1 }, { range: { min: 22, max: 28, now: true } }, { name: "TEST", now: "true" }, { now: true }]) {
+      const bad = await one.PATCH(req("PATCH", body), at());
+      expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
     }
     untouched();
   });

@@ -11,8 +11,6 @@ export const RANGE_NOTES = {
   order: "The first number cannot be higher than the second.",
   outside: (name: string, l: { min: number; max: number }, unit: string) => `${name} can be from ${l.min} to ${l.max}${unit ? ` ${unit}` : ""}.`,
   notRange: "This preference is not a single range of numbers, so it cannot be changed here.",
-  notYours: "Only a preference of your own can be changed here.",
-  notMadeHere: "Only a preference made on this page can be changed here.",
   unchanged: "Those are the numbers it already has.",
 } as const;
 
@@ -63,4 +61,7 @@ export function readRange(from: string, to: string, thing: Pick<RangeThing, "nam
 
 /** What the screen sends to add a range (POST /api/editing-dna/preferences) and to change one's numbers (PATCH .../<id>). */
 export const addRangeBody = (path: string, min: number, max: number) => ({ addRange: { path, min, max } });
-export const changeRangeBody = (min: number, max: number) => ({ range: { min, max } });
+export const changeRangeBody = (min: number, max: number, now = false) => ({ range: { min, max }, ...(now ? { now: true } : {}) });
+/** What the screen sends with a removal to do it now (DELETE .../<id>), and to keep a preference it had set aside (PATCH .../<id>). */
+export const removeNowBody = () => ({ now: true });
+export const keepBody = () => ({ keep: true });

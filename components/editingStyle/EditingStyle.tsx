@@ -13,10 +13,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
-import { addRangeBody, changeRangeBody, rangeHint, readRange, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
+import { addRangeBody, changeRangeBody, keepBody, rangeHint, readRange, removeNowBody, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, besideWords, callError, count, dayWords, differsWords, ownBlocksWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, besideWords, callError, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -239,11 +239,24 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
   );
 }
 
-function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }: { p: PreferenceView; confirmed: boolean; busy: string | null; notice: Notice; things: RangeThing[]; onRemove?: (p: PreferenceView) => void; onRange: (p: PreferenceView, min: number, max: number) => Promise<boolean> }) {
+/**
+ * One preference. What it offers and what it says about how it stands come from lib/editingDna/words.ts
+ * (rowActions, stageWords), by the staging rule (lib/editingDna/staging.ts): a preference a cut already reads is
+ * never changed or removed from here before the editing style is confirmed, unless the person says to do it now,
+ * and that is asked first with what it changes.
+ */
+function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveNow, onBack, onRange }: {
+  p: PreferenceView; confirmed: boolean; busy: string | null; notice: Notice; things: RangeThing[];
+  onRemove: (p: PreferenceView) => void; onRemoveNow: (p: PreferenceView) => void; onBack: (p: PreferenceView) => void;
+  /** `now`: the person asked for their own preference to be changed where it is, now. */
+  onRange: (p: PreferenceView, min: number, max: number, now: boolean) => Promise<boolean>;
+}) {
   // Nothing made on this page is used by a cut until the profile is confirmed; a preference from anywhere else is.
   const notUsedYet = p.madeHere && !confirmed;
+  const can = rowActions(p, confirmed);
+  const stands = stageWords(p);
   // Its two numbers can be changed only where the server would change them (the view says so) and the thing is one the form knows.
-  const thing = p.range ? things.find((t) => t.path === p.range!.path) : undefined;
+  const thing = p.range && can.changeNumbers ? things.find((t) => t.path === p.range!.path) : undefined;
   const [editing, setEditing] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -251,13 +264,13 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
   const open = () => { setFrom(String(p.range!.min)); setTo(String(p.range!.max)); setError(null); setEditing(true); };
   const close = () => { setEditing(false); setError(null); };
   const typing = (which: RangeField, set: (v: string) => void) => (v: string) => { set(v); setError((e) => (e?.fields.includes(which) ? null : e)); };
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
+  const send = (now: boolean) => {
     const read = readRange(from, to, thing!, p.range);
     if (!read.ok) { setError({ text: read.error, fields: read.fields }); return; }
     setError(null);
-    void onRange(p, read.min, read.max).then((saved) => { if (saved) setEditing(false); });
+    void onRange(p, read.min, read.max, now).then((saved) => { if (saved) setEditing(false); });
   };
+  const save = (e: React.FormEvent) => { e.preventDefault(); send(false); };
   const lines = styleWords(p.value);
   const day = useDay();
   const scope = scopeWords(p);
@@ -267,7 +280,9 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
         <h3>{p.name}</h3>
         <span className="es-item-meta">
           {thing && !editing && <Button size="sm" variant="ghost" disabled={busy != null} onClick={open}>Change the numbers<span className="s-sr"> of {p.name}</span></Button>}
-          {onRemove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove<span className="s-sr"> {p.name}</span></Button>}
+          {can.back && <Button size="sm" variant="ghost" busy={busy === `back:${p.id}`} disabled={busy != null} onClick={() => onBack(p)}>{can.back}<span className="s-sr">: {p.name}</span></Button>}
+          {can.removeNow && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemoveNow(p)}>Remove now<span className="s-sr">: {p.name}</span></Button>}
+          {can.remove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove<span className="s-sr"> {p.name}</span></Button>}
         </span>
       </div>
       {lines.length > 0 && (
@@ -279,13 +294,15 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
         <form className="es-range" onSubmit={save} noValidate>
           <RangeFields thing={thing} id={`es-range-${p.id}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
             <Button type="submit" variant="secondary" busy={busy === `range:${p.id}`} disabled={busy != null}>Save</Button>
+            {can.changeNow && <Button type="button" variant="ghost" disabled={busy != null} onClick={() => send(true)}>Save and use now</Button>}
             <Button type="button" variant="ghost" disabled={busy != null} onClick={close}>Cancel</Button>
           </RangeFields>
         </form>
       )}
       <Note notice={notice} at={`pref:${p.id}`} />
       {scope && <p className="es-note">{scope}</p>}
-      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
+      {stands && <p className="es-note es-stands">{stands}</p>}
+      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.</p>
       {p.support.length > 0 && (
         <details className="es-why">
           <summary>What the editor does with this today</summary>
@@ -363,7 +380,8 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   const [staleProgress, setStaleProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [removing, setRemoving] = useState<PreferenceView | null>(null);
+  // One thing asked before it is done: what is asked (lib/editingDna/words.ts), and what doing it is.
+  const [asking, setAsking] = useState<{ ask: Ask; key: string; run: () => Promise<boolean> } | null>(null);
   const [stopping, setStopping] = useState(false);
 
   const say = useCallback((tone: "ok" | "error", text: string, at: string) => setNotice({ tone, text, at }), []);
@@ -431,6 +449,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
     setBusy(null);
   };
 
+  const confirmed = Boolean(view.confirmedAt);
   const videos = new Map(view.videos.map((v) => [v.id, v]));
   const kinds = Array.from(new Set(view.videos.map((v) => v.kind?.name).filter((k): k is string => Boolean(k)))).sort();
   const studied = view.run.status !== "none";
@@ -529,8 +548,16 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <h2 className="es-h2">{g.title}</h2>
               <p className="es-lead">{g.note}</p>
               <ul className="es-list">
-                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={Boolean(view.confirmedAt)} busy={busy} notice={notice} things={things} onRemove={p.standing === "this_project_only" ? undefined : setRemoving}
-                  onRange={(pref, min, max) => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", changeRangeBody(min, max)), "Saved.")} />)}
+                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={confirmed} busy={busy} notice={notice} things={things}
+                  onRemove={(pref) => setAsking({ ask: removeAsk(pref, confirmed), key: "ask", run: () => change("ask", `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE"), savedWords("remove", pref, confirmed)) })}
+                  onRemoveNow={(pref) => setAsking({ ask: removeNowAsk(pref), key: "ask", run: () => change("ask", "preferences", () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE", removeNowBody()), savedWords("remove", pref, confirmed, true)) })}
+                  onBack={(pref) => void change(`back:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", keepBody()), savedWords("back", pref, confirmed))}
+                  onRange={(pref, min, max, now) => {
+                    const run = () => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", changeRangeBody(min, max, now)), savedWords("range", pref, confirmed, now));
+                    if (!now) return run();
+                    // Changing a preference a cut already reads, now, is asked first with what it changes.
+                    return new Promise<boolean>((resolve) => setAsking({ ask: changeNowAsk(pref), key: `range:${pref.id}`, run: async () => { const saved = await run(); resolve(saved); return saved; } }));
+                  }} />)}
               </ul>
             </section>
           ))}
@@ -556,16 +583,14 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
       </Tabs>
 
       <ConfirmDialog
-        open={removing != null}
-        onOpenChange={(open) => { if (!open) setRemoving(null); }}
-        title={removing ? `Remove "${removing.name}"?` : ""}
-        body={removing?.madeHere && !view.confirmedAt
-          ? "It is taken out of your editing style. Its history is kept, and you can state it again later."
-          : "It is no longer read when SOCIA makes a new cut for this brand. Its history is kept, and you can state it again later."}
-        confirmLabel="Remove"
-        danger
-        busy={busy === "remove"}
-        onConfirm={async () => { if (!removing) return; const id = removing.id; await change("remove", "preferences", () => call(`/api/editing-dna/preferences/${id}`, "DELETE"), "Removed."); setRemoving(null); }}
+        open={asking != null}
+        onOpenChange={(open) => { if (!open) setAsking(null); }}
+        title={asking?.ask.title ?? ""}
+        body={asking?.ask.body ?? ""}
+        confirmLabel={asking?.ask.label ?? ""}
+        danger={asking?.ask.danger}
+        busy={busy === asking?.key}
+        onConfirm={async () => { if (!asking) return; await asking.run(); setAsking(null); }}
       />
       <ConfirmDialog
         open={stopping}

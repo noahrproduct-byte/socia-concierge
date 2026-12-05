@@ -82,20 +82,19 @@ describe("which preferences have numbers the screen can change", () => {
   const RANGE = { pacing: { durationSec: { min: 15, max: 25 } } };
   const made = (over: Partial<Parameters<typeof pref>[1]> = {}) => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "pacing", name: "TEST range", value: RANGE, ...over } as Parameters<typeof pref>[1]);
 
-  it("the customer's own, made in My Editing Style, holding one range at one measure's place", () => {
-    for (const source of Object.values(DECISION_SOURCE)) expect(changeableRange(made({ source })), source).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+  it("any preference of the brand's style that holds one range at one measure's place, whoever holds it and wherever it was made", () => {
+    for (const source of [...Object.values(DECISION_SOURCE), "TEST customer instruction"]) expect(changeableRange(made({ source })), source).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
     expect(changeableRange(made({ kind: "rejected", source: DECISION_SOURCE.rejected }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
-    // From somewhere else, SOCIA's, one project's, or not one range.
-    expect(changeableRange(made({ source: "TEST customer instruction" }))).toBeNull();
-    expect(changeableRange(made({ kind: "observed", confidence: "medium" }))).toBeNull();
-    expect(changeableRange(made({ kind: "inferred", confidence: "low" }))).toBeNull();
+    // Something SOCIA noticed too: how it is changed (by a copy that takes its place) is the rule's, in decisions.ts.
+    expect(changeableRange(made({ kind: "observed", confidence: "medium" }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    expect(changeableRange(made({ kind: "inferred", confidence: "low" }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    // One project's instruction is not part of the brand's style, and a value that is not one range has no two numbers.
     expect(changeableRange(made({ kind: "temporary", projectId: "00000000-0000-4000-8000-00000000aaaa" }))).toBeNull();
     expect(changeableRange(made({ value: { pacing: { rhythm: "fast" } } }))).toBeNull();
     expect(changeableRange(made({ value: { pacing: { durationSec: { min: 15, max: 25 }, rhythm: "fast" } } }))).toBeNull();
-    // As a person is shown it: the change is offered for one that is still part of the brand, not for one that was removed.
+    // As a person is shown it: for one that is still part of the brand, not for one that was removed.
     expect(preferenceView(made()).range).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
     expect(preferenceView({ ...made(), status: "deprecated" }).range).toBeNull();
-    expect(preferenceView(made({ source: "TEST customer instruction" })).range).toBeNull();
   });
 });
 

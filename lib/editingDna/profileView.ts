@@ -31,6 +31,8 @@ import { patternsByKind } from "./kindPatterns";
 import { changeableRange, type OwnRange } from "./ownRange";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
+import { marksInForce, standingOf, type Standing } from "./staging";
+import type { SetAsideMark } from "./store";
 import { supportFor, supportOf, type SupportMark } from "./support";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
 
@@ -125,6 +127,16 @@ export type PreferenceView = {
    * change for those.
    */
   range: OwnRange | null;
+  /**
+   * How it stands on the screen (./staging.ts): used by cuts today, held until the profile is confirmed, leaving
+   * (set aside while the profile is not confirmed: still used today), or set aside. Null where one preference is
+   * shown by itself and the profile was not read (a route's answer to a change).
+   */
+  stage: Standing | null;
+  /** Set aside on the screen: taken out, or replaced by another (its name). Null where it is not. */
+  setAside: { reason: "removed" | "replaced"; by: string | null } | null;
+  /** The name of the preference this one takes the place of, where it was made as a changed copy of one. */
+  replaces: string | null;
 };
 
 export type ProfileView = {
@@ -172,6 +184,7 @@ export function preferenceView(p: Preference): PreferenceView {
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
     range: p.status === "active" ? changeableRange(p) : null,
+    stage: null, setAside: null, replaces: null,
   };
 }
 
@@ -191,8 +204,27 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[]): ProfileView {
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = []): ProfileView {
   const found = patternsByKind(videos);
+  const confirmed = Boolean(profile?.confirmedAt);
+  const active = preferences.filter((p) => p.status === "active");
+  const inForce = new Map(marksInForce(marks, active).map((m) => [m.preferenceId, m]));
+  const nameOf = new Map(active.map((p) => [p.id, p.name]));
+  const replacedBy = new Map(Array.from(inForce.values()).filter((m) => m.replacedBy).map((m) => [m.replacedBy!, m.preferenceId]));
+  // A preference that is set aside is on its way out: a finding is checked against what stands, as a decision is.
+  const standing = active.filter((p) => !inForce.has(p.id));
+  const shown = (p: Preference): PreferenceView => {
+    const v = preferenceView(p);
+    const mark = inForce.get(p.id);
+    return {
+      ...v,
+      // The numbers of one that is set aside are not changed: its replacement's are, or it is kept first.
+      range: mark ? null : v.range,
+      stage: standingOf({ madeHere: v.madeHere, setAside: Boolean(mark) }, confirmed),
+      setAside: mark ? { reason: mark.reason, by: mark.replacedBy ? nameOf.get(mark.replacedBy) ?? null : null } : null,
+      replaces: replacedBy.has(p.id) ? nameOf.get(replacedBy.get(p.id)!) ?? null : null,
+    };
+  };
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
@@ -208,11 +240,11 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       counted: found.all.videos,
     },
     patterns: {
-      all: found.all.patterns.map((p) => withSupport(p, preferences)),
+      all: found.all.patterns.map((p) => withSupport(p, standing)),
       // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
       kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null)), notes: k.notes })),
       notes: [...found.all.notes, ...found.notes],
     },
-    preferences: preferences.filter((p) => p.status === "active").map(preferenceView),
+    preferences: active.map(shown),
   };
 }

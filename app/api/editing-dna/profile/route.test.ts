@@ -21,7 +21,8 @@ const PROFILE = {
 };
 const getProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: PROFILE }) as unknown);
 const listVideos = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
-vi.mock("@/lib/editingDna/store", async (orig) => ({ TOO_MANY_VIDEOS: (await orig<typeof import("@/lib/editingDna/store")>()).TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a) }));
+const listSetAside = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);
+vi.mock("@/lib/editingDna/store", async (orig) => ({ TOO_MANY_VIDEOS: (await orig<typeof import("@/lib/editingDna/store")>()).TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a), listSetAside: (...a: unknown[]) => listSetAside(...a) }));
 const perUserLimit = vi.fn(async (..._a: unknown[]) => null as Response | null);
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
 const listPreferences = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: [] }) as unknown);

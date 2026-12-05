@@ -1005,7 +1005,9 @@ made it, is Phase 2's own.
   on.
 
 What a decision does to a cut is not decided here: see "One style system for a cut" below. In short, nothing
-made through these routes is read by a cut until the customer has confirmed the profile.
+made through these routes is read by a cut until the customer has confirmed the profile, and nothing a cut
+already reads is changed or removed through them before then unless the request says "now" (see "Staged until
+the profile is confirmed").
 
 Not done here: nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
 handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
@@ -1057,13 +1059,12 @@ made here.
 - **One scale is explained.** "How even the cutting is" runs the other way from its name (0 is every shot the
   same length), so the line under its fields says so (`rangeNote` in `words.ts`).
 
-**Nothing here changes a cut before the profile is confirmed.** Everything added or changed this way carries one
-of the sources that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). That is why two
-kinds of preference are not offered a change of numbers: something SOCIA noticed (making it the customer's own
-would take it away from the cut until confirmation), and a range the customer already had from somewhere else (a
-cut reads it today, so new numbers would reach the next cut at once). Both are the owner's open question in
-`PHASE-3-REPORT.md`; the older routes (`add`, and `PATCH` with a name or value) still do what they did and still
-have no form.
+**Nothing here changes a cut before the profile is confirmed.** A range added on the screen carries a source
+that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). The numbers of any preference
+that holds one range can be changed, whoever holds it: one made on the screen is changed where it is, and one a
+cut already reads (the customer's from somewhere else, or something SOCIA noticed) gets a copy that takes its
+place when the profile is confirmed (see "Staged until the profile is confirmed", next). The older requests
+(`add`, and `PATCH` with a name or value) follow the same rule and still have no form.
 
 After the profile is confirmed, what the editor does with a range is what it does with a confirmed finding about
 the same thing: length and pace reach the editing model as guidance and set no editor field. Each preference's
@@ -1302,6 +1303,76 @@ Privacy: the privacy policy (`/privacy`) does not mention this table yet and has
 any customer. What it will need to say: SOCIA keeps a record of settings changed by hand on a cut (which setting,
 its value before and after, when), for as long as the cut exists, for the brand's own editing style; no person is
 named in it.
+
+### Staged until the profile is confirmed
+
+Noah, 2026-12-05: "Changes made while preparing an unconfirmed Personal Editing DNA profile must remain staged
+until the customer confirms the profile. Do not allow profile preparation to silently change existing editing
+behavior. Once a profile is confirmed, customers should be able to modify individual preferences and apply them
+by explicitly saving the changes, without reconfirming the entire profile. Changes should affect future editing
+decisions, not retroactively modify existing projects. If a customer intentionally modifies an existing active
+preference independently of their new profile, clearly communicate that this changes their current editing
+behavior."
+
+Until part 13a two things on the screen broke that: removing a preference the customer already had stopped the
+next cut reading it, and giving a value to something SOCIA noticed took it away from the cut. Both are staged
+now, and so is every other change to a preference a cut already reads.
+
+**The rule** (`staging.ts`, `decisions.ts`). A brand's preferences fall in two groups by where they were made:
+
+- *made in My Editing Style* (an answer, a range added, a changed copy): their source is one of the screen's own
+  four, and a cut under the existing behaviour does not read them. Changing or removing one changes nothing
+  before the profile is confirmed, and after it is the customer's explicit save.
+- *standing outside the profile* (`outsideProfile`: the customer's from the editor, something SOCIA noticed): a
+  cut reads them today. **Nothing on the screen changes or removes one of these.** Instead:
+  - taking one out writes a mark, "set aside" (`editing_dna_set_aside`, `supabase/editing-dna-staging.sql`);
+  - changing its name or value makes a copy in My Editing Style with the change, and marks the original as
+    replaced by that copy. Something SOCIA noticed is only ever changed this way and only by giving it a value
+    (a new name alone is refused: a name is not a decision about a value); the copy is the customer's own.
+
+**When a mark takes effect** is decided where a cut decides what to read, and nowhere else
+(`cutAuthority.ts` `holdBackFor`, on `lib/editingKnowledge/cut.ts` `holdingBack`, inventory D63):
+
+- under the existing behaviour (no confirmed profile) the marks are not read at all, and the made-here
+  preferences are held back as before. The cut is given what it was given before, word for word
+  (`supabase/tests/editingDnaStaging.test.ts` compares the whole block);
+- once the confirmed profile governs, the cut reads the made-here preferences and leaves unread every preference
+  a mark in force names. A "replaced" mark is in force only while its replacement is still one of the brand's
+  preferences, so removing the copy brings the original back by itself;
+- taking the confirmation back returns every cut to the first case. Nothing was done to any original, so there is
+  nothing to undo;
+- if the marks cannot be read while the profile governs, the cut is not made with half a profile: it is made
+  under the existing behaviour, with the reason recorded.
+
+So staged changes apply together at confirmation, a change saved after confirmation applies to the next cut
+without confirming again, and no existing cut is touched (a cut is made once; making it again is a new cut).
+
+**Doing it now.** A request may say `"now": true` for the customer's own preference: remove it now, or change it
+where it is. That changes what the next cut reads whether or not the profile is confirmed. The screen offers it
+only where staging would otherwise hold the change back ("Remove now" on a preference set to be taken out; "Save
+and use now" beside Save), and asks first with the sentence "This changes how SOCIA edits this brand's videos
+from the next cut on, before you have confirmed your editing style." It is never how something SOCIA noticed is
+changed.
+
+**What a person sees** (`profileView.ts` `stage`, `setAside`, `replaces`; `words.ts` `stageWords`, `rowActions`):
+each preference says how it stands ("Not used until you confirm your editing style.", "Still used on this brand's
+videos today. It stops being used when you confirm your editing style.", "No longer used."), with what takes its
+place where something does. A preference set to be taken out offers "Keep it" (the mark is deleted); one that was
+replaced offers nothing, because keeping it beside its replacement would be two values for one thing: its
+replacement is what is changed or removed. A decision is checked against the preferences that stand, not against
+one that is set aside.
+
+**History.** An original is never written to, so its history holds nothing from staging. A copy has its own
+history from the moment it is made. The mark says which replaced which and who did it; a mark that is taken back
+is deleted and leaves no record, which is a known limit.
+
+**Rollout.** `supabase/editing-dna-staging.sql` must be run after `editing-knowledge.sql` and `editing-dna.sql`
+before any account is switched on: the screen and the profile route read the marks and do not load without the
+table. It has not been run on any database a customer uses.
+
+Not built: the three-way choice when a finding conflicts with the customer's own preference (part 13b); staging
+for the customer's marks on a video (taking a video out of the profile changes patterns, which reach no cut by
+themselves). Not verified: no action has been seen to succeed in a browser.
 
 ## Not built yet
 

@@ -787,3 +787,65 @@ export async function removeVideo(ctx: BrandCtx, id: string): Promise<StoreResul
   if (error) return dbError(error);
   return data ? { ok: true, data: { id: data.id } } : fail("not_found", "That video is not in this brand's editing profile.");
 }
+
+// ---------------------------------------------------------------------------
+// Preferences set aside in My Editing Style (supabase/editing-dna-staging.sql)
+// ---------------------------------------------------------------------------
+// A mark says a preference of the brand is set aside. It changes nothing about
+// the preference: a cut leaves a set-aside preference unread only while the
+// confirmed profile governs that cut (./staging.ts, ./cutAuthority.ts). So a
+// mark made before the profile is confirmed is staged, and one made after
+// takes effect on the next cut.
+
+export type SetAsideMark = {
+  preferenceId: string;
+  /** removed: taken out on the screen. replaced: another preference was put in its place (replacedBy). */
+  reason: "removed" | "replaced";
+  replacedBy: string | null;
+  setBy: string;
+  at: string;
+};
+
+const MARK_COLS = "preference_id, reason, replaced_by, set_by, updated_at";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toMark = (r: any): SetAsideMark => ({ preferenceId: r.preference_id, reason: r.reason, replacedBy: r.replaced_by ?? null, setBy: r.set_by, at: iso(r.updated_at)! });
+/** More marks than this for one brand is not a state the screen can make; it is refused, never read in part. */
+export const MAX_SET_ASIDE = 1000;
+
+/** Every mark the brand has. */
+export async function listSetAside(ctx: BrandCtx): Promise<StoreResult<SetAsideMark[]>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const { data, error } = await ctx.client.from("editing_dna_set_aside").select(MARK_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).order("preference_id", { ascending: true }).limit(MAX_SET_ASIDE + 1);
+  if (error) return dbError(error);
+  if ((data?.length ?? 0) > MAX_SET_ASIDE) return fail("db", "This brand has more set-aside preferences than SOCIA reads at once. Nothing was read in part.");
+  return { ok: true, data: (data ?? []).map(toMark) };
+}
+
+/**
+ * Sets one preference of the brand aside, by a person. A second mark for the same preference replaces the first
+ * (one mark for one preference). The database refuses a preference, or a replacement, of another brand.
+ */
+export async function setAsidePreference(ctx: BrandCtx, preferenceId: string, mark: { reason: "removed" } | { reason: "replaced"; replacedBy: string }): Promise<StoreResult<SetAsideMark>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const row = { preference_id: preferenceId, workspace_id: b.ws, user_id: b.owner, reason: mark.reason, replaced_by: mark.reason === "replaced" ? mark.replacedBy : null, set_by: ctx.viewerId };
+  const { error } = await ctx.client.from("editing_dna_set_aside").upsert(row, { onConflict: "preference_id" });
+  if (error) return dbError(error);
+  const { data, error: readError } = await ctx.client.from("editing_dna_set_aside").select(MARK_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
+  if (readError) return dbError(readError);
+  return data ? { ok: true, data: toMark(data) } : fail("db", "SOCIA couldn't save that the preference is set aside.");
+}
+
+/** Takes a mark back: the preference is as it was. True when there was a mark. */
+export async function putBackPreference(ctx: BrandCtx, preferenceId: string): Promise<StoreResult<{ id: string; was: boolean }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const had = await ctx.client.from("editing_dna_set_aside").select("preference_id").eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
+  if (had.error) return dbError(had.error);
+  if (!had.data) return { ok: true, data: { id: preferenceId, was: false } };
+  const { error } = await ctx.client.from("editing_dna_set_aside").delete().eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId);
+  if (error) return dbError(error);
+  return { ok: true, data: { id: preferenceId, was: true } };
+}

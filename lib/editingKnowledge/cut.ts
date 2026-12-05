@@ -86,8 +86,12 @@ export type CutKnowledgeInputs = {
   personal?: { governs: "legacy" | "dna"; reason: string };
 };
 
-/** Preferences a cut leaves unread: the ones whose `source` is one of these, and what the package says about them. */
-export type HeldBack = { sources: readonly string[]; inventory: string; what: string; reason: string };
+/**
+ * Preferences a cut leaves unread, and what the package says about them: the ones whose `source` is one of
+ * `sources`, and the ones a mark in `marks` names. A mark with a replacement holds only while that replacement is
+ * itself among the brand's preferences in use, so what was replaced comes back when its replacement is removed.
+ */
+export type HeldBack = { sources: readonly string[]; marks?: readonly { preferenceId: string; replacedBy: string | null }[]; inventory: string; what: string; reason: string };
 
 export type CutKnowledgeArgs = {
   client: Supa;
@@ -160,8 +164,11 @@ async function holdingBack(deps: RetrievalDeps, hold: HeldBack): Promise<Retriev
   let failed: unknown = null;
   try { loaded = await deps.loadPreferences(); } catch (e) { failed = e ?? new Error("the preferences could not be read"); }
   if (!loaded) return { ...deps, loadPreferences: async () => { throw failed; } };
-  const held = loaded.filter((p) => hold.sources.includes(p.source));
-  const kept = loaded.filter((p) => !hold.sources.includes(p.source));
+  const inUse = new Set(loaded.map((p) => p.id));
+  const marked = new Set((hold.marks ?? []).filter((m) => m.replacedBy == null || inUse.has(m.replacedBy)).map((m) => m.preferenceId));
+  const out = (p: { id: string; source: string }) => hold.sources.includes(p.source) || marked.has(p.id);
+  const held = loaded.filter(out);
+  const kept = loaded.filter((p) => !out(p));
   return {
     ...deps,
     loadPreferences: async () => kept,

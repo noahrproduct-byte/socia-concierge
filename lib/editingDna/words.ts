@@ -122,6 +122,75 @@ export function ownBlocksWords(own: { name: string; blocksYes: boolean; blocksNo
 export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean } | null }): boolean =>
   p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.own?.blocksNo);
 
+// --- Staging: what a preference's row says and offers (./staging.ts) ---------------------------------------------
+
+type Staged = { name: string; madeHere: boolean; standing: string; stage: "used" | "held" | "leaving" | "set_aside" | null; setAside: { reason: "removed" | "replaced"; by: string | null } | null; replaces: string | null; range: unknown };
+/** A preference a cut reads today whatever is done on the screen: not made on the screen, and not one project's. */
+const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere && p.standing !== "this_project_only";
+
+/**
+ * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
+ * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
+ */
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces">): string {
+  const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
+  const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
+  if (p.stage === "leaving") {
+    return p.setAside?.reason === "replaced"
+      ? `Still used on this brand's videos today. When you confirm your editing style, ${by} is used in its place.`
+      : "Still used on this brand's videos today. It stops being used when you confirm your editing style.";
+  }
+  if (p.stage === "set_aside") return p.setAside?.reason === "replaced" ? `No longer used: ${by} is used in its place.` : "No longer used.";
+  if (p.stage === "held") return p.replaces ? `Not used until you confirm your editing style. It then takes the place of ${earlier}.` : "Not used until you confirm your editing style.";
+  return p.replaces ? `Used in place of ${earlier}.` : "";
+}
+
+/**
+ * What a preference's row offers. A preference that is set aside offers only its way back; one that was replaced
+ * offers nothing (its replacement is what is changed or removed). "Now" is offered only where staging would
+ * otherwise hold the change back: the customer's own preference from outside the profile, before confirmation.
+ */
+export function rowActions(p: Staged, confirmed: boolean): { remove: boolean; back: "Keep it" | "Use it again" | null; removeNow: boolean; changeNumbers: boolean; changeNow: boolean } {
+  const none = { remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false } as const;
+  if (p.standing === "this_project_only") return none;
+  if (p.setAside) return p.setAside.reason === "replaced" ? none : { ...none, back: confirmed ? "Use it again" : "Keep it", removeNow: !confirmed };
+  const own = p.standing === "stated" || p.standing === "rejected";
+  return { remove: true, back: null, removeNow: false, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed };
+}
+
+export type Ask = { title: string; body: string; label: string; danger: boolean };
+const KEPT = "Its history is kept.";
+/** What is asked before a preference is taken out with the row's Remove. */
+export function removeAsk(p: Staged, confirmed: boolean): Ask {
+  const title = `Remove "${p.name}"?`;
+  if (live(p)) {
+    return confirmed
+      ? { title, body: "It is no longer read when SOCIA makes a new cut for this brand. You can use it again at any time.", label: "Remove", danger: true }
+      : { title, body: "It stays in use on this brand's videos until you confirm your editing style, and stops being used then. You can keep it after all at any time.", label: "Remove", danger: true };
+  }
+  const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
+  const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";
+  return confirmed
+    ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand.${back} ${KEPT}`, label: "Remove", danger: true }
+    : { title, body: `It is taken out of your editing style.${back} ${KEPT}`, label: "Remove", danger: true };
+}
+/** Said before something is done to a preference the customer already had, now, with the profile not confirmed (Noah, 2026-12-05: "clearly communicate that this changes their current editing behavior"). */
+export const CHANGES_NOW = "This changes how SOCIA edits this brand's videos from the next cut on, before you have confirmed your editing style.";
+export const removeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Remove "${p.name}" now?`, body: `${CHANGES_NOW} ${KEPT}`, label: "Remove now", danger: true });
+export const changeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Change "${p.name}" now?`, body: `${CHANGES_NOW} Cuts already made stay as they are.`, label: "Save and use now", danger: false });
+
+/** What is said once a change on a row has been saved and read back. */
+export function savedWords(what: "remove" | "range" | "back", p: Staged, confirmed: boolean, now = false): string {
+  if (what === "back") return confirmed ? "It is used again from the next cut on." : "Kept. It stays in use as before.";
+  const staged = live(p) && !now;
+  if (what === "remove") {
+    if (!staged) return now ? "Removed. It is no longer used, from the next cut on." : "Removed.";
+    return confirmed ? "Taken out. It is no longer used, from the next cut on." : "Set to be taken out. It stays in use until you confirm your editing style.";
+  }
+  if (!staged) return now || confirmed ? "Saved. It is used from the next cut on." : "Saved.";
+  return confirmed ? "Saved as a new preference. It is used in place of the old one from the next cut on." : "Saved as a new preference. The one it replaces stays in use until you confirm your editing style.";
+}
+
 /** The unit a style path's numbers are in, "" where it has none. A third's pace is counted in cuts a minute. */
 export const unitOf = (path: string): string => { const leaf = path.split(".").pop() ?? ""; return UNIT[leaf] ?? (path.startsWith("pacing.") && ["opening", "middle", "ending"].includes(leaf) ? UNIT.cutsPerMin : ""); };
 
