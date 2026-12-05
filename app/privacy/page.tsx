@@ -392,8 +392,8 @@ export default function PrivacyPage() {
           ask you or us to remove them.
         </li>
         <li>
-          A waitlist email address, until your access is ready and we&apos;ve
-          told you, or sooner if you ask us to remove it.
+          A waitlist email address, until the waitlist closes, or sooner if
+          you ask us to remove it.
         </li>
         <li>
           The record of a post you deleted from a platform through SOCIA (when,

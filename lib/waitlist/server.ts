@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { sendConfirmation } from "./confirmEmail";
 
 export type JoinResult =
-  | { ok: true; already: boolean; emailed: boolean }
+  | { ok: true; already: boolean; /** sends the confirmation (new addresses only); run it after the response */ confirm: (() => Promise<void>) | null }
   | { ok: false; status: number; error: string };
 
 const missing = (e: { message?: string; code?: string } | null) => Boolean(e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|Could not find the table/i.test(e.message ?? "")));
@@ -23,26 +23,28 @@ export async function joinWaitlist(email: string, source: string | null): Promis
   }
   // ignoreDuplicates returns no row for an address that was already there.
   const row = (data ?? [])[0] as { id: string } | undefined;
-  if (!row) return { ok: true, already: true, emailed: false };
-  const emailed = await sendConfirmation(email);
-  if (emailed) await svc.from("waitlist_signups").update({ confirmation_sent_at: new Date().toISOString() }).eq("id", row.id);
-  return { ok: true, already: false, emailed };
+  if (!row) return { ok: true, already: true, confirm: null };
+  const confirm = async () => {
+    if (await sendConfirmation(email)) await svc.from("waitlist_signups").update({ confirmation_sent_at: new Date().toISOString() }).eq("id", row.id);
+  };
+  return { ok: true, already: false, confirm };
 }
 
 export type WaitlistRow = { email: string; source: string | null; created_at: string; confirmation_sent_at: string | null };
 
 /** Every signup, newest first, for the admin page and its export. */
-export async function listWaitlist(): Promise<{ rows: WaitlistRow[]; ready: boolean }> {
+/** ready: the table exists; failed: it couldn't be read in full (never show a partial list as the whole). */
+export async function listWaitlist(): Promise<{ rows: WaitlistRow[]; ready: boolean; failed: boolean }> {
   const svc = createServiceClient();
-  if (!svc) return { rows: [], ready: false };
+  if (!svc) return { rows: [], ready: false, failed: true };
   const rows: WaitlistRow[] = [];
   for (let from = 0; from < 100_000; from += 1000) {
     const { data, error } = await svc.from("waitlist_signups").select("email, source, created_at, confirmation_sent_at").order("created_at", { ascending: false }).range(from, from + 999);
-    if (error) return { rows, ready: !missing(error) };
+    if (error) return missing(error) ? { rows: [], ready: false, failed: false } : { rows: [], ready: true, failed: true };
     rows.push(...((data ?? []) as WaitlistRow[]));
     if ((data ?? []).length < 1000) break;
   }
-  return { rows, ready: true };
+  return { rows, ready: true, failed: false };
 }
 
 const cell = (v: string | null) => {

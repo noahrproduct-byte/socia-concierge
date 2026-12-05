@@ -21,18 +21,20 @@ export default async function WaitlistAdminPage() {
   const { user } = await getViewer();
   if (!user) redirect("/login");
   if (!isAdminEmail(user.email)) notFound();
-  const { rows, ready } = await listWaitlist();
+  const { rows, ready, failed } = await listWaitlist();
   const mailOn = emailConfigured();
   return (
     <>
       <PageHeader
         title="Waitlist"
-        sub={ready ? `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "address" : "addresses"} on the waitlist. Only admins see this page.` : "The waitlist table isn't set up yet: run supabase/waitlist.sql."}
-        actions={ready && rows.length > 0 ? <a className={buttonClass("secondary")} href="/api/admin/waitlist" download><Download size={15} aria-hidden /> Export CSV</a> : undefined}
+        sub={failed && ready ? "The waitlist couldn't be read just now. Only admins see this page." : ready ? `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "address" : "addresses"} on the waitlist. Only admins see this page.` : "The waitlist table isn't set up yet: run supabase/waitlist.sql."}
+        actions={ready && !failed && rows.length > 0 ? <a className={buttonClass("secondary")} href="/api/admin/waitlist" download><Download size={15} aria-hidden /> Export CSV</a> : undefined}
       />
       {!mailOn && <p className="s-hint">Confirmation emails are off: RESEND_API_KEY and WAITLIST_FROM_EMAIL aren&apos;t set on this server, so new sign-ups get the on-page confirmation only.</p>}
       <Card>
-        {!ready ? (
+        {failed && ready ? (
+          <Empty>The waitlist couldn&apos;t be read just now. Reload the page in a minute.</Empty>
+        ) : !ready ? (
           <Empty>Run supabase/waitlist.sql in Supabase, then sign-ups from /waitlist appear here.</Empty>
         ) : rows.length === 0 ? (
           <Empty>Nobody has joined yet. Sign-ups from /waitlist appear here, newest first.</Empty>

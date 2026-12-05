@@ -16,7 +16,7 @@ export function confirmationText(): string {
   return [
     "You're on the SOCIA waitlist.",
     "",
-    "Thanks for joining. We'll email this address when your access is ready. That's the only email the waitlist sends.",
+    "Thanks for joining. We'll email this address when your access is ready.",
     "",
     "SOCIA shows you what to post, what's trending in your niche, and helps you make, edit and schedule your content in one place.",
     "",
@@ -37,7 +37,7 @@ export function confirmationHtml(): string {
 </td></tr>
 <tr><td style="padding:16px 32px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 <h1 style="margin:0;font-size:24px;line-height:1.25;font-weight:600;color:${ink};">You're on the SOCIA waitlist</h1>
-<p style="margin:16px 0 0;font-size:16px;line-height:1.55;color:${ash};">Thanks for joining. We'll email this address when your access is ready. That's the only email the waitlist sends.</p>
+<p style="margin:16px 0 0;font-size:16px;line-height:1.55;color:${ash};">Thanks for joining. We'll email this address when your access is ready.</p>
 <p style="margin:16px 0 0;font-size:16px;line-height:1.55;color:${ash};">SOCIA shows you what to post, what's trending in your niche, and helps you make, edit and schedule your content in one place.</p>
 </td></tr>
 <tr><td style="padding:24px 32px 32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">

@@ -11,7 +11,7 @@ import { emailProblem } from "@/lib/waitlist/email";
 // bottom (a window event, no global store).
 
 const JOINED = "socia-waitlist-joined";
-type Joined = { email: string; emailed: boolean };
+type Joined = { email: string; confirms: boolean };
 
 /** Where the visitor came from (?utm_source= or ?ref=), kept short; null when absent. */
 function sourceFromUrl(): string | null {
@@ -29,11 +29,12 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
   const [email, setEmail] = useState("");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; badEmail: boolean } | null>(null);
   const [joined, setJoined] = useState<Joined | null>(null);
   const done = useRef<HTMLParagraphElement>(null);
   const local = tried ? emailProblem(email) : null;
-  const shown = error ?? local;
+  const shown = error?.text ?? local;
+  const invalid = Boolean(local || error?.badEmail);
 
   useEffect(() => {
     const on = (e: Event) => setJoined((e as CustomEvent<Joined>).detail);
@@ -47,25 +48,25 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
     setTried(true);
     setError(null);
     if (emailProblem(email)) return;
-    const company = (new FormData(e.currentTarget).get("company") as string | null) ?? "";
+    const hp = (new FormData(e.currentTarget).get("hp_field") as string | null) ?? "";
     setBusy(true);
     try {
       const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, company, source: sourceFromUrl() }),
+        body: JSON.stringify({ email, hp, source: sourceFromUrl() }),
       });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; emailed?: boolean; error?: string } | null;
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; confirms?: boolean; error?: string } | null;
       if (!res.ok || !data?.ok) {
-        setError(data?.error ?? "We couldn't add you just now. Check your connection and try again.");
+        setError({ text: data?.error ?? "We couldn't add you just now. Check your connection and try again.", badEmail: res.status === 400 });
         return;
       }
-      const detail: Joined = { email: email.trim(), emailed: Boolean(data.emailed) };
+      const detail: Joined = { email: email.trim(), confirms: Boolean(data.confirms) };
       window.dispatchEvent(new CustomEvent(JOINED, { detail }));
       setJoined(detail);
       requestAnimationFrame(() => done.current?.focus());
     } catch {
-      setError("We couldn't reach SOCIA. Check your connection and try again.");
+      setError({ text: "We couldn't reach SOCIA. Check your connection and try again.", badEmail: false });
     } finally {
       setBusy(false);
     }
@@ -79,7 +80,7 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
           <p className="wl-done-title" ref={done} tabIndex={-1}>You&apos;re on the waitlist.</p>
           <p className="wl-done-body">
             We&apos;ll email <b>{joined.email}</b> when your access is ready.
-            {joined.emailed ? " A confirmation is on its way to your inbox." : ""}
+            {joined.confirms ? " New sign-ups also get a confirmation email." : ""}
           </p>
         </div>
       </div>
@@ -103,14 +104,16 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
           maxLength={254}
           value={email}
           onChange={(e) => { setEmail(e.target.value); setError(null); }}
-          aria-invalid={local ? true : undefined}
+          aria-invalid={invalid || undefined}
           aria-describedby={`${id}-msg`}
           disabled={busy}
         />
-        {/* Hidden from people; bots that fill every field fill this one. */}
+        {/* Hidden from people; bots that fill every field fill this one. A
+            name and label no browser autofill recognises, so a real visitor's
+            autofill never trips it. */}
         <div className="wl-trap" aria-hidden>
-          <label htmlFor={`${id}-company`}>Company</label>
-          <input id={`${id}-company`} name="company" type="text" tabIndex={-1} autoComplete="off" />
+          <label htmlFor={`${id}-hp`}>Leave this empty</label>
+          <input id={`${id}-hp`} name="hp_field" type="text" tabIndex={-1} autoComplete="new-password" data-1p-ignore data-lpignore="true" />
         </div>
         <button className="wl-btn" type="submit" disabled={busy} aria-busy={busy || undefined}>
           {busy ? <><Loader2 className="s-spin" size={16} aria-hidden /> Joining</> : <>Join the waitlist <ArrowRight size={16} aria-hidden /></>}

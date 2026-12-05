@@ -28,6 +28,7 @@ describe("waitlist confirmation email", () => {
     for (const s of [confirmationHtml(), confirmationText()]) {
       expect(s).not.toMatch(/—|launch date|discount|free month|% off/i);
       expect(s).toMatch(/when your access is ready/);
+      expect(s).not.toMatch(/only email/);
     }
   });
 });

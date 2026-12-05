@@ -27,38 +27,60 @@ vi.mock("@/lib/supabase/service", () => ({
   }),
 }));
 
-const mail = vi.hoisted(() => ({ sent: [] as string[], ok: true }));
-vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string) => { mail.sent.push(to); return mail.ok; } }));
+const mail = vi.hoisted(() => ({ sent: [] as string[], ok: true, configured: true }));
+vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string) => { mail.sent.push(to); return mail.ok; }, emailConfigured: () => mail.configured }));
+vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string) => { mail.sent.push(to); return mail.ok; }, emailConfigured: () => mail.configured }));
+
+// Work scheduled to run after the response (next/server's after()).
+const later = vi.hoisted(() => ({ fns: [] as (() => Promise<void>)[] }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<void>) => { later.fns.push(fn); } }));
+const runLater = async () => { const f = later.fns.splice(0); for (const fn of f) await fn(); };
 
 import { POST } from "@/app/api/waitlist/route";
 import { waitlistCsv } from "./server";
 
-const post = (body: unknown, site = "same-origin") =>
-  POST(new Request("http://localhost/api/waitlist", { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": site }, body: JSON.stringify(body) }));
+const post = (body: unknown, site: string | null = "same-origin", origin?: string) =>
+  POST(new Request("http://localhost/api/waitlist", { method: "POST", headers: { "content-type": "application/json", ...(site ? { "sec-fetch-site": site } : {}), ...(origin ? { origin } : {}) }, body: JSON.stringify(body) }));
 
 beforeEach(() => {
   rate.result = "ok"; rate.keys = [];
   store.rows = []; store.fail = null; store.on = true;
-  mail.sent = []; mail.ok = true;
+  mail.sent = []; mail.ok = true; mail.configured = true; later.fns = [];
 });
 
 describe("POST /api/waitlist", () => {
-  it("adds a new address once, in its stored form, and emails it once", async () => {
+  it("adds a new address once, in its stored form, and emails it once, after the response", async () => {
     const r = await post({ email: "  Noah@Example.com ", source: "instagram" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, emailed: true });
+    expect(await r.json()).toEqual({ ok: true, confirms: true });
     expect(store.rows).toMatchObject([{ email: "noah@example.com", source: "instagram" }]);
+    expect(mail.sent).toEqual([]);
+    await runLater();
+    expect(mail.sent).toEqual(["noah@example.com"]);
     expect(store.rows[0].confirmation_sent_at).toBeTruthy();
-    const again = await post({ email: "noah@example.com" });
-    expect(await again.json()).toEqual({ ok: true, emailed: false });
+  });
+
+  it("answers a duplicate exactly as it answers a new address, and sends it nothing", async () => {
+    const first = await post({ email: "noah@example.com" });
+    await runLater();
+    const again = await post({ email: "NOAH@example.com" });
+    expect(again.status).toBe(first.status);
+    expect(await again.json()).toEqual({ ok: true, confirms: true });
+    expect(later.fns).toHaveLength(0);
     expect(store.rows).toHaveLength(1);
     expect(mail.sent).toEqual(["noah@example.com"]);
   });
 
-  it("says no email went out when the provider isn't set up or refused", async () => {
+  it("says confirmations are off when the provider isn't set up, for every address", async () => {
+    mail.configured = false;
+    expect(await (await post({ email: "a@example.com" })).json()).toEqual({ ok: true, confirms: false });
+    expect(await (await post({ email: "a@example.com" })).json()).toEqual({ ok: true, confirms: false });
+  });
+
+  it("leaves confirmation_sent_at empty when the provider refused", async () => {
     mail.ok = false;
-    const r = await post({ email: "a@example.com" });
-    expect(await r.json()).toEqual({ ok: true, emailed: false });
+    await post({ email: "a@example.com" });
+    await runLater();
     expect(store.rows[0].confirmation_sent_at).toBeUndefined();
   });
 
@@ -70,14 +92,19 @@ describe("POST /api/waitlist", () => {
   });
 
   it("answers a bot that filled the hidden field as if it worked, and saves nothing", async () => {
-    const r = await post({ email: "bot@example.com", company: "Spam Inc" });
-    expect(await r.json()).toEqual({ ok: true, emailed: false });
+    const r = await post({ email: "bot@example.com", hp: "Spam Inc" });
+    expect(await r.json()).toEqual({ ok: true, confirms: true });
+    expect(later.fns).toHaveLength(0);
     expect(store.rows).toHaveLength(0);
     expect(mail.sent).toEqual([]);
   });
 
   it("refuses requests from other sites", async () => {
     expect((await post({ email: "a@example.com" }, "cross-site")).status).toBe(403);
+    expect((await post({ email: "a@example.com" }, null)).status).toBe(403);
+    expect((await post({ email: "a@example.com" }, null, "https://evil.example")).status).toBe(403);
+    expect((await post({ email: "a@example.com" }, null, "http://localhost")).status).toBe(200);
+    store.rows = [];
     expect(store.rows).toHaveLength(0);
   });
 
