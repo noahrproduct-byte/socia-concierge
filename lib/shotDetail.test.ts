@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { cardLabel, framingOf, noteParts, shotPlanText, splitOnScreen } from "./shotDetail";
+import type { PlanBeat } from "./schema";
+
+// The Salvo's Pizza post the redesign was drawn from (2026-12-05), as the plan holds it.
+const beats: PlanBeat[] = [
+  { label: "The question", from: 0, to: 3, show: "Cutter rolling through the Double Crust in close-up, text 'DOUBLE or REGULAR?'" },
+  { label: "Version one", from: 3, to: 8, show: "Double Crust cut and a slice lifted, text 'DOUBLE CRUST: loaded, crispy'." },
+  { label: "Version two", from: 8, to: 13, show: "Camera slides right to the regular pie being cut and lifted, text 'REGULAR'." },
+  { label: "The verdict ask", from: 13, to: 18, show: "Both slices held side by side toward the lens, text 'Pick one in the comments 👇'." },
+];
+const direction =
+  "Shot 1: stand at your cut table with the phone at chest height, close on the Double Crust. The first frame is the cutter already rolling through it, and the camera follows the blade. Shot 2: slide the phone right, no cut, to the regular pie and film the same cut. Shot 3: pull back slightly as both hands lift one slice from each pie toward the lens, side by side.";
+
+describe("A text storyboard from the plan's own words", () => {
+  it("puts each 'Shot N:' direction on the shot it describes, even when the numbers don't line up", () => {
+    const t = shotPlanText(beats, { direction });
+    expect(t.shots[0].camera[0]).toMatch(/^Stand at your cut table/);
+    expect(t.shots[1].camera).toEqual([]);
+    expect(t.shots[2].camera[0]).toMatch(/^Slide the phone right/);
+    expect(t.shots[3].camera[0]).toMatch(/^Pull back slightly/);
+    expect(t.filming).toEqual([]);
+  });
+
+  it("separates the words on screen from what to film, and names only the framing and moves the words name", () => {
+    const t = shotPlanText(beats, { direction });
+    expect(t.shots[0]).toMatchObject({ film: "Cutter rolling through the Double Crust in close-up.", onScreen: "DOUBLE or REGULAR?", framing: "Close-up, chest height" });
+    expect(t.shots[1]).toMatchObject({ film: "Double Crust cut and a slice lifted.", onScreen: "DOUBLE CRUST: loaded, crispy", move: null, framing: null });
+    expect(t.shots[2].move).toBe("Slide right");
+    expect(t.shots[3].move).toBe("Pull back");
+    expect(t.shots[3].onScreen).toBe("Pick one in the comments 👇");
+    expect(cardLabel(t.shots[1])).toBeNull();
+  });
+
+  it("keeps notes that fit no one shot for the whole video, and never invents a section", () => {
+    const t = shotPlanText(beats, { direction: "Film by the front window in daylight.", editing: "Cut on every slice lift. Keep the shop's own sound, no music." });
+    expect(t.filming).toEqual(["Film by the front window in daylight."]);
+    expect(t.editing).toEqual(["Cut on every slice lift.", "Keep the shop's own sound, no music."]);
+    expect(t.shots.every((s) => s.camera.length === 0 && s.editing.length === 0 && s.audio.length === 0 && s.words === null)).toBe(true);
+  });
+
+  it("puts a shot's sound note under audio", () => {
+    const t = shotPlanText(beats, { editing: "Shot 1: let the cutter's crunch play loud, no music. Shot 4: hold the last frame for the comments ask." });
+    expect(t.shots[0].audio[0]).toMatch(/crunch/);
+    expect(t.shots[3].editing[0]).toMatch(/^Hold the last frame/);
+  });
+
+  it("reads the parts of a note", () => {
+    expect(noteParts("Intro. Shot 1: a. Shot 2: b")).toEqual([{ text: "Intro.", shot: null }, { text: "A.", shot: 1 }, { text: "B.", shot: 2 }]);
+    expect(noteParts("One. Two!")).toEqual([{ text: "One.", shot: null }, { text: "Two!", shot: null }]);
+    expect(noteParts("")).toEqual([]);
+    expect(splitOnScreen("A plate on the counter")).toEqual({ film: "A plate on the counter", onScreen: null });
+    expect(splitOnScreen("Owner at the oven, caption \"Don't skip this\".")).toEqual({ film: "Owner at the oven.", onScreen: "Don't skip this" });
+    expect(framingOf("top-down on the board, eye level after")).toBe("Top-down, eye height");
+    expect(framingOf("the owner smiles")).toBeNull();
+  });
+});

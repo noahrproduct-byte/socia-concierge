@@ -28,6 +28,19 @@ const item = (day: string, title: string, hook: string, extra: Record<string, un
 const data = {
   clientHandle: "waslmediaco", niche: "Business", platform: "Instagram", headline: "", auditSummary: "", strengths: [], problems: [], topFixes: [], competitorInsights: [],
   weeklyPlan: [
+    // The storyboard redesign's post (2026-12-05), written like a real plan writes one: its direction numbers three
+    // shots for four beats, so the storyboard has to place each "Shot N:" by its words.
+    { ...item("Tuesday", "Double Crust vs Regular, cut live", "Double Crust or regular? Same pepperoni, two totally different pies", {
+      audience: "Local diners deciding what to order", successMetric: "Likes + comments against your median of 16", cta: "Pick one in the comments",
+      beats: [
+        { label: "The question", from: 0, to: 3, show: "Cutter rolling through the Double Crust in close-up, text 'DOUBLE or REGULAR?'" },
+        { label: "Version one", from: 3, to: 8, show: "Double Crust cut and a slice lifted, text 'DOUBLE CRUST: loaded, crispy'." },
+        { label: "Version two", from: 8, to: 13, show: "Camera slides right to the regular pie being cut and lifted, text 'REGULAR'." },
+        { label: "The verdict ask", from: 13, to: 18, show: "Both slices held side by side toward the lens, text 'Pick one in the comments'.", filmed: true },
+      ],
+      direction: "Shot 1: stand at your cut table with the phone at chest height, close on the Double Crust. The first frame is the cutter already rolling through it, and the camera follows the blade. Shot 2: slide the phone right, no cut, to the regular pie and film the same cut. Shot 3: pull back slightly as both hands lift one slice from each pie toward the lens, side by side.",
+      editing: "Hard cuts only, on each slice lift. Keep the cutter's crunch from the clip itself under the text.",
+    }), id: "lab-item-0002" },
     // A made-up example Reel (lab only) and what to copy from it; the second post has none, so its direction stands in.
     { ...item("Tuesday", "Three ways to plan next week", "Three ways to get next week's Reels planned, and what each one really costs.", {
       beats: [

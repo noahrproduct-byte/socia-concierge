@@ -139,7 +139,8 @@ export type PlanBuild = {
   audit?: "writing" | "done" | "failed";
 };
 
-export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string };
+/** One timed shot of a planned video. `filmed` is the person's own mark from the storyboard, never the model's. */
+export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string; filmed?: true };
 
 /**
  * A planned post's evidence in three kinds that are never mixed. `observed`

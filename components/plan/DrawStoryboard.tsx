@@ -1,13 +1,15 @@
 "use client";
 
-// A filmed post's storyboard with "Draw the storyboard" (Noah, 2026-11-23): the free shot drawings by
-// default; on request, an AI-drawn still of each shot, paid in the owner's credits at the price the image
-// service quotes, shown before anything is spent. The drawings are saved on the plan
-// (app/api/plan/storyboard, lib/storyboardServer.ts).
+// A filmed post's storyboard (ShotPlan.tsx, the written shots, complete on their own: Noah, 2026-12-05) with
+// "Draw the shots" (Noah, 2026-11-23) kept as a quiet option: on request, an AI-drawn still of each shot, paid in
+// the owner's credits at the price the image service quotes, shown before anything is spent. The drawings are
+// saved on the plan (app/api/plan/storyboard, lib/storyboardServer.ts) and shown with the shot they belong to.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlanBeat } from "@/lib/schema";
+import type { ReelRef } from "@/lib/trendSignals";
 import { Button } from "@/components/system";
-import { Storyboard, type ShotFrame } from "./PostFocus";
+import type { ShotFrame } from "./PostFocus";
+import ShotPlan from "./ShotPlan";
 
 type FrameView = { state: "none" | "drawing" | "drawn" | "failed"; url: string | null; error?: string };
 type Quote = { shots: number; perShot: number; credits: number; balance: number | null };
@@ -23,7 +25,13 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return j;
 }
 
-export default function DrawStoryboard({ beats, planId, itemId, niche, canDraw = true }: { beats: PlanBeat[]; planId: string | null; itemId?: string; niche?: string | null; canDraw?: boolean }) {
+/** The post's own words the written storyboard is read from, and the "filmed" mark. */
+type PostText = {
+  direction?: string; editing?: string; filmLike?: string; filmRef?: ReelRef | null;
+  onFilmed?: (shot: number, filmed: boolean) => void; savingShot?: number | null;
+};
+
+export default function DrawStoryboard({ beats, planId, itemId, niche, canDraw = true, post }: { beats: PlanBeat[]; planId: string | null; itemId?: string; niche?: string | null; canDraw?: boolean; post: PostText }) {
   const saved = Boolean(planId && itemId);
   const [frames, setFrames] = useState<FrameView[] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -55,7 +63,7 @@ export default function DrawStoryboard({ beats, planId, itemId, niche, canDraw =
     return () => clearTimeout(t);
   }, [drawing, frames, load]);
 
-  if (!saved) return <Storyboard beats={beats} />;
+  if (!saved) return <ShotPlan beats={beats} {...post} />;
 
   const shown: (ShotFrame | null)[] | undefined = frames?.map((f) => (f.state === "drawn" || f.state === "drawing" ? { url: f.url, drawing: f.state === "drawing" } : null));
   const drawn = frames?.filter((f) => f.state === "drawn").length ?? 0;
@@ -86,37 +94,39 @@ export default function DrawStoryboard({ beats, planId, itemId, niche, canDraw =
   };
 
   const short = quote && quote.balance != null && quote.balance < quote.credits;
-  return (
+  // Drawing is an option, never needed to understand the shots: a quiet button until asked, then its price.
+  const controls = drawing ? (
+    <p role="status">Drawing the shots. Each one appears with its shot when it&apos;s done.</p>
+  ) : quote && quote.shots > 0 ? (
     <>
-      <Storyboard beats={beats} frames={shown} />
-      <div className="pl-draw">
-        {drawing ? (
-          <p role="status">Drawing the shots. Each one appears above when it&apos;s done.</p>
-        ) : quote && quote.shots > 0 ? (
-          <>
-            <p>
-              Drawing {quote.shots === 1 ? "1 shot" : `${quote.shots} shots`} costs <b>{n(quote.credits)} credits</b> ({n(quote.perShot)} each).
-              {quote.balance != null && <> You have {n(quote.balance)}.</>}
-              {short && <> That&apos;s {n(quote.credits - (quote.balance ?? 0))} short, so nothing can be drawn yet.</>}
-            </p>
-            <span className="pl-draw-actions">
-              <Button variant="primary" size="sm" busy={busy === "start"} disabled={Boolean(short) || busy != null} onClick={start}>Draw {quote.shots === 1 ? "it" : `${quote.shots} shots`}</Button>
-              <Button variant="ghost" size="sm" disabled={busy === "start"} onClick={() => setQuote(null)}>Cancel</Button>
-            </span>
-          </>
-        ) : left > 0 && canDraw ? (
-          <>
-            <p>{drawn ? "Some shots aren't drawn yet." : "Want to see each shot? SOCIA can draw it with AI from the words above, paid in credits."}</p>
-            <span className="pl-draw-actions">
-              <Button size="sm" busy={busy === "price"} disabled={busy != null} onClick={price}>{drawn ? "Draw the rest" : "Draw the storyboard"}</Button>
-            </span>
-          </>
-        ) : drawn > 0 ? (
-          <p>Drawn by AI from each shot&apos;s words, to show the idea. Your own footage will look different.</p>
-        ) : null}
-        {failed.length > 0 && !drawing && <p className="pl-draw-error" role="alert">{failed[0].error}</p>}
-        {error && <p className="pl-draw-error" role="alert">{error}</p>}
-      </div>
+      <p>
+        Drawing {quote.shots === 1 ? "1 shot" : `${quote.shots} shots`} costs <b>{n(quote.credits)} credits</b> ({n(quote.perShot)} each).
+        {quote.balance != null && <> You have {n(quote.balance)}.</>}
+        {short && <> That&apos;s {n(quote.credits - (quote.balance ?? 0))} short, so nothing can be drawn yet.</>}
+      </p>
+      <span className="pl-draw-actions">
+        <Button variant="primary" size="sm" busy={busy === "start"} disabled={Boolean(short) || busy != null} onClick={start}>Draw {quote.shots === 1 ? "it" : `${quote.shots} shots`}</Button>
+        <Button variant="ghost" size="sm" disabled={busy === "start"} onClick={() => setQuote(null)}>Cancel</Button>
+      </span>
     </>
+  ) : left > 0 && canDraw ? (
+    <span className="pl-draw-actions">
+      <Button variant="ghost" size="sm" busy={busy === "price"} disabled={busy != null} onClick={price} title="An AI picture of each shot, paid in credits. You see the price first">{drawn ? "Draw the other shots with AI" : "Draw the shots with AI"}</Button>
+    </span>
+  ) : null;
+  const errors = (failed.length > 0 && !drawing) || error;
+  return (
+    <ShotPlan
+      beats={beats}
+      {...post}
+      frames={shown}
+      footer={controls || errors ? (
+        <div className="pl-draw">
+          {controls}
+          {failed.length > 0 && !drawing && <p className="pl-draw-error" role="alert">{failed[0].error}</p>}
+          {error && <p className="pl-draw-error" role="alert">{error}</p>}
+        </div>
+      ) : null}
+    />
   );
 }

@@ -473,18 +473,20 @@
 .pf-basis { margin-left: auto; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--success-subtle); color: var(--success-text); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); }
 .pf-title { margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
 .pf-concept { margin: 0; font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink-2); max-width: 70ch; }
-.pf-hook { display: flex; align-items: stretch; border-radius: var(--r-card); background: var(--surface-raised); border-left: 3px solid var(--ink); }
-.pf-hook b { flex: none; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-body); color: var(--ink); border-right: 1px solid var(--border); }
-.pf-hook span { padding: var(--sp-3) var(--sp-4); font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); font-style: italic; min-width: 0; }
-.pf-board { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-3); counter-reset: none; }
-.pf-beat { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-raised); min-width: 0; }
-.pf-beat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.pf-beat-n { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.pf-beat-time { font-size: var(--fs-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.pf-beat b { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
-.pf-beat p { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
-/* The words of the beat, the script the person reads out. */
-.pf-beat .pf-beat-say { color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
+/* The video at a glance (Noah's mockup, 2026-12-05): title with the next step beside it, goal, audience and length in one line, the hook in a bar. */
+.pf-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3) var(--sp-4); }
+.pf-head .pf-title { flex: 1 1 320px; min-width: 0; }
+.pf-head-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.pf-head-acts > :first-child { order: 2; }
+.pf-meta { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pf-meta li { display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: 100%; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.pf-meta li > svg { flex: none; margin-top: 2px; color: var(--ink-2); }
+.pf-meta li > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-meta-k { color: var(--ink-2); }
+.pf-hook { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-raised); }
+.pf-hook b { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--accent-subtle); color: var(--accent-ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); }
+.pf-hook span { font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+
 a.pf-basis { text-decoration: none; }
 a.pf-basis:hover { text-decoration: underline; }
 /* A post's evidence in three kinds (components/plan/EvidenceSplitView.tsx). */
@@ -515,8 +517,9 @@ a.pf-basis:hover { text-decoration: underline; }
   .pf-title { font-size: var(--fs-title); line-height: var(--lh-title); }
   .pf-basis { margin-left: 0; }
   .pf-facts { grid-template-columns: minmax(0, 1fr); }
-  .pf-hook { flex-direction: column; }
-  .pf-hook b { border-right: 0; border-bottom: 1px solid var(--border); padding-bottom: var(--sp-2); }
+  .pf-hook { flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+  .pf-head-acts { justify-content: flex-start; }
+  .pf-meta li { border-radius: var(--r-control); }
   .pf-actions-end { margin-left: 0; width: 100%; justify-content: space-between; }
   .pf-tabs { flex-wrap: wrap; row-gap: var(--sp-1); }
 }
