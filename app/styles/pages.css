@@ -477,9 +477,8 @@
 .pf-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3) var(--sp-4); }
 .pf-head .pf-title { flex: 1 1 320px; min-width: 0; }
 .pf-head-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
-.pf-head-acts > :first-child { order: 2; }
 .pf-meta { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.pf-meta li { display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: 100%; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.pf-meta li { display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: 100%; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
 .pf-meta li > svg { flex: none; margin-top: 2px; color: var(--ink-2); }
 .pf-meta li > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-meta-k { color: var(--ink-2); }
@@ -519,7 +518,6 @@ a.pf-basis:hover { text-decoration: underline; }
   .pf-facts { grid-template-columns: minmax(0, 1fr); }
   .pf-hook { flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
   .pf-head-acts { justify-content: flex-start; }
-  .pf-meta li { border-radius: var(--r-control); }
   .pf-actions-end { margin-left: 0; width: 100%; justify-content: space-between; }
   .pf-tabs { flex-wrap: wrap; row-gap: var(--sp-1); }
 }

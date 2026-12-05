@@ -6,6 +6,7 @@
 /* The Planner styles section headings as small capitals; this one reads as a heading. */
 .sp .sp-head h3 { margin: 0; font-size: var(--fs-lead); line-height: var(--lh-lead); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none; color: var(--ink); }
 
+.sp-panel { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .sp-n {
   flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 var(--sp-1);
   border-radius: var(--r-chip); background: var(--surface-hover); color: var(--ink-2);
@@ -18,6 +19,8 @@
 .sp-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-1); }
 .sp-cards > li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .sp-next { flex: none; color: var(--ink-3); }
+/* The last card keeps the chevron's room, so every card is as wide as the others. */
+.sp-next.is-last { visibility: hidden; }
 .sp-card {
   flex: 1 1 auto; align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; height: 100%;
   padding: var(--sp-3); text-align: left; font: inherit; color: inherit; cursor: pointer;
@@ -27,7 +30,7 @@
 .sp-card:hover { background: var(--surface-hover); }
 .sp-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .sp-card.on { border-color: var(--accent); background: var(--accent-subtle); box-shadow: inset 0 0 0 1px var(--accent); }
-.sp-card.on .sp-n { background: var(--accent); color: var(--surface); }
+.sp-card.on .sp-n { background: var(--accent); color: var(--on-accent); }
 .sp-card-top { display: flex; align-items: center; gap: var(--sp-2); }
 .sp-card-title { margin-top: var(--sp-1); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); color: var(--ink); }
 .sp-card-film {
@@ -45,7 +48,7 @@
 .sp-tl { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sp-tl-bar { display: flex; gap: var(--sp-1); min-width: 0; }
 .sp-tl-seg {
-  flex-basis: 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  flex-basis: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   padding: var(--sp-2); text-align: left; font: inherit; color: inherit; cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface);
   transition: border-color var(--t-menu) var(--ease-standard), background-color var(--t-menu) var(--ease-standard);
@@ -53,12 +56,13 @@
 .sp-tl-seg:hover { background: var(--surface-hover); }
 .sp-tl-seg:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .sp-tl-seg.on { border-color: var(--accent); background: var(--accent-subtle); box-shadow: inset 0 0 0 1px var(--accent); }
-.sp-tl-seg.on .sp-n { background: var(--accent); color: var(--surface); }
+.sp-tl-seg.on .sp-n { background: var(--accent); color: var(--on-accent); }
 .sp-tl-seg b { max-width: 100%; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-tl-seg small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.sp-tl-marks { display: flex; gap: var(--sp-1); }
-.sp-tl-marks small { flex-basis: 0; min-width: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.sp-tl-marks .sp-tl-end { flex: none; }
+/* Each mark at its own second, along the same width as the bar. */
+.sp-tl-marks { position: relative; height: var(--lh-meta); }
+.sp-tl-marks small { position: absolute; top: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-tl-marks .sp-tl-end { right: 0; }
 
 /* The chosen shot: the shots down the side, its instructions beside them. */
 .sp-detail {
@@ -74,7 +78,7 @@
 .sp-side button:hover { background: var(--surface-hover); }
 .sp-side button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .sp-side button.on { background: var(--accent-subtle); border-color: var(--accent-line); }
-.sp-side button.on .sp-n { background: var(--accent); color: var(--surface); }
+.sp-side button.on .sp-n { background: var(--accent); color: var(--on-accent); }
 .sp-side-text { display: flex; flex-direction: column; min-width: 0; }
 .sp-side-text b { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-side-text small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -128,6 +132,9 @@
 .sp-list q { color: var(--ink); }
 .sp-list .is-filmed td, .sp-list .is-filmed th { color: var(--ink-3); }
 .sp-none { color: var(--ink-3); }
+.sp-said { display: block; }
+.sp-said + .sp-said { margin-top: var(--sp-1); }
+.sp-fail { margin: 0; color: var(--negative-ink); font-size: var(--fs-body); line-height: var(--lh-body); }
 
 @media (max-width: 1100px) {
   .sp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -142,7 +149,7 @@
   .sp-main-head h4 { flex: 1 1 100%; font-size: var(--fs-section); line-height: var(--lh-section); }
   .sp-main-head .sp-filmed { margin-left: 0; }
   .sp-grid { grid-template-columns: minmax(0, 1fr); }
-  .sp-tl-seg b { display: none; }
+  .sp-tl-seg b, .sp-tl-seg .sp-n { display: none; }
   .sp-steps { width: 100%; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {

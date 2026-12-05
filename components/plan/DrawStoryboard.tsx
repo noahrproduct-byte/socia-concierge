@@ -28,7 +28,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 /** The post's own words the written storyboard is read from, and the "filmed" mark. */
 type PostText = {
   direction?: string; editing?: string; filmLike?: string; filmRef?: ReelRef | null;
-  onFilmed?: (shot: number, filmed: boolean) => void; savingShot?: number | null;
+  onFilmed?: (shot: number, filmed: boolean) => Promise<boolean>;
 };
 
 export default function DrawStoryboard({ beats, planId, itemId, niche, canDraw = true, post }: { beats: PlanBeat[]; planId: string | null; itemId?: string; niche?: string | null; canDraw?: boolean; post: PostText }) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardLabel, framingOf, noteParts, shotPlanText, splitOnScreen } from "./shotDetail";
+import { cardLabel, framingOf, moveOf, noteParts, shotPlanText, splitOnScreen } from "./shotDetail";
 import type { PlanBeat } from "./schema";
 
 // The Salvo's Pizza post the redesign was drawn from (2026-12-05), as the plan holds it.
@@ -34,8 +34,8 @@ describe("A text storyboard from the plan's own words", () => {
 
   it("keeps notes that fit no one shot for the whole video, and never invents a section", () => {
     const t = shotPlanText(beats, { direction: "Film by the front window in daylight.", editing: "Cut on every slice lift. Keep the shop's own sound, no music." });
-    expect(t.filming).toEqual(["Film by the front window in daylight."]);
-    expect(t.editing).toEqual(["Cut on every slice lift.", "Keep the shop's own sound, no music."]);
+    expect(t.filming.map((n) => n.text)).toEqual(["Film by the front window in daylight."]);
+    expect(t.editing.map((n) => n.text)).toEqual(["Cut on every slice lift.", "Keep the shop's own sound, no music."]);
     expect(t.shots.every((s) => s.camera.length === 0 && s.editing.length === 0 && s.audio.length === 0 && s.words === null)).toBe(true);
   });
 
@@ -47,11 +47,14 @@ describe("A text storyboard from the plan's own words", () => {
 
   it("reads the parts of a note", () => {
     expect(noteParts("Intro. Shot 1: a. Shot 2: b")).toEqual([{ text: "Intro.", shot: null }, { text: "A.", shot: 1 }, { text: "B.", shot: 2 }]);
+    // A shot named inside a sentence is not a new part; a range is one part for each shot in it.
+    expect(noteParts("Shot 3: repeat the move from shot 1, then lift the cup.")).toEqual([{ text: "Repeat the move from shot 1, then lift the cup.", shot: 3 }]);
+    expect(noteParts("Shots 1-3: handheld at eye level.")).toEqual([{ text: "Handheld at eye level.", shot: 1, last: 3 }]);
     expect(noteParts("One. Two!")).toEqual([{ text: "One.", shot: null }, { text: "Two!", shot: null }]);
     expect(noteParts("")).toEqual([]);
     expect(splitOnScreen("A plate on the counter")).toEqual({ film: "A plate on the counter", onScreen: null });
     expect(splitOnScreen("Owner at the oven, caption \"Don't skip this\".")).toEqual({ film: "Owner at the oven.", onScreen: "Don't skip this" });
-    expect(framingOf("top-down on the board, eye level after")).toBe("Top-down, eye height");
+    expect(framingOf("top-down on the board, then from eye level")).toBe("Top-down, eye height");
     expect(framingOf("the owner smiles")).toBeNull();
   });
 });
@@ -61,5 +64,44 @@ describe("The filmed mark", () => {
     const { sanitizePlanItems } = await import("./planItems");
     const [item] = sanitizePlanItems([{ day: "Tuesday", concept: "Two pies", hook: "Double or regular?", format: "Reel", beats: [{ ...beats[0], filmed: true }, { ...beats[1], filmed: "yes" }, beats[2]] }]);
     expect(item.beats?.map((b) => b.filmed)).toEqual([true, undefined, undefined]);
+  });
+});
+
+// Sentinel's cases, 2026-12-05: labels only from words that name the camera, numbers taken at their word.
+describe("Never more than the plan says", () => {
+  const cafe: PlanBeat[] = [
+    { label: "Coffee", from: 0, to: 3, show: "The coffee cup on the counter." },
+    { label: "Pastry", from: 3, to: 6, show: "A croissant plate." },
+    { label: "Owner", from: 6, to: 9, show: "The owner waves." },
+  ];
+  it("keeps a note numbered for every shot on the shot it names", () => {
+    const t = shotPlanText(cafe, { direction: "Shot 1: pan from the croissant plate to the coffee cup on the counter. Shot 2: hold. Shot 3: wave." });
+    expect(t.shots.map((x) => x.camera)).toEqual([["Pan from the croissant plate to the coffee cup on the counter."], ["Hold."], ["Wave."]]);
+    expect(t.shots[0].move).toBe("Pan");
+  });
+  it("gives a range to each shot in it, and keeps a number it can't place as written", () => {
+    const t = shotPlanText(cafe, { direction: "Shots 1-2: handheld at eye level." });
+    expect(t.shots.map((x) => x.camera.length)).toEqual([1, 1, 0]);
+    const loose = shotPlanText(beats, { direction: "Shot 1: start tight. Shot 2: hold." });
+    expect(loose.filming).toEqual([{ text: "Start tight.", shot: 1, last: null }, { text: "Hold.", shot: 2, last: null }]);
+  });
+  it("reads no camera move or framing into words about the subject", () => {
+    expect(moveOf("The pizza slides off the peel to the right of the oven.")).toBeNull();
+    expect(moveOf("Hands follow the recipe card.")).toBeNull();
+    expect(moveOf("Hands knead dough, no zoom, do not push in.")).toBeNull();
+    expect(moveOf("Eggs sizzle in the pan.")).toBeNull();
+    expect(framingOf("Owner with a wide smile under the overhead lights.")).toBeNull();
+    expect(framingOf("Shirt with vertical stripes.")).toBeNull();
+    expect(moveOf("Slide the phone left along the counter.")).toBe("Slide left");
+    expect(moveOf("Push in slowly on the crust.")).toBe("Push in");
+  });
+  it("files timing to the beat under editing, and only sound under audio", () => {
+    const t = shotPlanText(cafe, { editing: "Shot 1: speed ramp the pour to the beat. Shot 2: let the plate's clink be the only sound. Shot 3: cut on the wave." });
+    expect(t.shots[0].editing).toHaveLength(1);
+    expect(t.shots[0].audio).toHaveLength(0);
+    expect(t.shots[1].audio).toHaveLength(1);
+  });
+  it("doesn't take words on a sign for words on screen", () => {
+    expect(splitOnScreen("A sign with the words 'Open late' by the door.").onScreen).toBeNull();
   });
 });

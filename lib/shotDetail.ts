@@ -5,7 +5,6 @@
 // Pure and browser-safe.
 
 import type { PlanBeat } from "./schema";
-import { MOVE_LABEL, shotMove } from "./shotMove";
 
 export type ShotDetail = {
   /** What is on screen, without the words shown on it (those are `onScreen`). */
@@ -24,12 +23,15 @@ export type ShotDetail = {
   audio: string[];
 };
 
+/** A note that isn't on a shot: for the whole video, or numbered for a shot this storyboard can't match. */
+export type WholeNote = { text: string; shot: number | null; last: number | null };
+
 export type ShotPlanText = {
   shots: ShotDetail[];
-  /** Filming direction that fits no single shot: it is for the whole video. */
-  filming: string[];
-  /** Editing notes that fit no single shot. */
-  editing: string[];
+  /** Filming direction that fits no single shot, as written. */
+  filming: WholeNote[];
+  /** Editing notes that fit no single shot, as written. */
+  editing: WholeNote[];
 };
 
 const STOP = new Set(
@@ -54,60 +56,66 @@ export function contentWords(text: string): Set<string> {
   return out;
 }
 
+export type NotePart = { text: string; shot: number | null; last?: number };
+
 /**
- * A note split into the parts it gives: at "Shot 1:", "Shot 2:" markers when it has them (the plan writes filming
- * direction shot by shot), otherwise sentence by sentence. Text before the first marker is a part of its own. Pure.
+ * A note split into the parts it gives: at "Shot 1:" (or "Shots 1-3:") markers when it has them (the plan writes
+ * filming direction shot by shot), otherwise sentence by sentence. A marker counts only where a part can begin (the
+ * start, or after a sentence ends) and only with its colon, so "repeat the move from shot 1" stays inside its
+ * sentence. Text before the first marker is a part of its own. Pure.
  */
-export function noteParts(text: string | undefined | null): { text: string; shot: number | null }[] {
+export function noteParts(text: string | undefined | null): NotePart[] {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
   if (!t) return [];
-  const marker = /\bshots?\s+(\d{1,2})\s*[:.\-,]\s*/gi;
+  const marker = /(?:^|(?<=[.!?;]\s))shots?\s+(\d{1,2})(?:\s*(?:-|–|to|and|&)\s*(\d{1,2}))?\s*:\s*/gi;
   const hits = [...t.matchAll(marker)];
-  const tidy = (s: string) => {
-    const x = s.trim().replace(/^[,;.\s]+/, "").replace(/[,;\s]+$/, "");
+  const tidy = (x0: string) => {
+    const x = x0.trim().replace(/^[,;.\s]+/, "").replace(/[,;\s]+$/, "");
     return x ? x.charAt(0).toUpperCase() + x.slice(1) + (/[.!?]$/.test(x) ? "" : ".") : "";
   };
-  if (hits.length) {
-    const parts: { text: string; shot: number | null }[] = [];
-    const lead = tidy(t.slice(0, hits[0].index));
-    if (lead) parts.push({ text: lead, shot: null });
-    hits.forEach((h, k) => {
-      const end = k + 1 < hits.length ? hits[k + 1].index : t.length;
-      const body = tidy(t.slice(h.index! + h[0].length, end));
-      if (body) parts.push({ text: body, shot: Number(h[1]) });
-    });
-    return parts;
-  }
-  return t.split(/(?<=[.!?])\s+(?=[A-Z0-9"“'])/).map((s) => ({ text: tidy(s), shot: null })).filter((p) => p.text);
+  const sentences = (x: string): NotePart[] => x.split(/(?<=[.!?])\s+(?=[A-Z0-9"“'])/).map((y) => ({ text: tidy(y), shot: null })).filter((y) => y.text);
+  if (!hits.length) return sentences(t);
+  const parts: NotePart[] = sentences(t.slice(0, hits[0].index));
+  hits.forEach((h, k) => {
+    const end = k + 1 < hits.length ? hits[k + 1].index : t.length;
+    const body = tidy(t.slice(h.index! + h[0].length, end));
+    if (!body) return;
+    const a = Number(h[1]);
+    const b = h[2] ? Number(h[2]) : null;
+    parts.push(b != null && b > a ? { text: body, shot: a, last: b } : { text: body, shot: a });
+  });
+  return parts;
 }
 
 /**
- * The shot a note part is about: the one whose words it clearly shares most. A part numbered "Shot N" goes to shot N
- * when its words agree, or when the note numbers as many shots as there are and its words point nowhere else (plans
- * number their direction loosely, so the number alone isn't trusted). Otherwise null: it is for the whole video. Pure.
+ * The shots a note part is about. A note that numbers exactly as many shots as there are is taken at its word. A
+ * loosely numbered note (three "Shot N" parts for four shots, as plans write) is placed by the words a part clearly
+ * shares with one shot, or by its number when its words agree. A range ("Shots 1-3") goes to each shot in it when
+ * they all exist. Otherwise none: the part is shown as written, not on a shot. Pure.
  */
-export function shotFor(part: { text: string; shot: number | null }, beats: PlanBeat[], numberedCount: number): number | null {
+export function shotsFor(part: NotePart, beats: PlanBeat[], numberedCount: number): number[] {
+  const n = part.shot;
+  if (n != null && part.last != null) {
+    return n >= 1 && part.last <= beats.length ? Array.from({ length: part.last - n + 1 }, (_, k) => n - 1 + k) : [];
+  }
+  if (n != null && numberedCount === beats.length && n >= 1 && n <= beats.length) return [n - 1];
   const mine = contentWords(part.text);
   const scores = beats.map((b) => {
     const theirs = contentWords(`${b.label} ${b.show}`);
-    let n = 0;
-    for (const w of mine) if (theirs.has(w)) n++;
-    return n;
+    let c = 0;
+    for (const w of mine) if (theirs.has(w)) c++;
+    return c;
   });
   const best = Math.max(0, ...scores);
   const at = scores.indexOf(best);
   const second = Math.max(0, ...scores.filter((_, k) => k !== at));
   // Clearly about one shot: two or more words shared, and at least two more than any other shot shares.
-  if (best >= 2 && best - second >= 2) return at;
-  const n = part.shot;
-  if (n == null || n < 1 || n > beats.length) return null;
-  // Its number, when its words agree (the shot it names shares the most, alone) or the note numbers every shot.
-  if (scores[n - 1] >= 1 && scores[n - 1] === best && best > second) return n - 1;
-  if (numberedCount === beats.length && best < 2) return n - 1;
-  return null;
+  if (best >= 2 && best - second >= 2) return [at];
+  if (n != null && n >= 1 && n <= beats.length && scores[n - 1] >= 1 && scores[n - 1] === best && best > second) return [n - 1];
+  return [];
 }
 
-const ON_SCREEN = /[,;]?\s*(?:with\s+)?(?:the\s+)?(?:on-?screen\s+)?(?:text|caption|title|words?)(?:\s+on\s+screen)?\s*[:,]?\s*(['"‘“])(.+?)['"’”](?=[\s.,;!?)]|$)/i;
+const ON_SCREEN = /[,;]?\s*(?:with\s+)?(?:the\s+)?(?:(?:on-?screen\s+)?(?:text|caption|title)(?:\s+on\s+screen)?|words?\s+on\s+screen)\s*[:,]?\s*(['"‘“])(.+?)['"’”](?=[\s.,;!?)]|$)/i;
 
 /** The words a shot's description quotes as shown on screen, and the description without them. Pure. */
 export function splitOnScreen(show: string): { film: string; onScreen: string | null } {
@@ -118,23 +126,37 @@ export function splitOnScreen(show: string): { film: string; onScreen: string | 
   return { film: film ? (/[.!?]$/.test(film) ? film : `${film}.`) : show.trim(), onScreen: words || null };
 }
 
+/** A match that a "no", "not", "don't", "never" or "without" earlier in its clause turns down. */
+function negated(text: string, at: number): boolean {
+  const before = text.slice(Math.max(0, at - 40), at);
+  const clause = before.split(/[.,;!?]/).pop() ?? "";
+  return /\b(no|not|don'?t|never|without|avoid)\b/i.test(clause);
+}
+
+function firstMatch(re: RegExp, text: string): RegExpExecArray | null {
+  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+  for (const m of text.matchAll(g)) if (!negated(text, m.index!)) return m as RegExpExecArray;
+  return null;
+}
+
+// Only phrases that name a camera's framing, never a word that also means something else ("wide smile", "overhead
+// lights", "vertical stripes").
 const FRAMING: [RegExp, string][] = [
-  [/\b(extreme )?close[- ]?ups?\b|\bclose on\b|\btight (shot|on|close)\b|\bmacro\b|\bdetail shot\b/i, "Close-up"],
-  [/\bmedium( close)? shot\b|\bwaist[- ]up\b|\bchest[- ]up\b/i, "Medium shot"],
-  [/\bwide( shot)?\b|\bfull[- ]body\b|\bestablishing\b/i, "Wide shot"],
-  [/\btop[- ]down\b|\boverhead\b|\bbird'?s[- ]eye\b|\bflat ?lay\b/i, "Top-down"],
+  [/\b(?:extreme )?close[- ]?ups?\b|\bclose on\b|\btight (?:shot|on)\b|\bmacro (?:shot|lens)\b|\bdetail shot\b/i, "Close-up"],
+  [/\bmedium(?: close)? shot\b|\bwaist[- ]up\b|\bchest[- ]up\b/i, "Medium shot"],
+  [/\bwide(?:[- ]angle)? shot\b|\bwide angle\b|\bwide frame\b|\bfull[- ]body shot\b|\bestablishing shot\b/i, "Wide shot"],
+  [/\btop[- ]down\b|\boverhead (?:shot|angle|view)\b|\bfrom (?:directly )?(?:above|overhead)\b|\bbird'?s[- ]eye\b|\bflat ?lay\b/i, "Top-down"],
   [/\blow[- ]angle\b/i, "Low angle"],
   [/\bhigh[- ]angle\b/i, "High angle"],
-  [/\b(chest|eye|waist|hip|table|counter|shoulder) (height|level)\b/i, "$1 height"],
+  [/\b(?:at|from) (chest|eye|waist|hip|table|counter|shoulder)[- ](?:height|level)\b/i, "$1 height"],
   [/\bselfie\b|\bfront camera\b/i, "Selfie"],
-  [/\bvertical\b|\b9:16\b/i, "Vertical"],
 ];
 
 /** The framing a shot's words name, as short labels joined; null when they name none. Pure. */
 export function framingOf(text: string): string | null {
   const found: string[] = [];
   for (const [re, label] of FRAMING) {
-    const m = re.exec(text);
+    const m = firstMatch(re, text);
     if (!m) continue;
     const l = label.includes("$1") ? label.replace("$1", m[1].toLowerCase()) : label;
     if (!found.some((f) => f.toLowerCase() === l.toLowerCase())) found.push(found.length ? l.charAt(0).toLowerCase() + l.slice(1) : l.charAt(0).toUpperCase() + l.slice(1));
@@ -142,13 +164,33 @@ export function framingOf(text: string): string | null {
   return found.length ? found.join(", ") : null;
 }
 
-/** Moves the shared drawing set doesn't name but plans often write. */
-const MORE_MOVES: [RegExp, (m: RegExpExecArray) => string][] = [
-  [/\bslid(?:e|es|ing)\b[^.]*?\b(left|right)\b/i, (m) => `Slide ${m[1].toLowerCase()}`],
-  [/\b(?:camera|phone) follows?\b|\bfollow(?:s|ing)? (?:the|it|its)\b/i, () => "Follow"],
+// Camera moves, only as the camera's own: a slide or follow needs the camera or phone as its subject, a pan or tilt
+// needs a direction ("in the pan" is a pan you cook in). A move the words turn down ("no zoom, don't push in") isn't one.
+const MOVES: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/\b(?:camera|phone)\s+(?:slides?|sliding|glides?|moves?|tracks?)\b[^.,;]*?\b(left|right)\b|\bslide (?:the )?(?:camera|phone)\b[^.,;]*?\b(left|right)\b/i, (m) => `Slide ${(m[1] ?? m[2]).toLowerCase()}`],
+  [/\b(?:camera|phone)\s+follows?\b|\bfollow (?:it|them|him|her|the \w+) with (?:the )?(?:camera|phone)\b/i, () => "Follow"],
+  [/\b(?:push|punch|zoom)(?:es|ing|s)? in\b|\bdolly in\b|\bmove (?:the (?:camera|phone) )?(?:in )?closer\b/i, () => "Push in"],
+  [/\b(?:pull|zoom)(?:s|ing)? (?:out|back)\b|\bdolly out\b/i, () => "Pull back"],
+  [/\bpan(?:s|ning)? (?:left|right|across|over|up|down|from|to)\b/i, () => "Pan"],
+  [/\btilt(?:s|ing)? (?:up|down)\b/i, () => "Tilt"],
+  [/\borbit(?:s|ing)?\b|\bcircle around\b/i, () => "Orbit"],
+  [/\bhand-?held\b/i, () => "Handheld"],
+  [/\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b|\binto frame\b/i, () => "Walk in"],
+  [/\bscreen[ -]?record/i, () => "Screen recording"],
+  [/\b(?:static|locked[- ]off|on a tripod)\b/i, () => "Static"],
 ];
 
-const AUDIO = /\b(music|sound|sounds|audio|voice ?over|voice|song|track|beat|sfx|silence|crunch|sizzle)\b/i;
+/** The camera move a shot's words name, as a short label; null when they name none. Pure. */
+export function moveOf(text: string): string | null {
+  for (const [re, name] of MOVES) {
+    const m = firstMatch(re, text);
+    if (m) return name(m);
+  }
+  return null;
+}
+
+// Audio is the sound itself. "Beat", "track" and "voice" are left out: "cut to the beat" is editing.
+const AUDIO = /\b(music|sounds?|audio|voice ?-?over|song|sfx|silence|crunch|sizzle)\b/i;
 
 /**
  * Every shot's detail and the notes for the whole video, from the beats and the post's direction and editing as
@@ -159,35 +201,29 @@ export function shotPlanText(beats: PlanBeat[], post: { direction?: string; edit
     const { film, onScreen } = splitOnScreen(b.show);
     return { film, move: null, framing: null, camera: [], onScreen, words: b.say?.trim() || null, editing: [], audio: [] };
   });
-  const filming: string[] = [];
-  const editing: string[] = [];
+  const filming: WholeNote[] = [];
+  const editing: WholeNote[] = [];
+  const asWritten = (p: NotePart): WholeNote => ({ text: p.text, shot: p.shot, last: p.last ?? null });
 
   const dir = noteParts(post.direction);
   const dirNumbered = dir.filter((p) => p.shot != null).length;
   for (const p of dir) {
-    const k = shotFor(p, beats, dirNumbered);
-    if (k == null) filming.push(p.text);
-    else shots[k].camera.push(p.text);
+    const ks = shotsFor(p, beats, dirNumbered);
+    if (!ks.length) filming.push(asWritten(p));
+    for (const k of ks) shots[k].camera.push(p.text);
   }
   const ed = noteParts(post.editing);
   const edNumbered = ed.filter((p) => p.shot != null).length;
   for (const p of ed) {
-    const k = shotFor(p, beats, edNumbered);
-    if (k == null) editing.push(p.text);
-    else (AUDIO.test(p.text) ? shots[k].audio : shots[k].editing).push(p.text);
+    const ks = shotsFor(p, beats, edNumbered);
+    if (!ks.length) editing.push(asWritten(p));
+    for (const k of ks) (AUDIO.test(p.text) ? shots[k].audio : shots[k].editing).push(p.text);
   }
 
   beats.forEach((b, k) => {
-    const words = `${b.show} ${shots[k].camera.join(" ")}`;
-    const move = shotMove(words);
-    // Close-ups and words on screen are framing and text, shown as such; "still" means no move was named.
-    let label = move === "still" || move === "close" || move === "text" ? null : MOVE_LABEL[move];
-    for (const [re, name] of MORE_MOVES) {
-      if (label) break;
-      const m = re.exec(words);
-      if (m) label = name(m);
-    }
-    shots[k].move = label;
+    // The shot's own description and the direction written for it; the description's on-screen words aren't camera words.
+    const words = `${shots[k].film} ${shots[k].camera.join(" ")}`;
+    shots[k].move = moveOf(words);
     shots[k].framing = framingOf(words);
   });
   return { shots, filming, editing };
