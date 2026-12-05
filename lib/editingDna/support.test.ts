@@ -54,7 +54,10 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([79, { set_by_rule: 8, editor_only: 20, unsupported: 7, not_recorded: 44 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([84, { set_by_rule: 8, editor_only: 20, unsupported: 7, not_recorded: 49 }]);
+    // The five added for what a file reading measures of the picture and the sound: the editor has no setting that
+    // aims at a measured value, so none is recorded for them.
+    for (const path of ["color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth", "audio.loudnessLufs"]) expect(supportOfPath(path).level, path).toBe("not_recorded");
     expect(marks.filter((m) => m.level === "set_by_rule").map((m) => m.path)).toEqual([
       "typography.font", "typography.background", "typography.outline", "typography.shadow",
       "captions.style", "captions.placement", "captions.highlight", "captions.background",

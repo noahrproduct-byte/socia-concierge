@@ -350,18 +350,18 @@ already uses. No model is asked anything.
   loud enough in it, has no loudness, and the reading says it is one of those two without claiming which. The
   loudness range is not kept: over a video this short it rests on too few stretches of sound to mean anything.
   A true peak outside what is recorded is left out and the reading says so.
-- The look and the loudness are stored on the video's row and nothing else is done with the numbers yet: no
-  pattern is made from them and no screen shows them. The sentences a reading carries about them (what the four
-  numbers are; why one was not measured) are among the video's notes, which the My editing style screen does
-  show on each video's row. A row read by reader version 1 does not have them; nothing reads a video again
-  because the reader changed.
+- The look and the loudness are stored on the video's row. Patterns across a brand's videos are made from them
+  (see "What has a pattern" below), and those are what the My editing style screen shows; one video's own
+  numbers are not shown anywhere. The sentences a reading carries about them (what the four numbers are; why
+  one was not measured) are among the video's notes, which the screen does show on each video's row. A row read
+  by reader version 1 does not have them; nothing reads a video again because the reader changed.
 - Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
   so they are not written into the measured numbers. Every reading says so.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
   frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
-  which were added later: a reading without them is still `completed`, and its notes say why they are missing. The store refuses `completed` for a
-  reading that is not whole.
+  which were added later: a reading without them is still `completed`, and its notes say why they are missing.
+  The store refuses `completed` for a reading that is not whole.
 - A file that cannot be fetched, is too large, is not MP4 or MOV, holds no picture or cannot be decoded is a plain
   refusal with its reason and with what the try cost. So is a tool that cannot be run. Nothing throws.
 - What it cost is measured, not estimated: seconds of work and bytes fetched. No dollar figure is made from them.
@@ -603,12 +603,12 @@ words. That is true of the marks. It is not true of what the editing model is se
 (`lib/editingKnowledge/contextBlock.ts`) lists a decided preference without the limits of a partial capability.
 That is how Phase 2 was built, and this change does not touch it.
 
-| Mark | What it means | Paths, of 79 |
+| Mark | What it means | Paths, of 84 |
 | --- | --- | --- |
 | Set by rule | A rule reads it to set an editor field from a confirmed preference | 8: the font, text background and shadow of all text; caption style, placement, background and key words; and the outline of all text, which is read only as part of the text background's rule and sets nothing by itself |
 | Editor only | The editor has the operation, in whole or in part, or has code for it that has not been checked; no rule sets it from a preference | 20: among them shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part), speed ramps and beat sync (not checked) |
 | Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot | 7: free text position, and a look set field by field for each of the six kinds of text |
-| Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 44: among them text size, colour and case, shot types, composition, music style, hooks and structure |
+| Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 49: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
 font that is not one of the editor's), and says so on the cut.
@@ -658,14 +658,70 @@ High. Status: Observed, not yet confirmed."
 **Nothing is stored.** A pattern is worked out from the brand's video rows as they stand whenever it is asked for
 (`brandPatterns` in `store.ts`). Taking a video out of the profile changes the counts the next time they are asked
 for, and nothing kept can drift from its evidence. A pattern is not a preference: it writes nothing to
-`editing_preferences`, reaches no cut and no model, and becomes a preference only when the customer confirms it,
-which is not built. No route or screen shows patterns yet.
+`editing_preferences`, reaches no cut and no model, and becomes a preference only when the customer answers it
+on the My editing style screen (`decisions.ts`, below), which shows each pattern of the brand as a whole with the
+two answers.
 
-**Only length and pace.** Eight measures: the video's length, the average shot length, the first shot's length,
-cuts a minute over the whole video, cuts a minute in each third, and the spread of shot lengths. A file reading
-also measures how the picture looks and how loud the sound is (above), and no pattern is made from those yet.
-Nothing about typography, captions, transitions, hooks or structure is measured from a file at all. None of
-them has a pattern and none is invented; every result says patterns are found only in length and pace.
+**What has a pattern.** Thirteen measures, all from what a file reading measures:
+
+- eight of length and pace: the video's length, the average shot length, the first shot's length, cuts a minute
+  over the whole video, cuts a minute in each third, and the spread of shot lengths;
+- four of the picture (`look.ts`), each on a scale of 100: its brightness (0 black, 100 white), its contrast (0
+  flat, 100 the widest there is), the strength of its colour (0 grey; a pure red is about 72) and its colour
+  balance (below 0 is cooler, above 0 is warmer);
+- one of the sound: its loudness in LUFS.
+
+The strength of colour has no top that a picture reaches. Its scale ends at the corner of the colour square,
+where no colour is: measured with the reader's own filter, a pure red is 72, a pure green or magenta 84, a pure
+blue or yellow 71, and the oranges between red and yellow just under 60. An earlier wording called 100 "the strongest colour there is", which
+was false; the sentence a person reads now gives the red and claims no top. The colour balance does not reach
+its ends either (a pure red is 62, a pure cyan -62), and its sentence claims none: it says below 0 is cooler
+and above 0 is warmer, because a green picture also measures a little below 0 and is not blue. "LUFS" is the
+unit's own name and is kept: the finding's sentence says what it is ("the standard measure of loudness"), and
+every place it appears says which way is louder. The finding's name is kept short on purpose: it becomes the
+name of the preference an answer makes, and a long one pushed a rejected range's numbers off the end of the line
+the editing model is given (found in review; `modelLines.test.ts` now holds every finding to it).
+
+Every sentence about the picture says what its numbers mean, and none names a grade, a filter or a preset: these
+are measurements of how the picture comes out. A video with no measured picture or sound (one read before they
+were measured, or one whose reading says why it has none) is simply not counted for them; when fewer than three
+videos have them, the result says so once for the picture's four and once for the loudness, and does not say
+why. Nothing about typography, captions,
+transitions, music, hooks or structure is measured from a file. None of them has a pattern and none is invented;
+every result says what patterns are found in.
+
+To hold what a customer confirms, the shared style schema has five new places (`lib/editingKnowledge/style.ts`):
+`color.pictureBrightness`, `color.pictureContrast`, `color.pictureSaturation`, `color.pictureWarmth` and
+`audio.loudnessLufs`, each a range. They say where a picture or a sound ends up; the schema's older
+`color.brightness`, `contrast` and `saturation` say how far to push one, and `color.grade` names a look in
+words. The editor has no setting that aims at a measured value, so all five are marked "not recorded": a
+confirmed one reaches the editing model as guidance and sets nothing.
+
+**A measured range beside a preference that says the same thing another way is not compared with it.** A brand
+can hold "bright, punchy colour" (`color.grade`) or a push of the saturation, and then confirm a measured
+strength of colour of 10 to 15. No rule can say whether those disagree, and none tries: the two are different
+places in the schema, Phase 2's resolver compares values only at the same place, and an answer is not refused
+(`collidesWith` in `answers.ts` is about the same place too). Both are kept and both reach the editing model.
+What is done instead, so that this is not silent (`MEASURED_LEAVES` in `style.ts` names which places sit beside
+which):
+
+- the person is told before they answer: under a finding about the picture, the screen names the brand's stored
+  preferences that speak about the same thing and says SOCIA does not check whether they agree
+  (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`);
+- the editing model is told on the line itself: a measured place of the picture is written with what its number
+  is and "not checked on a cut or against a grade or adjustment" (`contextBlock.ts`), and a range with an end
+  below zero is written "-9 to -3", not "-9--3". The words claim no more than that: at its own place a measured
+  range is ranked against every other source like any value, and the block may name it as the one that won.
+  Loudness has nothing beside it, so its words are only "not checked on a cut".
+
+Limits of that: only stored preferences are seen, so a look saved in the brand's video style (read when a cut is
+made, `lib/editingKnowledge/existingStyle.ts`) is not named on the screen; a rejected range reaches the model as
+something to avoid with its numbers and without those words; a preference that holds several values (none is
+made by answering a finding; the routes accept one) is written with every value first and the explaining words
+after, so where its line is cut for length it is those words that go; the screen's own lines (the note, and a
+kind's "differs in") are worded in tested code but no test draws the screen; and which of two disagreeing
+wishes a cut follows is left to the editing model. The editor's own colour settings are made from `color.grade` and the adjustments
+as before, never from a measured range.
 
 **The pace of one video by part** (`pace.ts`). A part is a third of the video's length. Cuts a minute in a part is
 the number of cuts that fall in it over the part's length; a cut on the line between two parts belongs to the
@@ -692,10 +748,14 @@ as slow or fast, because a word needs a line drawn somewhere and these are numbe
   that was read has been taken out of the profile.
 - Fewer than 3 measured videos: no pattern, and the result says for which measure. The brief: "SOCIA should not
   turn a single observation into a permanent editing preference."
-- The usual value is the middle one (the median). A video agrees when its value is within a quarter of it, either
-  way. The range that is stated is that range to two places, rounded inward (the low end up, the high end down),
-  and a video agrees when it is inside the range as stated, ends included. So no video more than a quarter away is
-  ever counted, and the count always matches the range a person reads.
+- The usual value is the middle one (the median). A video agrees when its value is near enough to it, either
+  way. For the length and the pace, near enough is within a quarter of the middle value. A quarter of a number
+  means nothing on a fixed scale that can sit at or below zero, so the picture's measures and the loudness each
+  have a fixed distance instead: 10 for brightness and contrast, 5 for the strength of colour, 3 for the colour
+  balance, 2 LU for loudness. The range that is stated is that range to two places, rounded inward (the low end
+  up, the high end down) and kept inside the measure's own scale, and a video agrees when it is inside the range
+  as stated, ends included. So no video outside it is ever counted, and the count always matches the range a
+  person reads.
 - "N of M videos": M had the measure, N of them agree. The videos that agree and the ones that do not are named,
   so each can be looked at.
 - Fewer than three in five agreeing: there is no usual value. The pattern says the measure varies, gives the
@@ -709,7 +769,8 @@ as slow or fast, because a word needs a line drawn somewhere and these are numbe
 - A usual range the style schema has no room for (a video hours long) is still reported, and suggests no
   preference.
 
-The numbers in the rule (a quarter, three, three in five, five, eight, three in four, six seconds) are SOCIA's own.
+The numbers in the rule (a quarter, the five fixed distances, three, three in five, five, eight, three in four, six
+seconds) are SOCIA's own.
 They are stated in the code and here, and they were not tuned on real accounts: whether they call the right things
 "usual" for Keybits and Salvo's Pizza is for the Phase 8 evaluation.
 
@@ -1174,7 +1235,8 @@ named in it.
 
 ## Not built yet
 
-Anything a model describes or interprets, patterns in anything but length and pace, preferences by kind of
+Anything a model describes or interprets, patterns in anything but length, pace, how the picture measures and
+how loud the sound is, preferences by kind of
 video (only the patterns by kind exist), the rest of the My editing style screen (forms to add or change a
 preference, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

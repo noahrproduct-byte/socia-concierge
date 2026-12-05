@@ -15,7 +15,7 @@ import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Input, PageTitle, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, callError, count, dayWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, besideWords, callError, count, dayWords, differsWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -55,7 +55,7 @@ const STANDING_GROUPS: { standing: PreferenceView["standing"][]; title: string; 
 /** The one sentence under the title: how things stand, in the brand's own numbers. */
 function nextLine(v: ProfileView, day: (iso: string | null | undefined) => string): string {
   const r = v.run;
-  if (r.status === "none") return "SOCIA has not studied this brand's videos yet. A study reads a sample of its published videos and measures their length and pace.";
+  if (r.status === "none") return "SOCIA has not studied this brand's videos yet. A study reads a sample of its published videos and measures their length and pace, their picture (brightness, contrast, colour) and how loud their sound is.";
   if (r.underWay) {
     const footage = r.steps.find((s) => s.step === "footage");
     // "Gone through", not "read": the step counts every video it is finished with, the ones it could not read too.
@@ -125,6 +125,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
         </span>
       </div>
       <p className="es-says">{p.says}</p>
+      {onAnswer && p.usual && p.beside.length > 0 && <p className="es-note">{besideWords(p.beside, stated)}</p>}
       {onAnswer && p.usual && (
         <div className="es-answer">
           {stated && <span className="es-answered">You said this is your style.</span>}
@@ -163,7 +164,7 @@ function KindBlock({ k, videos, rules }: { k: KindView; videos: Map<string, Vide
         <span className="es-item-meta">{count(k.videos, "video")}</span>
       </div>
       {k.notes.map((n) => <p key={n} className="es-note">{n}</p>)}
-      {k.differs.length > 0 && <p className="es-note">Differs from the brand&apos;s other kinds of video in: {k.differs.join("; ")}.</p>}
+      {k.differs.length > 0 && <p className="es-note">Differs from the brand&apos;s other kinds of video in: {differsWords(k.differs)}.</p>}
       {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={null} under />)}</ul>}
     </section>
   );

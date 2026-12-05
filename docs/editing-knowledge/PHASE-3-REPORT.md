@@ -28,9 +28,10 @@ to do nothing while the switch is off (see "Known limitations").
 
 ## Where the work is
 
-Sixteen pull requests, all merged on Noah's word; the last is this report. From #461 on, each was merged after
-two failed reviews with every finding fixed and **the last fix checked only by its author**. Before each of those
-merges the result was run locally against that day's main (the full test suite and the type check).
+Eighteen pull requests. Seventeen are merged, all on Noah's word: sixteen up to this report, then #474. The
+eighteenth, #475, is open. From #461 on, each was merged after two failed reviews with every finding fixed and
+**the last fix checked only by its author**. Before each of those merges the result was run locally against that
+day's main (the full test suite and the type check).
 
 | PR | Part | What | Reviews | State |
 | --- | --- | --- | --- | --- |
@@ -50,6 +51,8 @@ merges the result was run locally against that day's main (the full test suite a
 | #470 | 8a | The My editing style screen, first slice | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (27c03b03). Its last fix is unreviewed on main. The merge result was run against that day's main first: 4,260 tests pass |
 | #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (f0cf1931), after he was asked about it by name. Its last fix is unreviewed on main, and the video editor's side of it has no test. The merge result was run against that day's main first: 4,299 tests pass |
 | #472 | 11 | This report | 2 failed, fixed | Merged on Noah's word with the rest; its last fixes, and every update made as the others were merged, are unreviewed |
+| #474 | 12a | The file reader also measures how the picture looks and how loud the sound is | 2 failed, fixed | Merged on Noah's word, 2026-12-04 (0c4c0cf9). Its last fix is unreviewed on main. Main had not moved since the branch was cut, so what was merged is what passed: 4,322 tests |
+| #475 | 12b | Patterns in how the picture measures and how loud the sound is | 2 failed, fixed | Not merged. Blocked for Noah after two failed reviews; its last fix is unreviewed |
 
 Every reviewer found that nothing these changes do can reach a customer while the switch is off, with one
 exception that is not behaviour but a field: #471 adds a list to the save request every customer's video editor
@@ -142,10 +145,11 @@ run on production. The class is that of the capability the code serves, with its
 ## 4. Actual audiovisual analysis
 
 Measured from the file with ffmpeg, no model: length, frame size and rate, where the picture cuts, shot lengths,
-the first shot, whether there is sound, and the share that is silence. Added in part 12a (PR #474, not merged
-when this was written): the picture's brightness, contrast, saturation and warmth, and the sound's loudness and
-true peak. Those are stored on the video's row; no pattern is made from them and no screen shows them. A file that is damaged, cut off or
-fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
+the first shot, whether there is sound, and the share that is silence. Added in part 12a (PR #474, merged on
+Noah's word on 2026-12-04 as 0c4c0cf9, its last fix unreviewed): the picture's brightness, contrast, saturation
+and warmth, and the sound's loudness and true peak. Those are stored on the video's row, and part 12b (PR #475,
+not merged when this was written) finds patterns in them across a brand's videos. A file that is damaged, cut
+off or fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
 built is tested on synthetic files only.
 
 Not built: anything described or interpreted. No frame is looked at by a model, no speech is transcribed for this,
@@ -161,17 +165,17 @@ no text on screen is read, and music and voice are not told apart from other sou
 | Captions (10) | Not built | |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
-| Music, voice, sound effects (14) | Partly built (part 12a, PR #474) | How loud the sound is, stored per video. Whether there is music or a voice is not measured. No pattern yet |
-| Colour (15) | Partly built (part 12a, PR #474) | The picture's brightness, contrast, saturation and warmth, stored per video: how it measures, not which grade or filter was used. No pattern yet |
+| Music, voice, sound effects (14) | Partly built (part 12a, merged; part 12b, PR #475, not merged when this was written) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
+| Colour (15) | Partly built (part 12a, merged; part 12b, PR #475, not merged when this was written) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used |
 | Hooks (16), structure (17) | Not built | |
 
 ## 7. Profile structure
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
-fills in: see sections 5 and 6). The schema can hold 79 style paths.
+fills in: see sections 5 and 6). The schema can hold 84 style paths (79 before part 12b).
 What the editor does with them today: set by a rule 8, the editor has the operation but no rule sets it 20, the
-editor cannot 7, not recorded in the capability map 44.
+editor cannot 7, not recorded in the capability map 49.
 
 ## 8. Evidence and confidence
 
@@ -265,13 +269,16 @@ and the key-word highlight. That is not eight things always set:
   only on a cut the person typed nothing for; "every word" sets nothing;
 - the shadow depends on the cut's own text background.
 
-Everything about length and pace, which is all Phase 3 can find so far, is **not** among the eight: a confirmed
-pace reaches the editing model as guidance and no editor setting is made from it.
+Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
+the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
+sound, reaches the editing model as guidance and no editor setting is made from it.
 
 **What confirming a profile changes on a cut today:**
 
-1. The answers the customer gave on the screen (all about length and pace) start reaching the editing model as
-   guidance. No editor setting is made from them.
+1. The answers the customer gave on the screen (about length and pace and, with part 12b, about how the picture
+   measures and how loud the sound is) start reaching the editing model as guidance. No editor setting is made
+   from them. A measured range of the picture is not compared with a colour preference said another way; the
+   line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
 3. A preference added, or one whose value is changed, through the routes for that (no form calls either yet)
@@ -284,7 +291,7 @@ ways confirming moves a setting, and neither is the customer's own measured styl
 personalization in the brief's sense (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for seven of the profile's 79 paths: placing text freely (the editor has three slots),
+**Class: Editor cannot**, for seven of the profile's 84 paths: placing text freely (the editor has three slots),
 and setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
 action, end card, animated text). A preference for any of them is stored and reported as unsupported, never
 applied. The wider list of what the editor lacks, including Noah's ten, is in
@@ -328,8 +335,11 @@ Not done: a security review by a person; any check on production.
 
 ## 25. Known limitations
 
-- Only length and pace are found. A profile today says nothing about how a brand's videos look or sound: part
-  12a measures brightness, colour and loudness for each video, and nothing is made of those numbers yet.
+- With part 12a (merged) a video's row holds how its picture measures (brightness, contrast, colour) and how
+  loud its sound is, and with part 12b (PR #475, not merged when this was written) a profile says what a brand's
+  videos have in common in them. That is all it says about look and sound: nothing
+  about typography, captions, composition, music or what the colours are. No rule sets an editor field from any
+  of it.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).
 - Two things on the screen change a cut before the profile is confirmed: removing a preference the customer
