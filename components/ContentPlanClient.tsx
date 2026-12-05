@@ -1034,7 +1034,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     />
                   ) : !post.animated ? (
                     // A filmed post written before plans had shots: its direction and example Reel, as written.
-                    <FilmNotes filming={noteParts(post.direction).map((n) => ({ text: n.text, shot: n.shot, last: n.last ?? null }))} editing={[]} filmLike={post.filmLike} filmRef={post.filmRef} />
+                    <FilmNotes filming={noteParts(post.direction).map((n) => ({ text: n.text, shot: n.shot, last: n.last ?? null, ...(n.list ? { list: n.list } : {}) }))} editing={[]} filmLike={post.filmLike} filmRef={post.filmRef} />
                   ) : post.animated ? (
                     <p className="pf-note">Animated, no filming: SOCIA writes it as a comparison, a counter or words on screen and makes it in this browser. Make it to see every scene before it&apos;s saved.</p>
                   ) : null}

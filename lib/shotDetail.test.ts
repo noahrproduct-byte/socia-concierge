@@ -54,7 +54,7 @@ describe("A text storyboard from the plan's own words", () => {
     expect(noteParts("")).toEqual([]);
     expect(splitOnScreen("A plate on the counter")).toEqual({ film: "A plate on the counter", onScreen: null });
     expect(splitOnScreen("Owner at the oven, caption \"Don't skip this\".")).toEqual({ film: "Owner at the oven.", onScreen: "Don't skip this" });
-    expect(framingOf("top-down on the board, then from eye level")).toBe("Top-down, eye height");
+    expect(framingOf("top-down shot of the board, then the phone from eye level")).toBe("Top-down, eye height");
     expect(framingOf("the owner smiles")).toBeNull();
   });
 });
@@ -77,7 +77,9 @@ describe("Never more than the plan says", () => {
   it("keeps a note numbered for every shot on the shot it names", () => {
     const t = shotPlanText(cafe, { direction: "Shot 1: pan from the croissant plate to the coffee cup on the counter. Shot 2: hold. Shot 3: wave." });
     expect(t.shots.map((x) => x.camera)).toEqual([["Pan from the croissant plate to the coffee cup on the counter."], ["Hold."], ["Wave."]]);
-    expect(t.shots[0].move).toBe("Pan");
+    // "Pan from the plate" names no camera, so no label: the direction itself shows under Camera.
+    expect(t.shots[0].move).toBeNull();
+    expect(moveOf("Pan the camera from the croissant plate to the cup.")).toBe("Pan");
   });
   it("gives a range to each shot in it, and keeps a number it can't place as written", () => {
     const t = shotPlanText(cafe, { direction: "Shots 1-2: handheld at eye level." });
@@ -93,7 +95,10 @@ describe("Never more than the plan says", () => {
     expect(framingOf("Owner with a wide smile under the overhead lights.")).toBeNull();
     expect(framingOf("Shirt with vertical stripes.")).toBeNull();
     expect(moveOf("Slide the phone left along the counter.")).toBe("Slide left");
-    expect(moveOf("Push in slowly on the crust.")).toBe("Push in");
+    expect(moveOf("Push in slowly on the crust.")).toBeNull();
+    expect(moveOf("Push the phone in slowly on the crust.")).toBeNull();
+    expect(moveOf("Camera pushes in slowly on the crust.")).toBe("Push in");
+    expect(moveOf("Slow zoom in on the crust.")).toBe("Push in");
   });
   it("files timing to the beat under editing, and only sound under audio", () => {
     const t = shotPlanText(cafe, { editing: "Shot 1: speed ramp the pour to the beat. Shot 2: let the plate's clink be the only sound. Shot 3: cut on the wave." });
@@ -103,5 +108,33 @@ describe("Never more than the plan says", () => {
   });
   it("doesn't take words on a sign for words on screen", () => {
     expect(splitOnScreen("A sign with the words 'Open late' by the door.").onScreen).toBeNull();
+  });
+});
+
+// Noah's rule after sentinel's second round, 2026-12-05: a camera label only where the words name the camera.
+describe("A camera label only where the camera is named", () => {
+  it("reads nothing from what people, food or hands do", () => {
+    for (const t of ["Customers walk in the door.", "A dog runs into frame.", "Hands pull back the foil to reveal the lasagna.", "Move the pan to the stove.", "Slide the pan over the flame.", "Flip the pan over.", "Customers move closer to the counter.", "The chef pushes in the tray.", "Kids circle around the cake."]) {
+      expect(moveOf(t), t).toBeNull();
+    }
+    for (const t of ["Couple takes a selfie with the pizza.", "Sauce drizzled from above.", "Close on Sunday, open Monday.", "Hold the tray at chest height."]) {
+      expect(framingOf(t), t).toBeNull();
+    }
+  });
+  it("reads the camera's own moves and framing", () => {
+    expect(moveOf("Walk toward the camera and stop.")).toBe("Walk in");
+    expect(moveOf("The camera follows the waiter.")).toBe("Follow");
+    expect(moveOf("Handheld, no tripod.")).toBe("Handheld");
+    expect(framingOf("Phone propped at eye level, close-up on the dough.")).toBe("Close-up, eye height");
+    expect(framingOf("Shoot it from above with the phone flat.")).toBe("Top-down");
+  });
+  it("gives a list to the shots it names and nothing between", () => {
+    const t = shotPlanText(beats, { direction: "Shots 1 and 3: handheld. Shots 2 & 4: on a tripod." });
+    expect(t.shots.map((x) => x.camera)).toEqual([["Handheld."], ["On a tripod."], ["Handheld."], ["On a tripod."]]);
+    expect(noteParts("Shot 1 - stand at the bench. Shot 2 - lean in.")).toEqual([{ text: "Stand at the bench.", shot: 1 }, { text: "Lean in.", shot: 2 }]);
+  });
+  it("files an edit about the music under editing", () => {
+    const t = shotPlanText(beats, { editing: "Shot 1: cut on the music drop. Shot 2: trim when it sounds right. Shot 3: the slicer's sound only, no music. Shot 4: hold." });
+    expect(t.shots.map((x) => [x.editing.length, x.audio.length])).toEqual([[1, 0], [1, 0], [0, 1], [1, 0]]);
   });
 });

@@ -41,7 +41,8 @@ function parts(s: ShotDetail): { key: string; icon: ReactNode; title: string; bo
 function grouped(notes: WholeNote[], every: string, numbered: string): { key: string; lead: string; body: string }[] {
   const by = new Map<string, string[]>();
   for (const n of notes) {
-    const lead = n.shot == null ? every : `${numbered} shot${n.last != null ? `s ${n.shot} to ${n.last}` : ` ${n.shot}`}`;
+    const which = n.list ? `shots ${n.list.join(" and ")}` : n.last != null ? `shots ${n.shot} to ${n.last}` : `shot ${n.shot}`;
+    const lead = n.shot == null ? every : `${numbered} ${which}`;
     by.set(lead, [...(by.get(lead) ?? []), n.text]);
   }
   return [...by].map(([lead, texts]) => ({ key: lead, lead, body: texts.join(" ") }));
@@ -213,7 +214,8 @@ export default function ShotPlan({ beats, direction, editing, filmLike, filmRef,
                 ))}
               </div>
               <div className="sp-tl-marks" aria-hidden>
-                {beats.map((x, k) => <small key={k} style={{ left: `${(x.from / end) * 100}%` }}>{clock(x.from)}</small>)}
+                {/* A mark too close to the end mark is left out rather than drawn over it. */}
+                {beats.filter((x) => (end - x.from) / end >= 0.1).map((x, k) => <small key={k} style={{ left: `${(x.from / end) * 100}%` }}>{clock(x.from)}</small>)}
                 <small className="sp-tl-end">{clock(end)}</small>
               </div>
             </div>

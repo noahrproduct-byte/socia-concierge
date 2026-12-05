@@ -24,7 +24,7 @@ export type ShotDetail = {
 };
 
 /** A note that isn't on a shot: for the whole video, or numbered for a shot this storyboard can't match. */
-export type WholeNote = { text: string; shot: number | null; last: number | null };
+export type WholeNote = { text: string; shot: number | null; last: number | null; list?: number[] };
 
 export type ShotPlanText = {
   shots: ShotDetail[];
@@ -56,7 +56,8 @@ export function contentWords(text: string): Set<string> {
   return out;
 }
 
-export type NotePart = { text: string; shot: number | null; last?: number };
+/** A part of a note; `last` ends a range ("Shots 1-3"), `list` names several shots ("Shots 1 and 3"). */
+export type NotePart = { text: string; shot: number | null; last?: number; list?: number[] };
 
 /**
  * A note split into the parts it gives: at "Shot 1:" (or "Shots 1-3:") markers when it has them (the plan writes
@@ -67,7 +68,8 @@ export type NotePart = { text: string; shot: number | null; last?: number };
 export function noteParts(text: string | undefined | null): NotePart[] {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
   if (!t) return [];
-  const marker = /(?:^|(?<=[.!?;]\s))shots?\s+(\d{1,2})(?:\s*(?:-|–|to|and|&)\s*(\d{1,2}))?\s*:\s*/gi;
+  // "Shot 2:", "Shot 2 -", "Shots 1-3:", "Shots 1 and 3:"; only where a part can begin.
+  const marker = /(?:^|(?<=[.!?;]\s))shots?\s+(\d{1,2})(?:\s*(-|–|to|and|&)\s*(\d{1,2}))?(?:\s*:|\s+[-–]\s)\s*/gi;
   const hits = [...t.matchAll(marker)];
   const tidy = (x0: string) => {
     const x = x0.trim().replace(/^[,;.\s]+/, "").replace(/[,;\s]+$/, "");
@@ -81,8 +83,11 @@ export function noteParts(text: string | undefined | null): NotePart[] {
     const body = tidy(t.slice(h.index! + h[0].length, end));
     if (!body) return;
     const a = Number(h[1]);
-    const b = h[2] ? Number(h[2]) : null;
-    parts.push(b != null && b > a ? { text: body, shot: a, last: b } : { text: body, shot: a });
+    const b = h[3] ? Number(h[3]) : null;
+    if (b == null || b === a) parts.push({ text: body, shot: a });
+    else if (/and|&/i.test(h[2] ?? "")) parts.push({ text: body, shot: a, list: [a, b] });
+    else if (b > a) parts.push({ text: body, shot: a, last: b });
+    else parts.push({ text: body, shot: a });
   });
   return parts;
 }
@@ -91,10 +96,11 @@ export function noteParts(text: string | undefined | null): NotePart[] {
  * The shots a note part is about. A note that numbers exactly as many shots as there are is taken at its word. A
  * loosely numbered note (three "Shot N" parts for four shots, as plans write) is placed by the words a part clearly
  * shares with one shot, or by its number when its words agree. A range ("Shots 1-3") goes to each shot in it when
- * they all exist. Otherwise none: the part is shown as written, not on a shot. Pure.
+ * they all exist, a list ("Shots 1 and 3") to each shot it names. Otherwise none: the part is shown as written, not on a shot. Pure.
  */
 export function shotsFor(part: NotePart, beats: PlanBeat[], numberedCount: number): number[] {
   const n = part.shot;
+  if (part.list) return part.list.every((x) => x >= 1 && x <= beats.length) ? part.list.map((x) => x - 1) : [];
   if (n != null && part.last != null) {
     return n >= 1 && part.last <= beats.length ? Array.from({ length: part.last - n + 1 }, (_, k) => n - 1 + k) : [];
   }
@@ -133,64 +139,83 @@ function negated(text: string, at: number): boolean {
   return /\b(no|not|don'?t|never|without|avoid)\b/i.test(clause);
 }
 
-function firstMatch(re: RegExp, text: string): RegExpExecArray | null {
-  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
-  for (const m of text.matchAll(g)) if (!negated(text, m.index!)) return m as RegExpExecArray;
+/** The clauses of a text: what a camera label may be read from, one at a time. */
+const clauses = (text: string) => text.split(/[.;!?]+|,\s+/).map((c) => c.trim()).filter(Boolean);
+/** A clause that names the camera: only there may a move or a framing word be about the camera (Noah, 2026-12-05). */
+const NAMES_CAMERA = /\b(camera|phone|lens|tripod|gimbal)\b/i;
+
+type Rule = { re: RegExp; label: (m: RegExpExecArray) => string; anywhere?: boolean };
+
+/**
+ * The first label a text gives: from a phrase that is always about the camera ("close-up", "wide shot", "dolly in")
+ * anywhere, or from any other phrase only in a clause that names the camera or phone; never where it is turned down.
+ */
+function firstLabel(rules: Rule[], text: string): string | null {
+  const cs = clauses(text);
+  for (const r of rules) {
+    for (const c of cs) {
+      if (!r.anywhere && !NAMES_CAMERA.test(c)) continue;
+      const g = new RegExp(r.re.source, r.re.flags.includes("g") ? r.re.flags : `${r.re.flags}g`);
+      for (const m of c.matchAll(g)) if (!negated(c, m.index!)) return r.label(m as RegExpExecArray);
+    }
+  }
   return null;
 }
 
-// Only phrases that name a camera's framing, never a word that also means something else ("wide smile", "overhead
-// lights", "vertical stripes").
-const FRAMING: [RegExp, string][] = [
-  [/\b(?:extreme )?close[- ]?ups?\b|\bclose on\b|\btight (?:shot|on)\b|\bmacro (?:shot|lens)\b|\bdetail shot\b/i, "Close-up"],
-  [/\bmedium(?: close)? shot\b|\bwaist[- ]up\b|\bchest[- ]up\b/i, "Medium shot"],
-  [/\bwide(?:[- ]angle)? shot\b|\bwide angle\b|\bwide frame\b|\bfull[- ]body shot\b|\bestablishing shot\b/i, "Wide shot"],
-  [/\btop[- ]down\b|\boverhead (?:shot|angle|view)\b|\bfrom (?:directly )?(?:above|overhead)\b|\bbird'?s[- ]eye\b|\bflat ?lay\b/i, "Top-down"],
-  [/\blow[- ]angle\b/i, "Low angle"],
-  [/\bhigh[- ]angle\b/i, "High angle"],
-  [/\b(?:at|from) (chest|eye|waist|hip|table|counter|shoulder)[- ](?:height|level)\b/i, "$1 height"],
-  [/\bselfie\b|\bfront camera\b/i, "Selfie"],
+// Framing: "wide smile", "overhead lights", "vertical stripes", "close on Sunday", "takes a selfie" are not framing.
+const FRAMING: Rule[] = [
+  { re: /\b(?:extreme )?close[- ]?ups?\b|\btight shot\b|\bmacro shot\b|\bdetail shot\b/i, label: () => "Close-up", anywhere: true },
+  { re: /\bclose on\b|\btight on\b/i, label: () => "Close-up" },
+  { re: /\bmedium(?: close)? shot\b/i, label: () => "Medium shot", anywhere: true },
+  { re: /\bwaist[- ]up\b|\bchest[- ]up\b/i, label: () => "Medium shot" },
+  { re: /\bwide(?:[- ]angle)? shot\b|\bfull[- ]body shot\b|\bestablishing shot\b/i, label: () => "Wide shot", anywhere: true },
+  { re: /\btop[- ]down (?:shot|angle|view)\b|\boverhead (?:shot|angle|view)\b|\bbird'?s[- ]eye (?:shot|view|angle)\b/i, label: () => "Top-down", anywhere: true },
+  { re: /\btop[- ]down\b|\bfrom (?:directly )?(?:above|overhead)\b|\bflat ?lay\b/i, label: () => "Top-down" },
+  { re: /\blow[- ]angle\b/i, label: () => "Low angle", anywhere: true },
+  { re: /\bhigh[- ]angle\b/i, label: () => "High angle", anywhere: true },
+  { re: /\b(?:at|from) (chest|eye|waist|hip|table|counter|shoulder)[- ](?:height|level)\b/i, label: (m) => `${m[1].toLowerCase()} height` },
+  { re: /\bselfie\b|\bfront camera\b/i, label: () => "Selfie" },
 ];
 
-/** The framing a shot's words name, as short labels joined; null when they name none. Pure. */
+/** The framing a shot's words name for the camera, as short labels joined; null when they name none. Pure. */
 export function framingOf(text: string): string | null {
   const found: string[] = [];
-  for (const [re, label] of FRAMING) {
-    const m = firstMatch(re, text);
-    if (!m) continue;
-    const l = label.includes("$1") ? label.replace("$1", m[1].toLowerCase()) : label;
-    if (!found.some((f) => f.toLowerCase() === l.toLowerCase())) found.push(found.length ? l.charAt(0).toLowerCase() + l.slice(1) : l.charAt(0).toUpperCase() + l.slice(1));
+  for (const r of FRAMING) {
+    const l = firstLabel([r], text);
+    if (!l || found.some((f) => f.toLowerCase() === l.toLowerCase())) continue;
+    found.push(found.length ? l.charAt(0).toLowerCase() + l.slice(1) : l.charAt(0).toUpperCase() + l.slice(1));
   }
   return found.length ? found.join(", ") : null;
 }
 
-// Camera moves, only as the camera's own: a slide or follow needs the camera or phone as its subject, a pan or tilt
-// needs a direction ("in the pan" is a pan you cook in). A move the words turn down ("no zoom, don't push in") isn't one.
-const MOVES: [RegExp, (m: RegExpExecArray) => string][] = [
-  [/\b(?:camera|phone)\s+(?:slides?|sliding|glides?|moves?|tracks?)\b[^.,;]*?\b(left|right)\b|\bslide (?:the )?(?:camera|phone)\b[^.,;]*?\b(left|right)\b/i, (m) => `Slide ${(m[1] ?? m[2]).toLowerCase()}`],
-  [/\b(?:camera|phone)\s+follows?\b|\bfollow (?:it|them|him|her|the \w+) with (?:the )?(?:camera|phone)\b/i, () => "Follow"],
-  [/\b(?:push|punch|zoom)(?:es|ing|s)? in\b|\bdolly in\b|\bmove (?:the (?:camera|phone) )?(?:in )?closer\b/i, () => "Push in"],
-  [/\b(?:pull|zoom)(?:s|ing)? (?:out|back)\b|\bdolly out\b/i, () => "Pull back"],
-  [/\bpan(?:s|ning)? (?:left|right|across|over|up|down|from|to)\b/i, () => "Pan"],
-  [/\btilt(?:s|ing)? (?:up|down)\b/i, () => "Tilt"],
-  [/\borbit(?:s|ing)?\b|\bcircle around\b/i, () => "Orbit"],
-  [/\bhand-?held\b/i, () => "Handheld"],
-  [/\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b|\binto frame\b/i, () => "Walk in"],
-  [/\bscreen[ -]?record/i, () => "Screen recording"],
-  [/\b(?:static|locked[- ]off|on a tripod)\b/i, () => "Static"],
+// Moves: only "dolly", "zoom", "handheld", "screen recording" and the like are always the camera's; "walk in",
+// "pull back", "move closer", "pan", "slide", "follow" are the camera's only where the clause names it.
+const MOVES: Rule[] = [
+  { re: /\b(?:slides?|sliding|glides?|moves?|moving|tracks?|tracking)\b[^,;]*?\b(left|right)\b/i, label: (m) => `Slide ${m[1].toLowerCase()}` },
+  { re: /\bfollow(?:s|ing)?\b/i, label: () => "Follow" },
+  { re: /\bzoom(?:s|ing)? in\b|\bdolly in\b/i, label: () => "Push in", anywhere: true },
+  { re: /\b(?:push|punch)(?:es|ing)? in\b|\bmove(?:s)? (?:in )?closer\b/i, label: () => "Push in" },
+  { re: /\bzoom(?:s|ing)? out\b|\bdolly out\b/i, label: () => "Pull back", anywhere: true },
+  { re: /\bpull(?:s|ing)? (?:out|back)\b/i, label: () => "Pull back" },
+  { re: /\b(?:pan(?:s|ning)? (?:the )?(?:camera|phone)|(?:camera|phone) pans?)\b|\bpan(?:s|ning)? (?:left|right|across|up|down)\b/i, label: () => "Pan" },
+  { re: /\btilt(?:s|ing)? (?:up|down)\b|\btilt (?:the )?(?:camera|phone)\b/i, label: () => "Tilt" },
+  { re: /\borbit(?:s|ing)?\b|\bcircles? around\b/i, label: () => "Orbit" },
+  { re: /\bhand-?held\b/i, label: () => "Handheld", anywhere: true },
+  { re: /\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b/i, label: () => "Walk in" },
+  { re: /\bscreen[ -]?record/i, label: () => "Screen recording", anywhere: true },
+  { re: /\blocked[- ]off\b|\bon a tripod\b/i, label: () => "Static", anywhere: true },
+  { re: /\bstatic\b|\bstill\b|\bdoesn'?t move\b/i, label: () => "Static" },
 ];
 
 /** The camera move a shot's words name, as a short label; null when they name none. Pure. */
 export function moveOf(text: string): string | null {
-  for (const [re, name] of MOVES) {
-    const m = firstMatch(re, text);
-    if (m) return name(m);
-  }
-  return null;
+  return firstLabel(MOVES, text);
 }
 
 // Audio is the sound itself. "Beat", "track" and "voice" are left out: "cut to the beat" is editing.
 const AUDIO = /\b(music|sounds?|audio|voice ?-?over|song|sfx|silence|crunch|sizzle)\b/i;
+/** A note that tells the edit what to do ("cut on the music drop", "trim when it sounds right") is editing. */
+const EDIT_VERB = /^(cut|trim|speed|ramp|hold|start|end|open|close|transition|jump|match|time|sync|freeze|slow|split|crop|fade)\b/i;
 
 /**
  * Every shot's detail and the notes for the whole video, from the beats and the post's direction and editing as
@@ -203,7 +228,7 @@ export function shotPlanText(beats: PlanBeat[], post: { direction?: string; edit
   });
   const filming: WholeNote[] = [];
   const editing: WholeNote[] = [];
-  const asWritten = (p: NotePart): WholeNote => ({ text: p.text, shot: p.shot, last: p.last ?? null });
+  const asWritten = (p: NotePart): WholeNote => ({ text: p.text, shot: p.shot, last: p.last ?? null, ...(p.list ? { list: p.list } : {}) });
 
   const dir = noteParts(post.direction);
   const dirNumbered = dir.filter((p) => p.shot != null).length;
@@ -217,7 +242,7 @@ export function shotPlanText(beats: PlanBeat[], post: { direction?: string; edit
   for (const p of ed) {
     const ks = shotsFor(p, beats, edNumbered);
     if (!ks.length) editing.push(asWritten(p));
-    for (const k of ks) (AUDIO.test(p.text) ? shots[k].audio : shots[k].editing).push(p.text);
+    for (const k of ks) (AUDIO.test(p.text) && !EDIT_VERB.test(p.text) ? shots[k].audio : shots[k].editing).push(p.text);
   }
 
   beats.forEach((b, k) => {
