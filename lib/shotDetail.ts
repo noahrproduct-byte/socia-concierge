@@ -157,7 +157,8 @@ function deviceAt(clause: string): number[] {
     const before = clause.slice(0, m.index);
     const after = clause.slice(m.index! + m[0].length);
     if (/\b(her|his|their|its|a|an|someone'?s|customer'?s|my)\s+$/i.test(before)) continue;
-    if (/^\s+(rings?|ringing|buzz(es)?|screen|case|call|lights? up)\b/i.test(after)) continue;
+    // The phone ringing, or the word naming something else ("phone notification", "lens cap", "camera store").
+    if (/^\s+(rings?|ringing|buzz(es|ing)?|vibrat\w*|screens?|case|cover|calls?|lights? up|glows?|notifications?|alerts?|messages?|texts?|apps?|caps?|stores?|shops?|bags?|straps?|battery|charger|number|roll|wallpaper|lock ?screen|ringtone)\b/i.test(after)) continue;
     if (AGENT.test(before)) continue;
     out.push(before.split(/\s+/).filter(Boolean).length);
   }
@@ -237,7 +238,7 @@ const MOVES: Rule[] = [
   { re: /\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b/i, label: () => "Walk in" },
   { re: /\bscreen[ -]?record/i, label: () => "Screen recording", anywhere: true },
   { re: /\blocked[- ]off\b|\bon a tripod\b/i, label: () => "Static", anywhere: true },
-  { re: /\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
+  { re: /\b(?:keep|hold|leave)(?:s|ing)?\s+(?:the |your )?(?:camera|phone)\s+(?:\w+\s+)?still\b|\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
 ];
 
 /** The camera move a shot's words name, as a short label; null when they name none. Pure. */
