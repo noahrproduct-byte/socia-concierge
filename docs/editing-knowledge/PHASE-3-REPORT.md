@@ -272,18 +272,29 @@ and the key-word highlight. That is not eight things always set:
 
 Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
-sound, reaches the editing model as guidance and no editor setting is made from it.
+sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
+the customer types by hand for any of the thirteen things. For pace there is one thing more, and the screen
+says it in the open with the editor's own numbers: after the model proposes a cut the editor shortens long shots
+by limits of its own (`lib/studioClips/pacing.ts`), whatever a preference says, so a preferred first shot of 8
+to 10 seconds is kept and is never what a cut does.
+
+The structured mark for each path (`lib/editingDna/support.ts`) was corrected in two places after the
+consolidated review. The caption background and the caption position are marked as set **in part**, with what
+the rule leaves out (the box's colour, opacity and shape; an exact position), where they were marked whole. And
+the seven measures of pace, which are filed under the editor's cutting, no longer say "the editor can do this":
+they say the editor has the operation and nothing in it aims at a number.
 
 **What confirming a profile changes on a cut today:**
 
-1. The answers the customer gave on the screen (about length and pace and, with part 12b, about how the picture
-   measures and how loud the sound is) start reaching the editing model as guidance. No editor setting is made
+1. The answers the customer gave on the screen, and any range they typed by hand (about length and pace and,
+   with part 12b, about how the picture measures and how loud the sound is) start reaching the editing model as
+   guidance. No editor setting is made
    from them. A measured range of the picture is not compared with a colour preference said another way; the
    line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
-3. A preference added, or one whose value is changed, through the routes for that (no form calls either yet)
-   can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
+3. A preference added, or one whose value is changed, with a value of any shape (requests that have no form;
+   the forms on the screen only make ranges, which no rule sets) can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
@@ -343,6 +354,15 @@ Not done: a security review by a person; any check on production.
   of it.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).
+- With the server's switch on, every save from the video editor that carries a list of hand changes waits on a
+  read of the account list (up to 1.5 seconds) and can make up to 14 writes, and nothing limits how often. Not
+  measured under load.
+- **One thing every customer sees today changed with #469 and was not stated then:** in the video editor's brief
+  panel, saving or removing a saved style sheet reads the style again, and after a sheet was removed the
+  direction controls were reset to the account's own look, where before they stayed as the person had left them.
+  The consolidated review found it. The fix keeps the refreshed sentence about which style is in force and no
+  longer moves the controls (`lib/studioClips/styleInForce.ts` `afterSaveRead`). Whether the reset was wanted is
+  Noah's call; the old behaviour is one line to put back.
 - Nothing on the screen changes a cut before the profile is confirmed, unless the customer asks for their own
   preference to be removed or changed now and agrees to a sentence that says what that does (section 13).
 - #461 is on main, which is what production is built from (the build that followed the merge was still running

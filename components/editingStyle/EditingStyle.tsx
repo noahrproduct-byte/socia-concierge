@@ -127,7 +127,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
         </span>
       </div>
       <p className="es-says">{p.says}</p>
-      {onAnswer && p.usual && p.beside.length > 0 && <p className="es-note">{besideWords(p.beside, stated)}</p>}
+      {onAnswer && p.usual && besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes)) && <p className="es-note">{besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes))}</p>}
       {onAnswer && p.usual && (
         <div className="es-answer">
           {stated && <span className="es-answered">You said this is your style.</span>}
@@ -153,7 +153,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
           <dt>Videos that differ</dt>
           <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
           <dt>In the editor today</dt>
-          <dd>{supportWords(p.support, "pattern")}</dd>
+          <dd>{p.effect || supportWords(p.support, "pattern")}</dd>
         </dl>
       </details>
     </li>
@@ -204,7 +204,7 @@ function RangeFields({ thing, id, from, to, setFrom, setTo, disabled, error, chi
 }
 
 /** A range of the customer's own for one of the things SOCIA measures. The server builds the value from the thing and the two numbers. */
-function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy: string | null; notice: Notice; onAdd: (path: string, min: number, max: number) => Promise<boolean> }) {
+function AddRange({ things, beside, busy, notice, onAdd }: { things: RangeThing[]; /** For a measured thing: the brand's preferences that say the same thing another way (the view's `beside`). */ beside: Record<string, string[]>; busy: string | null; notice: Notice; onAdd: (path: string, min: number, max: number) => Promise<boolean> }) {
   const [path, setPath] = useState(things[0]?.path ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -223,7 +223,7 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
   return (
     <section className="es-section">
       <h2 className="es-h2">Add a preference of your own</h2>
-      <p className="es-lead">Set a range for one of the things SOCIA measures in a video. It is kept with your preferences below, where each one says what the editor does with it today.</p>
+      <p className="es-lead">Set a range for one of the things SOCIA measures in a video. It is kept with your preferences below. What SOCIA&apos;s editor does with it is said under the numbers, before you add it.</p>
       <form className="es-range" onSubmit={submit} noValidate>
         <Field label="What it is about" className="es-range-what">
           <Select value={path} disabled={busy != null} onChange={(e) => { setPath(e.target.value); setError(null); }}>
@@ -234,6 +234,9 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
           <Button type="submit" variant="secondary" busy={busy === "add-range"} disabled={busy != null}>Add</Button>
         </RangeFields>
       </form>
+      {/* What the editor does with a range for the thing picked, said before it is added: keeping it is not acting on it. */}
+      <p className="es-note es-effect">{thing.effect}</p>
+      {besideWords(beside[thing.path] ?? [], false, "add") && <p className="es-note">{besideWords(beside[thing.path] ?? [], false, "add")}</p>}
       <Note notice={notice} at="add-range" />
     </section>
   );
@@ -302,8 +305,11 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveN
       <Note notice={notice} at={`pref:${p.id}`} />
       {scope && <p className="es-note">{scope}</p>}
       {stands && <p className="es-note es-stands">{stands}</p>}
+      {/* For a range: what the editor does with it, in the open on the row, not behind a fold. */}
+      {p.effect && can.editorToday && <p className="es-note es-effect">{p.effect}</p>}
+      {besideWords(p.beside, false, "kept") && <p className="es-note">{besideWords(p.beside, false, "kept")}</p>}
       <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.</p>
-      {p.support.length > 0 && can.editorToday && (
+      {p.support.length > 0 && !p.effect && can.editorToday && (
         <details className="es-why">
           <summary>What the editor does with this today</summary>
           <dl className="es-facts">
@@ -539,7 +545,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
 
         <TabPanel value="preferences" className="es-panel">
           <Note notice={notice} at="preferences" />
-          <AddRange things={things} busy={busy} notice={notice}
+          <AddRange things={things} beside={view.beside} busy={busy} notice={notice}
             onAdd={(path, min, max) => change("add-range", "add-range", () => call("/api/editing-dna/preferences", "POST", addRangeBody(path, min, max)), "Added. It is in your preferences below.")} />
           {shownPrefs.length === 0 ? (
             <Empty>This brand has no editing preferences yet. What you add above, and your answers to what SOCIA found, are kept here.</Empty>

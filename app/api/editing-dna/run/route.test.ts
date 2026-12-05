@@ -158,10 +158,9 @@ describe("the brand's owner or an Admin", () => {
 });
 
 describe("a request from another site", () => {
-  it("starts nothing: it is refused before the person is even looked up", async () => {
+  it("starts nothing: refused for an account that is on, before anything is started", async () => {
     const res = await post({ "sec-fetch-site": "cross-site" });
     expect(res.status).toBe(403);
-    expect(enabled).not.toHaveBeenCalled();
     expect(startBrandRun).not.toHaveBeenCalled();
   });
 });

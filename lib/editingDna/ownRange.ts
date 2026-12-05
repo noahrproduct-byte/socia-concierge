@@ -13,10 +13,11 @@
 // no measure owns, or a value of another shape at a measure's place.
 
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
-import { styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { MEASURED_LEAVES, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
+import { editorPaceLimits } from "./editorLimits";
 import { MEASURES } from "./patterns";
-import { RANGE_NOTES, type RangeThing } from "./rangeWords";
+import { describesNothing, RANGE_NOTES, type RangeThing } from "./rangeWords";
 import { patternName, rangeNote, unitOf } from "./words";
 
 export { RANGE_NOTES };
@@ -71,7 +72,7 @@ export type RangeValue = { ok: true; path: string; category: StyleCategory; name
  * The style value for a range at one measure, from two numbers, named as the form lists the measure ("Video
  * length"). The numbers are kept to two places, as a finding's are. Refused, with a sentence a person can act on,
  * when the measure is not one a range can be set for, a number is missing, the first is higher than the second,
- * or the schema has no room for them.
+ * the schema has no room for them, or they describe nothing (a length of 0 to 0 seconds).
  */
 export function rangeValue(path: string, min: unknown, max: unknown): RangeValue {
   const m = measureAt(path);
@@ -82,6 +83,7 @@ export function rangeValue(path: string, min: unknown, max: unknown): RangeValue
   if (range.min > range.max) return { ok: false, error: RANGE_NOTES.order };
   const parsed = styleSpec.safeParse(m.value(range));
   if (!parsed.success) return { ok: false, error: RANGE_NOTES.outside(patternName(m), l, unitOf(path)) };
+  if (describesNothing(unitOf(path), range.max)) return { ok: false, error: RANGE_NOTES.nothing(patternName(m)) };
   return { ok: true, path, category: path.split(".")[0] as StyleCategory, name: patternName(m).slice(0, 120), range, value: parsed.data };
 }
 
@@ -119,7 +121,39 @@ export function changeableRange(p: Pick<Preference, "kind" | "value">): OwnRange
   return held && limitsOf(held.path) ? held : null;
 }
 
+/** The measures that count shots: the editor's own limits on shot lengths (./editorLimits.ts) act on what these describe. */
+const SHOT_MEASURES: readonly string[] = ["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"];
+/**
+ * Where the sentence is said decides its subject and its "when", because they differ: a range typed into the form
+ * and an answer to a finding are made in My Editing Style, so a cut reads them only under the confirmed editing
+ * style; a finding nobody has answered is read by no cut; and a row may be a preference the customer already had,
+ * which a cut reads today, so the row says no "when" of its own (its standing line does: ./words.ts stageWords).
+ */
+export type EffectAt = "form" | "finding" | "row";
+const LEAD: Record<EffectAt, string> = { form: "A range set here", finding: "If you say this is your style, it", row: "It" };
+const WHEN: Record<EffectAt, string> = { form: " under your confirmed editing style", finding: " under your confirmed editing style", row: "" };
+export const EFFECT = {
+  guidance: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. SOCIA's editor has no setting for it, and no cut is checked against it.`,
+  measured: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it.`,
+} as const;
+
+/**
+ * What SOCIA's editor does today with a range at one measure's place, whoever holds it and however it got there (an
+ * answer to a finding, or typed by hand): said before a person sets one (`at` "form"), in a finding's details ("finding") and on its row afterwards ("row"). None of the
+ * measures has an editor setting, and the profile being able to keep a range is not the editor acting on it. For
+ * the measures of pace the editor's own limits on shot lengths are named with their numbers, because they hold
+ * whatever is set. "" for a path that is not a measure.
+ */
+export function rangeEffect(path: string, at: EffectAt): string {
+  if (!measureAt(path)) return "";
+  if (MEASURED_LEAVES[path]) return EFFECT.measured(at);
+  const l = editorPaceLimits();
+  if (path === "pacing.openingShotSec") return `${EFFECT.guidance(at)} Whatever the numbers are, the editor leaves an opening shot at most ${l.opener[0]} to ${l.opener[1]} seconds long, depending on the editing style.`;
+  if (SHOT_MEASURES.includes(path)) return `${EFFECT.guidance(at)} Whatever the numbers are, the editor shortens long shots by its own limits: a shot with no speech to at most ${l.silent[0]} to ${l.silent[1]} seconds and a shot with speech to at most ${l.speech[0]} to ${l.speech[1]}, depending on the editing style and the kind of video.`;
+  return EFFECT.guidance(at);
+}
+
 /** What a range can be set for, as the screen's form is handed it: every measure that has limits, in the order findings are shown. */
 export function rangeThings(): RangeThing[] {
-  return MEASURES.flatMap((m) => { const l = limitsOf(m.path); return l ? [{ path: m.path, name: patternName(m), unit: unitOf(m.path), note: rangeNote(m.path), ...l }] : []; });
+  return MEASURES.flatMap((m) => { const l = limitsOf(m.path); return l ? [{ path: m.path, name: patternName(m), unit: unitOf(m.path), note: rangeNote(m.path), effect: rangeEffect(m.path, "form"), ...l }] : []; });
 }

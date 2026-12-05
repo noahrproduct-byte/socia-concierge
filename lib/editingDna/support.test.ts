@@ -9,7 +9,7 @@ import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
-import { INSIDE_SUPPORTED_PART, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import { STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
@@ -106,7 +106,7 @@ describe("every path the profile can hold has one mark", () => {
     const noted = Object.fromEntries(schemaSupport().filter((m) => m.rule).map((m) => [m.path, m.rule]));
     expect(noted).toEqual({
       "typography.font": { kind: "whole" }, "typography.background": { kind: "whole" }, "typography.shadow": { kind: "whole" },
-      "captions.style": { kind: "whole" }, "captions.placement": { kind: "whole" }, "captions.background": { kind: "whole" },
+      "captions.style": { kind: "whole" }, "captions.placement": { kind: "part", part: RULE_SETS_ONLY["captions.placement"] }, "captions.background": { kind: "part", part: RULE_SETS_ONLY["captions.background"] },
       "captions.highlight": { kind: "part", part: INSIDE_SUPPORTED_PART.caption_word_highlight },
       "typography.outline": { kind: "with", path: "typography.background" },
     });
@@ -252,10 +252,43 @@ describe("the marks against a real cut", () => {
     }
   });
 
+  it("no measure of pace is marked as something the editor can do: every path filed under cutting says nothing aims at a number", () => {
+    const pace = schemaSupport().filter((m) => m.capability === "cut_trim_reorder");
+    expect(pace.map((m) => m.path).sort()).toEqual(["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.ending", "pacing.middle", "pacing.opening", "pacing.openingShotSec", "pacing.shotLengthCv"]);
+    for (const m of pace) {
+      expect([m.path, m.level, "rule" in m]).toEqual([m.path, "editor_only", false]);
+      expect(m.says, m.path).toMatch(/^The editor has the operation this comes from \(.+\) and nothing in it aims at a number for this\. /);
+    }
+    // No other mark is worded that way, and none of these is worded as the others are.
+    expect(schemaSupport().filter((m) => /aims at a number/.test(m.says)).length).toBe(pace.length);
+  });
+
+  it("a rule that leaves part of a value out is marked as setting part, with what it sets and leaves out; on a real cut it does leave it out", async () => {
+    expect(RULE_SETS_ONLY).toEqual({
+      "captions.background": "the caption box on or off; its colour, opacity and shape are not set",
+      "captions.placement": "the slot (top, middle or bottom); an exact position is not set",
+    });
+    for (const [path, part] of Object.entries(RULE_SETS_ONLY)) {
+      expect(supportOfPath(path)).toMatchObject({ level: "set_by_rule", rule: { kind: "part", part }, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.` });
+      expect(RULE_PATHS[path], path).toBeDefined();
+    }
+    // The box in a colour, with an opacity and rounded: the cut gets the box, and none of the rest.
+    const boxed = await onACut({ captions: { background: { kind: "box", color: "#ff3366", opacity: 0.5 } } });
+    expect(boxed.done.changes.map((c) => [c.path, c.field, c.to])).toEqual([["captions.background", "style.captions.box", true]]);
+    expect(JSON.stringify(boxed.done.edl)).not.toMatch(/ff3366/i);
+    // A slot with an exact place: the cut gets the slot.
+    const placed = await onACut({ captions: { placement: { slot: "top", position: { x: 0.5, y: 0.31 } } } });
+    expect(placed.done.changes.map((c) => [c.path, c.field, c.to])).toEqual([["captions.placement", "style.captions.position", "top"]]);
+    expect(JSON.stringify(placed.done.edl)).not.toMatch(/0\.31/);
+  });
+
   it("editor only: a confirmed pace for the opening third is decided for the brand and no rule sets it", async () => {
     const { pkg, done } = await onACut({ pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 } }, ending: { rhythm: "fast" } } });
     for (const path of ["pacing.opening", "pacing.ending"]) {
       expect(supportOfPath(path)).toMatchObject({ level: "editor_only", capability: "cut_trim_reorder", status: "full" });
+      // The editor cuts; nothing in it aims at a number. The mark does not say "the editor can do this" of a pace.
+      expect(supportOfPath(path).says).toMatch(/nothing in it aims at a number for this\. No rule sets it from a preference\./);
+      expect(supportOfPath(path).says).not.toMatch(/The editor can do this/);
       expect(pkg.decisions.find((x) => x.path === path)!.winner.rank).toBe("confirmed_preference");
     }
     expect(done.changes).toEqual([]);

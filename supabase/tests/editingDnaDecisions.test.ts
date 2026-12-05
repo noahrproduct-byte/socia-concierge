@@ -601,6 +601,17 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     const kept = await getPreference(looks(), grade.data.id);
     expect(kept.ok && [kept.data.status, kept.data.version, kept.data.value]).toEqual(["active", 1, { color: { grade: "TEST bright, punchy colour" } }]);
     expect(beside("color.pictureSaturation", await view(looks()))).toEqual(["TEST bright, punchy colour"]);
+    // The form that adds a range by hand is told the same, for each measured thing, before anything is added; and a range on its row afterwards.
+    const after = await view(looks());
+    expect(after.beside).toEqual({ "color.pictureBrightness": ["TEST bright, punchy colour"], "color.pictureContrast": ["TEST bright, punchy colour"], "color.pictureSaturation": ["TEST bright, punchy colour"], "color.pictureWarmth": ["TEST bright, punchy colour"] });
+    // Another brand of the same customer is told nothing about this brand's preference.
+    expect(JSON.stringify((await view(mine())).beside)).not.toContain("TEST bright, punchy colour");
+    const mineNow = after.preferences.find((p) => p.source === DECISION_SOURCE.confirmed && JSON.stringify(p.value).includes("pictureSaturation"))!;
+    expect([mineNow.beside, mineNow.effect]).toEqual([["TEST bright, punchy colour"], "It is guidance for the editing model when SOCIA makes a new cut. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it."]);
+    // The worded preference itself is not a range: it has no such line, and nothing beside it.
+    expect(after.preferences.find((p) => p.id === grade.data.id)).toMatchObject({ effect: null, beside: [] });
+    // Every finding carries what the editor does with it.
+    for (const p of after.patterns.all) { expect(p.effect, p.path).toMatch(/no cut is checked against it\./); expect(p.effect, p.path).toMatch(/^If you say this is your style, it is guidance/); }
   });
 
   it("a brand whose videos have no measured picture or sound has nothing found about them, and the page says so once for each", async () => {

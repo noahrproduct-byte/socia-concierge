@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { myStyleLabel, styleInForceLine, type StyleInForce } from "./styleInForce";
+import { myStyleLabel, styleInForceLine, type StyleInForce, afterSaveRead } from "./styleInForce";
 
 const none: StyleInForce = { template: null, sheet: null, auto: false, profileGoverns: false };
 
@@ -32,5 +32,25 @@ describe("the sentence about which style a new cut is made in", () => {
     expect(myStyleLabel({ sheet: null, auto: true, profileGoverns: true })).toBe("From your account");
     expect(myStyleLabel({ sheet: null, auto: false, profileGoverns: true })).toBe("Your confirmed editing style");
     expect(myStyleLabel({ sheet: null, auto: false, profileGoverns: false })).toBe("From your account");
+  });
+});
+
+describe("what the panel takes from a fresh read after the style sheet is saved or removed", () => {
+  it("only what its sentence needs: whether the account's own look is in force, and which system governs", () => {
+    const look = { direction: { pace: "fast" } };
+    expect(afterSaveRead({ auto: look, profileGoverns: false })).toEqual({ auto: look, profileGoverns: false });
+    expect(afterSaveRead({ auto: null, profileGoverns: true })).toEqual({ auto: null, profileGoverns: true });
+    // The style route leaves `profileGoverns` out unless the profile governs.
+    expect(afterSaveRead({ auto: look })).toEqual({ auto: look, profileGoverns: false });
+    // Nothing else of the read is handed on: no sheet, no directions, nothing a control could be set from.
+    expect(Object.keys(afterSaveRead({ auto: look, profileGoverns: true, sheet: { direction: { pace: "slow" } }, presets: [] } as never)!).sort()).toEqual(["auto", "profileGoverns"]);
+  });
+
+  it("nothing at all from an answer that is not the style route's own, or from no answer", () => {
+    // A save's answer carries the sheet and no `auto`: the panel's `auto` is not cleared by it here.
+    expect(afterSaveRead({ sheet: null } as never)).toBeNull();
+    expect(afterSaveRead({})).toBeNull();
+    expect(afterSaveRead(null)).toBeNull();
+    expect(afterSaveRead(undefined)).toBeNull();
   });
 });

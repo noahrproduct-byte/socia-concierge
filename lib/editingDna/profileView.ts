@@ -28,7 +28,8 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, answers, besideMeasured, collidesWith, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
-import { changeableRange, type OwnRange } from "./ownRange";
+import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
+import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
@@ -95,6 +96,8 @@ export type PatternView = ObservedPattern & {
    * screen says so. Empty for every other finding, and for a kind's own.
    */
   beside: string[];
+  /** What SOCIA's editor does today with a range for this (./ownRange.ts rangeEffect): the truth a person is told before they make it their style. */
+  effect: string;
 };
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
 
@@ -137,6 +140,10 @@ export type PreferenceView = {
   setAside: { reason: "removed" | "replaced"; by: string | null } | null;
   /** The name of the preference this one takes the place of, where it was made as a changed copy of one. */
   replaces: string | null;
+  /** Where it holds one range at one measure's place: what SOCIA's editor does with it today (./ownRange.ts rangeEffect). Null for any other preference. */
+  effect: string | null;
+  /** Where it holds a measured range: the names of the brand's preferences that say the same thing another way (./answers.ts besideMeasured). */
+  beside: string[];
 };
 
 export type ProfileView = {
@@ -158,6 +165,12 @@ export type ProfileView = {
   counts: { own: number; references: number; read: number; excluded: number; counted: number };
   patterns: { all: PatternView[]; kinds: KindView[]; notes: string[] };
   preferences: PreferenceView[];
+  /**
+   * For each measured thing (how the picture measures, how loud the sound is): the names of the brand's standing
+   * preferences that say the same thing another way. The form that adds a range by hand says so before one is
+   * added, as a finding does before it is answered. A thing with none is absent.
+   */
+  beside: Record<string, string[]>;
 };
 
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
@@ -174,6 +187,7 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
 const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
   ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own: preferences ? ownAt(p, preferences) : null,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
+  effect: rangeEffect(p.path, "finding"),
 });
 
 /** One stored preference as a person is shown it. Pure. */
@@ -185,6 +199,7 @@ export function preferenceView(p: Preference): PreferenceView {
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
     range: p.status === "active" ? changeableRange(p) : null,
     stage: null, setAside: null, replaces: null,
+    effect: rangeIn(p.value) ? rangeEffect(rangeIn(p.value)!.path, "row") || null : null, beside: [],
   };
 }
 
@@ -223,8 +238,10 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       stage: standingOf({ madeHere: v.madeHere, setAside: Boolean(mark) }, confirmed),
       setAside: mark ? { reason: mark.reason, by: mark.replacedBy ? nameOf.get(mark.replacedBy) ?? null : null } : null,
       replaces: replacedBy.has(p.id) ? nameOf.get(replacedBy.get(p.id)!) ?? null : null,
+      beside: !mark && rangeIn(p.value) ? besideMeasured(rangeIn(p.value)!.path, standing.filter((x) => x.id !== p.id)).map((x) => x.name) : [],
     };
   };
+  const beside = Object.fromEntries(Object.keys(MEASURED_LEAVES).map((path) => [path, besideMeasured(path, standing).map((x) => x.name)] as const).filter(([, names]) => names.length));
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
@@ -246,5 +263,6 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       notes: [...found.all.notes, ...found.notes],
     },
     preferences: active.map(shown),
+    beside,
   };
 }

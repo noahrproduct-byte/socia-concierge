@@ -72,15 +72,17 @@ export const READ_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIM
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
   soundNotRead: "The sound could not be read, so nothing about it was measured.",
-  soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence was measured.`,
-  soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence was measured.`,
-  noLengthForSound: "The video's length is not known, so no share of silence was measured.",
+  soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence and no loudness were measured.`,
+  soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence and no loudness were measured.`,
+  soundPast: (heard: number, length: number) => `The sound runs past the length the video states (${heard} seconds were read and the video states ${length}), so no share of silence and no loudness were measured.`,
+  noLengthForSound: "The video's length is not known, so no share of silence and no loudness were measured.",
   scanStopped: "The scan of the picture was stopped before it finished (it took too long, or printed more than is kept), so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
   lookNotTried: "The scan of the picture was stopped before it finished, so its brightness and colour were not measured either.",
   lookNoLength: "The video's length is not known, so nothing says a measurement of its picture covers it, and its brightness and colour were not measured.",
   lookPartPicture: (picture: number, length: number) => `The picture runs for ${picture} of the video's ${length} seconds, so its brightness and colour were not measured as the video's.`,
+  lookPastLength: (picture: number, length: number) => `The picture runs for ${picture} seconds and the video states a length of ${length}, so its brightness and colour were not measured as the video's.`,
   lookStopped: "Measuring the picture's brightness and colour was stopped before it finished (it took too long, or printed more than is kept), so neither was measured.",
   lookNotRead: "The pass that measures the picture's brightness and colour ended in an error, so neither was measured.",
   lookNoFrames: "The pass that measures the picture's brightness and colour gave no frame it could read, so neither was measured.",
@@ -256,6 +258,10 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     else if (scan.stopped) limitations.push(READ_NOTES.lookNotTried);
     else if (length == null) limitations.push(READ_NOTES.lookNoLength);
     else if (raw.pictureSec != null && !covers(raw.pictureSec, length)) limitations.push(READ_NOTES.lookPartPicture(Math.round(raw.pictureSec * 100) / 100, Math.round(length * 100) / 100));
+    // The other way round: a picture that runs well past the stated length. Which of the two the video is cannot be
+    // told from here, and an average over 30 seconds of picture is not the look of a video that states 10 (the
+    // pace refuses the same file for the same reason: ./pace.ts pictureRunsPast).
+    else if (raw.pictureSec != null && !covers(length, raw.pictureSec)) limitations.push(READ_NOTES.lookPastLength(Math.round(raw.pictureSec * 100) / 100, Math.round(length * 100) / 100));
     else {
       // `eof_action=pass` gives a picture shorter than the gap between two frames its one frame.
       const look = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${LOOK_FPS}:eof_action=pass,scale=160:-2:out_range=tv:out_color_matrix=bt709,format=yuv420p,signalstats,metadata=mode=print:file=-`, "-f", "null", "-"], L.lookMs, 20_000_000);
@@ -284,6 +290,8 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
         if (probe.durationSec == null) limitations.push(READ_NOTES.noLengthForSound);
         else if (probe.durationSec > L.listenMaxSec) limitations.push(READ_NOTES.soundTooLong(L.listenMaxSec));
         else if (!covers(seconds, probe.durationSec)) limitations.push(READ_NOTES.soundShort(seconds, Math.round(probe.durationSec * 100) / 100));
+        // Sound that runs well past the stated length is not that video's sound either (the listen stops at the most it may hear, so "at least").
+        else if (!covers(probe.durationSec, seconds)) limitations.push(READ_NOTES.soundPast(seconds, Math.round(probe.durationSec * 100) / 100));
         else {
           // Copied so the samples start on a 4-byte boundary.
           const samples = new Float32Array(pcm.out.buffer.slice(pcm.out.byteOffset, pcm.out.byteOffset + n * 4));

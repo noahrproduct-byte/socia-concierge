@@ -59,12 +59,19 @@ export const differsWords = (paths: string[]): string => paths.map((p) => (PATTE
  * can compare a measured range with one of those, so SOCIA does not, and says so instead of keeping both silently.
  * `answered`: the person has already said the finding is their style, so nothing is said about what saying so does.
  */
-export function besideWords(names: string[], answered = false): string {
-  if (!names.length) return "";
+export function besideWords(names: string[], answered = false, how: "answer" | "add" | "kept" = "answer", blockedYes = false): string {
+  // Under a finding the person cannot say yes to (./ownBlocksWords says why), nothing is said about what saying yes would do.
+  if (!names.length || (how === "answer" && blockedYes && !answered)) return "";
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  return `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare a measured range with ${one ? "it" : "them"}, so it does not check whether they agree. ${answered ? "" : "If you say this is your style, "}${answered ? (one ? "Both" : "All") : one ? "both" : "all"} are kept as they are.`;
+  // A finding's range was measured; one typed into the form, or held on a row whoever made it, is called what it is.
+  const range = how === "answer" ? "a measured range" : "a range of numbers";
+  const said = `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare ${range} with ${one ? "it" : "them"}, so it does not check whether they agree.`;
+  const all = one ? "both" : "all";
+  if (how === "add") return `${said} If you add this, ${all} are kept as they are.`;
+  if (how === "kept" || answered) return `${said} ${all.charAt(0).toUpperCase() + all.slice(1)} are kept as they are.`;
+  return `${said} If you say this is your style, ${all} are kept as they are.`;
 }
 export const patternName = (p: { path: string; what: string }): string => PATTERN_NAMES[p.path] ?? sentenceCase(p.what);
 
@@ -223,7 +230,8 @@ function valueWords(v: unknown, key: string): string {
       if (typeof lo === "number") return `at least ${num(lo)}${unit}`;
       if (typeof hi === "number") return `at most ${num(hi)}${unit}`;
     }
-    return keys.map((k) => `${split(k)} ${valueWords(v[k], k)}`).join(", ");
+    // A value whose unit already names what it counts ("10 to 20 cuts a minute") is not given its field's name in front.
+    return keys.map((k) => (UNIT[k] && isObj(v[k]) ? valueWords(v[k], k) : `${split(k)} ${valueWords(v[k], k)}`)).join(", ");
   }
   return String(v);
 }
@@ -290,7 +298,7 @@ export function supportWords(mark: Pick<SupportMark, "path" | "level" | "rule">,
     return `${low(SETS_AS_FAR)}${whose}`;
   }
   if (mark.level === "unsupported") return `${low("SOCIA's editor cannot do this yet. It is kept and not applied.")}${whose}`;
-  return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it yet.")}${whose}`;
+  return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it.")}${whose}`;
 }
 
 /** After a lead that ends in a colon a sentence starts in lower case, except where it starts with a name. */
@@ -298,13 +306,18 @@ const afterLead = (s: string) => (s.startsWith("SOCIA") ? s : s.charAt(0).toLowe
 
 export const SETS_AS_FAR = "SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.";
 
-/** The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none. */
+const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook" };
+/**
+ * The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none.
+ * A cut SOCIA makes does not name a kind of video or a platform (lib/studioClips/server.ts sends neither), and a
+ * preference limited to some of them is left out of a cut that names none (lib/editingKnowledge/retrieve.ts), so
+ * today no cut reads one. The row says that, and does not promise a reading that never happens.
+ */
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
-  const list = (xs: readonly string[]) => xs.map((x) => split(x)).join(", ");
-  const kinds = p.formats?.length ? `Only for these kinds of video: ${list(p.formats)}.` : "";
-  const where = p.platforms?.length ? `Only on: ${list(p.platforms)}.` : "";
+  const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
+  const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
-  return both ? `${both} It is read only when SOCIA is asked for a video that names one of them.` : "";
+  return both ? `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.` : "";
 }
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 

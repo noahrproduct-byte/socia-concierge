@@ -27,7 +27,7 @@ import StoryboardReview from "./StoryboardReview";
 import StyleSheetDialog from "./StyleSheetDialog";
 import { CUT_PAUSES_LINE } from "@/lib/studioClips/storyboard";
 import { STYLE_TEMPLATES, templateById } from "@/lib/studioClips/styleTemplates";
-import { myStyleLabel, styleInForceLine } from "@/lib/studioClips/styleInForce";
+import { afterSaveRead, myStyleLabel, styleInForceLine } from "@/lib/studioClips/styleInForce";
 import StyleAutoRead from "@/components/StyleAutoRead";
 import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
@@ -316,6 +316,12 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   /** Reads the style in force from the server (the one place that knows the account's own look and which system governs). */
   const loadStyle = (live: () => boolean = () => true) =>
     fetch("/api/studio/style").then((r) => (r.ok ? r.json() : null)).then((j: VideoPresets | null) => { if (live() && j) applySheet(j); }).catch(() => {});
+  /** After the sheet is saved or removed: the sentence about the style in force is brought up to date, and no control is moved (lib/studioClips/styleInForce.ts afterSaveRead). */
+  const refreshStyleLine = () =>
+    fetch("/api/studio/style").then((r) => (r.ok ? r.json() : null)).then((j: (VideoPresets & { auto?: StyleSheet | null; profileGoverns?: boolean }) | null) => {
+      const read = afterSaveRead(j);
+      if (read) { setAuto(read.auto); setProfileGoverns(read.profileGoverns); }
+    }).catch(() => {});
   useEffect(() => {
     let live = true;
     void loadStyle(() => live);
@@ -541,7 +547,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
           ))}
         </ul>
       )}
-      {sheetOpen && <StyleSheetDialog viewerId={viewerId} current={sheet} canSave onClose={() => setSheetOpen(false)} onSaved={(p) => { applySheet(p); setSheetOpen(false); void loadStyle(); }} />}
+      {sheetOpen && <StyleSheetDialog viewerId={viewerId} current={sheet} canSave onClose={() => setSheetOpen(false)} onSaved={(p) => { applySheet(p); setSheetOpen(false); void refreshStyleLine(); }} />}
       {board && <StoryboardReview key={board.id} buildId={board.id} title={board.title} onDone={() => { const b = board; setBoard(null); onOpen(b.id, b.title); }} onClose={() => setBoard(null)} />}
     </section>
   );

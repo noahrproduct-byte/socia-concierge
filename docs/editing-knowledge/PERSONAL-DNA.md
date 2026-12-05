@@ -311,7 +311,14 @@ already uses. No model is asked anything.
     seconds the shot lengths were measured.
   - The share of silence needs the video's stated length and sound that covers it. Sound that stops short, a video
     longer than 300 seconds, sound that failed or was stopped, or a video of unknown length gives no share, with
-    the reason.
+    the reason. The loudness goes with it in each of those cases, and the same note says so ("no share of silence
+    and no loudness were measured"): the consolidated review of 2026-12-05 found the loudness dropped without a
+    word.
+  - "Covers" is checked both ways for the look and the sound. A picture or a sound that runs well past the length
+    the video states (thirty seconds of picture in a file that states ten) is not measured as that video's: which
+    of the two the video is cannot be told from the file, so the look, or the share of silence and the loudness,
+    is left out with the reason. The pace already refused such a file (`pace.ts` `pictureRunsPast`). Seen only
+    with a stand-in for the tool; no real file like that was made.
   - A scan of the picture that does not finish in 60 seconds gives no cuts.
 - How the picture measures (`look.ts`, reader version 2). After the scan, two frames a second of the whole video
   are made small, 8 bits deep, and brought into one range and one colour matrix (the broadcast range and BT.709),
@@ -481,8 +488,7 @@ The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the mas
 brand's owner on the account list. On production today the master setting is off and the list is empty, so:
 
 - `app/api/editing-dna/run` answers 401, "Not signed in.", to someone who is not signed in, as every route of the
-  app does, so a signed-out caller can tell the address exists. (A POST sent from another site is refused first,
-  with 403, whoever sent it.) To everyone signed in it answers 404, "Not found.",
+  app does, so a signed-out caller can tell the address exists. To everyone signed in it answers 404, "Not found.",
   whatever their role. For an account that is switched on, a Member is refused (403); the owner and Admins may see
   the study and start it.
 - `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
@@ -705,9 +711,11 @@ places in the schema, Phase 2's resolver compares values only at the same place,
 What is done instead, so that this is not silent (`MEASURED_LEAVES` in `style.ts` names which places sit beside
 which):
 
-- the person is told before they answer: under a finding about the picture, the screen names the brand's stored
-  preferences that speak about the same thing and says SOCIA does not check whether they agree
-  (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`);
+- the person is told before they act: under a finding about the picture before they answer it, under the form
+  that adds a range by hand before they add one, and on the row of a range they hold, the screen names the
+  brand's stored preferences that speak about the same thing and says SOCIA does not check whether they agree
+  (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`, the view's `beside`). Under a finding the
+  person cannot say yes to, the line about what saying yes would do is not shown;
 - the editing model is told on the line itself: a measured place of the picture is written with what its number
   is and "not checked on a cut or against a grade or adjustment" (`contextBlock.ts`), and a range with an end
   below zero is written "-9 to -3", not "-9--3". The words claim no more than that: at its own place a measured
@@ -921,7 +929,8 @@ About a kind:
   about a post keeps them and cannot make them.
 - A favourite is written on the version of the row that was read, so a mark made while something else changes the
   row is neither lost nor undoes that change. A kind and an exclusion are single writes of their own columns.
-- 240 changes an hour per person. A request from another site is refused first.
+- 240 changes an hour per person. A request from another site is refused, after the switch has been asked: to an
+  account the feature is off for the route answers "Not found." whatever else is wrong with the request.
 - What comes back is the video as the profile shows it, with nothing of cost, owners, fingerprints or versions.
 
 Not done here: a customer cannot yet add a video of their own or a reference (uploads), or remove a row.
@@ -997,7 +1006,9 @@ made it, is Phase 2's own.
   pattern's answer. Anything else that was already the customer's keeps where it came from. A rejection stays a
   rejection. A preference that belongs to one project is not changed here.
 - **Every decision is a person's.** A caller that names no one is refused.
-- 120 decisions an hour per person. A request from another site is refused first. A request that names a brand,
+- 120 decisions an hour per person. A request from another site is refused, after the switch has been asked (an
+  account that is off is answered "Not found." first, on every route here: `confirm`, `preferences`,
+  `preferences/[id]`, `videos/[id]` and `run`). A request that names a brand,
   an owner, a kind, a confidence or any other field is refused, on every one of these routes; confirming the
   profile and taking that back take no fields at all.
 - What a person is told when something cannot be done is one of the store's own fixed sentences, or a rule of the
@@ -1066,9 +1077,33 @@ cut already reads (the customer's from somewhere else, or something SOCIA notice
 place when the profile is confirmed (see "Staged until the profile is confirmed", next). The older requests
 (`add`, and `PATCH` with a name or value) follow the same rule and still have no form.
 
-After the profile is confirmed, what the editor does with a range is what it does with a confirmed finding about
-the same thing: length and pace reach the editing model as guidance and set no editor field. Each preference's
-row on the screen says so.
+**What the editor does with a range, and how a person is told** (the consolidated review of 2026-12-05 found the
+form let a person believe the editor would cut to their numbers). None of the thirteen things has an editor
+setting. A range for any of them is guidance for the editing model once the profile is confirmed, and no cut is
+checked against it. For pace there is more to say: after the model proposes a cut, the editor shortens long
+shots by limits of its own, whatever a preference says (`lib/studioClips/pacing.ts` `applyPacing`): an opening
+shot, a shot with no speech and a shot with speech each have a longest length that depends on the editing style
+and the kind of video. So "the first shot lasts 8 to 10 seconds" is kept and is never what a cut does. For the
+picture's four measures and the loudness nothing in the editor can aim at a number at all.
+
+One sentence says this for each thing (`rangeEffect` in `ownRange.ts`), with the editor's limits read from the
+editor's own tables (`editorLimits.ts`), so the numbers cannot drift from what the editor does. It is shown in
+the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
+and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
+the form says "A range set here is guidance ... under your confirmed editing style"; a finding says "If you say
+this is your style, it is guidance ..." (a finding nobody has answered is read by no cut); a row says "It is
+guidance for the editing model when SOCIA makes a new cut" and leaves the "when" to the row's own standing line,
+since a row can be a preference the customer already had, which a cut reads today. A row that is no longer read
+(set aside under a confirmed profile) does not show it. No sentence says the range tells the model "how your
+videos measure": a range typed by hand was not measured from anybody's videos. It never says "yet": no setting
+is planned in the code.
+
+A length of 0 to 0 seconds describes nothing and is refused, by the form and again by the server (`rangeWords.ts`
+`describesNothing`); 0 stays a real answer for the things where it is one (no cuts in a minute, shots all one
+length, a black picture). The loudness can still be typed up to 5 LUFS: that is the top of the scale the
+measurement itself is kept on (`measurements`), and a hand-typed range is held to the same scale and no other. The
+profile being able to keep a range is not the editor acting on it (Noah: "Do not present a preference as
+supported simply because the profile can store it").
 
 Not verified: no action has been seen to succeed in a browser (the screen was looked at signed out, from a
 fixture, where every request is refused); no test draws the screen. What the screen sends is built by two
@@ -1259,6 +1294,13 @@ read or written.
   cut the editor opened, so if someone else saved the same thing in between, the step runs from their value to
   this person's; (d) a request written by hand could name things, which is a customer's own data about their
   own cut. Nothing reads these rows to decide anything.
+- **Two cases the consolidated review of 2026-12-05 found, both fixed.** Captions switched off by hand were kept
+  as "no words to caption": the editor turns captions off by clearing them and setting an off mark, and the
+  reading looked only at whether captions were there. It now reads on, off, or nothing to caption
+  (`feedback.ts` `captions_shown`), and the test builds the state the editor's own switch makes. And adding a
+  voiceover (by hand or automatically) switches captions on as SOCIA's own step: it now counts as something SOCIA
+  worked out, so a save that carries it sends no list and the change is not put in the person's name. The second
+  is in the editor's file, which no test draws; it was read by eye.
 - **What is compared is a fixed list of fourteen things the editor has a setting for:** the font, the captions'
   font, the text background, the brand colour, the caption style, position, size, highlight colour and the way
   captions come in, whether captions are shown, the transitions (counted by kind), the opening shot, the cut's

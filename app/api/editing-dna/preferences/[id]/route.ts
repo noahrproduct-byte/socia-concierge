@@ -37,10 +37,12 @@ const BAD_REMOVAL = "Send nothing with a removal, or now alone.";
 
 type Allowed = { res: NextResponse } | { who: Extract<DnaRequest, { ok: true }>; id: string };
 async function allowed(req: Request, params: Promise<{ id: string }>): Promise<Allowed> {
-  const crossSite = refuseCrossSite(req);
-  if (crossSite) return { res: crossSite };
+  // The gate first (lib/editingDna/routeGate.ts): to an account the feature is off for, this route does not exist,
+  // whatever else is wrong with the request.
   const who = await dnaRequest(MEMBER);
   if (!who.ok) return { res: who.res };
+  const crossSite = refuseCrossSite(req);
+  if (crossSite) return { res: crossSite };
   const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_decisions", 120, "changing your editing style", who.ctx.ownerId);
   if (limited) return { res: limited };
   const { id } = await params;

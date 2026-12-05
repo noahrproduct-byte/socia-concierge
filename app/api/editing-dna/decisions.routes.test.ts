@@ -69,15 +69,25 @@ beforeEach(() => {
 });
 
 describe("who may decide, the same on every route", () => {
-  it.each(ways)("%s: another site 403 before anyone is looked up; signed out 401; switched off 404 whatever the role; a Member 403; nothing is changed", async (_name, call) => {
-    expect((await call({ "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect(enabled).not.toHaveBeenCalled();
+  it.each(ways)("%s: signed out 401; switched off 404 whatever the role and wherever the request comes from; another site 403 for an account that is on; a Member 403; nothing is changed", async (_name, call) => {
+    const elsewhere = { "sec-fetch-site": "cross-site" };
     state.user = null;
     expect((await call()).status).toBe(401);
+    // The order the gate promises (lib/editingDna/routeGate.ts): signed out is 401 even from another site.
+    expect((await call(elsewhere)).status).toBe(401);
     state.user = { id: "viewer-1" };
     state.on = false;
-    for (const role of ["owner", "admin", "member"] as const) { state.role = role; const res = await call(); expect([role, res.status, await res.json()]).toEqual([role, 404, { error: "Not found." }]); }
+    for (const role of ["owner", "admin", "member"] as const) {
+      state.role = role;
+      // To an account the feature is off for, the route does not exist: the same answer from the app and from another site.
+      for (const headers of [undefined, elsewhere]) { const res = await call(headers); expect([role, res.status, await res.json()]).toEqual([role, 404, { error: "Not found." }]); }
+    }
     state.on = true;
+    // Switched on: a request from another site is refused before the limit is counted and before anything is read or changed.
+    state.role = "owner";
+    expect((await call(elsewhere)).status).toBe(403);
+    expect(perUserLimit).not.toHaveBeenCalled();
+    untouched();
     state.role = "member";
     const res = await call();
     expect(res.status).toBe(403);

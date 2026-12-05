@@ -51,6 +51,8 @@
 .es-range-line { flex: 1 1 100%; margin: 0; }
 /* How a preference stands (still used today, set aside, held): said in the body colour, above its source line. */
 .es-stands { color: var(--ink-2); }
+/* What the editor does with a range: one plain line, kept to a readable width. */
+.es-effect { max-width: 68ch; }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 

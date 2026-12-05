@@ -295,7 +295,7 @@ describe("reading a video's file", () => {
     const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["shortsound.mp4"]), bin });
     if (!r.ok) throw new Error(r.detail);
     expect("silenceShare" in r.data.measurements).toBe(false);
-    expect(r.data.limitations.some((l) => /^The sound that could be read is 0\.\d+ seconds and the video is 4(\.\d+)?, so no share of silence was measured\.$/.test(l))).toBe(true);
+    expect(r.data.limitations.some((l) => /^The sound that could be read is 0\.\d+ seconds and the video is 4(\.\d+)?, so no share of silence and no loudness were measured\.$/.test(l))).toBe(true);
     expect(r.data.limitations).not.toContain(READ_NOTES.soundNotRead);
     // The sound was read: it is short, not unreadable.
     expect([r.data.status, r.data.had, r.data.measurements.cuts]).toEqual(["partial", { footage: true, audio: true }, 1]);
@@ -580,6 +580,56 @@ describe("reading a video's file", () => {
         expect(has(near.measurements, lookKeys)).toBe(5);
         const under = await ok({ extent: { out: Buffer.from(packets(9.4)) }, look: { out: frames(9.4) } });
         expect([has(under.measurements, lookKeys), under.limitations.includes(READ_NOTES.lookPartPicture(9.4, 10))]).toEqual([0, true]);
+      });
+
+      it("the frames have to reach the picture's end, not the file's: a picture that ends half a second early is measured to where it ends", async () => {
+        // The picture ends at 9.5 s of a file that states 10. Frames to 9 s reach that end (the last frame stands for
+        // the half second after it, and the usual half second is allowed from there); against the file's 10 s they would not.
+        const r = await ok({ extent: { out: Buffer.from(packets(9.5)) }, look: { out: frames(9) } });
+        expect([has(r.measurements, lookKeys), r.measurements.lookFrames, r.limitations.includes(READ_NOTES.lookShort)]).toEqual([5, 18, false]);
+        // The same frames against a picture that runs the whole 10 s do not reach its end.
+        const whole = await ok({ look: { out: frames(9) } });
+        expect([has(whole.measurements, lookKeys), whole.limitations.includes(READ_NOTES.lookShort)]).toEqual([0, true]);
+      });
+
+      it("a picture or a sound that runs well past the length the video states is not measured as that video's", async () => {
+        // Thirty seconds of picture in a file that states ten: an average over the thirty is not the look of the ten.
+        seen.length = 0;
+        const past = await ok({ extent: { out: Buffer.from(packets(30)) }, look: { out: frames(30) } });
+        expect([has(past.measurements, lookKeys), past.limitations.includes(MEASURE_LIMITS.look)]).toEqual([0, false]);
+        expect(past.limitations).toContain("The picture runs for 30 seconds and the video states a length of 10, so its brightness and colour were not measured as the video's.");
+        expect(seen.some((a) => a.some((x) => x.includes("signalstats")))).toBe(false);
+        // By no more than an ordinary file's picture and stated length differ, it is the video's picture.
+        const near = await ok({ extent: { out: Buffer.from(packets(10.5)) }, look: { out: frames(10.5) } });
+        expect([has(near.measurements, lookKeys), near.limitations.includes(READ_NOTES.lookPastLength(10.5, 10))]).toEqual([5, false]);
+        const over = await ok({ extent: { out: Buffer.from(packets(10.6)) }, look: { out: frames(10.6) } });
+        expect([has(over.measurements, lookKeys), over.limitations.includes(READ_NOTES.lookPastLength(10.6, 10))]).toEqual([0, true]);
+        // Sound: fifteen seconds read for a video that states ten gives no share of silence and no loudness, and says so.
+        seen.length = 0;
+        const loud = await ok({ listen: { out: tone(15) } });
+        expect(["silenceShare" in loud.measurements, has(loud.measurements, loudKeys), loud.status]).toEqual([false, 0, "partial"]);
+        expect(loud.limitations).toContain("The sound runs past the length the video states (15 seconds were read and the video states 10), so no share of silence and no loudness were measured.");
+        expect(seen.some((a) => a.includes("-af"))).toBe(false);
+        const soundNear = await ok({ listen: { out: tone(10.5) } });
+        expect([soundNear.measurements.silenceShare, has(soundNear.measurements, loudKeys)]).toEqual([0, 2]);
+      });
+
+      it("whenever the sound gives no share of silence because it does not cover the video, the reading says the loudness went with it", async () => {
+        const cases: [string, Parameters<typeof tool>[0], string][] = [
+          ["sound stops short", { listen: { out: tone(3) } }, READ_NOTES.soundShort(3, 10)],
+          ["longer than can be heard at once", { duration: "00:00:30.00", extent: { out: Buffer.from(packets(30)) }, listen: { out: tone(20) } }, READ_NOTES.soundTooLong(20)],
+          ["no stated length", { duration: "N/A" }, READ_NOTES.noLengthForSound],
+        ];
+        for (const [what, o, note] of cases) {
+          seen.length = 0;
+          const r = await ok(o);
+          expect([what, "silenceShare" in r.measurements, has(r.measurements, loudKeys), r.limitations.includes(note)]).toEqual([what, false, 0, true]);
+          // The one note names both things that were not measured, and the loudness pass was not run.
+          expect(note, what).toMatch(/so no share of silence and no loudness were measured\.$/);
+          expect(seen.some((a) => a.includes("-af")), what).toBe(false);
+          // No other note says the loudness "could not be measured" as if it had been tried.
+          expect(r.limitations.includes(READ_NOTES.loudNotRead), what).toBe(false);
+        }
       });
 
       it("a video that does not state its length has no look: nothing says a measurement of its picture covers it", async () => {
