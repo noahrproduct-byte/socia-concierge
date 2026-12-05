@@ -113,7 +113,7 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
             autofill never trips it. */}
         <div className="wl-trap" aria-hidden>
           <label htmlFor={`${id}-hp`}>Leave this empty</label>
-          <input id={`${id}-hp`} name="hp_field" type="text" tabIndex={-1} autoComplete="new-password" data-1p-ignore data-lpignore="true" />
+          <input id={`${id}-hp`} name="hp_field" type="text" tabIndex={-1} autoComplete="off" data-1p-ignore data-lpignore="true" />
         </div>
         <button className="wl-btn" type="submit" disabled={busy} aria-busy={busy || undefined}>
           {busy ? <><Loader2 className="s-spin" size={16} aria-hidden /> Joining</> : <>Join the waitlist <ArrowRight size={16} aria-hidden /></>}

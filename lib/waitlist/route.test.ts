@@ -104,6 +104,7 @@ describe("POST /api/waitlist", () => {
     expect((await post({ email: "a@example.com" }, null)).status).toBe(403);
     expect((await post({ email: "a@example.com" }, null, "https://evil.example")).status).toBe(403);
     expect((await post({ email: "a@example.com" }, null, "http://localhost")).status).toBe(200);
+    expect(store.rows).toHaveLength(1);
     store.rows = [];
     expect(store.rows).toHaveLength(0);
   });

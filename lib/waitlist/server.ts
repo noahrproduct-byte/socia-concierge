@@ -36,7 +36,7 @@ export type WaitlistRow = { email: string; source: string | null; created_at: st
 /** ready: the table exists; failed: it couldn't be read in full (never show a partial list as the whole). */
 export async function listWaitlist(): Promise<{ rows: WaitlistRow[]; ready: boolean; failed: boolean }> {
   const svc = createServiceClient();
-  if (!svc) return { rows: [], ready: false, failed: true };
+  if (!svc) return { rows: [], ready: true, failed: true };
   const rows: WaitlistRow[] = [];
   for (let from = 0; from < 100_000; from += 1000) {
     const { data, error } = await svc.from("waitlist_signups").select("email, source, created_at, confirmation_sent_at").order("created_at", { ascending: false }).range(from, from + 999);
@@ -44,7 +44,8 @@ export async function listWaitlist(): Promise<{ rows: WaitlistRow[]; ready: bool
     rows.push(...((data ?? []) as WaitlistRow[]));
     if ((data ?? []).length < 1000) break;
   }
-  return { rows, ready: true, failed: false };
+  // Past the paging ceiling the list would be partial: say so rather than show it as the whole.
+  return rows.length >= 100_000 ? { rows: [], ready: true, failed: true } : { rows, ready: true, failed: false };
 }
 
 const cell = (v: string | null) => {
