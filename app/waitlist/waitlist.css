@@ -1,0 +1,147 @@
+/* ============================================================================
+   The public waitlist page (app/waitlist). It uses the homepage's visual
+   system (components/home/home.css): the same warm off-white canvas, quiet
+   ink and grey Inter, Instrument Sans headlines with an Instrument Serif
+   italic phrase, an ink-filled button and hairline borders, with cobalt
+   rationed to focus. Its own small stylesheet, scoped to .wl, so a visitor
+   from Instagram or TikTok on a phone loads only this page's rules.
+   Light only, like the rest of the public site.
+   ========================================================================= */
+
+.wl {
+  --wl-canvas: #f7f6f3;
+  --wl-card: #ffffff;
+  --wl-ink: #17191d;
+  --wl-ash: #5f646c;
+  --wl-smoke: #6b7078;
+  --wl-border: #e2e1dd;
+  --wl-rule: #ebeae6;
+  --wl-fill: #17191d;
+  --wl-fill-hover: #33363c;
+  --wl-on-fill: #ffffff;
+  --wl-accent: #2a62f5;
+  --wl-ring: rgba(42, 98, 245, 0.25);
+  --wl-ok: #1d7a46;
+  --wl-ok-tint: #e7f4ec;
+  --wl-error: #b42318;
+
+  --wl-font: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --wl-head: var(--font-instrument-sans), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --wl-display: var(--font-instrument-serif), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+
+  --wl-max: 1120px;
+  --wl-pad: clamp(16px, 4vw, 40px);
+  --wl-window:
+    #e2e1dd 0px 0px 0px 1px,
+    rgba(23, 25, 29, 0.1) 0px 30px 50px 0px,
+    rgba(42, 98, 245, 0.06) 0px 4px 24px 0px;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--wl-canvas);
+  color: var(--wl-ash);
+  font-family: var(--wl-font);
+  font-size: 16px;
+  line-height: 1.5;
+  font-feature-settings: "calt", "kern", "liga", "ss03";
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+html:has(.wl) { background: #f7f6f3; }
+.wl *, .wl *::before, .wl *::after { box-sizing: border-box; }
+.wl img { display: block; max-width: 100%; height: auto; }
+.wl a { color: inherit; }
+.wl :focus-visible { outline: 2px solid var(--wl-accent); outline-offset: 3px; border-radius: 8px; }
+.wl main { flex: 1; }
+
+.wl-wrap { width: 100%; max-width: var(--wl-max); margin-inline: auto; padding-inline: var(--wl-pad); }
+.wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Top bar: the mark, and a way in for people who already have an account. */
+.wl-top { display: flex; align-items: center; justify-content: space-between; padding-block: 20px; }
+.wl-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 15px; color: var(--wl-ink); letter-spacing: 0.01em; }
+.wl-mark { border-radius: 7px; }
+.wl-login { font-size: 14px; font-weight: 500; color: var(--wl-ash); text-decoration: none; padding: 8px 4px; }
+.wl-login:hover { color: var(--wl-ink); }
+
+/* Type */
+.wl-h1, .wl-h2 { font-family: var(--wl-head); font-weight: 600; color: var(--wl-ink); margin: 0; text-wrap: balance; }
+.wl-h1 { font-size: clamp(40px, 6.4vw, 76px); line-height: 1.02; letter-spacing: -0.035em; max-width: 15ch; margin-inline: auto; }
+.wl-h2 { font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.03em; }
+.wl-h1 em, .wl-h2 em { font-family: var(--wl-display); font-weight: 400; font-style: italic; letter-spacing: -0.01em; font-size: 1.08em; }
+.wl-h1 em { display: block; }
+.wl-h3 { font-family: var(--wl-head); font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--wl-ink); margin: 0; }
+.wl-lead { font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; color: var(--wl-ash); max-width: 46ch; margin: 22px auto 0; text-wrap: pretty; }
+.wl-sub { font-size: 17px; line-height: 1.5; color: var(--wl-ash); max-width: 52ch; margin: 14px 0 0; text-wrap: pretty; }
+
+/* Hero */
+.wl-hero { text-align: center; padding-block: clamp(40px, 9vw, 104px) clamp(36px, 5vw, 56px); }
+.wl-hero .wl-form { margin-inline: auto; }
+
+/* The form: one field and one button, side by side; stacked on a phone. */
+.wl-form { width: 100%; max-width: 480px; margin-top: 32px; text-align: left; }
+.wl-field { display: flex; gap: 8px; padding: 6px; background: var(--wl-card); border: 1px solid var(--wl-border); border-radius: 14px; box-shadow: rgba(23, 25, 29, 0.04) 0px 1px 2px 0px; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.wl-field:focus-within { border-color: var(--wl-accent); box-shadow: 0 0 0 4px var(--wl-ring); }
+.wl-input { flex: 1; min-width: 0; height: 48px; padding: 0 12px; border: 0; background: transparent; font: inherit; font-size: 16px; color: var(--wl-ink); outline: none; }
+.wl-input::placeholder { color: #8a8e95; }
+.wl .wl-input:focus-visible { outline: none; }
+.wl-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--wl-fill); color: var(--wl-on-fill); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease; }
+.wl-btn:hover:not(:disabled) { background: var(--wl-fill-hover); }
+.wl-btn:disabled { cursor: progress; opacity: 0.85; }
+.wl-btn svg { flex: none; }
+.wl-msg { min-height: 1.5em; margin: 10px 2px 0; font-size: 14px; color: var(--wl-smoke); }
+.wl-msg.is-error { color: var(--wl-error); }
+.wl-field:has(.wl-input[aria-invalid="true"]) { border-color: var(--wl-error); }
+.wl-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+/* The confirmation that replaces the form. */
+.wl-done { display: flex; gap: 14px; align-items: flex-start; width: 100%; max-width: 480px; margin-top: 32px; padding: 18px 20px; text-align: left; background: var(--wl-card); border: 1px solid var(--wl-border); border-radius: 14px; }
+.wl-hero .wl-done { margin-inline: auto; }
+.wl-done-tick { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--wl-ok-tint); color: var(--wl-ok); }
+.wl-done-title { margin: 2px 0 0; font-family: var(--wl-head); font-size: 18px; font-weight: 600; color: var(--wl-ink); }
+.wl-done-title:focus { outline: none; }
+.wl-done-body { margin: 4px 0 0; font-size: 15px; color: var(--wl-ash); overflow-wrap: anywhere; }
+.wl-done-body b { font-weight: 600; color: var(--wl-ink); }
+
+/* The product */
+.wl-shot { margin-block: 0; }
+.wl-shot-frame { border-radius: 16px; overflow: hidden; background: var(--wl-card); box-shadow: var(--wl-window); }
+.wl-caption { margin-top: 14px; font-size: 13px; color: var(--wl-smoke); text-align: center; }
+
+/* What it does: four plain columns divided by a hairline, no cards. */
+.wl-does { padding-block: clamp(72px, 10vw, 128px) 0; }
+.wl-list { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+.wl-item { padding-top: 22px; border-top: 1px solid var(--wl-border); }
+.wl-item p { margin: 10px 0 0; font-size: 15px; line-height: 1.55; }
+.wl-icon { color: var(--wl-ink); margin-bottom: 16px; }
+.wl-item .wl-gain { margin-top: 12px; color: var(--wl-ink); font-weight: 500; }
+
+/* The second chance to join, at the end. */
+.wl-end { padding-block: clamp(80px, 11vw, 136px); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.wl-end .wl-sub { margin-inline: auto; }
+
+.wl-foot { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding-block: 28px 36px; border-top: 1px solid var(--wl-rule); font-size: 13px; color: var(--wl-smoke); }
+.wl-foot nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.wl-foot a { text-decoration: none; padding-block: 4px; }
+.wl-foot a:hover { color: var(--wl-ink); text-decoration: underline; }
+
+@media (max-width: 960px) {
+  .wl-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 28px; }
+}
+@media (max-width: 560px) {
+  .wl-top { padding-block: 14px; }
+  .wl-hero { padding-block: 36px 32px; }
+  .wl-h1 em { margin-top: 2px; }
+  .wl-field { flex-direction: column; padding: 6px; }
+  .wl-input { height: 50px; }
+  .wl-btn { width: 100%; height: 50px; }
+  .wl-shot { padding-inline: 12px; }
+  .wl-shot-frame { border-radius: 12px; }
+  .wl-list { grid-template-columns: 1fr; gap: 32px; margin-top: 36px; }
+  .wl-foot { flex-direction: column; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-field, .wl-btn { transition: none; }
+}
