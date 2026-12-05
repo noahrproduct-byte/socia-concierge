@@ -1081,35 +1081,47 @@ place when the profile is confirmed (see "Staged until the profile is confirmed"
 form let a person believe the editor would cut to their numbers). None of the thirteen things has an editor
 setting. A range for any of them is guidance for the editing model once the profile is confirmed, and no cut is
 checked against it. For length and pace there is more to say, because after the model proposes a cut the editor
-acts on it whatever a preference says (`lib/studioClips/server.ts` `paced`: house style, then pacing):
+reshapes it whatever a preference says. A cut SOCIA makes passes through several steps
+(`lib/studioClips/server.ts`: `shaped` and `paced`, `edlWithFloor`, and for a cut made from a brief `fillCut`
+and `finishCut`):
 
-- a shot with no speech is left at most 5 seconds, and a shot with speech at most 10; two kinds of video have
-  an allowance of their own (a one-take skit 12 seconds either way, a matched before and after 9 with no
-  speech). The opening shot is held to the same numbers and to at least 1 second. The editing style changes
-  none of them (`lib/studioClips/pacing.ts` `applyPacing`);
-- a one-take skit cut from one clip is kept as one shot, however many cuts were proposed;
-- a cut that has a kind and was made without the person's own prompt, reference or voiceover is trimmed, when
-  it runs longer, to its kind's usual length, which tops out between 12 and 125 seconds
-  (`lib/studioClips/houseStyle.ts`).
+- the house style (`houseStyle.ts`) joins a one-take skit's pieces into one shot where they follow on in one
+  clip, and trims a cut that has a kind and was made without the person's own prompt, reference or voiceover to
+  its kind's usual length;
+- the pacing pass (`pacing.ts` `applyPacing`) shortens shots that drag. Its own limits are 5 seconds for a shot
+  with no speech and 10 for one with speech (12 either way for a one-take skit, 9 with no speech for a matched
+  before and after), stopping at the end of a word or at a pause, which can be a little later; the editing style
+  changes none of them;
+- pieces of one continuous take are joined back into one shot (`teach.ts` `joinContinuous`);
+- a cut that comes out very short is asked for again, longer (`edlWithFloor`), and a cut made from a brief is
+  filled out: a clip that was left out is added, and shots run on into their clips, which takes a shot past the
+  pacing pass's limit (`reference.ts` `fillCut`).
 
-So "the first shot lasts 8 to 10 seconds" is kept, and a cut whose first shot has nobody speaking in it still
-comes out at 5 seconds or less (12 for a one-take skit, 9 for a before and after). For the picture's four
-measures and the loudness nothing in the editor can aim at a number at all.
+So no final number can be promised for a shot or for a cut, and none is. **Two earlier versions of the sentence
+did promise one, and both were wrong.** The first named limits read from the editing styles' own pacing tables
+("an opening shot at most 3 to 6 seconds, depending on the editing style"), which the pacing pass does not use;
+the first review of this fix found that by running the pass. The second named the pass's own limits as "at
+most"; the second review found those false for real cuts by running the steps that come after the pass (a first
+shot paced to 5 seconds and then filled to 7.5), and found two more claims that were not always so (a one-take
+skit is one shot only when its pieces follow on; a short cut is lengthened, which the sentence about length did
+not say).
 
-One sentence says this for each thing (`rangeEffect` and `EDITOR_ACTS` in `ownRange.ts`), with the numbers from
-`editorLimits.ts`. **The first version of those numbers was wrong:** it read them from the editing styles' own
-pacing tables ("an opening shot at most 3 to 6 seconds, depending on the editing style"), which the pacing pass
-does not use for its longest lengths, and its test checked the same tables. The first review of the fix found
-that by running the pass. The numbers are now the pass's own rule, and `editorLimits.test.ts` holds them to the
-editor by running `applyPacing` on a cut for every editing style and every kind of video, with and without
-speech, for the opening shot and a later one, and `applyHouseStyle` for every kind. The sentence is shown in
-the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
+What a person is told now (`EDITOR_ACTS` in `ownRange.ts`) is what the editor does and what follows for them:
+for the measures of pace, "the editor then shapes the cut by rules of its own: it shortens shots that drag,
+joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut.
+So a cut can come out outside these numbers."; for length, that it can fill out a short cut with more of the
+person's footage and trims a long one to its kind's usual length when they gave no prompt, reference or
+voiceover. `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
+the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
 the form says "A range set here is guidance ... under your confirmed editing style"; a finding says "If you say
 this is your style, it is guidance ..." (a finding nobody has answered is read by no cut); a row says "It is
 guidance for the editing model when SOCIA makes a new cut" and leaves the "when" to the row's own standing line,
 since a row can be a preference the customer already had, which a cut reads today; a finding the customer has
-already said is their style says it as a fact ("It is guidance ... under your confirmed editing style"). A row
+already said is their style says it as a fact ("It is guidance ... under your confirmed editing style"), and a
+finding they cannot say yes to (a preference of their own stands in the way) says "A range for this is guidance
+...", with nothing about what saying yes would do. A row
 that is no longer read (set aside under a confirmed profile) does not show it. Nor does a row the sentence would
 be false for: a rejection (the model is told to avoid it), a preference for some kinds of video or platforms
 (no cut reads it today), one project's instruction, or SOCIA's own note. Each of those keeps the line it had

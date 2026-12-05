@@ -274,14 +274,13 @@ Everything Phase 3 can find so far (length and pace, and with part 12b how the p
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
 the customer types by hand for any of the thirteen things. For length and pace there is one thing more, and
-the screen says it in the open with the editor's own numbers: after the model proposes a cut the editor
-shortens long shots by limits of its own (a shot with no speech to at most 5 seconds, one with speech to 10;
-12 and 9 in two kinds of video; `lib/studioClips/pacing.ts`), keeps a one-take skit as one shot, and trims a
-cut made without the person's own brief to its kind's usual length (`lib/studioClips/houseStyle.ts`), whatever
-a preference says. So a preferred first shot of 8 to 10 seconds is kept, and a first shot with nobody speaking
-in it still comes out at 5 seconds or less in most kinds of video. Those numbers are held to the editor by a
-test that runs its two passes (`lib/editingDna/editorLimits.test.ts`); a first version read them from the
-wrong table and was caught in review.
+the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of its own,
+whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out a short
+cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can come out
+outside the range. No number is promised. Two earlier versions of that sentence did name the editor's limits and
+both were found false in review: the first read the wrong table, the second was true of the pacing pass and not
+of the finished cut. A test now shows the editor doing each thing the sentence names by running its own
+functions (`lib/editingDna/editorLimits.test.ts`); it does not run a whole build, which needs the model.
 
 The structured mark for each path (`lib/editingDna/support.ts`) was corrected in two places after the
 consolidated review. The caption background and the caption position are marked as set **in part**, with what
@@ -370,8 +369,12 @@ Not done: a security review by a person; any check on production.
   Noah's call; the old behaviour is one line to put back. One difference from before #469 remains and is
   intended: the account's own look is read fresh after a save, so after removing a sheet, choosing "My style"
   by hand moves the direction controls to the account's own look, as it does when the panel first opens. Before
-  #469 a save left that look unread, and "My style" then moved nothing. The panel is not drawn by any test and
-  was not opened in a browser for this.
+  #469 a save left that look unread, and "My style" then moved nothing. A second difference, found by the second
+  review of this fix: the panel's sentence after a sheet is removed. Before #469 it then said "SOCIA reads your
+  Reels and your competitors' to learn your style. Until then it uses its own.", because the account's own look
+  was left unread; now the look is read again and the panel says the account's own style is on, read from its
+  Reels, which is what a cut then uses. The sentence is true now and was not then, but it is a change a customer
+  can see. The panel is not drawn by any test and was not opened in a browser for this.
 - Nothing on the screen changes a cut before the profile is confirmed, unless the customer asks for their own
   preference to be removed or changed now and agrees to a sentence that says what that does (section 13).
 - #461 is on main, which is what production is built from (the build that followed the merge was still running

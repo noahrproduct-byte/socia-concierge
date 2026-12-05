@@ -512,6 +512,9 @@ describe("a range the customer sets or changes by hand", () => {
     expect(v.preferences.find((x) => x.id === before.id)!.range).toEqual({ path: "pacing.durationSec", min: 18, max: 30 });
     expect(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes(before.name) });
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toEqual({ name: before.name, blocksYes: true, blocksNo: false });
+    // Under such a finding nothing is said about what saying yes would do: the sentence about the editor is about a range for this thing.
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+    expect(v.patterns.all.filter((x) => !x.own?.blocksYes && !(x.answer?.matches && x.answer.standing === "stated")).every((x) => x.effect.startsWith("If you say this is your style, it "))).toBe(true);
     const h = await listHistory(svc, "preferences", before.id, ranges());
     expect(h.ok && h.data.at(-1)).toMatchObject({ change: "update", reason: DECISION_SOURCE.changed, changedBy: U.B });
     // The same numbers again are not a change; numbers the schema has no room for are refused with its limits.

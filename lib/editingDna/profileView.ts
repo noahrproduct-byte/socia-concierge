@@ -187,7 +187,7 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
 const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
   ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own: preferences ? ownAt(p, preferences) : null,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
-  effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : "finding"),
+  effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : preferences && ownAt(p, preferences)?.blocksYes ? "blocked" : "finding"),
 });
 
 /**
