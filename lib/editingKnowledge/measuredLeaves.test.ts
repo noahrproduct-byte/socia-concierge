@@ -33,7 +33,7 @@ describe("a measured leaf in the block for the editing model", () => {
   it("says what the number is and what does not check it, after the range", async () => {
     const warm = pref(WS_A, { ...stated, category: "color", name: "TEST the picture's colour balance (below 0 is cooler, above 0 is warmer)", value: { color: { pictureWarmth: { min: -9, max: -3 } } } });
     const lines = await linesFor([warm]);
-    expect(lines.find((l) => l.includes("color.pictureWarmth"))).toContain(`color.pictureWarmth -9 to -3 (scale: below 0 is cooler; ${PICTURE})`);
+    expect(lines.find((l) => l.includes("color.pictureWarmth"))).toContain(`color.pictureWarmth -9 to -3 (below 0 is cooler; ${PICTURE})`);
     expect(lines.join("\n")).not.toMatch(/-\d+(\.\d+)?--\d/);
     // No other leaf gains a word.
     const pace = await linesFor([pref(WS_A, { ...stated, category: "pacing", name: "TEST pace", value: { pacing: { cutsPerMin: { min: 20, max: 30 } } } })]);
@@ -46,11 +46,13 @@ describe("a measured leaf in the block for the editing model", () => {
     for (const [path, m] of Object.entries(MEASURED_LEAVES)) {
       expect(m.gloss, path).not.toMatch(/other preferences/);
       expect(m.gloss.endsWith(m.beside.length ? PICTURE : ON_A_CUT), path).toBe(true);
-      expect(m.gloss.startsWith("scale: "), path).toBe(true);
+      // The scale, said plainly: never "measured" (a range typed by hand sits at the same place), and no label of
+      // its own in front, which read as two colons in a row where the leaf is named ("pictureBrightness: scale: 0 black").
+      expect(m.gloss, path).not.toMatch(/measured|^scale|: /);
       // A range typed by hand sits at the same place as a measured one, so the words name the scale and do not say SOCIA measured it.
       expect(m.gloss, path).not.toMatch(/measured/);
     }
-    expect(MEASURED_LEAVES["audio.loudnessLufs"].gloss).toBe(`scale: LUFS, nearer 0 louder; ${ON_A_CUT}`);
+    expect(MEASURED_LEAVES["audio.loudnessLufs"].gloss).toBe(`in LUFS, nearer 0 louder; ${ON_A_CUT}`);
   });
 
   it("says the same where two sources speak to one measured leaf and the block names the one that won", async () => {
@@ -59,7 +61,7 @@ describe("a measured leaf in the block for the editing model", () => {
     const decided = (await linesFor([mine, noticed])).filter((l) => l.startsWith("- color.pictureWarmth: "));
     expect(decided).toHaveLength(1);
     // The line says it won over another source, and its words do not deny that it was compared with one.
-    expect(decided[0]).toContain(`- color.pictureWarmth: -9 to -3 (scale: below 0 is cooler; ${PICTURE}), by confirmed preference`);
+    expect(decided[0]).toContain(`- color.pictureWarmth: -9 to -3 (below 0 is cooler; ${PICTURE}), by confirmed preference`);
     expect(decided[0]).toContain("over 1 other source");
   });
 
@@ -84,9 +86,9 @@ describe("a measured leaf in the block for the editing model", () => {
     const many = pref(WS_A, { ...stated, category: "color", name: "TEST a whole look", value: { color: { grade: "TEST warm film", pictureBrightness: { min: 40, max: 60 }, pictureWarmth: { min: -9, max: -3 } } } });
     const block = await blockFor([many]);
     const line = block.text.split("\n").find((l) => l.includes("color.grade"))!;
-    expect(line).toContain('color.grade "TEST warm film"; color.pictureBrightness 40-60; color.pictureWarmth -9 to -3 (pictureBrightness: scale: 0 black');
+    expect(line).toContain('color.grade "TEST warm film"; color.pictureBrightness 40-60; color.pictureWarmth -9 to -3 (pictureBrightness: 0 black');
     // Its whole text, which the record keeps, has both explanations.
-    const whole = [line, ...block.shortened.map((s) => s.whole)].find((t) => t.includes("pictureWarmth: scale"))!;
-    expect(whole).toContain(`(pictureBrightness: scale: 0 black to 100 white; ${PICTURE}; pictureWarmth: scale: below 0 is cooler; ${PICTURE})`);
+    const whole = [line, ...block.shortened.map((s) => s.whole)].find((t) => t.includes("pictureWarmth: below 0"))!;
+    expect(whole).toContain(`(pictureBrightness: 0 black to 100 white; ${PICTURE}; pictureWarmth: below 0 is cooler; ${PICTURE})`);
   });
 });

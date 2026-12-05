@@ -3,15 +3,13 @@ import { describe, expect, it } from "vitest";
 import { styleSpec } from "@/lib/editingKnowledge/style";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
 import { DECISION_SOURCE } from "./answers";
-import { PACING } from "@/lib/studioClips/pacing";
-import { EDIT_STYLES } from "@/lib/studioClips/profiles";
 import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
 import { editorPaceLimits } from "./editorLimits";
-import { EFFECT, RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeEffect, rangeIn, rangeThings, rangeValue } from "./ownRange";
+import { EDITOR_ACTS, EFFECT, RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeEffect, rangeIn, rangeThings, rangeValue } from "./ownRange";
 import { MEASURES } from "./patterns";
 import { preferenceView } from "./profileView";
 import { addRangeBody, changeRangeBody, rangeHint, readRange } from "./rangeWords";
-import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, unitOf } from "./words";
+import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, supportWords, unitOf } from "./words";
 
 describe("a range the customer sets by hand", () => {
   it("is built from one of SOCIA's measures and two numbers, at that measure's own place, named as the form lists it", () => {
@@ -98,6 +96,24 @@ describe("which preferences have numbers the screen can change", () => {
     expect(changeableRange(made({ value: { pacing: { durationSec: { min: 15, max: 25 }, rhythm: "fast" } } }))).toBeNull();
     // As a person is shown it: for one that is still part of the brand, not for one that was removed.
     expect(preferenceView(made()).range).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    // The sentence about what the editor does with a range is a sentence about something the customer wants, for
+    // every video of the brand. It is given for exactly that, and for no holder it would be false for.
+    expect(preferenceView(made()).effect).toBe(rangeEffect("pacing.durationSec", "row"));
+    expect(preferenceView(made({ source: "TEST customer instruction" })).effect).toBe(rangeEffect("pacing.durationSec", "row"));
+    for (const [what, over] of [
+      ["a rejection: the model is told to avoid it", { kind: "rejected", source: DECISION_SOURCE.rejected }],
+      ["for some kinds of video: no cut reads it today", { formats: ["educational"] }],
+      ["for some platforms", { platforms: ["tiktok"] }],
+      ["one project's", { kind: "temporary", projectId: "00000000-0000-4000-8000-00000000aaaa" }],
+      ["something SOCIA noticed", { kind: "observed", confidence: "medium" }],
+      ["something SOCIA inferred", { kind: "inferred", confidence: "low" }],
+    ] as const) {
+      const v = preferenceView(made(over as never));
+      expect([what, v.effect]).toEqual([what, null]);
+      // Each keeps the line it had, which the screen shows where there is no such sentence.
+      expect(v.support.length, what).toBeGreaterThan(0);
+    }
+    expect(supportWords(preferenceView(made({ kind: "rejected", source: DECISION_SOURCE.rejected })).support[0], "rejected")).toBe("SOCIA is told to avoid this when it makes a new cut this applies to. Nothing is set from it.");
     expect(preferenceView({ ...made(), status: "deprecated" }).range).toBeNull();
   });
 });
@@ -169,16 +185,6 @@ describe("the ends of what a measure can hold", () => {
 });
 
 describe("what a person is told the editor does with a range, before they set one", () => {
-  it("the editor's own limits on shot lengths are read from the editor's tables, not written down a second time", () => {
-    const l = editorPaceLimits();
-    const styles = Object.values(EDIT_STYLES).map((x) => x.pacing);
-    expect(l.opener).toEqual([Math.min(...styles.map((x) => x.openerMaxSec)), Math.max(...styles.map((x) => x.openerMaxSec))]);
-    expect(l.speech).toEqual([Math.min(...styles.map((x) => x.speechMaxSec)), Math.max(...styles.map((x) => x.speechMaxSec))]);
-    // The longest a silent shot is ever left is a kind of video's own allowance (a one-take), above any editing style's.
-    expect(l.silent).toEqual([Math.min(...styles.map((x) => x.silentMaxSec)), Math.max(...Object.values(PACING.genreSilentMaxSec))]);
-    for (const [lo, hi] of [l.opener, l.silent, l.speech]) { expect(lo).toBeGreaterThan(0); expect(hi).toBeGreaterThanOrEqual(lo); }
-  });
-
   it("every thing a range can be set for says the same true thing: guidance for the editing model, no editor setting, no check", () => {
     const things = rangeThings();
     expect(things).toHaveLength(MEASURES.length);
@@ -190,13 +196,14 @@ describe("what a person is told the editor does with a range, before they set on
       expect(t.effect, t.path).not.toMatch(/\byet\b|\bwill\b|applies it|sets it|follows it|supported/i);
       expect(t.effect, t.path).not.toMatch(/—|–|undefined|NaN/);
     }
-    expect(rangeEffect("pacing.durationSec", "form")).toBe(EFFECT.guidance("form"));
     expect(rangeEffect("captions.style", "form")).toBe("");
   });
 
   it("the sentence fits where it is said: the form and a finding say when a cut reads it, a row leaves that to its standing line", () => {
     for (const m of MEASURES) {
-      const [form, finding, row] = (["form", "finding", "row"] as const).map((at) => rangeEffect(m.path, at));
+      const [form, finding, row, answered] = (["form", "finding", "row", "answered"] as const).map((at) => rangeEffect(m.path, at));
+      // A finding the customer has said is their style: a fact, no longer an "if".
+      expect(answered, m.path).toMatch(/^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
       // Made in My Editing Style, so read only under the confirmed editing style; and a finding only once it is answered.
       expect(form, m.path).toMatch(/^A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
       expect(finding, m.path).toMatch(/^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
@@ -205,20 +212,23 @@ describe("what a person is told the editor does with a range, before they set on
       expect(row, m.path).not.toMatch(/confirm/);
       // What follows the first sentence is the same wherever it is said.
       const rest = (s: string) => s.slice(s.indexOf(". ") + 2);
-      expect([rest(finding), rest(row)], m.path).toEqual([rest(form), rest(form)]);
+      expect([rest(finding), rest(row), rest(answered)], m.path).toEqual([rest(form), rest(form), rest(form)]);
       // A hand-typed range was not measured from anybody's videos, and no sentence says it was.
       for (const s of [form, finding, row]) expect(s, m.path).not.toMatch(/how your videos measure/);
     }
   });
 
-  it("a range about shots says the editor's own limits hold whatever is set, with the editor's numbers", () => {
+  it("length and every measure of pace say what the editor does whatever is set, with the editor's numbers (./editorLimits.test.ts holds them to the editor)", () => {
     const l = editorPaceLimits();
-    expect(rangeEffect("pacing.openingShotSec", "row")).toBe(`${EFFECT.guidance("row")} Whatever the numbers are, the editor leaves an opening shot at most ${l.opener[0]} to ${l.opener[1]} seconds long, depending on the editing style.`);
-    const shots = `${EFFECT.guidance("finding")} Whatever the numbers are, the editor shortens long shots by its own limits: a shot with no speech to at most ${l.silent[0]} to ${l.silent[1]} seconds and a shot with speech to at most ${l.speech[0]} to ${l.speech[1]}, depending on the editing style and the kind of video.`;
-    for (const path of ["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"]) expect(rangeEffect(path, "finding"), path).toBe(shots);
-    // The case the review found: 8 to 10 seconds for the first shot is kept, and the person was told what happens to it.
+    expect(rangeEffect("pacing.openingShotSec", "row")).toBe(`${EFFECT.guidance("row")} ${EDITOR_ACTS.opener(l)}`);
+    expect(rangeEffect("pacing.durationSec", "form")).toBe(`${EFFECT.guidance("form")} ${EDITOR_ACTS.length(l)}`);
+    for (const path of ["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"]) expect(rangeEffect(path, "finding"), path).toBe(`${EFFECT.guidance("finding")} ${EDITOR_ACTS.shots(l)}`);
+    // Every measure of pace or length has such a sentence: none is left with the bare one.
+    for (const m of MEASURES.filter((x) => x.path.startsWith("pacing."))) expect(rangeEffect(m.path, "form"), m.path).toMatch(/Whatever the numbers are, /);
+    // The case the first review found: 8 to 10 seconds for the first shot is kept, and the person is told what
+    // happens to it. With nobody speaking in it the editor leaves it at most 5 seconds (12 in two kinds of video).
     expect(rangeValue("pacing.openingShotSec", 8, 10).ok).toBe(true);
-    expect(l.opener[1]).toBeLessThan(8);
+    expect(l.openerSilent[0]).toBeLessThan(8);
     // The five measured things have no such limits and no setting at all.
     for (const path of Object.keys(MEASURED_LEAVES)) expect(rangeEffect(path, "form"), path).toBe(EFFECT.measured("form"));
   });

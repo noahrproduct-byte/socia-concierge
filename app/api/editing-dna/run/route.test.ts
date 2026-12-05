@@ -163,4 +163,16 @@ describe("a request from another site", () => {
     expect(res.status).toBe(403);
     expect(startBrandRun).not.toHaveBeenCalled();
   });
+
+  it("to an account that is off the route does not exist, from another site as from the app: the switch is asked first", async () => {
+    state.on = false;
+    for (const headers of [undefined, { "sec-fetch-site": "cross-site" }]) {
+      const res = await post(headers);
+      expect([res.status, await res.json()]).toEqual([404, { error: "Not found." }]);
+    }
+    // Signed out is 401 from anywhere, as on every route of the app.
+    state.user = null;
+    expect((await post({ "sec-fetch-site": "cross-site" })).status).toBe(401);
+    expect(startBrandRun).not.toHaveBeenCalled();
+  });
 });

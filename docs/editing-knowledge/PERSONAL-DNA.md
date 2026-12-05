@@ -1080,21 +1080,40 @@ place when the profile is confirmed (see "Staged until the profile is confirmed"
 **What the editor does with a range, and how a person is told** (the consolidated review of 2026-12-05 found the
 form let a person believe the editor would cut to their numbers). None of the thirteen things has an editor
 setting. A range for any of them is guidance for the editing model once the profile is confirmed, and no cut is
-checked against it. For pace there is more to say: after the model proposes a cut, the editor shortens long
-shots by limits of its own, whatever a preference says (`lib/studioClips/pacing.ts` `applyPacing`): an opening
-shot, a shot with no speech and a shot with speech each have a longest length that depends on the editing style
-and the kind of video. So "the first shot lasts 8 to 10 seconds" is kept and is never what a cut does. For the
-picture's four measures and the loudness nothing in the editor can aim at a number at all.
+checked against it. For length and pace there is more to say, because after the model proposes a cut the editor
+acts on it whatever a preference says (`lib/studioClips/server.ts` `paced`: house style, then pacing):
 
-One sentence says this for each thing (`rangeEffect` in `ownRange.ts`), with the editor's limits read from the
-editor's own tables (`editorLimits.ts`), so the numbers cannot drift from what the editor does. It is shown in
+- a shot with no speech is left at most 5 seconds, and a shot with speech at most 10; two kinds of video have
+  an allowance of their own (a one-take skit 12 seconds either way, a matched before and after 9 with no
+  speech). The opening shot is held to the same numbers and to at least 1 second. The editing style changes
+  none of them (`lib/studioClips/pacing.ts` `applyPacing`);
+- a one-take skit cut from one clip is kept as one shot, however many cuts were proposed;
+- a cut that has a kind and was made without the person's own prompt, reference or voiceover is trimmed, when
+  it runs longer, to its kind's usual length, which tops out between 12 and 125 seconds
+  (`lib/studioClips/houseStyle.ts`).
+
+So "the first shot lasts 8 to 10 seconds" is kept, and a cut whose first shot has nobody speaking in it still
+comes out at 5 seconds or less (12 for a one-take skit, 9 for a before and after). For the picture's four
+measures and the loudness nothing in the editor can aim at a number at all.
+
+One sentence says this for each thing (`rangeEffect` and `EDITOR_ACTS` in `ownRange.ts`), with the numbers from
+`editorLimits.ts`. **The first version of those numbers was wrong:** it read them from the editing styles' own
+pacing tables ("an opening shot at most 3 to 6 seconds, depending on the editing style"), which the pacing pass
+does not use for its longest lengths, and its test checked the same tables. The first review of the fix found
+that by running the pass. The numbers are now the pass's own rule, and `editorLimits.test.ts` holds them to the
+editor by running `applyPacing` on a cut for every editing style and every kind of video, with and without
+speech, for the opening shot and a later one, and `applyHouseStyle` for every kind. The sentence is shown in
 the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
 the form says "A range set here is guidance ... under your confirmed editing style"; a finding says "If you say
 this is your style, it is guidance ..." (a finding nobody has answered is read by no cut); a row says "It is
 guidance for the editing model when SOCIA makes a new cut" and leaves the "when" to the row's own standing line,
-since a row can be a preference the customer already had, which a cut reads today. A row that is no longer read
-(set aside under a confirmed profile) does not show it. No sentence says the range tells the model "how your
+since a row can be a preference the customer already had, which a cut reads today; a finding the customer has
+already said is their style says it as a fact ("It is guidance ... under your confirmed editing style"). A row
+that is no longer read (set aside under a confirmed profile) does not show it. Nor does a row the sentence would
+be false for: a rejection (the model is told to avoid it), a preference for some kinds of video or platforms
+(no cut reads it today), one project's instruction, or SOCIA's own note. Each of those keeps the line it had
+(`effectHolds` in `profileView.ts`). No sentence says the range tells the model "how your
 videos measure": a range typed by hand was not measured from anybody's videos. It never says "yet": no setting
 is planned in the code.
 

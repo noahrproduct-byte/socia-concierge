@@ -611,7 +611,14 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     // The worded preference itself is not a range: it has no such line, and nothing beside it.
     expect(after.preferences.find((p) => p.id === grade.data.id)).toMatchObject({ effect: null, beside: [] });
     // Every finding carries what the editor does with it.
-    for (const p of after.patterns.all) { expect(p.effect, p.path).toMatch(/no cut is checked against it\./); expect(p.effect, p.path).toMatch(/^If you say this is your style, it is guidance/); }
+    // ...as an "if" while it is not the customer's style, and as a fact once they have said it is.
+    for (const p of after.patterns.all) {
+      expect(p.effect, p.path).toMatch(/no cut is checked against it\./);
+      const theirs = p.answer?.matches && p.answer.standing === "stated";
+      expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\./ : /^If you say this is your style, it is guidance/);
+    }
+    expect(after.patterns.all.filter((p) => p.answer?.matches && p.answer.standing === "stated").map((p) => p.path)).toContain("color.pictureSaturation");
+    expect(after.patterns.all.some((p) => !p.answer)).toBe(true);
   });
 
   it("a brand whose videos have no measured picture or sound has nothing found about them, and the page says so once for each", async () => {

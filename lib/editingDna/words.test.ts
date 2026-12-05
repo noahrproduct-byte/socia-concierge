@@ -74,6 +74,16 @@ describe("words for what the profile holds as codes", () => {
     ]);
   });
 
+  it("inside a third's pace, a number counted in seconds keeps its name: only cuts a minute says what it counts by itself", () => {
+    const said = (v: object) => styleWords(v as never).map((l) => `${l.label}: ${l.words}`);
+    // "Pace of the middle third: 2 to 3 seconds" would read as the third's own length.
+    expect(said({ pacing: { middle: { avgShotSec: { min: 2, max: 3 } } } })).toEqual(["Pace of the middle third: average shot length 2 to 3 seconds"]);
+    expect(said({ pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 }, cutsPerMin: { min: 30, max: 40 } } } })).toEqual(["Pace of the opening third: rhythm fast, average shot length 0.8 to 1.2 seconds, 30 to 40 cuts a minute"]);
+    expect(said({ pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } })).toEqual(["Pace of the last third: 10 to 20 cuts a minute"]);
+    // No field's raw name is shown, and no number is left without what it counts.
+    for (const line of said({ pacing: { opening: { rhythm: "fast", avgShotSec: { min: 0.8, max: 1.2 }, cutsPerMin: { min: 30, max: 40 } } } })) expect(line).not.toMatch(/avg shot sec|cuts per min|, \d[\d.]* to \d[\d.]* seconds/);
+  });
+
   it("a field with no plain word is shown by its own name, never dropped, and a part of the video says its own fields", () => {
     const lines = styleWords({ pacing: { opening: { cutsPerMin: { min: 30, max: 40 }, rhythm: "fast" } }, animation: { avoidEffects: ["glitch", "shake"] }, typography: { font: { family: "TEST Serif", category: "serif", match: "approximation" } } });
     expect(lines.map((l) => [l.section, l.label, l.words])).toEqual([

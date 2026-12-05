@@ -230,11 +230,18 @@ function valueWords(v: unknown, key: string): string {
       if (typeof lo === "number") return `at least ${num(lo)}${unit}`;
       if (typeof hi === "number") return `at most ${num(hi)}${unit}`;
     }
-    // A value whose unit already names what it counts ("10 to 20 cuts a minute") is not given its field's name in front.
-    return keys.map((k) => (UNIT[k] && isObj(v[k]) ? valueWords(v[k], k) : `${split(k)} ${valueWords(v[k], k)}`)).join(", ");
+    // A value whose unit already names what it counts ("10 to 20 cuts a minute") is not given its field's name in
+    // front. One counted in seconds does not: "2 to 3 seconds" inside a third's pace could be the third's own
+    // length, so it keeps its name ("average shot length 2 to 3 seconds").
+    return keys.map((k) => (SELF_NAMED.has(k) && isObj(v[k]) ? valueWords(v[k], k) : `${NESTED_NAMES[k] ?? split(k)} ${valueWords(v[k], k)}`)).join(", ");
   }
   return String(v);
 }
+
+/** Fields whose unit says what is counted, so the field's name in front would say it twice. */
+const SELF_NAMED: ReadonlySet<string> = new Set(["cutsPerMin"]);
+/** How a field inside a larger value is named in a sentence. */
+const NESTED_NAMES: Record<string, string> = { avgShotSec: "average shot length", openingShotSec: "first shot", durationSec: "length" };
 
 /** The values with a name of their own in the editor are said by that name. */
 function known(path: string, v: unknown): string | null {

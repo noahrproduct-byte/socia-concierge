@@ -15,7 +15,7 @@
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { MEASURED_LEAVES, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { editorPaceLimits } from "./editorLimits";
+import { editorPaceLimits, type PaceLimits } from "./editorLimits";
 import { MEASURES } from "./patterns";
 import { describesNothing, RANGE_NOTES, type RangeThing } from "./rangeWords";
 import { patternName, rangeNote, unitOf } from "./words";
@@ -128,28 +128,41 @@ const SHOT_MEASURES: readonly string[] = ["pacing.avgShotSec", "pacing.cutsPerMi
  * and an answer to a finding are made in My Editing Style, so a cut reads them only under the confirmed editing
  * style; a finding nobody has answered is read by no cut; and a row may be a preference the customer already had,
  * which a cut reads today, so the row says no "when" of its own (its standing line does: ./words.ts stageWords).
+ * "answered": a finding the customer has said is their style, said as a fact and no longer as an "if".
  */
-export type EffectAt = "form" | "finding" | "row";
-const LEAD: Record<EffectAt, string> = { form: "A range set here", finding: "If you say this is your style, it", row: "It" };
-const WHEN: Record<EffectAt, string> = { form: " under your confirmed editing style", finding: " under your confirmed editing style", row: "" };
+export type EffectAt = "form" | "finding" | "answered" | "row";
+const LEAD: Record<EffectAt, string> = { form: "A range set here", finding: "If you say this is your style, it", answered: "It", row: "It" };
+const WHEN: Record<EffectAt, string> = { form: " under your confirmed editing style", finding: " under your confirmed editing style", answered: " under your confirmed editing style", row: "" };
 export const EFFECT = {
   guidance: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. SOCIA's editor has no setting for it, and no cut is checked against it.`,
   measured: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it.`,
 } as const;
+const to = ([lo, hi]: readonly [number, number]) => (lo === hi ? `${lo}` : `${lo} to ${hi}`);
+/** What the editor does whatever a range says, for the measures it acts on: each number is the editor's own (./editorLimits.ts). */
+export const EDITOR_ACTS = {
+  shots: (l: PaceLimits) => `Whatever the numbers are, the editor shortens long shots by limits of its own: a shot with no speech to at most ${to(l.silent)} seconds and a shot with speech to at most ${to(l.speech)}, depending on the kind of video. A one-take skit cut from one clip is kept as one shot.`,
+  opener: (l: PaceLimits) => `Whatever the numbers are, the editor keeps an opening shot to at least ${l.openerMinSec} second${l.openerMinSec === 1 ? "" : "s"} and shortens a long one by limits of its own: to at most ${to(l.openerSilent)} seconds where nobody speaks in it and ${to(l.openerSpeech)} where someone does, depending on the kind of video.`,
+  length: (l: PaceLimits) => `Whatever the numbers are, a cut SOCIA makes without a prompt, a reference or a voiceover of yours is trimmed, when it runs longer, to the usual length for its kind of video: at most ${to(l.lengthTop)} seconds, depending on the kind.`,
+} as const;
 
 /**
- * What SOCIA's editor does today with a range at one measure's place, whoever holds it and however it got there (an
- * answer to a finding, or typed by hand): said before a person sets one (`at` "form"), in a finding's details ("finding") and on its row afterwards ("row"). None of the
- * measures has an editor setting, and the profile being able to keep a range is not the editor acting on it. For
- * the measures of pace the editor's own limits on shot lengths are named with their numbers, because they hold
- * whatever is set. "" for a path that is not a measure.
+ * What SOCIA's editor does today with a range at one measure's place, however it got there (an answer to a
+ * finding, or typed by hand): said before a person sets one (`at` "form"), in a finding's details ("finding",
+ * "answered") and on its row afterwards ("row"). None of the measures has an editor setting, and the profile being
+ * able to keep a range is not the editor acting on it. For length and for the measures of pace, what the editor
+ * does whatever is set is named with the editor's own numbers. "" for a path that is not a measure.
+ *
+ * It is a sentence about a range the customer wants. Who holds a preference changes what happens to it (a
+ * rejection is something the model is told to avoid; one for some kinds of video is read by no cut today), so the
+ * view gives this only for a stated preference for the whole brand (./profileView.ts).
  */
 export function rangeEffect(path: string, at: EffectAt): string {
   if (!measureAt(path)) return "";
   if (MEASURED_LEAVES[path]) return EFFECT.measured(at);
   const l = editorPaceLimits();
-  if (path === "pacing.openingShotSec") return `${EFFECT.guidance(at)} Whatever the numbers are, the editor leaves an opening shot at most ${l.opener[0]} to ${l.opener[1]} seconds long, depending on the editing style.`;
-  if (SHOT_MEASURES.includes(path)) return `${EFFECT.guidance(at)} Whatever the numbers are, the editor shortens long shots by its own limits: a shot with no speech to at most ${l.silent[0]} to ${l.silent[1]} seconds and a shot with speech to at most ${l.speech[0]} to ${l.speech[1]}, depending on the editing style and the kind of video.`;
+  if (path === "pacing.openingShotSec") return `${EFFECT.guidance(at)} ${EDITOR_ACTS.opener(l)}`;
+  if (path === "pacing.durationSec") return `${EFFECT.guidance(at)} ${EDITOR_ACTS.length(l)}`;
+  if (SHOT_MEASURES.includes(path)) return `${EFFECT.guidance(at)} ${EDITOR_ACTS.shots(l)}`;
   return EFFECT.guidance(at);
 }
 

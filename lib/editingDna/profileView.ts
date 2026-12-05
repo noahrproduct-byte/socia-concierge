@@ -187,8 +187,16 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
 const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
   ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own: preferences ? ownAt(p, preferences) : null,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
-  effect: rangeEffect(p.path, "finding"),
+  effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : "finding"),
 });
+
+/**
+ * Whether "it is guidance for the editing model when SOCIA makes a new cut" is true of a preference: one the
+ * customer stated, for the whole brand. A rejection is something the model is told to avoid; one for some kinds of
+ * video or platforms is read by no cut today; one project's is read for that project only; SOCIA's own note has
+ * its own sentence. Each of those keeps the line it had (./words.ts supportWords, scopeWords).
+ */
+const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.formats?.length && !p.platforms?.length;
 
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference): PreferenceView {
@@ -199,7 +207,7 @@ export function preferenceView(p: Preference): PreferenceView {
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
     range: p.status === "active" ? changeableRange(p) : null,
     stage: null, setAside: null, replaces: null,
-    effect: rangeIn(p.value) ? rangeEffect(rangeIn(p.value)!.path, "row") || null : null, beside: [],
+    effect: rangeIn(p.value) && effectHolds(p) ? rangeEffect(rangeIn(p.value)!.path, "row") || null : null, beside: [],
   };
 }
 

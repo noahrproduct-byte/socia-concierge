@@ -273,10 +273,15 @@ and the key-word highlight. That is not eight things always set:
 Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
-the customer types by hand for any of the thirteen things. For pace there is one thing more, and the screen
-says it in the open with the editor's own numbers: after the model proposes a cut the editor shortens long shots
-by limits of its own (`lib/studioClips/pacing.ts`), whatever a preference says, so a preferred first shot of 8
-to 10 seconds is kept and is never what a cut does.
+the customer types by hand for any of the thirteen things. For length and pace there is one thing more, and
+the screen says it in the open with the editor's own numbers: after the model proposes a cut the editor
+shortens long shots by limits of its own (a shot with no speech to at most 5 seconds, one with speech to 10;
+12 and 9 in two kinds of video; `lib/studioClips/pacing.ts`), keeps a one-take skit as one shot, and trims a
+cut made without the person's own brief to its kind's usual length (`lib/studioClips/houseStyle.ts`), whatever
+a preference says. So a preferred first shot of 8 to 10 seconds is kept, and a first shot with nobody speaking
+in it still comes out at 5 seconds or less in most kinds of video. Those numbers are held to the editor by a
+test that runs its two passes (`lib/editingDna/editorLimits.test.ts`); a first version read them from the
+wrong table and was caught in review.
 
 The structured mark for each path (`lib/editingDna/support.ts`) was corrected in two places after the
 consolidated review. The caption background and the caption position are marked as set **in part**, with what
@@ -362,7 +367,11 @@ Not done: a security review by a person; any check on production.
   direction controls were reset to the account's own look, where before they stayed as the person had left them.
   The consolidated review found it. The fix keeps the refreshed sentence about which style is in force and no
   longer moves the controls (`lib/studioClips/styleInForce.ts` `afterSaveRead`). Whether the reset was wanted is
-  Noah's call; the old behaviour is one line to put back.
+  Noah's call; the old behaviour is one line to put back. One difference from before #469 remains and is
+  intended: the account's own look is read fresh after a save, so after removing a sheet, choosing "My style"
+  by hand moves the direction controls to the account's own look, as it does when the panel first opens. Before
+  #469 a save left that look unread, and "My style" then moved nothing. The panel is not drawn by any test and
+  was not opened in a browser for this.
 - Nothing on the screen changes a cut before the profile is confirmed, unless the customer asks for their own
   preference to be removed or changed now and agrees to a sentence that says what that does (section 13).
 - #461 is on main, which is what production is built from (the build that followed the merge was still running

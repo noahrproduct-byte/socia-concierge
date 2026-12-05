@@ -274,11 +274,11 @@ export const color = z.object({
 const ON_A_CUT = "not checked on a cut";
 const UNCHECKED = `${ON_A_CUT} or against a grade or adjustment`;
 export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly string[] }> = {
-  "color.pictureBrightness": { gloss: `scale: 0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
-  "color.pictureContrast": { gloss: `scale: 0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
-  "color.pictureSaturation": { gloss: `scale: 0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
-  "color.pictureWarmth": { gloss: `scale: below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
-  "audio.loudnessLufs": { gloss: `scale: LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
+  "color.pictureBrightness": { gloss: `0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
+  "color.pictureContrast": { gloss: `0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
+  "color.pictureSaturation": { gloss: `0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
+  "color.pictureWarmth": { gloss: `below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
+  "audio.loudnessLufs": { gloss: `in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
 };
 
 export const animation = z.object({
