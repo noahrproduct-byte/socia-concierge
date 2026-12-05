@@ -36,7 +36,8 @@ create table if not exists public.editing_dna_set_aside (
   reason text not null check (reason in ('removed', 'replaced')),
   -- The preference put in its place, for 'replaced' and only then.
   replaced_by uuid references public.editing_preferences (id) on delete cascade,
-  -- The person who did it (the owner or an Admin of the brand).
+  -- The person who did it (the owner or an Admin of the brand). No foreign key, like confirmed_by and excluded_by
+  -- in editing-dna.sql: a person who later leaves must not take a brand's marks, and so what a cut reads, with them.
   set_by uuid not null,
   version integer not null default 1,
   created_at timestamptz not null default now(),
@@ -82,3 +83,45 @@ create trigger dna_a_guard before insert or update on public.editing_dna_set_asi
 alter table public.editing_dna_set_aside enable row level security;
 revoke all on public.editing_dna_set_aside from public, anon, authenticated;
 grant select, insert, update, delete on public.editing_dna_set_aside to service_role;
+
+-- ---------------------------------------------------------------------------
+-- One decision at a time for a brand
+-- ---------------------------------------------------------------------------
+-- A decision made in My Editing Style (an answer, a preference added, changed,
+-- taken out or kept) reads how the brand's preferences and marks stand and
+-- then writes on what it read. Two at the same moment could each write on a
+-- reading the other had already changed. So a decision holds this row from its
+-- first read to its last write: taking it is an INSERT, which one of two
+-- requests can do, and the other is told the brand is busy. The row is deleted
+-- when the decision ends. One left by a request that died is taken over after
+-- 30 seconds (lib/editingDna/store.ts takeDecisionLock), by its token.
+create table if not exists public.editing_dna_decision_lock (
+  workspace_id uuid primary key references public.workspaces (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  token uuid not null,
+  taken_at timestamptz not null default now()
+);
+
+-- The lock names a brand and the owner of that brand, like every other row here.
+create or replace function public.socia_dna_lock_own()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if not exists (select 1 from public.workspaces w where w.id = new.workspace_id and w.owner_id = new.user_id) then
+    raise exception 'A decision lock names a brand and the owner of that brand.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.socia_dna_lock_own() from public, anon, authenticated;
+
+drop trigger if exists dna_0_own on public.editing_dna_decision_lock;
+create trigger dna_0_own before insert on public.editing_dna_decision_lock
+  for each row execute function public.socia_dna_lock_own();
+
+-- The server takes it by an insert and gives it back by a delete; nothing updates it.
+alter table public.editing_dna_decision_lock enable row level security;
+revoke all on public.editing_dna_decision_lock from public, anon, authenticated;
+grant select, insert, delete on public.editing_dna_decision_lock to service_role;

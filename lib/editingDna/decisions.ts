@@ -34,7 +34,7 @@ import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
 import { patternsOf } from "./patterns";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
-import { listSetAside, listVideos, markReplaced, putBackPreference, setAsidePreference, type SetAsideMark } from "./store";
+import { listSetAside, listVideos, markReplaced, putBackPreference, releaseDecisionLock, setAsidePreference, takeDecisionLock, type SetAsideMark } from "./store";
 
 export { DECISION_SOURCE };
 export const DECISION_NOTES = {
@@ -73,6 +73,9 @@ export const STAGING_NOTES = {
   bringsBack: (original: string, other: string) => `Removing this would bring back the preference it replaced ("${original}"), which is about the same thing as "${other}". Remove that one first.`,
   sameThing: "This takes the place of another preference, so it stays about the same thing. Add a new preference for anything else.",
   sociaNotNow: "Something SOCIA noticed is not removed now. Take it out, and it stops being used when you confirm your editing style.",
+  notLinked: "SOCIA couldn't save the change, so nothing was changed.",
+  halfDone: "Only part of the change was saved. Load the page again to see how this preference stands.",
+  leftAside: "The change was not saved, and the preference is now set to be taken out, which you did not ask for. Use Keep it to put it back.",
 } as const;
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
@@ -93,14 +96,14 @@ export const outsideProfile = (p: Pick<Preference, "source" | "kind">): boolean 
  * and `standing` are the preferences no such mark names. A preference that is set aside is on its way out, so no
  * new decision is checked against it; it is checked against what takes its place.
  */
-async function standingPreferences(ctx: BrandCtx): Promise<StoreResult<{ all: Preference[]; standing: Preference[]; inForce: SetAsideMark[]; stale: Set<string> }>> {
+async function standingPreferences(ctx: BrandCtx): Promise<StoreResult<{ all: Preference[]; standing: Preference[]; inForce: SetAsideMark[]; stale: Map<string, SetAsideMark> }>> {
   const [all, marks] = await Promise.all([listPreferences(ctx), listSetAside(ctx)]);
   if (!all.ok) return all;
   if (!marks.ok) return marks;
   const inForce = marksInForce(marks.data, all.data);
   const aside = new Set(inForce.map((m) => m.preferenceId));
   // Marks that hold nothing any more (their replacement was removed): the preference they name stands again.
-  const stale = new Set(marks.data.filter((m) => !aside.has(m.preferenceId)).map((m) => m.preferenceId));
+  const stale = new Map(marks.data.filter((m) => !aside.has(m.preferenceId)).map((m) => [m.preferenceId, m] as const));
   return { ok: true, data: { all: all.data, standing: all.data.filter((p) => !aside.has(p.id)), inForce, stale } };
 }
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -116,7 +119,7 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  * touched: where the new answer would contradict or repeat one, it is refused
  * and the customer is told which.
  */
-export async function decidePattern(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> {
+async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const rows = await listVideos(ctx);
   if (!rows.ok) return rows;
@@ -170,7 +173,7 @@ async function settle(ctx: BrandCtx, path: string, category: StyleCategory, writ
  * speak to its category only. Refused where the customer already holds a preference of their own that it would
  * contradict or repeat: they change that one instead.
  */
-export async function addPreference(ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> {
+async function addPreferenceHeld(ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const stand = await standingPreferences(ctx);
   if (!stand.ok) return stand;
@@ -203,7 +206,7 @@ export async function addPreference(ctx: BrandCtx, input: { category: StyleCateg
  * A preference for one project is not changed here. Refused where the new value would contradict or repeat
  * another preference of the customer's own that is still standing.
  */
-export async function changePreference(ctx: BrandCtx, id: string, patch: { name?: string; value?: StyleSpec }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> {
+async function changePreferenceHeld(ctx: BrandCtx, id: string, patch: { name?: string; value?: StyleSpec }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   if (patch.name === undefined && patch.value === undefined) return fail("invalid", DECISION_NOTES.nothingToChange);
   const cur = await getPreference(ctx, id);
@@ -227,16 +230,22 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
     // Staged: the original is not touched. Its copy is checked against everything standing but the original itself.
     const theirs = collidesWith({ kind, value, formats: cur.data.formats, platforms: cur.data.platforms }, others, id);
     if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
-    // The order makes every half-finished state safe, and makes one of two requests at the same moment lose:
-    //   1. the original is set aside (an insert: the second of two requests is refused here, before any copy is made);
+    // No other decision for this brand runs meanwhile (oneAtATime, below). The order of the three writes and the
+    // condition on each is a second line behind that, so that a half-finished change, or two that did meet, never
+    // leaves two values for one thing for a cut to read:
+    //   1. the original is set aside (an insert: a second request for the same preference is refused here);
     //   2. the copy is made;
     //   3. the mark is told which copy took the original's place.
-    // If 2 fails the mark is taken back and nothing changed. If the take-back or 3 fails, the original stays set
-    // aside (the screen shows it, with the way to keep it) and at most one of the two is ever read by a cut: never
-    // both. A mark left from a copy that has since been removed holds nothing; it is cleared first.
-    if (stand.data.stale.has(id)) { const cleared = await putBackPreference(ctx, id); if (!cleared.ok) return cleared; }
+    // If 2 fails the mark is taken back and nothing changed. If 3 fails the copy is removed and then the mark taken
+    // back, in that order, so at every moment at most one of the two is in use. A step back that fails too leaves
+    // the original set aside, and the answer says the change was only partly saved.
+    // A mark left from a copy that has since been removed holds nothing. It is cleared first, and only that very
+    // mark: one another request has made since is not cleared with it.
+    const old = stand.data.stale.get(id);
+    if (old) { const cleared = await putBackPreference(ctx, id, old.replacedBy ? { reason: "replaced", replacedBy: old.replacedBy } : { reason: "removed" }); if (!cleared.ok) return cleared; }
     const locked = await setAsidePreference(ctx, id);
     if (!locked.ok) return locked;
+    const unmark = () => putBackPreference(ctx, id, { reason: "removed" }).then((r) => r.ok, () => false);
     // A copy that could not be made, whether the store said so or the call itself failed, takes the mark back with it.
     let copy: Awaited<ReturnType<typeof createPreference>>;
     try {
@@ -245,13 +254,15 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
         formats: cur.data.formats, platforms: cur.data.platforms, evidence: [], observations: 0, confirmedAt: now.toISOString(),
       }, DECISION_SOURCE.changed);
     } catch (e) {
-      await putBackPreference(ctx, id).catch(() => undefined);
+      await unmark();
       throw e;
     }
-    if (!copy.ok) { await putBackPreference(ctx, id); return copy; }
-    const linked = await markReplaced(ctx, id, copy.data.id);
-    if (!linked.ok) return linked;
-    return copy;
+    if (!copy.ok) return (await unmark()) ? copy : { ...copy, error: `${copy.error} ${STAGING_NOTES.leftAside}` };
+    const made = copy.data;
+    const linked = await markReplaced(ctx, id, made.id).then((r) => r.ok, () => false);
+    if (linked) return copy;
+    const gone = await removePreference(ctx, made.id, "Change not saved in My Editing Style").then((r) => r.ok, () => false);
+    return { ok: false, code: "db", error: gone && (await unmark()) ? STAGING_NOTES.notLinked : STAGING_NOTES.halfDone };
   }
 
   // A copy that took another preference's place keeps speaking to the same thing: otherwise the original would stay
@@ -281,7 +292,7 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
  * where they already hold one of their own about the same thing. That refusal says what will work: change theirs,
  * where it is a stated range the screen can change (./ownRange.ts changeableRange), or else remove it.
  */
-export async function addRange(ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
+async function addRangeHeld(ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const r = rangeValue(input.path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);
@@ -289,7 +300,7 @@ export async function addRange(ctx: BrandCtx, input: { path: string; min?: unkno
   if (!stand.ok) return stand;
   const theirs = collidesWith({ kind: "explicit", value: r.value }, stand.data.standing.filter((p) => p.category === r.category));
   if (theirs) return fail("invalid", theirs.kind === "explicit" && changeableRange(theirs) ? DECISION_NOTES.changeYoursInstead(theirs.name) : DECISION_NOTES.removeYoursFirst(theirs.name));
-  return addPreference(ctx, { category: r.category, name: r.name, value: r.value }, now);
+  return addPreferenceHeld(ctx, { category: r.category, name: r.name, value: r.value }, now);
 }
 
 /**
@@ -299,7 +310,7 @@ export async function addRange(ctx: BrandCtx, input: { path: string; min?: unkno
  * profile (the customer's from somewhere else, or something SOCIA noticed) gets a copy with the new numbers that
  * takes its place when the profile is confirmed, unless the customer says to change their own now.
  */
-export async function changeRange(ctx: BrandCtx, id: string, input: { min?: unknown; max?: unknown }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> {
+async function changeRangeHeld(ctx: BrandCtx, id: string, input: { min?: unknown; max?: unknown }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
@@ -310,7 +321,7 @@ export async function changeRange(ctx: BrandCtx, id: string, input: { min?: unkn
   const r = rangeValue(held.path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);
   if (r.range.min === held.min && r.range.max === held.max) return fail("invalid", RANGE_NOTES.unchanged);
-  return changePreference(ctx, id, { value: r.value }, now, opts);
+  return changePreferenceHeld(ctx, id, { value: r.value }, now, opts);
 }
 
 /** What taking a preference out did: removed for good, or set aside (./staging.ts). */
@@ -326,7 +337,7 @@ export type TakenOut = { preference: Preference; setAside: boolean };
  *   - `applyNow`: the customer said to remove it now. It is removed whether or not the profile is confirmed, which
  *     changes what the next cut reads, and the screen says so before it is sent.
  */
-export async function resetPreference(ctx: BrandCtx, id: string, opts: { applyNow?: boolean } = {}): Promise<StoreResult<TakenOut>> {
+async function resetPreferenceHeld(ctx: BrandCtx, id: string, opts: { applyNow?: boolean } = {}): Promise<StoreResult<TakenOut>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
@@ -341,7 +352,8 @@ export async function resetPreference(ctx: BrandCtx, id: string, opts: { applyNo
     if (!opts.applyNow) {
       const stand = await standingPreferences(ctx);
       if (!stand.ok) return stand;
-      if (stand.data.stale.has(id)) { const cleared = await putBackPreference(ctx, id); if (!cleared.ok) return cleared; }
+      const old = stand.data.stale.get(id);
+      if (old) { const cleared = await putBackPreference(ctx, id, old.replacedBy ? { reason: "replaced", replacedBy: old.replacedBy } : { reason: "removed" }); if (!cleared.ok) return cleared; }
       const mark = stand.data.inForce.find((m) => m.preferenceId === id);
       // Already set aside: taking it out again changes nothing and says so by answering as before.
       if (mark?.reason === "removed") return { ok: true, data: { preference: cur.data, setAside: true } };
@@ -377,7 +389,7 @@ export async function resetPreference(ctx: BrandCtx, id: string, opts: { applyNo
  *     the two could not both hold (the test every decision uses, ./answers.ts collidesWith): that one is removed
  *     first. Nothing is put back beside something a cut would then quietly not use.
  */
-export async function keepPreference(ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> {
+async function keepPreferenceHeld(ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
@@ -390,6 +402,40 @@ export async function keepPreference(ctx: BrandCtx, id: string): Promise<StoreRe
     const clash = collidesWith({ kind: cur.data.kind, value: cur.data.value, formats: cur.data.formats, platforms: cur.data.platforms }, stand.data.standing.filter((p) => p.category === cur.data.category), id);
     if (clash) return fail("invalid", STAGING_NOTES.keepCollides(clash.name));
   }
-  const back = await putBackPreference(ctx, id);
+  // Only a plain mark is taken back: one that names a replacement was refused above, and is not taken here either.
+  const back = await putBackPreference(ctx, id, { reason: "removed" });
   return back.ok ? { ok: true, data: cur.data } : back;
 }
+
+// --- One decision at a time for a brand ---------------------------------------------------------------------------
+// Each decision above reads how the brand's preferences and marks stand and then writes on what it read. Run two at
+// the same moment and each can write on a reading the other has already changed: the second review of part 13a made
+// two copies of one preference that way, and kept a preference while its replacement was being made. So every
+// decision the screen can make is one of these, and holds the brand's one lock (./store.ts takeDecisionLock) from
+// its first read to its last write. A decision that arrives meanwhile is refused with a sentence and changes
+// nothing. The lock is given back whatever happened; one a dead request left is taken over after a short while.
+
+async function oneAtATime<T>(ctx: BrandCtx, decide: () => Promise<StoreResult<T>>): Promise<StoreResult<T>> {
+  const lock = await takeDecisionLock(ctx);
+  if (!lock.ok) return lock;
+  try {
+    return await decide();
+  } finally {
+    await releaseDecisionLock(ctx, lock.data.token).catch(() => undefined);
+  }
+}
+
+/** The customer confirms or rejects what SOCIA found for one style path (decidePatternHeld). */
+export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now));
+/** The customer adds a preference of their own for the whole brand (addPreferenceHeld). */
+export const addPreference = (ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => addPreferenceHeld(ctx, input, now));
+/** The customer changes a preference's name or value (changePreferenceHeld). */
+export const changePreference = (ctx: BrandCtx, id: string, patch: { name?: string; value?: StyleSpec }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => changePreferenceHeld(ctx, id, patch, now, opts));
+/** The customer adds a range of their own for one of the things SOCIA measures (addRangeHeld). */
+export const addRange = (ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => addRangeHeld(ctx, input, now));
+/** The customer changes the two numbers of a preference that holds one range (changeRangeHeld). */
+export const changeRange = (ctx: BrandCtx, id: string, input: { min?: unknown; max?: unknown }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => changeRangeHeld(ctx, id, input, now, opts));
+/** The customer takes a preference out (resetPreferenceHeld). */
+export const resetPreference = (ctx: BrandCtx, id: string, opts: { applyNow?: boolean } = {}): Promise<StoreResult<TakenOut>> => oneAtATime(ctx, () => resetPreferenceHeld(ctx, id, opts));
+/** The customer keeps a preference they had set aside (keepPreferenceHeld). */
+export const keepPreference = (ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepPreferenceHeld(ctx, id));

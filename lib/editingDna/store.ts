@@ -864,14 +864,81 @@ async function readMark(ctx: BrandCtx, b: { owner: string; ws: string }, prefere
   return data ? { ok: true, data: toMark(data) } : fail("db", "SOCIA couldn't save that the preference is set aside.");
 }
 
-/** Takes a mark back: the preference is as it was. True when there was a mark. */
-export async function putBackPreference(ctx: BrandCtx, preferenceId: string): Promise<StoreResult<{ id: string; was: boolean }>> {
+/** The mark a take-back was decided on: a plain one, or the one that names this replacement. */
+export type MarkSeen = { reason: "removed" } | { reason: "replaced"; replacedBy: string };
+
+/**
+ * Takes a mark back: the preference is as it was. True when a mark was taken.
+ *
+ * `only` names the mark the caller decided on. The delete then takes that mark and no other, so a take-back decided
+ * on what was read a moment ago cannot remove a mark another request has made since (a finished "replaced" mark
+ * where a stale one was read; a mark being replaced where a plain one was read). Without it any mark for the
+ * preference is taken, which is right only where the preference itself is gone.
+ */
+export async function putBackPreference(ctx: BrandCtx, preferenceId: string, only?: MarkSeen): Promise<StoreResult<{ id: string; was: boolean }>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
-  const had = await ctx.client.from("editing_dna_set_aside").select("preference_id").eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const seen = (q: any) => (!only ? q : only.reason === "removed" ? q.eq("reason", "removed") : q.eq("reason", "replaced").eq("replaced_by", only.replacedBy));
+  const had = await seen(ctx.client.from("editing_dna_set_aside").select("preference_id").eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId)).maybeSingle();
   if (had.error) return dbError(had.error);
   if (!had.data) return { ok: true, data: { id: preferenceId, was: false } };
-  const { error } = await ctx.client.from("editing_dna_set_aside").delete().eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId);
+  const { error } = await seen(ctx.client.from("editing_dna_set_aside").delete().eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId));
   if (error) return dbError(error);
   return { ok: true, data: { id: preferenceId, was: true } };
+}
+
+// ---------------------------------------------------------------------------
+// One decision at a time for a brand (supabase/editing-dna-staging.sql)
+// ---------------------------------------------------------------------------
+// Every decision made in My Editing Style reads how the brand's preferences
+// and marks stand and then writes on what it read. Two of them at the same
+// moment could each write on a reading the other had already changed (two
+// copies of one preference; a preference kept while its replacement was being
+// made). So a decision holds the brand's one lock from its first read to its
+// last write, and a second decision that arrives meanwhile is refused with a
+// sentence and changes nothing. The lock is a row: taking it is an INSERT,
+// which only one of two requests can do.
+
+const NOT_THIS_OWNERS = "That brand is not one this account has, so nothing was read or changed.";
+export const DECISION_BUSY = "This brand's editing style was being changed at the same moment. Nothing was changed; try again.";
+/**
+ * A lock still held after this long was left by a request that died before it could give it back; the next
+ * decision takes it over. A decision is a handful of short reads and writes, far inside this.
+ */
+export const DECISION_LOCK_MS = 30_000;
+const duplicate = (error: { code?: string; message?: string }) => /duplicate key|23505/i.test(`${error.code ?? ""} ${error.message ?? ""}`);
+
+/** Takes the brand's lock, or says the brand is busy. `at`: the time now, in ms. */
+export async function takeDecisionLock(ctx: BrandCtx, at = Date.now()): Promise<StoreResult<{ token: string }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const token = crypto.randomUUID();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error } = await ctx.client.from("editing_dna_decision_lock").insert({ workspace_id: b.ws, user_id: b.owner, token });
+    if (!error) return { ok: true, data: { token } };
+    // The database refuses a lock for a brand this owner does not have (the trigger, or no such brand at all).
+    if (/42501|23503|names a brand and the owner|foreign key/i.test(`${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`)) return fail("not_found", NOT_THIS_OWNERS);
+    if (!duplicate(error)) return dbError(error);
+    if (attempt === 1) break;
+    const held = await ctx.client.from("editing_dna_decision_lock").select("token, taken_at").eq("workspace_id", b.ws).maybeSingle();
+    if (held.error) return dbError(held.error);
+    // Given back between the two statements: tried once more.
+    if (!held.data) continue;
+    const since = Date.parse(iso(held.data.taken_at) ?? "");
+    if (!Number.isFinite(since) || at - since < DECISION_LOCK_MS) break;
+    // Left by a request that died. It is taken over by naming the very lock that was read, so of two requests that
+    // find it only one removes it, and only one of them then takes the lock.
+    const gone = await ctx.client.from("editing_dna_decision_lock").delete().eq("workspace_id", b.ws).eq("token", held.data.token);
+    if (gone.error) return dbError(gone.error);
+  }
+  return fail("invalid", DECISION_BUSY);
+}
+
+/** Gives the brand's lock back: only the lock this token took, so a lock taken over meanwhile is not released for its new holder. */
+export async function releaseDecisionLock(ctx: BrandCtx, token: string): Promise<StoreResult<{ released: true }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const { error } = await ctx.client.from("editing_dna_decision_lock").delete().eq("workspace_id", b.ws).eq("token", token);
+  return error ? dbError(error) : { ok: true, data: { released: true } };
 }

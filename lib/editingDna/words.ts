@@ -173,9 +173,13 @@ const KEPT = "Its history is kept.";
 export function removeAsk(p: Staged, confirmed: boolean): Ask {
   const title = `Remove "${p.name}"?`;
   if (live(p)) {
+    // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
+    // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
+    const own = p.standing === "stated" || p.standing === "rejected";
+    const unless = "unless you have made another preference about the same thing by then.";
     return confirmed
-      ? { title, body: "It is no longer read when SOCIA makes a new cut for this brand. You can use it again at any time.", label: "Remove", danger: true }
-      : { title, body: "It stays in use on this brand's videos until you confirm your editing style, and stops being used then. You can keep it after all at any time.", label: "Remove", danger: true };
+      ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand. ${own ? `You can use it again later, ${unless}` : "You can use it again at any time."}`, label: "Remove", danger: true }
+      : { title, body: `It stays in use on this brand's videos until you confirm your editing style, and stops being used then. ${own ? `You can keep it after all, ${unless}` : "You can keep it after all at any time."}`, label: "Remove", danger: true };
   }
   const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
   const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";

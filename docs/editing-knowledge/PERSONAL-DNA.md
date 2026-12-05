@@ -1010,10 +1010,10 @@ already reads is changed or removed through them before then unless the request 
 the profile is confirmed").
 
 Not done here: nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
-handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
-being written at the same moment: keeping one is done by the code after each answer, so between two servers a
-brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
-way; nothing settles those, and the resolver uses the newer. The collision check looks at the customer's own
+handling of a rejected pace was not checked again. Two decisions for one brand are not made at the same moment
+(since part 13a's second review every decision on this page holds the brand's one lock: see "One decision at a
+time", below), so two answers to one pattern, or two adds of the same thing, no longer both get through; the
+code that keeps one answer after each answer is still there as a second line. The collision check looks at the customer's own
 preferences as they are when a decision is made; it does not look again when something else changes them later
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
@@ -1108,7 +1108,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   project), each value in words, where it came from, what the editor does with it, and Remove behind a dialog
   that states the consequence. A preference made on this page before the profile is confirmed says "Not used
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
-  `madeHere`; see "One style system for a cut"). A preference from anywhere else is in use and says so.
+  `madeHere`; see "One style system for a cut"). A preference from anywhere else that is simply in use has no
+  such line; one that is set aside or replaced says how it stands (see "Staged until the profile is confirmed").
 - **Videos:** every row with how far SOCIA got, why the sample took it, what could not be read, and three marks:
   its kind, a favourite (the brand's own videos only), and taking it out or putting it back. A kind SOCIA
   suggested becomes the customer's by "Use this name". A kind that could not be saved does not stay in the field:
@@ -1369,13 +1370,36 @@ the same thing can be made (decisions are checked against what stands). So:
 - removing a copy brings its original back by itself, and is refused while the original would then stand beside
   another preference that contradicts it (a "no" to the very value it holds, say).
 
-**Two requests at once, and a step that fails.** Changing a preference a cut reads takes three writes, and there
-is no transaction across them, so their order is what keeps every half-done state safe: the original is set
-aside first, by an insert (the table holds one mark for one preference, so the second of two requests at the
-same moment is refused there, before it makes a copy); then the copy is made; then the mark is told which copy
-took the original's place. If the copy cannot be made the mark is taken back and nothing changed. If the last
-write fails, the original stays set aside with a plain mark and the copy is in use: a cut under a confirmed
-profile reads one of the two, never both, and the screen shows the original with the way to keep it.
+**One decision at a time.** Every decision this page can make (an answer, a preference added, changed, taken
+out or kept) reads how the brand's preferences and marks stand and then writes on what it read. The second
+review of this part ran two at the same moment and each wrote on a reading the other had already changed: two
+changes that met over a mark left by a removed copy made two copies, and a "Keep it" that arrived while a
+replacement was being made left the original and its copy both in use. So every decision now holds the brand's
+one lock from its first read to its last write (`decisions.ts` `oneAtATime`; `store.ts` `takeDecisionLock`; the
+table `editing_dna_decision_lock`). Taking the lock is an insert, which one of two requests can do; the other is
+answered "This brand's editing style was being changed at the same moment. Nothing was changed; try again." and
+changes nothing. The lock is given back whatever happened, by the token that took it. One left by a request
+that died is taken over after 30 seconds, by naming the very lock that was read, so of two requests that find it
+only one takes it. Another brand, the same owner's included, is not held up. The lock orders the decisions made
+on this page only: a preference written through Phase 2's own store (the editor) does not take it.
+
+**A step that fails, and the second line.** Changing a preference a cut reads takes three writes with no
+transaction across them: the original is set aside by an insert (the table holds one mark for one preference);
+then the copy is made; then the mark is told which copy took the original's place. If the copy cannot be made
+the mark is taken back and nothing changed. If the last write fails the copy is removed and then the mark is
+taken back, in that order, and nothing changed; the answer says so. If a step back fails too, the original is
+left set aside (with its copy in use, where the copy could not be removed), the answer says only part was saved
+or that the preference is now set to be taken out, and the screen shows the original with the way to keep it. At
+every one of those moments a cut under a confirmed profile reads at most one of the two.
+
+Behind the lock, each write to a mark also names the mark it was decided on, so that a request which did get
+past a lock (one taken over from a request that was only slow, not dead) still cannot undo another's work:
+clearing a mark left by a removed copy takes only the mark that names that copy; "Keep it" and a step back take
+only a plain mark; the third write changes only a plain mark. Both of the reviewer's cases are run in the tests
+with the lock taken away, and end with one value for the cut.
+
+Known limit: a lock is taken over after 30 seconds whether its holder died or is only slow. A decision is a
+handful of short reads and writes; one that slow has not been seen and cannot be ruled out.
 
 **What a person sees** (`profileView.ts` `stage`, `setAside`, `replaces`; `words.ts` `stageWords`, `rowActions`):
 each preference says how it stands ("Not used until you confirm your editing style.", "Still used on this brand's
@@ -1392,7 +1416,8 @@ is deleted and leaves no record, which is a known limit.
 
 **Rollout.** `supabase/editing-dna-staging.sql` must be run after `editing-knowledge.sql` and `editing-dna.sql`
 before any account is switched on: the screen and the profile route read the marks and do not load without the
-table. It has not been run on any database a customer uses.
+marks' table, and no decision on the page can be made without the lock's table (each is refused with the
+database's error, and nothing is written). It has not been run on any database a customer uses.
 
 Not built: the three-way choice when a finding conflicts with the customer's own preference (part 13b); staging
 for the customer's marks on a video (taking a video out of the profile changes patterns, which reach no cut by

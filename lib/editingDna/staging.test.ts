@@ -109,8 +109,14 @@ describe("what a preference's row offers", () => {
 
 describe("what is asked before, and said after", () => {
   it("removing a preference a cut reads says it stays in use until confirmation; doing it now says it changes editing today", () => {
-    expect(removeAsk(row(), false)).toEqual({ title: 'Remove "TEST pace"?', body: "It stays in use on this brand's videos until you confirm your editing style, and stops being used then. You can keep it after all at any time.", label: "Remove", danger: true });
-    expect(removeAsk(row(), true).body).toBe("It is no longer read when SOCIA makes a new cut for this brand. You can use it again at any time.");
+    expect(removeAsk(row(), false)).toEqual({ title: 'Remove "TEST pace"?', body: "It stays in use on this brand's videos until you confirm your editing style, and stops being used then. You can keep it after all, unless you have made another preference about the same thing by then.", label: "Remove", danger: true });
+    expect(removeAsk(row(), true).body).toBe("It is no longer read when SOCIA makes a new cut for this brand. You can use it again later, unless you have made another preference about the same thing by then.");
+    // The way back is promised "at any time" only where it is never refused: for something SOCIA noticed.
+    for (const standing of ["observed", "inferred"]) {
+      expect(removeAsk(row({ standing }), false).body, standing).toBe("It stays in use on this brand's videos until you confirm your editing style, and stops being used then. You can keep it after all at any time.");
+      expect(removeAsk(row({ standing }), true).body, standing).toBe("It is no longer read when SOCIA makes a new cut for this brand. You can use it again at any time.");
+    }
+    for (const standing of ["stated", "rejected"]) for (const confirmed of [false, true]) expect(removeAsk(row({ standing }), confirmed).body, standing).not.toMatch(/at any time/);
     expect(removeAsk(row({ madeHere: true, stage: "held" }), false).body).toBe("It is taken out of your editing style. Its history is kept.");
     expect(removeAsk(row({ madeHere: true, stage: "held", replaces: "TEST old" }), false).body).toBe('It is taken out of your editing style. "TEST old" stays as it is. Its history is kept.');
     expect(removeAsk(row({ madeHere: true, stage: "used", replaces: "TEST old" }), true).body).toBe('It is no longer read when SOCIA makes a new cut for this brand. "TEST old" is used again in its place. Its history is kept.');

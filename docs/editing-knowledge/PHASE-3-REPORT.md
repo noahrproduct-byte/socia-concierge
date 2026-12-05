@@ -217,7 +217,9 @@ signed out. The routes behind the actions are tested.
 **Partly built.** An answer to a finding is told apart from a preference the customer wrote by hand; an
 answer never replaces one. A decision that would contradict or repeat the customer's own preference is refused
 and names it, by the resolver's own test. Every change is in Phase 2's history with who made it. Known limits:
-nothing in the database stops two answers written at the same moment (the code settles them after each answer).
+two decisions for one brand are not made at the same moment: each holds the brand's one lock, and the second is
+refused with a sentence (part 13a, after its second review). The lock orders this page's decisions only, not a
+preference written in the editor.
 A range of numbers can be added by hand, and the numbers of any preference that holds one range can be
 changed. Nothing done on the screen changes a cut before the profile is confirmed: a preference a cut already
 reads is set aside or replaced by a copy, and the cut reads the difference only once the profile governs (part
