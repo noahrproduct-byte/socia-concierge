@@ -126,17 +126,20 @@ export function ownBlocksWords(own: { name: string; blocksYes: boolean; blocksNo
  * Whether a finding is waiting for the customer's answer: it has a usual value, no answer about the value it has
  * now, and at least one answer the screen offers for it (one their own preference does not stand in the way of).
  */
-export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean; standing?: "stated" | "rejected" } | null; kept?: object | null }): boolean =>
+export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean; agrees?: boolean } | null; kept?: object | null }): boolean =>
   // Where a preference of the customer's own stands in the way of "that is my style", what is waiting is their
   // choice between the two (keep mine, use discovered, customize), until they have made it. Where theirs already
   // says what SOCIA found, there is nothing to choose and nothing waiting.
   p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.kept) && !(p.own && ownAgrees(p.own));
 
 /**
- * The customer's own stated preference already says what SOCIA found (it would be refused as a "no" as well as a
- * "yes": ./answers.ts collidesWith). That is agreement, not a conflict: there is nothing to choose between.
+ * The customer's own stated preference already says what SOCIA found. That is agreement, not a conflict: there is
+ * nothing to choose between. Asked of that very preference (the view's `agrees`), never worked out from which
+ * answers the brand as a whole would refuse: with two preferences in the way, one can refuse a "yes" and another a
+ * "no", and neither agrees (the first review of part 13b found the screen saying "already says this" of a
+ * preference that said something else).
  */
-export const ownAgrees = (own: { blocksYes: boolean; blocksNo: boolean; standing?: "stated" | "rejected" }): boolean => own.standing === "stated" && own.blocksYes && own.blocksNo;
+export const ownAgrees = (own: { agrees?: boolean }): boolean => own.agrees === true;
 export const ownAgreesWords = (own: { name: string }): string => `Your own preference ("${own.name}") already says this, so there is nothing to answer.`;
 
 // --- A finding that conflicts with the customer's own preference (part 13b) -------------------------------------
@@ -144,12 +147,17 @@ export const ownAgreesWords = (own: { name: string }): string => `Your own prefe
 // preference. Use discovered style. Customize. ... Require explicit approval before replacing a customer-confirmed
 // preference."
 
-type Own = { name: string; standing: "stated" | "rejected"; outside: boolean };
+type Own = { name: string; standing: "stated" | "rejected"; outside: boolean; /** What it says about other things than this finding's. */ rest?: string[]; /** "only on TikTok", or "". */ scope?: string };
 /** The three choices, by the names Noah gave them. */
 export const CONFLICT_CHOICES = { keep: "Keep my preference", use: "Use discovered style", customize: "Customize" } as const;
 /** Whether a finding is one the three choices are offered for: saying it is the customer's style is refused for a preference of their own. */
-export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; blocksNo?: boolean; standing?: "stated" | "rejected" } | null }): boolean =>
-  p.usual && Boolean(p.own?.blocksYes) && !(p.own && ownAgrees({ blocksNo: false, ...p.own }));
+export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; agrees?: boolean } | null }): boolean => p.usual && Boolean(p.own?.blocksYes) && !p.own?.agrees;
+/**
+ * Said where two of the customer's own preferences stand in the way: replacing the one shown would be refused for
+ * the other, so only keeping is offered, with what clears it.
+ */
+export const alsoWords = (own: { name: string; also: string }): string =>
+  `Two of your preferences are about this: "${own.name}" and "${own.also}". What SOCIA found, or numbers of your own, cannot take the place of just one of them. Remove one under Your preferences and you can choose here; until then you can keep yours.`;
 /** What stands in the way, in one sentence, before the two are shown side by side. */
 export const conflictLead = (own: Own): string =>
   own.standing === "rejected"
@@ -157,7 +165,8 @@ export const conflictLead = (own: Own): string =>
     : `You already have a preference of your own about this ("${own.name}"), and SOCIA found something else in your videos. Choose which stands.`;
 /** What is said of a finding the customer has already settled by their own preference. */
 export const keptWords = (kept: { how: "kept" | "customized" }, own: Pick<Own, "name">): string =>
-  kept.how === "kept" ? `You chose to keep your own preference ("${own.name}"). SOCIA asks again only if what it finds here changes.` : `You set your own numbers for this ("${own.name}"). SOCIA asks again only if what it finds here changes.`;
+  // Not "you": the choice is the brand's, and another person on the team may have made it.
+  kept.how === "kept" ? `This brand's own preference ("${own.name}") was kept here. SOCIA asks again only if what it finds changes.` : `This brand's own numbers were set here ("${own.name}"). SOCIA asks again only if what it finds changes.`;
 
 /**
  * What happens to the customer's own preference when something is put in its place, by the staging rule
@@ -165,10 +174,14 @@ export const keptWords = (kept: { how: "kept" | "customized" }, own: Pick<Own, "
  * confirmed; one made on this page is removed, with its history kept.
  */
 function replacedWords(own: Own, by: string, confirmed: boolean): string {
-  if (!own.outside) return `"${own.name}" is removed from your editing style and ${by} in its place. Its history is kept.`;
-  return confirmed
+  // The whole preference is replaced, so whatever else it says goes too, and what takes its place is for every
+  // video of the brand whatever theirs was limited to. Both are said before the customer agrees.
+  const rest = own.rest?.length ? ` It also says other things, and they go with it: ${own.rest.join("; ")}.` : "";
+  const scope = own.scope ? ` Yours is ${own.scope}; what takes its place is for every video of this brand.` : "";
+  if (!own.outside) return `"${own.name}" is removed from your editing style and ${by} in its place. Its history is kept.${rest}${scope}`;
+  return (confirmed
     ? `From the next cut on, ${by} in place of "${own.name}", which is set aside, not deleted.`
-    : `"${own.name}" stays in use on this brand's videos until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`;
+    : `"${own.name}" stays in use on this brand's videos until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`) + rest + scope;
 }
 /** Asked before "Use discovered style": the approval names the preference that is replaced. */
 export const adoptDiscoveredAsk = (own: Own, confirmed: boolean): Ask => ({
@@ -383,6 +396,12 @@ const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok:
  * preference limited to some of them is left out of a cut that names none (lib/editingKnowledge/retrieve.ts), so
  * today no cut reads one. The row says that, and does not promise a reading that never happens.
  */
+/** "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. */
+export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
+  const kinds = p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
+  const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
+  return [kinds, where].filter(Boolean).join(" and ");
+}
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
   const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";

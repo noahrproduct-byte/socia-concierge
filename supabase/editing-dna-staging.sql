@@ -61,6 +61,11 @@ begin
   if not exists (select 1 from public.editing_preferences p where p.id = new.preference_id and p.user_id = new.user_id and p.workspace_id = new.workspace_id) then
     raise exception 'A set-aside mark names a preference of its own brand.' using errcode = '42501';
   end if;
+  -- A mark is made only for a preference that is part of the brand's style now. One that has been removed is not
+  -- set aside: a request that read the brand a moment before it was removed is refused here, and makes nothing.
+  if tg_op = 'INSERT' and not exists (select 1 from public.editing_preferences p where p.id = new.preference_id and p.status = 'active') then
+    raise exception 'A set-aside mark names a preference that is in use.' using errcode = '42501';
+  end if;
   if new.replaced_by is not null and not exists (select 1 from public.editing_preferences p where p.id = new.replaced_by and p.user_id = new.user_id and p.workspace_id = new.workspace_id) then
     raise exception 'A set-aside mark names a replacement of its own brand.' using errcode = '42501';
   end if;

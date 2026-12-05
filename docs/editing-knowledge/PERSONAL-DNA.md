@@ -1547,9 +1547,30 @@ change of numbers makes): when it goes, that original must not come back beside 
 told the new one stands in its place now (`repointReplaced`), before the copy is removed. If that cannot be
 written, nothing is changed.
 
+**What the first review of this part found, and what was done.**
+
+- A preference can say more than one thing ("50 to 70 seconds, 5 to 8 cuts a minute"). Putting something in its
+  place replaces the whole preference, so the rest of what it says stops being used with it, and the question
+  asked first did not say so. It does now: the view gives what else the preference says (`own.rest`), the block
+  shows every line of it, and the question lists what goes with it ("It also says other things, and they go with
+  it: ..."). The other parts are not carried over into a new preference: that would make two rows out of one
+  and leave the original with nothing to come back as.
+- "Already says this" was worked out from which answers the brand as a whole would refuse, so with two
+  preferences in the way it could be said of one that says something else. It is asked of that very preference
+  now (`own.agrees`).
+- Where two of the customer's preferences stand in the way, replacing the one shown is refused for the other.
+  The screen is told there is another (`own.also`), offers only "Keep my preference", and says what clears it.
+- A preference limited to some kinds of video or platforms says so beside its value, and the question says that
+  what takes its place is for every video of the brand.
+- With the lock taken away, two replacements of one preference made on this page could both go through: once
+  the first had removed it, nothing refused the second's mark. The database now makes no mark for a preference
+  that is no longer in use (the trigger in `editing-dna-staging.sql`), so the second request is refused and
+  makes nothing.
+- The sentence about a choice already made no longer says "you": another person on the team may have made it.
+
 **Limits.** The three are offered where saying yes is refused. Where only "not my style" is refused (theirs
-says the same thing for some kinds of video), the older sentence is still shown. "Customize" sets a range for
-the thing the finding is about and nothing else. The choice of "Keep my preference" is not written into the
+says the same thing for some kinds of video), the older sentence is still shown. "Customize" makes one range, for
+the thing the finding is about; it cannot change the other things a preference says. The choice of "Keep my preference" is not written into the
 preference's own history (the preference is not touched); it is one row that is replaced by a later choice and
 removed with the preference. A kind's own finding cannot be answered at all yet, so it has no three-way choice
 either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.

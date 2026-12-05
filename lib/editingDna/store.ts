@@ -827,6 +827,7 @@ export async function listSetAside(ctx: BrandCtx): Promise<StoreResult<SetAsideM
   return { ok: true, data: (data ?? []).map(toMark) };
 }
 
+export const SET_ASIDE_GONE = "This preference is no longer part of this brand's editing style. Nothing was changed; load the page again.";
 export const SET_ASIDE_BUSY = "This preference was being changed at the same moment. Nothing was changed; load the page again.";
 
 /**
@@ -840,7 +841,12 @@ export async function setAsidePreference(ctx: BrandCtx, preferenceId: string): P
   if (!ctx.viewerId) return fail("invalid", NO_PERSON);
   const row = { preference_id: preferenceId, workspace_id: b.ws, user_id: b.owner, reason: "removed", replaced_by: null, set_by: ctx.viewerId };
   const { error } = await ctx.client.from("editing_dna_set_aside").insert(row);
-  if (error) return /duplicate key|23505|editing_dna_set_aside_pkey/i.test(`${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`) ? fail("invalid", SET_ASIDE_BUSY) : dbError(error);
+  if (error) {
+    const said = `${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`;
+    if (/duplicate key|23505|editing_dna_set_aside_pkey/i.test(said)) return fail("invalid", SET_ASIDE_BUSY);
+    // The database refuses a mark for a preference that has been removed since the page was read.
+    return /names a preference that is in use/.test(said) ? fail("invalid", SET_ASIDE_GONE) : dbError(error);
+  }
   return readMark(ctx, b, preferenceId);
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { marksInForce, setAsideIds, standingOf } from "./staging";
 import type { SetAsideMark } from "./store";
-import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords, CONFLICT_CHOICES, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, adoptDiscoveredAsk, ownAgrees, ownAgreesWords, awaitsAnswer } from "./words";
+import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords, CONFLICT_CHOICES, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, adoptDiscoveredAsk, ownAgrees, ownAgreesWords, awaitsAnswer, alsoWords } from "./words";
 
 const mark = (preferenceId: string, replacedBy: string | null = null): SetAsideMark => ({ preferenceId, reason: replacedBy ? "replaced" : "removed", replacedBy, setBy: "TEST-owner", at: "2026-12-05T12:00:00.000Z" });
 const pref = (id: string, status = "active") => ({ id, status }) as { id: string; status: "active" };
@@ -162,19 +162,22 @@ describe("a finding beside the customer's own preference: what is said before, a
   it("the three choices carry the names they were given, and a finding is in conflict exactly where yes would be refused", () => {
     expect(CONFLICT_CHOICES).toEqual({ keep: "Keep my preference", use: "Use discovered style", customize: "Customize" });
     expect([inConflict({ usual: true, own: { blocksYes: true } }), inConflict({ usual: true, own: { blocksYes: false } }), inConflict({ usual: true, own: null }), inConflict({ usual: false, own: { blocksYes: true } })]).toEqual([true, false, false, false]);
-    // Theirs already says what SOCIA found (a stated value that both answers are refused for): agreement, nothing to
-    // choose. A rejection both answers are refused for is the opposite of what SOCIA found, and is a conflict.
-    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: true, standing: "stated" } })).toBe(false);
-    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: true, standing: "rejected" } })).toBe(true);
-    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: false, standing: "stated" } })).toBe(true);
-    expect([ownAgrees({ blocksYes: true, blocksNo: true, standing: "stated" }), ownAgrees({ blocksYes: true, blocksNo: true, standing: "rejected" }), ownAgrees({ blocksYes: true, blocksNo: false, standing: "stated" })]).toEqual([true, false, false]);
+    // Theirs already says what SOCIA found: agreement, nothing to choose. That is asked of that very preference
+    // (the view's `agrees`), never worked out from which answers the brand would refuse.
+    expect(inConflict({ usual: true, own: { blocksYes: true, agrees: true } })).toBe(false);
+    expect(inConflict({ usual: true, own: { blocksYes: true, agrees: false } })).toBe(true);
+    expect([ownAgrees({ agrees: true }), ownAgrees({ agrees: false }), ownAgrees({})]).toEqual([true, false, false]);
     expect(ownAgreesWords({ name: "TEST same" })).toBe('Your own preference ("TEST same") already says this, so there is nothing to answer.');
-    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, standing: "stated" } })).toBe(false);
-    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, standing: "rejected" } })).toBe(true);
+    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, agrees: true } })).toBe(false);
+    // Both answers refused, by two different preferences of theirs, is not agreement: it waits for a choice.
+    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, agrees: false } })).toBe(true);
+    expect(alsoWords({ name: "TEST a", also: "TEST c" })).toBe('Two of your preferences are about this: "TEST a" and "TEST c". What SOCIA found, or numbers of your own, cannot take the place of just one of them. Remove one under Your preferences and you can choose here; until then you can keep yours.');
     expect(conflictLead(outside)).toBe('You already have a preference of your own about this ("TEST about a minute"), and SOCIA found something else in your videos. Choose which stands.');
     expect(conflictLead({ ...outside, standing: "rejected" })).toBe('You have said you do not want something that SOCIA found in your videos ("TEST about a minute"). Choose which stands.');
-    expect(keptWords({ how: "kept" }, outside)).toBe('You chose to keep your own preference ("TEST about a minute"). SOCIA asks again only if what it finds here changes.');
-    expect(keptWords({ how: "customized" }, outside)).toBe('You set your own numbers for this ("TEST about a minute"). SOCIA asks again only if what it finds here changes.');
+    // Not "you": the choice is the brand's, and another person on the team may have made it.
+    expect(keptWords({ how: "kept" }, outside)).toBe('This brand\'s own preference ("TEST about a minute") was kept here. SOCIA asks again only if what it finds changes.');
+    expect(keptWords({ how: "customized" }, outside)).toBe('This brand\'s own numbers were set here ("TEST about a minute"). SOCIA asks again only if what it finds changes.');
+    for (const how of ["kept", "customized"] as const) expect(keptWords({ how }, outside)).not.toMatch(/\bYou\b|\byou\b/);
   });
 
   it("replacing a preference is asked first, naming it, and says what happens to it: staged where a cut reads it today, removed where it was made here", () => {
@@ -183,6 +186,12 @@ describe("a finding beside the customer's own preference: what is said before, a
     for (const confirmed of [false, true]) expect(adoptDiscoveredAsk(here, confirmed).body).toBe('"TEST about a minute" is removed from your editing style and what SOCIA found is kept in its place. Its history is kept.');
     expect(customizeAsk(outside, false, "18 to 28 seconds")).toEqual({ title: 'Replace "TEST about a minute" with 18 to 28 seconds?', body: '"TEST about a minute" stays in use on this brand\'s videos until you confirm your editing style. From then on your numbers are used in its place. It is set aside, not deleted.', label: "Save my numbers", danger: false });
     expect(customizeAsk(here, true, "18 to 28 seconds").body).toBe('"TEST about a minute" is removed from your editing style and your numbers are kept in its place. Its history is kept.');
+    // A preference that says more than the one thing is replaced whole, and the question says what goes with it;
+    // one limited to some videos is replaced by one for the whole brand, and the question says that too.
+    const wide = { ...outside, rest: ["Cuts a minute: 5 to 8 cuts a minute", "Rhythm: slow"], scope: "only on TikTok" };
+    expect(adoptDiscoveredAsk(wide, true).body).toBe('From the next cut on, what SOCIA found is used in place of "TEST about a minute", which is set aside, not deleted. It also says other things, and they go with it: Cuts a minute: 5 to 8 cuts a minute; Rhythm: slow. Yours is only on TikTok; what takes its place is for every video of this brand.');
+    expect(customizeAsk({ ...here, rest: ["Rhythm: slow"] }, false, "18 to 28 seconds").body).toBe('"TEST about a minute" is removed from your editing style and your numbers are kept in its place. Its history is kept. It also says other things, and they go with it: Rhythm: slow.');
+    for (const ask of [adoptDiscoveredAsk(outside, false), adoptDiscoveredAsk({ ...outside, rest: [], scope: "" }, true), customizeAsk(here, true, "1 to 2")]) expect(ask.body).not.toMatch(/other things|every video/);
     // Before confirmation nothing says a cut changes now; after it, nothing says "until you confirm".
     for (const ask of [adoptDiscoveredAsk(outside, false), customizeAsk(outside, false, "1 to 2")]) expect(ask.body).not.toMatch(/next cut/);
     for (const ask of [adoptDiscoveredAsk(outside, true), customizeAsk(outside, true, "1 to 2")]) expect(ask.body).not.toMatch(/until you confirm/);

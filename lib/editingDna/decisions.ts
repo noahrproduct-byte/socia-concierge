@@ -82,7 +82,7 @@ export const STAGING_NOTES = {
  * existing customer preference, allow the customer to resolve the conflict directly").
  */
 export const CONFLICT_NOTES = {
-  none: "Nothing of your own stands in the way of this any more. Answer it as usual.",
+  none: "Nothing of your own stands in the way of this any more. Load the page again.",
   moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
 } as const;
 export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
@@ -241,6 +241,9 @@ async function inPlaceOf(ctx: BrandCtx, old: Preference, stale: SetAsideMark | u
   }
   // Then it is removed, and the mark that held it aside meanwhile goes with it. If it cannot be removed it stays
   // set aside in the new one's favour, which no cut reads differently: the new one is in its place.
+  // A second request that read the brand before this one finished cannot set the removed preference aside again and
+  // make another in its place: the database makes no mark for a preference that is no longer in use
+  // (supabase/editing-dna-staging.sql; ./store.ts SET_ASIDE_GONE).
   const gone = await removePreference(ctx, old.id, removedFor).then((r) => r.ok, () => false);
   if (gone) await putBackPreference(ctx, old.id).catch(() => undefined);
   else await markReplaced(ctx, old.id, next.id).catch(() => undefined);
