@@ -172,6 +172,9 @@ function deviceAt(clause: string): number[] {
 const withoutTargets = (between: string) =>
   between.replace(/\b(?:on|at|toward|towards|to|past|after|behind|with)\s+(?:the\s+|a\s+|your\s+)?(?:hands?|fingers?|thumbs?|customers?|guests?|owner|chef|cook|barista|bartender|waiter|waitress|server|staff|kids?|children|people|someone|couple|friends?|her|him|them)\b/gi, " ");
 
+/** What may stay between the camera's target and its move: a step joined by "and" or "then". */
+const TARGET_THEN = /^(?:(?:stays?|keeps?|kept|holds?|held|remains?|is)\s+)?(?:and|then|and then)$/i;
+
 type Rule = { re: RegExp; label: (m: RegExpExecArray) => string; anywhere?: boolean };
 
 /** How many words a phrase may sit from the camera or phone it is about. */
@@ -198,8 +201,13 @@ function firstLabel(rules: Rule[], text: string): string | null {
           // Beside the device (the person the camera is on doesn't count), with nobody else named between them:
           // "phone propped as kids walk in" is the kids walking; "phone on the chef and push in" is the camera.
           const beside = devices.some((d) => {
-            const between = withoutTargets(words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" "));
-            return between.split(/\s+/).filter(Boolean).length < NEAR && !AGENT.test(between);
+            const raw = words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" ");
+            const left = withoutTargets(raw).replace(/\s+/g, " ").trim();
+            // A person set aside as the camera's target counts only when the move is a new step for the camera ("on her
+            // and push in", "stays on the waiter and follows him"), never their own action ("on the chef pulling back
+            // the foil", "on the chef who walks in").
+            if (left !== raw.replace(/\s+/g, " ").trim()) return TARGET_THEN.test(left);
+            return left.split(" ").filter(Boolean).length < NEAR && !AGENT.test(left);
           });
           if (!beside) continue;
         }

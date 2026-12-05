@@ -211,6 +211,11 @@ describe("A camera kept on someone", () => {
     expect(moveOf("Phone on the chef and push in.")).toBe("Push in");
     expect(moveOf("The phone stays on the waiter and follows him.")).toBe("Follow");
   });
+  it("never reads the person's own action as the camera's", () => {
+    for (const t of ["Camera on the chef pulling back the foil.", "Phone on the chef sliding the pizza right.", "Phone on the customers moving left.", "Phone on the waiter following the guest.", "Phone on the chef who walks in.", "Phone on the kids walking in.", "Phone with the owner walking toward the oven."]) {
+      expect(moveOf(t), t).toBeNull();
+    }
+  });
   it("still drops someone else acting near the phone", () => {
     for (const t of ["Phone propped as kids walk in.", "Phone at the counter as the chef walks in.", "Phone on the tripod as the barista walks in."]) expect(moveOf(t), t).toBeNull();
   });
