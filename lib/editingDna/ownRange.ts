@@ -31,27 +31,37 @@ const fits = (path: string, min: number, max: number): boolean => { const m = me
 const FAR = 1e7;
 const limits = new Map<string, { min: number; max: number } | null>();
 /**
- * The lowest and the highest number the style schema keeps for a measure, to two places. They are read from the
- * schema itself by trying numbers against it, so they cannot drift from it: a number the schema keeps is found
- * first (zero, for every measure there is today), then each end is walked out by doubling and closed in on by
- * halving. Null when the measure is not one of SOCIA's, when no number tried is kept, or when an end is not found
- * within FAR: a limit that was not found is never stated as one.
+ * The lowest and the highest number, to two places, that `ok` accepts, where what it accepts is one unbroken run
+ * of numbers: a number it accepts is found first, then each end is walked out by doubling and closed in on by
+ * halving. Each end stated is a number that was itself tried and accepted. Null when no number tried is accepted
+ * or an end is not found within FAR: a limit that was not found is never stated as one.
+ */
+export function endsBy(ok: (x: number) => boolean): { min: number; max: number } | null {
+  const start = [0, 1, -1, 10, -10, 100, -100, 1000].find(ok);
+  if (start === undefined) return null;
+  const end = (dir: 1 | -1): number | null => {
+    let good = start, step = 1;
+    while (step <= FAR && ok(start + dir * step)) { good = start + dir * step; step *= 2; }
+    if (step > FAR) return null;
+    let bad = start + dir * step;
+    while (Math.abs(bad - good) > 0.001) { const mid = (good + bad) / 2; if (ok(mid)) good = mid; else bad = mid; }
+    // The nearest two-place number, or the one inside it where the nearest is past the end.
+    const near = r2(good);
+    return ok(near) ? near : r2(near - dir * 0.01);
+  };
+  const [min, max] = [end(-1), end(1)];
+  return min === null || max === null ? null : { min, max };
+}
+
+/**
+ * The lowest and the highest number the style schema keeps for a measure (endsBy, tried against the schema
+ * itself, so they cannot drift from it). Null when the measure is not one of SOCIA's or has no limits that were
+ * found; a range is then not set for it by hand.
  */
 export function limitsOf(path: string): { min: number; max: number } | null {
   if (!measureAt(path)) return null;
   if (limits.has(path)) return limits.get(path)!;
-  const ok = (x: number) => fits(path, x, x);
-  const start = [0, 1, -1, 10, -10, 100, -100, 1000].find(ok);
-  const end = (dir: 1 | -1): number | null => {
-    let good = start!, step = 1;
-    while (step <= FAR && ok(start! + dir * step)) { good = start! + dir * step; step *= 2; }
-    if (step > FAR) return null;
-    let bad = start! + dir * step;
-    while (Math.abs(bad - good) > 0.005) { const mid = (good + bad) / 2; if (ok(mid)) good = mid; else bad = mid; }
-    return r2(good);
-  };
-  const [min, max] = start === undefined ? [null, null] : [end(-1), end(1)];
-  const found = min === null || max === null ? null : { min, max };
+  const found = endsBy((x) => fits(path, x, x));
   limits.set(path, found);
   return found;
 }

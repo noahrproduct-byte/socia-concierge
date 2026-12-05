@@ -402,6 +402,8 @@ describe("confirming the profile", () => {
 describe("a range the customer sets or changes by hand", () => {
   const ranges = () => brand(U.B, RANGES);
   const made = async (r: Awaited<ReturnType<typeof addRange>>) => { if (!r.ok) throw new Error(r.error); return r.data; };
+  /** Every preference of the brand as stored, in one fixed order (two written in the same millisecond can be listed either way round). */
+  const stored = async (except?: string) => JSON.stringify((await prefs(ranges())).filter((p) => p.id !== except).sort((a, b) => (a.id < b.id ? -1 : 1)));
 
   it("adding one makes it their stated preference, built from what it is about and the two numbers, and held until the profile is confirmed", async () => {
     // Five videos of about 20 seconds, cut every 2, so the brand has findings to answer beside what is added by hand.
@@ -439,6 +441,14 @@ describe("a range the customer sets or changes by hand", () => {
     if (!elsewhere.ok) throw new Error(elsewhere.error);
     expect(await addRange(ranges(), { path: "pacing.middle", min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: 'You already have a preference of your own about this ("TEST middle third, said in the editor"). Remove that one first.' });
     await resetPreference(ranges(), elsewhere.data.id);
+    // Theirs is a "no" to that very range: changing its numbers would leave a "no", never the range they asked to add. So: remove.
+    const said = await made(await decidePattern(ranges(), "pacing.opening", "reject", NOW));
+    const held = (said.value as { pacing: { opening: { cutsPerMin: { min: number; max: number } } } }).pacing.opening.cutsPerMin;
+    expect(await addRange(ranges(), { path: "pacing.opening", min: held.min, max: held.max }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.removeYoursFirst(said.name) });
+    // Another range about the same thing is not what they said no to, and is added beside it.
+    const beside = await made(await addRange(ranges(), { path: "pacing.opening", min: held.max + 5, max: held.max + 15 }, NOW));
+    await resetPreference(ranges(), beside.id);
+    await resetPreference(ranges(), said.id);
   });
 
   it("a finding about a thing they set by hand cannot be said yes to: the refusal names the one thing that clears it, and the screen is told not to offer it", async () => {
@@ -453,9 +463,9 @@ describe("a range the customer sets or changes by hand", () => {
     expect([found("pacing.durationSec", v).own, found("pacing.cutsPerMin", v).own]).toEqual([null, null]);
     // What the view says is what the rule does, for both answers.
     for (const p of v.patterns.all.filter((x) => x.usual && !x.answer)) {
-      const before = JSON.stringify(await prefs(ranges()));
-      if (p.own?.blocksYes) { expect((await decidePattern(ranges(), p.path, "confirm", NOW)).ok, p.path).toBe(false); expect(JSON.stringify(await prefs(ranges())), p.path).toBe(before); }
-      if (p.own?.blocksNo) { expect((await decidePattern(ranges(), p.path, "reject", NOW)).ok, p.path).toBe(false); expect(JSON.stringify(await prefs(ranges())), p.path).toBe(before); }
+      const before = await stored();
+      if (p.own?.blocksYes) { expect((await decidePattern(ranges(), p.path, "confirm", NOW)).ok, p.path).toBe(false); expect(await stored(), p.path).toBe(before); }
+      if (p.own?.blocksNo) { expect((await decidePattern(ranges(), p.path, "reject", NOW)).ok, p.path).toBe(false); expect(await stored(), p.path).toBe(before); }
     }
     // Once theirs is removed the finding can be answered again.
     const theirs = (await prefs(ranges())).find((x) => x.name === "Average shot length" && x.status === "active")!;
@@ -504,7 +514,7 @@ describe("a range the customer sets or changes by hand", () => {
     // A range the customer already had from somewhere else: a cut reads it today, so its numbers are not changed from here.
     const elsewhere = await createPreference(ranges(), { kind: "explicit", confidence: "confirmed", category: "pacing", name: "TEST last third, said in the editor", value: { pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } }, source: "TEST customer instruction", isSynthetic: true });
     if (!elsewhere.ok) throw new Error(elsewhere.error);
-    const all = JSON.stringify(await prefs(ranges()));
+    const all = await stored(words.data.id);
     expect(await changeRange(ranges(), elsewhere.data.id, { min: 12, max: 22 }, NOW)).toEqual({ ok: false, code: "invalid", error: "Only a preference made on this page can be changed here." });
     expect(await changeRange(ranges(), noticed.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notYours });
     expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toEqual({ ok: false, code: "invalid", error: RANGE_NOTES.notRange });
@@ -518,7 +528,7 @@ describe("a range the customer sets or changes by hand", () => {
     // One that was removed is not part of the brand any more.
     await resetPreference(ranges(), words.data.id);
     expect(await changeRange(ranges(), words.data.id, { min: 2, max: 3 }, NOW)).toMatchObject({ ok: false, code: "not_found" });
-    expect(JSON.stringify((await prefs(ranges())).filter((p) => p.id !== words.data.id))).toBe(JSON.stringify(JSON.parse(all).filter((p: { id: string }) => p.id !== words.data.id)));
+    expect(await stored(words.data.id)).toBe(all);
     // What the view offers a change for is exactly what the rule changes.
     const v = await view(ranges());
     expect(v.preferences.filter((p) => p.range).map((p) => p.source).sort()).toEqual([DECISION_SOURCE.added, DECISION_SOURCE.changed, DECISION_SOURCE.changed].sort());

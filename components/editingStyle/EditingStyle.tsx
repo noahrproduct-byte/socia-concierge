@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, rangeHint, readRange, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, callError, count, dayWords, ownBlocksWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, callError, count, dayWords, ownBlocksWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -64,8 +64,8 @@ function nextLine(v: ProfileView, day: (iso: string | null | undefined) => strin
   }
   if (r.problem && !r.ready) return `The last study did not finish. ${r.problem}`;
   // Waiting: what the videos agree on now and the customer has not answered as it stands now.
-  // A finding the customer cannot say yes to, because they hold a preference of their own about it, is not waiting on them.
-  const open = v.patterns.all.filter((p) => p.usual && !p.answer?.matches && !p.own?.blocksYes).length;
+  // A finding with no answer left to give, because a preference of the customer's own stands in the way of both, is not waiting on them.
+  const open = v.patterns.all.filter(awaitsAnswer).length;
   const counted = `${count(v.counts.counted, "video")} counted`;
   if (v.confirmedAt) return `You confirmed this editing style on ${day(v.confirmedAt)}. ${counted}.`;
   return open ? `${counted}. ${open === 1 ? "1 thing they have in common is" : `${open} things they have in common are`} waiting for your answer.` : `${counted}. Nothing is waiting for your answer.`;
@@ -133,7 +133,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
           {rejected && <span className="es-answered">You said this is not your style.</span>}
           {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when these videos were different. That answer is in your preferences; answering now replaces it.</span>}
           {/* An answer the server would refuse for a preference of the customer's own is not offered; the line says what stands in the way. */}
-          {p.own && <span className="es-answered es-answered--earlier">{ownBlocksWords(p.own)}</span>}
+          {p.own && ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
           {!stated && !p.own?.blocksYes && <Button size="sm" busy={busy === `confirm:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
           {!rejected && !p.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
         </div>
@@ -217,8 +217,8 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
     setError(null);
     void onAdd(thing.path, read.min, read.max).then((saved) => { if (saved) { setFrom(""); setTo(""); } });
   };
-  // A sentence about numbers that have since been retyped, or about another thing, is not left standing.
-  const typing = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
+  // A sentence about a number that has since been retyped, or about another thing, is not left standing; one about the other field is.
+  const typing = (which: RangeField, set: (v: string) => void) => (v: string) => { set(v); setError((e) => (e?.fields.includes(which) ? null : e)); };
   return (
     <section className="es-section">
       <h2 className="es-h2">Add a preference of your own</h2>
@@ -229,7 +229,7 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
             {things.map((t) => <option key={t.path} value={t.path}>{t.name}</option>)}
           </Select>
         </Field>
-        <RangeFields thing={thing} id="es-add-range" from={from} to={to} setFrom={typing(setFrom)} setTo={typing(setTo)} disabled={busy != null} error={error}>
+        <RangeFields thing={thing} id="es-add-range" from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
           <Button type="submit" variant="secondary" busy={busy === "add-range"} disabled={busy != null}>Add</Button>
         </RangeFields>
       </form>
@@ -249,7 +249,7 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
   const [error, setError] = useState<RangeError>(null);
   const open = () => { setFrom(String(p.range!.min)); setTo(String(p.range!.max)); setError(null); setEditing(true); };
   const close = () => { setEditing(false); setError(null); };
-  const typing = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
+  const typing = (which: RangeField, set: (v: string) => void) => (v: string) => { set(v); setError((e) => (e?.fields.includes(which) ? null : e)); };
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const read = readRange(from, to, thing!, p.range);
@@ -276,7 +276,7 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
       )}
       {thing && editing && (
         <form className="es-range" onSubmit={save} noValidate>
-          <RangeFields thing={thing} id={`es-range-${p.id}`} from={from} to={to} setFrom={typing(setFrom)} setTo={typing(setTo)} disabled={busy != null} error={error}>
+          <RangeFields thing={thing} id={`es-range-${p.id}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
             <Button type="submit" variant="secondary" busy={busy === `range:${p.id}`} disabled={busy != null}>Save</Button>
             <Button type="button" variant="ghost" disabled={busy != null} onClick={close}>Cancel</Button>
           </RangeFields>

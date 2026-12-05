@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { styleSpec } from "@/lib/editingKnowledge/style";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
 import { DECISION_SOURCE } from "./answers";
-import { RANGE_NOTES, changeableRange, limitsOf, rangeIn, rangeThings, rangeValue } from "./ownRange";
+import { RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeIn, rangeThings, rangeValue } from "./ownRange";
 import { MEASURES } from "./patterns";
 import { preferenceView } from "./profileView";
 import { addRangeBody, changeRangeBody, rangeHint, readRange } from "./rangeWords";
-import { ownBlocksWords, patternName, rangeNote, unitOf } from "./words";
+import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, unitOf } from "./words";
 
 describe("a range the customer sets by hand", () => {
   it("is built from one of SOCIA's measures and two numbers, at that measure's own place, named as the form lists it", () => {
@@ -99,11 +99,69 @@ describe("which preferences have numbers the screen can change", () => {
   });
 });
 
-describe("what is said under a finding the customer cannot answer", () => {
-  it("names their own preference and the one thing that clears it, and never tells them to change it", () => {
-    expect(ownBlocksWords({ name: "TEST video length", blocksYes: true, blocksNo: false })).toBe('You have a preference of your own about this ("TEST video length"), so you cannot also say this is your style. Remove yours if you want to answer this instead.');
-    expect(ownBlocksWords({ name: "TEST video length", blocksYes: true, blocksNo: true })).toBe('You have a preference of your own about this ("TEST video length"), so this cannot be answered. Remove yours if you want to answer this instead.');
-    for (const o of [{ blocksYes: true, blocksNo: false }, { blocksYes: true, blocksNo: true }, { blocksYes: false, blocksNo: true }]) expect(ownBlocksWords({ name: "TEST", ...o })).not.toMatch(/[Cc]hange/);
+describe("what is said under a finding when a preference of the customer's own stands in the way of an answer", () => {
+  const lead = 'You have a preference of your own about this ("TEST video length")';
+  const say = (blocksYes: boolean, blocksNo: boolean, answered: "stated" | "rejected" | null = null) => ownBlocksWords({ name: "TEST video length", blocksYes, blocksNo }, answered);
+
+  it("says which answer is missing and something that clears it, for each case the rule allows", () => {
+    expect(say(true, false)).toBe(`${lead}, so you cannot also say this is your style. Remove yours if you want to say that instead.`);
+    // Theirs is for one kind of video and has the finding's own value: yes is still offered, no is not.
+    expect(say(false, true)).toBe(`${lead}, so you cannot say this is not your style. Remove yours if you want to say that instead.`);
+    expect(say(true, true)).toBe(`${lead}, so this cannot be answered. Remove yours if you want to answer this instead.`);
+    expect(say(false, false)).toBe("");
+  });
+
+  it("never contradicts a button that is there: it speaks only of an answer the screen would otherwise offer", () => {
+    // The screen offers "yes" unless the finding is already answered yes, and "no" unless already answered no.
+    for (const blocksYes of [true, false]) for (const blocksNo of [true, false]) for (const answered of ["stated", "rejected", null] as const) {
+      const [yesOffered, noOffered] = [answered !== "stated" && !blocksYes, answered !== "rejected" && !blocksNo];
+      const said = say(blocksYes, blocksNo, answered);
+      const where = `${blocksYes} ${blocksNo} ${answered}`;
+      if (yesOffered) expect(said, where).not.toMatch(/cannot also say this is your style|cannot be answered/);
+      if (noOffered) expect(said, where).not.toMatch(/cannot say this is not your style|cannot be answered/);
+      // And where an answer is missing because of theirs, it is said.
+      const [yesMissing, noMissing] = [blocksYes && answered !== "stated", blocksNo && answered !== "rejected"];
+      expect(said !== "", where).toBe(yesMissing || noMissing);
+      // Changing theirs does not always help, so it is never the advice.
+      expect(said, where).not.toMatch(/[Cc]hange/);
+    }
+    // Answered yes, and theirs stands in the way of a no: only that is said.
+    expect(say(false, true, "stated")).toBe(`${lead}, so you cannot say this is not your style. Remove yours if you want to say that instead.`);
+    expect(say(true, false, "stated")).toBe("");
+  });
+
+  it("a finding counts as waiting for an answer only while the screen offers one", () => {
+    const p = (own: { blocksYes: boolean; blocksNo: boolean } | null, over: object = {}) => ({ usual: true, answer: null, own, ...over });
+    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, false]);
+    expect(awaitsAnswer(p(null, { usual: false }))).toBe(false);
+    expect(awaitsAnswer(p(null, { answer: { matches: true } }))).toBe(false);
+    expect(awaitsAnswer(p(null, { answer: { matches: false } }))).toBe(true);
+  });
+});
+
+describe("the ends of what a measure can hold", () => {
+  const between = (lo: number, hi: number) => (x: number) => x >= lo && x <= hi;
+
+  it("are numbers that were tried and accepted, to two places, wherever the run of accepted numbers sits", () => {
+    expect(endsBy(between(0, 3600))).toEqual({ min: 0, max: 3600 });
+    expect(endsBy(between(-70, 5))).toEqual({ min: -70, max: 5 });
+    expect(endsBy(between(-100, 100))).toEqual({ min: -100, max: 100 });
+    // Zero is not accepted: another starting number is found.
+    expect(endsBy(between(5, 20))).toEqual({ min: 5, max: 20 });
+    expect(endsBy(between(-30, -8))).toEqual({ min: -30, max: -8 });
+    // An end that is not on a two-place number is stated inside it, never past it.
+    expect(endsBy(between(0, 10.004))).toEqual({ min: 0, max: 10 });
+    expect(endsBy(between(0, 9.996))).toEqual({ min: 0, max: 9.99 });
+    expect(endsBy(between(-0.004, 1))).toEqual({ min: 0, max: 1 });
+    expect(endsBy(between(0.004, 1))).toEqual({ min: 0.01, max: 1 });
+  });
+
+  it("an end that is not found is not stated: there are then no limits at all, and no range is set for that measure", () => {
+    expect(endsBy((x) => x >= 0)).toBeNull();
+    expect(endsBy((x) => x <= 100)).toBeNull();
+    expect(endsBy(() => true)).toBeNull();
+    expect(endsBy(() => false)).toBeNull();
+    expect(endsBy(between(5000, 6000))).toBeNull();
   });
 });
 

@@ -44,14 +44,15 @@ export const DECISION_NOTES = {
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
   /**
-   * Said when "that is my style" is refused for a preference of the customer's own about the same thing. Changing
-   * theirs would not help (two stated values for one thing are refused whatever their numbers), so only the thing
-   * that does is named.
+   * Said when "that is my style" is refused for a preference of the customer's own about the same thing. Where
+   * theirs is a stated value, changing it would not help (two stated values for one thing are refused whatever
+   * their numbers); where theirs is a rejection of this very value, changing or removing it would. Removing works
+   * in both cases, so that is what is named.
    */
   yoursBlocksYes: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first if you want to answer this instead.`,
-  /** Said when a range added by hand is refused for one the customer already has, whose numbers the screen can change. */
+  /** Said when a range added by hand is refused for a stated one the customer already has, whose numbers the screen can change. */
   changeYoursInstead: (name: string) => `${ALREADY_YOURS} ("${name}"). Change that one's numbers instead.`,
-  /** The same, where theirs is not one the screen can change. */
+  /** The same, where theirs is not one the screen can change, or is a rejection (whose numbers, changed, would still be a rejection and not the range they asked to add). */
   removeYoursFirst: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first.`,
 } as const;
 /** How the sentence that names the customer's own colliding preference begins; what follows holds their own words. */
@@ -181,7 +182,7 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
  * name are built here from the measure and the two numbers; a request supplies no style value. Then it is a
  * preference they added by hand like any other: not read by a cut until the profile is confirmed, and refused
  * where they already hold one of their own about the same thing. That refusal says what will work: change theirs,
- * where the screen can change it (./ownRange.ts changeableRange), or remove it.
+ * where it is a stated range the screen can change (./ownRange.ts changeableRange), or else remove it.
  */
 export async function addRange(ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
@@ -190,7 +191,7 @@ export async function addRange(ctx: BrandCtx, input: { path: string; min?: unkno
   const held = await listPreferences(ctx, { category: r.category });
   if (!held.ok) return held;
   const theirs = collidesWith({ kind: "explicit", value: r.value }, held.data);
-  if (theirs) return fail("invalid", changeableRange(theirs) ? DECISION_NOTES.changeYoursInstead(theirs.name) : DECISION_NOTES.removeYoursFirst(theirs.name));
+  if (theirs) return fail("invalid", theirs.kind === "explicit" && changeableRange(theirs) ? DECISION_NOTES.changeYoursInstead(theirs.name) : DECISION_NOTES.removeYoursFirst(theirs.name));
   return addPreference(ctx, { category: r.category, name: r.name, value: r.value }, now);
 }
 
