@@ -48,7 +48,7 @@
 .es-range-what { flex: 1 1 220px; min-width: 0; }
 .es-range-field { flex: 0 1 140px; min-width: 96px; }
 .es-range .s-btn { flex: none; }
-.es-range-hint { flex: 1 1 100%; }
+.es-range-line { flex: 1 1 100%; margin: 0; }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 

@@ -30,7 +30,7 @@ import {
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
-import { RANGE_NOTES, rangeIn, rangeValue } from "./ownRange";
+import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
 import { patternsOf } from "./patterns";
 import { listVideos } from "./store";
 
@@ -43,6 +43,16 @@ export const DECISION_NOTES = {
   nothingToChange: "Say what to change: the name, the value, or both.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
+  /**
+   * Said when "that is my style" is refused for a preference of the customer's own about the same thing. Changing
+   * theirs would not help (two stated values for one thing are refused whatever their numbers), so only the thing
+   * that does is named.
+   */
+  yoursBlocksYes: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first if you want to answer this instead.`,
+  /** Said when a range added by hand is refused for one the customer already has, whose numbers the screen can change. */
+  changeYoursInstead: (name: string) => `${ALREADY_YOURS} ("${name}"). Change that one's numbers instead.`,
+  /** The same, where theirs is not one the screen can change. */
+  removeYoursFirst: (name: string) => `${ALREADY_YOURS} ("${name}"). Remove that one first.`,
 } as const;
 /** How the sentence that names the customer's own colliding preference begins; what follows holds their own words. */
 export { ALREADY_YOURS };
@@ -90,7 +100,7 @@ export async function decidePattern(ctx: BrandCtx, path: string, answer: "confir
   const before = answerFor(path, held.data);
   // Anything of the customer's own that is not an earlier answer to this pattern stays as it is.
   const theirs = collidesWith(decided, held.data.filter((p) => !earlier.includes(p)));
-  if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
+  if (theirs) return fail("invalid", answer === "confirm" ? DECISION_NOTES.yoursBlocksYes(theirs.name) : DECISION_NOTES.alreadyYours(theirs.name));
   const saved = before
     ? await updatePreference(ctx, before.id, decided, { reason: decided.source, change: "update" })
     : await createPreference(ctx, { category, ...decided }, decided.source);
@@ -169,13 +179,18 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
 /**
  * The customer adds a range of their own for one of the things SOCIA measures (./ownRange.ts). The value and the
  * name are built here from the measure and the two numbers; a request supplies no style value. Then it is a
- * preference they added by hand like any other: refused where they already hold one of their own about the same
- * thing, and not read by a cut until the profile is confirmed.
+ * preference they added by hand like any other: not read by a cut until the profile is confirmed, and refused
+ * where they already hold one of their own about the same thing. That refusal says what will work: change theirs,
+ * where the screen can change it (./ownRange.ts changeableRange), or remove it.
  */
 export async function addRange(ctx: BrandCtx, input: { path: string; min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const r = rangeValue(input.path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);
+  const held = await listPreferences(ctx, { category: r.category });
+  if (!held.ok) return held;
+  const theirs = collidesWith({ kind: "explicit", value: r.value }, held.data);
+  if (theirs) return fail("invalid", changeableRange(theirs) ? DECISION_NOTES.changeYoursInstead(theirs.name) : DECISION_NOTES.removeYoursFirst(theirs.name));
   return addPreference(ctx, { category: r.category, name: r.name, value: r.value }, now);
 }
 
@@ -201,7 +216,8 @@ export async function changeRange(ctx: BrandCtx, id: string, input: { min?: unkn
   if (cur.data.kind === "temporary") return fail("invalid", DECISION_NOTES.oneProject);
   if (cur.data.kind !== "explicit" && cur.data.kind !== "rejected") return fail("invalid", RANGE_NOTES.notYours);
   if (!madeHere(cur.data.source)) return fail("invalid", RANGE_NOTES.notMadeHere);
-  const held = rangeIn(cur.data.value);
+  // The same test the view offers the control by (./ownRange.ts): what is left to refuse here is a value that is not one range.
+  const held = changeableRange(cur.data);
   if (!held) return fail("invalid", RANGE_NOTES.notRange);
   const r = rangeValue(held.path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);

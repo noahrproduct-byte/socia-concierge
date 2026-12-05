@@ -40,6 +40,7 @@ vi.mock("@/lib/editingDna/store", () => ({ confirmProfile: (...a: unknown[]) => 
 const perUserLimit = vi.fn(async (..._a: unknown[]): Promise<Response | null> => null);
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
 
+const { addRangeBody, changeRangeBody } = await import("@/lib/editingDna/rangeWords");
 const decide = await import("./preferences/route");
 const one = await import("./preferences/[id]/route");
 const confirm = await import("./confirm/route");
@@ -107,7 +108,8 @@ describe("deciding about a pattern or adding a preference", () => {
   });
 
   it("a range of the customer's own is asked for by what it is about and two numbers; the request carries no style value, name or kind", async () => {
-    const res = await decide.POST(req("POST", { addRange: { path: "pacing.durationSec", min: 15, max: 25 } }));
+    // The body is the one the screen builds (lib/editingDna/rangeWords.ts), so the screen and the route cannot name it differently.
+    const res = await decide.POST(req("POST", addRangeBody("pacing.durationSec", 15, 25)));
     expect(addRange.mock.calls).toEqual([[STORE, { path: "pacing.durationSec", min: 15, max: 25 }]]);
     expect((await res.json()).preference).toMatchObject({ id: ID, standing: "stated", source: "Added in My Editing Style" });
     expect(addPreference).not.toHaveBeenCalled();
@@ -169,7 +171,7 @@ describe("one preference", () => {
 
 describe("the two numbers of one preference", () => {
   it("are changed alone, inside the brand the server resolved; nothing else can ride along", async () => {
-    const res = await one.PATCH(req("PATCH", { range: { min: 22, max: 28 } }), at());
+    const res = await one.PATCH(req("PATCH", changeRangeBody(22, 28)), at());
     expect(changeRange.mock.calls).toEqual([[STORE, ID, { min: 22, max: 28 }]]);
     expect(changePreference).not.toHaveBeenCalled();
     expect((await res.json()).preference).toMatchObject({ id: ID, source: "Changed in My Editing Style", range: { path: "pacing.cutsPerMin", min: 22, max: 28 } });

@@ -400,8 +400,9 @@ Before Phase 4, in this order:
 - Uploads that are not MP4 or MOV: refuse, or convert?
 - Excluding a reference: should it also exclude the brand's own post of the same file?
 - A deleted cut takes its feedback rows with it. Keep them instead?
-- A customer who holds their own value for something cannot confirm SOCIA's finding for it until they change or
-  remove theirs. Should confirming offer to replace it in one step?
+- A customer who holds their own value for something cannot confirm SOCIA's finding for it until they remove
+  theirs (changing its numbers does not help). The screen now says so under the finding. Should confirming offer
+  to replace it in one step?
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
   any account is switched on.
 - Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the

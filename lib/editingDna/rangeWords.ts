@@ -1,46 +1,66 @@
-// The words and the reading of two typed numbers for a range the customer
-// sets by hand (./ownRange.ts). Pure, and free of the style schema, so the
-// screen can use it: the screen says the same sentence the server would, and
-// the server (./ownRange.ts) still checks everything again.
-
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// The words, the reading of two typed numbers and the two request bodies for
+// a range the customer sets by hand (./ownRange.ts). Pure, and free of the
+// style schema, so the screen can use it: the screen says the same sentence
+// the server would, and the server (./ownRange.ts) still checks everything
+// again.
 
 export const RANGE_NOTES = {
   unknown: "That is not something a range can be set for.",
   numbers: "Give both numbers.",
+  plain: "Write each number plainly, like 1200 or 1.5.",
   order: "The first number cannot be higher than the second.",
-  outside: (what: string, l: { min: number; max: number }) => `${sentence(what)} can be from ${l.min} to ${l.max}.`,
+  outside: (name: string, l: { min: number; max: number }, unit: string) => `${name} can be from ${l.min} to ${l.max}${unit ? ` ${unit}` : ""}.`,
   notRange: "This preference is not a single range of numbers, so it cannot be changed here.",
   notYours: "Only a preference of your own can be changed here.",
   notMadeHere: "Only a preference made on this page can be changed here.",
   unchanged: "Those are the numbers it already has.",
 } as const;
 
-/** One thing a range can be set for, as the screen's form is handed it: its short name, what is measured, its unit and the numbers it can hold. */
-export type RangeThing = { path: string; name: string; what: string; unit: string; min: number; max: number };
+/**
+ * One thing a range can be set for, as the screen's form is handed it: its name as the form lists it, its unit, a
+ * sentence about its scale where the numbers do not explain themselves ("" otherwise), and the numbers it can hold.
+ */
+export type RangeThing = { path: string; name: string; unit: string; note: string; min: number; max: number };
 
 /** "0 to 3600 seconds": the numbers a thing can hold, with its unit where it has one. */
 export const rangeHint = (t: Pick<RangeThing, "min" | "max" | "unit">): string => `${t.min} to ${t.max}${t.unit ? ` ${t.unit}` : ""}`;
 
-/** A typed number: digits with an optional sign and decimals (a comma is read as the decimal point). Anything else is not one. */
-function typed(text: string): number | null {
-  const t = text.trim().replace(",", ".");
-  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
-  const n = Number(t);
+/**
+ * A typed number: digits with an optional sign and decimals after a point. A comma is read as the decimal point
+ * only where it cannot be a thousands separator (one or two digits after it: "1,5"); "1,200" is not read at all,
+ * because it could mean either. "": nothing was typed. null: something was, and it is not a number.
+ */
+function typed(text: string): number | "" | null {
+  const t = text.trim();
+  if (!t) return "";
+  const plain = /^-?\d+,\d{1,2}$/.test(t) ? t.replace(",", ".") : t;
+  if (!/^-?\d+(\.\d+)?$/.test(plain)) return null;
+  const n = Number(plain);
   return Number.isFinite(n) ? n : null;
 }
 
+export type RangeField = "from" | "to";
+export type ReadRange = { ok: true; min: number; max: number } | { ok: false; error: string; /** The fields the sentence is about, so it can be tied to them. */ fields: RangeField[] };
+
 /**
- * The two numbers a person typed, for one thing: kept to two places, or the sentence that says what is wrong
- * (the same ones the server answers with). `held`: the numbers the preference has now, when it is being changed.
+ * The two numbers a person typed, for one thing: kept to two places, or the sentence that says what is wrong and
+ * which field it is about. Where the server would refuse the same numbers it answers with the same sentence
+ * (./ownRange.ts rangeValue). `held`: the numbers the preference has now, when it is being changed.
  */
-export function readRange(from: string, to: string, thing: Pick<RangeThing, "what" | "min" | "max">, held?: { min: number; max: number } | null): { ok: true; min: number; max: number } | { ok: false; error: string } {
+export function readRange(from: string, to: string, thing: Pick<RangeThing, "name" | "unit" | "min" | "max">, held?: { min: number; max: number } | null): ReadRange {
   const [lo, hi] = [typed(from), typed(to)];
-  if (lo == null || hi == null) return { ok: false, error: RANGE_NOTES.numbers };
+  const which = (test: (v: number | "" | null) => boolean): RangeField[] => [...(test(lo) ? (["from"] as const) : []), ...(test(hi) ? (["to"] as const) : [])];
+  if (lo === "" || hi === "") return { ok: false, error: RANGE_NOTES.numbers, fields: which((v) => v === "") };
+  if (lo === null || hi === null) return { ok: false, error: RANGE_NOTES.plain, fields: which((v) => v === null) };
   const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
   const [min, max] = [r2(lo), r2(hi)];
-  if (min > max) return { ok: false, error: RANGE_NOTES.order };
-  if (min < thing.min || max > thing.max) return { ok: false, error: RANGE_NOTES.outside(thing.what, thing) };
-  if (held && held.min === min && held.max === max) return { ok: false, error: RANGE_NOTES.unchanged };
+  if (min > max) return { ok: false, error: RANGE_NOTES.order, fields: ["from", "to"] };
+  const out: RangeField[] = [...(min < thing.min || min > thing.max ? (["from"] as const) : []), ...(max < thing.min || max > thing.max ? (["to"] as const) : [])];
+  if (out.length) return { ok: false, error: RANGE_NOTES.outside(thing.name, thing, thing.unit), fields: out };
+  if (held && held.min === min && held.max === max) return { ok: false, error: RANGE_NOTES.unchanged, fields: ["from", "to"] };
   return { ok: true, min, max };
 }
+
+/** What the screen sends to add a range (POST /api/editing-dna/preferences) and to change one's numbers (PATCH .../<id>). */
+export const addRangeBody = (path: string, min: number, max: number) => ({ addRange: { path, min, max } });
+export const changeRangeBody = (min: number, max: number) => ({ range: { min, max } });

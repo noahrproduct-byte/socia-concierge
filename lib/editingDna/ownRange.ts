@@ -14,39 +14,44 @@
 
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
+import type { Preference } from "@/lib/editingKnowledge/types";
+import { DECISION_SOURCE } from "./answers";
 import { MEASURES } from "./patterns";
-import { RANGE_NOTES } from "./rangeWords";
+import { RANGE_NOTES, type RangeThing } from "./rangeWords";
+import { patternName, rangeNote, unitOf } from "./words";
 
 export { RANGE_NOTES };
-
 export type OwnRange = { path: string; min: number; max: number };
 
 const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
 const measureAt = (path: string) => MEASURES.find((m) => m.path === path) ?? null;
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const fits = (path: string, min: number, max: number): boolean => { const m = measureAt(path); return Boolean(m) && styleSpec.safeParse(m!.value({ min, max })).success; };
 
-const limits = new Map<string, { min: number; max: number }>();
+/** How far an end is looked for. A measure whose numbers have no end within this is not one a range is set for by hand. */
+const FAR = 1e7;
+const limits = new Map<string, { min: number; max: number } | null>();
 /**
  * The lowest and the highest number the style schema keeps for a measure, to two places. They are read from the
- * schema itself by trying numbers against it, so they cannot drift from it: zero is tried first (every measure
- * keeps it), then the end is walked out by doubling and closed in on by halving.
+ * schema itself by trying numbers against it, so they cannot drift from it: a number the schema keeps is found
+ * first (zero, for every measure there is today), then each end is walked out by doubling and closed in on by
+ * halving. Null when the measure is not one of SOCIA's, when no number tried is kept, or when an end is not found
+ * within FAR: a limit that was not found is never stated as one.
  */
 export function limitsOf(path: string): { min: number; max: number } | null {
   if (!measureAt(path)) return null;
-  const known = limits.get(path);
-  if (known) return known;
+  if (limits.has(path)) return limits.get(path)!;
   const ok = (x: number) => fits(path, x, x);
-  if (!ok(0)) return null;
-  const end = (dir: 1 | -1): number => {
-    let good = 0, step = 1;
-    while (step <= 1e7 && ok(dir * step)) { good = dir * step; step *= 2; }
-    if (step > 1e7) return good;
-    let bad = dir * step;
+  const start = [0, 1, -1, 10, -10, 100, -100, 1000].find(ok);
+  const end = (dir: 1 | -1): number | null => {
+    let good = start!, step = 1;
+    while (step <= FAR && ok(start! + dir * step)) { good = start! + dir * step; step *= 2; }
+    if (step > FAR) return null;
+    let bad = start! + dir * step;
     while (Math.abs(bad - good) > 0.005) { const mid = (good + bad) / 2; if (ok(mid)) good = mid; else bad = mid; }
     return r2(good);
   };
-  const found = { min: end(-1), max: end(1) };
+  const [min, max] = start === undefined ? [null, null] : [end(-1), end(1)];
+  const found = min === null || max === null ? null : { min, max };
   limits.set(path, found);
   return found;
 }
@@ -54,22 +59,21 @@ export function limitsOf(path: string): { min: number; max: number } | null {
 export type RangeValue = { ok: true; path: string; category: StyleCategory; name: string; range: { min: number; max: number }; value: StyleSpec } | { ok: false; error: string };
 
 /**
- * The style value for a range at one measure, from two numbers. The numbers are kept to two places, as a finding's
- * are. Refused, with a sentence a person can act on, when the measure is not one of SOCIA's, a number is missing,
- * the first is higher than the second, or the schema has no room for them.
+ * The style value for a range at one measure, from two numbers, named as the form lists the measure ("Video
+ * length"). The numbers are kept to two places, as a finding's are. Refused, with a sentence a person can act on,
+ * when the measure is not one a range can be set for, a number is missing, the first is higher than the second,
+ * or the schema has no room for them.
  */
 export function rangeValue(path: string, min: unknown, max: unknown): RangeValue {
   const m = measureAt(path);
-  if (!m) return { ok: false, error: RANGE_NOTES.unknown };
+  const l = m ? limitsOf(path) : null;
+  if (!m || !l) return { ok: false, error: RANGE_NOTES.unknown };
   if (typeof min !== "number" || typeof max !== "number" || !Number.isFinite(min) || !Number.isFinite(max)) return { ok: false, error: RANGE_NOTES.numbers };
   const range = { min: r2(min), max: r2(max) };
   if (range.min > range.max) return { ok: false, error: RANGE_NOTES.order };
   const parsed = styleSpec.safeParse(m.value(range));
-  if (!parsed.success) {
-    const l = limitsOf(path);
-    return { ok: false, error: l ? RANGE_NOTES.outside(m.what, l) : RANGE_NOTES.unknown };
-  }
-  return { ok: true, path, category: path.split(".")[0] as StyleCategory, name: sentence(m.what).slice(0, 120), range, value: parsed.data };
+  if (!parsed.success) return { ok: false, error: RANGE_NOTES.outside(patternName(m), l, unitOf(path)) };
+  return { ok: true, path, category: path.split(".")[0] as StyleCategory, name: patternName(m).slice(0, 120), range, value: parsed.data };
 }
 
 /**
@@ -93,7 +97,21 @@ export function rangeIn(value: StyleSpec | null | undefined): OwnRange | null {
   return null;
 }
 
-/** What a range can be set for, with the numbers each can hold: the list the screen's form offers. */
-export function rangeThings(): { path: string; what: string; min: number; max: number }[] {
-  return MEASURES.flatMap((m) => { const l = limitsOf(m.path); return l ? [{ path: m.path, what: m.what, ...l }] : []; });
+const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
+/**
+ * The range of a preference whose numbers can be changed on the screen, or null. One test for the rule that changes
+ * it (./decisions.ts changeRange), the view that offers the control (./profileView.ts) and the sentence that sends
+ * a person to it: the preference is the customer's own (stated or rejected), was made in My Editing Style, holds
+ * exactly one range at one measure's place, and that measure has limits to check new numbers against.
+ */
+export function changeableRange(p: Pick<Preference, "kind" | "source" | "value">): OwnRange | null {
+  if (p.kind !== "explicit" && p.kind !== "rejected") return null;
+  if (!MADE_HERE.includes(p.source)) return null;
+  const held = rangeIn(p.value);
+  return held && limitsOf(held.path) ? held : null;
+}
+
+/** What a range can be set for, as the screen's form is handed it: every measure that has limits, in the order findings are shown. */
+export function rangeThings(): RangeThing[] {
+  return MEASURES.flatMap((m) => { const l = limitsOf(m.path); return l ? [{ path: m.path, name: patternName(m), unit: unitOf(m.path), note: rangeNote(m.path), ...l }] : []; });
 }

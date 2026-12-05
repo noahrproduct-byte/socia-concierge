@@ -915,7 +915,11 @@ made it, is Phase 2's own.
   - *The same rejection twice*, for exactly the same videos.
 
   So the customer cannot confirm what SOCIA found while they hold their own value for the same thing, or reject it
-  while they hold a value that has it: they change or remove theirs first. Rejecting what SOCIA found beside a
+  while they hold a value that has it. To confirm, they remove theirs first: changing its numbers does not help,
+  because two stated values for one thing are refused whatever the numbers, and the refusal says "remove" and not
+  "change". To reject, changing or removing theirs both work. The view carries the same test for each finding
+  (`own` on a pattern, `profileView.ts`), so the screen does not offer an answer that would be refused, says what
+  stands in the way, and does not count that finding as waiting for an answer. Rejecting what SOCIA found beside a
   value of their own that does not have it is allowed: the two say different things. One project's instruction is
   never part of this.
 - **Two answers arriving together.** Each can be written before either sees the other. Every answer ends by
@@ -959,19 +963,31 @@ made here.
 
 - **Adding** (`addRange`; `POST /api/editing-dna/preferences {"addRange": {path, min, max}}`). The request names
   what the range is about and two numbers. The server builds the style value and the name from the measure; a
-  request supplies neither. The result is a preference the customer added by hand like any other: stated,
-  "Added in My Editing Style", refused where they already hold one of their own about the same thing (and a
-  finding about that thing then cannot be said yes to until theirs is changed or removed).
+  request supplies neither. The name is the one the form lists ("Video length"), so the row reads as what was
+  picked. The result is a preference the customer added by hand like any other: stated, "Added in My Editing
+  Style". Where they already hold one of their own about the same thing it is refused with what will work:
+  "Change that one's numbers instead." when the screen can change theirs, "Remove that one first." when it
+  cannot. A finding about a thing they set by hand cannot then be said yes to until theirs is removed (see
+  "Nothing of the customer's own is contradicted or repeated silently" above).
 - **Changing the numbers** (`changeRange`; `PATCH /api/editing-dna/preferences/<id> {"range": {min, max}}`). Only
   for a preference that is the customer's own, was made in My Editing Style, and holds exactly one range at one
   measure's place. What it is about cannot be changed, only its numbers. An answer to a finding whose numbers
   are changed becomes a preference written by hand ("Changed in My Editing Style") and is no longer an answer; a
   rejection stays a rejection.
-- **The numbers** are kept to two places. A missing number, a first number above the second, and numbers the
-  style schema has no room for are each refused with a sentence that says what to do; the limits in that sentence
-  ("The length in seconds can be from 0 to 3600.") are read from the schema itself by trying numbers against it
-  (`limitsOf`), so they cannot drift from it. The screen checks the same things with the same sentences before
-  asking (`readRange`), and the server checks again.
+- **The numbers** are kept to two places. A missing number, something typed that is not a number, a first number
+  above the second, and numbers the style schema has no room for are each refused with a sentence that says what
+  to do; the limits in that sentence ("Video length can be from 0 to 3600 seconds.") are read from the schema
+  itself by trying numbers against it (`limitsOf`), so they cannot drift from it, and a measure whose limit is not
+  found is not offered at all rather than given a guessed one. The screen checks the same things with the same
+  sentences before asking (`readRange`), and the server checks again.
+- **Typed numbers.** A comma is read as a decimal point only where it cannot be a thousands separator ("1,5").
+  "1,200" is refused ("Write each number plainly, like 1200 or 1.5.") and never saved as 1.2.
+- **Errors belong to their fields.** A refusal from the screen's own check marks the field or fields it is about
+  as invalid and is read out with them (`aria-invalid`, `aria-describedby`), and it goes away when the field is
+  retyped, another thing is picked or the change is cancelled. A refusal from the server about the whole action
+  (the customer already has one; signed out) is said under the form.
+- **One scale is explained.** "How even the cutting is" runs the other way from its name (0 is every shot the
+  same length), so the line under its fields says so (`rangeNote` in `words.ts`).
 
 **Nothing here changes a cut before the profile is confirmed.** Everything added or changed this way carries one
 of the sources that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). That is why two
@@ -986,8 +1002,9 @@ the same thing: length and pace reach the editing model as guidance and set no e
 row on the screen says so.
 
 Not verified: no action has been seen to succeed in a browser (the screen was looked at signed out, from a
-fixture, where every request is refused); no test draws the screen, so the wiring of the two forms to their
-requests rests on that look and on the type check.
+fixture, where every request is refused); no test draws the screen. What the screen sends is built by two
+functions the routes' tests also send (`addRangeBody`, `changeRangeBody`), so the screen and the routes cannot
+name a request differently; the rest of the wiring rests on that look and on the type check.
 
 ## The My editing style screen
 
