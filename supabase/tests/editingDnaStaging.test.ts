@@ -19,9 +19,9 @@ import { knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { storeDeps } from "@/lib/editingKnowledge/retrieve";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { AUTHORITY_UNREADABLE, HELD_UNTIL_CONFIRMED, SET_ASIDE, holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
-import { DECISION_SOURCE, STAGING_NOTES, addPreference, changePreference, changeRange, keepPreference, resetPreference } from "@/lib/editingDna/decisions";
+import { DECISION_NOTES, DECISION_SOURCE, STAGING_NOTES, addPreference, addRange, changePreference, changeRange, keepPreference, resetPreference } from "@/lib/editingDna/decisions";
 import { profileView } from "@/lib/editingDna/profileView";
-import { clearConfirmation, confirmProfile, ensureProfile, getProfile, listSetAside, listVideos, putBackPreference, setAsidePreference } from "@/lib/editingDna/store";
+import { NOTHING_TO_CONFIRM, SET_ASIDE_BUSY, clearConfirmation, confirmProfile, ensureProfile, getProfile, listSetAside, listVideos, markReplaced, putBackPreference, setAsidePreference } from "@/lib/editingDna/store";
 
 let db: Db;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -190,8 +190,13 @@ describe("doing it now, on purpose", () => {
     const b = (await made(await createPreference(w2(), { ...stated, source: "TEST customer instruction in the editor", category: "pacing", name: "TEST W2 pace", value: { pacing: { cutsPerMin: { min: 20, max: 30 } } } }))).id;
     const before = (await cut(W.W2)).k;
     expect(decided(before)).toMatchObject({ "captions.placement": { slot: "top" }, "pacing.cutsPerMin": { min: 20, max: 30 } });
+    // Set to be taken out first, then removed now: the mark goes with it.
+    expect((await made(await resetPreference(w2(), a))).setAside).toBe(true);
+    expect((await made(await resetPreference(w2(), a))).setAside).toBe(true);
+    expect(await made(await listSetAside(w2()))).toHaveLength(1);
     const gone = await made(await resetPreference(w2(), a, { applyNow: true }));
     expect([gone.setAside, gone.preference.status]).toEqual([false, "removed"]);
+    expect(await made(await listSetAside(w2()))).toEqual([]);
     const h = await listHistory(svc, "preferences", a, w2());
     expect(h.ok && h.data.at(-1)).toMatchObject({ reason: "Removed now in My Editing Style", changedBy: U.O });
     const changed = await made(await changeRange(w2(), b, { min: 40, max: 50 }, NOW, { applyNow: true }));
@@ -207,6 +212,12 @@ describe("doing it now, on purpose", () => {
   it("is never how something SOCIA noticed is changed", async () => {
     const seen = (await made(await createPreference(w2(), { kind: "observed", confidence: "low", source: "TEST scan", observations: 2, isSynthetic: true, category: "pacing", name: "TEST W2 first shot noticed", value: { pacing: { openingShotSec: { min: 1, max: 2 } } } }))).id;
     expect(await changeRange(w2(), seen, { min: 2, max: 3 }, NOW, { applyNow: true })).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.notInPlace });
+    // Nor is it removed now, marked or not: it is only ever set aside.
+    expect(await resetPreference(w2(), seen, { applyNow: true })).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.sociaNotNow });
+    expect((await made(await resetPreference(w2(), seen))).setAside).toBe(true);
+    expect(await resetPreference(w2(), seen, { applyNow: true })).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.sociaNotNow });
+    expect((await made(await getPreference(w2(), seen))).status).toBe("active");
+    await made(await keepPreference(w2(), seen));
     const copy = await made(await changeRange(w2(), seen, { min: 2, max: 3 }, NOW));
     expect([copy.id !== seen, copy.kind, copy.source]).toEqual([true, "explicit", DECISION_SOURCE.changed]);
     expect((await made(await getPreference(w2(), seen))).value).toEqual({ pacing: { openingShotSec: { min: 1, max: 2 } } });
@@ -216,7 +227,7 @@ describe("doing it now, on purpose", () => {
 describe("a mark belongs to one brand and is a person's", () => {
   it("is not made without a person, for another brand's preference, or by another customer", async () => {
     const before = JSON.stringify(await made(await listSetAside(w1())));
-    expect(await setAsidePreference({ ...w1(), viewerId: undefined }, MUSIC, { reason: "removed" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await setAsidePreference({ ...w1(), viewerId: undefined }, MUSIC)).toMatchObject({ ok: false, code: "invalid" });
     expect(await resetPreference({ ...w1(), viewerId: undefined }, MUSIC)).toMatchObject({ ok: false, code: "invalid" });
     expect(await keepPreference({ ...w1(), viewerId: undefined }, MUSIC)).toMatchObject({ ok: false, code: "invalid" });
     // W1's preference named from the owner's other brand, and from another customer: not found, and no mark.
@@ -224,10 +235,24 @@ describe("a mark belongs to one brand and is a person's", () => {
     expect(await resetPreference(brand(U.A, W.WA), TOP)).toMatchObject({ ok: false, code: "not_found" });
     expect(await keepPreference(w2(), TOP)).toMatchObject({ ok: false, code: "not_found" });
     // The store itself, handed another brand's preference: the database refuses the row.
-    expect(await setAsidePreference(w2(), TOP, { reason: "removed" })).toMatchObject({ ok: false, code: "db" });
-    expect(await setAsidePreference(brand(U.A, W.WA), TOP, { reason: "removed" })).toMatchObject({ ok: false, code: "db" });
-    const mine = (await made(await listPreferences(w2())))[0];
-    expect(await setAsidePreference(w2(), mine.id, { reason: "replaced", replacedBy: TOP })).toMatchObject({ ok: false, code: "db" });
+    expect(await setAsidePreference(w2(), TOP)).toMatchObject({ ok: false, code: "db" });
+    expect(await setAsidePreference(brand(U.A, W.WA), TOP)).toMatchObject({ ok: false, code: "db" });
+    // A mark of W2's own cannot be told that W1's preference took its place; nor can a mark be made by saying what replaced something.
+    const mine = await made(await createPreference(w2(), { ...stated, source: "TEST customer instruction in the editor", category: "captions", name: "TEST W2 for a mark", value: { captions: { placement: { slot: "middle" } } } }));
+    await made(await setAsidePreference(w2(), mine.id));
+    expect(await markReplaced(w2(), mine.id, TOP)).toMatchObject({ ok: false, code: "db" });
+    expect((await made(await listSetAside(w2()))).filter((m) => m.preferenceId === mine.id)).toMatchObject([{ reason: "removed", replacedBy: null }]);
+    await made(await putBackPreference(w2(), mine.id));
+    expect(await markReplaced(w2(), mine.id, mine.id)).toMatchObject({ ok: false, code: "db" });
+    // A mark that already names what took its preference's place is not taken over by another.
+    const music = (await made(await listSetAside(w1()))).find((m) => m.preferenceId === MUSIC)!;
+    expect(music.reason).toBe("replaced");
+    expect(await markReplaced(w1(), MUSIC, MADE)).toMatchObject({ ok: false, code: "db" });
+    expect((await made(await listSetAside(w1()))).find((m) => m.preferenceId === MUSIC)).toEqual(music);
+    // The same preference set aside twice: the second is told, and the first stands.
+    await made(await setAsidePreference(w2(), mine.id));
+    expect(await setAsidePreference(w2(), mine.id)).toEqual({ ok: false, code: "invalid", error: SET_ASIDE_BUSY });
+    await made(await putBackPreference(w2(), mine.id));
     expect(JSON.stringify(await made(await listSetAside(w1())))).toBe(before);
     expect(await made(await listSetAside(brand(U.A, W.WA)))).toEqual([]);
     // Taking back a mark that is not there says so and changes nothing; another brand's request does not reach this brand's mark.
@@ -271,5 +296,108 @@ describe("a mark belongs to one brand and is a person's", () => {
     expect((await made(await listSetAside(w2()))).map((m) => m.preferenceId)).toContain(temp);
     await db.query(`delete from public.editing_preferences where id = $1`, [temp]);
     expect((await made(await listSetAside(w2()))).map((m) => m.preferenceId)).not.toContain(temp);
+  });
+});
+
+describe("what the first review found, each held by a test", () => {
+  const W3 = "cccccccc-3333-4000-8000-0000000000f3";
+  const w3 = () => brand(U.O, W3);
+  const pace = (min: number, max: number) => ({ pacing: { cutsPerMin: { min, max } } });
+  const editor = (name: string, value: object, over: object = {}) => createPreference(w3(), { ...stated, source: "TEST customer instruction in the editor", category: "pacing", name, value, ...over } as Parameters<typeof createPreference>[1]);
+
+  it("one project's instruction is not removed or changed from the brand's editing style, now or otherwise", async () => {
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST staging 3', false)`, [W3, U.O]);
+    const project = await made(await createPreference(w3(), { kind: "temporary", confidence: "confirmed", source: "TEST instruction for one video", category: "pacing", name: "TEST this video fast", value: { pacing: { rhythm: "fast" } }, projectId: "99999999-5555-4000-8000-00000000bbbb", isSynthetic: true }));
+    for (const opts of [{}, { applyNow: true }]) expect(await resetPreference(w3(), project.id, opts)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.oneProject });
+    expect(await changePreference(w3(), project.id, { name: "TEST x" }, NOW, { applyNow: true })).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.oneProject });
+    expect(await keepPreference(w3(), project.id)).toMatchObject({ ok: true });
+    const still = await made(await getPreference(w3(), project.id));
+    expect([still.status, still.version]).toEqual(["active", 1]);
+    expect(await made(await listSetAside(w3()))).toEqual([]);
+  });
+
+  it("a preference set aside is not kept beside one made since about the same thing", async () => {
+    const a = await made(await editor("TEST pace from the editor", pace(20, 30)));
+    expect((await made(await resetPreference(w3(), a.id))).setAside).toBe(true);
+    // With the first set aside, another about the same thing is accepted: it is checked against what stands.
+    const b = await made(await addRange(w3(), { path: "pacing.cutsPerMin", min: 40, max: 50 }, NOW));
+    expect(await keepPreference(w3(), a.id)).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.keepCollides("Cuts a minute") });
+    expect((await made(await listSetAside(w3()))).map((m) => m.preferenceId)).toEqual([a.id]);
+    // With that one removed it can be kept.
+    await made(await resetPreference(w3(), b.id));
+    expect(await keepPreference(w3(), a.id)).toMatchObject({ ok: true });
+    expect(await made(await listSetAside(w3()))).toEqual([]);
+  });
+
+  it("a copy that took a preference's place stays about the same thing, and is not removed while that would bring the original back beside something that contradicts it", async () => {
+    const a = (await made(await listPreferences(w3()))).find((p) => p.name === "TEST pace from the editor")!;
+    const copy = await made(await changeRange(w3(), a.id, { min: 25, max: 35 }, NOW));
+    expect(await changePreference(w3(), copy.id, { value: { pacing: { rhythm: "fast" } } }, NOW)).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.sameThing });
+    expect(await changePreference(w3(), copy.id, { value: pace(26, 36) }, NOW)).toMatchObject({ ok: true });
+    // The customer now says no to the very range the original holds: beside the copy that is no contradiction.
+    const no = await made(await createPreference(w3(), { kind: "rejected", confidence: "confirmed", source: "TEST customer instruction in the editor", category: "pacing", name: "TEST not 20 to 30", value: pace(20, 30), isSynthetic: true }));
+    expect(await resetPreference(w3(), copy.id)).toEqual({ ok: false, code: "invalid", error: STAGING_NOTES.bringsBack("TEST pace from the editor", "TEST not 20 to 30") });
+    expect((await made(await getPreference(w3(), copy.id))).status).toBe("active");
+    await made(await resetPreference(w3(), no.id, { applyNow: true }));
+    expect((await made(await resetPreference(w3(), copy.id))).setAside).toBe(false);
+  });
+
+  it("two changes to one preference at the same moment: one is made, the other is told, and only one copy exists", async () => {
+    const x = await made(await editor("TEST first shot from the editor", { pacing: { openingShotSec: { min: 1, max: 2 } } }));
+    const both = await Promise.all([changeRange(w3(), x.id, { min: 2, max: 3 }, NOW), changeRange(w3(), x.id, { min: 3, max: 4 }, NOW)]);
+    expect(both.map((r) => r.ok).sort()).toEqual([false, true]);
+    expect(both.find((r) => !r.ok)).toEqual({ ok: false, code: "invalid", error: SET_ASIDE_BUSY });
+    const copies = (await made(await listPreferences(w3()))).filter((p) => p.name === "TEST first shot from the editor" && p.source === DECISION_SOURCE.changed);
+    expect(copies).toHaveLength(1);
+    expect((await made(await listSetAside(w3()))).filter((m) => m.preferenceId === x.id)).toMatchObject([{ reason: "replaced", replacedBy: copies[0].id }]);
+    // And a removal racing a change: whichever lost, there is one mark and at most one copy.
+    const y = await made(await editor("TEST shot length from the editor", { pacing: { avgShotSec: { min: 1, max: 2 } } }));
+    const race = await Promise.all([resetPreference(w3(), y.id), changeRange(w3(), y.id, { min: 2, max: 3 }, NOW)]);
+    expect(race.some((r) => r.ok)).toBe(true);
+    const yCopies = (await made(await listPreferences(w3()))).filter((p) => p.name === "TEST shot length from the editor" && p.source === DECISION_SOURCE.changed);
+    const yMarks = (await made(await listSetAside(w3()))).filter((m) => m.preferenceId === y.id);
+    expect(yMarks).toHaveLength(1);
+    expect(yCopies.length).toBe(yMarks[0].reason === "replaced" ? 1 : 0);
+  });
+
+  it("a step that fails part way never leaves two values for one thing in use", async () => {
+    const z = await made(await editor("TEST last third from the editor", { pacing: { ending: { cutsPerMin: { min: 10, max: 20 } } } }));
+    const failing = (table: string, op: "insert" | "update") => ({
+      ...w3(),
+      client: { rpc: svc.rpc.bind(svc), from: (t: string) => {
+        const q = svc.from(t);
+        if (t !== table) return q;
+        return new Proxy(q, { get: (target, k) => (k === op ? () => { throw new Error(`TEST ${table} ${op} failed`); } : (target as Record<string | symbol, unknown>)[k]) });
+      } },
+    });
+    // The copy cannot be made: the mark is taken back and nothing changed.
+    const noCopy = await changeRange(failing("editing_preferences", "insert") as BrandCtx, z.id, { min: 12, max: 22 }, NOW).catch((e: Error) => ({ ok: false as const, error: e.message }));
+    expect(noCopy.ok).toBe(false);
+    expect((await made(await listSetAside(w3()))).filter((m) => m.preferenceId === z.id)).toEqual([]);
+    expect((await made(await listPreferences(w3()))).filter((p) => p.name === z.name)).toHaveLength(1);
+    // The copy is made and the mark cannot be told what replaced it: the original stays set aside, so a cut under
+    // a confirmed profile reads the copy and not the original. Never both.
+    const noLink = await changeRange(failing("editing_dna_set_aside", "update") as BrandCtx, z.id, { min: 12, max: 22 }, NOW).catch((e: Error) => ({ ok: false as const, error: e.message }));
+    expect(noLink.ok).toBe(false);
+    expect((await made(await listSetAside(w3()))).filter((m) => m.preferenceId === z.id)).toMatchObject([{ reason: "removed" }]);
+    await ensureProfile(w3());
+    await made(await confirmProfile(w3(), NOW));
+    const { personal, k } = await cut(W3);
+    expect(personal.governs).toBe("dna");
+    expect(decided(k)["pacing.ending"]).toEqual({ cutsPerMin: { min: 12, max: 22 } });
+    expect(k.pkg.decisions.find((d) => d.path === "pacing.ending")!.losers).toEqual([]);
+    await clearConfirmation(w3());
+  });
+
+  it("a profile is not confirmed on a preference that is set aside", async () => {
+    const W4 = "cccccccc-4444-4000-8000-0000000000f4";
+    const w4 = () => brand(U.O, W4);
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST staging 4', false)`, [W4, U.O]);
+    await ensureProfile(w4());
+    const only = await made(await createPreference(w4(), { ...stated, source: "TEST customer instruction in the editor", category: "pacing", name: "TEST only one", value: { pacing: { rhythm: "fast" } } }));
+    await made(await resetPreference(w4(), only.id));
+    expect(await confirmProfile(w4(), NOW)).toMatchObject({ ok: false, code: "invalid", error: NOTHING_TO_CONFIRM });
+    await made(await keepPreference(w4(), only.id));
+    expect((await confirmProfile(w4(), NOW)).ok).toBe(true);
   });
 });

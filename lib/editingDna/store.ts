@@ -242,10 +242,14 @@ export async function confirmProfile(ctx: BrandCtx, now = new Date()): Promise<S
   if (got.data.analysisStatus === "queued" || got.data.analysisStatus === "running") return fail("invalid", STILL_STUDYING);
   // The customer's own chosen preference is looked for first: it needs no video, so a brand is not kept from
   // confirming on it by anything about its videos.
+  // One the customer has set aside in My Editing Style is on its way out and is not what a profile is confirmed on.
   const chosen = await ctx.client.from("editing_preferences").select("id").eq("user_id", b.owner).eq("workspace_id", b.ws)
-    .eq("status", "active").eq("kind", "explicit").is("project_id", null).limit(1);
+    .eq("status", "active").eq("kind", "explicit").is("project_id", null).limit(MAX_SET_ASIDE + 1);
   if (chosen.error) return dbError(chosen.error);
-  if (!chosen.data?.length) {
+  const marks = chosen.data?.length ? await listSetAside(ctx) : null;
+  if (marks && !marks.ok) return marks;
+  const aside = new Set((marks?.data ?? []).map((m) => m.preferenceId));
+  if (!(chosen.data ?? []).some((r: { id: string }) => !aside.has(r.id))) {
     const rows = await everyRow(ctx, b, EVIDENCE_COLS);
     if (!rows.ok) return rows;
     const read = countedRead(rows.data.map((r) => ({ id: r.id, origin: r.origin, fingerprint: r.fingerprint ?? null, excludedAt: iso(r.excluded_at), createdAt: iso(r.created_at)!, analysisStatus: r.analysis_status })));
@@ -822,19 +826,41 @@ export async function listSetAside(ctx: BrandCtx): Promise<StoreResult<SetAsideM
   return { ok: true, data: (data ?? []).map(toMark) };
 }
 
+export const SET_ASIDE_BUSY = "This preference was being changed at the same moment. Nothing was changed; load the page again.";
+
 /**
- * Sets one preference of the brand aside, by a person. A second mark for the same preference replaces the first
- * (one mark for one preference). The database refuses a preference, or a replacement, of another brand.
+ * Sets one preference of the brand aside, by a person: the mark is INSERTED, so of two requests that reach this at
+ * the same moment for one preference only the first is done and the second is told (the table holds one mark for
+ * one preference). The database refuses a preference of another brand.
  */
-export async function setAsidePreference(ctx: BrandCtx, preferenceId: string, mark: { reason: "removed" } | { reason: "replaced"; replacedBy: string }): Promise<StoreResult<SetAsideMark>> {
+export async function setAsidePreference(ctx: BrandCtx, preferenceId: string): Promise<StoreResult<SetAsideMark>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);
   if (!ctx.viewerId) return fail("invalid", NO_PERSON);
-  const row = { preference_id: preferenceId, workspace_id: b.ws, user_id: b.owner, reason: mark.reason, replaced_by: mark.reason === "replaced" ? mark.replacedBy : null, set_by: ctx.viewerId };
-  const { error } = await ctx.client.from("editing_dna_set_aside").upsert(row, { onConflict: "preference_id" });
+  const row = { preference_id: preferenceId, workspace_id: b.ws, user_id: b.owner, reason: "removed", replaced_by: null, set_by: ctx.viewerId };
+  const { error } = await ctx.client.from("editing_dna_set_aside").insert(row);
+  if (error) return /duplicate key|23505|editing_dna_set_aside_pkey/i.test(`${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`) ? fail("invalid", SET_ASIDE_BUSY) : dbError(error);
+  return readMark(ctx, b, preferenceId);
+}
+
+/**
+ * Says what took a set-aside preference's place: its mark becomes "replaced" by that other preference. Only a mark
+ * that is there and still plain ("removed") is changed, so this cannot make a mark, or take over one that already
+ * names a replacement. The database refuses a replacement of another brand.
+ */
+export async function markReplaced(ctx: BrandCtx, preferenceId: string, replacedBy: string): Promise<StoreResult<SetAsideMark>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const { data, error } = await ctx.client.from("editing_dna_set_aside").update({ reason: "replaced", replaced_by: replacedBy })
+    .eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).eq("reason", "removed").select(MARK_COLS).maybeSingle();
   if (error) return dbError(error);
-  const { data, error: readError } = await ctx.client.from("editing_dna_set_aside").select(MARK_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
-  if (readError) return dbError(readError);
+  return data ? { ok: true, data: toMark(data) } : fail("db", "SOCIA couldn't save which preference takes this one's place.");
+}
+
+async function readMark(ctx: BrandCtx, b: { owner: string; ws: string }, preferenceId: string): Promise<StoreResult<SetAsideMark>> {
+  const { data, error } = await ctx.client.from("editing_dna_set_aside").select(MARK_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
+  if (error) return dbError(error);
   return data ? { ok: true, data: toMark(data) } : fail("db", "SOCIA couldn't save that the preference is set aside.");
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { marksInForce, setAsideIds, standingOf } from "./staging";
 import type { SetAsideMark } from "./store";
-import { CHANGES_NOW, changeNowAsk, removeAsk, removeNowAsk, rowActions, savedWords, stageWords } from "./words";
+import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords } from "./words";
 
 const mark = (preferenceId: string, replacedBy: string | null = null): SetAsideMark => ({ preferenceId, reason: replacedBy ? "replaced" : "removed", replacedBy, setBy: "TEST-owner", at: "2026-12-05T12:00:00.000Z" });
 const pref = (id: string, status = "active") => ({ id, status }) as { id: string; status: "active" };
@@ -68,7 +68,7 @@ describe("what a preference's row says about how it stands", () => {
 
 describe("what a preference's row offers", () => {
   it("in use: remove, and its numbers where it holds one range; 'now' only where staging would hold the customer's own change back", () => {
-    expect(rowActions(row(), false)).toEqual({ remove: true, back: null, removeNow: false, changeNumbers: true, changeNow: true });
+    expect(rowActions(row(), false)).toEqual({ remove: true, back: null, removeNow: false, changeNumbers: true, changeNow: true, editorToday: true });
     // After confirmation a save applies anyway, so there is no "now".
     expect(rowActions(row(), true)).toMatchObject({ changeNumbers: true, changeNow: false });
     // Made on the screen: nothing reads it before confirmation, so there is nothing to do "now".
@@ -79,10 +79,31 @@ describe("what a preference's row offers", () => {
   });
 
   it("set aside: only its way back, and before confirmation the way to do it now; replaced: nothing, its replacement is what is changed", () => {
-    expect(rowActions(row({ stage: "leaving", setAside: { reason: "removed", by: null } }), false)).toEqual({ remove: false, back: "Keep it", removeNow: true, changeNumbers: false, changeNow: false });
-    expect(rowActions(row({ stage: "set_aside", setAside: { reason: "removed", by: null } }), true)).toEqual({ remove: false, back: "Use it again", removeNow: false, changeNumbers: false, changeNow: false });
-    for (const confirmed of [true, false]) expect(rowActions(row({ setAside: { reason: "replaced", by: "TEST x" } }), confirmed)).toEqual({ remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false });
-    expect(rowActions(row({ standing: "this_project_only" }), false)).toEqual({ remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false });
+    expect(rowActions(row({ stage: "leaving", setAside: { reason: "removed", by: null } }), false)).toEqual({ remove: false, back: "Keep it", removeNow: true, changeNumbers: false, changeNow: false, editorToday: true });
+    expect(rowActions(row({ stage: "set_aside", setAside: { reason: "removed", by: null } }), true)).toEqual({ remove: false, back: "Use it again", removeNow: false, changeNumbers: false, changeNow: false, editorToday: false });
+    for (const confirmed of [true, false]) expect(rowActions(row({ setAside: { reason: "replaced", by: "TEST x" } }), confirmed)).toEqual({ remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false, editorToday: !confirmed });
+    expect(rowActions(row({ standing: "this_project_only" }), false)).toEqual({ remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false, editorToday: true });
+    // "Now" is the customer's word about their own preference: something SOCIA noticed that is set to be taken out can be kept, not removed now.
+    expect(rowActions(row({ standing: "observed", stage: "leaving", setAside: { reason: "removed", by: null } }), false)).toMatchObject({ back: "Keep it", removeNow: false });
+    expect(rowActions(row({ standing: "rejected", stage: "leaving", setAside: { reason: "removed", by: null } }), false)).toMatchObject({ back: "Keep it", removeNow: true });
+  });
+
+  it("says what the editor does with it today only of a preference a cut can still read", () => {
+    // Set aside under a confirmed profile, no cut reads it: the row must not go on to say what the editor does with it.
+    for (const reason of ["removed", "replaced"] as const) {
+      expect(rowActions(row({ stage: "set_aside", setAside: { reason, by: "TEST x" } }), true).editorToday).toBe(false);
+      // Before confirmation it is still read today, so it still says.
+      expect(rowActions(row({ stage: "leaving", setAside: { reason, by: "TEST x" } }), false).editorToday).toBe(true);
+    }
+    for (const confirmed of [true, false]) for (const madeHere of [true, false]) expect(rowActions(row({ madeHere }), confirmed).editorToday).toBe(true);
+  });
+
+  it("the line about a removal is said where there is still something to say it on", () => {
+    // Set aside: its row stays, and the line is on it. Removed (made on the screen, or removed now): at the head of the list.
+    expect(removalSaidAt({ id: "a", madeHere: false, standing: "stated" })).toBe("pref:a");
+    expect(removalSaidAt({ id: "a", madeHere: false, standing: "observed" })).toBe("pref:a");
+    expect(removalSaidAt({ id: "a", madeHere: true, standing: "stated" })).toBe("preferences");
+    expect(removalSaidAt({ id: "a", madeHere: false, standing: "stated" }, true)).toBe("preferences");
   });
 });
 

@@ -28,7 +28,7 @@ export async function GET() {
   if (limited) return limited;
   const [profile, videos, preferences, marks] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), listSetAside(who.store)]);
   if (!profile.ok || !videos.ok || !preferences.ok || !marks.ok) {
-    console.error("[editing-dna] profile not loaded:", [profile, videos, preferences].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
+    console.error("[editing-dna] profile not loaded:", [profile, videos, preferences, marks].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
   }
   return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data) });

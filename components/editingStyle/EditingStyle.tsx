@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, keepBody, rangeHint, readRange, removeNowBody, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, besideWords, callError, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, besideWords, callError, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -303,7 +303,7 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveN
       {scope && <p className="es-note">{scope}</p>}
       {stands && <p className="es-note es-stands">{stands}</p>}
       <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.</p>
-      {p.support.length > 0 && (
+      {p.support.length > 0 && can.editorToday && (
         <details className="es-why">
           <summary>What the editor does with this today</summary>
           <dl className="es-facts">
@@ -381,7 +381,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   // One thing asked before it is done: what is asked (lib/editingDna/words.ts), and what doing it is.
-  const [asking, setAsking] = useState<{ ask: Ask; key: string; run: () => Promise<boolean> } | null>(null);
+  const [asking, setAsking] = useState<{ ask: Ask; key: string; run: () => Promise<boolean>; /** Called when the question is closed without an answer. */ cancel?: () => void } | null>(null);
   const [stopping, setStopping] = useState(false);
 
   const say = useCallback((tone: "ok" | "error", text: string, at: string) => setNotice({ tone, text, at }), []);
@@ -549,14 +549,14 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <p className="es-lead">{g.note}</p>
               <ul className="es-list">
                 {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={confirmed} busy={busy} notice={notice} things={things}
-                  onRemove={(pref) => setAsking({ ask: removeAsk(pref, confirmed), key: "ask", run: () => change("ask", `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE"), savedWords("remove", pref, confirmed)) })}
-                  onRemoveNow={(pref) => setAsking({ ask: removeNowAsk(pref), key: "ask", run: () => change("ask", "preferences", () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE", removeNowBody()), savedWords("remove", pref, confirmed, true)) })}
+                  onRemove={(pref) => setAsking({ ask: removeAsk(pref, confirmed), key: "ask", run: () => change("ask", removalSaidAt(pref), () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE"), savedWords("remove", pref, confirmed)) })}
+                  onRemoveNow={(pref) => setAsking({ ask: removeNowAsk(pref), key: "ask", run: () => change("ask", removalSaidAt(pref, true), () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE", removeNowBody()), savedWords("remove", pref, confirmed, true)) })}
                   onBack={(pref) => void change(`back:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", keepBody()), savedWords("back", pref, confirmed))}
                   onRange={(pref, min, max, now) => {
                     const run = () => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", changeRangeBody(min, max, now)), savedWords("range", pref, confirmed, now));
                     if (!now) return run();
                     // Changing a preference a cut already reads, now, is asked first with what it changes.
-                    return new Promise<boolean>((resolve) => setAsking({ ask: changeNowAsk(pref), key: `range:${pref.id}`, run: async () => { const saved = await run(); resolve(saved); return saved; } }));
+                    return new Promise<boolean>((resolve) => setAsking({ ask: changeNowAsk(pref), key: `range:${pref.id}`, run: async () => { const saved = await run(); resolve(saved); return saved; }, cancel: () => resolve(false) }));
                   }} />)}
               </ul>
             </section>
@@ -584,7 +584,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
 
       <ConfirmDialog
         open={asking != null}
-        onOpenChange={(open) => { if (!open) setAsking(null); }}
+        onOpenChange={(open) => { if (!open) { asking?.cancel?.(); setAsking(null); } }}
         title={asking?.ask.title ?? ""}
         body={asking?.ask.body ?? ""}
         confirmLabel={asking?.ask.label ?? ""}

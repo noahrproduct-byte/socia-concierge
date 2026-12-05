@@ -406,7 +406,7 @@ Before Phase 4, in this order:
 - Uploads that are not MP4 or MOV: refuse, or convert?
 - Excluding a reference: should it also exclude the brand's own post of the same file?
 - A deleted cut takes its feedback rows with it. Keep them instead?
-- Answered 2026-12-05 (`docs/plans/phase-3-decisions-2026-12-05.md`): a finding that conflicts with the
+- Answered by Noah on 2026-12-05: a finding that conflicts with the
   customer's own preference is to offer "Keep my preference", "Use discovered style" and "Customize", with no
   manual delete first. Part 13b; until it lands the screen says to remove theirs.
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before

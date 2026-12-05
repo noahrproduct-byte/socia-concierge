@@ -32,8 +32,9 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
 import { patternsOf } from "./patterns";
+import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
-import { listSetAside, listVideos, putBackPreference, setAsidePreference, type SetAsideMark } from "./store";
+import { listSetAside, listVideos, markReplaced, putBackPreference, setAsidePreference, type SetAsideMark } from "./store";
 
 export { DECISION_SOURCE };
 export const DECISION_NOTES = {
@@ -68,6 +69,10 @@ export const STAGING_NOTES = {
   notInPlace: "Something SOCIA noticed is not changed in place. Save your own version: it is used once your editing style is confirmed, and SOCIA's stays until then.",
   sociaName: "Something SOCIA noticed keeps the name SOCIA gave it. To make it yours, save it with a value of your own.",
   removeReplacement: (by: string) => `This was replaced by "${by}". Remove that one and this is used again.`,
+  keepCollides: (other: string) => `Since this was set aside you have made another preference about the same thing ("${other}"). Remove that one first if you want to keep this one.`,
+  bringsBack: (original: string, other: string) => `Removing this would bring back the preference it replaced ("${original}"), which is about the same thing as "${other}". Remove that one first.`,
+  sameThing: "This takes the place of another preference, so it stays about the same thing. Add a new preference for anything else.",
+  sociaNotNow: "Something SOCIA noticed is not removed now. Take it out, and it stops being used when you confirm your editing style.",
 } as const;
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
@@ -88,13 +93,15 @@ export const outsideProfile = (p: Pick<Preference, "source" | "kind">): boolean 
  * and `standing` are the preferences no such mark names. A preference that is set aside is on its way out, so no
  * new decision is checked against it; it is checked against what takes its place.
  */
-async function standingPreferences(ctx: BrandCtx): Promise<StoreResult<{ all: Preference[]; standing: Preference[]; inForce: SetAsideMark[] }>> {
+async function standingPreferences(ctx: BrandCtx): Promise<StoreResult<{ all: Preference[]; standing: Preference[]; inForce: SetAsideMark[]; stale: Set<string> }>> {
   const [all, marks] = await Promise.all([listPreferences(ctx), listSetAside(ctx)]);
   if (!all.ok) return all;
   if (!marks.ok) return marks;
   const inForce = marksInForce(marks.data, all.data);
   const aside = new Set(inForce.map((m) => m.preferenceId));
-  return { ok: true, data: { all: all.data, standing: all.data.filter((p) => !aside.has(p.id)), inForce } };
+  // Marks that hold nothing any more (their replacement was removed): the preference they name stands again.
+  const stale = new Set(marks.data.filter((m) => !aside.has(m.preferenceId)).map((m) => m.preferenceId));
+  return { ok: true, data: { all: all.data, standing: all.data.filter((p) => !aside.has(p.id)), inForce, stale } };
 }
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(value)[0] as StyleCategory | undefined) ?? null;
@@ -220,20 +227,39 @@ export async function changePreference(ctx: BrandCtx, id: string, patch: { name?
     // Staged: the original is not touched. Its copy is checked against everything standing but the original itself.
     const theirs = collidesWith({ kind, value, formats: cur.data.formats, platforms: cur.data.platforms }, others, id);
     if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
-    const copy = await createPreference(ctx, {
-      category, name: patch.name ?? cur.data.name, value, kind, confidence: "confirmed", source: DECISION_SOURCE.changed,
-      formats: cur.data.formats, platforms: cur.data.platforms, evidence: [], observations: 0, confirmedAt: now.toISOString(),
-    }, DECISION_SOURCE.changed);
-    if (!copy.ok) return copy;
-    const marked = await setAsidePreference(ctx, id, { reason: "replaced", replacedBy: copy.data.id });
-    if (!marked.ok) {
-      // Without the mark the copy would stand beside the original as a second value for one thing: it is taken back.
-      await removePreference(ctx, copy.data.id, "The preference it was to replace could not be marked");
-      return marked;
+    // The order makes every half-finished state safe, and makes one of two requests at the same moment lose:
+    //   1. the original is set aside (an insert: the second of two requests is refused here, before any copy is made);
+    //   2. the copy is made;
+    //   3. the mark is told which copy took the original's place.
+    // If 2 fails the mark is taken back and nothing changed. If the take-back or 3 fails, the original stays set
+    // aside (the screen shows it, with the way to keep it) and at most one of the two is ever read by a cut: never
+    // both. A mark left from a copy that has since been removed holds nothing; it is cleared first.
+    if (stand.data.stale.has(id)) { const cleared = await putBackPreference(ctx, id); if (!cleared.ok) return cleared; }
+    const locked = await setAsidePreference(ctx, id);
+    if (!locked.ok) return locked;
+    // A copy that could not be made, whether the store said so or the call itself failed, takes the mark back with it.
+    let copy: Awaited<ReturnType<typeof createPreference>>;
+    try {
+      copy = await createPreference(ctx, {
+        category, name: patch.name ?? cur.data.name, value, kind, confidence: "confirmed", source: DECISION_SOURCE.changed,
+        formats: cur.data.formats, platforms: cur.data.platforms, evidence: [], observations: 0, confirmedAt: now.toISOString(),
+      }, DECISION_SOURCE.changed);
+    } catch (e) {
+      await putBackPreference(ctx, id).catch(() => undefined);
+      throw e;
     }
+    if (!copy.ok) { await putBackPreference(ctx, id); return copy; }
+    const linked = await markReplaced(ctx, id, copy.data.id);
+    if (!linked.ok) return linked;
     return copy;
   }
 
+  // A copy that took another preference's place keeps speaking to the same thing: otherwise the original would stay
+  // set aside for something its replacement no longer says, and a new preference could be made in the gap.
+  if (patch.value !== undefined && stand.data.inForce.some((m) => m.replacedBy === id)) {
+    const [was, next] = [Array.from(leaves(cur.data.value).keys()).sort(), Array.from(leaves(patch.value).keys()).sort()];
+    if (was.length !== next.length || was.some((x, i) => x !== next[i])) return fail("invalid", STAGING_NOTES.sameThing);
+  }
   const name = patch.name !== undefined ? { name: patch.name } : {};
   if (patch.value === undefined) {
     return updatePreference(ctx, id, mine ? { ...name, confirmedAt: now.toISOString() } : name, { reason: DECISION_SOURCE.changed, change: "update" });
@@ -305,9 +331,36 @@ export async function resetPreference(ctx: BrandCtx, id: string, opts: { applyNo
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
   if (cur.data.status !== "active") return fail("not_found", "That preference is not part of this brand.");
-  if (outsideProfile(cur.data) && !opts.applyNow) {
-    const marked = await setAsidePreference(ctx, id, { reason: "removed" });
-    return marked.ok ? { ok: true, data: { preference: cur.data, setAside: true } } : marked;
+  // One project's instruction is that project's: it is removed there, never from the brand's editing style. A cut
+  // for that project reads it today, so removing it here would change that project.
+  if (cur.data.kind === "temporary") return fail("invalid", DECISION_NOTES.oneProject);
+  const mine = cur.data.kind === "explicit" || cur.data.kind === "rejected";
+  if (outsideProfile(cur.data)) {
+    // "Now" is the customer's word about their own preference. Something SOCIA noticed is only ever set aside.
+    if (opts.applyNow && !mine) return fail("invalid", STAGING_NOTES.sociaNotNow);
+    if (!opts.applyNow) {
+      const stand = await standingPreferences(ctx);
+      if (!stand.ok) return stand;
+      if (stand.data.stale.has(id)) { const cleared = await putBackPreference(ctx, id); if (!cleared.ok) return cleared; }
+      const mark = stand.data.inForce.find((m) => m.preferenceId === id);
+      // Already set aside: taking it out again changes nothing and says so by answering as before.
+      if (mark?.reason === "removed") return { ok: true, data: { preference: cur.data, setAside: true } };
+      if (mark) return fail("invalid", STAGING_NOTES.replaced(stand.data.all.find((p) => p.id === mark.replacedBy)?.name ?? ""));
+      const marked = await setAsidePreference(ctx, id);
+      return marked.ok ? { ok: true, data: { preference: cur.data, setAside: true } } : marked;
+    }
+  } else {
+    // A copy that took another preference's place: removing it brings that one back by itself. Not if it would
+    // then stand beside another of the customer's own about the same thing, which a cut would quietly not use.
+    const stand = await standingPreferences(ctx);
+    if (!stand.ok) return stand;
+    const replaced = stand.data.inForce.find((m) => m.replacedBy === id);
+    const original = replaced ? stand.data.all.find((p) => p.id === replaced.preferenceId) : undefined;
+    if (original && (original.kind === "explicit" || original.kind === "rejected")) {
+      const others = stand.data.standing.filter((p) => p.id !== id && p.category === original.category);
+      const clash = collidesWith({ kind: original.kind, value: original.value, formats: original.formats, platforms: original.platforms }, others, original.id);
+      if (clash) return fail("invalid", STAGING_NOTES.bringsBack(original.name, clash.name));
+    }
   }
   const gone = await removePreference(ctx, id, opts.applyNow ? "Removed now in My Editing Style" : "Reset in My Editing Style");
   if (!gone.ok) return gone;
@@ -318,8 +371,11 @@ export async function resetPreference(ctx: BrandCtx, id: string, opts: { applyNo
 
 /**
  * The customer keeps a preference they had set aside: the mark is taken back and the preference is as it was.
- * One that was replaced is not kept this way, because its replacement would then stand beside it as a second value
- * for one thing: the replacement is removed instead, and the original is used again by itself.
+ *   - One that was replaced is not kept this way, because its replacement would then stand beside it as a second
+ *     value for one thing: the replacement is removed instead, and the original is used again by itself.
+ *   - Not while another of the customer's own preferences, made since, says something about the same thing that
+ *     the two could not both hold (the test every decision uses, ./answers.ts collidesWith): that one is removed
+ *     first. Nothing is put back beside something a cut would then quietly not use.
  */
 export async function keepPreference(ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
@@ -330,6 +386,10 @@ export async function keepPreference(ctx: BrandCtx, id: string): Promise<StoreRe
   if (!stand.ok) return stand;
   const mark = stand.data.inForce.find((m) => m.preferenceId === id);
   if (mark?.reason === "replaced") return fail("invalid", STAGING_NOTES.removeReplacement(stand.data.all.find((p) => p.id === mark.replacedBy)?.name ?? ""));
+  if (mark && (cur.data.kind === "explicit" || cur.data.kind === "rejected")) {
+    const clash = collidesWith({ kind: cur.data.kind, value: cur.data.value, formats: cur.data.formats, platforms: cur.data.platforms }, stand.data.standing.filter((p) => p.category === cur.data.category), id);
+    if (clash) return fail("invalid", STAGING_NOTES.keepCollides(clash.name));
+  }
   const back = await putBackPreference(ctx, id);
   return back.ok ? { ok: true, data: cur.data } : back;
 }

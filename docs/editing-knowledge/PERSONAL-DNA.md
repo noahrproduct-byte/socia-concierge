@@ -1349,17 +1349,41 @@ without confirming again, and no existing cut is touched (a cut is made once; ma
 
 **Doing it now.** A request may say `"now": true` for the customer's own preference: remove it now, or change it
 where it is. That changes what the next cut reads whether or not the profile is confirmed. The screen offers it
-only where staging would otherwise hold the change back ("Remove now" on a preference set to be taken out; "Save
-and use now" beside Save), and asks first with the sentence "This changes how SOCIA edits this brand's videos
-from the next cut on, before you have confirmed your editing style." It is never how something SOCIA noticed is
-changed.
+only where staging would otherwise hold the change back ("Remove now" on a preference of the customer's own set
+to be taken out; "Save and use now" beside Save), and asks first with the sentence "This changes how SOCIA edits
+this brand's videos from the next cut on, before you have confirmed your editing style." It is never how
+something SOCIA noticed is changed or removed: both are refused with a sentence, and the row does not offer them.
+
+**One project's instruction is not part of this.** A preference made for one project is read by that project's
+cuts today. It is neither removed nor changed from the brand's editing style, staged or now: both are refused
+("This preference belongs to one project and is changed there."), so no project already made is touched from
+here.
+
+**Nothing is put back beside something that contradicts it.** While a preference is set aside, a new one about
+the same thing can be made (decisions are checked against what stands). So:
+
+- "Keep it" is refused while another of the customer's own, made since, could not hold beside it (the test every
+  decision uses, `collidesWith`): that one is removed first;
+- a copy that took a preference's place stays about the same thing: giving it a value about something else is
+  refused, so the original is never left set aside for something its replacement no longer says;
+- removing a copy brings its original back by itself, and is refused while the original would then stand beside
+  another preference that contradicts it (a "no" to the very value it holds, say).
+
+**Two requests at once, and a step that fails.** Changing a preference a cut reads takes three writes, and there
+is no transaction across them, so their order is what keeps every half-done state safe: the original is set
+aside first, by an insert (the table holds one mark for one preference, so the second of two requests at the
+same moment is refused there, before it makes a copy); then the copy is made; then the mark is told which copy
+took the original's place. If the copy cannot be made the mark is taken back and nothing changed. If the last
+write fails, the original stays set aside with a plain mark and the copy is in use: a cut under a confirmed
+profile reads one of the two, never both, and the screen shows the original with the way to keep it.
 
 **What a person sees** (`profileView.ts` `stage`, `setAside`, `replaces`; `words.ts` `stageWords`, `rowActions`):
 each preference says how it stands ("Not used until you confirm your editing style.", "Still used on this brand's
 videos today. It stops being used when you confirm your editing style.", "No longer used."), with what takes its
 place where something does. A preference set to be taken out offers "Keep it" (the mark is deleted); one that was
 replaced offers nothing, because keeping it beside its replacement would be two values for one thing: its
-replacement is what is changed or removed. A decision is checked against the preferences that stand, not against
+replacement is what is changed or removed. A preference that is set aside under a confirmed profile says "No
+longer used." and does not go on to say what the editor does with it today (no cut reads it). A decision is checked against the preferences that stand, not against
 one that is set aside.
 
 **History.** An original is never written to, so its history holds nothing from staging. A copy has its own

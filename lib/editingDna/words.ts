@@ -150,13 +150,22 @@ export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "repl
  * offers nothing (its replacement is what is changed or removed). "Now" is offered only where staging would
  * otherwise hold the change back: the customer's own preference from outside the profile, before confirmation.
  */
-export function rowActions(p: Staged, confirmed: boolean): { remove: boolean; back: "Keep it" | "Use it again" | null; removeNow: boolean; changeNumbers: boolean; changeNow: boolean } {
-  const none = { remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false } as const;
-  if (p.standing === "this_project_only") return none;
-  if (p.setAside) return p.setAside.reason === "replaced" ? none : { ...none, back: confirmed ? "Use it again" : "Keep it", removeNow: !confirmed };
+export function rowActions(p: Staged, confirmed: boolean): { remove: boolean; back: "Keep it" | "Use it again" | null; removeNow: boolean; changeNumbers: boolean; changeNow: boolean; /** Whether the row may say what the editor does with it today: not for one no cut reads any more. */ editorToday: boolean } {
   const own = p.standing === "stated" || p.standing === "rejected";
-  return { remove: true, back: null, removeNow: false, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed };
+  // What the editor does "today" is said only of a preference a cut can still read: not of one set aside under a confirmed profile.
+  const editorToday = !(p.setAside && confirmed);
+  const none = { remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false, editorToday } as const;
+  if (p.standing === "this_project_only") return none;
+  // "Now" is the customer's word about their own preference: something SOCIA noticed is only ever set aside.
+  if (p.setAside) return p.setAside.reason === "replaced" ? none : { ...none, back: confirmed ? "Use it again" : "Keep it", removeNow: !confirmed && own };
+  return { ...none, remove: true, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed };
 }
+
+/**
+ * Where on the page the line about a removal is said. A preference that is only set aside keeps its row, and the
+ * line is said there. One that is removed has no row afterwards, so the line is said at the head of the list.
+ */
+export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: string }, now = false): string => (live(p) && !now ? `pref:${p.id}` : "preferences");
 
 export type Ask = { title: string; body: string; label: string; danger: boolean };
 const KEPT = "Its history is kept.";
