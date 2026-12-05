@@ -26,8 +26,9 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
-import { DECISION_SOURCE, answerTo, besideMeasured, type PatternAnswer } from "./answers";
+import { DECISION_SOURCE, answerTo, answers, besideMeasured, collidesWith, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
+import { changeableRange, type OwnRange } from "./ownRange";
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
 import { supportFor, supportOf, type SupportMark } from "./support";
@@ -80,6 +81,13 @@ export type PatternView = ObservedPattern & {
    */
   answer: PatternAnswer | null;
   /**
+   * A preference of the customer's own about the same thing that is not an answer to this pattern, where saying
+   * yes or no to the pattern would be refused for it (./decisions.ts decidePattern, by the same test). The screen
+   * then says so and does not offer the answer that would be refused. Null where nothing stands in the way, where
+   * there is no usual value to answer, and for a kind's own pattern.
+   */
+  own: { name: string; blocksYes: boolean; blocksNo: boolean } | null;
+  /**
    * For a finding about how the picture measures: the names of the brand's stored preferences that speak about the
    * same thing another way (./answers.ts besideMeasured). SOCIA cannot compare them with a measured range, and the
    * screen says so. Empty for every other finding, and for a kind's own.
@@ -110,6 +118,13 @@ export type PreferenceView = {
   updatedAt: string;
   /** What the editor does with each part of it today. */
   support: SupportMark[];
+  /**
+   * The range it holds, when its two numbers can be changed on the screen (./decisions.ts changeRange): it is the
+   * customer's own (stated or rejected), was made in My Editing Style, and holds exactly one range at one
+   * measure's place (./ownRange.ts changeableRange). Null for everything else, and the screen offers no such
+   * change for those.
+   */
+  range: OwnRange | null;
 };
 
 export type ProfileView = {
@@ -136,8 +151,16 @@ export type ProfileView = {
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
+/** What of the customer's own would refuse an answer to this pattern, by decidePattern's own test. */
+function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"] {
+  if (!p.usual || !p.value) return null;
+  const others = preferences.filter((x) => !answers(x, p.path));
+  const [yes, no] = [collidesWith({ kind: "explicit", value: p.value }, others), collidesWith({ kind: "rejected", value: p.value }, others)];
+  const theirs = yes ?? no;
+  return theirs ? { name: theirs.name, blocksYes: Boolean(yes), blocksNo: Boolean(no) } : null;
+}
 const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
-  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null,
+  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own: preferences ? ownAt(p, preferences) : null,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
 });
 
@@ -148,6 +171,7 @@ export function preferenceView(p: Preference): PreferenceView {
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+    range: p.status === "active" ? changeableRange(p) : null,
   };
 }
 

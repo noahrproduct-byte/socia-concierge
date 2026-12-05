@@ -3,7 +3,7 @@ import { z } from "zod";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
 import { STYLE_CATEGORIES, styleSpec, type StyleCategory } from "@/lib/editingKnowledge/style";
-import { addPreference, decidePattern } from "@/lib/editingDna/decisions";
+import { addPreference, addRange, decidePattern } from "@/lib/editingDna/decisions";
 import { preferenceView } from "@/lib/editingDna/profileView";
 import { storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
@@ -16,6 +16,9 @@ export const maxDuration = 30;
 //   { "confirm": "pacing.cutsPerMin" }   what SOCIA found is theirs
 //   { "reject": "pacing.cutsPerMin" }    they do not want it
 //   { "add": { category, name, value } } a preference of their own
+//   { "addRange": { path, min, max } }   a range of their own for one of the
+//                                        things SOCIA measures; the value is
+//                                        built by the server (ownRange.ts)
 // For the brand's owner and Admins on an account Personal Editing DNA is
 // switched on for (lib/editingDna/routeGate.ts). A confirmed or rejected value
 // is never taken from the request: it is worked out from the brand's videos at
@@ -27,8 +30,10 @@ const decision = z.union([
   z.object({ confirm: path }).strict(),
   z.object({ reject: path }).strict(),
   z.object({ add: z.object({ category: z.enum(STYLE_CATEGORIES as [StyleCategory, ...StyleCategory[]]), name: z.string().trim().min(1).max(120), value: styleSpec }).strict() }).strict(),
+  // The two numbers are checked by the rule itself, which answers a missing or odd one with a sentence for a person.
+  z.object({ addRange: z.object({ path, min: z.unknown().optional(), max: z.unknown().optional() }).strict() }).strict(),
 ]);
-const BAD = "Send one decision: confirm (a style path), reject (a style path), or add (a category, a name and a value).";
+const BAD = "Send one decision: confirm (a style path), reject (a style path), add (a category, a name and a value), or addRange (a style path and two numbers).";
 
 export async function POST(req: Request) {
   const crossSite = refuseCrossSite(req);
@@ -42,6 +47,7 @@ export async function POST(req: Request) {
   const d = parsed.data;
   const done = "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm")
     : "reject" in d ? await decidePattern(who.store, d.reject, "reject")
+    : "addRange" in d ? await addRange(who.store, d.addRange)
     : await addPreference(who.store, d.add);
   if (!done.ok) return storeFailure("decision not saved", done);
   return NextResponse.json({ preference: preferenceView(done.data) });

@@ -930,7 +930,8 @@ Not done here: a customer cannot yet add a video of their own or a reference (up
 
 Three routes, behind the same gate as the others, for the brand's owner and Admins. The My editing style screen
 calls four of the seven actions below: confirm and reject what SOCIA found, reset a preference, and confirm or
-take back the profile. Adding a preference and changing one have no form yet.
+take back the profile. Adding a preference of any shape and changing one's name or value have no form. What has a
+form is narrower, and has its own two requests (below, "A range set by hand").
 
 | What | Route | What it does |
 | --- | --- | --- |
@@ -975,7 +976,15 @@ made it, is Phase 2's own.
   - *The same rejection twice*, for exactly the same videos.
 
   So the customer cannot confirm what SOCIA found while they hold their own value for the same thing, or reject it
-  while they hold a value that has it: they change or remove theirs first. Rejecting what SOCIA found beside a
+  while they hold a value that has it. What clears it depends on what theirs is. Where theirs is a stated value,
+  confirming needs it removed: changing its numbers does not help, because two stated values for one thing are
+  refused whatever the numbers. Where theirs is a rejection of that very value (an answered "no" whose numbers
+  were changed by hand, say), changing or removing it both work. To reject, changing or removing theirs both
+  work. Removing works in every case, so that is what the refusal and the screen name, and neither says "change".
+  The view carries the same test for each finding (`own` on a pattern, `profileView.ts`), so the screen does not
+  offer an answer that would be refused and says which answer is missing and why (`ownBlocksWords`: it speaks
+  only of an answer the screen would otherwise offer, so it never contradicts a button that is there). A finding
+  counts as waiting for an answer while the screen offers at least one (`awaitsAnswer`). Rejecting what SOCIA found beside a
   value of their own that does not have it is allowed: the two say different things. One project's instruction is
   never part of this.
 - **Two answers arriving together.** Each can be written before either sees the other. Every answer ends by
@@ -1006,6 +1015,66 @@ way; nothing settles those, and the resolver uses the newer. The collision check
 preferences as they are when a decision is made; it does not look again when something else changes them later
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
+
+
+### A range set by hand
+
+Brief section 21 asks that a customer can "modify a preference" and "add a preference manually". What the screen
+offers for that is one thing: a range of numbers for something SOCIA measures in a video (`ownRange.ts`,
+`rangeWords.ts`). That is exactly what a finding can be about, so a customer with no study yet, or one who
+disagrees with what was found, can say "my videos run 15 to 25 seconds" themselves. Text, captions and looks are
+chosen where they already are (the brand's video style and the editor); a second set of controls for them is not
+made here.
+
+- **Adding** (`addRange`; `POST /api/editing-dna/preferences {"addRange": {path, min, max}}`). The request names
+  what the range is about and two numbers. The server builds the style value and the name from the measure; a
+  request supplies neither. The name is the one the form lists ("Video length"), so the row reads as what was
+  picked. The result is a preference the customer added by hand like any other: stated, "Added in My Editing
+  Style". Where they already hold one of their own about the same thing it is refused with what will work:
+  "Change that one's numbers instead." when theirs is a stated range the screen can change, "Remove that one
+  first." when the screen cannot change it or when theirs is a "no" to that very range (changing a rejection's
+  numbers leaves a rejection, never the range they asked to add). A finding about a thing they set by hand cannot then be said yes to until theirs is removed (see
+  "Nothing of the customer's own is contradicted or repeated silently" above).
+- **Changing the numbers** (`changeRange`; `PATCH /api/editing-dna/preferences/<id> {"range": {min, max}}`). Only
+  for a preference that is the customer's own, was made in My Editing Style, and holds exactly one range at one
+  measure's place. What it is about cannot be changed, only its numbers. An answer to a finding whose numbers
+  are changed becomes a preference written by hand ("Changed in My Editing Style") and is no longer an answer; a
+  rejection stays a rejection.
+- **The numbers** are kept to two places. A missing number, something typed that is not a number, a first number
+  above the second, and numbers the style schema has no room for are each refused with a sentence that says what
+  to do; the limits in that sentence ("Video length can be from 0 to 3600 seconds.") are read from the schema
+  itself by trying numbers against it (`limitsOf` on `endsBy`), so they cannot drift from it; each limit stated is
+  a number that was itself tried and kept, and a measure whose limit is not found is not offered at all rather
+  than given a guessed one. The screen checks the same things with the same
+  sentences before asking (`readRange`), and the server checks again.
+- **Typed numbers.** A comma is read as a decimal point only where it cannot be a thousands separator ("1,5").
+  "1,200" is refused ("Write each number plainly, like 1200 or 1.5.") and never saved as 1.2. A point is always
+  the decimal point, so "1.200" is 1.2: someone who writes a point between thousands is not caught.
+- **Errors belong to their fields.** A refusal from the screen's own check marks the field or fields it is about
+  as invalid and is read out with them (`aria-invalid`, `aria-describedby`), and it goes away when a field it is
+  about is retyped, another thing is picked or the change is cancelled. A refusal from the server about the whole action
+  (the customer already has one; signed out) is said under the form.
+- **One scale is explained.** "How even the cutting is" runs the other way from its name (0 is every shot the
+  same length), so the line under its fields says so (`rangeNote` in `words.ts`).
+
+**Nothing here changes a cut before the profile is confirmed.** Everything added or changed this way carries one
+of the sources that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). That is why two
+kinds of preference are not offered a change of numbers: something SOCIA noticed (making it the customer's own
+would take it away from the cut until confirmation), and a range the customer already had from somewhere else (a
+cut reads it today, so new numbers would reach the next cut at once). Both are the owner's open question in
+`PHASE-3-REPORT.md`; the older routes (`add`, and `PATCH` with a name or value) still do what they did and still
+have no form.
+
+After the profile is confirmed, what the editor does with a range is what it does with a confirmed finding about
+the same thing: length and pace reach the editing model as guidance and set no editor field. Each preference's
+row on the screen says so.
+
+Not verified: no action has been seen to succeed in a browser (the screen was looked at signed out, from a
+fixture, where every request is refused); no test draws the screen. What the screen sends is built by two
+functions the routes' tests also send (`addRangeBody`, `changeRangeBody`), so the screen and the routes cannot
+name a request differently; the rest of the wiring rests on that look and on the type check. One known gap in
+it: if a save works and reading the profile back then fails, the form keeps what was typed and the page says it
+may not show the latest state; pressing Save or Add again is then refused (the numbers are already there).
 
 ## The My editing style screen
 
@@ -1084,7 +1153,8 @@ How it behaves:
 - Its sentences say "a new cut", which is exact: a cut made from a brief or from one of SOCIA's suggestions reads
   the brand's preferences; making an existing cut again does not (see "One style system for a cut").
 
-Not done here: forms to add a preference or change a value; anything about typography, captions, visuals, music,
+Not done here: forms to add or change a preference of any other shape than a range (see "A range set by hand");
+anything about typography, captions, visuals, music,
 transitions or hooks (nothing measures them); visual previews; answers by kind of video; a cold start from uploads
 or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
 375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
@@ -1236,9 +1306,9 @@ named in it.
 ## Not built yet
 
 Anything a model describes or interprets, patterns in anything but length, pace, how the picture measures and
-how loud the sound is, preferences by kind of
-video (only the patterns by kind exist), the rest of the My editing style screen (forms to add or change a
-preference, previews, a cold start from uploads), confirmed preferences setting more of a cut than Phase 2's rules
+how loud the sound is, preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
+more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
 analysis of it). The acceptance tracker
 (`ACCEPTANCE-TRACKER.md`) has the state of each of the brief's 28 tests.

@@ -27,9 +27,12 @@ const decidePattern = vi.fn(async (..._a: unknown[]) => ok());
 const addPreference = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
 const changePreference = vi.fn(async (..._a: unknown[]) => ok({ name: "TEST renamed" }));
 const resetPreference = vi.fn(async (..._a: unknown[]) => ok({ status: "removed" }));
+const addRange = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
+const changeRange = vi.fn(async (..._a: unknown[]) => ok({ value: { pacing: { cutsPerMin: { min: 22, max: 28 } } }, source: "Changed in My Editing Style" }));
 vi.mock("@/lib/editingDna/decisions", () => ({
   decidePattern: (...a: unknown[]) => decidePattern(...a), addPreference: (...a: unknown[]) => addPreference(...a),
   changePreference: (...a: unknown[]) => changePreference(...a), resetPreference: (...a: unknown[]) => resetPreference(...a),
+  addRange: (...a: unknown[]) => addRange(...a), changeRange: (...a: unknown[]) => changeRange(...a),
 }));
 const confirmProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { confirmedAt: "2026-12-03T10:00:00.000Z", confirmedBy: "viewer-1", cost: { seconds: 9 }, version: 8 } }) as unknown);
 const clearConfirmation = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: null }) as unknown);
@@ -37,6 +40,7 @@ vi.mock("@/lib/editingDna/store", () => ({ confirmProfile: (...a: unknown[]) => 
 const perUserLimit = vi.fn(async (..._a: unknown[]): Promise<Response | null> => null);
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
 
+const { addRangeBody, changeRangeBody } = await import("@/lib/editingDna/rangeWords");
 const decide = await import("./preferences/route");
 const one = await import("./preferences/[id]/route");
 const confirm = await import("./confirm/route");
@@ -44,12 +48,14 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
   new Request("https://sociaos.com/api/editing-dna/x", { method, headers: { "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 const at = (id = ID) => ({ params: Promise.resolve({ id }) });
 const STORE = { client: { tag: "service" }, ownerId: "owner-1", workspace: { id: "ws-1" }, viewerId: "viewer-1" };
-const writers = [decidePattern, addPreference, changePreference, resetPreference, confirmProfile, clearConfirmation];
+const writers = [decidePattern, addPreference, changePreference, resetPreference, addRange, changeRange, confirmProfile, clearConfirmation];
 const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalled(); };
 /** Every way in, each with a body it would accept. */
 const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
   ["confirm a pattern", (h) => decide.POST(req("POST", { confirm: "pacing.cutsPerMin" }, h))],
+  ["add a range", (h) => decide.POST(req("POST", { addRange: { path: "pacing.durationSec", min: 15, max: 25 } }, h))],
   ["change a preference", (h) => one.PATCH(req("PATCH", { name: "TEST renamed" }, h), at())],
+  ["change a range's numbers", (h) => one.PATCH(req("PATCH", { range: { min: 22, max: 28 } }, h), at())],
   ["reset a preference", (h) => one.DELETE(req("DELETE", undefined, h), at())],
   ["confirm the profile", (h) => confirm.POST(req("POST", undefined, h))],
   ["take the confirmation back", (h) => confirm.DELETE(req("DELETE", undefined, h))],
@@ -101,6 +107,31 @@ describe("deciding about a pattern or adding a preference", () => {
     expect(addPreference.mock.calls).toEqual([[STORE, { category: "captions", name: "TEST captions at the top", value }]]);
   });
 
+  it("a range of the customer's own is asked for by what it is about and two numbers; the request carries no style value, name or kind", async () => {
+    // The body is the one the screen builds (lib/editingDna/rangeWords.ts), so the screen and the route cannot name it differently.
+    const res = await decide.POST(req("POST", addRangeBody("pacing.durationSec", 15, 25)));
+    expect(addRange.mock.calls).toEqual([[STORE, { path: "pacing.durationSec", min: 15, max: 25 }]]);
+    expect((await res.json()).preference).toMatchObject({ id: ID, standing: "stated", source: "Added in My Editing Style" });
+    expect(addPreference).not.toHaveBeenCalled();
+    // Numbers that are missing or are not numbers are the rule's to answer, with a sentence for a person.
+    addRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Give both numbers." });
+    const odd = await decide.POST(req("POST", { addRange: { path: "pacing.durationSec", min: "15" } }));
+    expect([odd.status, await odd.json()]).toEqual([400, { error: "Give both numbers." }]);
+    expect(addRange.mock.calls[1]).toEqual([STORE, { path: "pacing.durationSec", min: "15" }]);
+    for (const m of writers) m.mockClear();
+    for (const body of [
+      { addRange: { path: "pacing.durationSec", min: 15, max: 25, value: { pacing: { rhythm: "fast" } } } }, { addRange: { path: "pacing.durationSec", min: 15, max: 25, name: "TEST" } },
+      { addRange: { path: "pacing.durationSec", min: 15, max: 25, kind: "observed" } }, { addRange: { path: "pacing.durationSec", min: 15, max: 25 }, workspaceId: "ws-2" },
+      { addRange: { path: "pacing", min: 15, max: 25 } }, { addRange: { path: "../etc", min: 15, max: 25 } }, { addRange: { min: 15, max: 25 } }, { addRange: "pacing.durationSec" },
+      { addRange: { path: "pacing.durationSec", min: 15, max: 25 }, confirm: "pacing.durationSec" },
+    ]) {
+      const bad = await decide.POST(req("POST", body));
+      expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
+      expect((await bad.json()).error).toMatch(/^Send one decision: /);
+    }
+    untouched();
+  });
+
   it("anything else is refused and nothing is changed", async () => {
     const bad: unknown[] = [
       {}, { confirm: "pacing.cutsPerMin", reject: "pacing.cutsPerMin" }, { confirm: "pacing.cutsPerMin", value: { pacing: { cutsPerMin: { min: 1, max: 2 } } } }, { confirm: { path: "pacing.cutsPerMin" } },
@@ -129,10 +160,35 @@ describe("one preference", () => {
     for (const m of writers) m.mockClear();
     for (const body of [{}, { kind: "explicit" }, { name: "TEST", kind: "observed" }, { name: "TEST", confidence: "high" }, { name: "TEST", workspaceId: "ws-2" }, { status: "active" }, { name: "" }, { value: { mood: {} } }, { value: "fast" }, "not json", null]) {
       const bad = await one.PATCH(req("PATCH", body), at());
-      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both." }]);
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone." }]);
     }
     for (const id of ["1", "not-an-id", "'; drop table editing_preferences; --"]) {
       for (const res2 of [await one.PATCH(req("PATCH", { name: "TEST" }), at(id)), await one.DELETE(req("DELETE"), at(id))]) expect([id, res2.status, await res2.json()]).toEqual([id, 404, { error: "That preference is not part of this brand." }]);
+    }
+    untouched();
+  });
+});
+
+describe("the two numbers of one preference", () => {
+  it("are changed alone, inside the brand the server resolved; nothing else can ride along", async () => {
+    const res = await one.PATCH(req("PATCH", changeRangeBody(22, 28)), at());
+    expect(changeRange.mock.calls).toEqual([[STORE, ID, { min: 22, max: 28 }]]);
+    expect(changePreference).not.toHaveBeenCalled();
+    expect((await res.json()).preference).toMatchObject({ id: ID, source: "Changed in My Editing Style", range: { path: "pacing.cutsPerMin", min: 22, max: 28 } });
+    changeRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Only a preference of your own can be changed here." });
+    const no = await one.PATCH(req("PATCH", { range: { min: 22, max: 28 } }), at());
+    expect([no.status, await no.json()]).toEqual([400, { error: "Only a preference of your own can be changed here." }]);
+    // A missing number reaches the rule, which says so in a sentence for a person.
+    changeRange.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Give both numbers." });
+    const half = await one.PATCH(req("PATCH", { range: { min: 22 } }), at());
+    expect([half.status, await half.json(), changeRange.mock.calls[2]]).toEqual([400, { error: "Give both numbers." }, [STORE, ID, { min: 22 }]]);
+    for (const m of writers) m.mockClear();
+    for (const body of [
+      { range: { min: 22, max: 28 }, name: "TEST" }, { range: { min: 22, max: 28 }, value: { pacing: { rhythm: "fast" } } }, { range: { min: 22, max: 28, path: "pacing.durationSec" } },
+      { range: { min: 22, max: 28, kind: "explicit" } }, { range: [22, 28] }, { range: "22-28" }, { range: { min: 22, max: 28 }, workspaceId: "ws-2" },
+    ]) {
+      const bad = await one.PATCH(req("PATCH", body), at());
+      expect([JSON.stringify(body), bad.status, await bad.json()]).toEqual([JSON.stringify(body), 400, { error: "Send what to change: a name, a value, or both; or a range (two numbers) alone." }]);
     }
     untouched();
   });

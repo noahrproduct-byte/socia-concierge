@@ -1,0 +1,251 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { styleSpec } from "@/lib/editingKnowledge/style";
+import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
+import { DECISION_SOURCE } from "./answers";
+import { RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeIn, rangeThings, rangeValue } from "./ownRange";
+import { MEASURES } from "./patterns";
+import { preferenceView } from "./profileView";
+import { addRangeBody, changeRangeBody, rangeHint, readRange } from "./rangeWords";
+import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, unitOf } from "./words";
+
+describe("a range the customer sets by hand", () => {
+  it("is built from one of SOCIA's measures and two numbers, at that measure's own place, named as the form lists it", () => {
+    expect(rangeValue("pacing.durationSec", 15, 25)).toEqual({ ok: true, path: "pacing.durationSec", category: "pacing", name: "Video length", range: { min: 15, max: 25 }, value: { pacing: { durationSec: { min: 15, max: 25 } } } });
+    // A third's pace is kept one level down, as a finding's is.
+    expect(rangeValue("pacing.opening", 10, 20)).toMatchObject({ ok: true, name: "Pace of the opening third", value: { pacing: { opening: { cutsPerMin: { min: 10, max: 20 } } } } });
+    // The name kept is the one the person picked in the form.
+    for (const t of rangeThings()) { const made = rangeValue(t.path, t.min, t.max); expect(made.ok && made.name, t.path).toBe(t.name); }
+    // Every measure can be set, and what is made is what a finding about it would suggest.
+    for (const m of MEASURES) {
+      const l = limitsOf(m.path)!;
+      const made = rangeValue(m.path, l.min, l.max);
+      expect(made.ok && made.value, m.path).toEqual(m.value(l));
+    }
+    // One number for both ends is a range.
+    expect(rangeValue("pacing.cutsPerMin", 20, 20)).toMatchObject({ ok: true, range: { min: 20, max: 20 } });
+  });
+
+  it("keeps two places, like a finding's numbers", () => {
+    expect(rangeValue("pacing.avgShotSec", 1.234, 2.345)).toMatchObject({ ok: true, range: { min: 1.23, max: 2.35 }, value: { pacing: { avgShotSec: { min: 1.23, max: 2.35 } } } });
+    expect(rangeValue("pacing.avgShotSec", -0.001, 2)).toMatchObject({ ok: true, range: { min: 0, max: 2 } });
+  });
+
+  it("is refused with a sentence a person can act on", () => {
+    const no = (path: string, min: unknown, max: unknown) => { const r = rangeValue(path, min, max); return r.ok ? "made" : r.error; };
+    expect(no("pacing.rhythm", 1, 2)).toBe("That is not something a range can be set for.");
+    expect(no("captions.style", 1, 2)).toBe(RANGE_NOTES.unknown);
+    expect(no("pacing.durationSec.min", 1, 2)).toBe(RANGE_NOTES.unknown);
+    for (const bad of [undefined, null, "15", NaN, Infinity, {}, [15]]) {
+      expect(no("pacing.durationSec", bad, 25), String(bad)).toBe("Give both numbers.");
+      expect(no("pacing.durationSec", 15, bad), String(bad)).toBe(RANGE_NOTES.numbers);
+    }
+    expect(no("pacing.durationSec", 25, 15)).toBe("The first number cannot be higher than the second.");
+    expect(no("pacing.durationSec", 15, 3600.01)).toBe("Video length can be from 0 to 3600 seconds.");
+    expect(no("pacing.durationSec", -1, 20)).toBe("Video length can be from 0 to 3600 seconds.");
+    expect(no("pacing.cutsPerMin", 0, 601)).toBe("Cuts a minute can be from 0 to 600 cuts a minute.");
+    expect(no("pacing.shotLengthCv", 0, 10.5)).toBe("How even the cutting is can be from 0 to 10.");
+  });
+
+  it("the numbers each measure can hold are the style schema's own, end for end", () => {
+    for (const m of MEASURES) {
+      const l = limitsOf(m.path)!;
+      const ok = (min: number, max: number) => styleSpec.safeParse(m.value({ min, max })).success;
+      expect([ok(l.min, l.min), ok(l.max, l.max), ok(l.min, l.max)], m.path).toEqual([true, true, true]);
+      expect([ok(l.min - 0.01, l.min), ok(l.max, l.max + 0.01)], m.path).toEqual([false, false]);
+    }
+    expect(limitsOf("pacing.durationSec")).toEqual({ min: 0, max: 3600 });
+    expect(limitsOf("pacing.rhythm")).toBeNull();
+    // The list the form is given: every measure, in the order findings are shown.
+    expect(rangeThings().map((t) => t.path)).toEqual(MEASURES.map((m) => m.path));
+  });
+});
+
+describe("the range a stored value holds", () => {
+  it("is found only where the value is exactly one range at one measure's place", () => {
+    expect(rangeIn({ pacing: { durationSec: { min: 15, max: 25 } } })).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    expect(rangeIn({ pacing: { opening: { cutsPerMin: { min: 10, max: 20 } } } })).toEqual({ path: "pacing.opening", min: 10, max: 20 });
+    // What rangeValue makes is always read back as it was made.
+    for (const m of MEASURES) { const made = rangeValue(m.path, 1, 2); expect(made.ok && rangeIn(made.value), m.path).toEqual({ path: m.path, min: 1, max: 2 }); }
+    // Two things at once, a value of another shape, a place no measure owns, nothing at all.
+    expect(rangeIn({ pacing: { durationSec: { min: 15, max: 25 }, rhythm: "fast" } })).toBeNull();
+    expect(rangeIn({ pacing: { durationSec: { min: 15, max: 25 } }, captions: { style: "subtitle" } })).toBeNull();
+    expect(rangeIn({ pacing: { opening: { cutsPerMin: { min: 10, max: 20 }, avgShotSec: { min: 1, max: 2 } } } })).toBeNull();
+    expect(rangeIn({ pacing: { rhythm: "fast" } })).toBeNull();
+    expect(rangeIn({ audio: { tempoBpm: { min: 90, max: 120 } } })).toBeNull();
+    expect(rangeIn({})).toBeNull();
+    expect(rangeIn(null)).toBeNull();
+  });
+});
+
+describe("which preferences have numbers the screen can change", () => {
+  const RANGE = { pacing: { durationSec: { min: 15, max: 25 } } };
+  const made = (over: Partial<Parameters<typeof pref>[1]> = {}) => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "pacing", name: "TEST range", value: RANGE, ...over } as Parameters<typeof pref>[1]);
+
+  it("the customer's own, made in My Editing Style, holding one range at one measure's place", () => {
+    for (const source of Object.values(DECISION_SOURCE)) expect(changeableRange(made({ source })), source).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    expect(changeableRange(made({ kind: "rejected", source: DECISION_SOURCE.rejected }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    // From somewhere else, SOCIA's, one project's, or not one range.
+    expect(changeableRange(made({ source: "TEST customer instruction" }))).toBeNull();
+    expect(changeableRange(made({ kind: "observed", confidence: "medium" }))).toBeNull();
+    expect(changeableRange(made({ kind: "inferred", confidence: "low" }))).toBeNull();
+    expect(changeableRange(made({ kind: "temporary", projectId: "00000000-0000-4000-8000-00000000aaaa" }))).toBeNull();
+    expect(changeableRange(made({ value: { pacing: { rhythm: "fast" } } }))).toBeNull();
+    expect(changeableRange(made({ value: { pacing: { durationSec: { min: 15, max: 25 }, rhythm: "fast" } } }))).toBeNull();
+    // As a person is shown it: the change is offered for one that is still part of the brand, not for one that was removed.
+    expect(preferenceView(made()).range).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    expect(preferenceView({ ...made(), status: "deprecated" }).range).toBeNull();
+    expect(preferenceView(made({ source: "TEST customer instruction" })).range).toBeNull();
+  });
+});
+
+describe("what is said under a finding when a preference of the customer's own stands in the way of an answer", () => {
+  const lead = 'You have a preference of your own about this ("TEST video length")';
+  const say = (blocksYes: boolean, blocksNo: boolean, answered: "stated" | "rejected" | null = null) => ownBlocksWords({ name: "TEST video length", blocksYes, blocksNo }, answered);
+
+  it("says which answer is missing and something that clears it, for each case the rule allows", () => {
+    expect(say(true, false)).toBe(`${lead}, so you cannot also say this is your style. Remove yours if you want to say that instead.`);
+    // Theirs is for one kind of video and has the finding's own value: yes is still offered, no is not.
+    expect(say(false, true)).toBe(`${lead}, so you cannot say this is not your style. Remove yours if you want to say that instead.`);
+    expect(say(true, true)).toBe(`${lead}, so this cannot be answered. Remove yours if you want to answer this instead.`);
+    expect(say(false, false)).toBe("");
+  });
+
+  it("never contradicts a button that is there: it speaks only of an answer the screen would otherwise offer", () => {
+    // The screen offers "yes" unless the finding is already answered yes, and "no" unless already answered no.
+    for (const blocksYes of [true, false]) for (const blocksNo of [true, false]) for (const answered of ["stated", "rejected", null] as const) {
+      const [yesOffered, noOffered] = [answered !== "stated" && !blocksYes, answered !== "rejected" && !blocksNo];
+      const said = say(blocksYes, blocksNo, answered);
+      const where = `${blocksYes} ${blocksNo} ${answered}`;
+      if (yesOffered) expect(said, where).not.toMatch(/cannot also say this is your style|cannot be answered/);
+      if (noOffered) expect(said, where).not.toMatch(/cannot say this is not your style|cannot be answered/);
+      // And where an answer is missing because of theirs, it is said.
+      const [yesMissing, noMissing] = [blocksYes && answered !== "stated", blocksNo && answered !== "rejected"];
+      expect(said !== "", where).toBe(yesMissing || noMissing);
+      // Changing theirs does not always help, so it is never the advice.
+      expect(said, where).not.toMatch(/[Cc]hange/);
+    }
+    // Answered yes, and theirs stands in the way of a no: only that is said.
+    expect(say(false, true, "stated")).toBe(`${lead}, so you cannot say this is not your style. Remove yours if you want to say that instead.`);
+    expect(say(true, false, "stated")).toBe("");
+  });
+
+  it("a finding counts as waiting for an answer only while the screen offers one", () => {
+    const p = (own: { blocksYes: boolean; blocksNo: boolean } | null, over: object = {}) => ({ usual: true, answer: null, own, ...over });
+    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, false]);
+    expect(awaitsAnswer(p(null, { usual: false }))).toBe(false);
+    expect(awaitsAnswer(p(null, { answer: { matches: true } }))).toBe(false);
+    expect(awaitsAnswer(p(null, { answer: { matches: false } }))).toBe(true);
+  });
+});
+
+describe("the ends of what a measure can hold", () => {
+  const between = (lo: number, hi: number) => (x: number) => x >= lo && x <= hi;
+
+  it("are numbers that were tried and accepted, to two places, wherever the run of accepted numbers sits", () => {
+    expect(endsBy(between(0, 3600))).toEqual({ min: 0, max: 3600 });
+    expect(endsBy(between(-70, 5))).toEqual({ min: -70, max: 5 });
+    expect(endsBy(between(-100, 100))).toEqual({ min: -100, max: 100 });
+    // Zero is not accepted: another starting number is found.
+    expect(endsBy(between(5, 20))).toEqual({ min: 5, max: 20 });
+    expect(endsBy(between(-30, -8))).toEqual({ min: -30, max: -8 });
+    // An end that is not on a two-place number is stated inside it, never past it.
+    expect(endsBy(between(0, 10.004))).toEqual({ min: 0, max: 10 });
+    expect(endsBy(between(0, 9.996))).toEqual({ min: 0, max: 9.99 });
+    expect(endsBy(between(-0.004, 1))).toEqual({ min: 0, max: 1 });
+    expect(endsBy(between(0.004, 1))).toEqual({ min: 0.01, max: 1 });
+  });
+
+  it("an end that is not found is not stated: there are then no limits at all, and no range is set for that measure", () => {
+    expect(endsBy((x) => x >= 0)).toBeNull();
+    expect(endsBy((x) => x <= 100)).toBeNull();
+    expect(endsBy(() => true)).toBeNull();
+    expect(endsBy(() => false)).toBeNull();
+    expect(endsBy(between(5000, 6000))).toBeNull();
+  });
+});
+
+describe("the two numbers as a person types them", () => {
+  const things = rangeThings();
+  const length = things.find((t) => t.path === "pacing.durationSec")!;
+
+  it("are read as numbers, a comma taken as the decimal point, and anything else is not a number", () => {
+    expect(readRange("15", "25", length)).toEqual({ ok: true, min: 15, max: 25 });
+    expect(readRange(" 1,5 ", "2.345", length)).toEqual({ ok: true, min: 1.5, max: 2.35 });
+    expect(readRange("1,25", "2", length)).toEqual({ ok: true, min: 1.25, max: 2 });
+    // Nothing typed, and the field it is missing from.
+    expect(readRange("", "25", length)).toEqual({ ok: false, error: "Give both numbers.", fields: ["from"] });
+    expect(readRange("15", "  ", length)).toEqual({ ok: false, error: "Give both numbers.", fields: ["to"] });
+    expect(readRange("", "", length)).toEqual({ ok: false, error: "Give both numbers.", fields: ["from", "to"] });
+    // Something typed that is not a number, and the field it is in.
+    for (const bad of ["abc", "1e3", "1.", ".5", "1 2", "15s", "--1", "Infinity", "0x10", "1,", "1,2,3"]) {
+      expect(readRange(bad, "25", length), bad).toEqual({ ok: false, error: "Write each number plainly, like 1200 or 1.5.", fields: ["from"] });
+      expect(readRange("15", bad, length), bad).toEqual({ ok: false, error: RANGE_NOTES.plain, fields: ["to"] });
+    }
+  });
+
+  it("a comma that could be a thousands separator is not guessed at: 1,200 is refused, never saved as 1.2", () => {
+    for (const odd of ["1,200", "12,345", "1,2000"]) expect(readRange("10", odd, length), odd).toEqual({ ok: false, error: RANGE_NOTES.plain, fields: ["to"] });
+    expect(readRange("10", "1200", length)).toEqual({ ok: true, min: 10, max: 1200 });
+  });
+
+  it("says which field a refusal is about", () => {
+    expect(readRange("25", "15", length)).toMatchObject({ error: RANGE_NOTES.order, fields: ["from", "to"] });
+    expect(readRange("-1", "15", length)).toMatchObject({ error: "Video length can be from 0 to 3600 seconds.", fields: ["from"] });
+    expect(readRange("15", "3601", length)).toMatchObject({ fields: ["to"] });
+    expect(readRange("3601", "3602", length)).toMatchObject({ fields: ["from", "to"] });
+    expect(readRange("19", "22", length, { min: 19, max: 22 })).toMatchObject({ fields: ["from", "to"] });
+  });
+
+  it("are refused on the screen with the sentence the server would give, for every measure", () => {
+    for (const t of things) {
+      const cases: [string, string][] = [[String(t.min), String(t.max)], [String(t.max), String(t.min)], [String(t.min - 1), String(t.max)], [String(t.min), String(t.max + 1)], ["1", "2"], ["2", "1"], ["1.005", "1.004"]];
+      for (const [from, to] of cases) {
+        const here = readRange(from, to, t);
+        const there = rangeValue(t.path, Number(from), Number(to));
+        expect(here.ok ? { min: here.min, max: here.max } : here.error, `${t.path} ${from} ${to}`).toEqual(there.ok ? there.range : there.error);
+      }
+    }
+  });
+
+  it("the numbers a preference already has are not a change", () => {
+    expect(readRange("19", "22", length, { min: 19, max: 22 })).toMatchObject({ ok: false, error: "Those are the numbers it already has." });
+    expect(readRange("19.001", "22", length, { min: 19, max: 22 })).toMatchObject({ ok: false, error: RANGE_NOTES.unchanged });
+    expect(readRange("19", "23", length, { min: 19, max: 22 })).toEqual({ ok: true, min: 19, max: 23 });
+    expect(readRange("19", "22", length, null)).toEqual({ ok: true, min: 19, max: 22 });
+  });
+
+  it("each thing says which numbers it can hold, with its unit where it has one, and what its scale means where a number would not say", () => {
+    // "How even the cutting is" runs the other way from what its name suggests: 0 is the most even.
+    expect(things.filter((t) => t.note).map((t) => [t.name, t.note])).toEqual([["How even the cutting is", "0 means every shot is the same length. A higher number means the shots differ more in length."]]);
+    expect(rangeNote("pacing.durationSec")).toBe("");
+    for (const t of things) expect([t.name, t.unit], t.path).toEqual([patternName(MEASURES.find((m) => m.path === t.path)!), unitOf(t.path)]);
+    // What the screen sends: the two bodies the routes take (the routes' own tests send these).
+    expect(addRangeBody("pacing.durationSec", 15, 25)).toEqual({ addRange: { path: "pacing.durationSec", min: 15, max: 25 } });
+    expect(changeRangeBody(15, 25)).toEqual({ range: { min: 15, max: 25 } });
+    expect(things.map((t) => `${t.name}: ${rangeHint(t)}`)).toEqual([
+      "Video length: 0 to 3600 seconds", "Average shot length: 0 to 3600 seconds", "Length of the first shot: 0 to 3600 seconds", "Cuts a minute: 0 to 600 cuts a minute",
+      "Pace of the opening third: 0 to 600 cuts a minute", "Pace of the middle third: 0 to 600 cuts a minute", "Pace of the last third: 0 to 600 cuts a minute", "How even the cutting is: 0 to 10",
+      // What a finding can be about, a range can be set for: the picture's four measures and the loudness came with their findings.
+      "Brightness of the picture: 0 to 100 (0 is black, 100 is white)", "Contrast of the picture: 0 to 100 (0 is flat, 100 is the widest there is)",
+      "Strength of colour: 0 to 100 (0 is grey, a pure red is about 72)", "Colour balance: -100 to 100 (below 0 is cooler, above 0 is warmer)", "Loudness: -70 to 5 LUFS (nearer 0 is louder)",
+    ]);
+    // A scale that runs below zero is typed and kept like any other.
+    const loud = things.find((t) => t.path === "audio.loudnessLufs")!;
+    expect(readRange("-16", "-12", loud)).toEqual({ ok: true, min: -16, max: -12 });
+    expect(readRange("-12", "-16", loud)).toMatchObject({ ok: false, error: RANGE_NOTES.order });
+    expect(readRange("-71", "-12", loud)).toEqual({ ok: false, error: "Loudness can be from -70 to 5 LUFS (nearer 0 is louder).", fields: ["from"] });
+    expect(rangeValue("audio.loudnessLufs", -16, -12)).toMatchObject({ ok: true, category: "audio", name: "Loudness", value: { audio: { loudnessLufs: { min: -16, max: -12 } } } });
+    expect(rangeValue("color.pictureWarmth", -9, -3)).toMatchObject({ ok: true, category: "color", name: "Colour balance", value: { color: { pictureWarmth: { min: -9, max: -3 } } } });
+    expect(unitOf("captions.style")).toBe("");
+  });
+
+  it("the words the screen uses pull in nothing: no style schema reaches the browser through them", () => {
+    const source = readFileSync(new URL("./rangeWords.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/^\s*import\s/m);
+    for (const s of Object.values(RANGE_NOTES).map((v) => (typeof v === "function" ? v("Video length", { min: 0, max: 3600 }, "seconds") : v))) {
+      expect(s).toMatch(/^[A-Z].*\.$/);
+      expect(s).not.toMatch(/—|–|undefined|NaN/);
+    }
+  });
+});

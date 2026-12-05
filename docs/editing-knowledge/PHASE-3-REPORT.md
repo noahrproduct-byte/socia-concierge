@@ -17,7 +17,8 @@ and pace, with counts. The owner can see that on a screen, say yes or no to each
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before, with two exceptions that start on the screen (section 13). **Not built:** anything a
 model sees or describes (typography, captions, composition, music, colour, hooks, structure), preferences by kind
-of video, a start from uploads or references, forms to add or change a preference, and previews. **Verified by
+of video, a start from uploads or references, forms to add or change a preference other than a range of
+numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
 style panel in the state a confirmed profile puts it in, and the video editor's list of hand changes (not opened
@@ -28,9 +29,10 @@ to do nothing while the switch is off (see "Known limitations").
 
 ## Where the work is
 
-Eighteen pull requests. Seventeen are merged, all on Noah's word: sixteen up to this report, then #474. The
-eighteenth, #475, is open. From #461 on, each was merged after two failed reviews with every finding fixed and
-**the last fix checked only by its author**. Before each of those merges the result was run locally against that
+Nineteen pull requests, all merged on Noah's word: sixteen up to this report, then #474, #475 and #476 (this
+text arrives with #476). From #461 on, each was merged after two failed reviews with every finding fixed and
+**the last fix checked only by its author**. #475 and #476 changed some of the same lines; they were put together
+by their author when #476 was merged, and that step is unreviewed too. Before each of those merges the result was run locally against that
 day's main (the full test suite and the type check).
 
 | PR | Part | What | Reviews | State |
@@ -52,7 +54,8 @@ day's main (the full test suite and the type check).
 | #471 | 10a | What a person changes by hand, kept as evidence | 2 failed, fixed | Merged on Noah's word, 2026-12-03 (f0cf1931), after he was asked about it by name. Its last fix is unreviewed on main, and the video editor's side of it has no test. The merge result was run against that day's main first: 4,299 tests pass |
 | #472 | 11 | This report | 2 failed, fixed | Merged on Noah's word with the rest; its last fixes, and every update made as the others were merged, are unreviewed |
 | #474 | 12a | The file reader also measures how the picture looks and how loud the sound is | 2 failed, fixed | Merged on Noah's word, 2026-12-04 (0c4c0cf9). Its last fix is unreviewed on main. Main had not moved since the branch was cut, so what was merged is what passed: 4,322 tests |
-| #475 | 12b | Patterns in how the picture measures and how loud the sound is | 2 failed, fixed | Not merged. Blocked for Noah after two failed reviews; its last fix is unreviewed |
+| #475 | 12b | Patterns in how the picture measures and how loud the sound is | 2 failed, fixed | Merged on Noah's word, 2026-12-05 (06ade2c8). Its last fix is unreviewed on main. Main had not moved since the branch was cut, so what was merged is what passed: 4,347 tests |
+| #476 | 8b | My editing style: add a range by hand, change the numbers of a range made on the page | 2 failed, fixed | Merged on Noah's word, 2026-12-05. Its last fix, and the step that put it together with #475, are unreviewed on main. The result of that step was run first: the full suite and the type check |
 
 Every reviewer found that nothing these changes do can reach a customer while the switch is off, with one
 exception that is not behaviour but a field: #471 adds a list to the save request every customer's video editor
@@ -148,7 +151,7 @@ Measured from the file with ffmpeg, no model: length, frame size and rate, where
 the first shot, whether there is sound, and the share that is silence. Added in part 12a (PR #474, merged on
 Noah's word on 2026-12-04 as 0c4c0cf9, its last fix unreviewed): the picture's brightness, contrast, saturation
 and warmth, and the sound's loudness and true peak. Those are stored on the video's row, and part 12b (PR #475,
-not merged when this was written) finds patterns in them across a brand's videos. A file that is damaged, cut
+merged 2026-12-05 as 06ade2c8, its last fix unreviewed) finds patterns in them across a brand's videos. A file that is damaged, cut
 off or fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
 built is tested on synthetic files only.
 
@@ -165,8 +168,8 @@ no text on screen is read, and music and voice are not told apart from other sou
 | Captions (10) | Not built | |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
-| Music, voice, sound effects (14) | Partly built (part 12a, merged; part 12b, PR #475, not merged when this was written) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
-| Colour (15) | Partly built (part 12a, merged; part 12b, PR #475, not merged when this was written) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used |
+| Music, voice, sound effects (14) | Partly built (parts 12a and 12b, both merged) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
+| Colour (15) | Partly built (parts 12a and 12b, both merged) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used |
 | Hooks (16), structure (17) | Not built | |
 
 ## 7. Profile structure
@@ -207,7 +210,7 @@ signed out. The routes behind the actions are tested.
 | --- | --- |
 | Confirm or reject a finding; exclude a video; name its kind; mark a favourite; ask for another study; remove a preference; see why a finding was made; confirm the profile or stop using it | Built, partly verified (routes tested; no action seen to succeed in a browser) |
 | See which of their preferences are not used yet (made on the page before the profile is confirmed) | Built, partly verified (seen from a fixture only) |
-| Change a preference; add one by hand | Partly built: the routes exist and are tested; there is no form |
+| Change a preference; add one by hand | Partly built: a form adds a range of numbers for one of the things SOCIA measures, and the numbers of a range made on the page can be changed (routes and rule tested; seen from a fixture only). Any other kind of preference has routes and no form |
 
 ## 11. Preference management
 
@@ -215,7 +218,10 @@ signed out. The routes behind the actions are tested.
 answer never replaces one. A decision that would contradict or repeat the customer's own preference is refused
 and names it, by the resolver's own test. Every change is in Phase 2's history with who made it. Known limits:
 nothing in the database stops two answers written at the same moment (the code settles them after each answer).
-Not built: a form to add or change a preference, "reset everything", and preferences for one kind of video.
+A range of numbers can be added by hand and the numbers of one made on the page changed, neither of which
+changes a cut before the profile is confirmed. Not built: a form for any other kind of preference, changing the
+numbers of a range that came from somewhere else or that SOCIA noticed (both wait on a question for Noah),
+"reset everything", and preferences for one kind of video.
 
 ## 12. Content-format-specific profiles (section 18)
 
@@ -336,7 +342,7 @@ Not done: a security review by a person; any check on production.
 ## 25. Known limitations
 
 - With part 12a (merged) a video's row holds how its picture measures (brightness, contrast, colour) and how
-  loud its sound is, and with part 12b (PR #475, not merged when this was written) a profile says what a brand's
+  loud its sound is, and with part 12b (merged) a profile says what a brand's
   videos have in common in them. That is all it says about look and sound: nothing
   about typography, captions, composition, music or what the colours are. No rule sets an editor field from any
   of it.
@@ -406,8 +412,9 @@ Before Phase 4, in this order:
 - Uploads that are not MP4 or MOV: refuse, or convert?
 - Excluding a reference: should it also exclude the brand's own post of the same file?
 - A deleted cut takes its feedback rows with it. Keep them instead?
-- A customer who holds their own value for something cannot confirm SOCIA's finding for it until they change or
-  remove theirs. Should confirming offer to replace it in one step?
+- A customer who holds their own stated value for something cannot confirm SOCIA's finding for it until they
+  remove theirs (changing its numbers does not help). The screen now says so under the finding. Should confirming
+  offer to replace it in one step?
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
   any account is switched on.
 - Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the
