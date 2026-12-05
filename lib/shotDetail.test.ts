@@ -55,3 +55,11 @@ describe("A text storyboard from the plan's own words", () => {
     expect(framingOf("the owner smiles")).toBeNull();
   });
 });
+
+describe("The filmed mark", () => {
+  it("survives the server's cleaning of a saved plan, and only as true", async () => {
+    const { sanitizePlanItems } = await import("./planItems");
+    const [item] = sanitizePlanItems([{ day: "Tuesday", concept: "Two pies", hook: "Double or regular?", format: "Reel", beats: [{ ...beats[0], filmed: true }, { ...beats[1], filmed: "yes" }, beats[2]] }]);
+    expect(item.beats?.map((b) => b.filmed)).toEqual([true, undefined, undefined]);
+  });
+});
