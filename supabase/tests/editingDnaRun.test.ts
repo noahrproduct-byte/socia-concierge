@@ -182,7 +182,7 @@ describe("picking a run up", () => {
     expect(p.progress!.steps.footage).toMatchObject({ state: "done", done: 15, total: 15, note: "15 of 15 files read." });
     expect(p.progress!.steps.audio).toMatchObject({ state: "done", done: 15, total: 15 });
     // Patterns were really looked for, in the rows the run had just read, and the step says what was found then.
-    expect(p.progress!.steps.patterns).toEqual({ state: "done", done: 8, total: 8, startedAt: at(3 * 300_000).toISOString(), endedAt: at(3 * 300_000).toISOString(), note: "Looked at 8 measures of length and pace across 15 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    expect(p.progress!.steps.patterns).toEqual({ state: "done", done: 13, total: 13, startedAt: at(3 * 300_000).toISOString(), endedAt: at(3 * 300_000).toISOString(), note: "Looked at 13 measures of length, pace, picture and sound across 15 videos: 8 with a usual value, 0 that vary, 5 with too few videos to say." });
     for (const s of ["profile", "recommendations"] as const) expect(p.progress!.steps[s]).toMatchObject({ state: "skipped", note: RUN_NOTES.notBuilt });
     expect(p.progress!.steps.review).toMatchObject({ state: "skipped", note: RUN_NOTES.noReview });
     // Nothing is called ready for review: there is no profile to review yet.
@@ -1081,7 +1081,7 @@ describe("identifying editing patterns is real work or it is not claimed", () =>
     const few = await newBrand("99999999-3333-4000-8300-000000000001");
     await startRun(few, sources(2), { now: at(0) });
     await toTheEnd(few, 2, reader());
-    expect((await profile(few)).progress!.steps.patterns).toMatchObject({ state: "done", done: 8, total: 8, note: "Looked at 8 measures of length and pace across 2 videos: 0 with a usual value, 0 that vary, 8 with too few videos to say." });
+    expect((await profile(few)).progress!.steps.patterns).toMatchObject({ state: "done", done: 13, total: 13, note: "Looked at 13 measures of length, pace, picture and sound across 2 videos: 0 with a usual value, 0 that vary, 13 with too few videos to say." });
     // Nothing could be read: there is nothing to look in.
     const none = await newBrand("99999999-3333-4000-8300-000000000002");
     await startRun(none, sources(3), { now: at(0) });
@@ -1129,7 +1129,7 @@ describe("identifying editing patterns is real work or it is not claimed", () =>
     expect(done.ok && done.data).toMatchObject({ ran: true, read: 0, ended: true, status: "completed" });
     expect(r.asked).toHaveLength(3);
     const p = await profile(b);
-    expect(p.progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 8 measures of length and pace across 3 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    expect(p.progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 13 measures of length, pace, picture and sound across 3 videos: 8 with a usual value, 0 that vary, 5 with too few videos to say." });
     expect(p.cost.seconds).toBe(4.5);
   });
 
@@ -1162,7 +1162,7 @@ describe("identifying editing patterns is real work or it is not claimed", () =>
     if (!up.ok) throw new Error(up.error);
     await startRun(b, sources(2), { now: at(0) });
     await toTheEnd(b, 2, reader());
-    expect((await profile(b)).progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 8 measures of length and pace across 3 videos: 8 with a usual value, 0 that vary, 0 with too few videos to say." });
+    expect((await profile(b)).progress!.steps.patterns).toMatchObject({ state: "done", note: "Looked at 13 measures of length, pace, picture and sound across 3 videos: 8 with a usual value, 0 that vary, 5 with too few videos to say." });
     // The footage step still counts this run's own two files only.
     expect((await profile(b)).progress!.steps.footage).toMatchObject({ done: 2, total: 2 });
   });

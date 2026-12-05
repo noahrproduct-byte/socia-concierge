@@ -223,6 +223,11 @@ export const audio = z.object({
   musicVolume: frac.optional(),
   beatSync: z.boolean().optional(),
   ducking: z.boolean().optional(),
+  /**
+   * How loud the finished video's sound measures, as a range of integrated loudness in LUFS (EBU R 128; nearer 0
+   * is louder). A measurement of the whole sound (lib/editingDna/look.ts), not the level of one part of it.
+   */
+  loudnessLufs: rangeOf(z.number().min(-70).max(5)).optional(),
 }).strict();
 
 export const color = z.object({
@@ -232,6 +237,17 @@ export const color = z.object({
   brightness: signed.optional(),
   contrast: signed.optional(),
   saturation: signed.optional(),
+  /**
+   * How the finished video's picture measures, each as a range on a scale of 100 (lib/editingDna/look.ts): its
+   * brightness (0 black, 100 white), its contrast (0 flat, 100 the widest there is), the strength of its colour
+   * (0 grey, 100 the strongest colour there is) and its colour balance (-100 blue, 100 red and orange). These say
+   * where a picture ends up, whatever was done to get it there; the three adjustments above say how far to push
+   * one. A measured range names no grade, filter or preset.
+   */
+  pictureBrightness: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureContrast: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureSaturation: rangeOf(z.number().min(0).max(100)).optional(),
+  pictureWarmth: rangeOf(z.number().min(-100).max(100)).optional(),
 }).strict();
 
 export const animation = z.object({

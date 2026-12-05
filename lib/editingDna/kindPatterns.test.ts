@@ -60,7 +60,12 @@ describe("a brand's patterns by kind of video", () => {
     expect(kind(found, "TEST tour").notes[0]).toBe("1 of the 3 videos of this kind was put there by you; SOCIA's read grouped the others, as a suggestion.");
     expect(KIND_NOTES.mixed(2, 3)).toBe("2 of the 3 videos of this kind were put there by you; SOCIA's read grouped the other, as a suggestion.");
     expect(KIND_NOTES.mixed(2, 5)).toBe("2 of the 5 videos of this kind were put there by you; SOCIA's read grouped the others, as a suggestion.");
-    expect(kind(found, "TEST food").notes).toEqual([PATTERN_NOTES.onlyPace]);
+    // The customer's own kind: no word about whose it is. What is left is what could not be found in these three
+    // videos (their picture and sound were not measured) and what patterns are found in at all.
+    const food = kind(found, "TEST food").notes;
+    expect(food.at(-1)).toBe(PATTERN_NOTES.onlyPace);
+    expect(food.slice(0, -1).every((n) => /^No video has a measured value for (the picture's|the strength of colour|the sound's)/.test(n))).toBe(true);
+    expect(food).toHaveLength(6);
   });
 
   it("names that differ only in capitals or spacing are one kind, under the customer's own spelling when they used one", () => {

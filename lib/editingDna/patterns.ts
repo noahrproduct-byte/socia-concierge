@@ -11,11 +11,11 @@
 // becomes a preference only when the customer confirms it (not built yet);
 // until then it reaches no cut.
 //
-// What is aggregated: the length and the pace only. A file reading also
-// measures how the picture looks and how loud the sound is (./look.ts), and
-// no pattern is made from those yet. Nothing about typography, captions,
-// transitions, hooks or structure is measured from a file at all. None of
-// them has a pattern, and none is invented.
+// What is aggregated: what a file reading measures. The length and the pace;
+// how the picture measures (its brightness, contrast, strength of colour and
+// colour balance) and how loud the sound is (./look.ts). Nothing about
+// typography, captions, transitions, hooks or structure is measured from a
+// file, so none of them has a pattern, and none is invented.
 //
 // The rule, for one measure (say, cuts a minute):
 //   - The videos counted are the brand's own, each file once, none the
@@ -24,10 +24,15 @@
 //     work and are not counted.
 //   - Fewer than PATTERN_RULE.minVideos measured videos: no pattern.
 //   - The usual value is the middle one (the median). A video agrees when its
-//     value is within PATTERN_RULE.tolerance of it, either way. The range that
-//     is stated is that range to two places, rounded inward, and agreement is
-//     tested against the range as stated: no video outside a quarter is ever
-//     counted as agreeing, and every video inside the stated range is.
+//     value is near enough to it, either way. For the length and the pace,
+//     near enough is within PATTERN_RULE.tolerance of the middle value (a
+//     quarter). A quarter of a number means nothing for a measure on a fixed
+//     scale that can sit at or below zero, so the picture's four measures and
+//     the loudness each have a fixed distance instead (PATTERN_RULE.near).
+//     The range that is stated is that range to two places, rounded inward
+//     and kept inside the measure's own scale, and agreement is tested
+//     against the range as stated: no video outside it is ever counted as
+//     agreeing, and every video inside it is.
 //   - "Observed in N of M": M videos had the measure, N of them agree.
 //   - When fewer than PATTERN_RULE.usualShare of them agree there is no usual
 //     value: the pattern says the measure varies, gives the lowest and the
@@ -43,8 +48,13 @@ import { paceOf } from "./pace";
 import { OWN_ORIGINS, type DnaVideo, type Measurements } from "./types";
 
 export const PATTERN_RULE = {
-  /** A video agrees with the usual value when it is within this share of it, either way. */
+  /** A video agrees with the usual value when it is within this share of it, either way (the length and the pace). */
   tolerance: 0.25,
+  /**
+   * For a measure on a fixed scale: a video agrees when it is within this distance of the usual value, either way.
+   * The picture's measures are on a scale of 100; loudness is in LUFS.
+   */
+  near: { brightness: 10, contrast: 10, saturation: 5, warmth: 3, loudness: 2 },
   /** Fewer measured videos than this make no pattern. */
   minVideos: 3,
   /** Below this share of agreeing videos there is no usual value. */
@@ -79,6 +89,12 @@ type Measure = {
   usual: (r: Range) => string;
   /** "the length", for "... ranges from a to b" */
   what: string;
+  /**
+   * For a measure on a fixed scale: how far either side of the middle value a video may be and agree, and the ends
+   * of the scale (a stated range never runs past them, and a value below zero is a value). Absent: a quarter of
+   * the middle value, for a measure that is never below zero.
+   */
+  scale?: { near: number; min: number; max: number };
 };
 
 /** Measured over the whole video only: a scan that stopped part way says nothing about the rest. */
@@ -92,6 +108,9 @@ const part = (name: PacePartName, label: string): Measure => ({
 });
 const PART_LABEL: Record<PacePartName, string> = { opening: "opening", middle: "middle", ending: "last" };
 
+/** A measurement kept as a share (0 to 1, or -1 to 1) on the scale of 100 it is stated on. */
+const on100 = (n: number | undefined): number | undefined => (typeof n === "number" ? Math.round(n * 100) : undefined);
+
 export const MEASURES: readonly Measure[] = [
   { path: "pacing.durationSec", of: (m) => m.durationSec, value: (r) => ({ pacing: { durationSec: r } }), usual: (r) => `Videos run ${r.min} to ${r.max} seconds`, what: "the length in seconds" },
   { path: "pacing.avgShotSec", of: (m) => (whole(m) ? m.avgShotSec : undefined), value: (r) => ({ pacing: { avgShotSec: r } }), usual: (r) => `Shots last ${r.min} to ${r.max} seconds on average`, what: "the average shot length in seconds" },
@@ -99,10 +118,32 @@ export const MEASURES: readonly Measure[] = [
   { path: "pacing.cutsPerMin", of: (m) => paceOf(m).cutsPerMin, value: (r) => ({ pacing: { cutsPerMin: r } }), usual: (r) => `There are ${r.min} to ${r.max} cuts a minute`, what: "cuts a minute" },
   ...PACE_PARTS.map((name) => part(name, PART_LABEL[name])),
   { path: "pacing.shotLengthCv", of: (m) => paceOf(m).shotLengthCv, value: (r) => ({ pacing: { shotLengthCv: r } }), usual: (r) => `The spread of shot lengths (deviation over mean) is ${r.min} to ${r.max}`, what: "the spread of shot lengths" },
+  // How the picture measures (./look.ts), on a scale of 100. What the numbers are is said in every sentence: they
+  // are measurements of the picture, not a grade or a filter anyone named.
+  {
+    path: "color.pictureBrightness", of: (m) => on100(m.brightness), value: (r) => ({ color: { pictureBrightness: r } }), scale: { near: PATTERN_RULE.near.brightness, min: 0, max: 100 },
+    usual: (r) => `The picture's brightness is ${r.min} to ${r.max}, where 0 is black and 100 is white,`, what: "the picture's brightness (0 is black, 100 is white)",
+  },
+  {
+    path: "color.pictureContrast", of: (m) => on100(m.contrast), value: (r) => ({ color: { pictureContrast: r } }), scale: { near: PATTERN_RULE.near.contrast, min: 0, max: 100 },
+    usual: (r) => `The picture's contrast is ${r.min} to ${r.max}, where 0 is flat and 100 is the widest there is,`, what: "the picture's contrast (0 is flat, 100 is the widest there is)",
+  },
+  {
+    path: "color.pictureSaturation", of: (m) => on100(m.saturation), value: (r) => ({ color: { pictureSaturation: r } }), scale: { near: PATTERN_RULE.near.saturation, min: 0, max: 100 },
+    usual: (r) => `The strength of colour in the picture is ${r.min} to ${r.max}, where 0 is grey and 100 is the strongest colour there is,`, what: "the strength of colour in the picture (0 is grey, 100 is the strongest colour there is)",
+  },
+  {
+    path: "color.pictureWarmth", of: (m) => on100(m.warmth), value: (r) => ({ color: { pictureWarmth: r } }), scale: { near: PATTERN_RULE.near.warmth, min: -100, max: 100 },
+    usual: (r) => `The picture's colour balance is ${r.min} to ${r.max}, where below 0 leans blue and above 0 leans red and orange,`, what: "the picture's colour balance (below 0 leans blue, above 0 leans red and orange)",
+  },
+  {
+    path: "audio.loudnessLufs", of: (m) => m.loudnessLufs, value: (r) => ({ audio: { loudnessLufs: r } }), scale: { near: PATTERN_RULE.near.loudness, min: -70, max: 5 },
+    usual: (r) => `The sound's loudness is ${r.min} to ${r.max} LUFS (nearer 0 is louder)`, what: "the sound's loudness in LUFS (nearer 0 is louder)",
+  },
 ];
 
 export const PATTERN_NOTES = {
-  onlyPace: "Patterns are found only in a video's length and pace today. Typography, captions, transitions, sound, colour, hooks and structure have none yet.",
+  onlyPace: "Patterns are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Typography, captions, transitions, music, hooks and structure have none yet.",
   tooFew: (what: string, n: number) => `${n === 0 ? "No video has" : n === 1 ? "Only 1 video has" : `Only ${n} videos have`} a measured value for ${what}, so no pattern is stated for it.`,
   noVideos: "None of the brand's own videos has been read, so there is nothing to find a pattern in.",
   allTakenOut: "Every video of the brand that was read has been taken out of the profile, so there is nothing to find a pattern in.",
@@ -192,13 +233,19 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
   const patterns: ObservedPattern[] = [];
   const notes: string[] = [];
   for (const measure of MEASURES) {
-    const had = videos.flatMap((v) => { const n = measure.of(v.measurements); return typeof n === "number" && Number.isFinite(n) && n >= 0 ? [{ id: v.id, publishedAt: v.publishedAt, n }] : []; });
+    const scale = measure.scale;
+    // A measure on a fixed scale can be at or below zero and still be a value; any other is never below zero.
+    const valid = (n: number) => Number.isFinite(n) && (scale ? n >= scale.min && n <= scale.max : n >= 0);
+    const had = videos.flatMap((v) => { const n = measure.of(v.measurements); return typeof n === "number" && valid(n) ? [{ id: v.id, publishedAt: v.publishedAt, n }] : []; });
     if (had.length < PATTERN_RULE.minVideos) { notes.push(PATTERN_NOTES.tooFew(measure.what, had.length)); continue; }
     const sorted = had.map((x) => x.n).sort((a, b) => a - b);
     const middle = median(sorted);
     const typical = r2(middle);
-    // Rounded inward, and agreement is tested against the range as stated (see the header).
-    const range = { min: up2(middle * (1 - PATTERN_RULE.tolerance)), max: down2(middle * (1 + PATTERN_RULE.tolerance)) };
+    // Rounded inward, kept inside a fixed scale's ends, and agreement is tested against the range as stated (see the header).
+    const range = scale
+      ? { min: Math.max(scale.min, up2(middle - scale.near)), max: Math.min(scale.max, down2(middle + scale.near)) }
+      : { min: up2(middle * (1 - PATTERN_RULE.tolerance)), max: down2(middle * (1 + PATTERN_RULE.tolerance)) };
+    const either = scale ? `${scale.near} either side of the middle` : "a quarter either side of the middle";
     const agrees = (n: number) => n >= range.min && n <= range.max;
     const agreeing = had.filter((x) => agrees(x.n));
     const differing = had.filter((x) => !agrees(x.n));
@@ -216,7 +263,7 @@ export function patternsFrom(videos: MeasuredVideo[]): BrandPatterns {
     // against, so the sentence and the count cannot disagree. A middle value so small that no two-place value is
     // within a quarter of it has no such range to state.
     const within = range.min > range.max ? "none is within a quarter of the middle value"
-      : `${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} between ${range.min} and ${range.max}, a quarter either side of the middle`;
+      : `${agreeing.length} ${agreeing.length === 1 ? "is" : "are"} between ${range.min} and ${range.max}, ${either}`;
     // A range the style schema has no room for (a video hours long) is still an observation; it suggests no preference.
     const fits = usual ? styleSpec.safeParse(measure.value(range)) : null;
     patterns.push({

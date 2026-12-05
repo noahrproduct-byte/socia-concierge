@@ -39,6 +39,11 @@ const PATTERN_NAMES: Record<string, string> = {
   "pacing.middle": "Pace of the middle third",
   "pacing.ending": "Pace of the last third",
   "pacing.shotLengthCv": "How even the cutting is",
+  "color.pictureBrightness": "Brightness of the picture",
+  "color.pictureContrast": "Contrast of the picture",
+  "color.pictureSaturation": "Strength of colour",
+  "color.pictureWarmth": "Colour balance",
+  "audio.loudnessLufs": "Loudness",
 };
 const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 export const patternName = (p: { path: string; what: string }): string => PATTERN_NAMES[p.path] ?? sentenceCase(p.what);
@@ -59,7 +64,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const fontLabel = (id: unknown) => FONTS.find((f) => f.id === id)?.label ?? null;
 const captionLabel = (id: unknown) => CAPTION_STYLES.find((c) => c.id === id)?.label ?? null;
 const num = (n: number) => String(Math.round(n * 100) / 100);
-const UNIT: Record<string, string> = { durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute" };
+// The picture's four measures are on a scale of 100 whose ends differ, so each says its own scale after the number.
+const UNIT: Record<string, string> = {
+  durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute", loudnessLufs: "LUFS",
+  pictureBrightness: "(0 is black, 100 is white)", pictureContrast: "(0 is flat, 100 is the widest there is)",
+  pictureSaturation: "(0 is grey, 100 is the strongest colour there is)", pictureWarmth: "(below 0 leans blue, above 0 leans red and orange)",
+};
 
 /** One stored value in words. `key` is the field it sits under, for its unit. */
 function valueWords(v: unknown, key: string): string {

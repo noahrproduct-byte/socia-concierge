@@ -144,7 +144,7 @@ run on production. The class is that of the capability the code serves, with its
 Measured from the file with ffmpeg, no model: length, frame size and rate, where the picture cuts, shot lengths,
 the first shot, whether there is sound, and the share that is silence. Added in part 12a (PR #474, not merged
 when this was written): the picture's brightness, contrast, saturation and warmth, and the sound's loudness and
-true peak. Those are stored on the video's row; no pattern is made from them and no screen shows them. A file that is damaged, cut off or
+true peak. Those are stored on the video's row, and part 12b finds patterns in them across a brand's videos. A file that is damaged, cut off or
 fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
 built is tested on synthetic files only.
 
@@ -161,17 +161,17 @@ no text on screen is read, and music and voice are not told apart from other sou
 | Captions (10) | Not built | |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
-| Music, voice, sound effects (14) | Partly built (part 12a, PR #474) | How loud the sound is, stored per video. Whether there is music or a voice is not measured. No pattern yet |
-| Colour (15) | Partly built (part 12a, PR #474) | The picture's brightness, contrast, saturation and warmth, stored per video: how it measures, not which grade or filter was used. No pattern yet |
+| Music, voice, sound effects (14) | Partly built (parts 12a and 12b, not merged when this was written) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
+| Colour (15) | Partly built (parts 12a and 12b, not merged when this was written) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used |
 | Hooks (16), structure (17) | Not built | |
 
 ## 7. Profile structure
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
-fills in: see sections 5 and 6). The schema can hold 79 style paths.
+fills in: see sections 5 and 6). The schema can hold 84 style paths (79 before part 12b).
 What the editor does with them today: set by a rule 8, the editor has the operation but no rule sets it 20, the
-editor cannot 7, not recorded in the capability map 44.
+editor cannot 7, not recorded in the capability map 49.
 
 ## 8. Evidence and confidence
 
@@ -284,7 +284,7 @@ ways confirming moves a setting, and neither is the customer's own measured styl
 personalization in the brief's sense (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for seven of the profile's 79 paths: placing text freely (the editor has three slots),
+**Class: Editor cannot**, for seven of the profile's 84 paths: placing text freely (the editor has three slots),
 and setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
 action, end card, animated text). A preference for any of them is stored and reported as unsupported, never
 applied. The wider list of what the editor lacks, including Noah's ten, is in
@@ -328,8 +328,10 @@ Not done: a security review by a person; any check on production.
 
 ## 25. Known limitations
 
-- Only length and pace are found. A profile today says nothing about how a brand's videos look or sound: part
-  12a measures brightness, colour and loudness for each video, and nothing is made of those numbers yet.
+- With parts 12a and 12b (not merged when this was written) a profile also says how a brand's pictures measure
+  (brightness, contrast, colour) and how loud its sound is. That is all it says about look and sound: nothing
+  about typography, captions, composition, music or what the colours are. No rule sets an editor field from any
+  of it.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).
 - Two things on the screen change a cut before the profile is confirmed: removing a preference the customer

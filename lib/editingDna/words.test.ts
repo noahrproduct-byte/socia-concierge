@@ -19,6 +19,16 @@ describe("words for what the profile holds as codes", () => {
     const names = MEASURES.map((m) => patternName(m));
     expect(new Set(names).size).toBe(MEASURES.length);
     expect(names).toContain("Video length");
+    // The five about the picture and the sound have short names of their own, not the long sentence that says what is measured.
+    const byPath = Object.fromEntries(MEASURES.map((m) => [m.path, patternName(m)]));
+    expect([byPath["color.pictureBrightness"], byPath["color.pictureContrast"], byPath["color.pictureSaturation"], byPath["color.pictureWarmth"], byPath["audio.loudnessLufs"]]).toEqual(["Brightness of the picture", "Contrast of the picture", "Strength of colour", "Colour balance", "Loudness"]);
+    for (const n of names) expect(n.length, n).toBeLessThanOrEqual(34);
+    // A confirmed one is shown with its scale after the numbers.
+    expect(styleWords({ color: { pictureBrightness: { min: 44, max: 64 }, pictureWarmth: { min: -9, max: -3 } }, audio: { loudnessLufs: { min: -16, max: -12 } } }).map((l) => [l.section, l.label, l.words])).toEqual([
+      ["Colour", "Brightness of the picture", "44 to 64 (0 is black, 100 is white)"],
+      ["Colour", "Colour balance", "-9 to -3 (below 0 leans blue, above 0 leans red and orange)"],
+      ["Sound", "Loudness", "-16 to -12 LUFS"],
+    ]);
     expect(patternName({ path: "pacing.somethingNew", what: "the something new" })).toBe("The something new");
   });
 
