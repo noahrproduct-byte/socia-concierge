@@ -511,7 +511,7 @@ describe("a range the customer sets or changes by hand", () => {
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.answer).toBeNull();
     expect(v.preferences.find((x) => x.id === before.id)!.range).toEqual({ path: "pacing.durationSec", min: 18, max: 30 });
     expect(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes(before.name) });
-    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toEqual({ name: before.name, blocksYes: true, blocksNo: false });
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toMatchObject({ id: before.id, name: before.name, blocksYes: true, blocksNo: false, standing: "stated", outside: false });
     // Under such a finding nothing is said about what saying yes would do: the sentence about the editor is about a range for this thing.
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
     expect(v.patterns.all.filter((x) => !x.own?.blocksYes && !(x.answer?.matches && x.answer.standing === "stated")).every((x) => x.effect.startsWith("If you say this is your style, it "))).toBe(true);

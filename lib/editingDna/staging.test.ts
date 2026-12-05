@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { marksInForce, setAsideIds, standingOf } from "./staging";
 import type { SetAsideMark } from "./store";
-import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords } from "./words";
+import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords, CONFLICT_CHOICES, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, adoptDiscoveredAsk, ownAgrees, ownAgreesWords, awaitsAnswer } from "./words";
 
 const mark = (preferenceId: string, replacedBy: string | null = null): SetAsideMark => ({ preferenceId, reason: replacedBy ? "replaced" : "removed", replacedBy, setBy: "TEST-owner", at: "2026-12-05T12:00:00.000Z" });
 const pref = (id: string, status = "active") => ({ id, status }) as { id: string; status: "active" };
@@ -144,5 +144,62 @@ describe("what is asked before, and said after", () => {
   it("every sentence is whole, in sentence case, with no dash standing in for a pause", () => {
     const all = [CHANGES_NOW, removeAsk(row(), false).body, removeAsk(row(), true).body, removeNowAsk(row()).body, changeNowAsk(row()).body, stageWords(row({ stage: "leaving", setAside: { reason: "removed", by: null } })), savedWords("range", row(), false)];
     for (const s of all) { expect(s).toMatch(/^[A-Z].*\.$/); expect(s).not.toMatch(/—|–|undefined|NaN/); }
+  });
+});
+
+describe("a preference made on the screen that is set aside (part 13b: only where its removal could not be written)", () => {
+  it("is never said to be still used today: no cut reads it before confirmation", () => {
+    expect([standingOf({ madeHere: true, setAside: true }, false), standingOf({ madeHere: true, setAside: true }, true)]).toEqual(["set_aside", "set_aside"]);
+    expect([standingOf({ madeHere: false, setAside: true }, false), standingOf({ madeHere: false, setAside: true }, true)]).toEqual(["leaving", "set_aside"]);
+    expect(stageWords({ name: "TEST a", stage: standingOf({ madeHere: true, setAside: true }, false), setAside: { reason: "replaced", by: "TEST b" }, replaces: null })).toBe('No longer used: "TEST b" is used in its place.');
+  });
+});
+
+describe("a finding beside the customer's own preference: what is said before, asked, and said after (part 13b)", () => {
+  const outside = { name: "TEST about a minute", standing: "stated", outside: true } as const;
+  const here = { ...outside, outside: false } as const;
+
+  it("the three choices carry the names they were given, and a finding is in conflict exactly where yes would be refused", () => {
+    expect(CONFLICT_CHOICES).toEqual({ keep: "Keep my preference", use: "Use discovered style", customize: "Customize" });
+    expect([inConflict({ usual: true, own: { blocksYes: true } }), inConflict({ usual: true, own: { blocksYes: false } }), inConflict({ usual: true, own: null }), inConflict({ usual: false, own: { blocksYes: true } })]).toEqual([true, false, false, false]);
+    // Theirs already says what SOCIA found (a stated value that both answers are refused for): agreement, nothing to
+    // choose. A rejection both answers are refused for is the opposite of what SOCIA found, and is a conflict.
+    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: true, standing: "stated" } })).toBe(false);
+    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: true, standing: "rejected" } })).toBe(true);
+    expect(inConflict({ usual: true, own: { blocksYes: true, blocksNo: false, standing: "stated" } })).toBe(true);
+    expect([ownAgrees({ blocksYes: true, blocksNo: true, standing: "stated" }), ownAgrees({ blocksYes: true, blocksNo: true, standing: "rejected" }), ownAgrees({ blocksYes: true, blocksNo: false, standing: "stated" })]).toEqual([true, false, false]);
+    expect(ownAgreesWords({ name: "TEST same" })).toBe('Your own preference ("TEST same") already says this, so there is nothing to answer.');
+    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, standing: "stated" } })).toBe(false);
+    expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, standing: "rejected" } })).toBe(true);
+    expect(conflictLead(outside)).toBe('You already have a preference of your own about this ("TEST about a minute"), and SOCIA found something else in your videos. Choose which stands.');
+    expect(conflictLead({ ...outside, standing: "rejected" })).toBe('You have said you do not want something that SOCIA found in your videos ("TEST about a minute"). Choose which stands.');
+    expect(keptWords({ how: "kept" }, outside)).toBe('You chose to keep your own preference ("TEST about a minute"). SOCIA asks again only if what it finds here changes.');
+    expect(keptWords({ how: "customized" }, outside)).toBe('You set your own numbers for this ("TEST about a minute"). SOCIA asks again only if what it finds here changes.');
+  });
+
+  it("replacing a preference is asked first, naming it, and says what happens to it: staged where a cut reads it today, removed where it was made here", () => {
+    expect(adoptDiscoveredAsk(outside, false)).toEqual({ title: 'Replace "TEST about a minute" with what SOCIA found?', body: '"TEST about a minute" stays in use on this brand\'s videos until you confirm your editing style. From then on what SOCIA found is used in its place. It is set aside, not deleted.', label: "Use discovered style", danger: false });
+    expect(adoptDiscoveredAsk(outside, true).body).toBe('From the next cut on, what SOCIA found is used in place of "TEST about a minute", which is set aside, not deleted.');
+    for (const confirmed of [false, true]) expect(adoptDiscoveredAsk(here, confirmed).body).toBe('"TEST about a minute" is removed from your editing style and what SOCIA found is kept in its place. Its history is kept.');
+    expect(customizeAsk(outside, false, "18 to 28 seconds")).toEqual({ title: 'Replace "TEST about a minute" with 18 to 28 seconds?', body: '"TEST about a minute" stays in use on this brand\'s videos until you confirm your editing style. From then on your numbers are used in its place. It is set aside, not deleted.', label: "Save my numbers", danger: false });
+    expect(customizeAsk(here, true, "18 to 28 seconds").body).toBe('"TEST about a minute" is removed from your editing style and your numbers are kept in its place. Its history is kept.');
+    // Before confirmation nothing says a cut changes now; after it, nothing says "until you confirm".
+    for (const ask of [adoptDiscoveredAsk(outside, false), customizeAsk(outside, false, "1 to 2")]) expect(ask.body).not.toMatch(/next cut/);
+    for (const ask of [adoptDiscoveredAsk(outside, true), customizeAsk(outside, true, "1 to 2")]) expect(ask.body).not.toMatch(/until you confirm/);
+  });
+
+  it("what is said afterwards is true for each case, and never says a preference a cut reads today was removed", () => {
+    expect(conflictSaved("keep", outside, false)).toBe("Kept. Your preference stays as it is, and nothing else changed.");
+    expect(conflictSaved("use", outside, false)).toBe('Saved. "TEST about a minute" stays in use until you confirm your editing style; what SOCIA found then takes its place.');
+    expect(conflictSaved("use", outside, true)).toBe('Saved. What SOCIA found is used from the next cut on, in place of "TEST about a minute".');
+    expect(conflictSaved("use", here, false)).toBe('Saved. "TEST about a minute" was removed. What SOCIA found is used once you confirm your editing style.');
+    expect(conflictSaved("use", here, true)).toBe('Saved. What SOCIA found is used from the next cut on, and "TEST about a minute" was removed.');
+    expect(conflictSaved("customize", outside, false)).toBe('Saved. "TEST about a minute" stays in use until you confirm your editing style; your numbers then take its place.');
+    expect(conflictSaved("customize", outside, true)).toBe('Saved. Your numbers are used from the next cut on, in place of "TEST about a minute".');
+    expect(conflictSaved("customize", here, false)).toBe('Saved. "TEST about a minute" was removed. Your numbers are used once you confirm your editing style.');
+    for (const what of ["use", "customize"] as const) for (const confirmed of [false, true]) {
+      expect(conflictSaved(what, outside, confirmed)).not.toMatch(/removed|deleted/);
+      expect(conflictSaved(what, outside, confirmed)).not.toMatch(/—|–|undefined/);
+    }
   });
 });

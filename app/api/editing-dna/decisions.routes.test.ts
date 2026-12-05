@@ -30,10 +30,14 @@ const resetPreference = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { p
 const keepPreference = vi.fn(async (..._a: unknown[]) => ok());
 const addRange = vi.fn(async (..._a: unknown[]) => ok({ source: "Added in My Editing Style" }));
 const changeRange = vi.fn(async (..._a: unknown[]) => ok({ value: { pacing: { cutsPerMin: { min: 22, max: 28 } } }, source: "Changed in My Editing Style" }));
+const keepMine = vi.fn(async (..._a: unknown[]) => ok());
+const adoptDiscovered = vi.fn(async (..._a: unknown[]) => ok({ source: "Confirmed in My Editing Style" }));
+const customizeOver = vi.fn(async (..._a: unknown[]) => ok({ source: "Changed in My Editing Style" }));
 vi.mock("@/lib/editingDna/decisions", () => ({
   decidePattern: (...a: unknown[]) => decidePattern(...a), addPreference: (...a: unknown[]) => addPreference(...a),
   changePreference: (...a: unknown[]) => changePreference(...a), resetPreference: (...a: unknown[]) => resetPreference(...a), keepPreference: (...a: unknown[]) => keepPreference(...a),
   addRange: (...a: unknown[]) => addRange(...a), changeRange: (...a: unknown[]) => changeRange(...a),
+  keepMine: (...a: unknown[]) => keepMine(...a), adoptDiscovered: (...a: unknown[]) => adoptDiscovered(...a), customizeOver: (...a: unknown[]) => customizeOver(...a),
 }));
 const confirmProfile = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: { confirmedAt: "2026-12-03T10:00:00.000Z", confirmedBy: "viewer-1", cost: { seconds: 9 }, version: 8 } }) as unknown);
 const clearConfirmation = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: null }) as unknown);
@@ -41,7 +45,7 @@ vi.mock("@/lib/editingDna/store", () => ({ confirmProfile: (...a: unknown[]) => 
 const perUserLimit = vi.fn(async (..._a: unknown[]): Promise<Response | null> => null);
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: (...a: unknown[]) => perUserLimit(...a) }));
 
-const { addRangeBody, changeRangeBody } = await import("@/lib/editingDna/rangeWords");
+const { addRangeBody, changeRangeBody, customizeBody, keepMineBody, adoptDiscoveredBody } = await import("@/lib/editingDna/rangeWords");
 const decide = await import("./preferences/route");
 const one = await import("./preferences/[id]/route");
 const confirm = await import("./confirm/route");
@@ -49,7 +53,7 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
   new Request("https://sociaos.com/api/editing-dna/x", { method, headers: { "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 const at = (id = ID) => ({ params: Promise.resolve({ id }) });
 const STORE = { client: { tag: "service" }, ownerId: "owner-1", workspace: { id: "ws-1" }, viewerId: "viewer-1" };
-const writers = [decidePattern, addPreference, changePreference, resetPreference, keepPreference, addRange, changeRange, confirmProfile, clearConfirmation];
+const writers = [decidePattern, addPreference, changePreference, resetPreference, keepPreference, addRange, changeRange, keepMine, adoptDiscovered, customizeOver, confirmProfile, clearConfirmation];
 const untouched = () => { for (const m of writers) expect(m).not.toHaveBeenCalled(); };
 /** Every way in, each with a body it would accept. */
 const ways: [string, (h?: Record<string, string>) => Promise<Response>][] = [
@@ -135,6 +139,38 @@ describe("deciding about a pattern or adding a preference", () => {
       { addRange: { path: "pacing.durationSec", min: 15, max: 25, kind: "observed" } }, { addRange: { path: "pacing.durationSec", min: 15, max: 25 }, workspaceId: "ws-2" },
       { addRange: { path: "pacing", min: 15, max: 25 } }, { addRange: { path: "../etc", min: 15, max: 25 } }, { addRange: { min: 15, max: 25 } }, { addRange: "pacing.durationSec" },
       { addRange: { path: "pacing.durationSec", min: 15, max: 25 }, confirm: "pacing.durationSec" },
+    ]) {
+      const bad = await decide.POST(req("POST", body));
+      expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
+      expect((await bad.json()).error).toMatch(/^Send one decision: /);
+    }
+    untouched();
+  });
+
+  it("the three choices where a finding conflicts with the customer's own preference: each names that preference, as the screen sends it, and nothing else rides along", async () => {
+    const THEIRS = "11111111-2222-4333-8444-555555555555";
+    // The bodies are the ones the screen builds, so the screen and the route cannot name a choice differently.
+    const kept = await decide.POST(req("POST", keepMineBody("pacing.durationSec", THEIRS)));
+    expect([kept.status, keepMine.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS]]]);
+    const used = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS)));
+    expect([used.status, adoptDiscovered.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS]]]);
+    // "Use discovered style" is not the plain answer: the plain answer replaces nothing, and is still refused by its own rule where something stands in the way.
+    expect(decidePattern).not.toHaveBeenCalled();
+    const own = await decide.POST(req("POST", customizeBody("pacing.durationSec", THEIRS, 18, 28)));
+    expect([own.status, customizeOver.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS, { min: 18, max: 28 }]]]);
+    expect((await own.json()).preference).toMatchObject({ id: ID, source: "Changed in My Editing Style" });
+    // A refusal is the rule's own sentence.
+    adoptDiscovered.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Your preferences have changed since this was shown. Load the page again and choose again." } as never);
+    const moved = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS)));
+    expect([moved.status, await moved.json()]).toEqual([400, { error: "Your preferences have changed since this was shown. Load the page again and choose again." }]);
+    for (const m of writers) m.mockClear();
+    for (const body of [
+      { confirm: "pacing.durationSec", replacing: "theirs" }, { confirm: "pacing.durationSec", replacing: THEIRS, value: { pacing: { durationSec: { min: 1, max: 2 } } } }, { confirm: "pacing.durationSec", replacing: [THEIRS] },
+      { reject: "pacing.durationSec", replacing: THEIRS }, { confirm: "pacing.durationSec", replacing: THEIRS, workspaceId: "ws-2" },
+      { keepMine: { path: "pacing.durationSec" } }, { keepMine: { path: "pacing.durationSec", preference: "theirs" } }, { keepMine: { path: "pacing.durationSec", preference: THEIRS, how: "customized" } }, { keepMine: "pacing.durationSec" },
+      { keepMine: { path: "pacing.durationSec", preference: THEIRS }, confirm: "pacing.durationSec" },
+      { customize: { path: "pacing.durationSec", min: 18, max: 28 } }, { customize: { path: "pacing.durationSec", replacing: THEIRS, min: 18, max: 28, value: { pacing: { rhythm: "fast" } } } },
+      { customize: { path: "pacing.durationSec", replacing: THEIRS, min: 18, max: 28, name: "TEST" } }, { customize: { path: "pacing", replacing: THEIRS, min: 18, max: 28 } },
     ]) {
       const bad = await decide.POST(req("POST", body));
       expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);

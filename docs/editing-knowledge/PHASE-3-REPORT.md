@@ -223,8 +223,10 @@ preference written in the editor.
 A range of numbers can be added by hand, and the numbers of any preference that holds one range can be
 changed. Nothing done on the screen changes a cut before the profile is confirmed: a preference a cut already
 reads is set aside or replaced by a copy, and the cut reads the difference only once the profile governs (part
-13a). Not built: a form for any other kind of preference, "reset everything", the three-way choice when a
-finding conflicts with the customer's own preference (part 13b), and preferences for one kind of video.
+13a). Where what SOCIA found conflicts with a preference of the customer's own, both are shown and the customer
+chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2); replacing theirs is asked
+first by name, follows the staging rule, and keeps its history. Not built: a form for any other kind of
+preference, "reset everything", and preferences for one kind of video.
 
 ## 12. Content-format-specific profiles (section 18)
 
@@ -442,7 +444,7 @@ Before Phase 4, in this order:
 - A deleted cut takes its feedback rows with it. Keep them instead?
 - Answered by Noah on 2026-12-05: a finding that conflicts with the
   customer's own preference is to offer "Keep my preference", "Use discovered style" and "Customize", with no
-  manual delete first. Part 13b; until it lands the screen says to remove theirs.
+  manual delete first. Built in part 13b.
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
   any account is switched on.
 - Answered 2026-12-05: changes made while preparing an unconfirmed profile stay staged until it is confirmed.

@@ -1,0 +1,348 @@
+// The three-way choice where what SOCIA found conflicts with a preference of the customer's own
+// (lib/editingDna/decisions.ts keepMine, adoptDiscovered, customizeOver; part 13b) on the real migrations (PGlite),
+// with the real preference store and the real retrieval a cut uses. Every video and preference is synthetic ("TEST").
+//
+// Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an existing customer preference, allow
+// the customer to resolve the conflict directly. Show the existing preference and the discovered preference.
+// Provide three options: Keep my preference. Use discovered style. Customize. The customer should not need to
+// manually delete an existing preference before accepting a new one. Require explicit approval before replacing a
+// customer-confirmed preference. Preserve preference history and use the existing resolver."
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { freshDatabase, refused, type Db } from "./harness";
+import { pgClient } from "./pgClient";
+import { seed, U } from "./seed";
+import { knowledgeForCut } from "@/lib/editingKnowledge/cut";
+import { storeDeps } from "@/lib/editingKnowledge/retrieve";
+import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
+import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
+import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, REPLACED_BY_FOUND, REPLACED_BY_OWN, addRange, customizeOver, decidePattern, keepMine, resetPreference, adoptDiscovered } from "@/lib/editingDna/decisions";
+import { measurementsFrom } from "@/lib/editingDna/measure";
+import { profileView } from "@/lib/editingDna/profileView";
+import { DECISION_BUSY, clearConfirmation, confirmProfile, ensureProfile, getProfile, listKept, listSetAside, listVideos, recordKept, releaseDecisionLock, saveVideo, setVideoExcluded, takeDecisionLock } from "@/lib/editingDna/store";
+import { awaitsAnswer, inConflict } from "@/lib/editingDna/words";
+
+let db: Db;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let svc: any;
+const NOW = new Date("2026-12-05T18:00:00.000Z");
+const O = U.B;
+const W = { KEEP: "dddddddd-1111-4000-8000-0000000000a1", USE: "dddddddd-1111-4000-8000-0000000000a2", OWN: "dddddddd-1111-4000-8000-0000000000a3", ELSE: "dddddddd-1111-4000-8000-0000000000a4" };
+const brand = (ws: string, owner: string = O, viewer: string | undefined = owner): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
+let n = 0;
+/** A video of the brand's own, read whole: `secs` long with a cut every `every` seconds. */
+const read = async (b: BrandCtx, secs: number, every: number) => {
+  const cutTimes = Array.from({ length: Math.max(0, Math.ceil(secs / every) - 1) }, (_, i) => Math.round((i + 1) * every * 100) / 100);
+  const v = await saveVideo(b, {
+    origin: "connected", platform: "instagram", sourceRef: `TEST-c${++n}`, fingerprint: `c${String(n).padStart(63, "0")}`, label: `TEST c${n}`, isSynthetic: true,
+    availability: { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false }, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW.toISOString(),
+    measurements: measurementsFrom({ durationSec: secs, cutTimes, pictureSec: secs, scanSec: secs, hasAudio: true, silenceShare: 0.1 }).measurements,
+  });
+  if (!v.ok) throw new Error(v.error);
+  return v.data;
+};
+const made = async <T,>(r: { ok: true; data: T } | { ok: false; error: string }): Promise<T> => { if (!r.ok) throw new Error(r.error); return r.data; };
+const view = async (b: BrandCtx) => {
+  const [p, v, f, m, k] = [await getProfile(b), await listVideos(b), await listPreferences(b), await listSetAside(b), await listKept(b)];
+  if (!p.ok || !v.ok || !f.ok || !m.ok || !k.ok) throw new Error("not loaded");
+  return profileView(p.data, v.data, f.data, m.data, k.data);
+};
+const finding = async (b: BrandCtx, path = "pacing.durationSec") => (await view(b)).patterns.all.find((p) => p.path === path)!;
+const stated = { kind: "explicit", confidence: "confirmed", isSynthetic: true } as const;
+/** A preference the customer already had, from the editor: a cut reads it today. */
+const fromEditor = (b: BrandCtx, name: string, value: object, over: object = {}) => createPreference(b, { ...stated, source: "TEST customer instruction in the editor", category: "pacing", name, value, ...over } as never);
+const LENGTH = { pacing: { durationSec: { min: 15, max: 25 } } };
+const cut = async (ws: string) => {
+  const personal = await personalStyleFor(svc, { ownerId: O, wsId: ws });
+  const k = await knowledgeForCut(
+    { client: svc, ownerId: O, wsId: ws, brief: { prompt: "TEST a clean cut" }, industry: null, brandDetail: null, holdBack: holdBackFor(personal) },
+    { ...storeDeps({ client: svc, ownerId: O, workspace: { id: ws } }, svc, { patternScope: null }), sequential: true },
+    { svc, timeoutMs: 60_000 },
+  );
+  return { personal, k: k! };
+};
+const decided = (k: Awaited<ReturnType<typeof cut>>["k"]) => Object.fromEntries(k.pkg.decisions.map((d) => [d.path, [d.winner.value, d.losers.length]]));
+
+beforeAll(async () => {
+  ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
+  svc = pgClient(db, { role: "service_role" });
+  await db.exec(`insert into public.editing_knowledge_accounts (user_id, note) values ('${O}', 'TEST account')`);
+  for (const ws of Object.values(W)) {
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST conflicts', false)`, [ws, O]);
+    // Five videos of about 20 seconds, cut every 2: SOCIA finds a usual length of 15 to 25 seconds.
+    for (const s of [20, 21, 19, 20, 22]) await read(brand(ws), s, 2);
+    await ensureProfile(brand(ws));
+  }
+}, 240_000);
+beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe("a finding that conflicts with the customer's own preference is shown with both sides and is waiting for their choice", () => {
+  it("says which preference stands in the way, what each says, and where a change to theirs would be staged", async () => {
+    const b = brand(W.KEEP);
+    const mine = await made(await fromEditor(b, "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
+    const f = await finding(b);
+    expect(f.value).toEqual(LENGTH);
+    expect(f.own).toEqual({ id: mine.id, name: "TEST videos of about a minute", blocksYes: true, blocksNo: false, standing: "stated", lines: ["Video length: 50 to 70 seconds"], outside: true });
+    expect([f.found, f.kept, inConflict(f), awaitsAnswer(f)]).toEqual([{ min: 15, max: 25 }, null, true, true]);
+    // The plain answer is still refused, as before: nothing is replaced without the customer naming what is replaced.
+    expect(await decidePattern(b, "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes("TEST videos of about a minute") });
+    // A finding nothing of theirs stands in the way of is not in conflict.
+    expect(inConflict(await finding(b, "pacing.cutsPerMin"))).toBe(false);
+  });
+});
+
+describe("Keep my preference", () => {
+  const b = () => brand(W.KEEP);
+  it("changes no preference and nothing a cut reads; the finding stops waiting, and says the choice", async () => {
+    const before = JSON.stringify(await made(await listPreferences(b(), { includeInactive: true })));
+    const cutBefore = (await cut(W.KEEP)).k.block;
+    const mine = (await finding(b())).own!;
+    const kept = await made(await keepMine(b(), "pacing.durationSec", mine.id));
+    expect(kept.id).toBe(mine.id);
+    expect(JSON.stringify(await made(await listPreferences(b(), { includeInactive: true })))).toBe(before);
+    expect((await cut(W.KEEP)).k.block).toBe(cutBefore);
+    expect(await made(await listSetAside(b()))).toEqual([]);
+    const f = await finding(b());
+    expect([f.kept?.how, awaitsAnswer(f), inConflict(f)]).toEqual(["kept", false, true]);
+    expect(await made(await listKept(b()))).toMatchObject([{ path: "pacing.durationSec", preferenceId: mine.id, found: LENGTH, how: "kept" }]);
+    // The choice is this brand's: the owner's other brands, which found the same thing, are told nothing of it.
+    for (const ws of [W.USE, W.OWN, W.ELSE]) expect([ws, await made(await listKept(brand(ws)))]).toEqual([ws, []]);
+    // Confirmed or not, the cut is the same: the record is the screen's, and no cut reads it.
+    await made(await confirmProfile(b(), NOW));
+    expect(decided((await cut(W.KEEP)).k)["pacing.durationSec"]).toEqual([{ min: 50, max: 70 }, 0]);
+    await clearConfirmation(b());
+  });
+
+  it("asks again when what SOCIA finds changes, and when the preference in the way is another one", async () => {
+    // Three longer videos are read: the finding is counted again and its range moves.
+    const more = [await read(b(), 26, 2), await read(b(), 26, 2), await read(b(), 26, 2)];
+    const moved = await finding(b());
+    expect(moved.usual).toBe(true);
+    expect(moved.value).not.toEqual(LENGTH);
+    expect([moved.own?.blocksYes, moved.kept, awaitsAnswer(moved)]).toEqual([true, null, true]);
+    // They are taken out again: the finding is what it was, and so is the choice made about it.
+    for (const v of more) await made(await setVideoExcluded(b(), v.id, true));
+    expect((await finding(b())).value).toEqual(LENGTH);
+    expect((await finding(b())).kept?.how).toBe("kept");
+    // The customer removes theirs and adds another about the same thing: the old choice was about the old one.
+    const mine = (await finding(b())).own!;
+    await made(await resetPreference(b(), mine.id, { applyNow: true }));
+    expect((await finding(b())).own).toBeNull();
+    const other = await made(await addRange(b(), { path: "pacing.durationSec", min: 30, max: 40 }, NOW));
+    const again = await finding(b());
+    expect([again.own?.id, again.kept, awaitsAnswer(again)]).toEqual([other.id, null, true]);
+    // The record went with the preference it named (it was removed for good), so nothing stale is left behind.
+    expect(await made(await listKept(b()))).toEqual([]);
+  });
+
+  it("is a person's, for the preference they were shown, in their own brand", async () => {
+    const mine = (await finding(b())).own!;
+    expect(await keepMine({ ...b(), viewerId: undefined }, "pacing.durationSec", mine.id)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.noPerson });
+    // Another preference than the one in the way: the screen was out of date.
+    const elsewhere = await made(await fromEditor(b(), "TEST fast", { pacing: { rhythm: "fast" } }));
+    expect(await keepMine(b(), "pacing.durationSec", elsewhere.id)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    // Nothing in the way of this one, and something SOCIA does not find at all.
+    expect(await keepMine(b(), "pacing.cutsPerMin", mine.id)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.none });
+    expect(await keepMine(b(), "typography.font", mine.id)).toMatchObject({ ok: false, code: "not_found" });
+    // Another brand of the same owner, and another customer naming this brand.
+    expect(await keepMine(brand(W.ELSE), "pacing.durationSec", mine.id)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.none });
+    expect(await keepMine(brand(W.KEEP, U.A), "pacing.durationSec", mine.id)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await made(await listKept(b()))).toEqual([]);
+    // A choice on record that names another preference of the brand than the one in the way says nothing about this one.
+    await made(await recordKept(b(), { path: "pacing.durationSec", preferenceId: elsewhere.id, found: LENGTH, how: "kept" }));
+    const named = await finding(b());
+    expect([named.own?.id, named.kept, awaitsAnswer(named)]).toEqual([mine.id, null, true]);
+    await db.query(`delete from public.editing_dna_kept where workspace_id = $1`, [W.KEEP]);
+    // The store itself, handed another brand's preference: the database refuses the row.
+    expect(await recordKept(brand(W.ELSE), { path: "pacing.durationSec", preferenceId: mine.id, found: LENGTH, how: "kept" })).toMatchObject({ ok: false, code: "db" });
+  });
+});
+
+describe("Use discovered style", () => {
+  const b = () => brand(W.USE);
+  let mineId = "";
+  it("where a cut reads theirs today, it is staged: theirs is untouched and still read until the profile is confirmed, then what SOCIA found is read in its place", async () => {
+    const mine = await made(await fromEditor(b(), "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
+    mineId = mine.id;
+    const before = (await cut(W.USE)).k.block;
+    const used = await made(await adoptDiscovered(b(), "pacing.durationSec", mine.id, NOW));
+    expect(used).toMatchObject({ kind: "explicit", source: DECISION_SOURCE.confirmed, value: LENGTH, observations: 5, name: "The length in seconds" });
+    // Theirs: the same row, the same version, nothing in its history but its making.
+    const theirs = await made(await getPreference(b(), mine.id));
+    expect([theirs.status, theirs.version, theirs.value]).toEqual(["active", 1, { pacing: { durationSec: { min: 50, max: 70 } } }]);
+    const h = await listHistory(svc, "preferences", mine.id, b());
+    expect(h.ok && h.data.map((e) => e.change)).toEqual(["create"]);
+    expect(await made(await listSetAside(b()))).toMatchObject([{ preferenceId: mine.id, reason: "replaced", replacedBy: used.id }]);
+    // Before confirmation the cut is given word for word what it was.
+    expect((await cut(W.USE)).k.block).toBe(before);
+    // The finding is answered, by the customer, and nothing stands in its way.
+    const f = await finding(b());
+    expect([f.answer, f.own, awaitsAnswer(f)]).toEqual([{ preferenceId: used.id, standing: "stated", matches: true }, null, false]);
+    // Once confirmed, one value for the length, and nothing the resolver had to choose against.
+    await made(await confirmProfile(b(), NOW));
+    expect(decided((await cut(W.USE)).k)["pacing.durationSec"]).toEqual([{ min: 15, max: 25 }, 0]);
+    await clearConfirmation(b());
+    expect((await cut(W.USE)).k.block).toBe(before);
+  });
+
+  it("removing what replaced it brings theirs back, and the conflict is there to choose again", async () => {
+    const used = (await finding(b())).answer!;
+    await made(await resetPreference(b(), used.preferenceId));
+    const f = await finding(b());
+    expect([f.own?.id, f.answer, inConflict(f), awaitsAnswer(f)]).toEqual([mineId, null, true, true]);
+  });
+
+  it("where theirs was made on this page, it is removed with its history kept, and the answer takes its place", async () => {
+    const o = brand(W.OWN);
+    const mine = await made(await addRange(o, { path: "pacing.durationSec", min: 50, max: 70 }, NOW));
+    expect((await finding(o)).own).toMatchObject({ id: mine.id, outside: false });
+    const used = await made(await adoptDiscovered(o, "pacing.durationSec", mine.id, NOW));
+    const theirs = await made(await getPreference(o, mine.id));
+    expect(theirs.status).not.toBe("active");
+    const h = await listHistory(svc, "preferences", mine.id, o);
+    expect(h.ok && h.data.map((e) => [e.change, e.reason])).toEqual([["create", DECISION_SOURCE.added], [expect.any(String), REPLACED_BY_FOUND]]);
+    // No mark is left for a preference that is gone.
+    expect(await made(await listSetAside(o))).toEqual([]);
+    expect((await made(await listPreferences(o))).filter((p) => p.status === "active").map((p) => p.id)).toEqual([used.id]);
+    expect((await finding(o)).answer).toEqual({ preferenceId: used.id, standing: "stated", matches: true });
+  });
+
+  it("the approval is for the preference the customer was shown: another one, or none, is refused and nothing changes", async () => {
+    const before = JSON.stringify([await made(await listPreferences(b(), { includeInactive: true })), await made(await listSetAside(b()))]);
+    const other = await made(await fromEditor(b(), "TEST fast", { pacing: { rhythm: "fast" } }));
+    const after = () => Promise.all([listPreferences(b(), { includeInactive: true }), listSetAside(b())]).then(async ([p, m]) => JSON.stringify([(await made(p)).filter((x) => x.id !== other.id), await made(m)]));
+    expect(await adoptDiscovered(b(), "pacing.durationSec", other.id, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    expect(await adoptDiscovered(b(), "pacing.cutsPerMin", mineId, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.none });
+    expect(await adoptDiscovered({ ...b(), viewerId: undefined }, "pacing.durationSec", mineId, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.noPerson });
+    expect(await adoptDiscovered(brand(W.USE, U.A), "pacing.durationSec", mineId, NOW)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await after()).toBe(before);
+    // While another decision for the brand is being made, it is refused like any other.
+    const lock = await made(await takeDecisionLock(b()));
+    expect(await adoptDiscovered(b(), "pacing.durationSec", mineId, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_BUSY });
+    expect(await keepMine(b(), "pacing.durationSec", mineId)).toEqual({ ok: false, code: "invalid", error: DECISION_BUSY });
+    expect(await customizeOver(b(), "pacing.durationSec", mineId, { min: 20, max: 30 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_BUSY });
+    await made(await releaseDecisionLock(b(), lock.token));
+    expect(await after()).toBe(before);
+  });
+
+  it("a choice to keep theirs, made before, is over once what SOCIA found is used; and where a second preference of theirs would still contradict it, nothing is replaced", async () => {
+    const e = brand(W.ELSE);
+    const mine = await made(await fromEditor(e, "TEST about a minute, kept first", { pacing: { durationSec: { min: 50, max: 70 } } }));
+    await made(await keepMine(e, "pacing.durationSec", mine.id));
+    expect(await made(await listKept(e))).toHaveLength(1);
+    // A second preference of theirs says no to the very thing SOCIA found, for one kind of video. Two of theirs now
+    // stand in the way. The screen shows one of them; replacing that one would still leave the answer contradicted
+    // by the other, so it is refused, naming the other, and nothing changes.
+    const no = await made(await fromEditor(e, "TEST never 15 to 25 seconds in a lesson", LENGTH, { kind: "rejected", formats: ["educational"] }));
+    const shown = (await finding(e)).own!;
+    const other = shown.id === mine.id ? no : mine;
+    expect([mine.id, no.id]).toContain(shown.id);
+    const before = JSON.stringify([await made(await listPreferences(e, { includeInactive: true })), await made(await listSetAside(e)), await made(await listKept(e))]);
+    expect(await adoptDiscovered(e, "pacing.durationSec", shown.id, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(other.name) });
+    expect(await customizeOver(e, "pacing.durationSec", shown.id, { min: 15, max: 25 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(other.name) });
+    // The one that is not shown is not the one in the way as far as an approval goes.
+    expect(await adoptDiscovered(e, "pacing.durationSec", other.id, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    expect(JSON.stringify([await made(await listPreferences(e, { includeInactive: true })), await made(await listSetAside(e)), await made(await listKept(e))])).toBe(before);
+    await made(await resetPreference(e, no.id, { applyNow: true }));
+    // With that one gone, the first is the one in the way again and the choice to keep it still stands; then what
+    // SOCIA found is used, and that earlier choice is no longer on record.
+    expect((await finding(e)).kept?.how).toBe("kept");
+    const used = await made(await adoptDiscovered(e, "pacing.durationSec", mine.id, NOW));
+    expect(await made(await listKept(e))).toEqual([]);
+    await made(await resetPreference(e, used.id));
+    await made(await resetPreference(e, mine.id, { applyNow: true }));
+  });
+
+  it("a rejection of the very thing SOCIA found is replaced the same way: the customer has changed their mind, and says so by name", async () => {
+    const e = brand(W.ELSE);
+    const no = await made(await fromEditor(e, "TEST never 15 to 25 seconds", LENGTH, { kind: "rejected" }));
+    const f = await finding(e);
+    expect(f.own).toMatchObject({ id: no.id, standing: "rejected", blocksYes: true, blocksNo: true });
+    const used = await made(await adoptDiscovered(e, "pacing.durationSec", no.id, NOW));
+    await made(await confirmProfile(e, NOW));
+    const k = (await cut(W.ELSE)).k;
+    expect(decided(k)["pacing.durationSec"]).toEqual([{ min: 15, max: 25 }, 0]);
+    expect(k.pkg.constraints.some((c) => c.text.includes("TEST never 15 to 25 seconds"))).toBe(false);
+    await clearConfirmation(e);
+    await made(await resetPreference(e, used.id));
+    await made(await resetPreference(e, no.id, { applyNow: true }));
+  });
+});
+
+describe("Customize", () => {
+  const b = () => brand(W.USE);
+  it("the customer's own numbers take the place of their preference, staged like any change to one a cut reads, and the finding stops waiting", async () => {
+    const mine = (await finding(b())).own!;
+    const before = (await cut(W.USE)).k.block;
+    const own = await made(await customizeOver(b(), "pacing.durationSec", mine.id, { min: 18, max: 28 }, NOW));
+    expect(own).toMatchObject({ kind: "explicit", source: DECISION_SOURCE.changed, name: "Video length", value: { pacing: { durationSec: { min: 18, max: 28 } } } });
+    expect((await made(await getPreference(b(), mine.id))).version).toBe(1);
+    expect((await made(await listSetAside(b()))).filter((m) => m.preferenceId === mine.id)).toMatchObject([{ reason: "replaced", replacedBy: own.id }]);
+    expect((await cut(W.USE)).k.block).toBe(before);
+    // It is a preference they wrote by hand, not an answer to the finding; the finding is settled by it.
+    const f = await finding(b());
+    expect([f.answer, f.own?.id, f.own?.outside, f.kept?.how, awaitsAnswer(f)]).toEqual([null, own.id, false, "customized", false]);
+    await made(await confirmProfile(b(), NOW));
+    expect(decided((await cut(W.USE)).k)["pacing.durationSec"]).toEqual([{ min: 18, max: 28 }, 0]);
+    await clearConfirmation(b());
+  });
+
+  it("the numbers are checked like any range, and the preference named must be the one in the way", async () => {
+    const own = (await finding(b())).own!;
+    expect(await customizeOver(b(), "pacing.durationSec", own.id, { min: 30, max: 20 }, NOW)).toMatchObject({ ok: false, code: "invalid", error: "The first number cannot be higher than the second." });
+    expect(await customizeOver(b(), "pacing.durationSec", own.id, { min: 0, max: 0 }, NOW)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await customizeOver(b(), "pacing.durationSec", own.id, {}, NOW)).toMatchObject({ ok: false, code: "invalid", error: "Give both numbers." });
+    expect(await customizeOver(b(), "typography.font", own.id, { min: 1, max: 2 }, NOW)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await customizeOver(b(), "pacing.durationSec", "00000000-0000-4000-8000-00000000dead", { min: 20, max: 30 }, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    // Customizing again, over the range just made on this page: that one is removed with its history kept.
+    const again = await made(await customizeOver(b(), "pacing.durationSec", own.id, { min: 20, max: 30 }, NOW));
+    const h = await listHistory(svc, "preferences", own.id, b());
+    expect(h.ok && h.data.at(-1)!.reason).toBe(REPLACED_BY_OWN);
+    expect((await made(await getPreference(b(), own.id))).status).not.toBe("active");
+    const f = await finding(b());
+    expect([f.own?.id, f.kept?.how]).toEqual([again.id, "customized"]);
+    // The range just replaced had itself taken the place of the customer's preference from the editor. That one
+    // does not come back beside the new range: its mark names the new one now, and it is still untouched.
+    const all = await made(await listPreferences(b()));
+    const original = all.find((p) => p.name === "TEST videos of about a minute")!;
+    expect([original.status, original.version]).toEqual(["active", 1]);
+    expect((await made(await listSetAside(b()))).filter((m) => m.preferenceId === original.id)).toMatchObject([{ reason: "replaced", replacedBy: again.id }]);
+    await made(await confirmProfile(b(), NOW));
+    expect(decided((await cut(W.USE)).k)["pacing.durationSec"]).toEqual([{ min: 20, max: 30 }, 0]);
+    await clearConfirmation(b());
+    // Removing the new range brings the original back, as removing any replacement does.
+    await made(await resetPreference(b(), again.id));
+    expect((await finding(b())).own?.id).toBe(original.id);
+  });
+
+  it("a preference of the customer's own that already says what SOCIA found is agreement, not a conflict: nothing is asked", async () => {
+    const e = brand(W.ELSE);
+    const same = await made(await fromEditor(e, "TEST 15 to 25 seconds, as SOCIA found", LENGTH));
+    const f = await finding(e);
+    expect(f.own).toMatchObject({ id: same.id, standing: "stated", blocksYes: true, blocksNo: true });
+    expect([inConflict(f), awaitsAnswer(f)]).toEqual([false, false]);
+    await made(await resetPreference(e, same.id, { applyNow: true }));
+  });
+});
+
+describe("the table of choices is the server's alone and holds one choice for one finding of one brand", () => {
+  it("nothing a session can reach; a preference of the same brand; one row a finding", async () => {
+    for (const who of [{ role: "anon" as const }, { role: "authenticated" as const, uid: O }, { role: "authenticated" as const, uid: U.A }]) {
+      expect((await refused(db, who, `select * from public.editing_dna_kept`)).refused).toBe(true);
+      expect((await refused(db, who, `delete from public.editing_dna_kept`)).refused).toBe(true);
+    }
+    const granted = (await db.query(`select grantee from information_schema.role_table_grants where table_schema = 'public' and table_name = 'editing_dna_kept' and grantee in ('anon', 'authenticated', 'PUBLIC')`)).rows;
+    expect(granted).toEqual([]);
+    const facts = (await db.query<{ rls: boolean; anon: boolean }>(`select (select c.relrowsecurity from pg_class c where c.oid = 'public.editing_dna_kept'::regclass) as rls, has_function_privilege('anon', 'public.socia_dna_kept_own()', 'execute') as anon`)).rows[0];
+    expect(facts).toEqual({ rls: true, anon: false });
+    const own = (await finding(brand(W.USE))).own!;
+    const insert = (ws: string, how: string, found: string) => db.query(`insert into public.editing_dna_kept (workspace_id, user_id, path, preference_id, found, how, set_by) values ($1, $2, 'pacing.avgShotSec', $3, $4::jsonb, $5, $2)`, [ws, O, own.id, found, how]);
+    await expect(insert(W.ELSE, "kept", "{}")).rejects.toThrow(/one of its own brand/);
+    await expect(insert(W.USE, "liked", "{}")).rejects.toThrow();
+    await expect(insert(W.USE, "kept", "[]")).rejects.toThrow();
+    await insert(W.USE, "kept", "{}");
+    await expect(insert(W.USE, "kept", "{}")).rejects.toThrow(/editing_dna_kept_pkey/);
+    await db.query(`delete from public.editing_dna_kept where path = 'pacing.avgShotSec'`);
+  });
+});

@@ -148,9 +148,16 @@ describe("what is said under a finding when a preference of the customer's own s
     expect(say(true, false, "stated")).toBe("");
   });
 
-  it("a finding counts as waiting for an answer only while the screen offers one", () => {
+  it("a finding counts as waiting until it is answered, or, where the customer's own preference stands in the way, until they have chosen between the two", () => {
     const p = (own: { blocksYes: boolean; blocksNo: boolean } | null, over: object = {}) => ({ usual: true, answer: null, own, ...over });
-    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, false]);
+    // Before part 13b a finding both answers were blocked for was not waiting: there was nothing to do about it on
+    // the screen. Now there is (keep mine, use discovered, customize), so it waits for that choice.
+    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, true]);
+    // Chosen: it no longer waits. A record of a choice says nothing where no preference stands in the way of yes.
+    for (const how of ["kept", "customized"]) expect(awaitsAnswer(p({ blocksYes: true, blocksNo: false }, { kept: { how } }))).toBe(false);
+    expect(awaitsAnswer(p({ blocksYes: true, blocksNo: true }, { kept: { how: "kept" } }))).toBe(false);
+    expect(awaitsAnswer(p({ blocksYes: false, blocksNo: true }, { kept: { how: "kept" } }))).toBe(true);
+    expect(awaitsAnswer(p(null, { kept: null }))).toBe(true);
     expect(awaitsAnswer(p(null, { usual: false }))).toBe(false);
     expect(awaitsAnswer(p(null, { answer: { matches: true } }))).toBe(false);
     expect(awaitsAnswer(p(null, { answer: { matches: false } }))).toBe(true);

@@ -7,6 +7,7 @@
 // id. Nothing here calls a model or fetches a video.
 
 import type { BrandCtx, StoreError, StoreResult } from "@/lib/editingKnowledge/store";
+import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import { countedOnce, countedRead, sameFile, wasRead } from "./evidence";
 import { kindName, patternsByKind, type PatternsByKind } from "./kindPatterns";
 import { patternsOf, type BrandPatterns } from "./patterns";
@@ -858,6 +859,21 @@ export async function markReplaced(ctx: BrandCtx, preferenceId: string, replaced
   return data ? { ok: true, data: toMark(data) } : fail("db", "SOCIA couldn't save which preference takes this one's place.");
 }
 
+/**
+ * A preference that had taken another's place is itself replaced: the mark on the original now names the new one,
+ * so the original stays set aside and does not come back beside it. Only a mark that names `from` is changed.
+ * True when there was such a mark. The database refuses a replacement of another brand.
+ */
+export async function repointReplaced(ctx: BrandCtx, from: string, to: string): Promise<StoreResult<{ moved: boolean }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const { data, error } = await ctx.client.from("editing_dna_set_aside").update({ replaced_by: to })
+    .eq("user_id", b.owner).eq("workspace_id", b.ws).eq("reason", "replaced").eq("replaced_by", from).select("preference_id");
+  if (error) return dbError(error);
+  return { ok: true, data: { moved: (data ?? []).length > 0 } };
+}
+
 async function readMark(ctx: BrandCtx, b: { owner: string; ws: string }, preferenceId: string): Promise<StoreResult<SetAsideMark>> {
   const { data, error } = await ctx.client.from("editing_dna_set_aside").select(MARK_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId).maybeSingle();
   if (error) return dbError(error);
@@ -941,4 +957,61 @@ export async function releaseDecisionLock(ctx: BrandCtx, token: string): Promise
   if (!b) return fail("no_brand", NO_BRAND);
   const { error } = await ctx.client.from("editing_dna_decision_lock").delete().eq("workspace_id", b.ws).eq("token", token);
   return error ? dbError(error) : { ok: true, data: { released: true } };
+}
+
+// ---------------------------------------------------------------------------
+// A finding settled by the customer's own preference (part 13b;
+// supabase/editing-dna-staging.sql, table editing_dna_kept)
+// ---------------------------------------------------------------------------
+// Read by the screen only: which findings the customer has already settled by
+// keeping, or customizing, a preference of their own. No cut reads these rows.
+
+export type KeptChoice = {
+  /** The style path the finding is about. */
+  path: string;
+  /** The customer's preference that stands where the finding is. */
+  preferenceId: string;
+  /** What SOCIA had found when the customer chose. */
+  found: StyleSpec;
+  how: "kept" | "customized";
+  at: string;
+};
+const KEPT_COLS = "path, preference_id, found, how, updated_at";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toKept = (r: any): KeptChoice => ({ path: r.path, preferenceId: r.preference_id, found: r.found, how: r.how, at: iso(r.updated_at)! });
+
+/** Every finding the brand's customer has settled this way. */
+export async function listKept(ctx: BrandCtx): Promise<StoreResult<KeptChoice[]>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const { data, error } = await ctx.client.from("editing_dna_kept").select(KEPT_COLS).eq("user_id", b.owner).eq("workspace_id", b.ws).order("path", { ascending: true }).limit(200);
+  if (error) return dbError(error);
+  return { ok: true, data: (data ?? []).map(toKept) };
+}
+
+/** Records the choice for one finding, by a person; a later choice for the same finding takes its place. The database refuses a preference of another brand. */
+export async function recordKept(ctx: BrandCtx, choice: Omit<KeptChoice, "at">): Promise<StoreResult<KeptChoice>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  if (!ctx.viewerId) return fail("invalid", NO_PERSON);
+  const row = { workspace_id: b.ws, user_id: b.owner, path: choice.path, preference_id: choice.preferenceId, found: choice.found, how: choice.how, set_by: ctx.viewerId };
+  const { data, error } = await ctx.client.from("editing_dna_kept").upsert(row, { onConflict: "workspace_id,path" }).select(KEPT_COLS).maybeSingle();
+  if (error) return dbError(error);
+  return data ? { ok: true, data: toKept(data) } : fail("db", "SOCIA couldn't save your choice.");
+}
+
+/** Takes back every choice that names one preference: it is gone, so there is nothing left that was kept. */
+export async function clearKeptFor(ctx: BrandCtx, preferenceId: string): Promise<StoreResult<{ preferenceId: string }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const { error } = await ctx.client.from("editing_dna_kept").delete().eq("user_id", b.owner).eq("workspace_id", b.ws).eq("preference_id", preferenceId);
+  return error ? dbError(error) : { ok: true, data: { preferenceId } };
+}
+
+/** Takes a choice back for one finding. Nothing else changes. */
+export async function clearKept(ctx: BrandCtx, path: string): Promise<StoreResult<{ path: string }>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const { error } = await ctx.client.from("editing_dna_kept").delete().eq("user_id", b.owner).eq("workspace_id", b.ws).eq("path", path);
+  return error ? dbError(error) : { ok: true, data: { path } };
 }

@@ -1492,9 +1492,67 @@ before any account is switched on: the screen and the profile route read the mar
 marks' table, and no decision on the page can be made without the lock's table (each is refused with the
 database's error, and nothing is written). It has not been run on any database a customer uses.
 
-Not built: the three-way choice when a finding conflicts with the customer's own preference (part 13b); staging
-for the customer's marks on a video (taking a video out of the profile changes patterns, which reach no cut by
-themselves). Not verified: no action has been seen to succeed in a browser.
+Not built: staging for the customer's marks on a video (taking a video out of the profile changes patterns,
+which reach no cut by themselves). Not verified: no action has been seen to succeed in a browser.
+
+### A finding that conflicts with the customer's own preference (part 13b)
+
+Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an existing customer preference, allow
+the customer to resolve the conflict directly. Show the existing preference and the discovered preference.
+Provide three options: Keep my preference. Use discovered style. Customize. The customer should not need to
+manually delete an existing preference before accepting a new one. Require explicit approval before replacing a
+customer-confirmed preference. Preserve preference history and use the existing resolver."
+
+**What "conflicts" means.** The test every decision already uses (`collidesWith` in `answers.ts`, which is what
+Phase 2's resolver would do with the two on a cut): saying the finding is the customer's style would be refused
+for a preference of their own that is not an earlier answer to that finding. That is a stated value for the same
+thing for the same videos (two stated values for one thing), or a rejection of the very value SOCIA found. No
+second test was written. Until this part the screen said "Remove yours if you want to say that instead".
+
+**What the screen shows** (`Conflict` in `EditingStyle.tsx`; the view's `own`, `found` and `kept`): one sentence
+that says which preference stands in the way; the two side by side ("Your preference" with its value in words,
+"What SOCIA found" with the finding's own sentence); and three buttons with the names Noah gave them. Such a
+finding counts as waiting for the customer until they have chosen (`awaitsAnswer`).
+
+- **Keep my preference** (`keepMine`). No preference is written, changed or removed, and nothing a cut reads
+  changes. What is written is one row saying the customer chose this for this finding as it stands
+  (`editing_dna_kept`: the path, their preference, what SOCIA had found). The screen then says "You chose to
+  keep your own preference" and stops counting the finding as waiting. The row holds only while that preference
+  is still the one in the way and the finding still has that value: if what SOCIA finds changes, or the
+  customer's preference is another one, the question is asked again. No cut reads the row.
+- **Use discovered style** (`adoptDiscovered`). Asked first, in a dialog whose title names the preference that is
+  replaced ("Replace "..." with what SOCIA found?") and whose body says what happens to it. Then what SOCIA found
+  becomes the customer's answer (value and count worked out at that moment, never taken from the request) and
+  takes the place of their preference by the staging rule of part 13a (`inPlaceOf`, shared with a change of
+  numbers): one a cut reads today is not touched, it is marked as replaced, stays in use until the editing style
+  is confirmed, and comes back by itself if the new one is removed; one made on this page is removed, with its
+  history kept and the reason written there. The request names the preference by its id, and is refused if that
+  is no longer the one in the way ("Your preferences have changed since this was shown"): the approval is for
+  the preference the customer was shown, not for whichever stands there now.
+- **Customize** (`customizeOver`). The range form opens under the finding with SOCIA's two numbers filled in;
+  the customer changes what they want changed and saves, and is asked the same way ("Replace "..." with 18 to 28
+  seconds?"). Their numbers become a preference they wrote by hand (not an answer to the finding), in the place
+  of their old one by the same rule, and the choice is recorded so the finding stops waiting.
+
+Each of the three is one decision under the brand's lock, and each write follows the order that never leaves two
+values for one thing in use (see "One decision at a time"). The plain answer ("That is my style" sent without
+naming a preference) is still refused where something of the customer's stands in the way: nothing is replaced
+without the customer naming what is replaced.
+
+**Two cases found while building it.** A preference of the customer's own that already says what SOCIA found
+(a stated value both answers would be refused for) is agreement, not a conflict: the screen says "Your own
+preference already says this, so there is nothing to answer" and the finding is not counted as waiting
+(`ownAgrees`). And a preference that is replaced may itself have taken the place of one a cut reads (the copy a
+change of numbers makes): when it goes, that original must not come back beside the new one, so its mark is
+told the new one stands in its place now (`repointReplaced`), before the copy is removed. If that cannot be
+written, nothing is changed.
+
+**Limits.** The three are offered where saying yes is refused. Where only "not my style" is refused (theirs
+says the same thing for some kinds of video), the older sentence is still shown. "Customize" sets a range for
+the thing the finding is about and nothing else. The choice of "Keep my preference" is not written into the
+preference's own history (the preference is not touched); it is one row that is replaced by a later choice and
+removed with the preference. A kind's own finding cannot be answered at all yet, so it has no three-way choice
+either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
 
 ## Not built yet
 

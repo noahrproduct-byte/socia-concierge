@@ -25,7 +25,7 @@
 // pattern's numbers are the stored ones. A screen words them.
 
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { leaves } from "@/lib/editingKnowledge/conflicts";
+import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, answers, besideMeasured, collidesWith, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
@@ -33,8 +33,9 @@ import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange
 import type { ObservedPattern } from "./patterns";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
-import type { SetAsideMark } from "./store";
+import type { KeptChoice, SetAsideMark } from "./store";
 import { supportFor, supportOf, type SupportMark } from "./support";
+import { styleWords } from "./words";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
 
 /** How far SOCIA got with one video, in the words a person reads. */
@@ -89,7 +90,32 @@ export type PatternView = ObservedPattern & {
    * then says so and does not offer the answer that would be refused. Null where nothing stands in the way, where
    * there is no usual value to answer, and for a kind's own pattern.
    */
-  own: { name: string; blocksYes: boolean; blocksNo: boolean } | null;
+  own: {
+    id: string;
+    name: string;
+    blocksYes: boolean;
+    blocksNo: boolean;
+    /** Theirs is something they want (stated) or something they said no to (rejected). */
+    standing: "stated" | "rejected";
+    /** What theirs says, in words, one line for each thing (./words.ts styleWords). */
+    lines: string[];
+    /**
+     * It stands outside the profile (a cut reads it today), so putting something in its place is staged until the
+     * editing style is confirmed (./staging.ts). False: it was made on this page and is simply replaced.
+     */
+    outside: boolean;
+  } | null;
+  /**
+   * The finding's own two numbers, where its value is one range: what "Customize" starts from. Null otherwise.
+   */
+  found: { min: number; max: number } | null;
+  /**
+   * The customer has settled this finding by keeping their own preference, or by setting their own numbers
+   * (part 13b; ./store.ts KeptChoice): only while that preference is still the one in the way and the finding has
+   * the value it had then. Null otherwise, and then a finding their preference stands in the way of is waiting
+   * for their choice.
+   */
+  kept: { how: "kept" | "customized"; at: string } | null;
   /**
    * For a finding about how the picture measures: the names of the brand's stored preferences that speak about the
    * same thing another way (./answers.ts besideMeasured). SOCIA cannot compare them with a measured range, and the
@@ -182,10 +208,27 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
   const others = preferences.filter((x) => !answers(x, p.path));
   const [yes, no] = [collidesWith({ kind: "explicit", value: p.value }, others), collidesWith({ kind: "rejected", value: p.value }, others)];
   const theirs = yes ?? no;
-  return theirs ? { name: theirs.name, blocksYes: Boolean(yes), blocksNo: Boolean(no) } : null;
+  if (!theirs) return null;
+  return {
+    id: theirs.id, name: theirs.name, blocksYes: Boolean(yes), blocksNo: Boolean(no),
+    standing: theirs.kind === "rejected" ? "rejected" : "stated",
+    lines: styleWords(theirs.value).map((l) => `${l.label}: ${l.words}`),
+    outside: !MADE_HERE.includes(theirs.source),
+  };
 }
-const withSupport = (p: ObservedPattern, preferences: Preference[] | null): PatternView => ({
-  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own: preferences ? ownAt(p, preferences) : null,
+/** The choice recorded for a finding, where it still holds: the same preference in the way, the same value found. */
+function keptAt(p: ObservedPattern, own: PatternView["own"], kept: KeptChoice[]): PatternView["kept"] {
+  if (!own || !p.value) return null;
+  const k = kept.find((x) => x.path === p.path && x.preferenceId === own.id && same(x.found, p.value));
+  return k ? { how: k.how, at: k.at } : null;
+}
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept: KeptChoice[] = []): PatternView => {
+  const own = preferences ? ownAt(p, preferences) : null;
+  const held = rangeIn(p.value);
+  return { ...base(p, preferences, own), found: held ? { min: held.min, max: held.max } : null, kept: keptAt(p, own, kept) };
+};
+const base = (p: ObservedPattern, preferences: Preference[] | null, own: PatternView["own"]): Omit<PatternView, "found" | "kept"> => ({
+  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
   effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : preferences && ownAt(p, preferences)?.blocksYes ? "blocked" : "finding"),
 });
@@ -227,7 +270,7 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = []): ProfileView {
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = []): ProfileView {
   const found = patternsByKind(videos);
   const confirmed = Boolean(profile?.confirmedAt);
   const active = preferences.filter((p) => p.status === "active");
@@ -265,7 +308,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       counted: found.all.videos,
     },
     patterns: {
-      all: found.all.patterns.map((p) => withSupport(p, standing)),
+      all: found.all.patterns.map((p) => withSupport(p, standing, kept)),
       // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
       kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null)), notes: k.notes })),
       notes: [...found.all.notes, ...found.notes],

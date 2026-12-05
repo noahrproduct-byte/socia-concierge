@@ -43,6 +43,8 @@
 .es-item-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
 .es-says { margin: 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); }
 .es-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* A finding beside the customer's own preference: the lead, the two sides, then the three choices. */
+.es-conflict { display: grid; gap: var(--sp-2); min-width: 0; }
 /* A range typed by hand: what it is about, two numbers, then the action, wrapping to one column on a phone. */
 .es-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); max-width: 68ch; }
 .es-range-what { flex: 1 1 220px; min-width: 0; }

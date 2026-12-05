@@ -125,3 +125,68 @@ create trigger dna_0_own before insert on public.editing_dna_decision_lock
 alter table public.editing_dna_decision_lock enable row level security;
 revoke all on public.editing_dna_decision_lock from public, anon, authenticated;
 grant select, insert, delete on public.editing_dna_decision_lock to service_role;
+
+-- ---------------------------------------------------------------------------
+-- A finding settled by the customer's own preference (Phase 3, part 13b)
+-- ---------------------------------------------------------------------------
+-- Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an
+-- existing customer preference, allow the customer to resolve the conflict
+-- directly. ... Provide three options: Keep my preference. Use discovered
+-- style. Customize."
+--
+-- "Use discovered style" ends with the finding answered and the customer's
+-- preference replaced, so it needs no row here. The other two end with a
+-- preference of the customer's own still standing where the finding is, and
+-- the screen has to know the customer chose that, or it would ask again every
+-- time. A row here says: for this thing (path), with what SOCIA had found then
+-- (found), the customer kept this preference of theirs (how = kept) or set
+-- their own numbers (how = customized). It is read by the screen only. No cut
+-- reads it, and nothing is ever set from it.
+--
+-- The row holds only while that preference is still the one in the way and the
+-- finding still has that value (lib/editingDna/profileView.ts): a finding that
+-- has changed asks again. A preference that is deleted takes its row.
+create table if not exists public.editing_dna_kept (
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  -- The style path the finding is about: "pacing.cutsPerMin".
+  path text not null check (path ~ '^[a-z]+\.[a-zA-Z]+$' and char_length(path) <= 80),
+  -- The customer's preference that stands in the finding's place.
+  preference_id uuid not null references public.editing_preferences (id) on delete cascade,
+  -- What SOCIA had found when the customer chose, as the profile held it.
+  found jsonb not null check (jsonb_typeof(found) = 'object'),
+  how text not null check (how in ('kept', 'customized')),
+  -- The person who chose (the owner or an Admin of the brand). No foreign key, as for set_by above.
+  set_by uuid not null,
+  version integer not null default 1,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, path)
+);
+
+-- The preference kept is one of the same brand.
+create or replace function public.socia_dna_kept_own()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if not exists (select 1 from public.editing_preferences p where p.id = new.preference_id and p.user_id = new.user_id and p.workspace_id = new.workspace_id) then
+    raise exception 'A kept preference is one of its own brand.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.socia_dna_kept_own() from public, anon, authenticated;
+
+drop trigger if exists dna_0_own on public.editing_dna_kept;
+create trigger dna_0_own before insert or update on public.editing_dna_kept
+  for each row execute function public.socia_dna_kept_own();
+
+drop trigger if exists dna_a_guard on public.editing_dna_kept;
+create trigger dna_a_guard before insert or update on public.editing_dna_kept
+  for each row execute function public.socia_dna_guard();
+
+alter table public.editing_dna_kept enable row level security;
+revoke all on public.editing_dna_kept from public, anon, authenticated;
+grant select, insert, update, delete on public.editing_dna_kept to service_role;

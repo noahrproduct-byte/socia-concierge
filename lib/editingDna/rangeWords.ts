@@ -72,6 +72,14 @@ export function readRange(from: string, to: string, thing: Pick<RangeThing, "nam
 /** What the screen sends to add a range (POST /api/editing-dna/preferences) and to change one's numbers (PATCH .../<id>). */
 export const addRangeBody = (path: string, min: number, max: number) => ({ addRange: { path, min, max } });
 export const changeRangeBody = (min: number, max: number, now = false) => ({ range: { min, max }, ...(now ? { now: true } : {}) });
+/**
+ * What the screen sends for the three choices where a finding conflicts with the customer's own preference
+ * (POST /api/editing-dna/preferences; lib/editingDna/decisions.ts). Each names that preference by its id: the
+ * approval is for the one the person was shown.
+ */
+export const keepMineBody = (path: string, preference: string) => ({ keepMine: { path, preference } });
+export const adoptDiscoveredBody = (path: string, replacing: string) => ({ confirm: path, replacing });
+export const customizeBody = (path: string, replacing: string, min: number, max: number) => ({ customize: { path, replacing, min, max } });
 /** What the screen sends with a removal to do it now (DELETE .../<id>), and to keep a preference it had set aside (PATCH .../<id>). */
 export const removeNowBody = () => ({ now: true });
 export const keepBody = () => ({ keep: true });

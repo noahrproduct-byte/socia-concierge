@@ -49,6 +49,7 @@ export const setAsideIds = (marks: SetAsideMark[], preferences: Row[]): string[]
  */
 export type Standing = "used" | "held" | "leaving" | "set_aside";
 export function standingOf(p: { madeHere: boolean; setAside: boolean }, confirmed: boolean): Standing {
-  if (p.setAside) return confirmed ? "set_aside" : "leaving";
+  // One made on the screen is read by no cut before confirmation, so set aside it is never "still used today".
+  if (p.setAside) return confirmed || p.madeHere ? "set_aside" : "leaving";
   return p.madeHere && !confirmed ? "held" : "used";
 }

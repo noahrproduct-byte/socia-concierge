@@ -126,8 +126,71 @@ export function ownBlocksWords(own: { name: string; blocksYes: boolean; blocksNo
  * Whether a finding is waiting for the customer's answer: it has a usual value, no answer about the value it has
  * now, and at least one answer the screen offers for it (one their own preference does not stand in the way of).
  */
-export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean } | null }): boolean =>
-  p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.own?.blocksNo);
+export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean; standing?: "stated" | "rejected" } | null; kept?: object | null }): boolean =>
+  // Where a preference of the customer's own stands in the way of "that is my style", what is waiting is their
+  // choice between the two (keep mine, use discovered, customize), until they have made it. Where theirs already
+  // says what SOCIA found, there is nothing to choose and nothing waiting.
+  p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.kept) && !(p.own && ownAgrees(p.own));
+
+/**
+ * The customer's own stated preference already says what SOCIA found (it would be refused as a "no" as well as a
+ * "yes": ./answers.ts collidesWith). That is agreement, not a conflict: there is nothing to choose between.
+ */
+export const ownAgrees = (own: { blocksYes: boolean; blocksNo: boolean; standing?: "stated" | "rejected" }): boolean => own.standing === "stated" && own.blocksYes && own.blocksNo;
+export const ownAgreesWords = (own: { name: string }): string => `Your own preference ("${own.name}") already says this, so there is nothing to answer.`;
+
+// --- A finding that conflicts with the customer's own preference (part 13b) -------------------------------------
+// Noah, 2026-12-05: "Show the existing preference and the discovered preference. Provide three options: Keep my
+// preference. Use discovered style. Customize. ... Require explicit approval before replacing a customer-confirmed
+// preference."
+
+type Own = { name: string; standing: "stated" | "rejected"; outside: boolean };
+/** The three choices, by the names Noah gave them. */
+export const CONFLICT_CHOICES = { keep: "Keep my preference", use: "Use discovered style", customize: "Customize" } as const;
+/** Whether a finding is one the three choices are offered for: saying it is the customer's style is refused for a preference of their own. */
+export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; blocksNo?: boolean; standing?: "stated" | "rejected" } | null }): boolean =>
+  p.usual && Boolean(p.own?.blocksYes) && !(p.own && ownAgrees({ blocksNo: false, ...p.own }));
+/** What stands in the way, in one sentence, before the two are shown side by side. */
+export const conflictLead = (own: Own): string =>
+  own.standing === "rejected"
+    ? `You have said you do not want something that SOCIA found in your videos ("${own.name}"). Choose which stands.`
+    : `You already have a preference of your own about this ("${own.name}"), and SOCIA found something else in your videos. Choose which stands.`;
+/** What is said of a finding the customer has already settled by their own preference. */
+export const keptWords = (kept: { how: "kept" | "customized" }, own: Pick<Own, "name">): string =>
+  kept.how === "kept" ? `You chose to keep your own preference ("${own.name}"). SOCIA asks again only if what it finds here changes.` : `You set your own numbers for this ("${own.name}"). SOCIA asks again only if what it finds here changes.`;
+
+/**
+ * What happens to the customer's own preference when something is put in its place, by the staging rule
+ * (./staging.ts): one a cut reads today is set aside, not deleted, and stays in use until the editing style is
+ * confirmed; one made on this page is removed, with its history kept.
+ */
+function replacedWords(own: Own, by: string, confirmed: boolean): string {
+  if (!own.outside) return `"${own.name}" is removed from your editing style and ${by} in its place. Its history is kept.`;
+  return confirmed
+    ? `From the next cut on, ${by} in place of "${own.name}", which is set aside, not deleted.`
+    : `"${own.name}" stays in use on this brand's videos until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`;
+}
+/** Asked before "Use discovered style": the approval names the preference that is replaced. */
+export const adoptDiscoveredAsk = (own: Own, confirmed: boolean): Ask => ({
+  title: `Replace "${own.name}" with what SOCIA found?`,
+  body: replacedWords(own, own.outside ? "what SOCIA found is used" : "what SOCIA found is kept", confirmed),
+  label: CONFLICT_CHOICES.use, danger: false,
+});
+/** Asked before "Customize" is saved: the same approval, for the customer's own numbers. */
+export const customizeAsk = (own: Own, confirmed: boolean, numbers: string): Ask => ({
+  title: `Replace "${own.name}" with ${numbers}?`,
+  body: replacedWords(own, own.outside ? "your numbers are used" : "your numbers are kept", confirmed),
+  label: "Save my numbers", danger: false,
+});
+/** What is said once one of the three has been saved and read back. */
+export function conflictSaved(what: "keep" | "use" | "customize", own: Own, confirmed: boolean): string {
+  if (what === "keep") return "Kept. Your preference stays as it is, and nothing else changed.";
+  const mine = what === "use" ? "What SOCIA found" : "Your numbers";
+  if (!own.outside) return confirmed ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, and "${own.name}" was removed.` : `Saved. "${own.name}" was removed. ${mine} ${what === "use" ? "is" : "are"} used once you confirm your editing style.`;
+  return confirmed
+    ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, in place of "${own.name}".`
+    : `Saved. "${own.name}" stays in use until you confirm your editing style; ${mine.charAt(0).toLowerCase() + mine.slice(1)} then ${what === "use" ? "takes" : "take"} its place.`;
+}
 
 // --- Staging: what a preference's row says and offers (./staging.ts) ---------------------------------------------
 

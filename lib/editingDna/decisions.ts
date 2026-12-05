@@ -31,10 +31,10 @@ import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
-import { patternsOf } from "./patterns";
+import { patternsOf, type ObservedPattern } from "./patterns";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
-import { listSetAside, listVideos, markReplaced, putBackPreference, releaseDecisionLock, setAsidePreference, takeDecisionLock, type SetAsideMark } from "./store";
+import { clearKept, clearKeptFor, listSetAside, listVideos, markReplaced, putBackPreference, recordKept, releaseDecisionLock, repointReplaced, setAsidePreference, takeDecisionLock, type SetAsideMark } from "./store";
 
 export { DECISION_SOURCE };
 export const DECISION_NOTES = {
@@ -77,6 +77,16 @@ export const STAGING_NOTES = {
   halfDone: "Only part of the change was saved. Load the page again to see how this preference stands.",
   leftAside: "The change was not saved, and the preference is now set to be taken out, which you did not ask for. Use Keep it to put it back.",
 } as const;
+/**
+ * What the three-way choice says back (Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an
+ * existing customer preference, allow the customer to resolve the conflict directly").
+ */
+export const CONFLICT_NOTES = {
+  none: "Nothing of your own stands in the way of this any more. Answer it as usual.",
+  moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
+} as const;
+export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
+export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Style";
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
 
@@ -119,19 +129,19 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  * touched: where the new answer would contradict or repeat one, it is refused
  * and the customer is told which.
  */
-async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> {
-  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+/** What SOCIA finds for one style path right now, worked out from the rows as they stand, where it can be answered. */
+async function findingAt(ctx: BrandCtx, path: string): Promise<StoreResult<ObservedPattern & { value: StyleSpec }>> {
   const rows = await listVideos(ctx);
   if (!rows.ok) return rows;
   const pattern = patternsOf(rows.data).patterns.find((p) => p.path === path);
   if (!pattern) return fail("not_found", DECISION_NOTES.noPattern);
   if (!pattern.usual || !pattern.value) return fail("invalid", DECISION_NOTES.noUsual);
-  const category = path.split(".")[0] as StyleCategory;
-  const stand = await standingPreferences(ctx);
-  if (!stand.ok) return stand;
-  const held = { data: stand.data.standing.filter((p) => p.category === category) };
+  return { ok: true, data: { ...pattern, value: pattern.value } };
+}
+/** The preference an answer to a finding makes: its value and count are the finding's own, never the request's. */
+function answerOf(pattern: ObservedPattern & { value: StyleSpec }, answer: "confirm" | "reject", now: Date) {
   const at = now.toISOString();
-  const decided = {
+  return {
     name: sentence(pattern.what).slice(0, 120),
     value: pattern.value,
     kind: answer === "confirm" ? ("explicit" as const) : ("rejected" as const),
@@ -141,6 +151,18 @@ async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" 
     observations: pattern.of,
     confirmedAt: at,
   };
+}
+
+async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const found = await findingAt(ctx, path);
+  if (!found.ok) return found;
+  const pattern = found.data;
+  const category = path.split(".")[0] as StyleCategory;
+  const stand = await standingPreferences(ctx);
+  if (!stand.ok) return stand;
+  const held = { data: stand.data.standing.filter((p) => p.category === category) };
+  const decided = answerOf(pattern, answer, now);
   const earlier = answersAt(path, held.data);
   const before = answerFor(path, held.data);
   // Anything of the customer's own that is not an earlier answer to this pattern stays as it is.
@@ -166,6 +188,63 @@ async function settle(ctx: BrandCtx, path: string, category: StyleCategory, writ
   const keep = answerFor(path, held.data)!;
   for (const p of mine) if (p.id !== keep.id) await removePreference(ctx, p.id, SETTLED);
   return { ok: true, data: keep };
+}
+
+/**
+ * Puts a new preference in the place of one the brand already has, without ever leaving both for a cut to read.
+ * `make` writes the new one. What happens to the old one follows the staging rule (./staging.ts):
+ *   - one that stands outside the profile (a cut reads it today) is not touched. It is marked as replaced by the
+ *     new one: a cut under the existing behaviour still reads it and not the new one; a cut under the confirmed
+ *     profile reads the new one and not it; and removing the new one brings it back by itself.
+ *   - one made in My Editing Style is read by no cut before the profile is confirmed, so it is removed, with its
+ *     history kept (`removedFor` is the reason written there).
+ *
+ * No other decision for this brand runs meanwhile (oneAtATime, below). The order of the writes and the condition
+ * on each is a second line behind that, so a half-finished step, or two requests that did meet, never leaves two
+ * values for one thing in use:
+ *   1. the old one is set aside (an insert: a second request for the same preference is refused here);
+ *   2. the new one is made;
+ *   3. the mark is told which preference took the old one's place, or the old one is removed and its mark cleared.
+ * If 2 fails the mark is taken back and nothing changed. If 3 fails for a preference outside the profile, the new
+ * one is removed and then the mark taken back, in that order; a step back that fails too leaves the old one set
+ * aside, and the answer says the change was only partly saved. A mark left from an earlier replacement that has
+ * since been removed holds nothing; it is cleared first, and only that very mark.
+ */
+async function inPlaceOf(ctx: BrandCtx, old: Preference, stale: SetAsideMark | undefined, make: () => Promise<StoreResult<Preference>>, removedFor = "Replaced in My Editing Style"): Promise<StoreResult<Preference>> {
+  if (stale) { const cleared = await putBackPreference(ctx, old.id, stale.replacedBy ? { reason: "replaced", replacedBy: stale.replacedBy } : { reason: "removed" }); if (!cleared.ok) return cleared; }
+  const locked = await setAsidePreference(ctx, old.id);
+  if (!locked.ok) return locked;
+  const unmark = () => putBackPreference(ctx, old.id, { reason: "removed" }).then((r) => r.ok, () => false);
+  // A new one that could not be made, whether the store said so or the call itself failed, takes the mark back with it.
+  let made: StoreResult<Preference>;
+  try {
+    made = await make();
+  } catch (e) {
+    await unmark();
+    throw e;
+  }
+  if (!made.ok) return (await unmark()) ? made : { ...made, error: `${made.error} ${STAGING_NOTES.leftAside}` };
+  const next = made.data;
+  if (outsideProfile(old)) {
+    const linked = await markReplaced(ctx, old.id, next.id).then((r) => r.ok, () => false);
+    if (linked) return made;
+    const gone = await removePreference(ctx, next.id, "Change not saved in My Editing Style").then((r) => r.ok, () => false);
+    return { ok: false, code: "db", error: gone && (await unmark()) ? STAGING_NOTES.notLinked : STAGING_NOTES.halfDone };
+  }
+  // Made in My Editing Style. Where it had itself taken the place of a preference a cut reads (a copy made by a
+  // change of numbers), that original must not come back beside the new one when the copy goes: its mark is told
+  // the new one stands in its place now. If that cannot be written, nothing is changed.
+  const handed = await repointReplaced(ctx, old.id, next.id).then((r) => r.ok, () => false);
+  if (!handed) {
+    const undone = await removePreference(ctx, next.id, "Change not saved in My Editing Style").then((r) => r.ok, () => false);
+    return { ok: false, code: "db", error: undone && (await unmark()) ? STAGING_NOTES.notLinked : STAGING_NOTES.halfDone };
+  }
+  // Then it is removed, and the mark that held it aside meanwhile goes with it. If it cannot be removed it stays
+  // set aside in the new one's favour, which no cut reads differently: the new one is in its place.
+  const gone = await removePreference(ctx, old.id, removedFor).then((r) => r.ok, () => false);
+  if (gone) await putBackPreference(ctx, old.id).catch(() => undefined);
+  else await markReplaced(ctx, old.id, next.id).catch(() => undefined);
+  return made;
 }
 
 /**
@@ -230,39 +309,10 @@ async function changePreferenceHeld(ctx: BrandCtx, id: string, patch: { name?: s
     // Staged: the original is not touched. Its copy is checked against everything standing but the original itself.
     const theirs = collidesWith({ kind, value, formats: cur.data.formats, platforms: cur.data.platforms }, others, id);
     if (theirs) return fail("invalid", DECISION_NOTES.alreadyYours(theirs.name));
-    // No other decision for this brand runs meanwhile (oneAtATime, below). The order of the three writes and the
-    // condition on each is a second line behind that, so that a half-finished change, or two that did meet, never
-    // leaves two values for one thing for a cut to read:
-    //   1. the original is set aside (an insert: a second request for the same preference is refused here);
-    //   2. the copy is made;
-    //   3. the mark is told which copy took the original's place.
-    // If 2 fails the mark is taken back and nothing changed. If 3 fails the copy is removed and then the mark taken
-    // back, in that order, so at every moment at most one of the two is in use. A step back that fails too leaves
-    // the original set aside, and the answer says the change was only partly saved.
-    // A mark left from a copy that has since been removed holds nothing. It is cleared first, and only that very
-    // mark: one another request has made since is not cleared with it.
-    const old = stand.data.stale.get(id);
-    if (old) { const cleared = await putBackPreference(ctx, id, old.replacedBy ? { reason: "replaced", replacedBy: old.replacedBy } : { reason: "removed" }); if (!cleared.ok) return cleared; }
-    const locked = await setAsidePreference(ctx, id);
-    if (!locked.ok) return locked;
-    const unmark = () => putBackPreference(ctx, id, { reason: "removed" }).then((r) => r.ok, () => false);
-    // A copy that could not be made, whether the store said so or the call itself failed, takes the mark back with it.
-    let copy: Awaited<ReturnType<typeof createPreference>>;
-    try {
-      copy = await createPreference(ctx, {
-        category, name: patch.name ?? cur.data.name, value, kind, confidence: "confirmed", source: DECISION_SOURCE.changed,
-        formats: cur.data.formats, platforms: cur.data.platforms, evidence: [], observations: 0, confirmedAt: now.toISOString(),
-      }, DECISION_SOURCE.changed);
-    } catch (e) {
-      await unmark();
-      throw e;
-    }
-    if (!copy.ok) return (await unmark()) ? copy : { ...copy, error: `${copy.error} ${STAGING_NOTES.leftAside}` };
-    const made = copy.data;
-    const linked = await markReplaced(ctx, id, made.id).then((r) => r.ok, () => false);
-    if (linked) return copy;
-    const gone = await removePreference(ctx, made.id, "Change not saved in My Editing Style").then((r) => r.ok, () => false);
-    return { ok: false, code: "db", error: gone && (await unmark()) ? STAGING_NOTES.notLinked : STAGING_NOTES.halfDone };
+    return inPlaceOf(ctx, cur.data, stand.data.stale.get(id), () => createPreference(ctx, {
+      category, name: patch.name ?? cur.data.name, value, kind, confidence: "confirmed", source: DECISION_SOURCE.changed,
+      formats: cur.data.formats, platforms: cur.data.platforms, evidence: [], observations: 0, confirmedAt: now.toISOString(),
+    }, DECISION_SOURCE.changed));
   }
 
   // A copy that took another preference's place keeps speaking to the same thing: otherwise the original would stay
@@ -378,6 +428,8 @@ async function resetPreferenceHeld(ctx: BrandCtx, id: string, opts: { applyNow?:
   if (!gone.ok) return gone;
   // A mark for a preference that no longer exists says nothing; it is cleared so it cannot come back with it.
   await putBackPreference(ctx, id);
+  // The same for a finding settled by keeping it (part 13b): there is nothing left that was kept.
+  await clearKeptFor(ctx, id).catch(() => undefined);
   return { ok: true, data: { preference: gone.data, setAside: false } };
 }
 
@@ -405,6 +457,91 @@ async function keepPreferenceHeld(ctx: BrandCtx, id: string): Promise<StoreResul
   // Only a plain mark is taken back: one that names a replacement was refused above, and is not taken here either.
   const back = await putBackPreference(ctx, id, { reason: "removed" });
   return back.ok ? { ok: true, data: cur.data } : back;
+}
+
+// --- A finding that conflicts with the customer's own preference: keep mine, use discovered, customize ------------
+// Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an existing customer preference, allow
+// the customer to resolve the conflict directly. Show the existing preference and the discovered preference.
+// Provide three options: Keep my preference. Use discovered style. Customize. The customer should not need to
+// manually delete an existing preference before accepting a new one. Require explicit approval before replacing a
+// customer-confirmed preference. Preserve preference history and use the existing resolver."
+//
+// "Conflicts" is the test every decision already uses (./answers.ts collidesWith, which is what Phase 2's resolver
+// would do with the two on a cut): saying the finding is the customer's style would be refused for a preference of
+// their own. Each of the three names that preference by its id, and is refused if it is no longer the one in the
+// way: an approval is for the preference the customer was shown, not for whichever stands there now.
+
+/** The finding and the customer's own preference that stands in its way, read together for one of the three choices. */
+async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string) {
+  const found = await findingAt(ctx, path);
+  if (!found.ok) return found;
+  const stand = await standingPreferences(ctx);
+  if (!stand.ok) return stand;
+  const category = path.split(".")[0] as StyleCategory;
+  const held = stand.data.standing.filter((p) => p.category === category);
+  const earlier = answersAt(path, held);
+  const theirs = collidesWith({ kind: "explicit", value: found.data.value }, held.filter((p) => !earlier.includes(p)));
+  if (!theirs) return fail<never>("invalid", CONFLICT_NOTES.none);
+  if (theirs.id !== preferenceId) return fail<never>("invalid", CONFLICT_NOTES.moved);
+  return { ok: true as const, data: { pattern: found.data, theirs, held, earlier, category, stale: stand.data.stale.get(theirs.id) } };
+}
+
+/**
+ * Keep my preference: nothing about the brand's preferences changes. What is written is that the customer chose
+ * this, for this finding as it stands now, so the screen stops asking; if the finding later changes, it asks again.
+ */
+async function keepMineHeld(ctx: BrandCtx, path: string, preferenceId: string): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const c = await conflictAt(ctx, path, preferenceId);
+  if (!c.ok) return c;
+  const kept = await recordKept(ctx, { path, preferenceId, found: c.data.pattern.value, how: "kept" });
+  return kept.ok ? { ok: true, data: c.data.theirs } : kept;
+}
+
+/**
+ * Use discovered style: what SOCIA found becomes the customer's answer, and it takes the place of the preference
+ * of theirs that stood in the way (inPlaceOf: staged, where a cut reads theirs today; removed with its history,
+ * where it was made on the screen). The customer approved replacing that very preference: the request names it.
+ * Refused where another preference of theirs would still contradict the answer; that one is named.
+ */
+async function adoptDiscoveredHeld(ctx: BrandCtx, path: string, replacing: string, now = new Date()): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const c = await conflictAt(ctx, path, replacing);
+  if (!c.ok) return c;
+  const { pattern, theirs, held, earlier, category, stale } = c.data;
+  const decided = answerOf(pattern, "confirm", now);
+  const other = collidesWith(decided, held.filter((p) => !earlier.includes(p)), theirs.id);
+  if (other) return fail("invalid", DECISION_NOTES.alreadyYours(other.name));
+  const made = await inPlaceOf(ctx, theirs, stale, () => createPreference(ctx, { category, ...decided }, decided.source), REPLACED_BY_FOUND);
+  if (!made.ok) return made;
+  // The choice made for this finding before, if any, is over: it is answered now.
+  await clearKept(ctx, path);
+  // An earlier answer to the same finding (a "no" to a value it had before, say) gives way to this one.
+  return settle(ctx, path, category, made.data);
+}
+
+/**
+ * Customize: the customer sets their own two numbers for the thing the finding is about, and that range takes the
+ * place of the preference of theirs that stood in the way (inPlaceOf). It is a preference they wrote by hand, not
+ * an answer to the finding. The choice is recorded so the screen stops asking while the finding stays as it is.
+ */
+async function customizeOverHeld(ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
+  if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  const r = rangeValue(path, input.min, input.max);
+  if (!r.ok) return fail("invalid", r.error);
+  const c = await conflictAt(ctx, path, replacing);
+  if (!c.ok) return c;
+  const { pattern, theirs, held, stale } = c.data;
+  const other = collidesWith({ kind: "explicit", value: r.value }, held, theirs.id);
+  if (other) return fail("invalid", DECISION_NOTES.alreadyYours(other.name));
+  const made = await inPlaceOf(ctx, theirs, stale, () => createPreference(ctx, {
+    category: r.category, name: r.name, value: r.value, kind: "explicit", confidence: "confirmed", source: DECISION_SOURCE.changed,
+    evidence: [], observations: 0, confirmedAt: now.toISOString(),
+  }, DECISION_SOURCE.changed), REPLACED_BY_OWN);
+  if (!made.ok) return made;
+  // Best effort: if this cannot be written the range still stands, and the screen asks about the finding once more.
+  await recordKept(ctx, { path, preferenceId: made.data.id, found: pattern.value, how: "customized" });
+  return made;
 }
 
 // --- One decision at a time for a brand ---------------------------------------------------------------------------
@@ -439,3 +576,9 @@ export const changeRange = (ctx: BrandCtx, id: string, input: { min?: unknown; m
 export const resetPreference = (ctx: BrandCtx, id: string, opts: { applyNow?: boolean } = {}): Promise<StoreResult<TakenOut>> => oneAtATime(ctx, () => resetPreferenceHeld(ctx, id, opts));
 /** The customer keeps a preference they had set aside (keepPreferenceHeld). */
 export const keepPreference = (ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepPreferenceHeld(ctx, id));
+/** Keep my preference, where a finding conflicts with it (keepMineHeld). */
+export const keepMine = (ctx: BrandCtx, path: string, preferenceId: string): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepMineHeld(ctx, path, preferenceId));
+/** Use discovered style in the place of the customer's own preference, which the request names (adoptDiscoveredHeld). */
+export const adoptDiscovered = (ctx: BrandCtx, path: string, replacing: string, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => adoptDiscoveredHeld(ctx, path, replacing, now));
+/** Customize: the customer's own numbers in the place of their preference, which the request names (customizeOverHeld). */
+export const customizeOver = (ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => customizeOverHeld(ctx, path, replacing, input, now));
