@@ -226,7 +226,17 @@ describe("the two numbers as a person types them", () => {
     expect(things.map((t) => `${t.name}: ${rangeHint(t)}`)).toEqual([
       "Video length: 0 to 3600 seconds", "Average shot length: 0 to 3600 seconds", "Length of the first shot: 0 to 3600 seconds", "Cuts a minute: 0 to 600 cuts a minute",
       "Pace of the opening third: 0 to 600 cuts a minute", "Pace of the middle third: 0 to 600 cuts a minute", "Pace of the last third: 0 to 600 cuts a minute", "How even the cutting is: 0 to 10",
+      // What a finding can be about, a range can be set for: the picture's four measures and the loudness came with their findings.
+      "Brightness of the picture: 0 to 100 (0 is black, 100 is white)", "Contrast of the picture: 0 to 100 (0 is flat, 100 is the widest there is)",
+      "Strength of colour: 0 to 100 (0 is grey, a pure red is about 72)", "Colour balance: -100 to 100 (below 0 is cooler, above 0 is warmer)", "Loudness: -70 to 5 LUFS (nearer 0 is louder)",
     ]);
+    // A scale that runs below zero is typed and kept like any other.
+    const loud = things.find((t) => t.path === "audio.loudnessLufs")!;
+    expect(readRange("-16", "-12", loud)).toEqual({ ok: true, min: -16, max: -12 });
+    expect(readRange("-12", "-16", loud)).toMatchObject({ ok: false, error: RANGE_NOTES.order });
+    expect(readRange("-71", "-12", loud)).toEqual({ ok: false, error: "Loudness can be from -70 to 5 LUFS (nearer 0 is louder).", fields: ["from"] });
+    expect(rangeValue("audio.loudnessLufs", -16, -12)).toMatchObject({ ok: true, category: "audio", name: "Loudness", value: { audio: { loudnessLufs: { min: -16, max: -12 } } } });
+    expect(rangeValue("color.pictureWarmth", -9, -3)).toMatchObject({ ok: true, category: "color", name: "Colour balance", value: { color: { pictureWarmth: { min: -9, max: -3 } } } });
     expect(unitOf("captions.style")).toBe("");
   });
 

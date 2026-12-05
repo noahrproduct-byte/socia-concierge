@@ -39,8 +39,33 @@ const PATTERN_NAMES: Record<string, string> = {
   "pacing.middle": "Pace of the middle third",
   "pacing.ending": "Pace of the last third",
   "pacing.shotLengthCv": "How even the cutting is",
+  "color.pictureBrightness": "Brightness of the picture",
+  "color.pictureContrast": "Contrast of the picture",
+  "color.pictureSaturation": "Strength of colour",
+  "color.pictureWarmth": "Colour balance",
+  "audio.loudnessLufs": "Loudness",
 };
 const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/**
+ * What a kind of video differs in from the brand's other kinds, by the findings' own names ("cuts a minute,
+ * loudness"), never by where a value is kept inside SOCIA.
+ */
+export const differsWords = (paths: string[]): string => paths.map((p) => (PATTERN_NAMES[p] ?? split(p.split(".").pop() ?? p)).toLowerCase()).join(", ");
+
+/**
+ * Said under a finding about how the picture measures when the brand also holds a preference that speaks about the
+ * same thing another way (a look in words, an adjustment): lib/editingKnowledge/style.ts MEASURED_LEAVES. No rule
+ * can compare a measured range with one of those, so SOCIA does not, and says so instead of keeping both silently.
+ * `answered`: the person has already said the finding is their style, so nothing is said about what saying so does.
+ */
+export function besideWords(names: string[], answered = false): string {
+  if (!names.length) return "";
+  const quoted = names.map((n) => `"${n}"`);
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+  const one = names.length === 1;
+  return `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare a measured range with ${one ? "it" : "them"}, so it does not check whether they agree. ${answered ? "" : "If you say this is your style, "}${answered ? (one ? "Both" : "All") : one ? "both" : "all"} are kept as they are.`;
+}
 export const patternName = (p: { path: string; what: string }): string => PATTERN_NAMES[p.path] ?? sentenceCase(p.what);
 
 const SECTION_WORDS: Record<string, string> = {
@@ -59,7 +84,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const fontLabel = (id: unknown) => FONTS.find((f) => f.id === id)?.label ?? null;
 const captionLabel = (id: unknown) => CAPTION_STYLES.find((c) => c.id === id)?.label ?? null;
 const num = (n: number) => String(Math.round(n * 100) / 100);
-const UNIT: Record<string, string> = { durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute" };
+// The picture's four measures are on a scale of 100 whose ends differ, so each says its own scale after the number.
+const UNIT: Record<string, string> = {
+  durationSec: "seconds", avgShotSec: "seconds", openingShotSec: "seconds", cutsPerMin: "cuts a minute", loudnessLufs: "LUFS (nearer 0 is louder)",
+  pictureBrightness: "(0 is black, 100 is white)", pictureContrast: "(0 is flat, 100 is the widest there is)",
+  pictureSaturation: "(0 is grey, a pure red is about 72)", pictureWarmth: "(below 0 is cooler, above 0 is warmer)",
+};
 /**
  * What a measure's numbers mean, where a number alone would not say: said beside the two fields when a person sets
  * a range for it by hand. "" for a measure whose unit says it all.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
-import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith, own, ownBrandWide } from "./answers";
+import { MEASURED_LEAVES, styleSpec } from "@/lib/editingKnowledge/style";
+import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, besideMeasured, collidesWith, own, ownBrandWide } from "./answers";
 
 const CUTS = { pacing: { cutsPerMin: { min: 20, max: 30 } } };
 /** An answer the customer gave to the cuts-a-minute pattern. */
@@ -157,5 +158,41 @@ describe("what a new preference of the customer's own would collide with", () =>
     // The same rejection twice is a repeat only for exactly the same videos.
     expect(collidesWith({ kind: "rejected", value: CUTS, formats: ["talking_head"] }, [noForTalking])?.id).toBe(noForTalking.id);
     expect(collidesWith({ kind: "rejected", value: CUTS }, [noForTalking])).toBeNull();
+  });
+});
+
+describe("a measured finding beside a preference that says the same thing another way", () => {
+  const grade = pref(WS_A, { ...stated, category: "color", name: "TEST bright, punchy colour", value: { color: { grade: "TEST bright, punchy colour" } } });
+  const push = pref(WS_A, { ...stated, category: "color", name: "TEST more colour", value: { color: { saturation: 0.4 } } });
+  const noticed = pref(WS_A, { kind: "observed", confidence: "medium", source: "TEST noticed", isSynthetic: true, category: "color", name: "TEST a darker picture", value: { color: { brightness: -0.2 } } });
+  const names = (path: string, list = [grade, push, noticed]) => besideMeasured(path, list).map((p) => p.name);
+
+  it("is found for the same property only: a look in words for all four, an adjustment for its own", () => {
+    expect(names("color.pictureSaturation")).toEqual(["TEST bright, punchy colour", "TEST more colour"]);
+    expect(names("color.pictureBrightness")).toEqual(["TEST bright, punchy colour", "TEST a darker picture"]);
+    expect(names("color.pictureContrast")).toEqual(["TEST bright, punchy colour"]);
+    expect(names("color.pictureWarmth")).toEqual(["TEST bright, punchy colour"]);
+    // Loudness has nothing beside it (the music's level is not the whole sound's), and nor has anything about pace.
+    expect(names("audio.loudnessLufs", [...[grade, push, noticed], pref(WS_A, { ...stated, category: "audio", name: "TEST quiet music", value: { audio: { musicVolume: 0.2 } } })])).toEqual([]);
+    expect(names("pacing.cutsPerMin")).toEqual([]);
+  });
+
+  it("is a kept preference of the brand, whoever holds it: not a removed one, a rejection or one project's instruction", () => {
+    const one = (over: Parameters<typeof pref>[2], input: Partial<Parameters<typeof pref>[1]> = {}) => pref(WS_A, { ...stated, category: "color", name: "TEST other", value: { color: { grade: "TEST other" } }, ...input } as Parameters<typeof pref>[1], over);
+    expect(names("color.pictureWarmth", [one({ status: "deprecated" })])).toEqual([]);
+    expect(names("color.pictureWarmth", [one({}, { kind: "rejected" })])).toEqual([]);
+    expect(names("color.pictureWarmth", [one({ projectId: "00000000-0000-4000-8000-00000000aaaa" })])).toEqual([]);
+    // One for a single kind of video still meets a finding about the whole brand.
+    expect(names("color.pictureWarmth", [one({}, { formats: ["talking_head"] })])).toEqual(["TEST other"]);
+    // It is never a collision: answering is not refused for it, because no rule can say the two disagree.
+    expect(collidesWith({ kind: "explicit", value: { color: { pictureSaturation: { min: 10, max: 15 } } } }, [grade, push])).toBeNull();
+  });
+
+  it("every leaf named beside a measured one is a real leaf of the schema, and so is the measured one", () => {
+    const real = (path: string, value: unknown) => { const [sec, leaf] = path.split("."); return styleSpec.safeParse({ [sec]: { [leaf]: value } }).success; };
+    for (const [path, m] of Object.entries(MEASURED_LEAVES)) {
+      expect(real(path, { min: 0, max: 1 }), path).toBe(true);
+      for (const b of m.beside) expect(real(b, b === "color.grade" ? "TEST" : 0.1), `${path} beside ${b}`).toBe(true);
+    }
   });
 });

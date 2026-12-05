@@ -19,17 +19,18 @@ let db: Db;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let svc: any;
 const NOW = new Date("2026-12-03T10:00:00.000Z");
-const MINE = "99999999-5555-4000-8000-000000000001", SIBLING = "99999999-5555-4000-8000-000000000002", EMPTY = "99999999-5555-4000-8000-000000000003", RANGES = "99999999-5555-4000-8000-0000000000f2";
+const MINE = "99999999-5555-4000-8000-000000000001", SIBLING = "99999999-5555-4000-8000-000000000002", EMPTY = "99999999-5555-4000-8000-000000000003", LOOKS = "99999999-5555-4000-8000-0000000000f1", RANGES = "99999999-5555-4000-8000-0000000000f2";
 const brand = (owner: string, ws: string, viewer: string | undefined = owner): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
 const mine = () => brand(U.B, MINE);
 let n = 0;
 /** A video of the brand's own, read whole: `secs` long with a cut every `every` seconds. */
-const read = async (b: BrandCtx, secs: number, every: number) => {
+const read = async (b: BrandCtx, secs: number, every: number, look?: { brightness: number; warmth: number; lufs: number }) => {
   const cutTimes = Array.from({ length: Math.max(0, Math.ceil(secs / every) - 1) }, (_, i) => Math.round((i + 1) * every * 100) / 100);
+  const seen = look ? { look: { frames: secs * 2, brightness: look.brightness, contrast: 0.6, saturation: 0.2, warmth: look.warmth }, loudness: { lufs: look.lufs, peakDb: -1 } } : {};
   const v = await saveVideo(b, {
     origin: "connected", platform: "instagram", sourceRef: `TEST-d${++n}`, fingerprint: `d${String(n).padStart(63, "0")}`, label: `TEST d${n}`, isSynthetic: true,
     availability: { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false }, analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW.toISOString(),
-    measurements: measurementsFrom({ durationSec: secs, cutTimes, pictureSec: secs, scanSec: secs, hasAudio: true, silenceShare: 0.1 }).measurements,
+    measurements: measurementsFrom({ durationSec: secs, cutTimes, pictureSec: secs, scanSec: secs, hasAudio: true, silenceShare: 0.1, ...seen }).measurements,
   });
   if (!v.ok) throw new Error(v.error);
   return v.data;
@@ -44,9 +45,11 @@ const view = async (b: BrandCtx) => {
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
   svc = pgClient(db, { role: "service_role" });
-  for (const ws of [MINE, SIBLING, EMPTY, RANGES]) await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST decisions', false)`, [ws, U.B]);
+  for (const ws of [MINE, SIBLING, EMPTY, LOOKS, RANGES]) await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST decisions', false)`, [ws, U.B]);
   // Mine: five videos of about 20 seconds, cut every 2 (a usual length and pace), and no usual first shot.
   for (const s of [20, 21, 19, 20, 22]) await read(mine(), s, 2);
+  // A brand whose videos had their picture and sound measured too: bright, a little cool, and loud.
+  for (const b of [0.7, 0.72, 0.68, 0.7, 0.71]) await read(brand(U.B, LOOKS), 20, 2, { brightness: b, warmth: -0.06, lufs: -11 });
   // The sibling brand: three of about a minute.
   for (const s of [60, 61, 59]) await read(brand(U.B, SIBLING), s, 6);
 }, 180_000);
@@ -534,5 +537,64 @@ describe("a range the customer sets or changes by hand", () => {
     expect(v.preferences.filter((p) => p.range).map((p) => p.source).sort()).toEqual([DECISION_SOURCE.added, DECISION_SOURCE.changed, DECISION_SOURCE.changed].sort());
     expect(v.preferences.find((p) => p.id === noticed.data.id)!.range).toBeNull();
     expect(v.preferences.find((p) => p.id === elsewhere.data.id)).toMatchObject({ standing: "stated", madeHere: false, range: null });
+  });
+});
+
+describe("what SOCIA found in the picture and the sound is answered like anything else it found", () => {
+  const looks = () => brand(U.B, LOOKS);
+
+  it("confirming makes it the customer's preference under colour or sound, as a measured range and nothing more", async () => {
+    const v = await view(looks());
+    expect(v.patterns.all.filter((p) => !p.path.startsWith("pacing.")).map((p) => [p.path, p.usual, p.says])).toEqual([
+      ["color.pictureBrightness", true, "The picture's brightness is 60 to 80, where 0 is black and 100 is white, in 5 of 5 videos."],
+      ["color.pictureContrast", true, "The picture's contrast is 50 to 70, where 0 is flat and 100 is the widest there is, in 5 of 5 videos."],
+      ["color.pictureSaturation", true, "The strength of colour in the picture is 15 to 25, where 0 is grey and a pure red is about 72, in 5 of 5 videos."],
+      ["color.pictureWarmth", true, "The picture's colour balance is -9 to -3, where below 0 is cooler (towards blue) and above 0 is warmer (towards red and orange), in 5 of 5 videos."],
+      ["audio.loudnessLufs", true, "The sound's loudness is -13 to -9 LUFS, the standard measure of loudness (nearer 0 is louder), in 5 of 5 videos."],
+    ]);
+    // What the editor does with each today: no setting aims at a measured value, and the view says so.
+    for (const p of v.patterns.all.filter((x) => !x.path.startsWith("pacing."))) expect([p.path, p.support.level]).toEqual([p.path, "not_recorded"]);
+
+    const bright = await decidePattern(looks(), "color.pictureBrightness", "confirm", NOW);
+    if (!bright.ok) throw new Error(bright.error);
+    expect(bright.data).toMatchObject({ category: "color", kind: "explicit", confidence: "confirmed", source: DECISION_SOURCE.confirmed, value: { color: { pictureBrightness: { min: 60, max: 80 } } }, observations: 5, workspaceId: LOOKS });
+    const cool = await decidePattern(looks(), "color.pictureWarmth", "confirm", NOW);
+    expect(cool.ok && cool.data.value).toEqual({ color: { pictureWarmth: { min: -9, max: -3 } } });
+    const loud = await decidePattern(looks(), "audio.loudnessLufs", "reject", NOW);
+    if (!loud.ok) throw new Error(loud.error);
+    expect(loud.data).toMatchObject({ category: "audio", kind: "rejected", value: { audio: { loudnessLufs: { min: -13, max: -9 } } } });
+
+    const after = await view(looks());
+    const answer = (path: string) => { const p = after.patterns.all.find((x) => x.path === path)!; return p.answer && [p.answer.standing, p.answer.matches]; };
+    expect([answer("color.pictureBrightness"), answer("color.pictureWarmth"), answer("audio.loudnessLufs"), answer("color.pictureContrast")]).toEqual([["stated", true], ["stated", true], ["rejected", true], null]);
+    // Each is a preference of this brand only, and shows what it holds on its own scale.
+    expect((await prefs(looks())).map((p) => p.category).sort()).toEqual(["audio", "color", "color"]);
+    expect((await prefs(mine())).some((p) => /pictureBrightness|pictureWarmth|loudnessLufs/.test(JSON.stringify(p.value)))).toBe(false);
+  });
+
+  it("a brand that also holds a colour preference in other words is told so under the finding, and both are kept: SOCIA does not compare them", async () => {
+    const grade = await addPreference(looks(), { category: "color", name: "TEST bright, punchy colour", value: { color: { grade: "TEST bright, punchy colour" } } }, NOW);
+    if (!grade.ok) throw new Error(grade.error);
+    const v = await view(looks());
+    const beside = (path: string, of = v) => of.patterns.all.find((p) => p.path === path)!.beside;
+    expect([beside("color.pictureContrast"), beside("color.pictureSaturation"), beside("audio.loudnessLufs"), beside("pacing.durationSec")]).toEqual([["TEST bright, punchy colour"], ["TEST bright, punchy colour"], [], []]);
+    // Another brand's preference is never named here.
+    expect((await view(mine())).patterns.all.every((p) => p.beside.length === 0)).toBe(true);
+    // Saying yes is not refused, and neither preference is changed by the other.
+    const yes = await decidePattern(looks(), "color.pictureSaturation", "confirm", NOW);
+    expect(yes.ok && yes.data.value).toEqual({ color: { pictureSaturation: { min: 15, max: 25 } } });
+    const kept = await getPreference(looks(), grade.data.id);
+    expect(kept.ok && [kept.data.status, kept.data.version, kept.data.value]).toEqual(["active", 1, { color: { grade: "TEST bright, punchy colour" } }]);
+    expect(beside("color.pictureSaturation", await view(looks()))).toEqual(["TEST bright, punchy colour"]);
+  });
+
+  it("a brand whose videos have no measured picture or sound has nothing found about them, and the page says so once for each", async () => {
+    const v = await view(mine());
+    expect(v.patterns.all.some((p) => !p.path.startsWith("pacing."))).toBe(false);
+    expect(v.patterns.notes.filter((n) => n.startsWith("No video has") && /picture|colour|loudness/.test(n))).toEqual([
+      "No video has a measured value for the picture (its brightness, contrast and colour), so no pattern is stated for it.",
+      "No video has a measured value for the sound's loudness in LUFS (nearer 0 is louder), so no pattern is stated for it.",
+    ]);
+    expect(await decidePattern(mine(), "color.pictureBrightness", "confirm", NOW)).toEqual({ ok: false, code: "not_found", error: DECISION_NOTES.noPattern });
   });
 });
