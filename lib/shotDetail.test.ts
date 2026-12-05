@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardLabel, framingOf, moveOf, noteParts, shotPlanText, splitOnScreen } from "./shotDetail";
+import { cardLabel, framingOf, moveOf, noteParts, shotPlanText, splitOnScreen, timeMarks } from "./shotDetail";
 import type { PlanBeat } from "./schema";
 
 // The Salvo's Pizza post the redesign was drawn from (2026-12-05), as the plan holds it.
@@ -27,7 +27,10 @@ describe("A text storyboard from the plan's own words", () => {
     expect(t.shots[0]).toMatchObject({ film: "Cutter rolling through the Double Crust in close-up.", onScreen: "DOUBLE or REGULAR?", framing: "Close-up, chest height" });
     expect(t.shots[1]).toMatchObject({ film: "Double Crust cut and a slice lifted.", onScreen: "DOUBLE CRUST: loaded, crispy", move: null, framing: null });
     expect(t.shots[2].move).toBe("Slide right");
-    expect(t.shots[3].move).toBe("Pull back");
+    // "Pull back slightly as both hands lift ... toward the lens": the lens is what the hands move toward, so no tag;
+    // the direction still shows in full under Camera.
+    expect(t.shots[3].move).toBeNull();
+    expect(t.shots[3].camera[0]).toMatch(/^Pull back slightly/);
     expect(t.shots[3].onScreen).toBe("Pick one in the comments 👇");
     expect(cardLabel(t.shots[1])).toBeNull();
   });
@@ -136,5 +139,37 @@ describe("A camera label only where the camera is named", () => {
   it("files an edit about the music under editing", () => {
     const t = shotPlanText(beats, { editing: "Shot 1: cut on the music drop. Shot 2: trim when it sounds right. Shot 3: the slicer's sound only, no music. Shot 4: hold." });
     expect(t.shots.map((x) => [x.editing.length, x.audio.length])).toEqual([[1, 0], [1, 0], [0, 1], [1, 0]]);
+  });
+});
+
+// Sentinel's third round, 2026-12-05: a phone someone holds or uses in the shot is not the camera.
+describe("The filming device, not a phone in the shot", () => {
+  it("reads nothing when the phone is a prop", () => {
+    for (const t of [
+      "Owner walks in holding her phone.", "Phone rings as customers walk in.",
+      "Phone on the counter as the bartender moves the glass right.", "Hand moves the phone right to show the next screen.",
+      "Customer pulls back the chair and grabs her phone.", "Chef follows the recipe on his phone.",
+      "Phone at eye level while the dough is still warm.", "Customer holds a camera and circles around the table.",
+    ]) expect(moveOf(t), t).toBeNull();
+    expect(framingOf("Customer takes a selfie on her phone.")).toBeNull();
+  });
+  it("still reads the device that films", () => {
+    expect(moveOf("Slide the phone right, no cut, to the regular pie.")).toBe("Slide right");
+    expect(moveOf("The first frame is the cutter rolling, and the camera follows the blade.")).toBe("Follow");
+    expect(moveOf("Keep the phone static on the counter.")).toBe("Static");
+    expect(framingOf("Stand at your cut table with the phone at chest height.")).toBe("Chest height");
+    expect(framingOf("Selfie with the front camera.")).toBe("Selfie");
+  });
+});
+
+describe("Markers and marks", () => {
+  it("reads a full stop or a tight dash after the number, and a list of three", () => {
+    expect(noteParts("Shot 1. Stand at the bench. Shot 2- lean in.")).toEqual([{ text: "Stand at the bench.", shot: 1 }, { text: "Lean in.", shot: 2 }]);
+    expect(noteParts("Shots 1, 2 and 4: handheld.")).toEqual([{ text: "Handheld.", shot: 1, list: [1, 2, 4] }]);
+    expect(noteParts("Same as shot 1. Then wave.")).toEqual([{ text: "Same as shot 1.", shot: null }, { text: "Then wave.", shot: null }]);
+  });
+  it("leaves out a timeline mark that would sit on another", () => {
+    const b = (from: number, to: number) => ({ label: "x", from, to, show: "x" });
+    expect(timeMarks([b(0, 1), b(1, 30), b(30, 58), b(58, 60)], 60)).toEqual([0, 30]);
   });
 });
