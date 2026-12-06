@@ -61,7 +61,7 @@
 // priority (a constraint, say) keeps the room it was chosen with while a higher-priority technique line can stay cut
 // mid-statement for want of room (docs/editing-knowledge/EVALUATIONS.md, case 16).
 
-import { RANK_RULE } from "./conflicts";
+import { RANK_RULE, blockedPath } from "./conflicts";
 import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
 import { MEASURED_LEAVES } from "./style";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
@@ -207,11 +207,27 @@ const gloss = (path: string): string => (MEASURED_LEAVES[path] ? ` (${MEASURED_L
  * "color.pictureWarmth -9 to -3 (measured, ...)", and one of several reads "a 1; b 2-3 (b: measured, ...)".
  */
 const styleText = (style: NonNullable<PackageItem["style"]>): string => {
-  const leaves = Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => ({ path: `${sec}.${leaf}`, leaf, text: `${sec}.${leaf} ${compactValue(x)}` })));
+  // A part SOCIA's editor has no means for is not written here as a value: see cannotText.
+  const leaves = Object.entries(style).flatMap(([sec, v]) => Object.entries(v ?? {}).map(([leaf, x]) => ({ path: `${sec}.${leaf}`, leaf, text: `${sec}.${leaf} ${compactValue(x)}` }))).filter((l) => !blockedPath(l.path));
+  if (!leaves.length) return "";
   const measured = leaves.filter((l) => MEASURED_LEAVES[l.path]);
   const values = leaves.map((l) => l.text).join("; ");
   if (!measured.length) return values;
   return leaves.length === 1 ? `${values}${gloss(measured[0].path)}` : `${values} (${measured.map((l) => `${l.leaf}: ${MEASURED_LEAVES[l.path].gloss}`).join("; ")})`;
+};
+
+/** Said in a preference's own line for the parts SOCIA's editor has no means for, in place of their values. */
+export const CANNOT_LEAD = "kept, not for this edit (SOCIA's editor cannot do it)";
+/**
+ * The parts of a preference SOCIA's editor has no means for (conflicts.ts blockedPath), named in the preference's
+ * own line and never cut from it. Their values are not given to the model: a value in a confirmed preference's line
+ * reads as something to follow, and the separate line saying the editor cannot set it is of low priority and is
+ * left out when the block is full. So what a customer is told about such a preference holds: it is kept, and it
+ * does not change a video today. "" when there is none.
+ */
+const cannotText = (style: NonNullable<PackageItem["style"]>): string => {
+  const paths = Object.entries(style).flatMap(([sec, v]) => Object.keys(v ?? {}).map((leaf) => `${sec}.${leaf}`)).filter((p) => blockedPath(p));
+  return paths.length ? `${CANNOT_LEAD}: ${paths.join(", ")}` : "";
 };
 
 const RANK_WORDS: Record<string, string> = {
@@ -258,7 +274,7 @@ function prefLine(i: PackageItem): Built {
   const p = i.provenance;
   const head = i.text.match(PREF_HEAD);
   return built((c) => {
-    const what = head && i.style ? `${c(head[1], 50)} (${head[2]}, ${head[3]}): ${c(styleText(i.style), 130)}` : c(i.text, 180);
+    const what = head && i.style ? `${c(head[1], 50)} (${head[2]}, ${head[3]}): ${[c(styleText(i.style), 130), cannotText(i.style)].filter(Boolean).join("; ")}` : c(i.text, 180);
     return `- ${what} [${c(p.source, 40)}${p.version ? `, v${p.version}` : ""}]`;
   });
 }

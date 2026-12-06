@@ -17,6 +17,7 @@ import { MEASURED_LEAVES, styleSpec, type StyleCategory, type StyleSpec } from "
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { MEASURES } from "./patterns";
 import { describesNothing, RANGE_NOTES, type RangeThing } from "./rangeWords";
+import { LEVEL_LABELS, pathLevel, savedLevelWords } from "./supportLevel";
 import { patternName, rangeNote, unitOf } from "./words";
 
 export { RANGE_NOTES };
@@ -179,5 +180,10 @@ export function rangeEffect(path: string, at: EffectAt): string {
 
 /** What a range can be set for, as the screen's form is handed it: every measure that has limits, in the order findings are shown. */
 export function rangeThings(): RangeThing[] {
-  return MEASURES.flatMap((m) => { const l = limitsOf(m.path); return l ? [{ path: m.path, name: patternName(m), unit: unitOf(m.path), note: rangeNote(m.path), effect: rangeEffect(m.path, "form"), ...l }] : []; });
+  return MEASURES.flatMap((m) => {
+    const l = limitsOf(m.path);
+    // The level a range added here has (./supportLevel.ts): a stated preference for the whole brand at this place.
+    const level = pathLevel(m.path, "stated").level;
+    return l ? [{ path: m.path, name: patternName(m), unit: unitOf(m.path), note: rangeNote(m.path), effect: rangeEffect(m.path, "form"), level: { label: LEVEL_LABELS[level], added: savedLevelWords(level, "Added. It is in your preferences below.") }, ...l }] : [];
+  });
 }

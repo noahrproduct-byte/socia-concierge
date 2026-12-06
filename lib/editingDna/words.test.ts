@@ -182,6 +182,10 @@ describe("words for what the profile holds as codes", () => {
     expect(scopeWords({ formats: ["educational"], platforms: [] })).toBe("Only for these kinds of video: educational. SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.");
     expect(scopeWords({ formats: [], platforms: ["instagram", "tiktok"] })).toBe("Only on: Instagram, TikTok. SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.");
     expect(scopeWords({ formats: ["talking_head", "behind_the_scenes"], platforms: ["tiktok"] })).toBe("Only for these kinds of video: talking head, behind the scenes. Only on: TikTok. SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.");
+    // A rejection is the exception: with no kind or platform named, the editing model is told to avoid it anyway
+    // (lib/editingKnowledge/retrieve.ts), so "no cut reads this" would be false of it.
+    expect(scopeWords({ formats: [], platforms: ["tiktok"], standing: "rejected" })).toBe("Only on: TikTok. SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.");
+    for (const standing of ["stated", "observed", "inferred", "this_project_only"]) expect(scopeWords({ formats: ["educational"], standing })).toMatch(/so no cut reads this today\.$/);
   });
 
   it("a pattern's sentence answers what would happen if it became the customer's style, which holds because no pattern sits on a path a rule sets", () => {

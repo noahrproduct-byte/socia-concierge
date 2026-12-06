@@ -27,7 +27,10 @@ export const describesNothing = (unit: string, max: number): boolean => unit ===
  * sentence about its scale where the numbers do not explain themselves ("" otherwise), what the editor does with a
  * range for it, and the numbers it can hold.
  */
-export type RangeThing = { path: string; name: string; unit: string; note: string; /** What SOCIA's editor does with a range for it today (./ownRange.ts rangeEffect). */ effect: string; min: number; max: number };
+export type RangeThing = { path: string; name: string; unit: string; note: string; /** What SOCIA's editor does with a range for it today (./ownRange.ts rangeEffect). */ effect: string;
+  /** The level of SOCIA's editor's support a range for it has (./supportLevel.ts): its label, and what is said once it is added. */
+  level: { label: string; added: { confirmed: string; notConfirmed: string } };
+  min: number; max: number };
 
 /** "0 to 3600 seconds": the numbers a thing can hold, with its unit where it has one. */
 export const rangeHint = (t: Pick<RangeThing, "min" | "max" | "unit">): string => `${t.min} to ${t.max}${t.unit ? ` ${t.unit}` : ""}`;

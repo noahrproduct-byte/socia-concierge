@@ -655,6 +655,75 @@ no cut was rendered to show it. The entry also adds one row to the capability ta
 Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
 capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).
 
+### The four levels a customer is told (`lib/editingDna/supportLevel.ts`)
+
+Noah, 2026-12-05: "SOCIA's knowledge system must not be limited by the current capabilities of its video editor.
+Allow customers to confirm discovered preferences even when the current editing engine cannot execute them.
+Clearly distinguish: Supported and directly applied. Partially supported. Used as creative guidance. Learned and
+saved, but not yet supported by the editor."
+
+The marks above are technical. What the customer is told is one of four levels, worked out from the mark of each
+path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
+
+| Level | Label | Worked out from | What a cut is given (held on a real cut) |
+| --- | --- | --- | --- |
+| `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
+| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence; the whole value is also a line of the knowledge the editing model is given |
+| `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
+| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value |
+
+At the schema's 84 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
+shadow of all text; caption style), at `partly` at 4 (the text outline; caption placement, key words and
+background), at `saved` at 7 (free text position and the six looks for each kind of text) and at `guidance` at
+the other 69. `supportLevel.test.ts` puts a stated preference at every one of the 84 paths through a real cut's
+knowledge and rules and holds each level to what happened.
+
+What a cut is given at `saved`. The package's constraint saying the path cannot be set is of low priority in the
+knowledge block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one brand it
+was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
+the first priority, and a value in it reads as something to follow. So the line itself carries the fact
+(`contextBlock.ts` `cannotText`): a part the editor has no means for is named after "kept, not for this edit
+(SOCIA's editor cannot do it)" and its value is not written anywhere in the block. A preference with one part the
+editor can set and one it cannot gives the first as a value and only names the second. The value stays whole in
+the profile and in the package's record of what was weighed. So the sentence holds on every cut: the editor
+cannot do it, it does not change a video today, and it is kept for when the editor can.
+
+Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
+SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be
+given to the model as a hint), or at `saved` where the editor cannot do the thing at all. One project's
+instruction keeps the path's level and says it is that project's only. A preference for some kinds of video or
+some platforms is at `saved` whatever its path, because no cut names a kind of video or a platform, so retrieval
+leaves it out; a rejection is the exception, because retrieval still tells the model to avoid it, and its row now
+says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too).
+
+A value at several paths. Each path has its own level (`PreferenceView.levels`, one for each support mark). The
+whole value's level (`PreferenceView.level`) is the weakest of them, in the order applied, partly, guidance,
+saved: a label true of one part and not another would claim more than is true of the whole. Where the parts
+differ, its sentence says so and each part's own level is shown under "What the editor does with each part today".
+
+A finding is given the level a stated answer would have (`findingLevel`), said as an "if" under the confirmed
+editing style. Every finding SOCIA makes today is about a measure no rule sets, so every finding is at
+`guidance`. The form that adds a range says the same level (`rangeThings`).
+
+Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
+whatever its level (held on a real cut in the database test). A row's level sentence is said behind the staging
+lead (`words.ts` `levelSays`, `NOT_USED_YET`), except at `saved`, whose sentence is true either way. What is said
+once an answer or a range is saved names the level and when it takes effect (`savedLevelWords`): "Once you confirm
+your editing style, ..." or "From the next new cut on, ...", and at `saved`, that it does not change a video today.
+
+Confirming is never refused for the level. Nothing in `decisions.ts` or `answers.ts` reads the capability map,
+the support marks or `blockedPath`: a decision is refused only for a missing person, a finding with no usual
+value, a preference of the customer's own that it would contradict or repeat (`collidesWith`), staging, the
+decision lock, or a range outside the schema. The database test adds and confirms a preference at each level on
+My Editing Style, with its history, and removes and adds one at `saved` again. The add-a-preference route
+(`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes; the screen offers it only for
+ranges of the measured things, which are all at `guidance`. A finding or a range at `applied`, `partly` or `saved`
+cannot be made from the screen today, because no finding and no measured range sits at such a path.
+
+On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
+sentence: on each finding that can be answered, in its "Why SOCIA says this", on each preference's row, and
+before a range is added. No pill, colour or icon: it is a fact about the editor, not a score.
+
 ## Patterns in a brand's own videos
 
 What a brand's videos have in common, with the evidence for it (`lib/editingDna/patterns.ts`, `pace.ts`; brief
@@ -1171,7 +1240,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   measured, the videos that agree and differ (linked), and what the editor does with it today. Patterns by kind of
   video are shown and cannot be answered. What SOCIA does not measure yet is said in the view's own notes.
 - **Your preferences:** grouped by standing (what you said, what you do not want, what SOCIA noticed, for one
-  project), each value in words, where it came from, what the editor does with it, and Remove behind a dialog
+  project), each value in words, where it came from, what the editor does with it (since the four levels: a
+  level's label and its sentence, `supportLevel.ts`, in place of the sentence below), and Remove behind a dialog
   that states the consequence. A preference made on this page before the profile is confirmed says "Not used
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
   `madeHere`; see "One style system for a cut"). A preference from anywhere else that is simply in use has no

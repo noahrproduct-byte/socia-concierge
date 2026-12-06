@@ -85,6 +85,8 @@ const LEAF_WORDS: Record<string, string> = {
   "captions.style": "caption style", "captions.placement": "caption position", "captions.highlight": "key word highlight", "captions.background": "caption background",
   "pacing.rhythm": "rhythm", "audio.musicVolume": "music level", "transitions.preferred": "transitions used", "transitions.frequency": "how often transitions are used",
 };
+/** A style path's short name in words, lower case: "text background" for "typography.background". */
+export const leafName = (path: string): string => LEAF_WORDS[path] ?? split(path.split(".")[1] ?? path);
 /** "avgShotSec" → "avg shot sec": the field's own name, split into words. */
 const split = (camel: string) => camel.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -385,11 +387,22 @@ export function supportWords(mark: Pick<SupportMark, "path" | "level" | "rule">,
   const low = (s: string) => (lead ? lead + afterLead(s) : s);
   if (mark.level === "set_by_rule") {
     const rule = mark.rule ?? { kind: "whole" as const };
-    if (rule.kind === "with") return `${low(`Used only together with the ${LEAF_WORDS[rule.path] ?? split(rule.path.split(".")[1] ?? rule.path)}. It sets nothing by itself.`)}${whose}`;
+    if (rule.kind === "with") return `${low(`Used only together with the ${leafName(rule.path)}. It sets nothing by itself.`)}${whose}`;
     return `${low(SETS_AS_FAR)}${whose}`;
   }
   if (mark.level === "unsupported") return `${low("SOCIA's editor cannot do this yet. It is kept and not applied.")}${whose}`;
   return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it.")}${whose}`;
+}
+
+/**
+ * The sentence said after a level's label (./supportLevel.ts) on a preference's row: the level's own, or, for a
+ * range, the fuller sentence about what the editor does with it (`effect`). Where nothing made on the page is used
+ * yet, it is said behind the staging lead (NOT_USED_YET), as supportWords is, except at level "saved": that sentence
+ * says the preference does not change a video today, which is true before and after the profile is confirmed.
+ */
+export function levelSays(l: { level: string; says: string }, opts: { notUsedYet?: boolean; effect?: string | null } = {}): string {
+  const says = opts.effect || l.says;
+  return opts.notUsedYet && l.level !== "saved" ? `${NOT_USED_YET} ${afterLead(says)}` : says;
 }
 
 /** After a lead that ends in a colon a sentence starts in lower case, except where it starts with a name. */
@@ -410,11 +423,15 @@ export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: r
   const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
   return [kinds, where].filter(Boolean).join(" and ");
 }
-export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
+export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string }): string {
   const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
-  return both ? `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.` : "";
+  if (!both) return "";
+  // A rejection for some kinds of video or platforms is the exception: with no kind or platform named, retrieval
+  // still tells the editing model to avoid it, in case the video is one of them (lib/editingKnowledge/retrieve.ts).
+  if (p.standing === "rejected") return `${both} SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
+  return `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.`;
 }
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 
