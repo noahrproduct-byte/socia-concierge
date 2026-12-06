@@ -62,6 +62,8 @@
 //     the usual value. Below it there is no usual value, and the counts are
 //     given as they are.
 //   - Confidence is the same word from the same counts as ./patterns.ts.
+// The counting itself lives in ./countRule.ts, shared with the composition,
+// editing techniques and colour (./visualPatterns.ts), so there is one rule.
 // What this cannot say: anything about how text moves or when it appears (no
 // such thing is kept from a look), and anything about a video that was not
 // looked at. A kind of text that was not seen in a video's frames may still
@@ -74,16 +76,17 @@ import { z } from "zod";
 import { matchFont } from "@/lib/studioClips/fontMatch";
 import { MAX_TEXT_ELEMENTS, TEXT_ROLES, textElement, type SeenElement, type TextRole, type Typography } from "@/lib/videoObservations/typography";
 import { wasRead } from "./evidence";
+import { COLOR_NEAR, MORE_THAN_ONE, countOf, isHex, type Had } from "./countRule";
 import { PATTERN_RULE, confidenceOf, measuredVideos, type PatternConfidence } from "./patterns";
 import { OWN_ORIGINS, type DnaVideo } from "./types";
 
 export const TEXT_RULE = {
   /** Colours are counted together when each channel (0 to 255) of every one is within this of every other. */
-  colorNear: 32,
+  colorNear: COLOR_NEAR,
 } as const;
 
 const NO = "cannot_tell";
-export const MORE_THAN_ONE = "more_than_one";
+export { MORE_THAN_ONE };
 
 type Property = {
   key: string;
@@ -127,7 +130,6 @@ export const ROLE_WORDS: Record<TextRole, string> = { caption: "Captions", headl
 const were = (role: TextRole) => (role === "supporting" ? "was" : "were");
 const them = (role: TextRole) => (role === "supporting" ? "it" : "them");
 
-const isHex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
 /** A value as it is said: "lower middle", "two or three words", "#FFFFFF", "more than one treatment". */
 export function valueWords(v: string, p?: Pick<Property, "words">): string {
   if (v === MORE_THAN_ONE) return "more than one treatment";
@@ -226,8 +228,6 @@ function elementsOf(v: LookedVideo): SeenElement[] {
   });
 }
 
-const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-
 /**
  * The one value a video has for a property, from the treatment(s) it is counted by: null when it has none (not
  * told, or not a property of that treatment), MORE_THAN_ONE when level treatments differ.
@@ -244,58 +244,6 @@ function videoValue(lead: SeenElement[], p: Property): string | null {
   return new Set(told).size === 1 ? told[0] : MORE_THAN_ONE;
 }
 
-type Had = { id: string; publishedAt: string | null; value: string };
-
-/** The videos that share the most common single value, and that value. Ties: the first value in order. */
-function mostCommon(had: Had[]): { ids: Set<string>; value: string } | null {
-  const by = new Map<string, string[]>();
-  for (const x of had) if (x.value !== MORE_THAN_ONE) by.set(x.value, [...(by.get(x.value) ?? []), x.id]);
-  let best: { ids: Set<string>; value: string } | null = null;
-  for (const value of Array.from(by.keys()).sort()) { const ids = by.get(value)!; if (!best || ids.length > best.ids.size) best = { ids: new Set(ids), value }; }
-  return best;
-}
-
-/**
- * The largest group of videos whose colours are all within TEXT_RULE.colorNear of each other on every channel, and
- * the most common colour in it. Every box of that size whose lowest corner is made of channel values that were
- * read is tried, in order of its lowest red, then green, then blue, and the first of the largest is kept (that
- * order only makes the answer the same every time). A channel has at most 256 values whatever the number of
- * videos, and each video is passed over once for each lowest red, so the work grows in step with the videos and
- * not with their cube.
- */
-function largestColorGroup(had: Had[]): { ids: Set<string>; value: string } | null {
-  const colored = had.filter((x) => x.value !== MORE_THAN_ONE).map((x) => ({ id: x.id, value: x.value, c: rgb(x.value) }));
-  if (!colored.length) return null;
-  const axis = (i: number) => Array.from(new Set(colored.map((x) => x.c[i]))).sort((a, b) => a - b);
-  const [rs, gs, bs] = [axis(0), axis(1), axis(2)];
-  const n = TEXT_RULE.colorNear;
-  let best = { count: 0, r: 0, g: 0, b: 0 };
-  const blues = new Int32Array(257);
-  for (const r of rs) {
-    // The videos whose red is in reach of this lowest red, by their green.
-    const slab = colored.filter((x) => x.c[0] >= r && x.c[0] <= r + n).sort((p, q) => p.c[1] - q.c[1]);
-    if (slab.length <= best.count) continue;
-    blues.fill(0);
-    let [from, to] = [0, 0];
-    for (const g of gs) {
-      // Slide the reach in green: take in what has come into it, let go of what has left it.
-      while (to < slab.length && slab[to].c[1] <= g + n) blues[slab[to++].c[2] + 1]++;
-      while (from < to && slab[from].c[1] < g) blues[slab[from++].c[2] + 1]--;
-      if (to - from <= best.count) continue;
-      // How many of those have a blue at or below each value, then the count in each reach of blue.
-      const upTo = new Int32Array(257);
-      for (let v = 0; v < 256; v++) upTo[v + 1] = upTo[v] + blues[v + 1];
-      for (const b of bs) {
-        const count = upTo[Math.min(255, b + n) + 1] - upTo[b];
-        if (count > best.count) best = { count, r, g, b };
-      }
-    }
-  }
-  const inside = colored.filter((x) => x.c[0] >= best.r && x.c[0] <= best.r + n && x.c[1] >= best.g && x.c[1] <= best.g + n && x.c[2] >= best.b && x.c[2] <= best.b + n);
-  const named = mostCommon(inside.map((x) => ({ id: x.id, publishedAt: null, value: x.value })))!;
-  return { ids: new Set(inside.map((x) => x.id)), value: named.value };
-}
-
 /** The patterns in the text on screen across a set of videos already chosen as evidence (lookedVideos). Pure; never throws. */
 export function textPatternsFrom(videos: LookedVideo[]): TextPatterns {
   if (!videos.length) return { looked: 0, withText: 0, roles: [], patterns: [], notes: [TEXT_NOTES.noneLooked] };
@@ -306,7 +254,6 @@ export function textPatternsFrom(videos: LookedVideo[]): TextPatterns {
   const withText = read.filter((v) => v.elements.length > 0).length;
   if (!withText) return { looked, withText: 0, roles: [], patterns: [], notes: [TEXT_NOTES.noText(looked), TEXT_NOTES.basis] };
 
-  const when = (x: { publishedAt: string | null }) => Date.parse(x.publishedAt ?? "");
   const roles: TextPatterns["roles"] = [];
   let unsure = 0;
   for (const role of TEXT_ROLES) {
@@ -328,22 +275,10 @@ export function textPatternsFrom(videos: LookedVideo[]): TextPatterns {
       if (p.roles && !p.roles.includes(role)) continue;
       const had: Had[] = counted.flatMap((x) => { const value = videoValue(x.lead, p); return value == null ? [] : [{ id: x.id, publishedAt: x.publishedAt, value }]; });
       if (had.length < PATTERN_RULE.minVideos) { notes.push(TEXT_NOTES.tooFew(role, p.what, had.length, counted.length)); continue; }
-      const group = p.color ? largestColorGroup(had) : mostCommon(had);
-      const agreeing = group ? had.filter((x) => group.ids.has(x.id)) : [];
-      const differing = had.filter((x) => !agreeing.includes(x));
-      const share = agreeing.length / had.length;
-      const usual = share >= PATTERN_RULE.usualShare;
-      // The counts as they were read, value by value: colours are never added together here.
-      const tally = new Map<string, number>();
-      for (const x of had) tally.set(x.value, (tally.get(x.value) ?? 0) + 1);
-      const counts = Array.from(tally, ([value, n]) => ({ value, videos: n })).sort((a, b) => b.videos - a.videos || (a.value < b.value ? -1 : 1));
-      const dated = had.filter((x) => Number.isFinite(when(x))).sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : 1));
-      const newest = dated.slice(0, Math.ceil(dated.length / 3));
-      const recent = dated.length >= 3 ? { seen: newest.filter((x) => agreeing.includes(x)).length, of: newest.length } : null;
+      // The count by the shared rule (./countRule.ts).
+      const { group, agreeing, differing, share, usual, counts, inGroup, recent } = countOf(had, Boolean(p.color));
       const what = `${ROLE_WORDS[role]}: ${p.what}`;
       const list = (cs: { value: string; videos: number }[]) => cs.map((c) => `${c.videos} with ${valueWords(c.value, p)}`).join(", ");
-      // For a colour, the colours of the group that shares it, as they were read.
-      const inGroup = counts.flatMap((c) => { const n = agreeing.filter((x) => x.value === c.value).length; return n ? [{ value: c.value, videos: n }] : []; });
       const near = `within ${TEXT_RULE.colorNear} of each other on red, green and blue`;
       let says: string;
       if (usual && group && inGroup.length > 1) says = `${what} is close to ${valueWords(group.value, p)} in ${agreeing.length} of ${had.length} videos (${list(inGroup)}, all ${near}).`;

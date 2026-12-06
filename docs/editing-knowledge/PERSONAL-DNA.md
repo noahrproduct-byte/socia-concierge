@@ -2009,8 +2009,53 @@ a row that was read was in fact taken out). The largest colour group is found in
 the number of videos (a channel has 256 values at most), which a test holds at 2,000 videos. The thresholds are SOCIA's own, were not tuned on a
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
+**What the composition, editing techniques and colour of a brand's videos have in common**
+(`visualPatterns.ts`, `visualPatternsLoad.ts`; workstream B, item B1). **Built and read by nothing: no route, no
+screen, no cut.** The same videos as the text (the measured patterns' videos, by the same function), of which those
+with a look of at least one of the three kinds (below, "Three more kinds of observation"). The counting is the
+text's own code, moved into `countRule.ts` so both use it; what the text's counting gives is unchanged. A video
+counts as looked at only when something in the shape a look keeps is on record for it.
+
+What one video says:
+
+- composition (framing, what the frame is mainly of, the camera's angle, where the subject sits, how many people)
+  and editing techniques (layout, what is behind the subject, an effect over the picture): frames the model marked
+  low confidence are not counted and "cannot tell" is not a value. With fewer than 3 frames left
+  that tell a property (`VISUAL_RULE.minFrames`, the frame plan's own fewest frames for a video), the video has no
+  value for it. Otherwise its value is the one told in the most of those frames; two or more level for the most
+  are "more than one value", and nothing is picked between them. A video is counted for the kind at all only with
+  at least 3 frames the model did not mark low confidence; a note counts the videos with fewer than 3 frames
+  described, and, apart from them, those with too few frames the model was sure of;
+- each of the six graphics (a sticker or emoji, an arrow or shape, a progress bar, a logo or watermark, an
+  interface screenshot, an illustration) is not counted by the most frames: a logo that shows in two frames of
+  five is in the video. A graphic is "seen" in a video when any frame that counts shows it, and "not seen in the
+  frames looked at" when at least 3 frames told their graphics and none showed it. It is never said to be absent:
+  the frames are a sample. Its sentence, and every number kept for it (how many videos, which ones, whether it
+  is usual), are about the videos it was seen in;
+- colour (temperature, strength of colour, contrast, brightness, grade, and the first of the main colours): one
+  answer for the video. Marked low confidence, it is not counted; otherwise, if the model said its colour changes
+  from part to part, it is not counted either. A note gives each count (a video that is both is counted once, as
+  unsure). "Cannot tell" whether the colour changes leaves a video in.
+
+The count, for one property, is the text's: M is the videos with a value or more than one value, fewer than 3 state
+no pattern; N is the videos sharing the most common single value, never those with more than one value; the main
+colour is shared by being within 32 of each other on red, green and blue, never chained; ties by the values' own
+order (alphabetical), or for colour groups the least red at the group's lowest, then green, then blue; the usual
+value needs three in five; the counts are given value by value, with the newest third and the confidence word as
+for text.
+
+What it does not say: anything about cuts, transitions, speed or movement (stills show none, and no look keeps
+them); anything about a video that was not looked at; that something is absent from a video (the frames are a
+sample). **No pattern here suggests a preference or reaches a cut.** The loader builds every key from the brand's
+owner and a file one of the brand's own rows holds, and reads each kind at its current version, so another
+customer's look at the same file, and a public post's row, are never read. A row not in the shape a look keeps is
+passed over whole (a frame not in the shape, a frame described twice, another version, words where a value should
+be); nothing throws. "Taken out" is said only where one of the brand's own rows that was read had its file looked
+at, of any of the three kinds, and nothing is counted. A test counts 2,000 videos inside a loose time limit. The
+thresholds are SOCIA's own, were not tuned on a real account, and no real answer from a model has been seen.
+
 **Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
-answers to them (the rest of part 14e); the same counting for composition, techniques and colour; one paid look
+answers to them (the rest of part 14e); one paid look
 at one real video, which Noah has authorized and which was refused for want of credit (below), to see what a real
 answer is like before anything is built on it.
 
@@ -2117,7 +2162,7 @@ Limits of this pass, as built:
 ## Not built yet
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere; composition, techniques and colour are kept and not yet counted); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+how loud the sound is (the counting of patterns in on-screen text, composition, techniques and colour is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
