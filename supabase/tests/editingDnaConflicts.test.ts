@@ -239,13 +239,13 @@ describe("Use discovered style", () => {
     const other = shown.id === mine.id ? no : mine;
     // The screen is told there are two, so it offers only to keep (the server would refuse the other two, below),
     // and the finding still waits for the customer.
-    expect([shown.also, shown.agrees, inConflict(await finding(e)), awaitsAnswer(await finding(e))]).toEqual([other.name, false, true, true]);
+    expect([shown.also, shown.agrees, inConflict(await finding(e)), awaitsAnswer(await finding(e))]).toEqual([{ name: other.name, standing: other.kind === "rejected" ? "rejected" : "stated" }, false, true, true]);
     expect([mine.id, no.id]).toContain(shown.id);
     const before = JSON.stringify([await made(await listPreferences(e, { includeInactive: true })), await made(await listSetAside(e)), await made(await listKept(e))]);
     expect(await adoptDiscovered(e, "pacing.durationSec", shown.id, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(other.name) });
     expect(await customizeOver(e, "pacing.durationSec", shown.id, { min: 15, max: 25 }, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(other.name) });
-    // The one that is not shown is not the one in the way as far as an approval goes.
-    expect(await adoptDiscovered(e, "pacing.durationSec", other.id, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    // The other one is in the way too, so an approval may name it; it is refused the same way, naming the one shown.
+    expect(await adoptDiscovered(e, "pacing.durationSec", other.id, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(shown.name) });
     expect(JSON.stringify([await made(await listPreferences(e, { includeInactive: true })), await made(await listSetAside(e)), await made(await listKept(e))])).toBe(before);
     await made(await resetPreference(e, no.id, { applyNow: true }));
     // With that one gone, the first is the one in the way again and the choice to keep it still stands; then what
@@ -381,16 +381,53 @@ describe("what the first review found, each held by a test", () => {
     await made(await resetPreference(b(), wide.id, { applyNow: true }));
   });
 
-  it("two preferences in the way, one of which says what SOCIA found: the one shown is not said to agree", async () => {
-    const c = await made(await fromEditor(b(), "TEST 15 to 25, like SOCIA found", LENGTH));
+  it("two preferences in the way, one of which says what SOCIA found: the one shown is the one that says something else, whichever was made first, and nothing is called settled", async () => {
+    for (const order of ["agreeing first", "agreeing last"] as const) {
+      const make = { c: () => fromEditor(b(), "TEST 15 to 25, like SOCIA found", LENGTH), a: () => fromEditor(b(), "TEST about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }) };
+      const [first, second] = order === "agreeing first" ? [await made(await make.c()), await made(await make.a())] : [await made(await make.a()), await made(await make.c())];
+      const [a, c] = order === "agreeing first" ? [second, first] : [first, second];
+      const f = await finding(b());
+      expect([order, f.own?.id, f.own?.agrees, f.own?.also]).toEqual([order, a.id, false, { name: c.name, standing: "stated" }]);
+      // Not "already says this, nothing to answer": the finding waits, and only keeping is offered (two stated values).
+      expect([order, inConflict(f), awaitsAnswer(f)]).toEqual([order, true, true]);
+      for (const p of [a, c]) await made(await resetPreference(b(), p.id, { applyNow: true }));
+    }
+  });
+
+  it("another of theirs that says no to what SOCIA found: that cannot be used, and numbers of their own still can, as the screen says", async () => {
+    const no = await made(await fromEditor(b(), "TEST never 15 to 25", LENGTH, { kind: "rejected" }));
     const a = await made(await fromEditor(b(), "TEST about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
     const f = await finding(b());
     const shown = f.own!;
-    const other = shown.id === a.id ? c : a;
-    // Whichever is shown, "agrees" is about that very preference, and the other is named as also in the way.
-    expect([shown.agrees, shown.also]).toEqual([shown.id === c.id, other.name]);
-    if (shown.id === a.id) expect([inConflict(f), awaitsAnswer(f), shown.blocksNo]).toEqual([true, true, true]);
-    for (const p of [a, c]) await made(await resetPreference(b(), p.id, { applyNow: true }));
+    const other = shown.id === a.id ? no : a;
+    expect(shown.also).toEqual({ name: other.name, standing: other.kind === "rejected" ? "rejected" : "stated" });
+    // What SOCIA found is refused for either, naming the other.
+    expect(await adoptDiscovered(b(), "pacing.durationSec", shown.id, NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.alreadyYours(other.name) });
+    // Numbers of their own in the place of the stated one are taken: the rejection is of another value, and stays.
+    const own = await made(await customizeOver(b(), "pacing.durationSec", a.id, { min: 30, max: 40 }, NOW));
+    const active = (await made(await listPreferences(b()))).filter((p) => p.status === "active" && JSON.stringify(p.value).includes("durationSec"));
+    expect(active.map((p) => p.id).sort()).toEqual([a.id, no.id, own.id].sort());
+    expect((await made(await listSetAside(b()))).filter((m) => m.preferenceId === a.id)).toMatchObject([{ reason: "replaced", replacedBy: own.id }]);
+    await made(await resetPreference(b(), own.id));
+    for (const p of [a, no]) await made(await resetPreference(b(), p.id, { applyNow: true }));
+  });
+
+  it("a preference about one thing inside a third's pace, where SOCIA found another thing there: the question lists what goes with it", async () => {
+    const W7 = "dddddddd-1111-4000-8000-0000000000a7";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST conflicts 7', false)`, [W7, O]);
+    // Five videos of 30 seconds cut every second: SOCIA finds a pace for each third.
+    for (let i = 0; i < 5; i++) await read(brand(W7), 30, 1);
+    await ensureProfile(brand(W7));
+    const third = (await view(brand(W7))).patterns.all.find((p) => p.path === "pacing.opening");
+    expect(third?.usual).toBe(true);
+    const slow = await made(await fromEditor(brand(W7), "TEST a slow opening", { pacing: { opening: { rhythm: "slow", avgShotSec: { min: 4, max: 6 } } } }));
+    const f = (await view(brand(W7))).patterns.all.find((p) => p.path === "pacing.opening")!;
+    expect(f.own).toMatchObject({ id: slow.id, blocksYes: true });
+    // Theirs says a rhythm and a shot length for the opening third; SOCIA found its cuts a minute. Both of theirs go with it.
+    expect([...f.own!.rest].sort()).toEqual(["Pace of the opening third: average shot length 4 to 6 seconds", "Pace of the opening third: rhythm slow"]);
+    // A preference about the very thing found has nothing else inside it to list.
+    const same = await made(await fromEditor(brand(W7), "TEST middle cuts", { pacing: { middle: { cutsPerMin: { min: 1, max: 2 } } } }));
+    expect((await view(brand(W7))).patterns.all.find((p) => p.path === "pacing.middle")!.own).toMatchObject({ id: same.id, rest: [] });
   });
 
   it("a preference limited to one platform says so beside its value, and in the question before it is replaced", async () => {

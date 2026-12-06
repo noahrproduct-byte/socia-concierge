@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { marksInForce, setAsideIds, standingOf } from "./staging";
 import type { SetAsideMark } from "./store";
-import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords, CONFLICT_CHOICES, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, adoptDiscoveredAsk, ownAgrees, ownAgreesWords, awaitsAnswer, alsoWords } from "./words";
+import { CHANGES_NOW, changeNowAsk, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, stageWords, CONFLICT_CHOICES, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, adoptDiscoveredAsk, ownAgrees, ownAgreesWords, awaitsAnswer, alsoWords, canCustomize } from "./words";
 
 const mark = (preferenceId: string, replacedBy: string | null = null): SetAsideMark => ({ preferenceId, reason: replacedBy ? "replaced" : "removed", replacedBy, setBy: "TEST-owner", at: "2026-12-05T12:00:00.000Z" });
 const pref = (id: string, status = "active") => ({ id, status }) as { id: string; status: "active" };
@@ -171,8 +171,17 @@ describe("a finding beside the customer's own preference: what is said before, a
     expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, agrees: true } })).toBe(false);
     // Both answers refused, by two different preferences of theirs, is not agreement: it waits for a choice.
     expect(awaitsAnswer({ usual: true, answer: null, own: { blocksYes: true, blocksNo: true, agrees: false } })).toBe(true);
-    expect(alsoWords({ name: "TEST a", also: "TEST c" })).toBe('Two of your preferences are about this: "TEST a" and "TEST c". What SOCIA found, or numbers of your own, cannot take the place of just one of them. Remove one under Your preferences and you can choose here; until then you can keep yours.');
-    expect(conflictLead(outside)).toBe('You already have a preference of your own about this ("TEST about a minute"), and SOCIA found something else in your videos. Choose which stands.');
+    // A preference that agrees is not said to settle it while another of theirs also stands in the way.
+    expect([ownAgrees({ agrees: true, also: { name: "TEST c", standing: "stated" } }), inConflict({ usual: true, own: { blocksYes: true, agrees: true, also: { name: "TEST c" } } })]).toEqual([false, true]);
+    // Another of theirs in the way: what is said, and whether numbers of their own can still be set, depends on what the other is.
+    expect(alsoWords({ name: "TEST a", also: { name: "TEST c", standing: "stated" } })).toBe('Another preference of yours ("TEST c") also gives a value for this, so nothing can take the place of just "TEST a". Remove one of them under Your preferences and you can choose here; until then you can keep yours.');
+    expect(alsoWords({ name: "TEST a", also: { name: "TEST no", standing: "rejected" } })).toBe('Another preference of yours ("TEST no") says no to what SOCIA found, so that cannot take the place of "TEST a". You can keep yours or set your own numbers. To use what SOCIA found, remove "TEST no" under Your preferences first.');
+    expect([canCustomize({ also: null }), canCustomize({}), canCustomize({ also: { standing: "rejected" } }), canCustomize({ also: { standing: "stated" } })]).toEqual([true, true, true, false]);
+    // No count is said: there may be more than two.
+    for (const standing of ["stated", "rejected"] as const) expect(alsoWords({ name: "TEST a", also: { name: "TEST c", standing } })).not.toMatch(/\bTwo\b|\btwo\b/);
+    // Not "about this": theirs can stand at the same place and be about another thing there (a third's rhythm, where SOCIA found its cuts a minute).
+    expect(conflictLead(outside)).toBe('A preference of your own ("TEST about a minute") stands where SOCIA found something in your videos, and the two cannot both be kept. Choose which stands.');
+    expect(conflictLead(outside)).not.toMatch(/about this/);
     expect(conflictLead({ ...outside, standing: "rejected" })).toBe('You have said you do not want something that SOCIA found in your videos ("TEST about a minute"). Choose which stands.');
     // Not "you": the choice is the brand's, and another person on the team may have made it.
     expect(keptWords({ how: "kept" }, outside)).toBe('This brand\'s own preference ("TEST about a minute") was kept here. SOCIA asks again only if what it finds changes.');

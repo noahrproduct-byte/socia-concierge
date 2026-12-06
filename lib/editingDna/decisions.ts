@@ -199,9 +199,11 @@ async function settle(ctx: BrandCtx, path: string, category: StyleCategory, writ
  *   - one made in My Editing Style is read by no cut before the profile is confirmed, so it is removed, with its
  *     history kept (`removedFor` is the reason written there).
  *
- * No other decision for this brand runs meanwhile (oneAtATime, below). The order of the writes and the condition
- * on each is a second line behind that, so a half-finished step, or two requests that did meet, never leaves two
- * values for one thing in use:
+ * No other decision for this brand runs meanwhile (oneAtATime, below): that lock is what keeps two decisions from
+ * meeting. The order of the writes and the condition on each is a second line behind it, and it covers less: a
+ * half-finished step, and two requests about THIS SAME preference, never leave two values for one thing in use.
+ * It does not cover a different decision that meets this one with the lock away (a range added for the same thing
+ * between steps 1 and 2 sees nothing in its way and is made): only the lock stops that.
  *   1. the old one is set aside (an insert: a second request for the same preference is refused here);
  *   2. the new one is made;
  *   3. the mark is told which preference took the old one's place, or the old one is removed and its mark cleared.
@@ -483,9 +485,11 @@ async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string) {
   const category = path.split(".")[0] as StyleCategory;
   const held = stand.data.standing.filter((p) => p.category === category);
   const earlier = answersAt(path, held);
-  const theirs = collidesWith({ kind: "explicit", value: found.data.value }, held.filter((p) => !earlier.includes(p)));
-  if (!theirs) return fail<never>("invalid", CONFLICT_NOTES.none);
-  if (theirs.id !== preferenceId) return fail<never>("invalid", CONFLICT_NOTES.moved);
+  // Every preference of theirs in the way, not only the first met: the one named must be one of them.
+  const inWay = held.filter((p) => !earlier.includes(p) && collidesWith({ kind: "explicit", value: found.data.value }, [p]));
+  if (!inWay.length) return fail<never>("invalid", CONFLICT_NOTES.none);
+  const theirs = inWay.find((p) => p.id === preferenceId);
+  if (!theirs) return fail<never>("invalid", CONFLICT_NOTES.moved);
   return { ok: true as const, data: { pattern: found.data, theirs, held, earlier, category, stale: stand.data.stale.get(theirs.id) } };
 }
 

@@ -139,7 +139,7 @@ export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } |
  * "no", and neither agrees (the first review of part 13b found the screen saying "already says this" of a
  * preference that said something else).
  */
-export const ownAgrees = (own: { agrees?: boolean }): boolean => own.agrees === true;
+export const ownAgrees = (own: { agrees?: boolean; also?: object | null }): boolean => own.agrees === true && !own.also;
 export const ownAgreesWords = (own: { name: string }): string => `Your own preference ("${own.name}") already says this, so there is nothing to answer.`;
 
 // --- A finding that conflicts with the customer's own preference (part 13b) -------------------------------------
@@ -151,18 +151,26 @@ type Own = { name: string; standing: "stated" | "rejected"; outside: boolean; /*
 /** The three choices, by the names Noah gave them. */
 export const CONFLICT_CHOICES = { keep: "Keep my preference", use: "Use discovered style", customize: "Customize" } as const;
 /** Whether a finding is one the three choices are offered for: saying it is the customer's style is refused for a preference of their own. */
-export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; agrees?: boolean } | null }): boolean => p.usual && Boolean(p.own?.blocksYes) && !p.own?.agrees;
+export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; agrees?: boolean; also?: object | null } | null }): boolean => p.usual && Boolean(p.own?.blocksYes) && !(p.own && ownAgrees(p.own));
 /**
- * Said where two of the customer's own preferences stand in the way: replacing the one shown would be refused for
- * the other, so only keeping is offered, with what clears it.
+ * Said where another of the customer's own preferences also stands in the way. What SOCIA found cannot take the
+ * place of just one of them, so "Use discovered style" is not offered. Numbers of the customer's own can, where
+ * the other is a rejection of what SOCIA found (the server takes them); where the other is itself a stated value
+ * for the same thing they cannot, and only keeping is offered. No count is said: there may be more than two.
  */
-export const alsoWords = (own: { name: string; also: string }): string =>
-  `Two of your preferences are about this: "${own.name}" and "${own.also}". What SOCIA found, or numbers of your own, cannot take the place of just one of them. Remove one under Your preferences and you can choose here; until then you can keep yours.`;
+export const alsoWords = (own: { name: string; also: { name: string; standing: "stated" | "rejected" } }): string =>
+  own.also.standing === "rejected"
+    ? `Another preference of yours ("${own.also.name}") says no to what SOCIA found, so that cannot take the place of "${own.name}". You can keep yours or set your own numbers. To use what SOCIA found, remove "${own.also.name}" under Your preferences first.`
+    : `Another preference of yours ("${own.also.name}") also gives a value for this, so nothing can take the place of just "${own.name}". Remove one of them under Your preferences and you can choose here; until then you can keep yours.`;
+/** Whether "Customize" is offered: not where another stated value of theirs for the same thing would refuse any numbers. */
+export const canCustomize = (own: { also?: { standing: "stated" | "rejected" } | null }): boolean => own.also?.standing !== "stated";
 /** What stands in the way, in one sentence, before the two are shown side by side. */
 export const conflictLead = (own: Own): string =>
+  // Not "about this": a preference can stand at the same place in the style and be about another thing there (a
+  // third's rhythm where SOCIA found its cuts a minute). What is true of every case is that the two cannot both stand.
   own.standing === "rejected"
     ? `You have said you do not want something that SOCIA found in your videos ("${own.name}"). Choose which stands.`
-    : `You already have a preference of your own about this ("${own.name}"), and SOCIA found something else in your videos. Choose which stands.`;
+    : `A preference of your own ("${own.name}") stands where SOCIA found something in your videos, and the two cannot both be kept. Choose which stands.`;
 /** What is said of a finding the customer has already settled by their own preference. */
 export const keptWords = (kept: { how: "kept" | "customized" }, own: Pick<Own, "name">): string =>
   // Not "you": the choice is the brand's, and another person on the team may have made it.

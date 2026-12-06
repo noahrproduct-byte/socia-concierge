@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -158,9 +158,9 @@ function Conflict({ p, own, rejected, busy, actions }: { p: PatternView; own: No
       <div className="es-answer">
         {!kept && <Button size="sm" variant="secondary" busy={busy === `keep:${p.path}`} disabled={busy != null} onClick={() => actions.onKeep(p)}>{CONFLICT_CHOICES.keep}</Button>}
         {!own.also && <Button size="sm" variant="secondary" disabled={busy != null} onClick={() => actions.onUse(p)}>{CONFLICT_CHOICES.use}</Button>}
-        {!own.also && thing && !open && <Button size="sm" variant="ghost" disabled={busy != null} onClick={start}>{CONFLICT_CHOICES.customize}</Button>}
+        {canCustomize(own) && thing && !open && <Button size="sm" variant="ghost" disabled={busy != null} onClick={start}>{CONFLICT_CHOICES.customize}</Button>}
       </div>
-      {!own.also && thing && open && (
+      {canCustomize(own) && thing && open && (
         <form className="es-range" onSubmit={save} noValidate>
           <RangeFields thing={thing} id={`es-customize-${p.path.replace(".", "-")}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
             <Button type="submit" variant="secondary" busy={busy === `customize:${p.path}`} disabled={busy != null}>Save my numbers</Button>

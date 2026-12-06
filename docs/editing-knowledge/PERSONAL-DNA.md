@@ -1471,6 +1471,13 @@ clearing a mark left by a removed copy takes only the mark that names that copy;
 only a plain mark; the third write changes only a plain mark. Both of the reviewer's cases are run in the tests
 with the lock taken away, and end with one value for the cut.
 
+**What that second line does not cover.** It holds for a half-finished step and for two requests about the same
+preference. It does not hold for a different decision that meets one of these with the lock away: a range added
+for the same thing between the moment a preference is set aside and the moment its replacement is made sees
+nothing in its way, and is made, so two stated values would be in use (the second review of part 13b ran exactly
+that). Only the lock stops it. An earlier wording here said the order of the writes never leaves two values when
+two requests meet; that was more than the code does.
+
 Known limit: a lock is taken over after 30 seconds whether its holder died or is only slow. A decision is a
 handful of short reads and writes; one that slow has not been seen and cannot be ruled out.
 
@@ -1534,8 +1541,9 @@ finding counts as waiting for the customer until they have chosen (`awaitsAnswer
   seconds?"). Their numbers become a preference they wrote by hand (not an answer to the finding), in the place
   of their old one by the same rule, and the choice is recorded so the finding stops waiting.
 
-Each of the three is one decision under the brand's lock, and each write follows the order that never leaves two
-values for one thing in use (see "One decision at a time"). The plain answer ("That is my style" sent without
+Each of the three is one decision under the brand's lock, which is what keeps another decision from meeting it;
+its writes follow the order that keeps a half-finished step, or a second request about the same preference, from
+leaving two values in use (see "One decision at a time", and what that second line does not cover). The plain answer ("That is my style" sent without
 naming a preference) is still refused where something of the customer's stands in the way: nothing is replaced
 without the customer naming what is replaced.
 
@@ -1567,6 +1575,25 @@ written, nothing is changed.
   that is no longer in use (the trigger in `editing-dna-staging.sql`), so the second request is refused and
   makes nothing.
 - The sentence about a choice already made no longer says "you": another person on the team may have made it.
+
+**What the second review of this part found, and what was done.**
+
+- What a preference says INSIDE the thing a finding is about was not listed. A third's pace holds a rhythm, an
+  average shot length and cuts a minute at one place in the style, so a preference about the opening's rhythm
+  stands in the way of what SOCIA found about the opening's cuts a minute, and is replaced whole. The question
+  now lists it ("Pace of the opening third: rhythm slow") with everything else the preference says
+  (`restInside` in `profileView.ts`). The sentence above the two sides no longer calls theirs "about this": it
+  says a preference of theirs stands where SOCIA found something, and the two cannot both be kept.
+- Where another of the customer's preferences also stood in the way, "Customize" was hidden and said to be
+  impossible, though the server takes the customer's own numbers when the other one is a rejection of what
+  SOCIA found. The view now says what the other one is (`own.also` with its standing): beside a rejection,
+  "Customize" is offered and the sentence says so; beside another stated value, only keeping is, because two
+  stated values for one thing are never kept. The sentence names no count.
+- Which of two preferences was shown depended on the order they were made in, so one that agrees with SOCIA
+  could be shown as "already says this" while another contradicted it. The one shown is now one that says
+  something else, where there is one, and nothing is called settled while another stands in the way. The
+  approval may name any preference that is in the way, not only the first one the server meets.
+- The claim about two requests meeting was corrected (above, "What that second line does not cover").
 
 **Limits.** The three are offered where saying yes is refused. Where only "not my style" is refused (theirs
 says the same thing for some kinds of video), the older sentence is still shown. "Customize" makes one range, for

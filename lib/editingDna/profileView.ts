@@ -109,10 +109,12 @@ export type PatternView = ObservedPattern & {
     /** Theirs itself already says what SOCIA found (a stated value that has the finding's): agreement, not a conflict. */
     agrees: boolean;
     /**
-     * Another preference of the customer's own that would still stand in the way if this one were replaced. While
-     * there is one, replacing this one is refused, so the screen does not offer it.
+     * Another preference of the customer's own that also stands in the way of what SOCIA found. While there is
+     * one, "Use discovered style" is refused for it and is not offered. "Customize" is refused only where the other
+     * is itself a stated value for the same thing (two stated values are never kept); beside a rejection of what
+     * SOCIA found, numbers of the customer's own are accepted, so it is still offered.
      */
-    also: string | null;
+    also: { name: string; standing: "stated" | "rejected" } | null;
     /**
      * It stands outside the profile (a cut reads it today), so putting something in its place is staged until the
      * editing style is confirmed (./staging.ts). False: it was made on this page and is simply replaced.
@@ -220,22 +222,42 @@ const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { expli
 function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"] {
   if (!p.usual || !p.value) return null;
   const others = preferences.filter((x) => !answers(x, p.path));
-  const [yes, no] = [collidesWith({ kind: "explicit", value: p.value }, others), collidesWith({ kind: "rejected", value: p.value }, others)];
-  const theirs = yes ?? no;
+  // Every preference of theirs that stands in the way of "that is my style", not only the first one met.
+  const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: p.value! }, [x]));
+  const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: p.value! }, [x]));
+  const no = collidesWith({ kind: "rejected", value: p.value }, others);
+  // The one shown is one that says something else than SOCIA found, where there is one: a preference that agrees
+  // is never shown as "already says this" while another of theirs contradicts it. (The order they were made in
+  // does not decide what a person is told.)
+  const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
   if (!theirs) return null;
   const lines = styleWords(theirs.value);
   const said = (l: (typeof lines)[number]) => `${l.label}: ${l.words}`;
+  const other = inWay.find((x) => x.id !== theirs.id) ?? null;
   return {
-    id: theirs.id, name: theirs.name, blocksYes: Boolean(yes), blocksNo: Boolean(no),
+    id: theirs.id, name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no),
     standing: theirs.kind === "rejected" ? "rejected" : "stated",
     lines: lines.map(said),
-    rest: lines.filter((l) => l.path !== p.path).map(said),
+    rest: [...restInside(theirs.value, p), ...lines.filter((l) => l.path !== p.path).map(said)],
     scope: scopeOnly(theirs),
     // Asked of this very preference, not of the brand: another preference refusing a "no" does not make this one agree.
-    agrees: theirs.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: p.value }, [theirs])),
-    also: yes ? collidesWith({ kind: "explicit", value: p.value }, others, theirs.id)?.name ?? null : null,
+    agrees: agreeing(theirs),
+    also: other ? { name: other.name, standing: other.kind === "rejected" ? "rejected" : "stated" } : null,
     outside: !MADE_HERE.includes(theirs.source),
   };
+}
+/**
+ * What theirs says INSIDE the thing the finding is about that the finding does not speak to. A third's pace holds
+ * several things (a rhythm, an average shot length, cuts a minute) at one place in the style: a finding about its
+ * cuts a minute and a preference about its rhythm stand at the same place, so one replaces the other whole, and
+ * the rhythm goes with it. Said in words, one line for each such thing. Empty where the place holds one thing.
+ */
+function restInside(theirsValue: Preference["value"], p: ObservedPattern): string[] {
+  const [mine, found] = [leaves(theirsValue).get(p.path), leaves(p.value).get(p.path)];
+  const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!obj(mine) || !obj(found)) return [];
+  const [section, leaf] = p.path.split(".");
+  return Object.keys(mine).filter((k) => !(k in found)).flatMap((k) => styleWords({ [section]: { [leaf]: { [k]: mine[k] } } } as never).map((l) => `${l.label}: ${l.words}`));
 }
 /** The choice recorded for a finding, where it still holds: the same preference in the way, the same value found. */
 function keptAt(p: ObservedPattern, own: PatternView["own"], kept: KeptChoice[]): PatternView["kept"] {
