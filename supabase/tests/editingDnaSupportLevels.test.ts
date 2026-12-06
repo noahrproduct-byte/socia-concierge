@@ -18,7 +18,8 @@ import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { CANNOT_LEAD, compactValue } from "@/lib/editingKnowledge/contextBlock";
 import { knowledgeForCut } from "@/lib/editingKnowledge/cut";
-import { personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { LENGTH_HELD_ELSEWHERE, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
 import { storeDeps } from "@/lib/editingKnowledge/retrieve";
 import { listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
@@ -125,9 +126,10 @@ describe("a preference at every level can be confirmed, and is kept with its his
     }
     expect(v.preferences.find((p) => p.id === ids.get("typography.headline"))!.level!.says).toBe(SAYS.saved);
     const finding = v.patterns.all.find((p) => p.path === "pacing.durationSec")!;
-    expect(finding.level.level).toBe("guidance");
-    expect(finding.level.onConfirm.notConfirmed).toBe("Saved as your style. It is in your preferences now. Once you confirm your editing style, it is given to the editing model as guidance and sets nothing in SOCIA's editor.");
-    expect(v.preferences.find((p) => p.id === ids.get("pacing.durationSec"))!.level!.level).toBe("guidance");
+    // The video's length is held on a cut in part (lib/editingKnowledge/lengthAim.ts): "partly", where it was "guidance".
+    expect(finding.level.level).toBe("partly");
+    expect(finding.level.onConfirm.notConfirmed).toBe("Saved as your style. It is in your preferences now. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.");
+    expect(v.preferences.find((p) => p.id === ids.get("pacing.durationSec"))!.level!.level).toBe("partly");
   });
 
   it("can be taken out and kept again whatever its level", async () => {
@@ -148,6 +150,8 @@ describe("what a cut is given at each level", () => {
     const c = await cut();
     expect(c.governs).toBe("legacy");
     for (const [path, id] of ids) expect([path, inCut(c, id, path)]).toEqual([path, { won: null, toModel: false, ruled: false }]);
+    // Nor does the confirmed length: no cut is held to it.
+    expect(lengthAimOf(c.k?.pkg)).toBeNull();
   });
 
   it("once it is confirmed, each reaches a cut exactly as its sentence says", async () => {
@@ -191,10 +195,16 @@ describe("what a cut is given at each level", () => {
     expect(block).not.toContain(compactValue({ italic: true, case: "upper" }));
     expect(block).not.toMatch(/italic/);
     expect(c.done!.changes.map((x) => x.path).sort()).toEqual(["captions.placement", "captions.style"]);
-    // The finding confirmed as their style: given to the model, set by no rule.
+    // The finding confirmed as their style: given to the model; the rules that set the look leave it, and say where it
+    // is held: where the cut is shaped, which holds the cut's length to the confirmed range (lib/editingKnowledge/lengthAim.ts).
     expect(inCut(c, ids.get("pacing.durationSec")!, "pacing.durationSec")).toEqual({ won: "confirmed_preference", toModel: true, ruled: false });
+    expect(c.done!.skipped.filter((s) => s.path === "pacing.durationSec").map((s) => s.reason)).toEqual([LENGTH_HELD_ELSEWHERE]);
+    const length = c.k!.pkg.decisions.find((d) => d.path === "pacing.durationSec")!;
+    const confirmedRange = made(await listPreferences(b())).find((p) => p.id === ids.get("pacing.durationSec"))!.value.pacing!.durationSec as { min: number; max: number };
+    expect(lengthAimOf(c.k!.pkg)).toEqual({ min: confirmedRange.min, max: confirmedRange.max, provenance: length.winner.provenance });
+    expect(lengthAimOf(c.k!.pkg)!.provenance.entryId).toBe(ids.get("pacing.durationSec"));
     // Confirmed, the answer is told it is used from the next new cut on.
-    expect((await view()).patterns.all.find((p) => p.path === "pacing.durationSec")!.level.onConfirm.confirmed).toBe("Saved as your style. It is in your preferences now. From the next new cut on, it is given to the editing model as guidance and sets nothing in SOCIA's editor.");
+    expect((await view()).patterns.all.find((p) => p.path === "pacing.durationSec")!.level.onConfirm.confirmed).toBe("Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.");
     await clearConfirmation(b());
   });
 });

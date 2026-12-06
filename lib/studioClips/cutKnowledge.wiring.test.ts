@@ -69,6 +69,9 @@ import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
 import { DECISION_SOURCE } from "@/lib/editingDna/decisions";
 import type { AccountContext } from "./analysis";
 import type { Edl } from "./types";
+import type { VoiceoverAsk } from "./types";
+import { edlDurationSec } from "./edl";
+import { isLengthNote, lengthAimOf, lengthNote } from "@/lib/editingKnowledge/lengthAim";
 
 type Row = Record<string, unknown>;
 const OWNER = "u-test";
@@ -766,4 +769,131 @@ describe("the saved caption edge is what the captions draw", () => {
       }
     });
   }
+});
+
+// ===========================================================================
+// A confirmed length for the brand's videos holds a new cut's length (lib/editingKnowledge/lengthAim.ts, Phase 3
+// workstream D, item D1), on the real build paths with the switch on: the cut's target is the range, a cut longer
+// than its top is trimmed toward it, a cut made from a brief that is shorter than its bottom is filled toward it, and
+// one note says what the cut runs. Not done, and the cut is the one made without the range, when the person asked a
+// length, gave a reference or a voiceover, or the preference is not one the cut may use. The fixture footage is 14 s
+// (clip-a 8 s, clip-b 6 s); the model's cut (MODEL_EDL) runs 10.9 s.
+// ===========================================================================
+
+describe("a confirmed length for the brand's videos, on the real build paths", () => {
+  const LEN = (min: number, max: number, o: { source?: string } = {}) => pref(WS_A, { ...stated, ...(o.source ? { source: o.source } : {}), category: "pacing", name: `TEST length ${min} to ${max}`, value: { pacing: { durationSec: { min, max } } } });
+  const ASK_A_LENGTH: BriefParts = { ...PARTS, prompt: "TEST a video of the morning dish, about 15 seconds" };
+  const DNA = { governs: "dna" as const, reason: "The customer confirmed this brand's editing profile." };
+  const lengthNotes = (e: Edl) => e.notes.filter(isLengthNote);
+  const noLength = async (kind: "brief" | "opportunity") => { h.deps = deps({ prefs: BRAND_A }); return (await cutFor(kind, WS_A)).edl; };
+  /** buildFromBrief with a reference or a voiceover, which cutFor does not pass. */
+  async function briefWith(o: { parts?: BriefParts; reference?: { name: string; breakdown: ReferenceBreakdown; brief: string } | null; voiceover?: VoiceoverAsk }) {
+    const db = fakeDb(projectFor(WS_A));
+    const p = projectFor(WS_A);
+    await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, acct: ACCT, ...(o.parts ?? PARTS), reference: o.reference ?? null, ...(o.voiceover ? { voiceover: o.voiceover } : {}), knowledge: { patternScope: null } });
+    return saved(db.tables);
+  }
+  const REFERENCE = { name: "TEST.mp4", brief: "TEST reference brief", breakdown: { summary: "TEST reference", hook: "a spoken line", pace: "quick", ending: "the plate", beats: [], text: { position: "top", box: "dark", uppercase: true, size: "l", font: "bebas", accent: "#ff3366" }, captions: false, transitions: "hard cuts", textPattern: "per_shot" } as ReferenceBreakdown };
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("a cut that runs longer than the range: its target is the range, it is trimmed to the top from the end (never the opening shot), and one note says what it runs, on both build paths", async () => {
+    for (const kind of ["brief", "opportunity"] as const) {
+      const before = await noLength(kind);
+      expect([kind, edlDurationSec(before)]).toEqual([kind, 10.9]);
+      h.deps = deps({ prefs: [...BRAND_A, LEN(9, 10)] });
+      const { edl, pkg } = await cutFor(kind, WS_A);
+      expect(lengthAimOf(pkg)).toMatchObject({ min: 9, max: 10 });
+      expect(edl.targetSec, kind).toEqual({ min: 9, max: 10 });
+      expect(edlDurationSec(edl), kind).toBe(9.7);
+      // The opening shot is the model's; the last one gave up the time.
+      expect(edl.segments[0], kind).toEqual(before.segments[0]);
+      expect(edl.segments.map((s) => [s.clipId, s.in, s.out]), kind).toEqual([["clip-a", 0.4, 4.65], ["clip-b", 1, 4.5], ["clip-a", 4.65, 6.57]]);
+      expect(lengthNotes(edl), kind).toEqual(["Your editing style says your videos run 9 to 10 seconds. SOCIA held this cut to that: it runs 9.7 seconds."]);
+      expect(lengthNotes(edl), kind).toEqual([lengthNote({ min: 9, max: 10 }, edlDurationSec(edl), { filled: kind === "brief" })]);
+      // The validator's "under the recommended" line is not on a cut held to the customer's range.
+      expect(edl.notes.some((n) => /under the recommended/.test(n)), kind).toBe(false);
+      // Brand A's look is applied as before: the length changes the length only.
+      expect(look(edl), kind).toEqual(look(before));
+    }
+  });
+
+  it("a cut made from a brief that is shorter than the range is filled toward its bottom with more of the footage; SOCIA's own suggestion is not, and its note says so", async () => {
+    const brief0 = await noLength("brief"), opp0 = await noLength("opportunity");
+    h.deps = deps({ prefs: [...BRAND_A, LEN(20, 30)] });
+    const brief = (await cutFor("brief", WS_A)).edl;
+    const opp = (await cutFor("opportunity", WS_A)).edl;
+    expect([brief.targetSec, opp.targetSec]).toEqual([{ min: 20, max: 30 }, { min: 20, max: 30 }]);
+    // The brief cut runs on into its clips (14 s of footage in all), short of 20 s.
+    expect(edlDurationSec(brief)).toBeGreaterThan(edlDurationSec(brief0));
+    expect(edlDurationSec(brief)).toBeLessThan(20);
+    expect(brief.segments.map((s) => s.clipId)).toEqual(brief0.segments.map((s) => s.clipId));
+    expect(lengthNotes(brief)).toEqual([expect.stringMatching(/^Your editing style says your videos run 20 to 30 seconds\. This cut runs \d+(\.\d)? seconds: that is as long as SOCIA could make it from this footage\.$/)]);
+    // The suggestion is not filled: the same shots as without the range.
+    expect(opp.segments).toEqual(opp0.segments);
+    expect(lengthNotes(opp)).toEqual([expect.stringMatching(/^Your editing style says your videos run 20 to 30 seconds\. This cut runs \d+(\.\d)? seconds, which is shorter: SOCIA trims a cut to your length, and does not add footage to a cut it suggested itself\.$/)]);
+    for (const e of [brief, opp]) expect(e.notes.some((n) => /under the recommended/.test(n))).toBe(false);
+  });
+
+  it("not done when the person asked a length for this video, gave a reference or a voiceover: the cut is the one made without the range", async () => {
+    const cases: { name: string; o: Parameters<typeof briefWith>[0] }[] = [
+      { name: "a length asked", o: { parts: ASK_A_LENGTH } },
+      { name: "a reference", o: { reference: REFERENCE } },
+      { name: "a voiceover", o: { voiceover: { on: true, notes: null } } },
+    ];
+    for (const { name, o } of cases) {
+      h.deps = deps({ prefs: BRAND_A });
+      const without = await briefWith(o);
+      h.deps = deps({ prefs: [...BRAND_A, LEN(4, 6)] });
+      const withRange = await briefWith(o);
+      expect(withRange, name).toEqual(without);
+      expect(withRange.targetSec, name).not.toEqual({ min: 4, max: 6 });
+      expect(lengthNotes(withRange), name).toEqual([]);
+    }
+    // Teeth: the same brief with none of the three is held to the range.
+    h.deps = deps({ prefs: [...BRAND_A, LEN(4, 6)] });
+    expect((await briefWith({})).targetSec).toEqual({ min: 4, max: 6 });
+  });
+
+  it("not done for a range that is not the customer's confirmed one: observed, rejected, or made in My Editing Style before the profile is confirmed", async () => {
+    for (const kind of ["brief", "opportunity"] as const) {
+      const before = await noLength(kind);
+      const observed = pref(WS_A, { kind: "observed", confidence: "high", category: "pacing", name: "TEST length observed", value: { pacing: { durationSec: { min: 4, max: 6 } } }, source: "TEST scan", observations: 9, isSynthetic: true });
+      const rejected = pref(WS_A, { ...stated, kind: "rejected", category: "pacing", name: "TEST length rejected", value: { pacing: { durationSec: { min: 4, max: 6 } } } });
+      for (const extra of [[observed], [observed, rejected], [LEN(4, 6, { source: DECISION_SOURCE.added })]]) {
+        h.deps = deps({ prefs: [...BRAND_A, ...extra] });
+        const { edl } = await cutFor(kind, WS_A);
+        expect(edl.segments, `${kind} ${extra.map((x) => x.name)}`).toEqual(before.segments);
+        expect(edl.targetSec, kind).toEqual(before.targetSec);
+        expect(lengthNotes(edl), kind).toEqual([]);
+      }
+      // Once the profile is confirmed, the range made in My Editing Style holds the cut.
+      h.personal = DNA;
+      h.deps = deps({ prefs: [...BRAND_A, LEN(4, 6, { source: DECISION_SOURCE.added })] });
+      expect((await cutFor(kind, WS_A)).edl.targetSec, kind).toEqual({ min: 4, max: 6 });
+      h.personal = null;
+    }
+  });
+
+  it("on the source: the aim is worked out once per build from what was asked, passed to the cut's shaping, used as the brief cut's fill floor, and written after the last step that changes the length; making a cut again reads none", () => {
+    const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+    const body = (name: string) => { const at = src.indexOf(`export async function ${name}(`); expect(at, name).toBeGreaterThan(-1); const end = src.indexOf("\n}\n", at); return src.slice(at, end); };
+    const brief = body("buildFromBrief"), opp = body("buildOpportunity"), again = body("regenerateBuild");
+    expect(brief).toContain("const aim = lengthAimFor(knowledge, { askedSec: askedSeconds(said), reference: Boolean(reference), voiceover: Boolean(args.voiceover) });");
+    expect(brief).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, said, true, asked, aim\);/);
+    expect(brief).toContain("aim ? Math.max(briefFloorSec(footageSec), aim.min) : briefFloorSec(footageSec)");
+    // The note comes after the second finishCut, the last step that changes the cut's length, and replaces any earlier one.
+    const finish = brief.indexOf("Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, said));");
+    const note = brief.indexOf("if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl), { filled: true })];");
+    expect([finish > -1, note > finish]).toEqual([true, true]);
+    expect(brief.match(/lengthNote\(/g)).toHaveLength(1);
+    expect(opp).toContain("const aim = lengthAimFor(knowledge, { askedSec: null, reference: false, voiceover: false });");
+    expect(opp).toMatch(/await edlWithFloor\([^\n]*, forEdl, footageSec, acct, pick, undefined, false, null, aim\);/);
+    expect(opp).toContain("if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl), { filled: false })];");
+    expect(opp).not.toMatch(/fillCut\(/);
+    // Making a cut again from an existing one reads no knowledge, and no length aim.
+    expect(again).not.toMatch(/\baim\b|lengthAim|lengthNote|knowledgeForCut/);
+    // Both shapings in edlWithFloor, the first cut and the longer retry, are held to the aim.
+    const floor = src.slice(src.indexOf("async function edlWithFloor("), src.indexOf("\n}\n", src.indexOf("async function edlWithFloor(")));
+    expect(floor.match(/shaped\([^\n]*, person, aim\)/g)).toHaveLength(2);
+  });
 });

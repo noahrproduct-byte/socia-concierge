@@ -14,6 +14,7 @@ import { createPreference, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { AUTHORITY_UNREADABLE, HELD_UNTIL_CONFIRMED, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { DECISION_SOURCE, addPreference, changePreference, decidePattern } from "@/lib/editingDna/decisions";
 import { measurementsFrom } from "@/lib/editingDna/measure";
+import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
 import { clearConfirmation, confirmProfile, ensureProfile, saveVideo } from "@/lib/editingDna/store";
 
 let db: Db;
@@ -124,6 +125,8 @@ describe("what a cut reads of the brand's preferences", () => {
     expect(k!.block).not.toContain("TEST W1 cuts only");
     expect(k!.block).not.toContain("The length in seconds");
     expect(JSON.stringify(k!.pkg.decisions)).not.toMatch(/transitions\.preferred|pacing\.durationSec/);
+    // So the confirmed length holds no cut (lib/editingKnowledge/lengthAim.ts).
+    expect(lengthAimOf(k!.pkg)).toBeNull();
     expect(held(k)).toEqual([{ inventory: "D62", stage: "load", library: "preferences", what: "preferences made in My Editing Style", reason: HELD_UNTIL_CONFIRMED.reason, count: 2 }]);
   });
 
@@ -131,6 +134,10 @@ describe("what a cut reads of the brand's preferences", () => {
     const k = await cut(U.O, W.W1, "dna");
     for (const name of ["TEST W1 captions at the top", "TEST W1 cuts only", "The length in seconds"]) expect(k!.block, name).toContain(name);
     expect(k!.pkg.decisions.map((d) => d.path).sort()).toEqual(["captions.placement", "pacing.durationSec", "transitions.preferred"]);
+    // The length the customer confirmed from SOCIA's finding is the one a new cut is held to, with its provenance.
+    const length = k!.pkg.decisions.find((d) => d.path === "pacing.durationSec")!;
+    expect(lengthAimOf(k!.pkg)).toEqual({ ...(length.winner.value as { min: number; max: number }), provenance: length.winner.provenance });
+    expect([length.winner.rank, length.winner.provenance.confidence]).toEqual(["confirmed_preference", "confirmed"]);
     expect(held(k)).toEqual([]);
   });
 

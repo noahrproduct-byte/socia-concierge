@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MEASURES } from "./patterns";
 import { SAMPLE_REASONS, STEP_STATES } from "./types";
 import { schemaSupport, supportFor, supportOfPath } from "./support";
+import { EDITOR_ACTS, EFFECT, rangeEffect } from "./ownRange";
 import { CONFIDENCE_WORDS, NOT_USED_YET, PROGRESS_NOT_READ, NOT_KNOWN, REASON_WORDS, SETS_AS_FAR, SIGNED_OUT, STEP_STATE_WORDS, TRY_AGAIN, besideWords, callError, count, dayWords, differsWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "./words";
 
 describe("words for what the profile holds as codes", () => {
@@ -188,11 +189,19 @@ describe("words for what the profile holds as codes", () => {
     for (const standing of ["stated", "observed", "inferred", "this_project_only"]) expect(scopeWords({ formats: ["educational"], standing })).toMatch(/so no cut reads this today\.$/);
   });
 
-  it("a pattern's sentence answers what would happen if it became the customer's style, which holds because no pattern sits on a path a rule sets", () => {
-    // The screen gives a pattern its mark as a pattern (./profileView.ts), which is never "set". That is the right
-    // answer only while no measured pattern is on a path a rule sets: there, making it yours would set it. If this
-    // fails, the screen must be given the path's own mark for the "if you make this your style" sentence.
-    for (const m of MEASURES) expect(supportOfPath(m.path).level, m.path).not.toBe("set_by_rule");
+  it("a pattern's sentence answers what would happen if it became the customer's style, which holds because no pattern but the video's length sits on a path a rule sets, and the length's row says its own", () => {
+    // The screen gives a pattern its mark as a pattern (./profileView.ts), which is never "set", when it has no
+    // sentence of its own (components/editingStyle/EditingStyle.tsx: `p.effect || supportWords(p.support, "pattern")`).
+    // That is the right answer only while no measured pattern without its own sentence is on a path a rule sets:
+    // there, making it yours would set it. If this fails, the screen must be given the path's own mark for the "if
+    // you make this your style" sentence.
+    for (const m of MEASURES.filter((x) => x.path !== "pacing.durationSec")) expect(supportOfPath(m.path).level, m.path).not.toBe("set_by_rule");
+    // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts). Its row
+    // always has its own sentence, which says what the editor does with a confirmed range, so the pattern's mark is
+    // never what is shown for it.
+    expect(supportOfPath("pacing.durationSec").level).toBe("set_by_rule");
+    expect(MEASURES.filter((m) => supportOfPath(m.path).level === "set_by_rule").map((m) => m.path)).toEqual(["pacing.durationSec"]);
+    for (const at of ["finding", "answered", "blocked"] as const) expect(rangeEffect("pacing.durationSec", at), at).toBe(`${EFFECT.length(at)} ${EDITOR_ACTS.length}`);
   });
 
   it("a preference made on the page before the profile is confirmed says it is not used yet, and then what will hold", () => {
@@ -207,7 +216,10 @@ describe("words for what the profile holds as codes", () => {
       expect(supportWords(mark, holder, { notUsedYet: false })).toBe(now);
     }
     expect(supportWords(supportFor("typography.font", "stated"), "stated", { notUsedYet: true })).toBe(`Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: ${SETS_AS_FAR}`);
-    expect(supportWords(supportFor("pacing.durationSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: it is kept as guidance for SOCIA's editing. No editor setting is made from it.");
+    // The video's length is held on a cut by rule (lib/editingKnowledge/lengthAim.ts), so it is said as a path a rule sets.
+    expect(supportWords(supportFor("pacing.durationSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.");
+    // Every other measure of pace is still guidance.
+    expect(supportWords(supportFor("pacing.avgShotSec", "stated"), "stated", { notUsedYet: true })).toBe("Not used yet: nothing made on this page is used until you confirm your editing style. Once you have: it is kept as guidance for SOCIA's editing. No editor setting is made from it.");
   });
 
   it("what the screen says when a route refuses or fails: the route's own sentence, and never that nothing was changed where that is not known", () => {

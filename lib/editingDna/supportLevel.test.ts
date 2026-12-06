@@ -10,7 +10,8 @@ import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
 import { CANNOT_LEAD, contextBlock } from "@/lib/editingKnowledge/contextBlock";
-import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, LENGTH_HELD_ELSEWHERE, LENGTH_ONLY, LENGTH_PATH, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import { WS_A, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
@@ -48,6 +49,8 @@ const RULE_VALUES: Record<string, { value: StyleSpec; withStated?: StyleSpec }> 
   "captions.placement": { value: { captions: { placement: { slot: "top" } } } },
   "captions.highlight": { value: { captions: { highlight: { mode: "selective", color: "#ff3366" } } } },
   "captions.background": { value: { captions: { background: { kind: "box" } } } },
+  // Held where the cut is shaped (lib/editingKnowledge/lengthAim.ts), not by personalizeEdl: a range it can hold.
+  "pacing.durationSec": { value: { pacing: { durationSec: { min: 20, max: 30 } } } },
 };
 const marker = (path: string) => `TEST value for ${path}`;
 const valueAt = (path: string): StyleSpec => RULE_VALUES[path]?.value ?? ({ [path.split(".")[0]]: { [path.split(".")[1]]: marker(path) } } as StyleSpec);
@@ -84,9 +87,9 @@ describe("every path the profile can hold, at its level, against what a cut does
     }
     const at = (l: Level) => paths.filter((p) => pathLevel(p, "stated").level === l);
     // Quoted in docs/editing-knowledge/PERSONAL-DNA.md; the document changes with them.
-    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 4, 69, 7]);
+    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 5, 68, 7]);
     expect(at("applied")).toEqual(["typography.font", "typography.background", "typography.shadow", "captions.style"]);
-    expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background"]);
+    expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background", "pacing.durationSec"]);
     expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated"]);
   });
 
@@ -97,7 +100,16 @@ describe("every path the profile can hold, at its level, against what a cut does
       const decision = pkg.decisions.find((d) => d.path === path)!;
       // The change a rule makes is recorded under the path, or (the outline) under the path it is read with.
       const ruled = done.changes.some((c) => c.path === path || c.path === RULE_PATHS_READ_WITH[path]);
-      if (level === "applied" || level === "partly") {
+      if (path === LENGTH_PATH) {
+        // The one partly supported path personalizeEdl does not act on: it leaves the cut alone and says where the
+        // length is held; what holds it there is lengthAimOf, which gives the confirmed range. It is also given to the
+        // editing model.
+        expect([path, level, decision.winner.rank, ruled, changed]).toEqual([path, "partly", "confirmed_preference", false, false]);
+        expect(done.skipped.filter((s) => s.path === path).map((s) => s.reason)).toEqual([LENGTH_HELD_ELSEWHERE]);
+        expect(lengthAimOf(pkg)).toEqual({ min: 20, max: 30, provenance: decision.winner.provenance });
+        expect([path, pkg.parts.personal_dna.length, block.includes(path)]).toEqual([path, 1, true]);
+      } else if (level === "applied" || level === "partly") {
+        expect([path, lengthAimOf(pkg)]).toEqual([path, null]);
         expect([path, decision.winner.rank, ruled, changed]).toEqual([path, "confirmed_preference", true, true]);
       } else if (level === "guidance") {
         expect([path, decision.winner.rank, decision.winner.value, ruled, changed]).toEqual([path, "confirmed_preference", marker(path), false, false]);
@@ -140,6 +152,13 @@ describe("every path the profile can hold, at its level, against what a cut does
     for (const [path, part] of Object.entries(RULE_SETS_ONLY)) expect(pathLevel(path, "stated").says).toContain(part);
     expect(pathLevel("captions.highlight", "stated").says).toContain(INSIDE_SUPPORTED_PART.caption_word_highlight!);
     expect(pathLevel("typography.outline", "stated").says).toBe(SAYS.with("text background"));
+    // The video's length, word for word, built from what its rule sets (LENGTH_ONLY).
+    expect(pathLevel(LENGTH_PATH, "stated").says).toBe(SAYS.partly(LENGTH_ONLY));
+    expect(pathLevel(LENGTH_PATH, "stated").says).toBe("SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a new cut: a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter is filled toward it as far as your footage allows; not on a video you ask a length for or give a reference or a voiceover for, and not on a cut made again from an earlier one. The rest is given to the editing model as guidance and sets nothing.");
+    expect(findingLevel(LENGTH_PATH).onConfirm).toEqual({
+      confirmed: "Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
+      notConfirmed: "Saved as your style. It is in your preferences now. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
+    });
   });
 
   it("who holds it: only what the customer stated, for the brand or one project, is ever applied or partly applied; what the editor cannot do stays saved whoever holds it", () => {
@@ -185,8 +204,10 @@ describe("every path the profile can hold, at its level, against what a cut does
       expect({ ...findingLevel(m.path, true), says: null }, m.path).toEqual({ ...f, says: null });
       expect(f.onConfirm, m.path).toEqual(savedLevelWords(f.level, "Saved as your style. It is in your preferences now."));
     }
-    // Every finding SOCIA makes today is about a measure no rule sets.
-    expect(new Set(MEASURES.map((m) => findingLevel(m.path).level))).toEqual(new Set(["guidance"]));
+    // Every finding SOCIA makes today is about a measure no rule sets, but one: the video's length, which a confirmed
+    // range holds in part (lib/editingKnowledge/lengthAim.ts).
+    expect(new Set(MEASURES.map((m) => findingLevel(m.path).level))).toEqual(new Set(["partly", "guidance"]));
+    expect(MEASURES.filter((m) => findingLevel(m.path).level !== "guidance").map((m) => [m.path, findingLevel(m.path).level])).toEqual([[LENGTH_PATH, "partly"]]);
     // The form that adds a range says the same level, and the same thing once it is added.
     for (const t of rangeThings()) expect(t.level, t.path).toEqual({ label: LEVEL_LABELS[findingLevel(t.path).level], added: savedLevelWords(findingLevel(t.path).level, "Added. It is in your preferences below.") });
   });

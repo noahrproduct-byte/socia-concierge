@@ -176,8 +176,8 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
 fills in: see sections 5 and 6). The schema can hold 84 style paths (79 before part 12b).
-What the editor does with them today: set by a rule 8, the editor has the operation but no rule sets it 20, the
-editor cannot 7, not recorded in the capability map 49.
+What the editor does with them today: set by a rule 9 (the ninth, the video's length, since workstream D's item
+D1), the editor has the operation but no rule sets it 20, the editor cannot 7, not recorded in the capability map 48.
 
 ## 8. Evidence and confidence
 
@@ -274,11 +274,15 @@ and the key-word highlight. That is not eight things always set:
 Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
-the customer types by hand for any of the thirteen things. For length and pace there is one thing more, and
-the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of its own,
-whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out a short
-cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can come out
-outside the range. No number is promised. Two earlier versions of that sentence did name the editor's limits and
+the customer types by hand for any of the thirteen things, with one exception since workstream D's item D1: a
+confirmed range for the video's length also holds a new cut's length (a longer cut is trimmed to its top, a cut
+made from a brief that is shorter is filled toward its bottom; not when the person asked a length or gave a
+reference or a voiceover; `PERSONAL-DNA.md`, "A confirmed length holds a cut's length"). For pace there is one
+thing more, and the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of
+its own, whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out
+a short cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can
+come out outside the range; a confirmed length can also end a little outside its range, and the cut says what it
+runs. No number is promised. Two earlier versions of that sentence did name the editor's limits and
 both were found false in review: the first read the wrong table, the second was true of the pacing pass and not
 of the finished cut. A test now shows the editor doing each thing the sentence names by running its own
 functions (`lib/editingDna/editorLimits.test.ts`); it does not run a whole build, which needs the model.
@@ -294,18 +298,19 @@ they say the editor has the operation and nothing in it aims at a number.
 1. The answers the customer gave on the screen, and any range they typed by hand (about length and pace and,
    with part 12b, about how the picture measures and how loud the sound is) start reaching the editing model as
    guidance. No editor setting is made
-   from them. A measured range of the picture is not compared with a colour preference said another way; the
+   from them, except that a range for the video's length also holds a new cut's length (since item D1). A measured range of the picture is not compared with a colour preference said another way; the
    line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
 3. A preference added, or one whose value is changed, with a value of any shape (requests that have no form;
-   the forms on the screen only make ranges, which no rule sets) can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
+   the forms on the screen only make ranges, which no rule sets but the video's length) can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
-So through the screen as built, nothing the customer confirms becomes an editor setting; 2 and 3 are the only
-ways confirming moves a setting, and neither is the customer's own measured style being applied. That is not
-personalization in the brief's sense (section 23). **Class of "confirmed preferences become editor settings or
+So through the screen as built, the one thing the customer confirms that changes a cut by rule is the video's
+length (since item D1); otherwise 2 and 3 are the only ways confirming moves a setting, and neither is the customer's own measured style being applied. One
+measure held on a cut, with the rest of pace still guidance only, is not yet personalization in the brief's sense
+(section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
 **Class: Editor cannot**, for seven of the profile's 84 paths: placing text freely (the editor has three slots),
