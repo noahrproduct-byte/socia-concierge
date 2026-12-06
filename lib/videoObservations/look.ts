@@ -113,6 +113,7 @@ export async function lookAtTypography(
   const done = await finishObservation(deps.svc, a.key, "typography", TYPOGRAPHY_VERSION, claim, { observations: typography, frames, model: said.model, costMicros }, deps.now());
   if (!done.ok) return { status: "failed", error: done.error, costMicros };
   // The try was taken over while this one was looking: what it saw is not written (its cost is counted all the same), and it says so.
+  // (A row that is gone altogether is the store's error above, in its own words: nothing was taken over.)
   if (!done.data) return { status: "failed", error: "Another request took this video over while it was being looked at; what this one saw was not kept.", costMicros };
   return { status: "seen", typography, frames, costMicros, estimate };
 }

@@ -85,15 +85,24 @@ export async function claimObservation(svc: Svc, key: string, kind: ObservationK
   return (data ?? []).length === 1 ? { claimed: true, attempt: row.attempts + 1, priorCostMicros: row.costMicros } : { claimed: false, why: "taken", row };
 }
 
+/** Said when a try closes on a row that is no longer there (a customer's file that left their profiles while it was being looked at). */
+export const OBSERVATION_GONE = "The video is no longer on record, so what was seen was not kept and what this try cost is on no row.";
+export const NOT_AN_OBSERVATION = "An observation is an object; nothing was kept.";
+
 /**
  * Writes what was seen, for the try that was claimed. `costMicros` is this try's own cost. It is added to the row
- * whatever happens: if the try is no longer the one on record (it was abandoned, taken over, and came back late),
- * what it saw is not written, and what it cost is still counted, because it was spent. One statement in the
- * database does both (socia_video_observation_close). `data` is whether the result was written.
+ * once, whether or not the result is: if the try is no longer the one on record (it was abandoned, taken over, and
+ * came back late), what it saw is not written, and what it cost is still counted, because it was spent. Something
+ * that is not an observation is written as a failed try, with its cost. One function in the database does it
+ * (socia_video_observation_close). `data` is whether the result was written. The one case in which a cost reaches
+ * no row is a row that is gone: that is an error here (OBSERVATION_GONE), so the caller knows.
  */
 export async function finishObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, done: { observations: unknown; frames: unknown; model: string; costMicros: number }, now: Date): Promise<ObservationResult<boolean>> {
   if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
-  if (done.observations == null || typeof done.observations !== "object" || Array.isArray(done.observations)) return { ok: false, error: "An observation is an object; nothing was written." };
+  if (done.observations == null || typeof done.observations !== "object" || Array.isArray(done.observations)) {
+    const closed = await close(svc, key, kind, version, claim.attempt, { ok: false, observations: null, frames: null, model: done.model, error: NOT_AN_OBSERVATION, costMicros: done.costMicros, at: null });
+    return { ok: false, error: closed.ok ? NOT_AN_OBSERVATION : `${NOT_AN_OBSERVATION} ${closed.error}` };
+  }
   return close(svc, key, kind, version, claim.attempt, { ok: true, observations: done.observations, frames: done.frames ?? null, model: done.model, error: null, costMicros: done.costMicros, at: now });
 }
 
@@ -110,7 +119,9 @@ async function close(svc: Svc, key: string, kind: ObservationKind, version: numb
     p_key: key, p_kind: kind, p_version: version, p_attempt: attempt, p_ok: w.ok, p_observations: w.observations, p_frames: w.frames, p_model: w.model, p_error: w.error, p_micros: micros, p_at: w.at ? w.at.toISOString() : null,
   });
   if (error) return { ok: false, error: error.message };
-  return { ok: true, data: data === true };
+  if (data === "gone") return { ok: false, error: OBSERVATION_GONE };
+  if (data !== "written" && data !== "not_current") return { ok: false, error: "The try could not be closed: the database gave an answer that is not one of its three." };
+  return { ok: true, data: data === "written" };
 }
 
 export { OBSERVATION_LIMITS };

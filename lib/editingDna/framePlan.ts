@@ -149,7 +149,10 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   add(last, "ending");
   if (shots.length) {
     const open = shots[0];
-    if (open.end - open.start >= L.openingHoldSec) add(Math.min(open.end - L.settleSec, open.start + Math.max(L.openingHoldSec, (open.end - open.start) * 0.6)), "opening_hold");
+    // A later moment of the opening shot, for a line that is held or built up there: most of the way through a
+    // short one, and never later than a long shot's first extra frame would be (an hour's single shot is not
+    // looked at 36 minutes in and called its opening).
+    if (open.end - open.start >= L.openingHoldSec) add(Math.min(open.end - L.settleSec, open.start + Math.max(L.openingHoldSec, Math.min((open.end - open.start) * 0.6, L.longShotSec))), "opening_hold");
     shots.forEach((s, i) => {
       if (i > 0) add(settled(s), "shot");
       // A long shot can change inside itself: extra frames through it, never closer to its ends than a frame would already be.
@@ -182,29 +185,61 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   const dropped: Partial<Record<FrameWhy, number>> = {};
   let kept = merged;
   if (kept.length > L.maxFrames) {
-    // Each frame's kind is worked out once; how many of each kind are left is counted as they go.
-    const list = kept.map((f) => ({ f, rank: best(f) }));
+    // Each frame's kind is worked out once; how many of each kind are left is counted as they go. The frames are
+    // kept as a chain (each knows the one before and after it that is still in), and each kind has a heap of its
+    // frames by the hole taking them out would leave, so the next one to go is found without looking at them all:
+    // at the loosest limits there can be tens of thousands to choose among.
+    const n = kept.length;
+    const rank = kept.map(best);
+    const before = Array.from({ length: n }, (_, i) => i - 1);
+    const after = Array.from({ length: n }, (_, i) => i + 1);
+    const inPlan = new Array<boolean>(n).fill(true);
+    /** The stretch with no frame in it that taking this one out would leave. */
+    const hole = (i: number) => (after[i] < n ? kept[after[i]].atSec : length) - (before[i] >= 0 ? kept[before[i]].atSec : 0);
+    type Entry = { hole: number; i: number };
+    // The smallest hole first; among equal holes the earliest frame.
+    const less = (a: Entry, b: Entry) => a.hole < b.hole || (a.hole === b.hole && a.i < b.i);
+    const heaps: Entry[][] = Array.from({ length: FRAME_WHY.length }, () => []);
+    const push = (h: Entry[], e: Entry) => {
+      h.push(e);
+      for (let c = h.length - 1; c > 0; ) { const p = (c - 1) >> 1; if (!less(h[c], h[p])) break; [h[c], h[p]] = [h[p], h[c]]; c = p; }
+    };
+    const pop = (h: Entry[]): Entry | undefined => {
+      const top = h[0];
+      const end = h.pop();
+      if (end && h.length) {
+        h[0] = end;
+        for (let p = 0; ; ) { const l = 2 * p + 1, r = l + 1; let m = p; if (l < h.length && less(h[l], h[m])) m = l; if (r < h.length && less(h[r], h[m])) m = r; if (m === p) break; [h[p], h[m]] = [h[m], h[p]]; p = m; }
+      }
+      return top;
+    };
     const left: number[] = Array.from({ length: FRAME_WHY.length }, () => 0);
-    for (const x of list) left[x.rank]++;
+    for (let i = 0; i < n; i++) { left[rank[i]]++; push(heaps[rank[i]], { hole: hole(i), i }); }
     let out = 0;
-    while (list.length > L.maxFrames) {
+    let count = n;
+    while (count > L.maxFrames) {
       let worst = left.length - 1;
       while (worst > 0 && left[worst] === 0) worst--;
-      let at = -1, hole = Infinity;
-      for (let i = 0; i < list.length; i++) {
-        if (list[i].rank !== worst) continue;
-        // The stretch with no frame in it that taking this one out would leave.
-        const span = (i + 1 < list.length ? list[i + 1].f.atSec : length) - (i > 0 ? list[i - 1].f.atSec : 0);
-        if (span < hole) { hole = span; at = i; }
-      }
-      const gone = list.splice(at, 1)[0];
+      // An entry written before a neighbour went holds a hole that is no longer the frame's: it is passed over
+      // (the frame's entry with its hole as it now stands was added when the neighbour went).
+      let top = pop(heaps[worst]);
+      while (top && (!inPlan[top.i] || top.hole !== hole(top.i))) top = pop(heaps[worst]);
+      if (!top) break;
+      const gone = top.i;
+      inPlan[gone] = false;
+      const [b, a] = [before[gone], after[gone]];
+      if (b >= 0) after[b] = a;
+      if (a < n) before[a] = b;
+      if (b >= 0) push(heaps[rank[b]], { hole: hole(b), i: b });
+      if (a < n) push(heaps[rank[a]], { hole: hole(a), i: a });
       left[worst]--;
-      const w = FRAME_WHY.find((x) => gone.f.why.has(x) && RANK[x] === worst)!;
+      count--;
+      const w = FRAME_WHY.find((x) => kept[gone].why.has(x) && RANK[x] === worst)!;
       dropped[w] = (dropped[w] ?? 0) + 1;
       out++;
     }
     notes.push(FRAME_NOTES.dropped(out, L.maxFrames));
-    kept = list.map((x) => x.f);
+    kept = kept.filter((_, i) => inPlan[i]);
   }
   // Too few for a video with room for more: spread the rest through the widest gaps.
   while (kept.length < L.minFrames) {

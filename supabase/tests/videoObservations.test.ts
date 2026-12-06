@@ -12,7 +12,7 @@ import { freshDatabase, refused, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { fileKey, igKey, OBSERVATION_LIMITS } from "@/lib/videoObservations/keys";
-import { claimObservation, failObservation, finishObservation, readObservation } from "@/lib/videoObservations/store";
+import { NOT_AN_OBSERVATION, OBSERVATION_GONE, claimObservation, failObservation, finishObservation, readObservation } from "@/lib/videoObservations/store";
 import { removeVideo, saveVideo } from "@/lib/editingDna/store";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
 
@@ -69,6 +69,11 @@ describe("a try that fails or is abandoned", () => {
     expect(await claimObservation(svc, key, "typography", 1, later(5))).toMatchObject({ claimed: false, why: "failed_recently" });
     const second = await claimObservation(svc, key, "typography", 1, later(OBSERVATION_LIMITS.retryAfterHours * 60 + 1));
     expect(second).toEqual({ claimed: true, attempt: 2, priorCostMicros: 10_000 });
+    // The first try is closed a second time now that the row has moved on (a retry of its own request, say). It
+    // was counted when it first closed, so nothing is added: the second review found the 10,000 counted twice here.
+    expect(await failObservation(svc, key, "typography", 1, { attempt: 1 }, { error: "TEST again", costMicros: 10_000 })).toEqual({ ok: true, data: false });
+    const once = await readObservation(svc, key, "typography", 1);
+    expect(once.ok && [once.data!.status, once.data!.attempts, once.data!.costMicros, once.data!.error]).toEqual(["pending", 2, 10_000, null]);
     // The second try is abandoned (its request died). Not yet stale: nobody takes it. Stale: the next request does.
     const t2 = OBSERVATION_LIMITS.retryAfterHours * 60 + 1;
     expect(await claimObservation(svc, key, "typography", 1, later(t2 + OBSERVATION_LIMITS.staleClaimMinutes - 1))).toMatchObject({ claimed: false, why: "busy" });
@@ -79,35 +84,72 @@ describe("a try that fails or is abandoned", () => {
     expect(await finishObservation(svc, key, "typography", 1, { attempt: 2 }, { observations: { late: true }, frames: FRAMES, model: "TEST-late", costMicros: 70_000 }, later(t2 + 30))).toEqual({ ok: true, data: false });
     const mid = await readObservation(svc, key, "typography", 1);
     expect(mid.ok && [mid.data!.status, mid.data!.attempts, mid.data!.costMicros, mid.data!.observations, mid.data!.model]).toEqual(["pending", 3, 80_000, null, null]);
-    // The same for a late try that failed.
+    // The same late try closing again, as failed this time: it has been counted, so nothing is added.
     expect(await failObservation(svc, key, "typography", 1, { attempt: 2 }, { error: "TEST late", costMicros: 9 })).toEqual({ ok: true, data: false });
     // The third finishes, and the total is every try's.
     expect(await finishObservation(svc, key, "typography", 1, { attempt: 3 }, { observations: SEEN, frames: FRAMES, model: "TEST-model", costMicros: 30_000 }, later(t2 + 40))).toEqual({ ok: true, data: true });
     const row = await readObservation(svc, key, "typography", 1);
-    // 10,000 (the first try) + 70,000 and 9 (the late second, twice) + 30,000 (the third).
-    expect(row.ok && [row.data!.status, row.data!.attempts, row.data!.costMicros, row.data!.error, row.data!.observations, row.data!.model]).toEqual(["ok", 3, 110_009, null, SEEN, "TEST-model"]);
-    // And a try that comes back after the video is done: its result is not written, its cost is counted.
-    expect(await finishObservation(svc, key, "typography", 1, { attempt: 2 }, { observations: { late: true }, frames: [], model: "TEST-late", costMicros: 1 }, later(t2 + 50))).toEqual({ ok: true, data: false });
+    // 10,000 (the first try) + 70,000 (the late second, once) + 30,000 (the third).
+    expect(row.ok && [row.data!.status, row.data!.attempts, row.data!.costMicros, row.data!.error, row.data!.observations, row.data!.model]).toEqual(["ok", 3, 110_000, null, SEEN, "TEST-model"]);
+    // Any try closing again after the video is done: nothing of the finished row changes, and nothing is added.
+    for (const attempt of [1, 2, 3]) {
+      expect(await finishObservation(svc, key, "typography", 1, { attempt }, { observations: { late: true }, frames: [], model: "TEST-late", costMicros: 1 }, later(t2 + 50))).toEqual({ ok: true, data: false });
+      expect(await failObservation(svc, key, "typography", 1, { attempt }, { error: "TEST late", costMicros: 1, model: "TEST-late" })).toEqual({ ok: true, data: false });
+    }
     const after = await readObservation(svc, key, "typography", 1);
-    expect(after.ok && [after.data!.costMicros, after.data!.observations]).toEqual([110_010, SEEN]);
+    expect(after.ok && [after.data!.status, after.data!.costMicros, after.data!.observations, after.data!.model, after.data!.error]).toEqual(["ok", 110_000, SEEN, "TEST-model", null]);
+    expect((await db.query<{ costed: number[] }>(`select costed from public.video_observations where video_key = $1 and version = 1`, [key])).rows[0].costed).toEqual([1, 2, 3]);
+  });
+
+  it("a try that was taken over and never closed is counted when it comes back, once, and a try the row never had is not", async () => {
+    const k = igKey("TESTreel0006")!;
+    await claimObservation(svc, k, "typography", 1, T0);
+    // Abandoned, taken over when stale.
+    expect(await claimObservation(svc, k, "typography", 1, later(OBSERVATION_LIMITS.staleClaimMinutes + 1))).toMatchObject({ claimed: true, attempt: 2, priorCostMicros: 0 });
+    const cost = async () => { const r = await readObservation(svc, k, "typography", 1); return r.ok ? r.data!.costMicros : null; };
+    expect(await failObservation(svc, k, "typography", 1, { attempt: 1 }, { error: "TEST late", costMicros: 4_000 })).toEqual({ ok: true, data: false });
+    expect(await cost()).toBe(4_000);
+    expect(await failObservation(svc, k, "typography", 1, { attempt: 1 }, { error: "TEST late", costMicros: 4_000 })).toEqual({ ok: true, data: false });
+    expect(await cost()).toBe(4_000);
+    // A try with a number the row has never had: nothing is known about it, so nothing is written or counted.
+    for (const attempt of [3, 9, 0, -1]) expect(await failObservation(svc, k, "typography", 1, { attempt }, { error: "TEST", costMicros: 999 }), String(attempt)).toEqual({ ok: false, error: OBSERVATION_GONE });
+    expect(await cost()).toBe(4_000);
+    const row = await readObservation(svc, k, "typography", 1);
+    expect(row.ok && [row.data!.status, row.data!.attempts]).toEqual(["pending", 2]);
   });
 
   it("a cost is never negative and never erases what earlier tries cost; two tries closing at once both count", async () => {
     const k = igKey("TESTreel0005")!;
     await claimObservation(svc, k, "typography", 1, T0);
-    await failObservation(svc, k, "typography", 1, { attempt: 1 }, { error: "TEST", costMicros: 5_000 });
-    const again = await claimObservation(svc, k, "typography", 1, later(OBSERVATION_LIMITS.retryAfterHours * 60 + 1));
-    expect(again).toMatchObject({ claimed: true, attempt: 2, priorCostMicros: 5_000 });
-    for (const odd of [-9_000, Number.NaN, -Infinity]) await finishObservation(svc, k, "typography", 1, { attempt: 1 }, { observations: SEEN, frames: [], model: "TEST", costMicros: odd }, T0);
-    const held = await readObservation(svc, k, "typography", 1);
-    expect(held.ok && held.data!.costMicros).toBe(5_000);
-    // The second try finishes while a late copy of the first reports its own cost at the same moment.
+    // The first try is abandoned and taken over; it has not closed yet.
+    const again = await claimObservation(svc, k, "typography", 1, later(OBSERVATION_LIMITS.staleClaimMinutes + 1));
+    expect(again).toMatchObject({ claimed: true, attempt: 2, priorCostMicros: 0 });
+    // The second try finishes while the first comes back late and reports its own cost at the same moment.
     await Promise.all([
       finishObservation(svc, k, "typography", 1, { attempt: 2 }, { observations: SEEN, frames: FRAMES, model: "TEST-model", costMicros: 2_000.4 }, later(400)),
       failObservation(svc, k, "typography", 1, { attempt: 1 }, { error: "TEST late", costMicros: 300 }),
     ]);
     const row = await readObservation(svc, k, "typography", 1);
-    expect(row.ok && [row.data!.status, row.data!.costMicros]).toEqual(["ok", 7_300]);
+    expect(row.ok && [row.data!.status, row.data!.costMicros, row.data!.observations]).toEqual(["ok", 2_300, SEEN]);
+
+    // A cost that is not a count of money spent adds nothing, on the try on record and on a late one, through the
+    // store and when the database's own function is handed one.
+    const n = igKey("TESTreel0007")!;
+    const cost = async () => { const r = await readObservation(svc, n, "typography", 1); return r.ok ? r.data!.costMicros : null; };
+    let at = 0;
+    for (const odd of [-9_000, Number.NaN, -Infinity]) {
+      const c = await claimObservation(svc, n, "typography", 1, later(at));
+      if (!c.claimed) throw new Error(`not claimed at ${at}`);
+      expect(await failObservation(svc, n, "typography", 1, c, { error: "TEST", costMicros: odd }), String(odd)).toEqual({ ok: true, data: true });
+      expect(await cost(), String(odd)).toBe(0);
+      at += OBSERVATION_LIMITS.retryAfterHours * 60 + 1;
+    }
+    const m = igKey("TESTreel0008")!;
+    await claimObservation(svc, m, "typography", 1, T0);
+    const direct = await db.query<{ r: string }>(`select public.socia_video_observation_close($1, 'typography', 1, 1, false, null, null, null, 'TEST', $2, null) as r`, [m, -500]);
+    expect(direct.rows[0].r).toBe("written");
+    const held = await readObservation(svc, m, "typography", 1);
+    expect(held.ok && [held.data!.status, held.data!.costMicros]).toEqual(["failed", 0]);
     // Only the server may close a try.
     for (const who of [{ role: "anon" as const }, { role: "authenticated" as const, uid: U.O }]) expect((await refused(db, who, `select public.socia_video_observation_close($1, 'typography', 1, 2, true, '{}'::jsonb, null, 'x', null, 0, now())`, [k])).refused).toBe(true);
   });
@@ -124,11 +166,20 @@ describe("a try that fails or is abandoned", () => {
     expect(await claimObservation(svc, k, "typography", 1, later(t + 100_000))).toMatchObject({ claimed: false, why: "out_of_tries" });
   });
 
-  it("an observation that is not an object, or a key or kind that is not one, writes nothing", async () => {
+  it("something that is not an observation is a failed try, with what it cost; a key or kind that is not one writes nothing", async () => {
     const k = igKey("TESTreel0004")!;
-    const c = await claimObservation(svc, k, "typography", 1, T0);
-    expect(c.claimed).toBe(true);
-    for (const bad of [null, "text", 5, [], [{ role: "caption" }]]) expect(await finishObservation(svc, k, "typography", 1, { attempt: 1 }, { observations: bad, frames: [], model: "TEST", costMicros: 0 }, T0)).toMatchObject({ ok: false });
+    let at = 0;
+    let total = 0;
+    for (const bad of [null, "text", [{ role: "caption" }]]) {
+      const c = await claimObservation(svc, k, "typography", 1, later(at));
+      if (!c.claimed) throw new Error(`not claimed at ${at}`);
+      // The second review found the row left pending with a cost of 0 here, though the call was paid for.
+      expect(await finishObservation(svc, k, "typography", 1, c, { observations: bad, frames: [], model: "TEST-model", costMicros: 7_000 }, later(at))).toEqual({ ok: false, error: NOT_AN_OBSERVATION });
+      total += 7_000;
+      const row = await readObservation(svc, k, "typography", 1);
+      expect(row.ok && [row.data!.status, row.data!.costMicros, row.data!.observations, row.data!.error, row.data!.model]).toEqual(["failed", total, null, NOT_AN_OBSERVATION, "TEST-model"]);
+      at += OBSERVATION_LIMITS.retryAfterHours * 60 + 1;
+    }
     expect(await claimObservation(svc, "upload:whatever", "typography", 1, T0)).toMatchObject({ claimed: false, why: "error" });
     expect(await claimObservation(svc, k, "vibes" as never, 1, T0)).toMatchObject({ claimed: false, why: "error" });
     expect(await claimObservation(svc, k, "typography", 0, T0)).toMatchObject({ claimed: false, why: "error" });
@@ -150,7 +201,7 @@ describe("a customer's file is theirs; a public post is nobody's", () => {
 
   it("the table holds nothing about a brand, a public post's row has no owner, and a file's row names the customer its key names", async () => {
     const cols = (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'video_observations' order by column_name`)).rows.map((r) => r.column_name);
-    expect(cols).toEqual(["attempts", "claimed_at", "cost_micros", "error", "frames", "kind", "model", "observations", "observed_at", "owner_id", "status", "version", "video_key"]);
+    expect(cols).toEqual(["attempts", "claimed_at", "cost_micros", "costed", "error", "frames", "kind", "model", "observations", "observed_at", "owner_id", "status", "version", "video_key"]);
     const insert = (key: string, owner: string | null) => db.query(`insert into public.video_observations (video_key, kind, version, owner_id) values ($1, 'typography', 7, $2)`, [key, owner]);
     await expect(insert("ig:TESTreel0009", U.O)).rejects.toThrow(/video_observations_whose/);
     await expect(insert(fileKey(U.O, "e".repeat(64))!, null)).rejects.toThrow(/video_observations_whose/);
@@ -191,6 +242,39 @@ describe("a customer's file that leaves their editing profiles takes what was se
     expect(await there(k)).toBe(true);
     await removeVideo(brand(U.O, W.W2), b.id);
     expect([await there(k), await there(other), await there(post)]).toEqual([false, true, true]);
+  });
+
+  it("a try that closes after its row has gone is told so: nothing is written, and its cost is on no row", async () => {
+    const fp = "a".repeat(64);
+    const k = fileKey(U.O, fp)!;
+    const v = await video(brand(U.O, W.W1), "TEST-obs-gone", fp);
+    const c = await claimObservation(svc, k, "typography", 1, T0);
+    if (!c.claimed) throw new Error("not claimed");
+    // The customer takes the video out of their profile while it is being looked at.
+    await removeVideo(brand(U.O, W.W1), v.id);
+    expect(await finishObservation(svc, k, "typography", 1, c, { observations: SEEN, frames: FRAMES, model: "TEST", costMicros: 6_000 }, later(1))).toEqual({ ok: false, error: OBSERVATION_GONE });
+    expect(await failObservation(svc, k, "typography", 1, c, { error: "TEST", costMicros: 6_000 })).toEqual({ ok: false, error: OBSERVATION_GONE });
+    expect((await db.query(`select 1 from public.video_observations where video_key = $1`, [k])).rows).toEqual([]);
+  });
+
+  it("a video's row that comes to hold another file leaves the old file's observation behind only while another of the customer's videos holds that file", async () => {
+    const [fp1, fp2] = ["b".repeat(64), "c".repeat(64)];
+    const [k1, k2, theirs] = [fileKey(U.O, fp1)!, fileKey(U.O, fp2)!, fileKey(U.A, fp1)!];
+    for (const key of [k1, k2, theirs]) { await claimObservation(svc, key, "typography", 1, T0); await finishObservation(svc, key, "typography", 1, { attempt: 1 }, { observations: SEEN, frames: FRAMES, model: "TEST", costMicros: 1 }, T0); }
+    const [a, b] = [await video(brand(U.O, W.W1), "TEST-obs-fp-1", fp1), await video(brand(U.O, W.W2), "TEST-obs-fp-2", fp1)];
+    const there = async (key: string) => { const r = await readObservation(svc, key, "typography", 1); return r.ok && r.data !== null; };
+    const setFile = (id: string, fp: string) => db.query(`update public.editing_dna_videos set fingerprint = $2 where id = $1`, [id, fp]);
+    // One of two videos with the file now holds another file: the other still holds the first.
+    await setFile(a.id, fp2);
+    expect([await there(k1), await there(k2)]).toEqual([true, true]);
+    // A change that is not to the file changes nothing.
+    await db.query(`update public.editing_dna_videos set label = 'TEST renamed' where id = $1`, [b.id]);
+    await setFile(b.id, fp1);
+    expect([await there(k1), await there(k2)]).toEqual([true, true]);
+    // The last video with the first file now holds another: what was seen in the first file goes. Another
+    // customer's row for the same file stays, and so does the row of the file both videos hold now.
+    await setFile(b.id, fp2);
+    expect([await there(k1), await there(k2), await there(theirs)]).toEqual([false, true, true]);
   });
 
   it("the file can be run again and nothing changes", async () => {

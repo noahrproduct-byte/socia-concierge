@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ffmpegPath from "ffmpeg-static";
 import type { Ran } from "@/lib/editingDna/readFile";
+import { FRAME_SIZE, imageTokens } from "./cost";
 import { STILL_LIMITS, stillArgs, takeStills, wholeJpeg, type Exec } from "./stills";
 
 const bin = (ffmpegPath as unknown as string | null) || null;
@@ -27,7 +28,7 @@ describe("taking stills, with a stand-in for the tool", () => {
       // The moment is given before the file, the tool takes nothing from the keyboard, one frame, no sound, 720 wide.
       expect(a.indexOf("-ss")).toBeLessThan(a.indexOf("-i"));
       expect(a).toEqual(stillArgs("/TEST/video.mp4", Number(a[a.indexOf("-ss") + 1])));
-      expect([a.includes("-nostdin"), a[a.indexOf("-frames:v") + 1], a.includes("-an"), a[a.indexOf("-vf") + 1], a.at(-1)]).toEqual([true, "1", true, "scale=720:-2", "pipe:1"]);
+      expect([a.includes("-nostdin"), a[a.indexOf("-frames:v") + 1], a.includes("-an"), a[a.indexOf("-vf") + 1], a.at(-1)]).toEqual([true, "1", true, "scale=w=720:h=1280:force_original_aspect_ratio=decrease:force_divisible_by=2", "pipe:1"]);
       // The first picture of the file unless the caller measured another.
       expect(a[a.indexOf("-map") + 1]).toBe("0:v:0");
     }
@@ -92,7 +93,7 @@ describe("taking stills, with the real tool", () => {
   });
   afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-  withFfmpeg("each still is one whole picture, 720 wide with the video's own shape, of the moment asked for", async () => {
+  withFfmpeg("each still is one whole picture in the video's own shape, 720 by 1280 for a 9:16 video, of the moment asked for", async () => {
     const got = await takeStills(bin!, join(dir, "two.mp4"), [0.2, 1.2, 2.8], real);
     expect(got.map((f) => f.atSec)).toEqual([0.2, 1.2, 2.8]);
     const pics = got.map((f) => Buffer.from(f.data, "base64"));
@@ -100,6 +101,27 @@ describe("taking stills, with the real tool", () => {
     // The first two are of the red half and are the same picture; the last is of the blue half and is not.
     expect(pics[0].equals(pics[1])).toBe(true);
     expect(pics[0].equals(pics[2])).toBe(false);
+  }, 60_000);
+
+  withFfmpeg("a still is never larger than the size its cost is estimated at, whatever the video's shape", async () => {
+    // The second review: 720 wide with the video's own shape made a 9:20 video's still 720 by 1600, which counts
+    // for more than the 720 by 1280 the estimate is made at. A still now fits inside that size.
+    const shapes: [string, string, [number, number]][] = [["tall.mp4", "180x400", [576, 1280]], ["wide.mp4", "320x180", [720, 406]], ["square.mp4", "200x200", [720, 720]], ["taller.mp4", "90x320", [360, 1280]]];
+    const most = imageTokens(FRAME_SIZE.width, FRAME_SIZE.height);
+    expect(most).toBe(1196);
+    for (const [name, s, want] of shapes) {
+      execFileSync(bin!, ["-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", `color=c=red:s=${s}:d=1:r=10`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", join(dir, name)]);
+      const got = await takeStills(bin!, join(dir, name), [0.5], real);
+      expect(got, name).toHaveLength(1);
+      const [w, h] = size(Buffer.from(got[0].data, "base64"))!;
+      expect([name, w, h]).toEqual([name, ...want]);
+      expect(w <= FRAME_SIZE.width && h <= FRAME_SIZE.height, name).toBe(true);
+      expect(imageTokens(w, h), name).toBeLessThanOrEqual(most);
+    }
+    // (An odd height is made even by going up one, which the even-sided box always has room for.)
+    // A caller that asks for a smaller still gets one that fits the smaller size in the same way.
+    const small = await takeStills(bin!, join(dir, "tall.mp4"), [0.5], real, { width: 360 });
+    expect(size(Buffer.from(small[0].data, "base64"))).toEqual([288, 640]);
   }, 60_000);
 
   withFfmpeg("a moment past the end of the video, and a file that is not a video, give no still and no error", async () => {

@@ -165,7 +165,7 @@ no text on screen is read, and music and voice are not told apart from other sou
 | Length; cuts a minute; average shot; first shot; pace of each third; how even the cutting is | Built, partly verified | Eight measures. Cuts are "where the picture changes sharply": a fast pan or a flash can read as a cut. Not checked against real Reels |
 | Silence share | Built, partly verified | Stored per video. No pattern is made from it yet |
 | Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called and nothing uses it (`PERSONAL-DNA.md`, "Looking at a video's frames") |
-| Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised (no burst of frames is taken) |
+| Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised: no burst of frames is taken, and nothing a model says about movement is kept |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
 | Music, voice, sound effects (14) | Partly built (parts 12a and 12b, both merged) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |

@@ -12,7 +12,7 @@ import { claudeMicros } from "@/lib/aiSpend";
 import { igKey } from "@/lib/videoObservations/keys";
 import { LOOK, LOOK_NOTES, lookAtTypography, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
 import { estimateLook, estimateStudy } from "@/lib/videoObservations/cost";
-import { readObservation } from "@/lib/videoObservations/store";
+import { OBSERVATION_GONE, readObservation } from "@/lib/videoObservations/store";
 import { TYPOGRAPHY_NOTES, typographyPrompt } from "@/lib/videoObservations/typography";
 
 let db: Db;
@@ -179,10 +179,39 @@ describe("what comes back from the model is held to what was sent", () => {
     expect(r).toEqual({ status: "failed", error: "The model could not be asked: TEST overloaded", costMicros: 0 });
   });
 
-  it("a claim about movement from frames seconds apart is not kept, though the model made it", async () => {
+  it("a claim about movement is not kept, though the model made it: not from frames seconds apart, and not from the closest two a plan can give", async () => {
     const k = igKey("TESTlook0011")!;
     const { d } = deps({ ask: async () => ({ answer: { hasText: true, elements: [{ ...caption, frames: [0, 4], animation: "pop" }] }, model: MODEL, usage: USAGE }) });
     const r = await look(d, k);
     expect(r.status === "seen" && [r.typography.elements[0].animation, r.typography.notes]).toEqual(["cannot_tell", [TYPOGRAPHY_NOTES.animation(1)]]);
+    // The second review's case: a cut every half second puts frames exactly half a second apart, and "typewriter"
+    // was kept from two of them.
+    const busy = { durationSec: 6, cutTimes: Array.from({ length: 11 }, (_, i) => (i + 1) * 0.5) };
+    const asked: number[][] = [];
+    const close = deps({ ask: async (_p, frames) => { asked.push(frames.map((f) => f.atSec)); return { answer: { hasText: true, elements: [{ ...caption, frames: frames.map((_, i) => i), animation: "typewriter", confidence: "low" }] }, model: MODEL, usage: USAGE }; } });
+    const seen = await look(close.d, igKey("TESTlook0031")!, { measurements: busy });
+    if (seen.status !== "seen") throw new Error(seen.status);
+    const gaps = asked[0].slice(1).map((t, i) => Math.round((t - asked[0][i]) * 100) / 100);
+    expect(Math.min(...gaps)).toBeLessThanOrEqual(0.5);
+    expect([seen.typography.elements[0].animation, JSON.stringify(seen.typography.elements).includes("typewriter")]).toEqual(["cannot_tell", false]);
+    const row = await readObservation(svc, igKey("TESTlook0031")!, "typography", 1);
+    expect(row.ok && JSON.stringify(row.data!.observations).includes("typewriter")).toBe(false);
+  });
+
+  it("words on screen offered as a typeface's name are not kept on the row", async () => {
+    const k = igKey("TESTlook0032")!;
+    const { d } = deps({ ask: async () => ({ answer: { hasText: true, elements: [{ ...caption, font: { category: "sans", width: "normal", name: "Joe's Pizza Grand Opening" } }] }, model: MODEL, usage: USAGE }) });
+    const r = await look(d, k);
+    expect(r.status === "seen" && [r.typography.elements[0].font.name, r.typography.notes]).toEqual([null, [TYPOGRAPHY_NOTES.nameNotEditors(1)]]);
+    const row = (await db.query<{ observations: unknown }>(`select observations from public.video_observations where video_key = $1`, [k])).rows[0];
+    expect(JSON.stringify(row.observations)).not.toMatch(/Joe|Pizza|Opening/);
+  });
+
+  it("a video whose row went while it was being looked at: said as that, with what the look cost, and not as another request taking it over", async () => {
+    const k = igKey("TESTlook0033")!;
+    const { d } = deps({ ask: async () => { await db.query(`delete from public.video_observations where video_key = $1`, [k]); return { answer: { hasText: true, elements: [caption] }, model: MODEL, usage: USAGE }; } });
+    const r = await look(d, k);
+    expect(r).toEqual({ status: "failed", error: OBSERVATION_GONE, costMicros: claudeMicros(MODEL, USAGE) });
+    expect(JSON.stringify(r)).not.toMatch(/took this video over/);
   });
 });

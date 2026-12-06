@@ -89,6 +89,44 @@ describe("what is kept under the ceiling is spread through the whole video", () 
     expect(at(p).filter((t) => t > 1800).length).toBeGreaterThanOrEqual(6);
   });
 
+  it("the later moment of an opening shot is in the opening: a long first shot is not looked at far into it and called its opening", () => {
+    // Most of the way through a short first shot, as before.
+    expect(said(planFrames({ durationSec: 12, cutTimes: [5] }, { textChanges: [] }))[1]).toBe("3 opening_hold");
+    // Never later than a long shot's first extra frame would be (the second review found an hour's single shot looked at 36 minutes in).
+    for (const [durationSec, cutTimes] of [[30, [20]], [600, [400]], [3600, []], [36_000, [20_000]]] as [number, number[]][]) {
+      const held = planFrames({ durationSec, cutTimes }, { textChanges: [], limits: { maxFrames: 60 } }).frames.filter((f) => f.why.includes("opening_hold"));
+      expect(held.map((f) => f.atSec), String(durationSec)).toEqual([FRAME_LIMITS.longShotSec]);
+    }
+  });
+
+  it("the loosest limits on the longest video are still planned at once, and the plan is the same", () => {
+    // The second review's case: ten hours, 2,000 cuts and a frame asked for every half second of every long shot
+    // is tens of thousands of moments to choose 60 from. Taking them out one at a time by looking at all of them
+    // took about nine seconds.
+    const cutTimes = Array.from({ length: 2000 }, (_, i) => (i + 1) * 17.9);
+    const limits = { longShotEverySec: FRAME_LIMIT_ENDS.longShotEverySec[0], maxFrames: FRAME_LIMIT_ENDS.maxFrames[1], minGapSec: FRAME_LIMIT_ENDS.minGapSec[0] };
+    const began = Date.now();
+    const p = planFrames({ durationSec: 36_000, cutTimes }, { textChanges: [], limits });
+    const took = Date.now() - began;
+    expect(took).toBeLessThan(2_000);
+    expect(p.frames).toHaveLength(60);
+    expect([at(p)[0], at(p).at(-1)]).toEqual([0.2, 35_999.8]);
+    // Spread through the whole ten hours: no stretch of much more than a sixtieth of it with no frame.
+    expect(widest(p, 36_000)).toBeLessThan(36_000 / 60 * 2.5);
+    expect(at(p).every((t, i) => i === 0 || t > at(p)[i - 1])).toBe(true);
+    expect(planFrames({ durationSec: 36_000, cutTimes }, { textChanges: [], limits })).toEqual(p);
+    const gone = Object.values(p.dropped).reduce((a, b) => a + (b ?? 0), 0);
+    expect(gone).toBeGreaterThan(50_000);
+    expect(p.notes).toContain(FRAME_NOTES.dropped(gone, 60));
+  });
+
+  it("among moments that would leave the same hole, the earliest goes first, so a plan is the same however it is worked out", () => {
+    // Twenty seconds with a cut every second: every shot's frame would leave the same hole, over and over.
+    const p = planFrames({ durationSec: 20, cutTimes: Array.from({ length: 19 }, (_, i) => i + 1) }, { textChanges: [], limits: { maxFrames: 8 } });
+    expect(at(p)).toEqual([0.2, 3.3, 5.3, 8.3, 12.3, 14.3, 16.3, 19.8]);
+    expect(p.dropped).toEqual({ shot: 13 });
+  });
+
   it("the same cut time given twice is one cut, and a frame is never asked for past the video's last moment", () => {
     const p = planFrames({ durationSec: 10, cutTimes: [5, 5] }, { textChanges: [] });
     expect(p.shots).toEqual({ known: 2, covered: 2 });

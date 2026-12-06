@@ -36,8 +36,15 @@ export function wholeJpeg(b: Uint8Array): boolean {
   return b.byteLength > 200 && b[0] === JPEG_START[0] && b[1] === JPEG_START[1] && b[b.byteLength - 2] === JPEG_END[0] && b[b.byteLength - 1] === JPEG_END[1];
 }
 
-/** The arguments for one still at `atSec`, `width` pixels wide with its height kept in proportion. */
+/**
+ * The arguments for one still at `atSec`: the picture in its own shape, as large as fits inside `width` pixels by
+ * the height that goes with it for a 9:16 video (720 by 1280 by default). So a still is never larger than the size
+ * the cost is estimated at (./cost.ts FRAME_SIZE), whatever the video's shape: a taller video gives a narrower
+ * still, a wider one a shorter still.
+ */
 export function stillArgs(file: string, atSec: number, width: number = FRAME_SIZE.width, picture: string = "0:v:0"): string[] {
+  const w = Math.round(width);
+  const h = Math.round((w * FRAME_SIZE.height) / FRAME_SIZE.width);
   return [
     "-hide_banner", "-nostdin", "-loglevel", "error",
     // Before the input: the tool goes straight to that moment and decodes from the nearest earlier key frame.
@@ -46,7 +53,7 @@ export function stillArgs(file: string, atSec: number, width: number = FRAME_SIZ
     // it measures and says which); a caller that measured another passes it.
     "-map", /^\d+:(v:)?\d+$/.test(picture) ? picture : "0:v:0",
     "-frames:v", "1", "-an",
-    "-vf", `scale=${Math.round(width)}:-2`,
+    "-vf", `scale=w=${w}:h=${h}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
     "-c:v", "mjpeg", "-q:v", String(STILL_LIMITS.quality), "-f", "image2pipe", "pipe:1",
   ];
 }

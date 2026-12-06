@@ -28,9 +28,11 @@ export const IMAGE_RULE = {
 export type ImageTier = "standard" | "high";
 
 /**
- * The size a frame is sent at for reading on-screen text: 720 px wide for a 9:16 video. Small text has to be
- * legible (the trend watch's 480 px is enough to name a format, not to tell a font's weight), and at this size a
- * frame is under both tiers' limits, so it is counted by the documented formula alone.
+ * The largest a frame is sent at for reading on-screen text: 720 by 1280, which is what a 9:16 video's still is.
+ * A video of any other shape gives a still that fits inside this size (./stills.ts stillArgs), so no still counts
+ * for more than this one does. Small text has to be legible (the trend watch's 480 px is enough to name a format,
+ * not to tell a font's weight), and at this size a frame is under both tiers' limits, so it is counted by the
+ * documented formula alone.
  */
 export const FRAME_SIZE = { width: 720, height: 1280 } as const;
 
