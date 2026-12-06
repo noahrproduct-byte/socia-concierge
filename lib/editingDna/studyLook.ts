@@ -39,9 +39,9 @@ import { estimateLook } from "@/lib/videoObservations/cost";
 import { OBSERVATION_KINDS, fileKey, notNow, type ObservationKind } from "@/lib/videoObservations/keys";
 import { LOOK_VERSION, lookAtVideo, lookBudget, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
 import { readObservation } from "@/lib/videoObservations/store";
-import { planFrames } from "./framePlan";
+import { planFrames, type Planned } from "./framePlan";
 import type { LookOutcome, RunDeps } from "./run";
-import type { DnaVideo, Measurements } from "./types";
+import type { DnaVideo } from "./types";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
@@ -139,7 +139,7 @@ export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now
  * The moments to take stills at for a video that was just measured, or none: the setting is off, the video has no
  * key or no frame to look at, nothing about it is still to be looked at, or a look is held back. Never throws.
  */
-export async function stillsToTake(deps: StudyLookDeps, key: string | null, measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">): Promise<number[]> {
+export async function stillsToTake(deps: StudyLookDeps, key: string | null, measurements: Planned): Promise<number[]> {
   try {
     if (!deps.on() || !key) return [];
     const plan = planFrames(measurements);
@@ -157,7 +157,7 @@ export async function stillsToTake(deps: StudyLookDeps, key: string | null, meas
  * the setting, the time left, the day's ceiling, the most one video may cost. What it really cost is added to the
  * day's total; a call sent and not answered has its estimate added instead (see the header).
  */
-export async function lookWithStills(deps: StudyLookDeps, a: { key: string | null; measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">; taken: TakenFrame[] }): Promise<LookOutcome> {
+export async function lookWithStills(deps: StudyLookDeps, a: { key: string | null; measurements: Planned; taken: TakenFrame[] }): Promise<LookOutcome> {
   const stop = await held(deps);
   if (stop) return { status: stop };
   if (!a.key) return { status: "no_key" };

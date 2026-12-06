@@ -93,8 +93,18 @@ export const measurements = z.object({
   /** "9:16", from width and height. */
   aspect: z.string().regex(/^\d{1,3}:\d{1,3}$/).optional(),
   fps: z.number().min(1).max(240).optional(),
-  /** Where the picture changes sharply, seconds from the start, ascending. */
+  /**
+   * Where one shot gives way to the next, seconds from the start, ascending: where the picture changes all at once
+   * (a cut) and, where they were looked for, where one picture is mixed into the next (a blend, below).
+   */
   cutTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
+  /**
+   * The ones among `cutTimes` that are blends (dissolves, dips through black), at their middle, with about how long
+   * each takes, in the same order (./blends.ts). Present, even when empty, only when blends were looked for and the
+   * changes of shot are kept one by one: absent never means that there are none.
+   */
+  blendTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
+  blendSec: z.array(z.number().min(0).max(10)).max(2000).optional(),
   /** Seconds of the file the cut scan covered, when it did not cover all of it. */
   cutScanSec: z.number().min(0).max(36_000).optional(),
   cuts: count.optional(),
@@ -124,6 +134,9 @@ export const measurements = z.object({
 }).strict().superRefine((m, ctx) => {
   if (m.cutTimes && m.cutTimes.some((t, i) => i > 0 && t < m.cutTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["cutTimes"], message: "Cut times are in order." });
   if (m.cutTimes && m.cuts != null && m.cuts !== m.cutTimes.length) ctx.addIssue({ code: "custom", path: ["cuts"], message: "The number of cuts is the number of cut times." });
+  if ((m.blendTimes == null) !== (m.blendSec == null) || (m.blendTimes && m.blendSec && m.blendTimes.length !== m.blendSec.length)) ctx.addIssue({ code: "custom", path: ["blendSec"], message: "Each blend has a time and a length." });
+  if (m.blendTimes && m.blendTimes.some((t, i) => i > 0 && t <= m.blendTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "Blend times are in order, each once." });
+  if (m.blendTimes && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
   if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });

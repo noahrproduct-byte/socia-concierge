@@ -53,6 +53,7 @@ import { join } from "node:path";
 import { analyzeAudio } from "@/lib/audio/features";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
+import { BLEND, findBlends } from "./blends";
 import { fingerprintBytes } from "./fingerprint";
 import { LOOK_FPS, lookFrom, loudnessFrom } from "./look";
 import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
@@ -71,6 +72,9 @@ export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_0
  */
 const timedMs = (l: Record<"fetchMs" | "extentMs" | "scanMs" | "lookMs" | "listenMs" | "loudMs", number>) => l.fetchMs + l.extentMs + l.scanMs + l.extentMs + l.lookMs + l.listenMs + l.loudMs;
 export const READ_MAX_MS = timedMs(READ_LIMITS);
+
+/** The pass that looks for dissolves (./blends.ts): not begun with less than this left of the scan's time, and never at fewer frames a second than this. */
+export const BLEND_PASS = { minMs: 3_000, minFps: 8 } as const;
 
 /**
  * Stills, where a caller asks for some (ReadDeps.stills): taken last, in whatever is left of the read's own time
@@ -105,12 +109,15 @@ export const READ_NOTES = {
   lookNoFrames: "The pass that measures the picture's brightness and colour gave no frame it could read, so neither was measured.",
   lookShort: "The frames measured for brightness and colour stop too far short of the end of the picture, so neither was measured.",
   lookHdr: "This file's picture is HDR, whose brightness and colour SOCIA does not measure.",
+  blendsTooLong: (sec: number) => `Dissolves are looked for only in videos of up to ${sec} seconds and this one is longer, so only cuts were found.`,
+  blendsNoTime: "The scan of the picture left too little time to look for dissolves, so only cuts were found.",
+  blendsNotRead: "The pass that looks for dissolves did not finish or did not reach the end of the picture, so only cuts were found.",
   loudNotRead: "How loud the sound is could not be measured.",
   noLoudness: "No loudness was measured: the sound is shorter than the 0.4 seconds a loudness measurement works on, or nothing in it is loud enough.",
 } as const;
 
 /** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
-export const READER_VERSION = 2;
+export const READER_VERSION = 3;
 
 export type FileReading = {
   /** As ./measure.ts wholeReading says of the measurements: completed, or partial when the cuts or the silence are missing or cover only part of the video. */
@@ -264,7 +271,16 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
 
     // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure
     // instead of being skipped over.
+    // Timed with a clock that only goes forward, so a correction of the wall clock during the scan cannot make the
+    // scan look shorter than it was (a caller's own clock, where one is handed in, is used as it is).
+    const elapsed = deps.now ?? (() => performance.now());
+    const scanBegan = elapsed();
     const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-map", picture, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
+    // What the scan took, by this read's clock. A clock that stepped back, or is not a number, says nothing: then
+    // the scan is taken to have used all its time, so the pass after it is never given more than the scan had.
+    const took = elapsed() - scanBegan;
+    // In whole milliseconds, rounded up: what is left for the pass after it is then a whole number, as a time limit must be.
+    const scanTook = Number.isFinite(took) && took >= 0 ? Math.ceil(took) : L.scanMs;
     // The picture could not be decoded to the end: nothing is said about a picture SOCIA did not see whole.
     if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
 
@@ -282,6 +298,23 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
       else {
         raw.cutTimes = cutTimes(scan.err);
         raw.pictureSec = pictureSec;
+        // Dissolves: the scene filter finds a change of shot only where the picture changes all at once, so an edit
+        // that mixes its shots into one another reads as one long shot. The whole picture again, as small grey
+        // frames, looked through for stretches that are a mix of the picture before and the picture after
+        // (./blends.ts). It runs in what is left of the scan's own time, so a read takes no longer than it could
+        // before; a video too long for it, or a scan that left too little time, keeps its cuts and says so.
+        const end = pictureSec;
+        if (!(end <= BLEND.maxSec)) limitations.push(READ_NOTES.blendsTooLong(BLEND.maxSec));
+        else if (L.scanMs - scanTook < BLEND_PASS.minMs) limitations.push(READ_NOTES.blendsNoTime);
+        else {
+          const rate = Math.min(BLEND.maxFps, Math.max(BLEND_PASS.minFps, Math.round(probe.fps ?? BLEND.maxFps)));
+          const size = BLEND.width * BLEND.height;
+          const grey = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${rate},scale=${BLEND.width}:${BLEND.height},format=gray`, "-f", "rawvideo", "pipe:1"], L.scanMs - scanTook, Math.ceil((BLEND.maxSec + 2) * rate) * size + 1_000_000);
+          const frames = Math.floor(grey.out.length / size);
+          // The frames must reach the end of the picture, as everything else here must: part of a video's blends are not the video's.
+          if (grey.stopped || grey.code !== 0 || !frames || !covers(frames / rate, end)) limitations.push(READ_NOTES.blendsNotRead);
+          else raw.blends = findBlends(new Uint8Array(grey.out.buffer, grey.out.byteOffset, frames * size), { width: BLEND.width, height: BLEND.height, fps: rate, cuts: raw.cutTimes });
+        }
       }
     }
 
