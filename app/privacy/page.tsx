@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: November 17, 2026</p>
+      <p className="legal-date">Last updated: December 5, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -180,6 +180,13 @@ export default function PrivacyPage() {
           contacts.
         </li>
         <li>
+          <b>Waitlist</b>: if you join the waitlist at sociaos.com/waitlist,
+          we store your email address, when you joined, where the link you
+          followed came from (for example Instagram, when the link says so),
+          and when we sent your confirmation email. We use it only to tell you
+          when your access is ready. You don&apos;t need an account to join.
+        </li>
+        <li>
           <b>Content you create or upload</b>: captions, drafts, notes, and the
           images and videos you schedule. In Content Studio, a video you
           analyze is read in your browser, which sends sampled frames for
@@ -246,6 +253,7 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li><b>Supabase</b>: database, sign-in and file storage.</li>
+        <li><b>Resend</b>: sends the email that confirms you joined the waitlist, so it receives your email address.</li>
         <li><b>Vercel</b>: hosting, server logs, and Vercel Web Analytics, which counts page views and visitors (the page, the referring site, country, device and browser type) without cookies and without identifying you.</li>
         <li>
           <b>Anthropic (Claude)</b>: SOCIA&apos;s analysis and writing. The
@@ -382,6 +390,10 @@ export default function PrivacyPage() {
           comments are deleted when you disconnect that Instagram account;
           people who signed up on your page stay until you delete them or they
           ask you or us to remove them.
+        </li>
+        <li>
+          A waitlist email address, until the waitlist closes, or sooner if
+          you ask us to remove it.
         </li>
         <li>
           The record of a post you deleted from a platform through SOCIA (when,
