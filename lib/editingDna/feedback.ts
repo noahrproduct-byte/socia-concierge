@@ -60,8 +60,12 @@ export const FEEDBACK_THINGS: Record<FeedbackKind, Thing> = {
   caption_highlight: { what: "the captions' highlight colour", path: "captions.highlight", read: (e) => lower(e.style?.captions.highlight) },
   // Null: the caption style's own way of coming in.
   caption_animation: { what: "how the captions come in", path: "captions.animation", read: (e) => e.style?.captions.animation ?? null },
-  // Null: the cut has no words to caption, so there is nothing to show or hide.
-  captions_shown: { what: "whether captions are shown", path: null, read: (e) => (e.captions ? !e.captionsOff : null) },
+  // True: the cut has captions. False: the person switched them off, which the editor stores as no captions and
+  // `captionsOff` (lib/studioClips/edl.ts keeps exactly that through a save). Null: the cut has no words to caption
+  // and nobody switched anything, so there is nothing to show or hide. A cut that has captions is "shown" whatever
+  // else it carries: a leftover `captionsOff` beside captions (a voiceover added after they were switched off) does
+  // not make them hidden.
+  captions_shown: { what: "whether captions are shown", path: null, read: (e) => (e.captions ? true : e.captionsOff ? false : null) },
   // How each shot after the first comes in, counted by kind. A shot with none set is a hard cut. Null: one shot or none.
   transitions: {
     what: "the transitions", path: "transitions.preferred",

@@ -263,6 +263,11 @@ describe("the job picking runs up", () => {
     expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + 2 * READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
     expect([READ_MAX_MS, JOB.limitMs, JOB.marginMs, JOB.startWithinMs]).toEqual([195_000, 300_000, 30_000, 75_000]);
     expect(JOB.startWithinMs + READ_MAX_MS + JOB.marginMs).toBe(JOB.limitMs);
+    // A run is heard from after every file, so its lease has to outlast the longest one file can take, with the
+    // same margin for what a read does between its timed steps: a step added to the reader, or a limit raised,
+    // that let one file outlast the lease would let a second pick-up take a run that is still being worked on.
+    expect(RUN.leaseMs).toBeGreaterThanOrEqual(READ_MAX_MS + JOB.marginMs);
+    expect(RUN.leaseMs).toBeLessThan(JOB.limitMs);
   });
 
   it("begins no file after the time allowed, counting the time the switch and the media took, and no run after it either", async () => {

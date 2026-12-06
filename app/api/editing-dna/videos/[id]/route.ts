@@ -29,10 +29,12 @@ const mark = z.union([
 ]);
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const crossSite = refuseCrossSite(req);
-  if (crossSite) return crossSite;
+  // The gate first (lib/editingDna/routeGate.ts): to an account the feature is off for, this route does not exist,
+  // whatever else is wrong with the request.
   const who = await dnaRequest(MEMBER);
   if (!who.ok) return who.res;
+  const crossSite = refuseCrossSite(req);
+  if (crossSite) return crossSite;
   const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_marks", 240, "changing your editing style", who.ctx.ownerId);
   if (limited) return limited;
   const { id } = await params;

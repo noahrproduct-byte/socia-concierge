@@ -34,3 +34,14 @@ export function myStyleLabel(s: Pick<StyleInForce, "sheet" | "auto" | "profileGo
   if (!s.auto && s.profileGoverns) return "Your confirmed editing style";
   return "From your account";
 }
+
+/**
+ * What the panel takes from a fresh read of the style after the person saves or removes their style sheet: only
+ * what its sentence needs (whether the account's own look is in force, and which system governs). Nothing that
+ * moves a control: the direction controls stay as the save left them, as they did before Phase 3. Null when the
+ * read is not the style route's own answer (a save's answer carries no `auto`), and then nothing is taken.
+ */
+export function afterSaveRead<T>(read: { auto?: T | null; profileGoverns?: boolean } | null | undefined): { auto: T | null; profileGoverns: boolean } | null {
+  if (!read || !("auto" in read)) return null;
+  return { auto: read.auto ?? null, profileGoverns: read.profileGoverns === true };
+}

@@ -351,7 +351,9 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const stamp = new Date().toISOString();
       if (res?.ok && j?.state === "added" && j.voiceover) {
         if (j.urls) setVoiceUrls((u) => ({ ...u, ...j.urls }));
-        // The server saved it, and turned captions on so the words can be read.
+        // The server saved it, and turned captions on so the words can be read. That is SOCIA's change, not the
+        // person's: nothing in this unsaved edit is sent as changed by hand (lib/editingDna/feedbackStore.ts).
+        sociaWork();
         setEdl((e) => (e ? { ...e, voiceover: j.voiceover, voiceAuto: stamp, captions: e.captions ?? { source: "transcript" } } : e));
         setAutoVoice({ state: "added", note: null });
         return;
@@ -1583,7 +1585,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 adding={autoVoice?.state === "adding"}
                 autoNote={autoVoice?.note ?? null}
                 // The server already saved these: the cut takes them without becoming "unsaved".
-                onVoiceover={(vo) => setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; })}
+                onVoiceover={(vo) => { if (vo) sociaWork(); /* adding one switches captions on: SOCIA's change, not the person's */ setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; }); }}
                 onUrls={(urls) => setVoiceUrls((u) => ({ ...u, ...urls }))}
                 onLevel={(volume) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, volume } } : e)); setDirty(true); }}
                 onSwitch={(on) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, on } } : e)); setDirty(true); }}

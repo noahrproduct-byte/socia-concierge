@@ -1,0 +1,137 @@
+// What a person is told SOCIA's editor does to a cut whatever a range says (lib/editingDna/ownRange.ts
+// EDITOR_ACTS), held to the editor itself: each thing the sentences name is shown happening by running the editor's
+// own functions on a cut. And why no number is promised: the pacing pass has limits of its own, which are held here
+// to the pass, and the steps after it take a shot past them.
+//
+// History, because it is why this file looks the way it does: the first sentences named limits read from the
+// editing styles' tables, which the pacing pass does not use; a reviewer found them false by running the pass. The
+// second named the pass's own limits as "at most"; a second reviewer found those false for real cuts by running
+// the steps that come after the pass. The sentences now name what the editor does and say a cut can come out
+// outside the range.
+
+import { describe, expect, it } from "vitest";
+import { CUT_KINDS, shotCapSec } from "./editorLimits";
+import { EDITOR_ACTS } from "./ownRange";
+import type { ClipForEdl } from "@/lib/studioClips/edl";
+import { HOUSE_GENRE_IDS, HOUSE_PACING, applyHouseStyle, type HouseGenre } from "@/lib/studioClips/houseStyle";
+import { PACING, applyPacing } from "@/lib/studioClips/pacing";
+import { EDIT_STYLE_IDS } from "@/lib/studioClips/profiles";
+import { fillCut } from "@/lib/studioClips/reference";
+import { joinContinuous } from "@/lib/studioClips/teach";
+import type { Edl, EdlSegment } from "@/lib/studioClips/types";
+
+const LONG = 60;
+/** A clip a minute long: someone speaking without a pause the whole way (a word every half second), or nobody speaking. */
+const clip = (id: string, position: number, speech: boolean, durationSec = LONG): ClipForEdl => ({
+  id, position, durationSec, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: speech,
+  words: speech ? Array.from({ length: durationSec * 2 }, (_, i) => ({ text: "word", startMs: i * 500, endMs: i * 500 + 500, confidence: 1 })) : null,
+});
+const seg = (id: string, clipId: string, out = LONG): EdlSegment => ({ id, clipId, in: 0, out, role: "body", note: "" });
+const edl = (segments: EdlSegment[], over: Partial<Edl> = {}): Edl => ({ version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 8, max: 600 }, segments, text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [], ...over });
+const len = (s: EdlSegment) => Math.round((s.out - s.in) * 100) / 100;
+
+describe("the pacing pass has limits of its own (one step of several; no number of it is promised to a person)", () => {
+  it("the longest a shot is left: the pacing pass, run for every editing style and kind of video, with and without speech, for the opening shot and a later one", () => {
+    const seen: Record<string, Set<number>> = { silent: new Set(), speech: new Set(), openerSilent: new Set(), openerSpeech: new Set() };
+    for (const editStyle of [undefined, ...EDIT_STYLE_IDS]) {
+      for (const genre of CUT_KINDS) {
+        for (const speech of [false, true]) {
+          // Three shots, each a minute of one clip: far longer than any limit, so each comes back at its limit.
+          const clips = ["a", "b", "c"].map((id, i) => clip(id, i, speech));
+          const out = applyPacing(edl([seg("s1", "a"), seg("s2", "b"), seg("s3", "c")], { ...(editStyle ? { editStyle } : {}), ...(genre ? { genre } : {}) } as Partial<Edl>), clips).edl.segments;
+          const what = `${editStyle ?? "no style"} / ${genre ?? "no kind"} / ${speech ? "speech" : "no speech"}`;
+          expect([what, len(out[0]), len(out[1])]).toEqual([what, shotCapSec(genre, speech, true), shotCapSec(genre, speech, false)]);
+          seen[speech ? "openerSpeech" : "openerSilent"].add(len(out[0]));
+          seen[speech ? "speech" : "silent"].add(len(out[1]));
+        }
+      }
+    }
+    // Today's numbers, as the docs state them (docs/editing-knowledge/PERSONAL-DNA.md), written out so a change to
+    // the pass shows here.
+    const span = (k: string) => [Math.min(...seen[k]), Math.max(...seen[k])];
+    expect([span("silent"), span("speech"), span("openerSilent"), span("openerSpeech")]).toEqual([[5, 12], [10, 12], [5, 12], [10, 12]]);
+  });
+
+  it("the editing style changes none of them: the pass's longest lengths are its own and one allowance for two kinds of video", () => {
+    for (const genre of CUT_KINDS) for (const speech of [false, true]) {
+      const lens = [undefined, ...EDIT_STYLE_IDS].map((editStyle) => applyPacing(edl([seg("s1", "a"), seg("s2", "b")], { ...(editStyle ? { editStyle } : {}), ...(genre ? { genre } : {}) } as Partial<Edl>), [clip("a", 0, speech), clip("b", 1, speech)]).edl.segments.map(len));
+      expect(new Set(lens.map((x) => x.join("/"))).size, `${genre} ${speech}`).toBe(1);
+    }
+    expect(Object.keys(PACING.genreSilentMaxSec).sort()).toEqual(["before_after_match", "one_take_skit"]);
+  });
+
+});
+
+describe("each thing a person is told the editor does, shown happening", () => {
+  const total = (segs: EdlSegment[]) => Math.round(segs.reduce((n, x) => n + (x.out - x.in), 0) * 100) / 100;
+
+  it("it shortens shots that drag", () => {
+    const out = applyPacing(edl([seg("s1", "a"), seg("s2", "b")]), [clip("a", 0, false), clip("b", 1, false)]).edl.segments;
+    expect(out.map(len)).toEqual([5, 5]);
+  });
+
+  it("it joins pieces of one continuous take into one shot", () => {
+    const piece = (id: string, a: number, b: number): EdlSegment => ({ id, clipId: "a", in: a, out: b, role: "body", note: "" });
+    // Back to back, and with a skip too small to read as a new shot.
+    expect(joinContinuous([piece("s1", 0, 5), piece("s2", 5, 10)]).map((x) => [x.in, x.out])).toEqual([[0, 10]]);
+    expect(joinContinuous([piece("s1", 0, 5), piece("s2", 5.5, 10)])).toHaveLength(1);
+    // A real jump inside the clip, or another clip, stays a cut.
+    expect(joinContinuous([piece("s1", 0, 5), piece("s2", 8, 12)])).toHaveLength(2);
+    expect(joinContinuous([piece("s1", 0, 5), { ...piece("s2", 5, 10), clipId: "b" }])).toHaveLength(2);
+    // The house style does the same for a one-take skit whose pieces follow on, and not for one whose pieces do not
+    // (so no sentence says a one-take skit is always one shot: the second review found that false).
+    const one = clip("a", 0, false, 12);
+    expect(applyHouseStyle(edl([piece("s1", 0, 4), piece("s2", 4, 8), piece("s3", 8, 12)], { genre: "one_take_skit" } as Partial<Edl>), [one]).edl.segments.map((x) => [x.in, x.out])).toEqual([[0, 12]]);
+    expect(applyHouseStyle(edl([piece("s1", 0, 6), piece("s2", 8, 12)], { genre: "one_take_skit" } as Partial<Edl>), [one]).edl.segments).toHaveLength(2);
+  });
+
+  it("it can run a shot on or add a clip to fill out a short cut, which takes a shot past the pacing pass's own limit", () => {
+    // A first shot proposed at 9 seconds with nobody speaking: the pacing pass leaves 5.
+    const paced = applyPacing(edl([seg("s1", "a", 9), seg("s2", "b", 3)]), [clip("a", 0, false, 30), clip("b", 1, false, 30)]).edl.segments;
+    expect(paced.map(len)).toEqual([5, 3]);
+    const clips = [{ id: "a", position: 0, durationSec: 30, moments: [] }, { id: "b", position: 1, durationSec: 30, moments: [] }, { id: "c", position: 2, durationSec: 30, moments: [] }];
+    // The cut is short for a post, so it is filled: a clip that was left out is added, and shots run on into their clips.
+    const filled = fillCut(paced, clips, 18);
+    expect(filled.added).toEqual(["c"]);
+    expect(total(filled.segments)).toBeGreaterThan(total(paced));
+    // The first shot is longer than the 5 seconds the pacing pass left it. This is why no "at most" is promised.
+    expect(len(filled.segments[0])).toBeGreaterThan(shotCapSec(undefined, false, true));
+    // Nothing is filled past the length asked for.
+    expect(total(fillCut(paced, clips, 18, { maxSec: 8 }).segments)).toBeLessThanOrEqual(18);
+  });
+
+  it("a cut can also end past the pacing pass's limit by itself: it stops at the end of a word or at a pause", () => {
+    // Words of 0.7 s: the pass's 10 seconds falls inside a word, and the shot runs to that word's end.
+    const talk: ClipForEdl = { ...clip("a", 0, true), words: Array.from({ length: 80 }, (_, i) => ({ text: "word", startMs: i * 700, endMs: i * 700 + 700, confidence: 1 })) };
+    const out = applyPacing(edl([seg("s1", "a"), seg("s2", "b", 3)]), [talk, clip("b", 1, false)]).edl.segments;
+    expect(len(out[0])).toBeGreaterThan(shotCapSec(undefined, true, true));
+    expect(len(out[0])).toBeLessThan(shotCapSec(undefined, true, true) + 0.7);
+  });
+
+  it("it trims a long cut to the usual length for its kind of video when the person gave no prompt, reference or voiceover, and not when they did", () => {
+    for (const genre of HOUSE_GENRE_IDS) {
+      // Ten shots of 30 seconds from ten clips: five minutes, longer than any kind's length.
+      const ids = Array.from({ length: 10 }, (_, i) => `c${i}`);
+      const clips = ids.map((id, i) => clip(id, i, false, 30));
+      const long = edl(ids.map((id, i) => seg(`s${i}`, id, 30)), { genre } as Partial<Edl>);
+      const top = HOUSE_PACING[genre as HouseGenre].lengthSec[1];
+      const trimmed = total(applyHouseStyle(long, clips).edl.segments);
+      expect(trimmed, genre).toBeLessThanOrEqual(top + 0.05);
+      expect(trimmed, genre).toBeGreaterThan(0);
+      expect(total(applyHouseStyle(long, clips, { briefed: true }).edl.segments), `${genre} briefed`).toBe(total(long.segments));
+    }
+    // A cut with no kind is not trimmed by the house style at all.
+    const plain = edl([seg("s1", "a", 30), seg("s2", "b", 30)]);
+    expect(applyHouseStyle(plain, [clip("a", 0, false, 30), clip("b", 1, false, 30)]).edl).toBe(plain);
+  });
+
+  it("the sentences name those things, promise no number, and say what follows for the person", () => {
+    expect(EDITOR_ACTS.shots).toBe("Whatever the numbers are, the editor then shapes the cut by rules of its own: it shortens shots that drag, joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut. So a cut can come out outside these numbers.");
+    expect(EDITOR_ACTS.length).toBe("Whatever the numbers are, the editor then shapes the cut by rules of its own: it can fill out a short cut with more of your footage, and trims a long one to the usual length for its kind of video when you gave no prompt, reference or voiceover. So a cut can come out outside these numbers.");
+    for (const said of Object.values(EDITOR_ACTS)) {
+      expect(said).toMatch(/So a cut can come out outside these numbers\.$/);
+      // No number, no "at most", no "always" or "never", nothing about the editing style, no promise.
+      expect(said).not.toMatch(/\d|at most|at least|always|never|editing style|\byet\b|\bwill\b|—|–|undefined|NaN/);
+    }
+  });
+});

@@ -13,10 +13,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
-import { addRangeBody, changeRangeBody, rangeHint, readRange, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
+import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, awaitsAnswer, besideWords, callError, count, dayWords, differsWords, ownBlocksWords, patternName, progressNotRead, scopeWords, styleWords, supportWords } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -112,7 +112,67 @@ function Note({ notice, at }: { notice: Notice; at: string }) {
   return <p className={`es-notice${notice.tone === "error" ? " es-notice--error" : ""}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean }) {
+type ConflictActions = {
+  things: RangeThing[];
+  onKeep: (p: PatternView) => void;
+  onUse: (p: PatternView) => void;
+  /** Asks first, then saves the person's own numbers in place of their preference. */
+  onCustomize: (p: PatternView, min: number, max: number) => Promise<boolean>;
+};
+
+/**
+ * A finding that conflicts with a preference of the customer's own: both are shown, and the three choices
+ * (lib/editingDna/decisions.ts keepMine, adoptDiscovered, customizeOver). Nothing is replaced without the question
+ * that names what is replaced (lib/editingDna/words.ts adoptDiscoveredAsk, customizeAsk).
+ */
+function Conflict({ p, own, rejected, busy, actions }: { p: PatternView; own: NonNullable<PatternView["own"]>; rejected: boolean; busy: string | null; actions: ConflictActions }) {
+  const thing = actions.things.find((t) => t.path === p.path);
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [error, setError] = useState<RangeError>(null);
+  // "Customize" starts from what SOCIA found: the person changes the numbers they want changed.
+  const start = () => { setFrom(p.found ? String(p.found.min) : ""); setTo(p.found ? String(p.found.max) : ""); setError(null); setOpen(true); };
+  const close = () => { setOpen(false); setError(null); };
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!thing) return;
+    const read = readRange(from, to, thing);
+    if (!read.ok) { setError({ text: read.error, fields: read.fields }); return; }
+    setError(null);
+    void actions.onCustomize(p, read.min, read.max).then((saved) => { if (saved) close(); });
+  };
+  const typing = (which: RangeField, set: (v: string) => void) => (v: string) => { set(v); setError((x) => (x?.fields.includes(which) ? null : x)); };
+  const kept = p.kept?.how === "kept";
+  return (
+    <div className="es-conflict">
+      <p className="es-note">{conflictLead(own)}</p>
+      <dl className="es-facts es-facts--open">
+        <div><dt>Your preference</dt><dd>{own.standing === "rejected" ? "Not wanted: " : ""}{own.lines.join("; ") || own.name}{own.scope ? ` (${own.scope})` : ""}</dd></div>
+        <div><dt>What SOCIA found</dt><dd>{p.says}</dd></div>
+      </dl>
+      {rejected && <p className="es-answered">You said this is not your style.</p>}
+      {p.kept && <p className="es-answered">{keptWords(p.kept, own)}</p>}
+      {/* Two of theirs in the way: replacing one would be refused for the other, so it is not offered; the line says what clears it. */}
+      {own.also && <p className="es-note">{alsoWords({ name: own.name, also: own.also })}</p>}
+      <div className="es-answer">
+        {!kept && <Button size="sm" variant="secondary" busy={busy === `keep:${p.path}`} disabled={busy != null} onClick={() => actions.onKeep(p)}>{CONFLICT_CHOICES.keep}</Button>}
+        {!own.also && <Button size="sm" variant="secondary" disabled={busy != null} onClick={() => actions.onUse(p)}>{CONFLICT_CHOICES.use}</Button>}
+        {canCustomize(own) && thing && !open && <Button size="sm" variant="ghost" disabled={busy != null} onClick={start}>{CONFLICT_CHOICES.customize}</Button>}
+      </div>
+      {canCustomize(own) && thing && open && (
+        <form className="es-range" onSubmit={save} noValidate>
+          <RangeFields thing={thing} id={`es-customize-${p.path.replace(".", "-")}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
+            <Button type="submit" variant="secondary" busy={busy === `customize:${p.path}`} disabled={busy != null}>Save my numbers</Button>
+            <Button type="button" variant="ghost" disabled={busy != null} onClick={close}>Cancel</Button>
+          </RangeFields>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** The three choices where a preference of the customer's own stands in the way; set with onAnswer. */ conflict?: ConflictActions; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean }) {
   const Name = under ? "h4" : "h3";
   // An answer counts as this pattern's only while it is about the value the pattern has now (lib/editingDna/answers.ts).
   const stated = Boolean(p.answer?.matches) && p.answer?.standing === "stated";
@@ -127,14 +187,16 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
         </span>
       </div>
       <p className="es-says">{p.says}</p>
-      {onAnswer && p.usual && p.beside.length > 0 && <p className="es-note">{besideWords(p.beside, stated)}</p>}
-      {onAnswer && p.usual && (
+      {onAnswer && p.usual && besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes)) && <p className="es-note">{besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes))}</p>}
+      {onAnswer && conflict && inConflict(p) && p.own && <Conflict p={p} own={p.own} rejected={rejected} busy={busy} actions={conflict} />}
+      {onAnswer && p.usual && !(conflict && inConflict(p)) && (
         <div className="es-answer">
           {stated && <span className="es-answered">You said this is your style.</span>}
           {rejected && <span className="es-answered">You said this is not your style.</span>}
           {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when these videos were different. That answer is in your preferences; answering now replaces it.</span>}
           {/* An answer the server would refuse for a preference of the customer's own is not offered; the line says what stands in the way. */}
-          {p.own && ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
+          {p.own && ownAgrees(p.own) && <span className="es-answered">{ownAgreesWords(p.own)}</span>}
+          {p.own && !ownAgrees(p.own) && ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(p.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
           {!stated && !p.own?.blocksYes && <Button size="sm" busy={busy === `confirm:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
           {!rejected && !p.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${p.path}`} disabled={busy != null} onClick={() => onAnswer(p.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
         </div>
@@ -153,7 +215,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, under }: { p: Pa
           <dt>Videos that differ</dt>
           <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
           <dt>In the editor today</dt>
-          <dd>{supportWords(p.support, "pattern")}</dd>
+          <dd>{p.effect || supportWords(p.support, "pattern")}</dd>
         </dl>
       </details>
     </li>
@@ -204,7 +266,7 @@ function RangeFields({ thing, id, from, to, setFrom, setTo, disabled, error, chi
 }
 
 /** A range of the customer's own for one of the things SOCIA measures. The server builds the value from the thing and the two numbers. */
-function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy: string | null; notice: Notice; onAdd: (path: string, min: number, max: number) => Promise<boolean> }) {
+function AddRange({ things, beside, busy, notice, onAdd }: { things: RangeThing[]; /** For a measured thing: the brand's preferences that say the same thing another way (the view's `beside`). */ beside: Record<string, string[]>; busy: string | null; notice: Notice; onAdd: (path: string, min: number, max: number) => Promise<boolean> }) {
   const [path, setPath] = useState(things[0]?.path ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -223,7 +285,7 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
   return (
     <section className="es-section">
       <h2 className="es-h2">Add a preference of your own</h2>
-      <p className="es-lead">Set a range for one of the things SOCIA measures in a video. It is kept with your preferences below, where each one says what the editor does with it today.</p>
+      <p className="es-lead">Set a range for one of the things SOCIA measures in a video. It is kept with your preferences below. What SOCIA&apos;s editor does with it is said under the numbers, before you add it.</p>
       <form className="es-range" onSubmit={submit} noValidate>
         <Field label="What it is about" className="es-range-what">
           <Select value={path} disabled={busy != null} onChange={(e) => { setPath(e.target.value); setError(null); }}>
@@ -234,16 +296,32 @@ function AddRange({ things, busy, notice, onAdd }: { things: RangeThing[]; busy:
           <Button type="submit" variant="secondary" busy={busy === "add-range"} disabled={busy != null}>Add</Button>
         </RangeFields>
       </form>
+      {/* What the editor does with a range for the thing picked, said before it is added: keeping it is not acting on it. */}
+      <p className="es-note es-effect">{thing.effect}</p>
+      {besideWords(beside[thing.path] ?? [], false, "add") && <p className="es-note">{besideWords(beside[thing.path] ?? [], false, "add")}</p>}
       <Note notice={notice} at="add-range" />
     </section>
   );
 }
 
-function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }: { p: PreferenceView; confirmed: boolean; busy: string | null; notice: Notice; things: RangeThing[]; onRemove?: (p: PreferenceView) => void; onRange: (p: PreferenceView, min: number, max: number) => Promise<boolean> }) {
+/**
+ * One preference. What it offers and what it says about how it stands come from lib/editingDna/words.ts
+ * (rowActions, stageWords), by the staging rule (lib/editingDna/staging.ts): a preference a cut already reads is
+ * never changed or removed from here before the editing style is confirmed, unless the person says to do it now,
+ * and that is asked first with what it changes.
+ */
+function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveNow, onBack, onRange }: {
+  p: PreferenceView; confirmed: boolean; busy: string | null; notice: Notice; things: RangeThing[];
+  onRemove: (p: PreferenceView) => void; onRemoveNow: (p: PreferenceView) => void; onBack: (p: PreferenceView) => void;
+  /** `now`: the person asked for their own preference to be changed where it is, now. */
+  onRange: (p: PreferenceView, min: number, max: number, now: boolean) => Promise<boolean>;
+}) {
   // Nothing made on this page is used by a cut until the profile is confirmed; a preference from anywhere else is.
   const notUsedYet = p.madeHere && !confirmed;
+  const can = rowActions(p, confirmed);
+  const stands = stageWords(p);
   // Its two numbers can be changed only where the server would change them (the view says so) and the thing is one the form knows.
-  const thing = p.range ? things.find((t) => t.path === p.range!.path) : undefined;
+  const thing = p.range && can.changeNumbers ? things.find((t) => t.path === p.range!.path) : undefined;
   const [editing, setEditing] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -251,13 +329,13 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
   const open = () => { setFrom(String(p.range!.min)); setTo(String(p.range!.max)); setError(null); setEditing(true); };
   const close = () => { setEditing(false); setError(null); };
   const typing = (which: RangeField, set: (v: string) => void) => (v: string) => { set(v); setError((e) => (e?.fields.includes(which) ? null : e)); };
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
+  const send = (now: boolean) => {
     const read = readRange(from, to, thing!, p.range);
     if (!read.ok) { setError({ text: read.error, fields: read.fields }); return; }
     setError(null);
-    void onRange(p, read.min, read.max).then((saved) => { if (saved) setEditing(false); });
+    void onRange(p, read.min, read.max, now).then((saved) => { if (saved) setEditing(false); });
   };
+  const save = (e: React.FormEvent) => { e.preventDefault(); send(false); };
   const lines = styleWords(p.value);
   const day = useDay();
   const scope = scopeWords(p);
@@ -267,7 +345,9 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
         <h3>{p.name}</h3>
         <span className="es-item-meta">
           {thing && !editing && <Button size="sm" variant="ghost" disabled={busy != null} onClick={open}>Change the numbers<span className="s-sr"> of {p.name}</span></Button>}
-          {onRemove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove<span className="s-sr"> {p.name}</span></Button>}
+          {can.back && <Button size="sm" variant="ghost" busy={busy === `back:${p.id}`} disabled={busy != null} onClick={() => onBack(p)}>{can.back}<span className="s-sr">: {p.name}</span></Button>}
+          {can.removeNow && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemoveNow(p)}>Remove now<span className="s-sr">: {p.name}</span></Button>}
+          {can.remove && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => onRemove(p)}>Remove<span className="s-sr"> {p.name}</span></Button>}
         </span>
       </div>
       {lines.length > 0 && (
@@ -279,14 +359,19 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRange }
         <form className="es-range" onSubmit={save} noValidate>
           <RangeFields thing={thing} id={`es-range-${p.id}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
             <Button type="submit" variant="secondary" busy={busy === `range:${p.id}`} disabled={busy != null}>Save</Button>
+            {can.changeNow && <Button type="button" variant="ghost" disabled={busy != null} onClick={() => send(true)}>Save and use now</Button>}
             <Button type="button" variant="ghost" disabled={busy != null} onClick={close}>Cancel</Button>
           </RangeFields>
         </form>
       )}
       <Note notice={notice} at={`pref:${p.id}`} />
       {scope && <p className="es-note">{scope}</p>}
-      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.{notUsedYet ? " Not used until you confirm your editing style." : ""}</p>
-      {p.support.length > 0 && (
+      {stands && <p className="es-note es-stands">{stands}</p>}
+      {/* For a range: what the editor does with it, in the open on the row, not behind a fold. */}
+      {p.effect && can.editorToday && <p className="es-note es-effect">{p.effect}</p>}
+      {besideWords(p.beside, false, "kept") && <p className="es-note">{besideWords(p.beside, false, "kept")}</p>}
+      <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.</p>
+      {p.support.length > 0 && !p.effect && can.editorToday && (
         <details className="es-why">
           <summary>What the editor does with this today</summary>
           <dl className="es-facts">
@@ -363,7 +448,8 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   const [staleProgress, setStaleProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [removing, setRemoving] = useState<PreferenceView | null>(null);
+  // One thing asked before it is done: what is asked (lib/editingDna/words.ts), and what doing it is.
+  const [asking, setAsking] = useState<{ ask: Ask; key: string; run: () => Promise<boolean>; /** Called when the question is closed without an answer. */ cancel?: () => void } | null>(null);
   const [stopping, setStopping] = useState(false);
 
   const say = useCallback((tone: "ok" | "error", text: string, at: string) => setNotice({ tone, text, at }), []);
@@ -431,6 +517,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
     setBusy(null);
   };
 
+  const confirmed = Boolean(view.confirmedAt);
   const videos = new Map(view.videos.map((v) => [v.id, v]));
   const kinds = Array.from(new Set(view.videos.map((v) => v.kind?.name).filter((k): k is string => Boolean(k)))).sort();
   const studied = view.run.status !== "none";
@@ -499,7 +586,22 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
               <h2 className="s-sr">Found across this brand&apos;s videos</h2>
               <ul className="es-list">
-                {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")} />)}
+                {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")}
+                  conflict={{
+                    things,
+                    onKeep: (f) => { if (f.own) void change(`keep:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", keepMineBody(f.path, f.own!.id, shownOf({ found: f.found, own: f.own! }))), conflictSaved("keep", f.own, confirmed)); },
+                    // Replacing a preference of the customer's own is asked first, naming it (Noah, 2026-12-05: "Require explicit approval before replacing a customer-confirmed preference").
+                    onUse: (f) => { if (f.own) { const own = f.own; setAsking({ ask: adoptDiscoveredAsk(own, confirmed), key: "ask", run: () => change("ask", `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", adoptDiscoveredBody(f.path, own.id, shownOf({ found: f.found, own }))), conflictSaved("use", own, confirmed)) }); } },
+                    onCustomize: (f, min, max) => {
+                      const own = f.own;
+                      if (!own) return Promise.resolve(false);
+                      const thing = things.find((t) => t.path === f.path);
+                      const numbers = `${min} to ${max}${thing?.unit ? ` ${thing.unit}` : ""}`;
+                      const run = () => change(`customize:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", customizeBody(f.path, own.id, min, max, shownOf({ found: f.found, own }))), conflictSaved("customize", own, confirmed));
+                      return new Promise<boolean>((resolve) => setAsking({ ask: customizeAsk(own, confirmed, numbers), key: `customize:${f.path}`, run: async () => { const saved = await run(); resolve(saved); return saved; }, cancel: () => resolve(false) }));
+                    },
+                  }}
+                />)}
               </ul>
             </>
           )}
@@ -520,7 +622,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
 
         <TabPanel value="preferences" className="es-panel">
           <Note notice={notice} at="preferences" />
-          <AddRange things={things} busy={busy} notice={notice}
+          <AddRange things={things} beside={view.beside} busy={busy} notice={notice}
             onAdd={(path, min, max) => change("add-range", "add-range", () => call("/api/editing-dna/preferences", "POST", addRangeBody(path, min, max)), "Added. It is in your preferences below.")} />
           {shownPrefs.length === 0 ? (
             <Empty>This brand has no editing preferences yet. What you add above, and your answers to what SOCIA found, are kept here.</Empty>
@@ -529,8 +631,16 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <h2 className="es-h2">{g.title}</h2>
               <p className="es-lead">{g.note}</p>
               <ul className="es-list">
-                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={Boolean(view.confirmedAt)} busy={busy} notice={notice} things={things} onRemove={p.standing === "this_project_only" ? undefined : setRemoving}
-                  onRange={(pref, min, max) => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", changeRangeBody(min, max)), "Saved.")} />)}
+                {g.items.map((p) => <PreferenceRow key={p.id} p={p} confirmed={confirmed} busy={busy} notice={notice} things={things}
+                  onRemove={(pref) => setAsking({ ask: removeAsk(pref, confirmed), key: "ask", run: () => change("ask", removalSaidAt(pref), () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE"), savedWords("remove", pref, confirmed)) })}
+                  onRemoveNow={(pref) => setAsking({ ask: removeNowAsk(pref), key: "ask", run: () => change("ask", removalSaidAt(pref, true), () => call(`/api/editing-dna/preferences/${pref.id}`, "DELETE", removeNowBody()), savedWords("remove", pref, confirmed, true)) })}
+                  onBack={(pref) => void change(`back:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", keepBody()), savedWords("back", pref, confirmed))}
+                  onRange={(pref, min, max, now) => {
+                    const run = () => change(`range:${pref.id}`, `pref:${pref.id}`, () => call(`/api/editing-dna/preferences/${pref.id}`, "PATCH", changeRangeBody(min, max, now)), savedWords("range", pref, confirmed, now));
+                    if (!now) return run();
+                    // Changing a preference a cut already reads, now, is asked first with what it changes.
+                    return new Promise<boolean>((resolve) => setAsking({ ask: changeNowAsk(pref), key: `range:${pref.id}`, run: async () => { const saved = await run(); resolve(saved); return saved; }, cancel: () => resolve(false) }));
+                  }} />)}
               </ul>
             </section>
           ))}
@@ -556,16 +666,14 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
       </Tabs>
 
       <ConfirmDialog
-        open={removing != null}
-        onOpenChange={(open) => { if (!open) setRemoving(null); }}
-        title={removing ? `Remove "${removing.name}"?` : ""}
-        body={removing?.madeHere && !view.confirmedAt
-          ? "It is taken out of your editing style. Its history is kept, and you can state it again later."
-          : "It is no longer read when SOCIA makes a new cut for this brand. Its history is kept, and you can state it again later."}
-        confirmLabel="Remove"
-        danger
-        busy={busy === "remove"}
-        onConfirm={async () => { if (!removing) return; const id = removing.id; await change("remove", "preferences", () => call(`/api/editing-dna/preferences/${id}`, "DELETE"), "Removed."); setRemoving(null); }}
+        open={asking != null}
+        onOpenChange={(open) => { if (!open) { asking?.cancel?.(); setAsking(null); } }}
+        title={asking?.ask.title ?? ""}
+        body={asking?.ask.body ?? ""}
+        confirmLabel={asking?.ask.label ?? ""}
+        danger={asking?.ask.danger}
+        busy={busy === asking?.key}
+        onConfirm={async () => { if (!asking) return; await asking.run(); setAsking(null); }}
       />
       <ConfirmDialog
         open={stopping}

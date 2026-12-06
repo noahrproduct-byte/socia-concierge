@@ -3,7 +3,7 @@ import { z } from "zod";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
 import { STYLE_CATEGORIES, styleSpec, type StyleCategory } from "@/lib/editingKnowledge/style";
-import { addPreference, addRange, decidePattern } from "@/lib/editingDna/decisions";
+import { addPreference, addRange, customizeOver, decidePattern, keepMine, adoptDiscovered } from "@/lib/editingDna/decisions";
 import { preferenceView } from "@/lib/editingDna/profileView";
 import { storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
@@ -19,6 +19,14 @@ export const maxDuration = 30;
 //   { "addRange": { path, min, max } }   a range of their own for one of the
 //                                        things SOCIA measures; the value is
 //                                        built by the server (ownRange.ts)
+// and, where what SOCIA found conflicts with a preference of their own (each
+// names that preference by its id and says what was on screen: the version of
+// that preference and the two numbers found. The server refuses the choice if
+// either has changed, so an approval is for what the person was shown):
+//   { "keepMine": { path, preference, shown } }           theirs stays
+//   { "confirm": path, "replacing": id, "shown": ... }    what SOCIA found
+//                                                         takes its place
+//   { "customize": { path, replacing, min, max, shown } } their own numbers do
 // For the brand's owner and Admins on an account Personal Editing DNA is
 // switched on for (lib/editingDna/routeGate.ts). A confirmed or rejected value
 // is never taken from the request: it is worked out from the brand's videos at
@@ -26,26 +34,36 @@ export const maxDuration = 30;
 
 const MEMBER = "Only the workspace owner or an admin can change this brand's editing style.";
 const path = z.string().regex(/^[a-z]+\.[a-zA-Z]+$/).max(80);
+const id = z.string().uuid();
+const shown = z.object({ found: z.object({ min: z.number().finite(), max: z.number().finite() }).strict().nullable(), version: z.number().int().min(1) }).strict();
 const decision = z.union([
   z.object({ confirm: path }).strict(),
+  z.object({ confirm: path, replacing: id, shown }).strict(),
+  z.object({ keepMine: z.object({ path, preference: id, shown }).strict() }).strict(),
+  z.object({ customize: z.object({ path, replacing: id, min: z.unknown().optional(), max: z.unknown().optional(), shown }).strict() }).strict(),
   z.object({ reject: path }).strict(),
   z.object({ add: z.object({ category: z.enum(STYLE_CATEGORIES as [StyleCategory, ...StyleCategory[]]), name: z.string().trim().min(1).max(120), value: styleSpec }).strict() }).strict(),
   // The two numbers are checked by the rule itself, which answers a missing or odd one with a sentence for a person.
   z.object({ addRange: z.object({ path, min: z.unknown().optional(), max: z.unknown().optional() }).strict() }).strict(),
 ]);
-const BAD = "Send one decision: confirm (a style path), reject (a style path), add (a category, a name and a value), or addRange (a style path and two numbers).";
+const BAD = "Send one decision: confirm (a style path, and with it the preference it replaces where one stands in the way), reject (a style path), add (a category, a name and a value), addRange (a style path and two numbers), keepMine (a style path and your preference), or customize (a style path, the preference it replaces and two numbers).";
 
 export async function POST(req: Request) {
-  const crossSite = refuseCrossSite(req);
-  if (crossSite) return crossSite;
+  // The gate first (lib/editingDna/routeGate.ts): to an account the feature is off for, this route does not exist,
+  // whatever else is wrong with the request.
   const who = await dnaRequest(MEMBER);
   if (!who.ok) return who.res;
+  const crossSite = refuseCrossSite(req);
+  if (crossSite) return crossSite;
   const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_decisions", 120, "changing your editing style", who.ctx.ownerId);
   if (limited) return limited;
   const parsed = decision.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: BAD }, { status: 400 });
   const d = parsed.data;
-  const done = "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm")
+  const done = "keepMine" in d ? await keepMine(who.store, d.keepMine.path, d.keepMine.preference, d.keepMine.shown)
+    : "customize" in d ? await customizeOver(who.store, d.customize.path, d.customize.replacing, { min: d.customize.min, max: d.customize.max }, new Date(), d.customize.shown)
+    : "confirm" in d && "replacing" in d ? await adoptDiscovered(who.store, d.confirm, d.replacing, new Date(), d.shown)
+    : "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm")
     : "reject" in d ? await decidePattern(who.store, d.reject, "reject")
     : "addRange" in d ? await addRange(who.store, d.addRange)
     : await addPreference(who.store, d.add);

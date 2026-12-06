@@ -39,7 +39,10 @@ describe("what a save changed on a cut", () => {
     expect(one((e) => { e.style!.captions.size = "l"; })).toMatchObject([{ kind: "caption_size", path: "captions.sizeFrac", to: "l" }]);
     expect(one((e) => { e.style!.captions.highlight = "#00FF00"; })).toMatchObject([{ kind: "caption_highlight", path: "captions.highlight", to: "#00ff00" }]);
     expect(one((e) => { e.style!.captions.animation = "none"; })).toEqual([{ kind: "caption_animation", path: "captions.animation", from: null, to: "none" }]);
-    expect(one((e) => { e.captionsOff = true; })).toEqual([{ kind: "captions_shown", path: null, from: true, to: false }]);
+    // Switching captions off, as the editor stores it (components/studio/ClipBuilder.tsx toggleCaptions): no captions, and the mark that the person did it.
+    expect(one((e) => { e.captions = null; e.captionsOff = true; })).toEqual([{ kind: "captions_shown", path: null, from: true, to: false }]);
+    // A leftover mark beside captions that are on (a voiceover added after they were switched off) does not read as hidden.
+    expect(one((e) => { e.captionsOff = true; })).toEqual([]);
     expect(one((e) => { e.segments[1].transition = "fade"; })).toEqual([{ kind: "transitions", path: "transitions.preferred", from: { cut: 1 }, to: { fade: 1 } }]);
   });
 
