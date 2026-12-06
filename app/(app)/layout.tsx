@@ -10,7 +10,8 @@ import { INTRO_COOKIE, introDue } from "@/lib/intro";
 import { cookies } from "next/headers";
 import IntroGate from "@/components/intro/IntroGate";
 import RefCapture from "@/components/referrals/RefCapture";
-import { CLOSED_OUT_PATH, closedOut } from "@/lib/signups";
+import { CLOSED_OUT_PATH } from "@/lib/signups";
+import { closedOut } from "@/lib/signupsServer";
 
 // Every signed-in section shares this shell. As a layout it stays mounted
 // while the person moves between sections: the sidebar and top bar are not

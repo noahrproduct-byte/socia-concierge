@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { CLOSED_OUT_PATH, closedOut } from "@/lib/signups";
+import { CLOSED_OUT_PATH } from "@/lib/signups";
+import { closedOut } from "@/lib/signupsServer";
 import { launchDates } from "@/lib/platformLaunch";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveConnection } from "@/lib/instagramSync";

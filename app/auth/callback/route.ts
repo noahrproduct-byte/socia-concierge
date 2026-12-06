@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safeNext";
-import { closedOut, isInvitePath } from "@/lib/signups";
+import { isInvitePath } from "@/lib/signups";
+import { closedOut } from "@/lib/signupsServer";
 
 // Where Google logins, magic links, email confirmations, and password-reset
 // links land. It exchanges the one-time code for a real session, then sends

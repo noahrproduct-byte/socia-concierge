@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => null }));
 
-import { SIGNUPS_CLOSED_AT, SIGNUPS_OPEN, START_HREF, START_LABEL, closedOut, isInvitePath, madeAfterClose } from "./signups";
+import { SIGNUPS_CLOSED_AT, SIGNUPS_OPEN, START_HREF, START_LABEL, isInvitePath, madeAfterClose } from "./signups";
+import { closedOut } from "./signupsServer";
 
-/** A stand-in client whose workspace_members read returns `rows` (or an error). */
-function db(rows: unknown[] | null, error: unknown = null) {
-  const q = { select: () => q, eq: () => q, limit: async () => ({ data: rows, error }) };
-  return { from: vi.fn(() => q) } as never;
+/** A stand-in client: workspace_members returns `rows`, profiles returns `profile` (either may fail with `error`). */
+function db(rows: unknown[] | null, error: unknown = null, profile: Record<string, unknown> | null = null) {
+  const members = { select: () => members, eq: () => members, limit: async () => ({ data: rows, error }) };
+  const profiles = { select: () => profiles, eq: () => profiles, maybeSingle: async () => ({ data: profile, error }) };
+  return { from: vi.fn((t: string) => (t === "workspace_members" ? members : profiles)) } as never;
 }
 
 const before = "2026-11-01T10:00:00Z";
@@ -48,6 +50,12 @@ describe("closed sign-ups", () => {
 
   it("lets in a new account that a team invited (it is a workspace member)", async () => {
     expect(await closedOut({ id: "u3", created_at: after }, db([{ workspace_id: "w1" }]))).toBe(false);
+  });
+
+  it("lets in an account from the minutes before the deploy that already onboarded or pays", async () => {
+    expect(await closedOut({ id: "u5", created_at: after }, db([], null, { niche: "Cafe" }))).toBe(false);
+    expect(await closedOut({ id: "u6", created_at: after }, db([], null, { niche: null, subscription_status: "active" }))).toBe(false);
+    expect(await closedOut({ id: "u7", created_at: after }, db([], null, { niche: null, subscription_status: "canceled" }))).toBe(true);
   });
 
   it("turns a new account away when membership can't be read", async () => {
