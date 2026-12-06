@@ -188,8 +188,11 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
       </div>
       <p className="es-says">{p.says}</p>
       {/* How far SOCIA's editor would carry it out if it were their style (lib/editingDna/supportLevel.ts): a plain label
-          and one short sentence, in the open beside the answer it is about. The fuller account stays under the fold. */}
-      {onAnswer && p.usual && <p className="es-note es-level-line"><span className="es-level">{p.level.label}.</span> {p.level.says}</p>}
+          and one short sentence, in the open beside the answer it is about, and only while that answer is open: not
+          once they have said yes (the preference's own row says its level) and not where a preference of their own
+          stands in the way. The fuller account stays under the fold, without a label: a finding is in use nowhere, so
+          nothing there may read as if it were. */}
+      {onAnswer && p.usual && !stated && !p.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{p.level.label}.</span> {p.level.says}</p>}
       {onAnswer && p.usual && besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes)) && <p className="es-note">{besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes))}</p>}
       {onAnswer && conflict && inConflict(p) && p.own && <Conflict p={p} own={p.own} rejected={rejected} busy={busy} actions={conflict} />}
       {onAnswer && p.usual && !(conflict && inConflict(p)) && (
@@ -218,7 +221,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
           <dt>Videos that differ</dt>
           <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
           <dt>In the editor today</dt>
-          <dd>{!(onAnswer && p.usual) && <><span className="es-level">{p.level.label}.</span>{" "}</>}{p.effect || supportWords(p.support, "pattern")}</dd>
+          <dd>{p.effect || supportWords(p.support, "pattern")}</dd>
         </dl>
       </details>
     </li>

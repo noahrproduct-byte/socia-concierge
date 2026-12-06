@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ANGLES, BACKGROUNDS, COLOR_VERSION, COMPOSITION_VERSION, CONTRASTS, EFFECTS, FRAMINGS, GRADES, GRAPHICS, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TECHNIQUES_VERSION, TEMPERATURES,
-  VISUAL_ASK, VISUAL_NOTES, colorAnswer, colorFrom, compositionFrom, framedFrame, techniquesFrom, treatedFrame, unreadable,
+  VISUAL_ASK, VISUAL_NOTES, colorAnswer, colorFrom, compositionFrom, framedFrame, techniquesFrom, treatedFrame, nothingKept, unreadable,
 } from "./visual";
 
 const FRAMES = [{ atSec: 0.2 }, { atSec: 2 }, { atSec: 4.5 }, { atSec: 9.8 }];
@@ -42,7 +42,13 @@ describe("how the frames are composed", () => {
       expect([JSON.stringify(a)?.slice(0, 50), c.frames, c.notes, unreadable(c)]).toEqual([JSON.stringify(a)?.slice(0, 50), [], [VISUAL_NOTES.unreadable], true]);
     }
     expect(compositionFrom({ frames: [framed(0)] }, [])).toMatchObject({ frames: [], notes: [VISUAL_NOTES.noFrames] });
-    expect(unreadable(compositionFrom({ frames: [] }, FRAMES))).toBe(false);
+    // An answer in the right shape that describes none of the frames sent saw nothing: a failed try, not a finished look.
+    expect(compositionFrom({ frames: [] }, FRAMES)).toMatchObject({ frames: [], notes: [VISUAL_NOTES.none] });
+    const past = compositionFrom({ frames: [framed(50), framed(51)] }, FRAMES);
+    expect([past.frames, past.notes, unreadable(past), nothingKept(past)]).toEqual([[], [VISUAL_NOTES.none, VISUAL_NOTES.frameNotSent(2)], true, VISUAL_NOTES.none]);
+    expect(nothingKept(techniquesFrom({ frames: [] }, FRAMES))).toBe(VISUAL_NOTES.none);
+    // One frame described is something seen.
+    expect(nothingKept(compositionFrom({ frames: [framed(0)] }, FRAMES))).toBeNull();
   });
 });
 

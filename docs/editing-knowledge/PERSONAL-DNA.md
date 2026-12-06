@@ -683,10 +683,13 @@ knowledge block (`contextBlock.ts`) and is left out when the block is full; with
 was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
 the first priority, and a value in it reads as something to follow. So the line itself carries the fact
 (`contextBlock.ts` `cannotText`): a part the editor has no means for is named after "kept, not for this edit
-(SOCIA's editor cannot do it)" and its value is not written anywhere in the block. A preference with one part the
-editor can set and one it cannot gives the first as a value and only names the second. The value stays whole in
-the profile and in the package's record of what was weighed. So the sentence holds on every cut: the editor
-cannot do it, it does not change a video today, and it is kept for when the editor can.
+(SOCIA's editor cannot do it)" and its value is not written in that line or in any line that asks for it. A
+preference with one part the editor can set and one it cannot gives the first as a value and only names the
+second. The value stays whole in the profile and in the package's record of what was weighed. So the sentence
+holds on every cut: the editor cannot do it, it does not change a video today, and it is kept for when the editor
+can. A rejection at such a path is another line ("Avoid: ..."), which does name the value: the model is told to
+stay away from something the editor cannot do anyway, and the rejection's own sentence says only that saying no
+to it does not change a video today.
 
 Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
 SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be
@@ -722,9 +725,12 @@ ranges of the measured things, which are all at `guidance`. A finding or a range
 cannot be made from the screen today, because no finding and no measured range sits at such a path.
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
-sentence: on each finding that can be answered (in the open, beside the answer; the fuller account of what the
-editor does stays under "Why SOCIA says this"), on each preference's row, and before a range is added. No pill,
-colour or icon: it is a fact about the editor, not a score. Looked at in a browser on made-up data, at desktop
+sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
+has said yes or where a preference of their own stands in the way; the fuller account of what the editor does
+stays under "Why SOCIA says this", with no label, because a finding is in use nowhere and a pattern of one kind
+of video cannot be answered at all), on each preference's row, and before a range is added. No pill, colour or
+icon: it is a fact about the editor, not a score. A preference that holds only words and no style value shows no
+level yet. Looked at in a browser on made-up data, at desktop
 and phone width, with a preference at each of the four levels.
 
 ## Patterns in a brand's own videos
@@ -1963,7 +1969,8 @@ the text on screen, a look can now keep, each as its own row of the store with i
 
 Every value is one of a fixed list, a colour or a number; "cannot tell" is in every list. A description of a
 frame that was not sent is left out, and the row notes that it was; a frame is kept once (its first
-description); and an answer that is not in the shape asked for keeps nothing. Nothing here says how the picture
+description); and an answer that is not in the shape asked for, or that describes none of the frames that were
+sent, keeps nothing and is a failed try to be asked again, not a finished look. Nothing here says how the picture
 moves: stills cannot show it.
 
 **One call for every kind a video still needs** (`lib/videoObservations/look.ts` `lookAtVideo`). The frames are
@@ -2015,14 +2022,19 @@ It looks at 3 videos of a brand in one call, so a brand of 20 videos takes about
 server only for the length of the step and its folder is removed whatever happens. What a look cost is added to
 the day's total for automatic jobs; nothing is counted against a customer.
 
-What is written when a file cannot be had: a failed try on each kind the video needed, at no cost, so the file
-is not fetched again at every call. It waits like any failed try and is given up on after as many tries. That is
-for a file that is gone, is no longer the file that was read, or gave no still. Media that could not be loaded,
-or an Instagram account that is not connected, says nothing about any file: nothing is written and the brand is
-left for another call.
+What is written when a file cannot be had: a failed try, at no cost, on each kind that was about to be asked,
+so the file is not fetched again at every call. It waits like any failed try (six hours) and is given up on after
+three. That is for a post the brand's media no longer lists, a file that could not be fetched, one that is no
+longer the file that was read, and one that gave no still. Three things are not the file's and write nothing:
+media that could not be loaded and an Instagram account that is not connected (the brand is left for another
+call), and a fault of this server, such as no tool to read video or a fetch so slow that no still could be tried
+(the pass stops for every brand).
 
 Limits of this pass, as built:
 
+- SOCIA holds an account's newest 50 posts. A video that was read and has since dropped out of them cannot be
+  fetched again, so after three tries it is given up on, though the post still exists. For a brand that posts
+  often, that will be most of its older videos, until SOCIA can fetch a post's file by the post itself;
 - a kind that was given up on is not tried again, even for a video a person names (`only`): nothing resets the
   count of tries yet;
 - nothing in the product calls it for a person yet; only the job does;

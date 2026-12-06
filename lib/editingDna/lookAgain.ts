@@ -24,10 +24,16 @@
 //   - it looks, once, for every kind still needed, under every guard of the
 //     study's look (./studyLook.ts: the setting, the day's ceiling, the time
 //     left, the most one video may cost).
-// A video whose file cannot be had (gone, changed, not fetched) has that
-// written as a failed try on each kind it needed, at no cost, so it is not
-// fetched again at every call: it waits like any failed try and is given up
-// on after as many tries.
+// A video whose file cannot be had has that written as a failed try, at no
+// cost, on each kind that was about to be asked, so it is not fetched again at
+// every call: it waits like any failed try and is given up on after as many
+// tries. That is for: a post the brand's media no longer lists (SOCIA holds an
+// account's newest posts only, so an older video drops out of reach), a file
+// that could not be fetched, one that is no longer the file that was read, and
+// one that gave no still. Three things are NOT the file's and write nothing:
+// media that could not be loaded, an account that is not connected, and a
+// fault of this server (no tool to read video, or no time left after a slow
+// fetch); the last stops the pass for every brand.
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
@@ -39,7 +45,8 @@ import { measuredVideos } from "./patterns";
 import { STILLS_AGAIN_MAX_MS, type StillsAgain } from "./readFile";
 import type { NoFile } from "./run";
 import { listVideos } from "./store";
-import { STUDY_LOOK, lookWithStills, stillsToTake, type StudyLookDeps } from "./studyLook";
+import { planFrames } from "./framePlan";
+import { STUDY_LOOK, lookWithStills, openKinds, type StudyLookDeps } from "./studyLook";
 import type { DnaVideo } from "./types";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
@@ -55,11 +62,12 @@ export const LOOK_AGAIN = {
 } as const;
 
 export const LOOK_AGAIN_NOTES = {
-  noFile: "The video's file is not held where the brand's media says it should be, so it could not be looked at.",
+  noFile: "This post is not among the ones SOCIA can fetch for the brand now (it holds an account's newest posts only), so its file could not be had for a look.",
   stills: (detail: string) => `The video's file could not be had for a look: ${detail}`,
   noStill: "No still could be taken from the video's file, so it could not be looked at.",
   notConnected: "The brand's Instagram is not connected, so where its videos' files are cannot be told now. Nothing was written about them.",
   noMedia: (detail: string) => `Where the brand's videos' files are could not be told now: ${detail} Nothing was written about them.`,
+  server: (detail: string) => `This server could not take stills now: ${detail} Nothing was written about the video.`,
 } as const;
 
 export type LookAgainDeps = {
@@ -83,7 +91,7 @@ export type LookAgainResult = {
   /** How many of the brand's videos still needed a look when the call began. */
   needed: number;
   /** Why the call stopped before the videos ran out, where it did. */
-  stopped?: "off" | "no_time" | "job_budget" | "enough" | "no_media";
+  stopped?: "off" | "no_time" | "job_budget" | "enough" | "no_media" | "server";
 };
 
 /**
@@ -118,11 +126,13 @@ export async function lookAtReadVideos(ctx: BrandCtx, deps: LookAgainDeps, opts:
     if (!look.on()) { stopped = "off"; break; }
     if (look.leftMs() < LOOK_AGAIN.needsMs) { stopped = "no_time"; break; }
     if (await look.spent().catch(() => true)) { stopped = "job_budget"; break; }
-    // The moments are chosen from the measurements on record. None: nothing is open that a look may ask about now.
-    const times = await stillsToTake(look, c.key, c.measurements);
-    if (!times.length) continue;
-    /** The file could not be had: written on each kind that was needed, so the next call does not fetch it again. */
-    const unavailable = async (status: string, note: string) => { await markFailed(look, c.key, c.kinds, note); looked.push({ video: c.video.id, status, note }); };
+    // The moments are chosen from the measurements on record, and the kinds are the ones a look would ask about
+    // now (those that fit under the most one video may cost). None: nothing is open that a look may ask about now.
+    const times = planFrames(c.measurements).frames.map((f) => f.atSec);
+    const asking = times.length ? await openKinds(look, c.key, times.length).catch(() => []) : [];
+    if (!asking.length) continue;
+    /** The file could not be had: written on each kind that was about to be asked, so the next call does not fetch it again. */
+    const unavailable = async (status: string, note: string) => { await markFailed(look, c.key, asking, note); looked.push({ video: c.video.id, status, note }); };
     let url: string | null = null;
     let untold: string | null = null;
     try {
@@ -134,6 +144,8 @@ export async function lookAtReadVideos(ctx: BrandCtx, deps: LookAgainDeps, opts:
     if (!url) { await unavailable("no_file", LOOK_AGAIN_NOTES.noFile); continue; }
     let stills: StillsAgain;
     try { stills = await deps.stills(url, { fingerprint: c.video.fingerprint!, times }); } catch (e) { stills = { ok: false, reason: "read_failed", detail: (e as Error)?.message ?? String(e), cost: {} }; }
+    // This server's fault, not the file's: nothing is written, and no other video is tried in this call.
+    if (!stills.ok && (stills.reason === "no_ffmpeg" || stills.reason === "no_time")) { looked.push({ video: c.video.id, status: `stills:${stills.reason}`, note: LOOK_AGAIN_NOTES.server(stills.detail) }); stopped = "server"; break; }
     if (!stills.ok) { await unavailable(`stills:${stills.reason}`, LOOK_AGAIN_NOTES.stills(stills.detail)); continue; }
     if (!stills.taken.length) { await unavailable("no_stills", LOOK_AGAIN_NOTES.noStill); continue; }
     let seen: Awaited<ReturnType<typeof lookWithStills>>;

@@ -128,6 +128,14 @@ describe("every path the profile can hold, at its level, against what a cut does
     expect(personalizeEdl(cut(), pkg).changes.map((c) => c.path)).toEqual(["typography.font"]);
   });
 
+  it("a name with a line break in it changes nothing: the value of a part the editor cannot do is still not given", async () => {
+    const odd = pref(WS_A, { ...stated, category: "typography", name: "TEST two\nlines", value: RULE_VALUES["typography.font"].value });
+    const value = { typography: { position: marker("typography.position") } } as unknown as StyleSpec;
+    const block = contextBlock(await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [{ ...odd, value }] }))).text;
+    expect(block).toContain(`(explicit, confirmed): ${CANNOT_LEAD}: typography.position [`);
+    expect(block).not.toContain(marker("typography.position"));
+  });
+
   it("a partly supported path's sentence names the part that is set", () => {
     for (const [path, part] of Object.entries(RULE_SETS_ONLY)) expect(pathLevel(path, "stated").says).toContain(part);
     expect(pathLevel("captions.highlight", "stated").says).toContain(INSIDE_SUPPORTED_PART.caption_word_highlight!);

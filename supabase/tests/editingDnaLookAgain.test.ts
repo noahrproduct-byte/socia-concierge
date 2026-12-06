@@ -209,6 +209,34 @@ describe("a file that cannot be had", () => {
   });
 });
 
+describe("what is not the file's fault is not written against it", () => {
+  it("a server with no tool to read video, or a fetch so slow that no still could be tried: nothing is written, no other video is tried, and the pass stops for every brand", async () => {
+    const b = await studied(U.B, 3, "TEST-lq");
+    for (const [reason, detail] of [["no_ffmpeg", "The tool that reads video files is not available here."], ["no_time", "Fetching and opening the file used up the time there was, so no still was tried."]] as const) {
+      const A = again(3, "TEST-lq", { stills: async () => ({ ok: false, reason, detail, cost: {} }) });
+      const r = await run(b, A.deps);
+      expect(r).toEqual({ looked: [{ video: r.looked[0].video, status: `stills:${reason}`, note: LOOK_AGAIN_NOTES.server(detail) }], needed: 3, stopped: "server" });
+      expect([A.stills.mock.calls.length, A.ask.mock.calls.length]).toEqual([1, 0]);
+    }
+    expect(await kept(U.B, "TEST-lq", 3)).toEqual({ "TEST-lq00": [], "TEST-lq01": [], "TEST-lq02": [] });
+    // In the job: the brands after it are not opened.
+    await studied(U.B, 1, "TEST-lr");
+    const A = again(3, "TEST-lq", { stills: async () => ({ ok: false, reason: "no_ffmpeg", detail: "TEST no tool.", cost: {} }) });
+    const deps: JobDeps = { svc, enabled: async () => true, instagram: async () => ({ media: [...media(3, "TEST-lq"), ...media(1, "TEST-lr")], collectedAt: null }), read, now: () => at(3_600_000), lookAgain: ({ leftMs }) => ({ look: { ...A.deps.look, leftMs }, stills: A.deps.stills }) };
+    const picked = await pickUpLooks(deps, { began: at(3_600_000).getTime() });
+    expect([picked.filter((x) => x.needed).length, picked.at(-1)?.stopped, A.stills.mock.calls.length]).toEqual([1, "server", 1]);
+  });
+
+  it("a failed try is written only on the kinds that were about to be asked, not on ones the cost ceiling was leaving for another time", async () => {
+    const b = await studied(U.B, 1, "TEST-ls");
+    // At five cents only the text on screen fits (the study-look tests hold the sums); the file then cannot be fetched.
+    const A = again(1, "TEST-ls", { look: { maxUsd: () => 0.05 }, stills: async () => ({ ok: false, reason: "fetch_failed", detail: "The file could not be fetched (status 404).", cost: {} }) });
+    const r = await run(b, A.deps);
+    expect(r.looked.map((l) => l.status)).toEqual(["stills:fetch_failed"]);
+    expect((await kept(U.B, "TEST-ls", 1))["TEST-ls00"]).toEqual(["typography:failed:1:0"]);
+  });
+});
+
 describe("the same guards as a study's look", () => {
   it("off: nothing is read, fetched or asked; the ceiling reached, or too little time: nothing is fetched or asked and the pass says why it stopped", async () => {
     const b = await studied(U.B, 2, "TEST-lf");

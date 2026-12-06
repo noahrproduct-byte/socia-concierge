@@ -14,7 +14,7 @@ import { LOOK, LOOK_NOTES, LOOK_VERSION, lookAtTypography, lookAtVideo, lookBudg
 import { OBSERVATION_KINDS, OBSERVATION_LIMITS, type ObservationKind } from "@/lib/videoObservations/keys";
 import { VISUAL_NOTES } from "@/lib/videoObservations/visual";
 import { estimateLook, estimateStudy } from "@/lib/videoObservations/cost";
-import { OBSERVATION_GONE, readObservation } from "@/lib/videoObservations/store";
+import { OBSERVATION_GONE, claimObservation, readObservation } from "@/lib/videoObservations/store";
 import { TYPOGRAPHY_NOTES, typographyPrompt } from "@/lib/videoObservations/typography";
 
 let db: Db;
@@ -244,6 +244,59 @@ describe("one look for every kind a video still needs", () => {
   };
   const rows = async (key: string) => (await db.query<{ kind: string; version: number; status: string; cost_micros: string; attempts: number }>(`select kind, version, status, cost_micros, attempts from public.video_observations where video_key = $1 order by kind`, [key])).rows.map((r) => ({ ...r, cost_micros: Number(r.cost_micros) }));
   const every = (d: LookDeps, key: string, over: object = {}) => lookAtVideo(d, { key, measurements: VIDEO, textChanges: [], maxUsd: 0.2, kinds: ALL, ...over });
+
+  it("an answer that describes none of the frames sent is a failed try for that kind, to be asked again, and the others are kept", async () => {
+    const k = igKey("TESTmany0101")!;
+    // Composition in the right shape with nothing in it; techniques numbering frames that were never sent.
+    const m = model({ composition: { frames: [] }, techniques: { frames: [50, 51].map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) } });
+    const r = await every({ ...deps().d, ask: m.ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    expect(Object.fromEntries(Object.entries(r.kinds).map(([kind, v]) => [kind, v.status === "failed" ? v.error : v.status]))).toEqual({ typography: "seen", composition: VISUAL_NOTES.none, techniques: VISUAL_NOTES.none, color: "seen" });
+    expect((await rows(k)).map((x) => [x.kind, x.status, x.attempts])).toEqual([["color", "ok", 1], ["composition", "failed", 1], ["techniques", "failed", 1], ["typography", "ok", 1]]);
+    expect((await rows(k)).reduce((n, x) => n + x.cost_micros, 0)).toBe(claudeMicros(MODEL, USAGE));
+    // After the wait, only those two are asked again.
+    const again = model();
+    const r2 = await every({ ...deps().d, ask: again.ask, now: () => later(OBSERVATION_LIMITS.retryAfterHours * 60 + 1) }, k);
+    expect([r2.status === "looked" && r2.asked, again.calls.map((c) => c.kinds)]).toEqual([["composition", "techniques"], [["composition", "techniques"]]]);
+  });
+
+  it("each planned moment is sent once, whatever the stills hand back: no more frames than the estimate counted", async () => {
+    const k = igKey("TESTmany0102")!;
+    const m = model();
+    const twice = async (times: number[]) => [...times, ...times].map(still);
+    const r = await every({ ...deps().d, frames: twice, ask: m.ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    expect([m.calls[0].frames, r.frames.length, r.estimate?.frames]).toEqual([r.frames.length, r.frames.length, r.frames.length]);
+  });
+
+  it("another request takes one kind over while the model answers: that kind says so, the others are kept, and the rows' costs still add up", async () => {
+    const k = igKey("TESTmany0103")!;
+    const ODD = { input_tokens: 7001, output_tokens: 401 };
+    const inner = model({}, ODD);
+    const ask: LookDeps["ask"] = async (prompt, frames, opts) => {
+      // Long enough after the claim for it to count as abandoned: another request claims composition.
+      const other = await claimObservation(svc, k, "composition", LOOK_VERSION.composition, later(OBSERVATION_LIMITS.staleClaimMinutes + 1));
+      expect(other.claimed).toBe(true);
+      return inner.ask(prompt, frames, opts);
+    };
+    const r = await every({ ...deps().d, ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    expect(Object.fromEntries(Object.entries(r.kinds).map(([kind, v]) => [kind, v.status === "failed" ? v.error : v.status]))).toEqual({ typography: "seen", composition: LOOK_NOTES.takenOver, techniques: "seen", color: "seen" });
+    const kept = await rows(k);
+    expect(kept.map((x) => [x.kind, x.status])).toEqual([["color", "ok"], ["composition", "pending"], ["techniques", "ok"], ["typography", "ok"]]);
+    // What the first try cost is on the rows to the millionth, the taken-over kind's share included.
+    expect([kept.reduce((n, x) => n + x.cost_micros, 0), r.costMicros]).toEqual([claudeMicros(MODEL, ODD), claudeMicros(MODEL, ODD)]);
+  });
+
+  it("a failed try that could not be written says so, and is not reported as if it were on the row", async () => {
+    const k = igKey("TESTmany0104")!;
+    // The rows go while the model answers, and the answer is one that keeps nothing: the failed try has nowhere to be written.
+    const ask: LookDeps["ask"] = async () => { await db.query(`delete from public.video_observations where video_key = $1`, [k]); return { answer: "TEST not an answer", model: MODEL, usage: USAGE }; };
+    const r = await every({ ...deps().d, ask }, k, { kinds: ["composition", "color"] });
+    if (r.status !== "looked") throw new Error(r.status);
+    for (const kind of ["composition", "color"] as const) expect(r.kinds[kind]).toMatchObject({ status: "failed", error: `${VISUAL_NOTES.unreadable} ${LOOK_NOTES.notWritten}` });
+    expect(await rows(k)).toEqual([]);
+  });
 
   it("asks once about all four, keeps each as its own row at its own version, and the rows' costs add up to what the call cost", async () => {
     const k = igKey("TESTmany0001")!;

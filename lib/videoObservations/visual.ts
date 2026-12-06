@@ -124,6 +124,7 @@ export const VISUAL_NOTES = {
   frameNotSent: (n: number) => `${n} ${n === 1 ? "frame that was not sent was" : "frames that were not sent were"} left out.`,
   frameTwice: (n: number) => `${n} ${n === 1 ? "frame was" : "frames were"} described more than once; the first description of each was kept.`,
   notAll: (seen: number, sent: number) => `${seen} of the ${sent} frames sent were described.`,
+  none: "The answer described none of the frames that were sent, so nothing was kept.",
 } as const;
 
 /** The frames of an answer that were really sent, each once (the first description of it), in order, with its time. */
@@ -141,6 +142,8 @@ function keptFrames<T extends { frame: number }>(given: T[], frames: { atSec: nu
   kept.sort((a, b) => a.frame - b.frame);
   if (notSent) notes.push(VISUAL_NOTES.frameNotSent(notSent));
   if (twice) notes.push(VISUAL_NOTES.frameTwice(twice));
+  // Nothing described of what was sent: the look saw nothing, and saying so is not a finished look.
+  if (!kept.length && frames.length) return { kept, notes: [VISUAL_NOTES.none, ...notes] };
   if (kept.length < frames.length) notes.push(VISUAL_NOTES.notAll(kept.length, frames.length));
   return { kept, notes };
 }
@@ -176,8 +179,12 @@ export function colorFrom(answer: unknown, frames: { atSec: number }[]): ColorLo
   return { ...parsed.data, version: COLOR_VERSION, palette, frames: frames.length, notes: [] };
 }
 
-/** Whether what was kept is nothing at all because the answer could not be read (a failed try, to be tried again). */
-export const unreadable = (kept: { notes: string[] }): boolean => kept.notes.includes(VISUAL_NOTES.unreadable);
+/**
+ * Why what was kept is nothing at all, where it is: the answer could not be read, or it described none of the
+ * frames that were sent. Either is a failed try, to be tried again, never a finished look. Null otherwise.
+ */
+export const nothingKept = (kept: { notes: string[] }): string | null => (kept.notes.includes(VISUAL_NOTES.unreadable) ? VISUAL_NOTES.unreadable : kept.notes.includes(VISUAL_NOTES.none) ? VISUAL_NOTES.none : null);
+export const unreadable = (kept: { notes: string[] }): boolean => nothingKept(kept) !== null;
 
 // --- what is asked -------------------------------------------------------------------------------------------------
 

@@ -21,7 +21,9 @@
 //             (the decision's winner is the editor's capability, with no value), no rule sets it, and in the block
 //             the editing model reads, the preference's own line names the path as one the editor cannot do and does
 //             not give its value (contextBlock.ts cannotText). So nothing on a cut acts on the value: it is kept,
-//             and it does not change a video today. Also saved: a preference for some kinds of
+//             and it does not change a video today. (A REJECTION at such a path is told to the model as "Avoid",
+//             with its value: it is told to stay away from something the editor cannot do anyway, which changes
+//             no video either, and that is all its sentence says.) Also saved: a preference for some kinds of
 //             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
 //             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
 // Who holds a value changes its level as it changes its mark (./support.ts supportFor): a rule sets a cut only from

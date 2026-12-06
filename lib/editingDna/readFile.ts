@@ -394,8 +394,12 @@ export const STILLS_AGAIN_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + 
 
 export type StillsAgain =
   | { ok: true; taken: TakenFrame[]; asked: number; cost: Cost }
-  /** `changed`: the file at the address is not the file that was read (another fingerprint), so no still was taken. */
-  | { ok: false; reason: ReadFailure["reason"] | "changed"; detail: string; cost: Cost };
+  /**
+   * `changed`: the file at the address is not the file that was read (another fingerprint), so no still was taken.
+   * `no_time`: the fetch and the opening used up the time this has, so no still was tried: that says something
+   * about this server or the network at that moment, and nothing about the file.
+   */
+  | { ok: false; reason: ReadFailure["reason"] | "changed" | "no_time"; detail: string; cost: Cost };
 
 /**
  * Stills from a file that was already read, without measuring it again (Phase 3, workstream A: a look at a video
@@ -443,7 +447,7 @@ export async function stillsOfFile(url: string, a: { fingerprint: string; times:
     const probe = probeFrom(opened.err);
     if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
     const left = STILLS_AGAIN_MAX_MS - (now() - started);
-    if (left <= 0) return { ok: true, taken: [], asked: times.length, cost: cost() };
+    if (left <= 0) return fail("no_time", "Fetching and opening the file used up the time there was, so no still was tried.");
     const taken = await takeStills(bin, file, times, exec, { now, picture: `0:${probe.videoIndex}`, limits: { allMs: left } });
     return { ok: true, taken, asked: times.length, cost: cost() };
   } catch {

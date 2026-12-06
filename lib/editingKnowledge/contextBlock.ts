@@ -223,7 +223,8 @@ export const CANNOT_LEAD = "kept, not for this edit (SOCIA's editor cannot do it
  * own line and never cut from it. Their values are not given to the model: a value in a confirmed preference's line
  * reads as something to follow, and the separate line saying the editor cannot set it is of low priority and is
  * left out when the block is full. So what a customer is told about such a preference holds: it is kept, and it
- * does not change a video today. "" when there is none.
+ * does not change a video today. "" when there is none. (A REJECTION at such a path is another line, "Avoid: ...",
+ * which does name the value: it tells the model to stay away from something the editor cannot do anyway.)
  */
 const cannotText = (style: NonNullable<PackageItem["style"]>): string => {
   const paths = Object.entries(style).flatMap(([sec, v]) => Object.keys(v ?? {}).map((leaf) => `${sec}.${leaf}`)).filter((p) => blockedPath(p));
@@ -265,7 +266,7 @@ export type BlockShortening = { stage: "block"; section: Section; priority: numb
 export type ContextBlock = { text: string; maxChars: number; kept: { section: Section; priority: number }[]; omitted: BlockOmission[]; shortened: BlockShortening[] };
 
 /** The name, kind and confidence at the head of a preference item's text (retrieve.ts writes "<name>, <kind>, <confidence>: ..."). */
-const PREF_HEAD = /^(.*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
+const PREF_HEAD = /^([\s\S]*?), (explicit|observed|inferred|temporary|rejected), (confirmed|high|medium|low|unknown)/;
 
 /** A line built with both cuts: as chosen (`cut`) and whole. */
 const built = (f: (c: Cut) => string, forms?: string[]): Built => ({ text: f(cut), whole: f(whole), ...(forms ? { forms } : {}) });

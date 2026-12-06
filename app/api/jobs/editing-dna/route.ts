@@ -39,6 +39,8 @@ async function run(req: Request) {
       // unless EDITING_DNA_LOOK is 1 on this server (lib/editingDna/runDeps.ts gives no such pass otherwise).
       for (const l of await pickUpLooks(deps, { began })) {
         if (l.outcome === "error" || l.outcome === "no_media") console.error("[editing-dna job] look", l.brand.wsId, l.outcome, l.error);
+        // A fault of this server stops the pass for every brand: said once, with what the reader said.
+        if (l.stopped === "server") console.error("[editing-dna job] look stopped", l.brand.wsId, l.looked?.at(-1)?.note);
         for (const v of l.looked ?? []) if (v.status !== "seen" && v.status !== "already") console.error("[editing-dna job] look", l.brand.wsId, v.video, v.status, v.note ?? "");
       }
     } catch (e) {

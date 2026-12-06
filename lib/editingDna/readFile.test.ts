@@ -21,6 +21,11 @@ const bin = (ffmpegPath as unknown as string | null) || null;
 const withFfmpeg = it.skipIf(!bin);
 const URL_OK = "https://scontent.cdninstagram.com/v/TEST.mp4";
 let dir = "";
+// The reader makes its folders in the system's temp folder. These tests count them, so this run gets a temp
+// folder of its own: another run of the same tests at the same time (another copy of the repo) is not counted.
+const TEMP_BEFORE = process.env.TMPDIR;
+const OWN_TEMP = mkdtempSync(join(tmpdir(), "dna-own-temp-"));
+process.env.TMPDIR = OWN_TEMP;
 const made: Record<string, Uint8Array> = {};
 
 const serve = (body: Uint8Array | null, init: { status?: number; headers?: Record<string, string> } = {}) =>
@@ -81,7 +86,11 @@ beforeAll(() => {
   blank.fill(0, at + 8);
   made["blank.mp4"] = blank;
 }, 60_000);
-afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (TEMP_BEFORE === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TEMP_BEFORE;
+  rmSync(OWN_TEMP, { recursive: true, force: true });
+});
 
 describe("reading a video's file", () => {
   withFfmpeg("measures a real file: its length, frame, rate, cut, silence and fingerprint", async () => {
@@ -1024,7 +1033,8 @@ describe("stills from a file that was already read (stillsOfFile)", () => {
     expect(await quick.go()).toMatchObject({ ok: true, asked: 3, taken: [{ atSec: 1 }, { atSec: 2 }, { atSec: 3 }] });
     expect(quick.limits.every((ms) => ms > 0 && ms <= STILL_LIMITS.eachMs)).toBe(true);
     const slow = rig(STILLS_AGAIN_MAX_MS);
-    expect(await slow.go()).toMatchObject({ ok: true, asked: 3, taken: [] });
+    // Used up before a still could be tried: said as a lack of time, which is not the file's fault.
+    expect(await slow.go()).toMatchObject({ ok: false, reason: "no_time" });
     expect(slow.limits).toEqual([]);
     // Nearly used up: the stills that fit are taken and the rest are left.
     const tight = rig(STILLS_AGAIN_MAX_MS - 1_500);

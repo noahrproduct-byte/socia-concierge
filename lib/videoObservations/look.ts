@@ -26,7 +26,7 @@ import { estimateLook, type CostEstimate } from "./cost";
 import { notNow, type NotNow, type ObservationKind } from "./keys";
 import { claimObservation, failObservation, finishObservation, readObservation } from "./store";
 import { TYPOGRAPHY_ASK, TYPOGRAPHY_NOTES, TYPOGRAPHY_VERSION, framesLine, typographyFrom, typographyPrompt, type Typography } from "./typography";
-import { COLOR_VERSION, COMPOSITION_VERSION, TECHNIQUES_VERSION, VISUAL_ASK, VISUAL_NOTES, colorFrom, compositionFrom, techniquesFrom } from "./visual";
+import { COLOR_VERSION, COMPOSITION_VERSION, TECHNIQUES_VERSION, VISUAL_ASK, nothingKept, colorFrom, compositionFrom, techniquesFrom } from "./visual";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 export type TakenFrame = { atSec: number; media_type: "image/jpeg" | "image/png" | "image/webp"; data: string };
@@ -59,6 +59,7 @@ export const LOOK_NOTES = {
   noFrames: "No frame could be taken from this video, so nothing was looked at.",
   tooFew: (taken: number, asked: number) => `${taken} of the ${asked} frames chosen could be taken; what was seen rests on those.`,
   takenOver: "Another request took this video over while it was being looked at; what this one saw was not kept.",
+  notWritten: "(This failed try could not be written on the video's row, so its cost is not on the row either.)",
 } as const;
 
 /**
@@ -66,11 +67,12 @@ export const LOOK_NOTES = {
  * answer that could not be read, and what it adds to the estimate (the words asked, and the most its part of the
  * answer may run to). The text on screen carries the words every look sends (the frames and the general rules).
  */
-const KINDS: Record<ObservationKind, { version: number; from: (answer: unknown, frames: { atSec: number }[]) => { notes: string[] }; unreadable: string; promptTokens: number; outputTokens: number }> = {
-  typography: { version: TYPOGRAPHY_VERSION, from: typographyFrom, unreadable: TYPOGRAPHY_NOTES.unreadable, promptTokens: 800, outputTokens: LOOK.maxOutputTokens },
-  composition: { version: COMPOSITION_VERSION, from: compositionFrom, unreadable: VISUAL_NOTES.unreadable, promptTokens: 350, outputTokens: 1100 },
-  techniques: { version: TECHNIQUES_VERSION, from: techniquesFrom, unreadable: VISUAL_NOTES.unreadable, promptTokens: 350, outputTokens: 900 },
-  color: { version: COLOR_VERSION, from: colorFrom, unreadable: VISUAL_NOTES.unreadable, promptTokens: 200, outputTokens: 400 },
+/** `failed`: why what was kept of an answer is a failed try (nothing could be read, or nothing sent was described), or null. */
+const KINDS: Record<ObservationKind, { version: number; from: (answer: unknown, frames: { atSec: number }[]) => { notes: string[] }; failed: (kept: { notes: string[] }) => string | null; promptTokens: number; outputTokens: number }> = {
+  typography: { version: TYPOGRAPHY_VERSION, from: typographyFrom, failed: (k) => (k.notes.includes(TYPOGRAPHY_NOTES.unreadable) ? TYPOGRAPHY_NOTES.unreadable : null), promptTokens: 800, outputTokens: LOOK.maxOutputTokens },
+  composition: { version: COMPOSITION_VERSION, from: compositionFrom, failed: nothingKept, promptTokens: 350, outputTokens: 1100 },
+  techniques: { version: TECHNIQUES_VERSION, from: techniquesFrom, failed: nothingKept, promptTokens: 350, outputTokens: 900 },
+  color: { version: COLOR_VERSION, from: colorFrom, failed: nothingKept, promptTokens: 200, outputTokens: 400 },
 };
 /** The version of each kind's shape that a look writes today. A row at another version is another row. */
 export const LOOK_VERSION: Record<ObservationKind, number> = { typography: KINDS.typography.version, composition: KINDS.composition.version, techniques: KINDS.techniques.version, color: KINDS.color.version };
@@ -176,8 +178,8 @@ export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readon
   const failAll = async (error: string, costMicros: number, frames: PlannedFrame[] = []): Promise<VideoLook> => {
     const share = shares(costMicros, claimed.length);
     for (const [i, c] of claimed.entries()) {
-      await failObservation(deps.svc, a.key, c.kind, KINDS[c.kind].version, c.claim, { error, costMicros: share[i] }).catch(() => undefined);
-      kinds[c.kind] = { status: "failed", error, costMicros: share[i] };
+      const wrote = await written(failObservation(deps.svc, a.key, c.kind, KINDS[c.kind].version, c.claim, { error, costMicros: share[i] }));
+      kinds[c.kind] = { status: "failed", error: wrote ? error : `${error} ${LOOK_NOTES.notWritten}`, costMicros: share[i] };
     }
     return { status: "looked", kinds, asked, frames, costMicros, estimate };
   };
@@ -186,7 +188,9 @@ export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readon
   try { taken = await deps.frames(plan.frames.map((f) => f.atSec)); } catch (e) { return failAll(`The frames could not be taken: ${e instanceof Error ? e.message : "unknown error"}`, 0); }
   // A still is evidence only for the moment it was asked for.
   const planned = new Map(plan.frames.map((f) => [f.atSec, f]));
-  const used = taken.filter((t) => planned.has(t.atSec));
+  // Each planned moment once, whatever was handed back: the estimate counted one frame a moment, so no more is sent.
+  const sent = new Set<number>();
+  const used = taken.filter((t) => planned.has(t.atSec) && !sent.has(t.atSec) && Boolean(sent.add(t.atSec)));
   if (!used.length) return failAll(LOOK_NOTES.noFrames, 0);
   const frames = used.map((t) => planned.get(t.atSec)!);
 
@@ -202,9 +206,10 @@ export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readon
     // The kind's own part of the answer; an answer with no such part keeps nothing for it.
     const kept = kind.from(alone ? said.answer : parts ? parts[c.kind] : null, used);
     // An answer that was not in the shape asked for is a failed try (paid for all the same), so it can be tried again.
-    if (kept.notes.includes(kind.unreadable)) {
-      await failObservation(deps.svc, a.key, c.kind, kind.version, c.claim, { error: kind.unreadable, costMicros: share[i], model: said.model }).catch(() => undefined);
-      kinds[c.kind] = { status: "failed", error: kind.unreadable, costMicros: share[i] };
+    const why = kind.failed(kept);
+    if (why) {
+      const wrote = await written(failObservation(deps.svc, a.key, c.kind, kind.version, c.claim, { error: why, costMicros: share[i], model: said.model }));
+      kinds[c.kind] = { status: "failed", error: wrote ? why : `${why} ${LOOK_NOTES.notWritten}`, costMicros: share[i] };
       continue;
     }
     if (used.length < plan.frames.length) kept.notes.push(LOOK_NOTES.tooFew(used.length, plan.frames.length));
@@ -216,6 +221,11 @@ export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readon
     else kinds[c.kind] = { status: "seen", observation: kept, costMicros: share[i] };
   }
   return { status: "looked", kinds, asked, frames, costMicros, estimate };
+}
+
+/** Whether a failed try was written on the video's row. The store answers with a result and does not throw; either way of failing is "not written". */
+async function written(write: Promise<{ ok: boolean; data?: unknown }>): Promise<boolean> {
+  try { const r = await write; return r.ok && r.data !== false; } catch { return false; }
 }
 
 /** A cost in whole millionths split among `n`, so the parts add up to it exactly: the first takes what is left over. */

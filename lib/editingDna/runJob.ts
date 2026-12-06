@@ -161,10 +161,11 @@ export async function studiedBrands(svc: Supa, limit: number = LOOK_AGAIN.brands
     if (!n) return [];
     const { data, error } = await svc.from("editing_dna_profiles").select("workspace_id, user_id, analysis_status, analysis_finished_at")
       .in("analysis_status", ["completed", "partial"]).order("analysis_finished_at", { ascending: false }).order("workspace_id", { ascending: true }).range(Math.max(0, from), Math.max(0, from) + n - 1);
-    if (error) return [];
+    if (error) { console.error("[editing-dna] the brands whose study has ended could not be read:", error.message); return []; }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return ((data ?? []) as any[]).map((r) => ({ ownerId: String(r.user_id), wsId: String(r.workspace_id) }));
-  } catch {
+  } catch (e) {
+    console.error("[editing-dna] the brands whose study has ended could not be read:", (e as Error)?.message ?? String(e));
     return [];
   }
 }
@@ -202,8 +203,8 @@ export async function pickUpLooks(deps: JobDeps, opts: { began?: number; brands?
         if (!r.ok) { out.push({ brand, outcome: "error", error: r.error }); continue; }
         if (r.data.stopped === "no_media") { out.push({ brand, outcome: "no_media", needed: r.data.needed, error: r.data.looked.at(-1)?.note ?? "" }); continue; }
         out.push({ brand, outcome: r.data.looked.length ? "looked" : "nothing", looked: r.data.looked, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) });
-        // The day's ceiling, or the setting, stops every brand alike.
-        if (r.data.stopped === "job_budget" || r.data.stopped === "off") break pages;
+        // The day's ceiling, the setting, or a fault of this server stops every brand alike.
+        if (r.data.stopped === "job_budget" || r.data.stopped === "off" || r.data.stopped === "server") break pages;
       } catch (e) {
         out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
       }
