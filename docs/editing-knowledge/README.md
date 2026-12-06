@@ -548,6 +548,7 @@ selected tech, ref-only tech, pattern, evidence.
 | D60 | retrieve.ts:569 | filter | Audience quoted to 200 | brand fields (supporting) | nothing | supporting text shortening, documented above |
 | D61 | retrieve.ts:668-671 | filter | Footage summary 500, transcript 600, SOCIA's fuller version 600, SOCIA's guidance 600 | supporting text | nothing | supporting text shortening, documented above |
 | D62 | cut.ts `holdingBack`, with `lib/editingDna/cutAuthority.ts` `HELD_UNTIL_CONFIRMED` | load | Preferences made in My Editing Style (Personal Editing DNA), on a cut made under the existing behaviour: the customer has not confirmed the brand's editing profile | all preference kinds made there, rejections too | did not exist | counts (a count and the reason; never named). Not dropped once the profile is confirmed |
+| D63 | cut.ts `holdingBack` (marks), with `lib/editingDna/cutAuthority.ts` `SET_ASIDE` and `holdBackFor` | load | Preferences the customer set aside in My Editing Style (taken out, or replaced by a copy that is still in use), on a cut governed by the confirmed profile | any preference that stands outside the profile | did not exist | counts (a count and the reason; never named). Not dropped under the existing behaviour: there the marks are not read and the preferences are read as before |
 
 Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
 retrieval reads; ids for tests too):

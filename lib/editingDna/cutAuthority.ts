@@ -10,11 +10,11 @@
 // behaviour": the account switch off or unreadable, no server access, no
 // brand, a profile that cannot be read, a database that does not answer. With the switch off nothing of Personal Editing DNA is read at all.
 
-import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
+import { CUT_RETRIEVAL_TIMEOUT_MS, type HeldBack } from "@/lib/editingKnowledge/cut";
 import { editingKnowledgeFor, editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { styleAuthority, type StyleAuthority } from "./authority";
 import { DECISION_SOURCE } from "./decisions";
-import { getProfile } from "./store";
+import { getProfile, listSetAside } from "./store";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -40,7 +40,13 @@ export async function personalStyleFor(access: Supa | null | (() => Supa | null)
       if (!(await editingKnowledgeFor(svc, { ownerId: brand.ownerId, wsId: brand.wsId })).on) return off();
       const got = await getProfile({ client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId } });
       if (!got.ok) return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
-      return styleAuthority({ enabled: true, profile: got.data });
+      const decided = styleAuthority({ enabled: true, profile: got.data });
+      if (decided.governs !== "dna") return decided;
+      // The confirmed profile governs: what the customer set aside on the screen is part of it. If the marks cannot
+      // be read the cut is not made with a profile that is missing a part; it is made as before.
+      const marks = await listSetAside({ client: svc, ownerId: brand.ownerId, workspace: { id: brand.wsId } });
+      if (!marks.ok) return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
+      return { ...decided, setAside: marks.data.map((m) => ({ preferenceId: m.preferenceId, replacedBy: m.replacedBy })) };
     } catch {
       return { governs: "legacy", reason: AUTHORITY_UNREADABLE };
     }
@@ -76,3 +82,21 @@ export const HELD_UNTIL_CONFIRMED = {
   what: "preferences made in My Editing Style",
   reason: "the customer has not confirmed the brand's editing profile, so what they have set in My Editing Style is not used on a cut yet",
 } as const;
+
+/**
+ * What a cut governed by the confirmed profile does not read from the brand's preferences: the ones the customer
+ * set aside in My Editing Style (taken out, or replaced by another that is still in use). The other half of
+ * staging (./staging.ts): under the existing behaviour these marks change nothing and the preferences are read as
+ * they always were.
+ */
+export const SET_ASIDE = {
+  inventory: "D63",
+  what: "preferences set aside in My Editing Style",
+  reason: "the customer took them out or replaced them in My Editing Style, and has confirmed the brand's editing profile",
+} as const;
+
+/** Which preferences one cut leaves unread, from the one decision made for that cut (personalStyleFor). */
+export function holdBackFor(personal: StyleAuthority): HeldBack | null {
+  if (personal.governs !== "dna") return HELD_UNTIL_CONFIRMED;
+  return personal.setAside?.length ? { sources: [], marks: personal.setAside, ...SET_ASIDE } : null;
+}

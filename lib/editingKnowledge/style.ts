@@ -264,17 +264,21 @@ export const color = z.object({
  *   beside  the leaves that speak about the same property another way (an adjustment, a look in words). A measured
  *           range and one of those cannot be compared by any rule, so a contradiction between them is not detected.
  *           What is done instead: the person is told when they hold both (lib/editingDna/answers.ts besideMeasured),
- *           and the model is told by the gloss.
+ *           and the model is told by the gloss. (A range the customer REJECTED reaches the model as something to
+ *           avoid, with its numbers and the preference's own name and without the gloss: lib/editingKnowledge/
+ *           conflicts.ts writes that line.)
+ * The gloss names the scale and does not say "measured": a range typed by hand sits at the same place as one
+ * SOCIA measured, and the model must not read a person's wish as a measurement of their videos.
  * Loudness has no leaf beside it: `audio.musicVolume` is the level of the music alone, not of the whole sound.
  */
 const ON_A_CUT = "not checked on a cut";
 const UNCHECKED = `${ON_A_CUT} or against a grade or adjustment`;
 export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly string[] }> = {
-  "color.pictureBrightness": { gloss: `measured, 0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
-  "color.pictureContrast": { gloss: `measured, 0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
-  "color.pictureSaturation": { gloss: `measured, 0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
-  "color.pictureWarmth": { gloss: `measured, below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
-  "audio.loudnessLufs": { gloss: `measured in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
+  "color.pictureBrightness": { gloss: `0 black to 100 white; ${UNCHECKED}`, beside: ["color.brightness", "color.grade"] },
+  "color.pictureContrast": { gloss: `0 flat to 100 widest; ${UNCHECKED}`, beside: ["color.contrast", "color.grade"] },
+  "color.pictureSaturation": { gloss: `0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
+  "color.pictureWarmth": { gloss: `below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
+  "audio.loudnessLufs": { gloss: `in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
 };
 
 export const animation = z.object({

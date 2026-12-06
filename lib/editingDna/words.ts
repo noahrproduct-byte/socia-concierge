@@ -59,12 +59,19 @@ export const differsWords = (paths: string[]): string => paths.map((p) => (PATTE
  * can compare a measured range with one of those, so SOCIA does not, and says so instead of keeping both silently.
  * `answered`: the person has already said the finding is their style, so nothing is said about what saying so does.
  */
-export function besideWords(names: string[], answered = false): string {
-  if (!names.length) return "";
+export function besideWords(names: string[], answered = false, how: "answer" | "add" | "kept" = "answer", blockedYes = false): string {
+  // Under a finding the person cannot say yes to (./ownBlocksWords says why), nothing is said about what saying yes would do.
+  if (!names.length || (how === "answer" && blockedYes && !answered)) return "";
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  return `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare a measured range with ${one ? "it" : "them"}, so it does not check whether they agree. ${answered ? "" : "If you say this is your style, "}${answered ? (one ? "Both" : "All") : one ? "both" : "all"} are kept as they are.`;
+  // A finding's range was measured; one typed into the form, or held on a row whoever made it, is called what it is.
+  const range = how === "answer" ? "a measured range" : "a range of numbers";
+  const said = `This brand also has ${one ? "a preference that says" : "preferences that say"} this in other words: ${list}. SOCIA cannot compare ${range} with ${one ? "it" : "them"}, so it does not check whether they agree.`;
+  const all = one ? "both" : "all";
+  if (how === "add") return `${said} If you add this, ${all} are kept as they are.`;
+  if (how === "kept" || answered) return `${said} ${all.charAt(0).toUpperCase() + all.slice(1)} are kept as they are.`;
+  return `${said} If you say this is your style, ${all} are kept as they are.`;
 }
 export const patternName = (p: { path: string; what: string }): string => PATTERN_NAMES[p.path] ?? sentenceCase(p.what);
 
@@ -119,8 +126,174 @@ export function ownBlocksWords(own: { name: string; blocksYes: boolean; blocksNo
  * Whether a finding is waiting for the customer's answer: it has a usual value, no answer about the value it has
  * now, and at least one answer the screen offers for it (one their own preference does not stand in the way of).
  */
-export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean } | null }): boolean =>
-  p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.own?.blocksNo);
+export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean; agrees?: boolean } | null; kept?: object | null }): boolean =>
+  // Where a preference of the customer's own stands in the way of "that is my style", what is waiting is their
+  // choice between the two (keep mine, use discovered, customize), until they have made it. Where theirs already
+  // says what SOCIA found, there is nothing to choose and nothing waiting.
+  p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.kept) && !(p.own && ownAgrees(p.own));
+
+/**
+ * The customer's own stated preference already says what SOCIA found. That is agreement, not a conflict: there is
+ * nothing to choose between. Asked of that very preference (the view's `agrees`), never worked out from which
+ * answers the brand as a whole would refuse: with two preferences in the way, one can refuse a "yes" and another a
+ * "no", and neither agrees (the first review of part 13b found the screen saying "already says this" of a
+ * preference that said something else).
+ */
+export const ownAgrees = (own: { agrees?: boolean; also?: object | null }): boolean => own.agrees === true && !own.also;
+export const ownAgreesWords = (own: { name: string }): string => `Your own preference ("${own.name}") already says this, so there is nothing to answer.`;
+
+// --- A finding that conflicts with the customer's own preference (part 13b) -------------------------------------
+// Noah, 2026-12-05: "Show the existing preference and the discovered preference. Provide three options: Keep my
+// preference. Use discovered style. Customize. ... Require explicit approval before replacing a customer-confirmed
+// preference."
+
+type Own = { name: string; standing: "stated" | "rejected"; outside: boolean; /** What it says about other things than this finding's. */ rest?: string[]; /** "only on TikTok", or "". */ scope?: string };
+/** The three choices, by the names Noah gave them. */
+export const CONFLICT_CHOICES = { keep: "Keep my preference", use: "Use discovered style", customize: "Customize" } as const;
+/** Whether a finding is one the three choices are offered for: saying it is the customer's style is refused for a preference of their own. */
+export const inConflict = (p: { usual: boolean; own: { blocksYes: boolean; agrees?: boolean; also?: object | null } | null }): boolean => p.usual && Boolean(p.own?.blocksYes) && !(p.own && ownAgrees(p.own));
+/**
+ * Said where another of the customer's own preferences also stands in the way. What SOCIA found cannot take the
+ * place of just one of them, so "Use discovered style" is not offered. Numbers of the customer's own can, where
+ * the other is a rejection of what SOCIA found (the server takes them); where the other is itself a stated value
+ * for the same thing they cannot, and only keeping is offered. No count is said: there may be more than two.
+ */
+export const alsoWords = (own: { name: string; also: { name: string; standing: "stated" | "rejected" } }): string =>
+  own.also.standing === "rejected"
+    ? `Another preference of yours ("${own.also.name}") says no to what SOCIA found, so that cannot take the place of "${own.name}". You can keep yours or set your own numbers. To use what SOCIA found, remove "${own.also.name}" under Your preferences first.`
+    : `Another preference of yours ("${own.also.name}") also gives a value for this, so nothing can take the place of just "${own.name}". Remove one of them under Your preferences and you can choose here; until then you can keep yours.`;
+/** Whether "Customize" is offered: not where another stated value of theirs for the same thing would refuse any numbers. */
+export const canCustomize = (own: { also?: { standing: "stated" | "rejected" } | null }): boolean => own.also?.standing !== "stated";
+/** What stands in the way, in one sentence, before the two are shown side by side. */
+export const conflictLead = (own: Own): string =>
+  // Not "about this": a preference can stand at the same place in the style and be about another thing there (a
+  // third's rhythm where SOCIA found its cuts a minute). What is true of every case is that the two cannot both stand.
+  own.standing === "rejected"
+    ? `You have said you do not want something that SOCIA found in your videos ("${own.name}"). Choose which stands.`
+    : `A preference of your own ("${own.name}") stands where SOCIA found something in your videos, and the two cannot both be kept. Choose which stands.`;
+/** What is said of a finding the customer has already settled by their own preference. */
+export const keptWords = (kept: { how: "kept" | "customized" }, own: Pick<Own, "name">): string =>
+  // Not "you": the choice is the brand's, and another person on the team may have made it.
+  kept.how === "kept" ? `This brand's own preference ("${own.name}") was kept here. SOCIA asks again only if what it finds changes.` : `This brand's own numbers were set here ("${own.name}"). SOCIA asks again only if what it finds changes.`;
+
+/**
+ * What happens to the customer's own preference when something is put in its place, by the staging rule
+ * (./staging.ts): one a cut reads today is set aside, not deleted, and stays in use until the editing style is
+ * confirmed; one made on this page is removed, with its history kept.
+ */
+function replacedWords(own: Own, by: string, confirmed: boolean): string {
+  // The whole preference is replaced, so whatever else it says goes too, and what takes its place is for every
+  // video of the brand whatever theirs was limited to. Both are said before the customer agrees.
+  const rest = own.rest?.length ? ` It also says other things, and they go with it: ${own.rest.join("; ")}.` : "";
+  const scope = own.scope ? ` Yours is ${own.scope}; what takes its place is for every video of this brand.` : "";
+  if (!own.outside) return `"${own.name}" is removed from your editing style and ${by} in its place. Its history is kept.${rest}${scope}`;
+  return (confirmed
+    ? `From the next cut on, ${by} in place of "${own.name}", which is set aside, not deleted.`
+    : `"${own.name}" stays in use on this brand's videos until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`) + rest + scope;
+}
+/** Asked before "Use discovered style": the approval names the preference that is replaced. */
+export const adoptDiscoveredAsk = (own: Own, confirmed: boolean): Ask => ({
+  title: `Replace "${own.name}" with what SOCIA found?`,
+  body: replacedWords(own, own.outside ? "what SOCIA found is used" : "what SOCIA found is kept", confirmed),
+  label: CONFLICT_CHOICES.use, danger: false,
+});
+/** Asked before "Customize" is saved: the same approval, for the customer's own numbers. */
+export const customizeAsk = (own: Own, confirmed: boolean, numbers: string): Ask => ({
+  title: `Replace "${own.name}" with ${numbers}?`,
+  body: replacedWords(own, own.outside ? "your numbers are used" : "your numbers are kept", confirmed),
+  label: "Save my numbers", danger: false,
+});
+/** What is said once one of the three has been saved and read back. */
+export function conflictSaved(what: "keep" | "use" | "customize", own: Own, confirmed: boolean): string {
+  if (what === "keep") return "Kept. Your preference stays as it is, and nothing else changed.";
+  const mine = what === "use" ? "What SOCIA found" : "Your numbers";
+  if (!own.outside) return confirmed ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, and "${own.name}" was removed.` : `Saved. "${own.name}" was removed. ${mine} ${what === "use" ? "is" : "are"} used once you confirm your editing style.`;
+  return confirmed
+    ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, in place of "${own.name}".`
+    : `Saved. "${own.name}" stays in use until you confirm your editing style; ${mine.charAt(0).toLowerCase() + mine.slice(1)} then ${what === "use" ? "takes" : "take"} its place.`;
+}
+
+// --- Staging: what a preference's row says and offers (./staging.ts) ---------------------------------------------
+
+type Staged = { name: string; madeHere: boolean; standing: string; stage: "used" | "held" | "leaving" | "set_aside" | null; setAside: { reason: "removed" | "replaced"; by: string | null } | null; replaces: string | null; range: unknown };
+/** A preference a cut reads today whatever is done on the screen: not made on the screen, and not one project's. */
+const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere && p.standing !== "this_project_only";
+
+/**
+ * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
+ * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
+ */
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces">): string {
+  const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
+  const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
+  if (p.stage === "leaving") {
+    return p.setAside?.reason === "replaced"
+      ? `Still used on this brand's videos today. When you confirm your editing style, ${by} is used in its place.`
+      : "Still used on this brand's videos today. It stops being used when you confirm your editing style.";
+  }
+  if (p.stage === "set_aside") return p.setAside?.reason === "replaced" ? `No longer used: ${by} is used in its place.` : "No longer used.";
+  if (p.stage === "held") return p.replaces ? `Not used until you confirm your editing style. It then takes the place of ${earlier}.` : "Not used until you confirm your editing style.";
+  return p.replaces ? `Used in place of ${earlier}.` : "";
+}
+
+/**
+ * What a preference's row offers. A preference that is set aside offers only its way back; one that was replaced
+ * offers nothing (its replacement is what is changed or removed). "Now" is offered only where staging would
+ * otherwise hold the change back: the customer's own preference from outside the profile, before confirmation.
+ */
+export function rowActions(p: Staged, confirmed: boolean): { remove: boolean; back: "Keep it" | "Use it again" | null; removeNow: boolean; changeNumbers: boolean; changeNow: boolean; /** Whether the row may say what the editor does with it today: not for one no cut reads any more. */ editorToday: boolean } {
+  const own = p.standing === "stated" || p.standing === "rejected";
+  // What the editor does "today" is said only of a preference a cut can still read: not of one set aside under a confirmed profile.
+  const editorToday = !(p.setAside && confirmed);
+  const none = { remove: false, back: null, removeNow: false, changeNumbers: false, changeNow: false, editorToday } as const;
+  if (p.standing === "this_project_only") return none;
+  // "Now" is the customer's word about their own preference: something SOCIA noticed is only ever set aside.
+  if (p.setAside) return p.setAside.reason === "replaced" ? none : { ...none, back: confirmed ? "Use it again" : "Keep it", removeNow: !confirmed && own };
+  return { ...none, remove: true, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed };
+}
+
+/**
+ * Where on the page the line about a removal is said. A preference that is only set aside keeps its row, and the
+ * line is said there. One that is removed has no row afterwards, so the line is said at the head of the list.
+ */
+export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: string }, now = false): string => (live(p) && !now ? `pref:${p.id}` : "preferences");
+
+export type Ask = { title: string; body: string; label: string; danger: boolean };
+const KEPT = "Its history is kept.";
+/** What is asked before a preference is taken out with the row's Remove. */
+export function removeAsk(p: Staged, confirmed: boolean): Ask {
+  const title = `Remove "${p.name}"?`;
+  if (live(p)) {
+    // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
+    // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
+    const own = p.standing === "stated" || p.standing === "rejected";
+    const unless = "unless you have made another preference about the same thing by then.";
+    return confirmed
+      ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand. ${own ? `You can use it again later, ${unless}` : "You can use it again at any time."}`, label: "Remove", danger: true }
+      : { title, body: `It stays in use on this brand's videos until you confirm your editing style, and stops being used then. ${own ? `You can keep it after all, ${unless}` : "You can keep it after all at any time."}`, label: "Remove", danger: true };
+  }
+  const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
+  const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";
+  return confirmed
+    ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand.${back} ${KEPT}`, label: "Remove", danger: true }
+    : { title, body: `It is taken out of your editing style.${back} ${KEPT}`, label: "Remove", danger: true };
+}
+/** Said before something is done to a preference the customer already had, now, with the profile not confirmed (Noah, 2026-12-05: "clearly communicate that this changes their current editing behavior"). */
+export const CHANGES_NOW = "This changes how SOCIA edits this brand's videos from the next cut on, before you have confirmed your editing style.";
+export const removeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Remove "${p.name}" now?`, body: `${CHANGES_NOW} ${KEPT}`, label: "Remove now", danger: true });
+export const changeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Change "${p.name}" now?`, body: `${CHANGES_NOW} Cuts already made stay as they are.`, label: "Save and use now", danger: false });
+
+/** What is said once a change on a row has been saved and read back. */
+export function savedWords(what: "remove" | "range" | "back", p: Staged, confirmed: boolean, now = false): string {
+  if (what === "back") return confirmed ? "It is used again from the next cut on." : "Kept. It stays in use as before.";
+  const staged = live(p) && !now;
+  if (what === "remove") {
+    if (!staged) return now ? "Removed. It is no longer used, from the next cut on." : "Removed.";
+    return confirmed ? "Taken out. It is no longer used, from the next cut on." : "Set to be taken out. It stays in use until you confirm your editing style.";
+  }
+  if (!staged) return now || confirmed ? "Saved. It is used from the next cut on." : "Saved.";
+  return confirmed ? "Saved as a new preference. It is used in place of the old one from the next cut on." : "Saved as a new preference. The one it replaces stays in use until you confirm your editing style.";
+}
 
 /** The unit a style path's numbers are in, "" where it has none. A third's pace is counted in cuts a minute. */
 export const unitOf = (path: string): string => { const leaf = path.split(".").pop() ?? ""; return UNIT[leaf] ?? (path.startsWith("pacing.") && ["opening", "middle", "ending"].includes(leaf) ? UNIT.cutsPerMin : ""); };
@@ -141,10 +314,18 @@ function valueWords(v: unknown, key: string): string {
       if (typeof lo === "number") return `at least ${num(lo)}${unit}`;
       if (typeof hi === "number") return `at most ${num(hi)}${unit}`;
     }
-    return keys.map((k) => `${split(k)} ${valueWords(v[k], k)}`).join(", ");
+    // A value whose unit already names what it counts ("10 to 20 cuts a minute") is not given its field's name in
+    // front. One counted in seconds does not: "2 to 3 seconds" inside a third's pace could be the third's own
+    // length, so it keeps its name ("average shot length 2 to 3 seconds").
+    return keys.map((k) => (SELF_NAMED.has(k) && isObj(v[k]) ? valueWords(v[k], k) : `${NESTED_NAMES[k] ?? split(k)} ${valueWords(v[k], k)}`)).join(", ");
   }
   return String(v);
 }
+
+/** Fields whose unit says what is counted, so the field's name in front would say it twice. */
+const SELF_NAMED: ReadonlySet<string> = new Set(["cutsPerMin"]);
+/** How a field inside a larger value is named in a sentence. */
+const NESTED_NAMES: Record<string, string> = { avgShotSec: "average shot length", openingShotSec: "first shot", durationSec: "length" };
 
 /** The values with a name of their own in the editor are said by that name. */
 function known(path: string, v: unknown): string | null {
@@ -208,7 +389,7 @@ export function supportWords(mark: Pick<SupportMark, "path" | "level" | "rule">,
     return `${low(SETS_AS_FAR)}${whose}`;
   }
   if (mark.level === "unsupported") return `${low("SOCIA's editor cannot do this yet. It is kept and not applied.")}${whose}`;
-  return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it yet.")}${whose}`;
+  return `${low("It is kept as guidance for SOCIA's editing. No editor setting is made from it.")}${whose}`;
 }
 
 /** After a lead that ends in a colon a sentence starts in lower case, except where it starts with a name. */
@@ -216,13 +397,24 @@ const afterLead = (s: string) => (s.startsWith("SOCIA") ? s : s.charAt(0).toLowe
 
 export const SETS_AS_FAR = "SOCIA's editor has a setting for this. When SOCIA makes a new cut this applies to, it sets that setting from this as far as the editor's own choices allow: all of it, part of it or none of it, depending on the value and on the cut. What is not set is kept as guidance.";
 
-/** The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none. */
+const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook" };
+/**
+ * The limit on a preference that is not for every video of the brand, said on its row. Empty when it has none.
+ * A cut SOCIA makes does not name a kind of video or a platform (lib/studioClips/server.ts sends neither), and a
+ * preference limited to some of them is left out of a cut that names none (lib/editingKnowledge/retrieve.ts), so
+ * today no cut reads one. The row says that, and does not promise a reading that never happens.
+ */
+/** "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. */
+export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
+  const kinds = p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
+  const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
+  return [kinds, where].filter(Boolean).join(" and ");
+}
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
-  const list = (xs: readonly string[]) => xs.map((x) => split(x)).join(", ");
-  const kinds = p.formats?.length ? `Only for these kinds of video: ${list(p.formats)}.` : "";
-  const where = p.platforms?.length ? `Only on: ${list(p.platforms)}.` : "";
+  const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
+  const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
-  return both ? `${both} It is read only when SOCIA is asked for a video that names one of them.` : "";
+  return both ? `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.` : "";
 }
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 

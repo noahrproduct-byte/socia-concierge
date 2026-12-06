@@ -3,7 +3,7 @@ import { listPreferences } from "@/lib/editingKnowledge/store";
 import { perUserLimit } from "@/lib/rateLimit";
 import { profileView } from "@/lib/editingDna/profileView";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
-import { TOO_MANY_VIDEOS, getProfile, listVideos } from "@/lib/editingDna/store";
+import { TOO_MANY_VIDEOS, getProfile, listKept, listSetAside, listVideos } from "@/lib/editingDna/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -26,10 +26,10 @@ export async function GET() {
   // One call reads every video row of the brand, so it is limited like the routes that write.
   const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_profile", 600, "loading your editing style", who.ctx.ownerId);
   if (limited) return limited;
-  const [profile, videos, preferences] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store)]);
-  if (!profile.ok || !videos.ok || !preferences.ok) {
-    console.error("[editing-dna] profile not loaded:", [profile, videos, preferences].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
+  const [profile, videos, preferences, marks, kept] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), listSetAside(who.store), listKept(who.store)]);
+  if (!profile.ok || !videos.ok || !preferences.ok || !marks.ok || !kept.ok) {
+    console.error("[editing-dna] profile not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
   }
-  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data) });
+  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data) });
 }

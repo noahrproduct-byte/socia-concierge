@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { styleSpec } from "@/lib/editingKnowledge/style";
 import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
 import { DECISION_SOURCE } from "./answers";
-import { RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeIn, rangeThings, rangeValue } from "./ownRange";
+import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
+import { EDITOR_ACTS, EFFECT, RANGE_NOTES, changeableRange, endsBy, limitsOf, rangeEffect, rangeIn, rangeThings, rangeValue } from "./ownRange";
 import { MEASURES } from "./patterns";
 import { preferenceView } from "./profileView";
 import { addRangeBody, changeRangeBody, rangeHint, readRange } from "./rangeWords";
-import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, unitOf } from "./words";
+import { awaitsAnswer, ownBlocksWords, patternName, rangeNote, supportWords, unitOf } from "./words";
 
 describe("a range the customer sets by hand", () => {
   it("is built from one of SOCIA's measures and two numbers, at that measure's own place, named as the form lists it", () => {
@@ -82,20 +83,37 @@ describe("which preferences have numbers the screen can change", () => {
   const RANGE = { pacing: { durationSec: { min: 15, max: 25 } } };
   const made = (over: Partial<Parameters<typeof pref>[1]> = {}) => pref(WS_A, { ...stated, source: DECISION_SOURCE.confirmed, category: "pacing", name: "TEST range", value: RANGE, ...over } as Parameters<typeof pref>[1]);
 
-  it("the customer's own, made in My Editing Style, holding one range at one measure's place", () => {
-    for (const source of Object.values(DECISION_SOURCE)) expect(changeableRange(made({ source })), source).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+  it("any preference of the brand's style that holds one range at one measure's place, whoever holds it and wherever it was made", () => {
+    for (const source of [...Object.values(DECISION_SOURCE), "TEST customer instruction"]) expect(changeableRange(made({ source })), source).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
     expect(changeableRange(made({ kind: "rejected", source: DECISION_SOURCE.rejected }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
-    // From somewhere else, SOCIA's, one project's, or not one range.
-    expect(changeableRange(made({ source: "TEST customer instruction" }))).toBeNull();
-    expect(changeableRange(made({ kind: "observed", confidence: "medium" }))).toBeNull();
-    expect(changeableRange(made({ kind: "inferred", confidence: "low" }))).toBeNull();
+    // Something SOCIA noticed too: how it is changed (by a copy that takes its place) is the rule's, in decisions.ts.
+    expect(changeableRange(made({ kind: "observed", confidence: "medium" }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    expect(changeableRange(made({ kind: "inferred", confidence: "low" }))).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    // One project's instruction is not part of the brand's style, and a value that is not one range has no two numbers.
     expect(changeableRange(made({ kind: "temporary", projectId: "00000000-0000-4000-8000-00000000aaaa" }))).toBeNull();
     expect(changeableRange(made({ value: { pacing: { rhythm: "fast" } } }))).toBeNull();
     expect(changeableRange(made({ value: { pacing: { durationSec: { min: 15, max: 25 }, rhythm: "fast" } } }))).toBeNull();
-    // As a person is shown it: the change is offered for one that is still part of the brand, not for one that was removed.
+    // As a person is shown it: for one that is still part of the brand, not for one that was removed.
     expect(preferenceView(made()).range).toEqual({ path: "pacing.durationSec", min: 15, max: 25 });
+    // The sentence about what the editor does with a range is a sentence about something the customer wants, for
+    // every video of the brand. It is given for exactly that, and for no holder it would be false for.
+    expect(preferenceView(made()).effect).toBe(rangeEffect("pacing.durationSec", "row"));
+    expect(preferenceView(made({ source: "TEST customer instruction" })).effect).toBe(rangeEffect("pacing.durationSec", "row"));
+    for (const [what, over] of [
+      ["a rejection: the model is told to avoid it", { kind: "rejected", source: DECISION_SOURCE.rejected }],
+      ["for some kinds of video: no cut reads it today", { formats: ["educational"] }],
+      ["for some platforms", { platforms: ["tiktok"] }],
+      ["one project's", { kind: "temporary", projectId: "00000000-0000-4000-8000-00000000aaaa" }],
+      ["something SOCIA noticed", { kind: "observed", confidence: "medium" }],
+      ["something SOCIA inferred", { kind: "inferred", confidence: "low" }],
+    ] as const) {
+      const v = preferenceView(made(over as never));
+      expect([what, v.effect]).toEqual([what, null]);
+      // Each keeps the line it had, which the screen shows where there is no such sentence.
+      expect(v.support.length, what).toBeGreaterThan(0);
+    }
+    expect(supportWords(preferenceView(made({ kind: "rejected", source: DECISION_SOURCE.rejected })).support[0], "rejected")).toBe("SOCIA is told to avoid this when it makes a new cut this applies to. Nothing is set from it.");
     expect(preferenceView({ ...made(), status: "deprecated" }).range).toBeNull();
-    expect(preferenceView(made({ source: "TEST customer instruction" })).range).toBeNull();
   });
 });
 
@@ -130,9 +148,16 @@ describe("what is said under a finding when a preference of the customer's own s
     expect(say(true, false, "stated")).toBe("");
   });
 
-  it("a finding counts as waiting for an answer only while the screen offers one", () => {
+  it("a finding counts as waiting until it is answered, or, where the customer's own preference stands in the way, until they have chosen between the two", () => {
     const p = (own: { blocksYes: boolean; blocksNo: boolean } | null, over: object = {}) => ({ usual: true, answer: null, own, ...over });
-    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, false]);
+    // Before part 13b a finding both answers were blocked for was not waiting: there was nothing to do about it on
+    // the screen. Now there is (keep mine, use discovered, customize), so it waits for that choice.
+    expect([awaitsAnswer(p(null)), awaitsAnswer(p({ blocksYes: true, blocksNo: false })), awaitsAnswer(p({ blocksYes: false, blocksNo: true })), awaitsAnswer(p({ blocksYes: true, blocksNo: true }))]).toEqual([true, true, true, true]);
+    // Chosen: it no longer waits. A record of a choice says nothing where no preference stands in the way of yes.
+    for (const how of ["kept", "customized"]) expect(awaitsAnswer(p({ blocksYes: true, blocksNo: false }, { kept: { how } }))).toBe(false);
+    expect(awaitsAnswer(p({ blocksYes: true, blocksNo: true }, { kept: { how: "kept" } }))).toBe(false);
+    expect(awaitsAnswer(p({ blocksYes: false, blocksNo: true }, { kept: { how: "kept" } }))).toBe(true);
+    expect(awaitsAnswer(p(null, { kept: null }))).toBe(true);
     expect(awaitsAnswer(p(null, { usual: false }))).toBe(false);
     expect(awaitsAnswer(p(null, { answer: { matches: true } }))).toBe(false);
     expect(awaitsAnswer(p(null, { answer: { matches: false } }))).toBe(true);
@@ -162,6 +187,57 @@ describe("the ends of what a measure can hold", () => {
     expect(endsBy(() => true)).toBeNull();
     expect(endsBy(() => false)).toBeNull();
     expect(endsBy(between(5000, 6000))).toBeNull();
+  });
+});
+
+describe("what a person is told the editor does with a range, before they set one", () => {
+  it("every thing a range can be set for says the same true thing: guidance for the editing model, no editor setting, no check", () => {
+    const things = rangeThings();
+    expect(things).toHaveLength(MEASURES.length);
+    for (const t of things) {
+      expect(t.effect, t.path).toBe(rangeEffect(t.path, "form"));
+      expect(t.effect, t.path).toMatch(/no cut is checked against it\./);
+      expect(t.effect, t.path).toMatch(MEASURED_LEAVES[t.path] ? /Nothing in SOCIA's editor can aim at a number for it/ : /SOCIA's editor has no setting for it/);
+      // Nothing promises a setting that is not planned, and nothing says the editor applies, sets or follows it.
+      expect(t.effect, t.path).not.toMatch(/\byet\b|\bwill\b|applies it|sets it|follows it|supported/i);
+      expect(t.effect, t.path).not.toMatch(/—|–|undefined|NaN/);
+    }
+    expect(rangeEffect("captions.style", "form")).toBe("");
+  });
+
+  it("the sentence fits where it is said: the form and a finding say when a cut reads it, a row leaves that to its standing line", () => {
+    for (const m of MEASURES) {
+      const [form, finding, row, answered, blocked] = (["form", "finding", "row", "answered", "blocked"] as const).map((at) => rangeEffect(m.path, at));
+      // A finding the customer cannot say yes to: nothing about what saying yes would do.
+      expect(blocked, m.path).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+      expect(blocked, m.path).not.toMatch(/If you say/);
+      // A finding the customer has said is their style: a fact, no longer an "if".
+      expect(answered, m.path).toMatch(/^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+      // Made in My Editing Style, so read only under the confirmed editing style; and a finding only once it is answered.
+      expect(form, m.path).toMatch(/^A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+      expect(finding, m.path).toMatch(/^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+      // A row may be a preference the customer already had, which a cut reads today: no "when" of its own.
+      expect(row, m.path).toMatch(/^It is guidance for the editing model when SOCIA makes a new cut\. /);
+      expect(row, m.path).not.toMatch(/confirm/);
+      // What follows the first sentence is the same wherever it is said.
+      const rest = (s: string) => s.slice(s.indexOf(". ") + 2);
+      expect([rest(finding), rest(row), rest(answered), rest(blocked)], m.path).toEqual([rest(form), rest(form), rest(form), rest(form)]);
+      // A hand-typed range was not measured from anybody's videos, and no sentence says it was.
+      for (const s of [form, finding, row]) expect(s, m.path).not.toMatch(/how your videos measure/);
+    }
+  });
+
+  it("length and every measure of pace say what the editor does to a cut whatever is set, and that a cut can come out outside the range (./editorLimits.test.ts shows the editor doing each thing)", () => {
+    expect(rangeEffect("pacing.durationSec", "form")).toBe(`${EFFECT.guidance("form")} ${EDITOR_ACTS.length}`);
+    for (const path of ["pacing.openingShotSec", "pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"]) expect(rangeEffect(path, "finding"), path).toBe(`${EFFECT.guidance("finding")} ${EDITOR_ACTS.shots}`);
+    // Every measure of pace or length has such a sentence: none is left with the bare one.
+    for (const m of MEASURES.filter((x) => x.path.startsWith("pacing."))) expect(rangeEffect(m.path, "form"), m.path).toMatch(/Whatever the numbers are, .* So a cut can come out outside these numbers\.$/);
+    // The case the consolidated review found: 8 to 10 seconds for the first shot is kept, and the person is told
+    // before they set it that a cut can come out outside it. No number is promised in its place.
+    expect(rangeValue("pacing.openingShotSec", 8, 10).ok).toBe(true);
+    for (const m of MEASURES) for (const at of ["form", "finding", "answered", "blocked", "row"] as const) expect(rangeEffect(m.path, at).replace(/^.*?\. /, ""), `${m.path} ${at}`).not.toMatch(/\d/);
+    // The five measured things have no such steps and no setting at all.
+    for (const path of Object.keys(MEASURED_LEAVES)) expect(rangeEffect(path, "form"), path).toBe(EFFECT.measured("form"));
   });
 });
 
@@ -199,12 +275,31 @@ describe("the two numbers as a person types them", () => {
 
   it("are refused on the screen with the sentence the server would give, for every measure", () => {
     for (const t of things) {
-      const cases: [string, string][] = [[String(t.min), String(t.max)], [String(t.max), String(t.min)], [String(t.min - 1), String(t.max)], [String(t.min), String(t.max + 1)], ["1", "2"], ["2", "1"], ["1.005", "1.004"]];
+      const cases: [string, string][] = [[String(t.min), String(t.max)], [String(t.max), String(t.min)], [String(t.min - 1), String(t.max)], [String(t.min), String(t.max + 1)], ["1", "2"], ["2", "1"], ["1.005", "1.004"], ["0", "0"], ["0", "0.004"], ["0", "0.01"], ["-1", "0"]];
       for (const [from, to] of cases) {
         const here = readRange(from, to, t);
         const there = rangeValue(t.path, Number(from), Number(to));
         expect(here.ok ? { min: here.min, max: here.max } : here.error, `${t.path} ${from} ${to}`).toEqual(there.ok ? there.range : there.error);
       }
+    }
+  });
+
+  it("a length of 0 to 0 seconds describes nothing and is refused, on the screen and by the server; 0 stays a real answer elsewhere", () => {
+    const seconds = things.filter((t) => t.unit === "seconds");
+    expect(seconds.map((t) => t.path)).toEqual(["pacing.durationSec", "pacing.avgShotSec", "pacing.openingShotSec"]);
+    for (const t of seconds) {
+      const said = `${t.name} cannot be 0 to 0 seconds. Give a second number above 0.`;
+      expect(readRange("0", "0", t), t.path).toEqual({ ok: false, error: said, fields: ["to"] });
+      expect(rangeValue(t.path, 0, 0), t.path).toEqual({ ok: false, error: said });
+      // Kept to two places first, so a number that rounds to 0 is 0.
+      expect(rangeValue(t.path, 0, 0.004), t.path).toEqual({ ok: false, error: said });
+      expect(rangeValue(t.path, 0, 0.01).ok, t.path).toBe(true);
+      expect(readRange("0", "5", t), t.path).toEqual({ ok: true, min: 0, max: 5 });
+    }
+    // No cuts at all in a minute, shots all one length, a black picture: each is something a video can be.
+    for (const t of things.filter((x) => x.unit !== "seconds" && x.min <= 0 && x.max >= 0)) {
+      expect(rangeValue(t.path, 0, 0).ok, t.path).toBe(true);
+      expect(readRange("0", "0", t).ok, t.path).toBe(true);
     }
   });
 

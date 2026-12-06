@@ -23,7 +23,9 @@
 //   set_by_rule   a rule sets an editor field from it
 //   editor_only   the editor has the operation, in whole or in part, and no
 //                 rule sets it: none exists for the path, or (supportFor) the
-//                 holder is not one a rule sets a cut from
+//                 holder is not one a rule sets a cut from. For the measures
+//                 of pace the operation is cutting itself, and the mark says
+//                 nothing in the editor aims at a number
 //   unsupported   the editor does not have the operation; it is stored and
 //                 nothing applies it
 //   not_recorded  the capability map names no operation for it, so SOCIA
@@ -32,7 +34,7 @@
 import type { z } from "zod";
 import { CAPABILITIES, isCapabilityId, type CapabilityId, type CapabilityStatus } from "@/lib/editingKnowledge/capabilities";
 import { blockedPath, leaves } from "@/lib/editingKnowledge/conflicts";
-import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY } from "@/lib/editingKnowledge/personalize";
 import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 
 export const SUPPORT_LEVELS = ["set_by_rule", "editor_only", "unsupported", "not_recorded"] as const;
@@ -49,14 +51,19 @@ export type SupportMark = {
   says: string;
   /**
    * For a mark at level set_by_rule, how the rule uses the path, so a screen need not read `says`:
-   *   whole  the rule sets the editor's field from it (where the editor has a setting that matches the value);
-   *   part   the rule sets only the part named;
+   *   whole  the rule sets the editor's field from everything the value says (where the editor has a setting
+   *          that matches the value);
+   *   part   the rule sets only the part named, whatever the value: because the editor does only that part
+   *          (personalize.ts INSIDE_SUPPORTED_PART), or because the rule leaves the rest of the value out
+   *          (RULE_SETS_ONLY: a caption box's colour, a caption's exact position);
    *   with   the path is read only as part of another path's rule and sets nothing by itself.
    * Absent at every other level.
    */
   rule?: { kind: "whole" } | { kind: "part"; part: string } | { kind: "with"; path: string };
 };
 
+/** The capability the measures of pace are filed under: cutting itself, which has no number to aim at. */
+const AIMLESS: CapabilityId = "cut_trim_reorder";
 const NO_RULE = "No rule sets it from a preference. It can reach the editing model as knowledge, which is not the same as setting it.";
 const limitsOf = (id: CapabilityId): string => (CAPABILITIES[id] as { limits?: string }).limits ?? "";
 /** A record's own entry only: a path named like something every object has ("constructor") is not an entry. */
@@ -67,8 +74,8 @@ export function supportOfPath(path: string): SupportMark {
   const ruleCap = own(RULE_PATHS, path);
   if (ruleCap) {
     const status = CAPABILITIES[ruleCap].status;
-    const part = INSIDE_SUPPORTED_PART[ruleCap];
-    if (status === "full") return { path, level: "set_by_rule", capability: ruleCap, status, says: "A rule sets this on a cut from a confirmed preference.", rule: { kind: "whole" } };
+    const part = INSIDE_SUPPORTED_PART[ruleCap] ?? own(RULE_SETS_ONLY, path);
+    if (status === "full" && !own(RULE_SETS_ONLY, path)) return { path, level: "set_by_rule", capability: ruleCap, status, says: "A rule sets this on a cut from a confirmed preference.", rule: { kind: "whole" } };
     if (part) return { path, level: "set_by_rule", capability: ruleCap, status, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.`, rule: { kind: "part", part } };
     // personalize.ts does not run a rule whose capability is not full, outside the parts it names.
     return { path, level: "editor_only", capability: ruleCap, status, says: `A rule exists for this, but it is not run: the editor's support is ${status === "partial" ? "partial" : "not checked"}. ${limitsOf(ruleCap)}`.trim() };
@@ -84,6 +91,9 @@ export function supportOfPath(path: string): SupportMark {
   }
   const c = CAPABILITIES[id];
   if (blockedPath(path)) return { path, level: "unsupported", capability: id, status: c.status, says: `SOCIA's editor cannot do this. It would need: ${c.what} It is kept in the profile and nothing applies it.` };
+  // The editor cuts, and nothing in it aims at a number: a pace is the result of a cut, not a setting. Saying "the
+  // editor can do this" of a number of cuts a minute would be the profile storing it passed off as the editor doing it.
+  if (id === AIMLESS) return { path, level: "editor_only", capability: id, status: c.status, says: `The editor has the operation this comes from (${c.what}) and nothing in it aims at a number for this. ${NO_RULE}` };
   const can = c.status === "full" ? `The editor can do this: ${c.what}`
     : c.status === "partial" ? `The editor does part of this: ${c.what} ${limitsOf(id)}`.trim()
     : `The editor has code for this that has not been checked: ${c.what} ${limitsOf(id)}`.trim();

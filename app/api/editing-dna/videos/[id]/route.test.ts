@@ -48,10 +48,14 @@ beforeEach(() => {
 });
 
 describe("who may mark a video", () => {
-  it("a request from another site is refused before the person is even looked up", async () => {
+  it("a request from another site is refused for an account that is on, before anything is changed; to one that is off the route does not exist either way", async () => {
     const res = await patch({ excluded: true }, ID, { "sec-fetch-site": "cross-site" });
     expect(res.status).toBe(403);
-    expect(enabled).not.toHaveBeenCalled();
+    untouched();
+    state.on = false;
+    const off = await patch({ excluded: true }, ID, { "sec-fetch-site": "cross-site" });
+    expect([off.status, await off.json()]).toEqual([404, { error: "Not found." }]);
+    state.on = true;
     untouched();
   });
 

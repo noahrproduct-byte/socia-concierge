@@ -15,7 +15,7 @@ file with ffmpeg (length, cuts, silence, and since part 12a how the picture look
 model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
-confirmed a cut is made as before, with two exceptions that start on the screen (section 13). **Not built:** anything a
+confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Not built:** anything a
 model sees or describes (typography, captions, composition, music, colour, hooks, structure), preferences by kind
 of video, a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
@@ -217,11 +217,16 @@ signed out. The routes behind the actions are tested.
 **Partly built.** An answer to a finding is told apart from a preference the customer wrote by hand; an
 answer never replaces one. A decision that would contradict or repeat the customer's own preference is refused
 and names it, by the resolver's own test. Every change is in Phase 2's history with who made it. Known limits:
-nothing in the database stops two answers written at the same moment (the code settles them after each answer).
-A range of numbers can be added by hand and the numbers of one made on the page changed, neither of which
-changes a cut before the profile is confirmed. Not built: a form for any other kind of preference, changing the
-numbers of a range that came from somewhere else or that SOCIA noticed (both wait on a question for Noah),
-"reset everything", and preferences for one kind of video.
+two decisions for one brand are not made at the same moment: each holds the brand's one lock, and the second is
+refused with a sentence (part 13a, after its second review). The lock orders this page's decisions only, not a
+preference written in the editor.
+A range of numbers can be added by hand, and the numbers of any preference that holds one range can be
+changed. Nothing done on the screen changes a cut before the profile is confirmed: a preference a cut already
+reads is set aside or replaced by a copy, and the cut reads the difference only once the profile governs (part
+13a). Where what SOCIA found conflicts with a preference of the customer's own, both are shown and the customer
+chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2); replacing theirs is asked
+first by name, follows the staging rule, and keeps its history. Not built: a form for any other kind of
+preference, "reset everything", and preferences for one kind of video.
 
 ## 12. Content-format-specific profiles (section 18)
 
@@ -235,22 +240,14 @@ schema's ten formats. A cut sends no format, so no preference for one kind reach
 made in My editing style; once confirmed, those preferences go through Phase 2's resolver and rules, and a read
 of the account's Reels that nobody saved is no longer handed to the cut.
 
-**Two things on the screen change a cut before the profile is confirmed.** Noah's rule is "Preserve existing
-customer behavior until a customer confirms their new Personal Editing DNA profile", and these two do not wait
-for that:
-
-- **Remove.** The screen's Remove button works on any of the brand's preferences, including one the customer
-  already had from the editor (Phase 2). Removing such a preference stops the next new cut reading it, confirmed
-  profile or not. The dialog says so before the customer agrees ("It is no longer read when SOCIA makes a new
-  cut for this brand"), so it is the customer's own act; it is still a change to existing behaviour made from an
-  unconfirmed profile.
-- **Changing the value of something SOCIA noticed.** Through the route for changing a preference (no form calls
-  it yet), setting a new value on a preference SOCIA observed or inferred makes it the customer's own, "changed
-  in My editing style". From then on it is held back like everything else made there, so until the profile is
-  confirmed a cut reads neither the new value nor the one SOCIA held before.
-
-Both were chosen and written down in `PERSONAL-DNA.md` ("One style system for a cut"); neither has been put to
-Noah as a decision until now (see "Questions for Noah").
+**Nothing on the screen changes a cut before the profile is confirmed (Noah's decision of 2026-12-05, part
+13a).** Until then two things did: removing a preference the customer already had, and giving a value to
+something SOCIA noticed. Both are staged now, with every other change to a preference a cut already reads: taking
+one out writes a mark, changing one makes a copy that takes its place, and a cut reads the difference only once
+the confirmed profile governs it. Taking the confirmation back returns every cut to what it was. The one way to
+change current behaviour from the screen is to ask for it: "Remove now" or "Save and use now" on the customer's
+own preference, each asked first with "This changes how SOCIA edits this brand's videos from the next cut on,
+before you have confirmed your editing style." See `PERSONAL-DNA.md`, "Staged until the profile is confirmed".
 
  Asking which of
 the two governs has the same 1.5 second limit as the cut's own knowledge. The editor's style panel is written to
@@ -277,18 +274,33 @@ and the key-word highlight. That is not eight things always set:
 
 Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
-sound, reaches the editing model as guidance and no editor setting is made from it.
+sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
+the customer types by hand for any of the thirteen things. For length and pace there is one thing more, and
+the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of its own,
+whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out a short
+cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can come out
+outside the range. No number is promised. Two earlier versions of that sentence did name the editor's limits and
+both were found false in review: the first read the wrong table, the second was true of the pacing pass and not
+of the finished cut. A test now shows the editor doing each thing the sentence names by running its own
+functions (`lib/editingDna/editorLimits.test.ts`); it does not run a whole build, which needs the model.
+
+The structured mark for each path (`lib/editingDna/support.ts`) was corrected in two places after the
+consolidated review. The caption background and the caption position are marked as set **in part**, with what
+the rule leaves out (the box's colour, opacity and shape; an exact position), where they were marked whole. And
+the seven measures of pace, which are filed under the editor's cutting, no longer say "the editor can do this":
+they say the editor has the operation and nothing in it aims at a number.
 
 **What confirming a profile changes on a cut today:**
 
-1. The answers the customer gave on the screen (about length and pace and, with part 12b, about how the picture
-   measures and how loud the sound is) start reaching the editing model as guidance. No editor setting is made
+1. The answers the customer gave on the screen, and any range they typed by hand (about length and pace and,
+   with part 12b, about how the picture measures and how loud the sound is) start reaching the editing model as
+   guidance. No editor setting is made
    from them. A measured range of the picture is not compared with a colour preference said another way; the
    line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
-3. A preference added, or one whose value is changed, through the routes for that (no form calls either yet)
-   can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
+3. A preference added, or one whose value is changed, with a value of any shape (requests that have no form;
+   the forms on the screen only make ranges, which no rule sets) can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
@@ -348,8 +360,25 @@ Not done: a security review by a person; any check on production.
   of it.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).
-- Two things on the screen change a cut before the profile is confirmed: removing a preference the customer
-  already had, and changing the value of something SOCIA noticed (section 13).
+- With the server's switch on, every save from the video editor that carries a list of hand changes waits on a
+  read of the account list (up to 1.5 seconds) and can make up to 14 writes, and nothing limits how often. Not
+  measured under load.
+- **One thing every customer sees today changed with #469 and was not stated then:** in the video editor's brief
+  panel, saving or removing a saved style sheet reads the style again, and after a sheet was removed the
+  direction controls were reset to the account's own look, where before they stayed as the person had left them.
+  The consolidated review found it. The fix keeps the refreshed sentence about which style is in force and no
+  longer moves the controls (`lib/studioClips/styleInForce.ts` `afterSaveRead`). Whether the reset was wanted is
+  Noah's call; the old behaviour is one line to put back. One difference from before #469 remains and is
+  intended: the account's own look is read fresh after a save, so after removing a sheet, choosing "My style"
+  by hand moves the direction controls to the account's own look, as it does when the panel first opens. Before
+  #469 a save left that look unread, and "My style" then moved nothing. A second difference, found by the second
+  review of this fix: the panel's sentence after a sheet is removed. Before #469 it then said "SOCIA reads your
+  Reels and your competitors' to learn your style. Until then it uses its own.", because the account's own look
+  was left unread; now the look is read again and the panel says the account's own style is on, read from its
+  Reels, which is what a cut then uses. The sentence is true now and was not then, but it is a change a customer
+  can see. The panel is not drawn by any test and was not opened in a browser for this.
+- Nothing on the screen changes a cut before the profile is confirmed, unless the customer asks for their own
+  preference to be removed or changed now and agrees to a sentence that says what that does (section 13).
 - #461 is on main, which is what production is built from (the build that followed the merge was still running
   when this was written): the study's routes answer 404 while the switch is off, and nothing calls the pick-up
   job, because `editing-dna-cron.sql` has not been run. It must not be run before the tables
@@ -367,9 +396,10 @@ Not done: a security review by a person; any check on production.
     (#471). The server reads the list only to decide what to record and records nothing while the setting is
     off; the cut that is saved is the same. The editor's side of this has no test and was not opened in a
     browser before it was merged.
-- Two SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`. A third,
-  `editing-dna-cron.sql`, schedules the pick-up and must wait until the tables exist and an account is switched
-  on. None is needed while no account is switched on.
+- Three SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`,
+  `editing-dna-staging.sql`. A fourth, `editing-dna-cron.sql`, schedules the pick-up and must wait until the
+  tables exist and an account is switched on. None is needed while no account is switched on; all are needed
+  before one is (the My editing style screen does not load without the staging table).
 - The privacy policy (`/privacy`) describes only "Your video style" (up to eight Reels). It does not mention
   what Phase 3 keeps, and has to before any account is switched on:
   - a row for each of a brand's videos a study chose (`editing-dna.sql`): the post's link, its publish date, the
@@ -412,14 +442,12 @@ Before Phase 4, in this order:
 - Uploads that are not MP4 or MOV: refuse, or convert?
 - Excluding a reference: should it also exclude the brand's own post of the same file?
 - A deleted cut takes its feedback rows with it. Keep them instead?
-- A customer who holds their own stated value for something cannot confirm SOCIA's finding for it until they
-  remove theirs (changing its numbers does not help). The screen now says so under the finding. Should confirming
-  offer to replace it in one step?
+- Answered by Noah on 2026-12-05: a finding that conflicts with the
+  customer's own preference is to offer "Keep my preference", "Use discovered style" and "Customize", with no
+  manual delete first. Built in part 13b.
 - The privacy policy: who writes the two additions (above, under "Known limitations")? They are needed before
   any account is switched on.
-- Two things on the screen change a cut before the profile is confirmed (section 13): removing a preference the
-  customer already had, and changing the value of something SOCIA noticed. Against "Preserve existing customer
-  behavior until a customer confirms", should both wait for confirmation, or is the customer's own act on the
-  screen enough?
+- Answered 2026-12-05: changes made while preparing an unconfirmed profile stay staged until it is confirmed.
+  Done in part 13a.
 - #471's field on every customer's editor save request is on main now, by Noah's decision when asked. Should
   it still be put behind the switch in a later change?

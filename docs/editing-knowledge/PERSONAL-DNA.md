@@ -311,7 +311,14 @@ already uses. No model is asked anything.
     seconds the shot lengths were measured.
   - The share of silence needs the video's stated length and sound that covers it. Sound that stops short, a video
     longer than 300 seconds, sound that failed or was stopped, or a video of unknown length gives no share, with
-    the reason.
+    the reason. The loudness goes with it in each of those cases, and the same note says so ("no share of silence
+    and no loudness were measured"): the consolidated review of 2026-12-05 found the loudness dropped without a
+    word.
+  - "Covers" is checked both ways for the look and the sound. A picture or a sound that runs well past the length
+    the video states (thirty seconds of picture in a file that states ten) is not measured as that video's: which
+    of the two the video is cannot be told from the file, so the look, or the share of silence and the loudness,
+    is left out with the reason. The pace already refused such a file (`pace.ts` `pictureRunsPast`). Seen only
+    with a stand-in for the tool; no real file like that was made.
   - A scan of the picture that does not finish in 60 seconds gives no cuts.
 - How the picture measures (`look.ts`, reader version 2). After the scan, two frames a second of the whole video
   are made small, 8 bits deep, and brought into one range and one colour matrix (the broadcast range and BT.709),
@@ -481,8 +488,7 @@ The switch is Phase 2's account switch (`lib/editingKnowledge/flag.ts`): the mas
 brand's owner on the account list. On production today the master setting is off and the list is empty, so:
 
 - `app/api/editing-dna/run` answers 401, "Not signed in.", to someone who is not signed in, as every route of the
-  app does, so a signed-out caller can tell the address exists. (A POST sent from another site is refused first,
-  with 403, whoever sent it.) To everyone signed in it answers 404, "Not found.",
+  app does, so a signed-out caller can tell the address exists. To everyone signed in it answers 404, "Not found.",
   whatever their role. For an account that is switched on, a Member is refused (403); the owner and Admins may see
   the study and start it.
 - `app/api/jobs/editing-dna` reads no table and answers `{ "off": true }`.
@@ -705,9 +711,11 @@ places in the schema, Phase 2's resolver compares values only at the same place,
 What is done instead, so that this is not silent (`MEASURED_LEAVES` in `style.ts` names which places sit beside
 which):
 
-- the person is told before they answer: under a finding about the picture, the screen names the brand's stored
-  preferences that speak about the same thing and says SOCIA does not check whether they agree
-  (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`);
+- the person is told before they act: under a finding about the picture before they answer it, under the form
+  that adds a range by hand before they add one, and on the row of a range they hold, the screen names the
+  brand's stored preferences that speak about the same thing and says SOCIA does not check whether they agree
+  (`besideMeasured` in `answers.ts`, `besideWords` in `words.ts`, the view's `beside`). Under a finding the
+  person cannot say yes to, the line about what saying yes would do is not shown;
 - the editing model is told on the line itself: a measured place of the picture is written with what its number
   is and "not checked on a cut or against a grade or adjustment" (`contextBlock.ts`), and a range with an end
   below zero is written "-9 to -3", not "-9--3". The words claim no more than that: at its own place a measured
@@ -921,7 +929,8 @@ About a kind:
   about a post keeps them and cannot make them.
 - A favourite is written on the version of the row that was read, so a mark made while something else changes the
   row is neither lost nor undoes that change. A kind and an exclusion are single writes of their own columns.
-- 240 changes an hour per person. A request from another site is refused first.
+- 240 changes an hour per person. A request from another site is refused, after the switch has been asked: to an
+  account the feature is off for the route answers "Not found." whatever else is wrong with the request.
 - What comes back is the video as the profile shows it, with nothing of cost, owners, fingerprints or versions.
 
 Not done here: a customer cannot yet add a video of their own or a reference (uploads), or remove a row.
@@ -997,7 +1006,9 @@ made it, is Phase 2's own.
   pattern's answer. Anything else that was already the customer's keeps where it came from. A rejection stays a
   rejection. A preference that belongs to one project is not changed here.
 - **Every decision is a person's.** A caller that names no one is refused.
-- 120 decisions an hour per person. A request from another site is refused first. A request that names a brand,
+- 120 decisions an hour per person. A request from another site is refused, after the switch has been asked (an
+  account that is off is answered "Not found." first, on every route here: `confirm`, `preferences`,
+  `preferences/[id]`, `videos/[id]` and `run`). A request that names a brand,
   an owner, a kind, a confidence or any other field is refused, on every one of these routes; confirming the
   profile and taking that back take no fields at all.
 - What a person is told when something cannot be done is one of the store's own fixed sentences, or a rule of the
@@ -1005,13 +1016,15 @@ made it, is Phase 2's own.
   on.
 
 What a decision does to a cut is not decided here: see "One style system for a cut" below. In short, nothing
-made through these routes is read by a cut until the customer has confirmed the profile.
+made through these routes is read by a cut until the customer has confirmed the profile, and nothing a cut
+already reads is changed or removed through them before then unless the request says "now" (see "Staged until
+the profile is confirmed").
 
 Not done here: nothing by kind of video; no "reset everything" in one step; the Phase 2 resolver's
-handling of a rejected pace was not checked again. Nothing in the database stops two answers to one pattern
-being written at the same moment: keeping one is done by the code after each answer, so between two servers a
-brand can hold two for a short time. Two adds of the same thing at the same moment can both be kept the same
-way; nothing settles those, and the resolver uses the newer. The collision check looks at the customer's own
+handling of a rejected pace was not checked again. Two decisions for one brand are not made at the same moment
+(since part 13a's second review every decision on this page holds the brand's one lock: see "One decision at a
+time", below), so two answers to one pattern, or two adds of the same thing, no longer both get through; the
+code that keeps one answer after each answer is still there as a second line. The collision check looks at the customer's own
 preferences as they are when a decision is made; it does not look again when something else changes them later
 (a preference stated in the editor through Phase 2's own store is not checked against these). The customer's
 own preferences are the stated and rejected ones; what SOCIA observed or inferred is never a collision.
@@ -1057,17 +1070,71 @@ made here.
 - **One scale is explained.** "How even the cutting is" runs the other way from its name (0 is every shot the
   same length), so the line under its fields says so (`rangeNote` in `words.ts`).
 
-**Nothing here changes a cut before the profile is confirmed.** Everything added or changed this way carries one
-of the sources that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). That is why two
-kinds of preference are not offered a change of numbers: something SOCIA noticed (making it the customer's own
-would take it away from the cut until confirmation), and a range the customer already had from somewhere else (a
-cut reads it today, so new numbers would reach the next cut at once). Both are the owner's open question in
-`PHASE-3-REPORT.md`; the older routes (`add`, and `PATCH` with a name or value) still do what they did and still
-have no form.
+**Nothing here changes a cut before the profile is confirmed.** A range added on the screen carries a source
+that a cut does not read until then (`HELD_UNTIL_CONFIRMED` in `cutAuthority.ts`). The numbers of any preference
+that holds one range can be changed, whoever holds it: one made on the screen is changed where it is, and one a
+cut already reads (the customer's from somewhere else, or something SOCIA noticed) gets a copy that takes its
+place when the profile is confirmed (see "Staged until the profile is confirmed", next). The older requests
+(`add`, and `PATCH` with a name or value) follow the same rule and still have no form.
 
-After the profile is confirmed, what the editor does with a range is what it does with a confirmed finding about
-the same thing: length and pace reach the editing model as guidance and set no editor field. Each preference's
-row on the screen says so.
+**What the editor does with a range, and how a person is told** (the consolidated review of 2026-12-05 found the
+form let a person believe the editor would cut to their numbers). None of the thirteen things has an editor
+setting. A range for any of them is guidance for the editing model once the profile is confirmed, and no cut is
+checked against it. For length and pace there is more to say, because after the model proposes a cut the editor
+reshapes it whatever a preference says. A cut SOCIA makes passes through several steps
+(`lib/studioClips/server.ts`: `shaped` and `paced`, `edlWithFloor`, and for a cut made from a brief `fillCut`
+and `finishCut`):
+
+- the house style (`houseStyle.ts`) joins a one-take skit's pieces into one shot where they follow on in one
+  clip, and trims a cut that has a kind and was made without the person's own prompt, reference or voiceover to
+  its kind's usual length;
+- the pacing pass (`pacing.ts` `applyPacing`) shortens shots that drag. Its own limits are 5 seconds for a shot
+  with no speech and 10 for one with speech (12 either way for a one-take skit, 9 with no speech for a matched
+  before and after), stopping at the end of a word or at a pause, which can be a little later; the editing style
+  changes none of them;
+- pieces of one continuous take are joined back into one shot (`teach.ts` `joinContinuous`);
+- a cut that comes out very short is asked for again, longer (`edlWithFloor`), and a cut made from a brief is
+  filled out: a clip that was left out is added, and shots run on into their clips, which takes a shot past the
+  pacing pass's limit (`reference.ts` `fillCut`).
+
+So no final number can be promised for a shot or for a cut, and none is. **Two earlier versions of the sentence
+did promise one, and both were wrong.** The first named limits read from the editing styles' own pacing tables
+("an opening shot at most 3 to 6 seconds, depending on the editing style"), which the pacing pass does not use;
+the first review of this fix found that by running the pass. The second named the pass's own limits as "at
+most"; the second review found those false for real cuts by running the steps that come after the pass (a first
+shot paced to 5 seconds and then filled to 7.5), and found two more claims that were not always so (a one-take
+skit is one shot only when its pieces follow on; a short cut is lengthened, which the sentence about length did
+not say).
+
+What a person is told now (`EDITOR_ACTS` in `ownRange.ts`) is what the editor does and what follows for them:
+for the measures of pace, "the editor then shapes the cut by rules of its own: it shortens shots that drag,
+joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut.
+So a cut can come out outside these numbers."; for length, that it can fill out a short cut with more of the
+person's footage and trims a long one to its kind's usual length when they gave no prompt, reference or
+voiceover. `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
+the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
+and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
+the form says "A range set here is guidance ... under your confirmed editing style"; a finding says "If you say
+this is your style, it is guidance ..." (a finding nobody has answered is read by no cut); a row says "It is
+guidance for the editing model when SOCIA makes a new cut" and leaves the "when" to the row's own standing line,
+since a row can be a preference the customer already had, which a cut reads today; a finding the customer has
+already said is their style says it as a fact ("It is guidance ... under your confirmed editing style"), and a
+finding they cannot say yes to (a preference of their own stands in the way) says "A range for this is guidance
+...", with nothing about what saying yes would do. A row
+that is no longer read (set aside under a confirmed profile) does not show it. Nor does a row the sentence would
+be false for: a rejection (the model is told to avoid it), a preference for some kinds of video or platforms
+(no cut reads it today), one project's instruction, or SOCIA's own note. Each of those keeps the line it had
+(`effectHolds` in `profileView.ts`). No sentence says the range tells the model "how your
+videos measure": a range typed by hand was not measured from anybody's videos. It never says "yet": no setting
+is planned in the code.
+
+A length of 0 to 0 seconds describes nothing and is refused, by the form and again by the server (`rangeWords.ts`
+`describesNothing`); 0 stays a real answer for the things where it is one (no cuts in a minute, shots all one
+length, a black picture). The loudness can still be typed up to 5 LUFS: that is the top of the scale the
+measurement itself is kept on (`measurements`), and a hand-typed range is held to the same scale and no other. The
+profile being able to keep a range is not the editor acting on it (Noah: "Do not present a preference as
+supported simply because the profile can store it").
 
 Not verified: no action has been seen to succeed in a browser (the screen was looked at signed out, from a
 fixture, where every request is refused); no test draws the screen. What the screen sends is built by two
@@ -1107,7 +1174,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   project), each value in words, where it came from, what the editor does with it, and Remove behind a dialog
   that states the consequence. A preference made on this page before the profile is confirmed says "Not used
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
-  `madeHere`; see "One style system for a cut"). A preference from anywhere else is in use and says so.
+  `madeHere`; see "One style system for a cut"). A preference from anywhere else that is simply in use has no
+  such line; one that is set aside or replaced says how it stands (see "Staged until the profile is confirmed").
 - **Videos:** every row with how far SOCIA got, why the sample took it, what could not be read, and three marks:
   its kind, a favourite (the brand's own videos only), and taking it out or putting it back. A kind SOCIA
   suggested becomes the customer's by "Use this name". A kind that could not be saved does not stay in the field:
@@ -1257,6 +1325,13 @@ read or written.
   cut the editor opened, so if someone else saved the same thing in between, the step runs from their value to
   this person's; (d) a request written by hand could name things, which is a customer's own data about their
   own cut. Nothing reads these rows to decide anything.
+- **Two cases the consolidated review of 2026-12-05 found, both fixed.** Captions switched off by hand were kept
+  as "no words to caption": the editor turns captions off by clearing them and setting an off mark, and the
+  reading looked only at whether captions were there. It now reads on, off, or nothing to caption
+  (`feedback.ts` `captions_shown`), and the test builds the state the editor's own switch makes. And adding a
+  voiceover (by hand or automatically) switches captions on as SOCIA's own step: it now counts as something SOCIA
+  worked out, so a save that carries it sends no list and the change is not put in the person's name. The second
+  is in the editor's file, which no test draws; it was read by eye.
 - **What is compared is a fixed list of fourteen things the editor has a setting for:** the font, the captions'
   font, the text background, the brand colour, the caption style, position, size, highlight colour and the way
   captions come in, whether captions are shown, the transitions (counted by kind), the opening shot, the cut's
@@ -1302,6 +1377,230 @@ Privacy: the privacy policy (`/privacy`) does not mention this table yet and has
 any customer. What it will need to say: SOCIA keeps a record of settings changed by hand on a cut (which setting,
 its value before and after, when), for as long as the cut exists, for the brand's own editing style; no person is
 named in it.
+
+### Staged until the profile is confirmed
+
+Noah, 2026-12-05: "Changes made while preparing an unconfirmed Personal Editing DNA profile must remain staged
+until the customer confirms the profile. Do not allow profile preparation to silently change existing editing
+behavior. Once a profile is confirmed, customers should be able to modify individual preferences and apply them
+by explicitly saving the changes, without reconfirming the entire profile. Changes should affect future editing
+decisions, not retroactively modify existing projects. If a customer intentionally modifies an existing active
+preference independently of their new profile, clearly communicate that this changes their current editing
+behavior."
+
+Until part 13a two things on the screen broke that: removing a preference the customer already had stopped the
+next cut reading it, and giving a value to something SOCIA noticed took it away from the cut. Both are staged
+now, and so is every other change to a preference a cut already reads.
+
+**The rule** (`staging.ts`, `decisions.ts`). A brand's preferences fall in two groups by where they were made:
+
+- *made in My Editing Style* (an answer, a range added, a changed copy): their source is one of the screen's own
+  four, and a cut under the existing behaviour does not read them. Changing or removing one changes nothing
+  before the profile is confirmed, and after it is the customer's explicit save.
+- *standing outside the profile* (`outsideProfile`: the customer's from the editor, something SOCIA noticed): a
+  cut reads them today. **Nothing on the screen changes or removes one of these.** Instead:
+  - taking one out writes a mark, "set aside" (`editing_dna_set_aside`, `supabase/editing-dna-staging.sql`);
+  - changing its name or value makes a copy in My Editing Style with the change, and marks the original as
+    replaced by that copy. Something SOCIA noticed is only ever changed this way and only by giving it a value
+    (a new name alone is refused: a name is not a decision about a value); the copy is the customer's own.
+
+**When a mark takes effect** is decided where a cut decides what to read, and nowhere else
+(`cutAuthority.ts` `holdBackFor`, on `lib/editingKnowledge/cut.ts` `holdingBack`, inventory D63):
+
+- under the existing behaviour (no confirmed profile) the marks are not read at all, and the made-here
+  preferences are held back as before. The cut is given what it was given before, word for word
+  (`supabase/tests/editingDnaStaging.test.ts` compares the whole block);
+- once the confirmed profile governs, the cut reads the made-here preferences and leaves unread every preference
+  a mark in force names. A "replaced" mark is in force only while its replacement is still one of the brand's
+  preferences, so removing the copy brings the original back by itself;
+- taking the confirmation back returns every cut to the first case. Nothing was done to any original, so there is
+  nothing to undo;
+- if the marks cannot be read while the profile governs, the cut is not made with half a profile: it is made
+  under the existing behaviour, with the reason recorded.
+
+So staged changes apply together at confirmation, a change saved after confirmation applies to the next cut
+without confirming again, and no existing cut is touched (a cut is made once; making it again is a new cut).
+
+**Doing it now.** A request may say `"now": true` for the customer's own preference: remove it now, or change it
+where it is. That changes what the next cut reads whether or not the profile is confirmed. The screen offers it
+only where staging would otherwise hold the change back ("Remove now" on a preference of the customer's own set
+to be taken out; "Save and use now" beside Save), and asks first with the sentence "This changes how SOCIA edits
+this brand's videos from the next cut on, before you have confirmed your editing style." It is never how
+something SOCIA noticed is changed or removed: both are refused with a sentence, and the row does not offer them.
+
+**One project's instruction is not part of this.** A preference made for one project is read by that project's
+cuts today. It is neither removed nor changed from the brand's editing style, staged or now: both are refused
+("This preference belongs to one project and is changed there."), so no project already made is touched from
+here.
+
+**Nothing is put back beside something that contradicts it.** While a preference is set aside, a new one about
+the same thing can be made (decisions are checked against what stands). So:
+
+- "Keep it" is refused while another of the customer's own, made since, could not hold beside it (the test every
+  decision uses, `collidesWith`): that one is removed first;
+- a copy that took a preference's place stays about the same thing: giving it a value about something else is
+  refused, so the original is never left set aside for something its replacement no longer says;
+- removing a copy brings its original back by itself, and is refused while the original would then stand beside
+  another preference that contradicts it (a "no" to the very value it holds, say).
+
+**One decision at a time.** Every decision this page can make (an answer, a preference added, changed, taken
+out or kept) reads how the brand's preferences and marks stand and then writes on what it read. The second
+review of this part ran two at the same moment and each wrote on a reading the other had already changed: two
+changes that met over a mark left by a removed copy made two copies, and a "Keep it" that arrived while a
+replacement was being made left the original and its copy both in use. So every decision now holds the brand's
+one lock from its first read to its last write (`decisions.ts` `oneAtATime`; `store.ts` `takeDecisionLock`; the
+table `editing_dna_decision_lock`). Taking the lock is an insert, which one of two requests can do; the other is
+answered "This brand's editing style was being changed at the same moment. Nothing was changed; try again." and
+changes nothing. The lock is given back whatever happened, by the token that took it. One left by a request
+that died is taken over after 30 seconds, by naming the very lock that was read, so of two requests that find it
+only one takes it. Another brand, the same owner's included, is not held up. The lock orders the decisions made
+on this page only: a preference written through Phase 2's own store (the editor) does not take it.
+
+**A step that fails, and the second line.** Changing a preference a cut reads takes three writes with no
+transaction across them: the original is set aside by an insert (the table holds one mark for one preference);
+then the copy is made; then the mark is told which copy took the original's place. If the copy cannot be made
+the mark is taken back and nothing changed. If the last write fails the copy is removed and then the mark is
+taken back, in that order, and nothing changed; the answer says so. If a step back fails too, the original is
+left set aside (with its copy in use, where the copy could not be removed), the answer says only part was saved
+or that the preference is now set to be taken out, and the screen shows the original with the way to keep it. At
+every one of those moments a cut under a confirmed profile reads at most one of the two.
+
+Behind the lock, each write to a mark also names the mark it was decided on, so that a request which did get
+past a lock (one taken over from a request that was only slow, not dead) still cannot undo another's work:
+clearing a mark left by a removed copy takes only the mark that names that copy; "Keep it" and a step back take
+only a plain mark; the third write changes only a plain mark. Both of the reviewer's cases are run in the tests
+with the lock taken away, and end with one value for the cut.
+
+**What that second line does not cover.** It holds for a half-finished step and for two requests about the same
+preference. It does not hold for a different decision that meets one of these with the lock away: a range added
+for the same thing between the moment a preference is set aside and the moment its replacement is made sees
+nothing in its way, and is made, so two stated values would be in use (the second review of part 13b ran exactly
+that). Only the lock stops it. An earlier wording here said the order of the writes never leaves two values when
+two requests meet; that was more than the code does.
+
+Known limit: a lock is taken over after 30 seconds whether its holder died or is only slow. A decision is a
+handful of short reads and writes; one that slow has not been seen and cannot be ruled out.
+
+**What a person sees** (`profileView.ts` `stage`, `setAside`, `replaces`; `words.ts` `stageWords`, `rowActions`):
+each preference says how it stands ("Not used until you confirm your editing style.", "Still used on this brand's
+videos today. It stops being used when you confirm your editing style.", "No longer used."), with what takes its
+place where something does. A preference set to be taken out offers "Keep it" (the mark is deleted); one that was
+replaced offers nothing, because keeping it beside its replacement would be two values for one thing: its
+replacement is what is changed or removed. A preference that is set aside under a confirmed profile says "No
+longer used." and does not go on to say what the editor does with it today (no cut reads it). A decision is checked against the preferences that stand, not against
+one that is set aside.
+
+**History.** An original is never written to, so its history holds nothing from staging. A copy has its own
+history from the moment it is made. The mark says which replaced which and who did it; a mark that is taken back
+is deleted and leaves no record, which is a known limit.
+
+**Rollout.** `supabase/editing-dna-staging.sql` must be run after `editing-knowledge.sql` and `editing-dna.sql`
+before any account is switched on: the screen and the profile route read the marks and do not load without the
+marks' table, and no decision on the page can be made without the lock's table (each is refused with the
+database's error, and nothing is written). It has not been run on any database a customer uses.
+
+Not built: staging for the customer's marks on a video (taking a video out of the profile changes patterns,
+which reach no cut by themselves). Not verified: no action has been seen to succeed in a browser.
+
+### A finding that conflicts with the customer's own preference (part 13b)
+
+Noah, 2026-12-05: "When SOCIA discovers a preference that conflicts with an existing customer preference, allow
+the customer to resolve the conflict directly. Show the existing preference and the discovered preference.
+Provide three options: Keep my preference. Use discovered style. Customize. The customer should not need to
+manually delete an existing preference before accepting a new one. Require explicit approval before replacing a
+customer-confirmed preference. Preserve preference history and use the existing resolver."
+
+**What "conflicts" means.** The test every decision already uses (`collidesWith` in `answers.ts`, which is what
+Phase 2's resolver would do with the two on a cut): saying the finding is the customer's style would be refused
+for a preference of their own that is not an earlier answer to that finding. That is a stated value for the same
+thing for the same videos (two stated values for one thing), or a rejection of the very value SOCIA found. No
+second test was written. Until this part the screen said "Remove yours if you want to say that instead".
+
+**What the screen shows** (`Conflict` in `EditingStyle.tsx`; the view's `own`, `found` and `kept`): one sentence
+that says which preference stands in the way; the two side by side ("Your preference" with its value in words,
+"What SOCIA found" with the finding's own sentence); and three buttons with the names Noah gave them. Such a
+finding counts as waiting for the customer until they have chosen (`awaitsAnswer`).
+
+- **Keep my preference** (`keepMine`). No preference is written, changed or removed, and nothing a cut reads
+  changes. What is written is one row saying the customer chose this for this finding as it stands
+  (`editing_dna_kept`: the path, their preference, what SOCIA had found). The screen then says "You chose to
+  keep your own preference" and stops counting the finding as waiting. The row holds only while that preference
+  is still the one in the way and the finding still has that value: if what SOCIA finds changes, or the
+  customer's preference is another one, the question is asked again. No cut reads the row.
+- **Use discovered style** (`adoptDiscovered`). Asked first, in a dialog whose title names the preference that is
+  replaced ("Replace "..." with what SOCIA found?") and whose body says what happens to it. Then what SOCIA found
+  becomes the customer's answer (value and count worked out at that moment, never taken from the request) and
+  takes the place of their preference by the staging rule of part 13a (`inPlaceOf`, shared with a change of
+  numbers): one a cut reads today is not touched, it is marked as replaced, stays in use until the editing style
+  is confirmed, and comes back by itself if the new one is removed; one made on this page is removed, with its
+  history kept and the reason written there. The request names the preference by its id, and is refused if that
+  is no longer the one in the way ("Your preferences have changed since this was shown"): the approval is for
+  the preference the customer was shown, not for whichever stands there now.
+- **Customize** (`customizeOver`). The range form opens under the finding with SOCIA's two numbers filled in;
+  the customer changes what they want changed and saves, and is asked the same way ("Replace "..." with 18 to 28
+  seconds?"). Their numbers become a preference they wrote by hand (not an answer to the finding), in the place
+  of their old one by the same rule, and the choice is recorded so the finding stops waiting.
+
+Each of the three is one decision under the brand's lock, which is what keeps another decision from meeting it;
+its writes follow the order that keeps a half-finished step, or a second request about the same preference, from
+leaving two values in use (see "One decision at a time", and what that second line does not cover). The plain answer ("That is my style" sent without
+naming a preference) is still refused where something of the customer's stands in the way: nothing is replaced
+without the customer naming what is replaced.
+
+**Two cases found while building it.** A preference of the customer's own that already says what SOCIA found
+(a stated value both answers would be refused for) is agreement, not a conflict: the screen says "Your own
+preference already says this, so there is nothing to answer" and the finding is not counted as waiting
+(`ownAgrees`). And a preference that is replaced may itself have taken the place of one a cut reads (the copy a
+change of numbers makes): when it goes, that original must not come back beside the new one, so its mark is
+told the new one stands in its place now (`repointReplaced`), before the copy is removed. If that cannot be
+written, nothing is changed.
+
+**What the first review of this part found, and what was done.**
+
+- A preference can say more than one thing ("50 to 70 seconds, 5 to 8 cuts a minute"). Putting something in its
+  place replaces the whole preference, so the rest of what it says stops being used with it, and the question
+  asked first did not say so. It does now: the view gives what else the preference says (`own.rest`), the block
+  shows every line of it, and the question lists what goes with it ("It also says other things, and they go with
+  it: ..."). The other parts are not carried over into a new preference: that would make two rows out of one
+  and leave the original with nothing to come back as.
+- "Already says this" was worked out from which answers the brand as a whole would refuse, so with two
+  preferences in the way it could be said of one that says something else. It is asked of that very preference
+  now (`own.agrees`).
+- Where two of the customer's preferences stand in the way, replacing the one shown is refused for the other.
+  The screen is told there is another (`own.also`), offers only "Keep my preference", and says what clears it.
+- A preference limited to some kinds of video or platforms says so beside its value, and the question says that
+  what takes its place is for every video of the brand.
+- With the lock taken away, two replacements of one preference made on this page could both go through: once
+  the first had removed it, nothing refused the second's mark. The database now makes no mark for a preference
+  that is no longer in use (the trigger in `editing-dna-staging.sql`), so the second request is refused and
+  makes nothing.
+- The sentence about a choice already made no longer says "you": another person on the team may have made it.
+
+**What the second review of this part found, and what was done.**
+
+- What a preference says INSIDE the thing a finding is about was not listed. A third's pace holds a rhythm, an
+  average shot length and cuts a minute at one place in the style, so a preference about the opening's rhythm
+  stands in the way of what SOCIA found about the opening's cuts a minute, and is replaced whole. The question
+  now lists it ("Pace of the opening third: rhythm slow") with everything else the preference says
+  (`restInside` in `profileView.ts`). The sentence above the two sides no longer calls theirs "about this": it
+  says a preference of theirs stands where SOCIA found something, and the two cannot both be kept.
+- Where another of the customer's preferences also stood in the way, "Customize" was hidden and said to be
+  impossible, though the server takes the customer's own numbers when the other one is a rejection of what
+  SOCIA found. The view now says what the other one is (`own.also` with its standing): beside a rejection,
+  "Customize" is offered and the sentence says so; beside another stated value, only keeping is, because two
+  stated values for one thing are never kept. The sentence names no count.
+- Which of two preferences was shown depended on the order they were made in, so one that agrees with SOCIA
+  could be shown as "already says this" while another contradicted it. The one shown is now one that says
+  something else, where there is one, and nothing is called settled while another stands in the way. The
+  approval may name any preference that is in the way, not only the first one the server meets.
+- The claim about two requests meeting was corrected (above, "What that second line does not cover").
+
+**Limits.** The three are offered where saying yes is refused. Where only "not my style" is refused (theirs
+says the same thing for some kinds of video), the older sentence is still shown. "Customize" makes one range, for
+the thing the finding is about; it cannot change the other things a preference says. The choice of "Keep my preference" is not written into the
+preference's own history (the preference is not touched); it is one row that is replaced by a later choice and
+removed with the preference. A kind's own finding cannot be answered at all yet, so it has no three-way choice
+either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
 
 ## Not built yet
 

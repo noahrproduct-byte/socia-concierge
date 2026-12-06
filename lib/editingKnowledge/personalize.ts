@@ -81,7 +81,15 @@ export const KEY_WORDS_STATED = "Stated to the model as the brand's preference: 
 type Ctx = { edl: Edl; style: EdlStyle; decisions: Map<string, StyleDecision>; words: Record<string, TranscriptWord[] | null | undefined>; keyWords: KeyWordsRule; captionEdge: { rank: ConflictRank; value: unknown } | null };
 /** `alsoSkip`: a part of the decision that was not applied, recorded in `skipped` beside the change. */
 type Set1 = { field: string; to: unknown; what: string; apply: (c: Ctx) => void; read: (c: Ctx) => unknown; alsoSkip?: string };
-type Mapping = { capability: CapabilityId; set: (value: unknown, c: Ctx) => Set1 | { skip: string } };
+type Mapping = {
+  capability: CapabilityId;
+  /**
+   * Where the rule sets only part of what the path's value can say, whatever the value: what it sets and what it
+   * leaves out, in words. Not for a rule that skips a value the editor has no setting for (that is said on the cut).
+   */
+  only?: string;
+  set: (value: unknown, c: Ctx) => Set1 | { skip: string };
+};
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -119,6 +127,7 @@ const MAPPINGS: Record<string, Mapping> = {
   },
   "captions.background": {
     capability: "text_background_video_wide",
+    only: "the caption box on or off; its colour, opacity and shape are not set",
     set: (v) => {
       if (!isObj(v) || typeof v.kind !== "string") return { skip: "No background kind given." };
       const box = v.kind !== "none";
@@ -134,6 +143,7 @@ const MAPPINGS: Record<string, Mapping> = {
   },
   "captions.placement": {
     capability: "caption_placement",
+    only: "the slot (top, middle or bottom); an exact position is not set",
     set: (v) => {
       const slot = isObj(v) ? v.slot : null;
       if (slot !== "top" && slot !== "middle" && slot !== "bottom") return { skip: "No slot given." };
@@ -233,6 +243,8 @@ const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outlin
  * knowledge only.
  */
 export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability]));
+/** The paths whose rule sets only part of what a value there can say, with what it sets and leaves out (Mapping.only). */
+export const RULE_SETS_ONLY: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(MAPPINGS).flatMap(([path, m]) => (m.only ? [[path, m.only]] : [])));
 /** A path read only as part of another path's rule: the outline chooses between the editor's two looks for "no text background". */
 export const RULE_PATHS_READ_WITH: Readonly<Record<string, string>> = { "typography.outline": "typography.background" };
 

@@ -33,6 +33,7 @@ describe("what a person is shown of their brand's editing profile", () => {
       confirmedAt: null, videos: [], counts: { own: 0, references: 0, read: 0, excluded: 0, counted: 0 },
       patterns: { all: [], kinds: [], notes: ["None of the brand's own videos has been read, so there is nothing to find a pattern in.", expect.stringMatching(/^Patterns are found in a video's length and pace, in how its picture measures/)] },
       preferences: [],
+      beside: {},
     });
   });
 
@@ -202,6 +203,6 @@ describe("what a person is shown of their brand's editing profile", () => {
     // second field that would read as "never studied" beside the earlier study's videos.
     const again = profileView(profile({ analysisStatus: "running", analysisFinishedAt: null }), [video(20, 2)], []);
     expect([again.run.underWay, again.run.finishedAt, again.counts.read]).toEqual([true, null, 1]);
-    expect(Object.keys(again).sort()).toEqual(["confirmedAt", "counts", "patterns", "preferences", "run", "videos"]);
+    expect(Object.keys(again).sort()).toEqual(["beside", "confirmedAt", "counts", "patterns", "preferences", "run", "videos"]);
   });
 });
