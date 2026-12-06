@@ -155,10 +155,12 @@ export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; startWith
 export type LooksPicked = { brand: Brand; outcome: "looked" | "nothing" | "off" | "no_media" | "error"; looked?: LookedAgain[]; needed?: number; stopped?: string; error?: string };
 
 /** The brands whose study has ended, most recently ended first: where a look at videos already read can find work. */
-export async function studiedBrands(svc: Supa, limit: number = LOOK_AGAIN.brands): Promise<Brand[]> {
+export async function studiedBrands(svc: Supa, limit: number = LOOK_AGAIN.brands, from = 0): Promise<Brand[]> {
   try {
+    const n = Math.max(0, Math.floor(limit));
+    if (!n) return [];
     const { data, error } = await svc.from("editing_dna_profiles").select("workspace_id, user_id, analysis_status, analysis_finished_at")
-      .in("analysis_status", ["completed", "partial"]).order("analysis_finished_at", { ascending: false }).order("workspace_id", { ascending: true }).limit(Math.max(0, limit));
+      .in("analysis_status", ["completed", "partial"]).order("analysis_finished_at", { ascending: false }).order("workspace_id", { ascending: true }).range(Math.max(0, from), Math.max(0, from) + n - 1);
     if (error) return [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return ((data ?? []) as any[]).map((r) => ({ ownerId: String(r.user_id), wsId: String(r.workspace_id) }));
@@ -170,8 +172,11 @@ export async function studiedBrands(svc: Supa, limit: number = LOOK_AGAIN.brands
 /**
  * After the runs: looks at videos that were read and still need a look (./lookAgain.ts), brand by brand, a few
  * videos each, for as long as the call has time. Nothing here starts or restarts a study. A brand whose account is
- * switched off, or whose media cannot be loaded, is passed over. `began`: when this call of the job began, so the
- * time the runs took is counted.
+ * switched off, or whose media cannot be loaded, is passed over. A brand's media is loaded only when one of its
+ * videos needs a look, and media that cannot be loaded is never taken for a file that is gone: nothing is written
+ * about the brand's videos. Brands are gone through a page at a time, so the ones that need nothing do not keep
+ * the ones after them waiting for ever. `began`: when this call of the job began, so the time the runs took is
+ * counted.
  */
 export async function pickUpLooks(deps: JobDeps, opts: { began?: number; brands?: number } = {}): Promise<LooksPicked[]> {
   const clock = deps.now ?? (() => new Date());
@@ -180,20 +185,30 @@ export async function pickUpLooks(deps: JobDeps, opts: { began?: number; brands?
   const again = deps.lookAgain?.({ leftMs });
   if (!again || !again.look.on()) return [];
   const out: LooksPicked[] = [];
-  for (const brand of await studiedBrands(deps.svc, opts.brands)) {
-    if (leftMs() < LOOK_AGAIN.needsMs) break;
-    try {
-      if (!(await deps.enabled(brand).catch(() => false))) { out.push({ brand, outcome: "off" }); continue; }
-      let fileFor: LookAgainDeps["fileFor"];
-      try { const ig = await deps.instagram(brand); fileFor = ig ? instagramFiles(ig.media) : instagramGone; } catch (e) { out.push({ brand, outcome: "no_media", error: (e as Error)?.message ?? String(e) }); continue; }
-      const r = await lookAtReadVideos(ctxOf(deps.svc, brand), { ...again, fileFor });
-      if (!r.ok) { out.push({ brand, outcome: "error", error: r.error }); continue; }
-      out.push({ brand, outcome: r.data.looked.length ? "looked" : "nothing", looked: r.data.looked, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) });
-      // The day's ceiling, or the setting, stops every brand alike.
-      if (r.data.stopped === "job_budget" || r.data.stopped === "off") break;
-    } catch (e) {
-      out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
+  const size = Math.max(1, Math.floor(opts.brands ?? LOOK_AGAIN.brands));
+  pages: for (let page = 0; page < LOOK_AGAIN.pages; page++) {
+    const brands = await studiedBrands(deps.svc, size, page * size);
+    for (const brand of brands) {
+      if (leftMs() < LOOK_AGAIN.needsMs) break pages;
+      try {
+        if (!(await deps.enabled(brand).catch(() => false))) { out.push({ brand, outcome: "off" }); continue; }
+        // Loaded once, and only when a video of this brand needs its file.
+        let media: Promise<LookAgainDeps["fileFor"]> | null = null;
+        const fileFor: LookAgainDeps["fileFor"] = async (v) => {
+          media ??= deps.instagram(brand).then((ig) => (ig ? instagramFiles(ig.media) : instagramGone));
+          return (await media)(v);
+        };
+        const r = await lookAtReadVideos(ctxOf(deps.svc, brand), { ...again, fileFor });
+        if (!r.ok) { out.push({ brand, outcome: "error", error: r.error }); continue; }
+        if (r.data.stopped === "no_media") { out.push({ brand, outcome: "no_media", needed: r.data.needed, error: r.data.looked.at(-1)?.note ?? "" }); continue; }
+        out.push({ brand, outcome: r.data.looked.length ? "looked" : "nothing", looked: r.data.looked, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) });
+        // The day's ceiling, or the setting, stops every brand alike.
+        if (r.data.stopped === "job_budget" || r.data.stopped === "off") break pages;
+      } catch (e) {
+        out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
+      }
     }
+    if (brands.length < size) break;
   }
   return out;
 }

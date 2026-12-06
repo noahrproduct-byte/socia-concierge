@@ -47,8 +47,9 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 export const LOOK_AGAIN = {
   /** The most videos of one brand looked at in one call of the job. */
   videosPerBrand: 3,
-  /** The most brands one call of the job looks for work in. */
+  /** How many brands are asked for at a time, and the most such pages one call of the job goes through. */
   brands: 50,
+  pages: 10,
   /** A video is not begun with less than this left of the job's call: the stills, and a look after them. */
   needsMs: STILLS_AGAIN_MAX_MS + STUDY_LOOK.minMs,
 } as const;
@@ -57,12 +58,19 @@ export const LOOK_AGAIN_NOTES = {
   noFile: "The video's file is not held where the brand's media says it should be, so it could not be looked at.",
   stills: (detail: string) => `The video's file could not be had for a look: ${detail}`,
   noStill: "No still could be taken from the video's file, so it could not be looked at.",
+  notConnected: "The brand's Instagram is not connected, so where its videos' files are cannot be told now. Nothing was written about them.",
+  noMedia: (detail: string) => `Where the brand's videos' files are could not be told now: ${detail} Nothing was written about them.`,
 } as const;
 
 export type LookAgainDeps = {
   /** The guards and the model of the study's look. Its `svc` is the store of what was seen. */
   look: StudyLookDeps;
-  /** Where a video's file can be fetched from now (./run.ts instagramFiles); not a string when there is none. */
+  /**
+   * Where a video's file can be fetched from now (./run.ts instagramFiles); not a string when there is none.
+   * Throwing, or "notConnected", means where the files are cannot be told NOW (the media could not be loaded, the
+   * account is not connected): that says nothing about any file, so nothing is written about the video and the
+   * brand is left for another call.
+   */
   fileFor: (video: DnaVideo) => string | null | NoFile | Promise<string | null | NoFile>;
   /** Stills from a file that was already read (./readFile.ts stillsOfFile). */
   stills: (url: string, a: { fingerprint: string; times: number[] }) => Promise<StillsAgain>;
@@ -75,7 +83,7 @@ export type LookAgainResult = {
   /** How many of the brand's videos still needed a look when the call began. */
   needed: number;
   /** Why the call stopped before the videos ran out, where it did. */
-  stopped?: "off" | "no_time" | "job_budget" | "enough";
+  stopped?: "off" | "no_time" | "job_budget" | "enough" | "no_media";
 };
 
 /**
@@ -116,7 +124,13 @@ export async function lookAtReadVideos(ctx: BrandCtx, deps: LookAgainDeps, opts:
     /** The file could not be had: written on each kind that was needed, so the next call does not fetch it again. */
     const unavailable = async (status: string, note: string) => { await markFailed(look, c.key, c.kinds, note); looked.push({ video: c.video.id, status, note }); };
     let url: string | null = null;
-    try { const f = await deps.fileFor(c.video); if (typeof f === "string") url = f; } catch { url = null; }
+    let untold: string | null = null;
+    try {
+      const f = await deps.fileFor(c.video);
+      if (typeof f === "string") url = f;
+      else if (f && f.none === "notConnected") untold = LOOK_AGAIN_NOTES.notConnected;
+    } catch (e) { untold = LOOK_AGAIN_NOTES.noMedia((e as Error)?.message ?? String(e)); }
+    if (untold) { looked.push({ video: c.video.id, status: "no_media", note: untold }); stopped = "no_media"; break; }
     if (!url) { await unavailable("no_file", LOOK_AGAIN_NOTES.noFile); continue; }
     let stills: StillsAgain;
     try { stills = await deps.stills(url, { fingerprint: c.video.fingerprint!, times }); } catch (e) { stills = { ok: false, reason: "read_failed", detail: (e as Error)?.message ?? String(e), cost: {} }; }
