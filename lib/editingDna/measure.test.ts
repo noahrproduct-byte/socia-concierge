@@ -138,6 +138,10 @@ describe("a video's measured numbers", () => {
     // Speech said likely under the detector's own share, or music said likely under its own score: left out, and said.
     const odd = measurementsFrom({ ...base, silenceShare: 0.1, speech: { likely: true, glideShare: SPEECH_SHARE - 0.02 }, music: { likely: true, score: MUSIC_LIKELY_AT - 0.01 } });
     expect(["speechLikely" in odd.measurements, "musicLikely" in odd.measurements]).toEqual([false, false]);
+    // Left out by itself, with its own note: everything else that was measured is kept.
+    expect([odd.measurements.silenceShare, odd.measurements.durationSec]).toEqual([0.1, 8]);
+    expect(odd.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.oddHeard("speech"), MEASURE_LIMITS.oddHeard("music")]));
+    expect(odd.limitations).not.toContain(MEASURE_LIMITS.unrecorded);
     // Not likely at a share that rounds up to the line is what the detector can say, and is kept.
     expect(measurementsFrom({ ...base, silenceShare: 0.1, speech: { likely: false, glideShare: SPEECH_SHARE - 0.004 } }).measurements).toMatchObject({ speechLikely: false, speechGlideShare: SPEECH_SHARE });
     // One without the other: music judged and speech not (the speech detector ran out of time).
