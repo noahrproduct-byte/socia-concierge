@@ -16,25 +16,39 @@ import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { fileKey } from "@/lib/videoObservations/keys";
 import { readObservations } from "@/lib/videoObservations/store";
 import { TYPOGRAPHY_VERSION, type Typography } from "@/lib/videoObservations/typography";
+import { wasRead } from "./evidence";
 import { listVideos } from "./store";
 import { textPatternsOf, type TextPatterns } from "./textPatterns";
+import { OWN_ORIGINS, type DnaVideo } from "./types";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
 /**
- * What the text on screen in the brand's own videos has in common (./textPatterns.ts). `svc`: the service-role
- * client, for the store of what was seen, which no browser session can read.
+ * The keys what was seen is asked for under, each with its file's fingerprint. Every key is built from the brand's
+ * owner and a file one of this brand's own rows holds, so nothing that was seen for another customer, or under a
+ * public post's key, can be asked for. Only the brand's own rows that were read: no other row is counted
+ * (./patterns.ts measuredVideos) or decides what a result says (a reference, or a row never read, was not "taken
+ * out"), and a study reads a sample, so the number of keys follows the videos studied and not every post on record.
  */
-export async function brandTextPatterns(ctx: BrandCtx, svc: Svc): Promise<StoreResult<TextPatterns>> {
-  const all = await listVideos(ctx);
-  if (!all.ok) return all;
-  // Every key is built from the brand's owner and a file one of this brand's own rows holds, so nothing that was
-  // seen for another customer, or under a public post's key, can be asked for here.
+export function lookKeys(ownerId: string, rows: Pick<DnaVideo, "origin" | "fingerprint" | "analysisStatus">[]): Map<string, string> {
   const byKey = new Map<string, string>();
-  for (const v of all.data) {
-    const k = fileKey(ctx.ownerId, v.fingerprint);
+  for (const v of rows) {
+    if (!OWN_ORIGINS.includes(v.origin) || !wasRead(v)) continue;
+    const k = fileKey(ownerId, v.fingerprint);
     if (k && v.fingerprint) byKey.set(k, v.fingerprint);
   }
+  return byKey;
+}
+
+/**
+ * What the text on screen in the brand's own videos has in common (./textPatterns.ts). `svc`: the service-role
+ * client, for the store of what was seen, which no browser session can read. `rows`: the brand's video rows where
+ * the caller has read them already; they are read here otherwise.
+ */
+export async function brandTextPatterns(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<TextPatterns>> {
+  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
+  if (!all.ok) return all;
+  const byKey = lookKeys(ctx.ownerId, all.data);
   const seen = await readObservations(svc, Array.from(byKey.keys()), "typography", TYPOGRAPHY_VERSION);
   if (!seen.ok) return { ok: false, code: "db", error: `SOCIA couldn't read what was seen in the brand's videos: ${seen.error}` };
   const byFile = new Map<string, Typography>();

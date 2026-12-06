@@ -11,14 +11,21 @@
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { seenFindingsFrom, type SeenFindings } from "./seenFindings";
+import { listVideos } from "./store";
+import type { DnaVideo } from "./types";
 import { brandTextPatterns } from "./textPatternsLoad";
 import { brandVisualPatterns } from "./visualPatternsLoad";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
-/** `svc`: the service-role client, for the store of what was seen, which no browser session can read. */
-export async function brandSeenFindings(ctx: BrandCtx, svc: Svc): Promise<StoreResult<SeenFindings>> {
-  const [text, visual] = await Promise.all([brandTextPatterns(ctx, svc), brandVisualPatterns(ctx, svc)]);
+/**
+ * `svc`: the service-role client, for the store of what was seen, which no browser session can read. `rows`: the
+ * brand's video rows where the caller has read them already. The rows are read once, here or by the caller.
+ */
+export async function brandSeenFindings(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenFindings>> {
+  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
+  if (!all.ok) return all;
+  const [text, visual] = await Promise.all([brandTextPatterns(ctx, svc, all.data), brandVisualPatterns(ctx, svc, all.data)]);
   if (!text.ok) return text;
   if (!visual.ok) return visual;
   return { ok: true, data: seenFindingsFrom(text.data, visual.data) };
@@ -29,9 +36,9 @@ export async function brandSeenFindings(ctx: BrandCtx, svc: Svc): Promise<StoreR
  * shown without it, so the page says nothing about what was seen rather than something that may be wrong. `ctx`: a
  * brand context whose client is the server's own reader (./routeGate.ts builds it so, after the gate).
  */
-export async function seenFor(ctx: BrandCtx): Promise<SeenFindings | null> {
+export async function seenFor(ctx: BrandCtx, rows?: DnaVideo[]): Promise<SeenFindings | null> {
   try {
-    const seen = await brandSeenFindings(ctx, ctx.client as Svc);
+    const seen = await brandSeenFindings(ctx, ctx.client as Svc, rows);
     if (seen.ok) return seen.data;
     console.error("[editing-dna] what was seen not loaded:", seen.error);
   } catch (e) {

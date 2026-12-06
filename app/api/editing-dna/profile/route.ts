@@ -38,5 +38,5 @@ export async function GET() {
     console.error("[editing-dna] profile not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
   }
-  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store)) });
+  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)) });
 }

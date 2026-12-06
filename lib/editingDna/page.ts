@@ -56,7 +56,7 @@ export async function editingStylePage(): Promise<EditingStylePage> {
     console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return { show: "not_loaded" };
   }
-  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store)), timeZone };
+  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)), timeZone };
 }
 
 /**
