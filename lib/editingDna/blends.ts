@@ -1,0 +1,202 @@
+// Where one picture blends into the next (a dissolve), found from small grey
+// frames of the whole video. Pure: no file, no tool, no model.
+//
+// Why: the reader finds a shot change only where the picture changes all at
+// once (ffmpeg's scene score over 0.3 between two frames, ./readFile.ts). An
+// edit that dissolves between its shots has no such frame. On Noah's own
+// hand-cut reel (13 seconds, at least five shots) the highest score between
+// two frames was 0.10 and the reader measured 0 cuts (2026-12-05). The score
+// between neighbouring frames cannot tell a dissolve from movement either: on
+// that reel the camera's movement in the first shot scores as high as its
+// dissolves do.
+//
+// What tells them apart is what a dissolve IS: for its length, every frame is
+// a mix of the picture before it and the picture after it, with more of the
+// second in each frame. So for a moment t, with A the frame a little before
+// and B the frame a little after:
+//   - A and B are different pictures (far apart, and not the same picture
+//     made brighter or darker);
+//   - every frame between them is close to (1 - a) * A + a * B for some share
+//     `a` (the share that best explains it is found by least squares, and the
+//     part of the frame it does not explain is small);
+//   - the share rises from frame to frame and does not fall;
+//   - it rises over several frames, not in one (one frame is a cut).
+// A camera that moves, a zoom, something crossing the picture: the frames
+// between are not a mix of the two ends, and the unexplained part is large.
+//
+// What this does NOT find, and nothing here claims to:
+//   - a dissolve between two shots that both move a lot (the movement is the
+//     unexplained part; on the same reel two dissolves inside a shot of a
+//     moving hand are missed);
+//   - a wipe, a slide, a push, a whip pan, a zoom transition: none is a mix;
+//   - a transition longer than about a second and a half;
+//   - a fade in from black at the start or out to black at the end, which is
+//     not a change of shot. A dip to black (or white) BETWEEN two pictures is
+//     found, as one change;
+//   - what kind of transition it is. A time and a rough length are all that
+//     is kept.
+// The thresholds are SOCIA's own, set on that one real reel and on pictures
+// made for the tests. They were not tuned on a customer's videos.
+
+export const BLEND = {
+  /** The small grey frames the reader makes for this: their size, and the most a second. */
+  width: 32,
+  height: 56,
+  maxFps: 30,
+  /** Videos longer than this are not looked through (the frames would be too many to hold). */
+  maxSec: 180,
+  /** How far before and after a moment the two end frames are taken, in seconds. */
+  reachSec: 0.27,
+  /** The two ends count as different pictures from this mean difference of grey levels (0 to 255) up. */
+  minApart: 12,
+  /** ... and only when they are not the same picture brighter or darker: their correlation is under this. */
+  maxAlike: 0.9,
+  /** The most of a frame's change a mix of the two ends may leave unexplained (0 to 1). */
+  maxUnexplained: 0.3,
+  /** The share of the second picture may fall back by no more than this from one frame to the next. */
+  slack: 0.08,
+  /** A change of more than this share in one frame is a cut, not a blend. */
+  maxStep: 0.6,
+  /** A frame whose grey levels spread less than this (standard deviation) is flat: black, white, one colour. */
+  flat: 6,
+  /** A fade to a flat picture and a fade from one, this close together or closer, are one change (a dip). */
+  dipSec: 1.5,
+  /** Two blends this close together are one. */
+  joinSec: 0.4,
+  /** A blend is not kept this close to a cut the reader already found. */
+  cutSec: 0.35,
+} as const;
+
+export type Blend = {
+  /** The middle of the change, in seconds from the start. */
+  atSec: number;
+  /** About how long the change takes, in seconds. A rough figure: never less than two frames. */
+  lengthSec: number;
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The blends in a video, from its small grey frames (`frames`: one byte a pixel, `width` x `height` a frame, `fps`
+ * frames a second from the video's start). `cuts`: where the reader already found a cut; nothing is kept beside
+ * one. In order of time. Never throws; nothing for frames that cannot be read as given.
+ */
+export function findBlends(frames: Uint8Array, a: { width: number; height: number; fps: number; cuts?: readonly number[] | null }): Blend[] {
+  const n = Math.floor(a.width) * Math.floor(a.height);
+  const fps = a.fps;
+  if (!(n > 0) || !(fps > 0) || !Number.isFinite(fps)) return [];
+  const count = Math.floor(frames.length / n);
+  const reach = Math.max(3, Math.round(fps * BLEND.reachSec));
+  if (count < 2 * reach + 1) return [];
+  const at = (i: number) => frames.subarray(i * n, (i + 1) * n);
+
+  // Each frame's mean and spread, once.
+  const mean = new Float64Array(count);
+  const spread = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const f = at(i);
+    let s = 0;
+    for (let p = 0; p < n; p++) s += f[p];
+    const m = s / n;
+    let v = 0;
+    for (let p = 0; p < n; p++) v += (f[p] - m) * (f[p] - m);
+    mean[i] = m;
+    spread[i] = Math.sqrt(v / n);
+  }
+  const flat = (i: number) => spread[i] < BLEND.flat;
+
+  /** Whether the frames around `t` are a blend of the frame `reach` before it into the frame `reach` after it. */
+  const blendAt = (t: number): { apart: number; into: "picture" | "flat"; from: "picture" | "flat"; mixed: number } | null => {
+    const A = at(t - reach);
+    const B = at(t + reach);
+    let apart = 0;
+    let den = 0;
+    let cov = 0;
+    const [ma, mb] = [mean[t - reach], mean[t + reach]];
+    for (let p = 0; p < n; p++) {
+      const d = B[p] - A[p];
+      apart += Math.abs(d);
+      den += d * d;
+      cov += (A[p] - ma) * (B[p] - mb);
+    }
+    apart /= n;
+    if (apart < BLEND.minApart || den === 0) return null;
+    const [fa, fb] = [flat(t - reach), flat(t + reach)];
+    // Flat to flat is no picture changing into another.
+    if (fa && fb) return null;
+    // The same picture, brighter or darker: a change of light or exposure, not of shot. (A flat end has no picture to compare.)
+    if (!fa && !fb && cov / (n * spread[t - reach] * spread[t + reach]) >= BLEND.maxAlike) return null;
+    let prev = 0;
+    let mixed = 0;
+    for (let k = t - reach + 1; k <= t + reach; k++) {
+      const K = at(k);
+      let num = 0;
+      for (let p = 0; p < n; p++) num += (K[p] - A[p]) * (B[p] - A[p]);
+      const share = k === t + reach ? 1 : num / den;
+      if (k < t + reach) {
+        let left = 0;
+        let whole = 0;
+        for (let p = 0; p < n; p++) { const d = B[p] - A[p]; left += Math.abs(K[p] - A[p] - share * d); whole += Math.abs(d); }
+        if (left / whole > BLEND.maxUnexplained) return null;
+        if (share > 0.1 && share < 0.9) mixed++;
+      }
+      if (share < prev - BLEND.slack) return null;
+      if (share - prev > BLEND.maxStep) return null;
+      prev = Math.max(prev, share);
+    }
+    // At least two frames that are really a mix: fewer is a cut that the scene score happened to miss.
+    if (mixed < 2) return null;
+    return { apart, from: fa ? "flat" : "picture", into: fb ? "flat" : "picture", mixed };
+  };
+
+  // Runs of moments that pass, each run one change.
+  type Found = { atFrame: number; frames: number; from: "picture" | "flat"; into: "picture" | "flat" };
+  const found: Found[] = [];
+  let run: { first: number; last: number; best: number; apart: number; mixed: number; from: "picture" | "flat"; into: "picture" | "flat" } | null = null;
+  const close = () => {
+    if (!run) return;
+    // The change is about as long as the frames that were a mix at its clearest moment, plus the moments around
+    // it that passed too (a longer blend passes at more moments).
+    found.push({ atFrame: (run.first + run.last) / 2, frames: Math.max(2, run.mixed + 1, run.last - run.first + 1), from: run.from, into: run.into });
+    run = null;
+  };
+  for (let t = reach; t < count - reach; t++) {
+    const b = blendAt(t);
+    if (!b) { close(); continue; }
+    if (run && (b.from !== run.from || b.into !== run.into)) close();
+    if (!run) run = { first: t, last: t, best: t, apart: b.apart, mixed: b.mixed, from: b.from, into: b.into };
+    else { run.last = t; if (b.apart > run.apart) { run.apart = b.apart; run.best = t; run.mixed = b.mixed; } }
+  }
+  close();
+
+  // A fade to a flat picture followed closely by a fade from one is one change, in the middle of the two. A fade
+  // with no partner (in from black at the start, out to black at the end) is not a change of shot.
+  const out: Blend[] = [];
+  for (let i = 0; i < found.length; i++) {
+    const f = found[i];
+    if (f.from === "picture" && f.into === "picture") { out.push({ atSec: f.atFrame / fps, lengthSec: f.frames / fps }); continue; }
+    if (f.into === "flat") {
+      const next = found[i + 1];
+      if (next && next.from === "flat" && next.into === "picture" && (next.atFrame - f.atFrame) / fps <= BLEND.dipSec) {
+        const [start, end] = [f.atFrame - f.frames / 2, next.atFrame + next.frames / 2];
+        out.push({ atSec: (start + end) / 2 / fps, lengthSec: (end - start) / fps });
+        i++;
+      }
+    }
+  }
+
+  // Close ones are one; none is kept beside a cut the reader found.
+  const cuts = (a.cuts ?? []).filter((c) => Number.isFinite(c));
+  const joined: Blend[] = [];
+  for (const b of out) {
+    const last = joined[joined.length - 1];
+    if (last && b.atSec - last.atSec <= BLEND.joinSec) {
+      const [start, end] = [Math.min(last.atSec - last.lengthSec / 2, b.atSec - b.lengthSec / 2), Math.max(last.atSec + last.lengthSec / 2, b.atSec + b.lengthSec / 2)];
+      last.atSec = (start + end) / 2;
+      last.lengthSec = end - start;
+    } else joined.push({ ...b });
+  }
+  return joined
+    .filter((b) => !cuts.some((c) => Math.abs(c - b.atSec) <= BLEND.cutSec + b.lengthSec / 2))
+    .map((b) => ({ atSec: r2(b.atSec), lengthSec: Math.max(r2(2 / fps), r2(b.lengthSec)) }));
+}
