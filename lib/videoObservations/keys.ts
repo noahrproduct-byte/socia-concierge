@@ -5,8 +5,12 @@
 // is not paid for again because another feature, or another brand, needs to
 // understand it. Nothing about a brand is in it.
 
-/** What can be observed. A kind is added here, with its own shape and version, never as free text. */
-export const OBSERVATION_KINDS = ["typography"] as const;
+/**
+ * What can be observed. A kind is added here, with its own shape and version, never as free text. Each is its own
+ * row for a video, so one can be looked at, or looked at again, without the others (Noah, 2026-12-05: "Track
+ * analysis capabilities independently"). All four are read from the same still frames (./look.ts).
+ */
+export const OBSERVATION_KINDS = ["typography", "composition", "techniques", "color"] as const;
 export type ObservationKind = (typeof OBSERVATION_KINDS)[number];
 export const isObservationKind = (v: unknown): v is ObservationKind => OBSERVATION_KINDS.includes(v as ObservationKind);
 
