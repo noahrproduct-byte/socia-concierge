@@ -12,6 +12,7 @@
 // Types, sanitizers and the editor brief. Pure and browser-safe.
 import { cutClean } from "./cutClean";
 import { PROMPT_MAX } from "./studioClips/reference";
+import { EDIT_OPS, handList, isEditOp, opSupport, type EditOp } from "./videoEditOps";
 
 /** A real video SOCIA found for the idea. Its words are its caption or title, never claimed as what is said or shown. */
 export type WsRef = {
@@ -103,7 +104,12 @@ export type WsSources = {
   missed: string[];
 };
 
-export type WsShot = { from: number; to: number; film: string; angle: string; move: string; say: string; text: string; edit: string };
+/**
+ * One shot of the production plan. `angle` and `move` are the camera's, written by the plan as their own fields (never
+ * read from sentences); `ops` the editing it asks for, from the fixed list of lib/videoEditOps.ts ([] on plans made
+ * before 2026-12-05).
+ */
+export type WsShot = { from: number; to: number; film: string; angle: string; move: string; say: string; text: string; edit: string; ops: EditOp[] };
 
 export type WsPlan = {
   title: string; objective: string; audience: string; seconds: number; platform: string; format: string; direction: string;
@@ -113,6 +119,12 @@ export type WsPlan = {
   editing: string;
   music: string;
   voiceover: string;
+  /** How to record: gear, light, sound, where (P27.5; "" on plans made before). */
+  recording: string;
+  /** How the spoken words are captioned ("" when nothing is said, or on plans made before). */
+  captions: string;
+  /** Graphics, logos or animation beyond words on screen ("" when there are none). */
+  graphics: string;
   caption: string;
   hashtags: string[];
   cta: string;
@@ -309,7 +321,8 @@ export function sanitizePlan(v: unknown): WsPlan | null {
   const shots = (Array.isArray(o.shots) ? o.shots : []).flatMap((s) => {
     const x = (s ?? {}) as Record<string, unknown>;
     const film = str(x.film, 240);
-    return film ? [{ from: num(x.from, 0, 120, 0), to: num(x.to, 0, 120, 0), film, angle: str(x.angle, 80), move: str(x.move, 80), say: str(x.say, 240), text: str(x.text, 80), edit: str(x.edit, 160) }] : [];
+    const ops = Array.isArray(x.ops) ? [...new Set((x.ops as unknown[]).filter(isEditOp))].slice(0, 6) : [];
+    return film ? [{ from: num(x.from, 0, 120, 0), to: num(x.to, 0, 120, 0), film, angle: str(x.angle, 80), move: str(x.move, 80), say: str(x.say, 240), text: str(x.text, 80), edit: str(x.edit, 160), ops }] : [];
   }).slice(0, 14);
   const title = str(o.title, 80);
   if (!title || !shots.length) return null;
@@ -318,6 +331,7 @@ export function sanitizePlan(v: unknown): WsPlan | null {
     format: str(o.format, 30) || "Reel", direction: str(o.direction, 80),
     hook: { visual: str(h.visual, 240), say: str(h.say, 200), text: str(h.text, 80), sound: str(h.sound, 120) },
     script: str(o.script, 1500), shots, editing: str(o.editing, 800), music: str(o.music, 300), voiceover: str(o.voiceover, 300),
+    recording: str(o.recording, 400), captions: str(o.captions, 200), graphics: str(o.graphics, 300),
     caption: str(o.caption, 1200), hashtags: list(o.hashtags, 5, 40).map((t) => (t.startsWith("#") ? t : `#${t}`).replace(/\s+/g, "")),
     cta: str(o.cta, 160), postTime: str(o.postTime, 120),
   };
@@ -326,21 +340,39 @@ export function sanitizePlan(v: unknown): WsPlan | null {
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /**
- * The plan as the video editor's prompt: what to make, the opening, each shot in order, how to cut it and the sound.
- * Never the reference's link, numbers or caption: the reference itself travels in the editor's reference slot.
+ * The plan for the video editor, in two parts kept apart (docs/editor/CREATIVE_DECISIONS.md): `prompt` is the
+ * person's own idea, as they typed it; `guide` is SOCIA's production plan, sent as SOCIA's guidance, with every
+ * operation the editor can't do named so it isn't attempted. Never the reference's link, numbers or caption: the
+ * reference travels in the editor's reference slot.
  */
-export function editorPromptOf(p: WsPlan): string {
+export function editorHandoffOf(p: WsPlan, idea: string): { prompt: string | null; guide: string } {
+  const ops = (s: WsShot) => s.ops.filter((o) => opSupport(o) !== "hand" && o !== "other").map((o) => EDIT_OPS[o].label.toLowerCase());
+  const hand = handList(p.shots, "hand");
+  const part = handList(p.shots, "part");
+  const shotsWord = (n: number[]) => `shot${n.length === 1 ? "" : "s"} ${n.join(", ")}`;
   const parts = [
-    `Make my ${p.format.toLowerCase()}, about ${Math.round(p.seconds)} seconds: "${p.title}". ${p.direction ? `Direction: ${p.direction}.` : ""}`.trim(),
+    `SOCIA's production plan for this video: ${p.format.toLowerCase()}, about ${Math.round(p.seconds)} seconds, "${p.title}".${p.direction ? ` Direction: ${p.direction}.` : ""}`,
     [p.hook.visual && `Open on: ${p.hook.visual}`, p.hook.text && `On screen first: "${p.hook.text}"`, p.hook.say && `First words: "${p.hook.say}"`].filter(Boolean).join(" "),
-    `Shots in order:\n${p.shots.map((s) => `- ${clock(s.from)} to ${clock(s.to)}: ${s.film}${s.text ? ` On screen: "${s.text}".` : ""}${s.edit ? ` Edit: ${s.edit}` : ""}`).join("\n")}`,
+    // Before the shots, so a plan cut to size never loses it.
+    hand.some((h) => h.op !== "other") ? `Not done in this editor (the person does these by hand; don't attempt them): ${hand.filter((h) => h.op !== "other").map((h) => `${h.label.toLowerCase()} (${shotsWord(h.shots)})`).join("; ")}.` : "",
+    part.length ? `Only partly possible in this editor: ${part.map((h) => `${h.label.toLowerCase()} (${shotsWord(h.shots)}): ${h.note}`).join(" ")}` : "",
+    `Shots in order:\n${p.shots.map((s) => {
+      const e = ops(s);
+      return `- ${clock(s.from)} to ${clock(s.to)}: ${s.film}${s.text ? ` On screen: "${s.text}".` : ""}${s.say ? ` Said: "${s.say}".` : ""}${s.edit ? ` Edit: ${s.edit}` : ""}${e.length ? ` (${e.join(", ")})` : ""}`;
+    }).join("\n")}`,
     p.script && `The words, as written:\n${p.script}`,
     p.editing && `How to edit it: ${p.editing}`,
+    p.captions && `Captions: ${p.captions}`,
     p.music && `Music: ${p.music}`,
-    "Use my clips for each shot; where a shot has no clip, keep going without it.",
+    "Use the person's clips for each shot; where a shot has no clip, keep going without it.",
   ].filter(Boolean);
-  return cutClean(parts.join("\n"), PROMPT_MAX);
+  return { prompt: idea.trim() ? cutClean(idea.trim(), PROMPT_MAX) : null, guide: cutClean(parts.join("\n"), PLAN_GUIDE_MAX) };
 }
+
+/** The longest the plan may be as guidance for the editor. */
+// The editor's route keeps guidance to 2,000 characters (lib/studioClips/reference.ts PROMPT_MAX) and the one-screen
+// editor adds its own general guide after the plan.
+export const PLAN_GUIDE_MAX = 1500;
 
 /** The plan as a copyable filming brief. */
 export function briefText(p: WsPlan): string {
@@ -350,7 +382,12 @@ export function briefText(p: WsPlan): string {
     `Hook: ${[p.hook.visual, p.hook.text && `text "${p.hook.text}"`, p.hook.say && `say "${p.hook.say}"`].filter(Boolean).join("; ")}`,
     p.script && `Script:\n${p.script}`,
     `Shots:\n${p.shots.map((s) => `${clock(s.from)}-${clock(s.to)} ${s.film}${s.angle ? ` [${s.angle}${s.move ? `, ${s.move}` : ""}]` : ""}${s.say ? ` Say: "${s.say}"` : ""}${s.text ? ` Text: "${s.text}"` : ""}`).join("\n")}`,
+    p.recording && `Recording: ${p.recording}`,
+    p.voiceover && `Voiceover: ${p.voiceover}`,
     p.editing && `Editing: ${p.editing}`,
+    p.captions && `Captions: ${p.captions}`,
+    p.graphics && `Graphics: ${p.graphics}`,
+    p.music && `Music: ${p.music}`,
     p.caption && `Caption:\n${p.caption}${p.hashtags.length ? `\n${p.hashtags.join(" ")}` : ""}`,
   ].filter(Boolean).join("\n\n");
 }

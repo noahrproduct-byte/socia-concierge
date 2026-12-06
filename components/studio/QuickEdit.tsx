@@ -86,6 +86,7 @@ type Choice = {
   /** the settings a style chosen in Ask SOCIA stands for: the person's choice while still in force */ chose: Partial<Creative>;
   /** the reference video, as read in this browser */ ref: Reference | null;
   /** a voiceover with an approved script */ voice: { notes: string; voiceId: string | null } | null;
+  /** SOCIA's production plan handed over with the brief, sent as SOCIA's guidance; null when none or left out */ plan: string | null;
 };
 const PROMPT_KEY = "socia.quickEdit.prompt";
 /** Kept beside it: the text SOCIA put in the box, and what the person had typed before it (lib/studioClips/briefRequest.ts sociaText). */
@@ -161,7 +162,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   /** a video is being made: ClipsStudio holds new footage until it's done */
   onRunning?: (on: boolean) => void;
   /** What another part of SOCIA sent here (Planner, Discover, Ask SOCIA, a Dashboard idea): the prompt, a Reel to make it like, a creative style, the goal. */
-  handed?: { prompt?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null };
+  /** `theirs`: the prompt is the person's own words; `guide`: SOCIA's production plan, sent as SOCIA's guidance */
+  handed?: { prompt?: string | null; theirs?: boolean; guide?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null };
 }) {
   const input = useRef<HTMLInputElement>(null);
   const supabase = useMemo(() => createClient(), []);
@@ -211,7 +213,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     if (!promptRef.current) return;
     setPromptState(promptRef.current);
     const first = handed?.prompt?.trim().slice(0, PROMPT_MAX);
-    if (first && first === promptRef.current) { setWrote({ before: "", after: first }); return; }
+    // A handed prompt is SOCIA's text, unless it is the person's own words (their idea from Help me make a video).
+    if (first && first === promptRef.current) { if (!handed?.theirs) setWrote({ before: "", after: first }); return; }
     try {
       const kept = JSON.parse(window.sessionStorage.getItem(WROTE_KEY) ?? "null") as { before?: unknown; after?: unknown } | null;
       if (kept && typeof kept.before === "string" && typeof kept.after === "string" && kept.after === promptRef.current) setWroteState({ before: kept.before, after: kept.after });
@@ -225,8 +228,12 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     if (!p || handedPrompt.current === p) return;
     handedPrompt.current = p;
     setPrompt(p.slice(0, PROMPT_MAX));
-    setWrote({ before: "", after: p.slice(0, PROMPT_MAX) });
-  }, [handed?.prompt, setPrompt, setWrote]);
+    setWrote(handed?.theirs ? null : { before: "", after: p.slice(0, PROMPT_MAX) });
+  }, [handed?.prompt, handed?.theirs, setPrompt, setWrote]);
+  // SOCIA's production plan handed with the brief (Help me make a video): sent as SOCIA's guidance, never in the box,
+  // and the person can leave it out.
+  const [planGuide, setPlanGuide] = useState<string | null>(null);
+  useEffect(() => { setPlanGuide(handed?.guide?.trim() || null); }, [handed?.guide]);
   const spokenFrom = useRef("");
   const speech = useSpeech((words) => setPrompt((spokenFrom.current ? `${spokenFrom.current} ${words}` : words).slice(0, PROMPT_MAX)));
   const toggleMic = () => { if (!speech.listening) spokenFrom.current = prompt.trim(); speech.toggle(); };
@@ -388,7 +395,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       go("cut");
       setStep(choice.ref ? "Studying the reference and choosing the shots" : choice.voice ? "Choosing the shots and voicing the script" : "Choosing the shots");
       // The general guide for a cut from the picture, without its own length when a length or a reference sets it.
-      const guide = choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
+      // With a production plan, the plan comes first and sets the length; the general guide follows it.
+      const guide = choice.plan ? `${choice.plan}\n\n${PICTURE_BRIEF.replace(", 15 to 30 seconds", "")}`
+        : choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
       const voiceLen = choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "";
       // Who said what goes separately (lib/studioClips/briefParts.ts): what the person typed; SOCIA's own version of it
@@ -668,7 +677,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   const choiceNow = (): Choice => ({
     look, lookPicked, trackId, tracks, behind: place === "behind", split: place === "split", prompt, fx: fxPick, skin, sound: soundOn, creative, mine, chose: styleSettings(handed?.style), helper: sociaText({ box: prompt, helped: wrote }),
-    ref, voice: voiceOn && voiceApproved && voiceNotes.trim() ? { notes: voiceNotes.trim(), voiceId } : null,
+    ref, voice: voiceOn && voiceApproved && voiceNotes.trim() ? { notes: voiceNotes.trim(), voiceId } : null, plan: planGuide,
   });
 
   /** Upload the finished file and keep it as a draft in the Calendar (the editor's own export path and rules). */
@@ -915,6 +924,12 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             </div>
             {helpErr && <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /> {helpErr}</p>}
             {speech.error && <small className="qe-prompt-err" role="alert">{speech.error}</small>}
+            {planGuide && (
+              <div className="qe-row">
+                <small>SOCIA&apos;s production plan goes with your words as guidance: the shots in order, the script and the editing. Your words come first.</small>
+                <button type="button" className="qe-btn is-small is-quiet" onClick={() => setPlanGuide(null)}>Leave the plan out</button>
+              </div>
+            )}
           </div>
 
           {/* 3. A video to make it like */}

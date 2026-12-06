@@ -99,6 +99,10 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const [autoText, setAutoText] = useState(false);
   // A video idea from the Dashboard: its plan starts the prompt.
   const [startPrompt, setStartPrompt] = useState<string | null>(null);
+  /** The handed prompt is the person's own words (their idea from Help me make a video), not SOCIA's text. */
+  const [startTheirs, setStartTheirs] = useState(false);
+  /** SOCIA's production plan handed with it, sent as SOCIA's guidance. */
+  const [startGuide, setStartGuide] = useState<string | null>(null);
   // The creative style chosen in Ask SOCIA, for the brief panel's direction defaults.
   const [startStyle, setStartStyle] = useState<import("@/lib/research/direction").CreativeStyle | null>(null);
   // A Reel from Discover to read as the reference ("Make a video like this").
@@ -321,6 +325,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const take = () => {
       const handed = takeHandoff(audio ? "audio" : "edit");
       if (editing && handed.data.prompt) setStartPrompt(handed.data.prompt);
+      if (editing) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); }
       if (editing && handed.data.reference) setStartReference(handed.data.reference);
       if (editing && handed.data.style) setStartStyle(handed.data.style);
       // Everything handed over fills the Video editor's one screen; nothing is made until the person presses Make the video
@@ -579,7 +584,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             manualBusy={manualBusy}
             onReset={backToStart}
             onRunning={setRunning}
-            handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null }}
+            handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, theirs: startPrompt != null && startTheirs, guide: startGuide, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null }}
           />
           {!running && <VideoList videos={videos} onOpen={(v) => setCustom({ id: v.id, title: v.title })} />}
           {!running && <ClipLibrary onOpenCut={(id, title) => setCustom({ id, title })} onUse={addFromLibrary} useLabel={project ? "Add to this video" : "Add to a new video"} />}

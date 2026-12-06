@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorPromptOf, planItemOf, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { editorHandoffOf, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -18,12 +18,33 @@ describe("video workspace", () => {
     expect(sanitizePlan({ title: "x", shots: [] })).toBeNull();
   });
   it("hands the editor the plan, never a link or a reference's numbers", () => {
-    const prompt = editorPromptOf(sanitizePlan(raw)!);
-    expect(prompt).toContain('Make my reel, about 28 seconds: "Dough to first slice".');
-    expect(prompt).toContain('Open on: Cheese pull from a fresh slice On screen first: "This is why they come back"');
-    expect(prompt).toContain("- 0:02 to 0:08: Hands stretch the dough Edit: speed ramp");
-    expect(prompt).toContain("The words, as written:\nDough at six.");
-    expect(prompt).not.toMatch(/https?:|views|x their usual/);
+    const { prompt, guide } = editorHandoffOf(sanitizePlan(raw)!, "  Show how we make our signature pizza  ");
+    // The person's idea goes as their own words; the plan only as SOCIA's guidance.
+    expect(prompt).toBe("Show how we make our signature pizza");
+    expect(guide).toContain('SOCIA\'s production plan for this video: reel, about 28 seconds, "Dough to first slice".');
+    expect(guide).toContain('Open on: Cheese pull from a fresh slice On screen first: "This is why they come back"');
+    expect(guide).toContain("- 0:02 to 0:08: Hands stretch the dough Said: \"Dough at six.\". Edit: speed ramp");
+    expect(guide).toContain("The words, as written:\nDough at six.");
+    expect(guide).not.toMatch(/https?:|views|x their usual/);
+    expect(editorHandoffOf(sanitizePlan(raw)!, " ").prompt).toBeNull();
+  });
+  it("names the edits the editor can't do before the shots, and keeps the plan within the editor's limit", () => {
+    const p = sanitizePlan({ ...raw, shots: [{ ...raw.shots[0], ops: ["cut", "speed_ramp", "bogus"] }, { ...raw.shots[1], ops: ["quick_cuts", "text"] }] })!;
+    expect(p.shots[0].ops).toEqual(["cut", "speed_ramp"]);
+    const { guide } = editorHandoffOf(p, "idea");
+    expect(guide).toMatch(/Not done in this editor[^\n]*speed ramp \(shot 1\); very quick cuts \(under a second\) \(shot 2\)/);
+    expect(guide.indexOf("Not done in this editor")).toBeLessThan(guide.indexOf("Shots in order"));
+    expect(guide).toContain("(cut, trim and order the shots)");
+    const sped = editorHandoffOf(sanitizePlan({ ...raw, shots: [{ ...raw.shots[0], ops: ["speed"] }] })!, "idea").guide;
+    expect(sped).toMatch(/Only partly possible in this editor: slow motion or speed up a shot \(shot 1\): Whole shots only/);
+    expect(sped).not.toMatch(/Not done in this editor/);
+    const long = sanitizePlan({ ...raw, script: "Line. ".repeat(250), shots: Array.from({ length: 14 }, (_, k) => ({ ...raw.shots[1], from: k * 2, to: k * 2 + 2, film: `Shot number ${k} of the dough being stretched by hand on the bench` })) })!;
+    expect(editorHandoffOf(long, "idea").guide.length).toBeLessThanOrEqual(PLAN_GUIDE_MAX);
+  });
+  it("opens a plan kept from before the new fields", () => {
+    const p = sanitizePlan(raw)!;
+    expect(p).toMatchObject({ recording: "", captions: "", graphics: "" });
+    expect(p.shots.every((x) => Array.isArray(x.ops) && x.ops.length === 0)).toBe(true);
   });
   it("adds to the weekly plan as the person's own post, on the chosen day", () => {
     const item = planItemOf(sanitizePlan(raw)!, "Friday");

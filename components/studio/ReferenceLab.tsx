@@ -17,11 +17,14 @@ export default function ReferenceLab() {
   const [ready, setReady] = useState(false);
   const [ok, setOk] = useState(true);
   const [withMusic, setWithMusic] = useState(false);
+  // ?case=plan: as Help me make a video hands it over (P27.5): the person's own idea, and SOCIA's plan as guidance.
+  const [withPlan, setWithPlan] = useState(false);
   useEffect(() => {
     const which = new URLSearchParams(window.location.search).get("case");
     const fail = which === "fail", music = which === "music";
     setOk(!fail);
     setWithMusic(music);
+    setWithPlan(which === "plan");
     const real = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       const u = String(url);
@@ -55,11 +58,13 @@ export default function ReferenceLab() {
   };
   return (
     <div className="s-page">
-      <p className="cbp-muted">Case: {!ok ? "video not shared" : withMusic ? "video with music, two sounds in the library" : "video found (sample)"}</p>
+      <p className="cbp-muted">Case: {!ok ? "video not shared" : withMusic ? "video with music, two sounds in the library" : withPlan ? "a production plan from Help me make a video" : "video found (sample)"}</p>
       {ready && (
         <QuickEdit viewerId="lab-viewer" locals={[]} uploading={false} projectId={null} understood={false} canTranscribe canPicture drag={false}
           onPick={() => {}} onRemove={() => {}} understand={async () => null} hookLineOf={() => null} onOpenEditor={() => {}} onManual={() => {}} manualBusy={false} onReset={() => {}}
-          handed={{ prompt: "Video idea: Three pizzas for three moods\nOpening: \"Your mood decides your pizza tonight\"", reference }} />
+          handed={withPlan
+            ? { prompt: "Three pizzas for three moods, one for each kind of night", theirs: true, guide: "SOCIA's production plan for this video: reel, about 20 seconds, \"Three moods, three pizzas\".\nShots in order:\n- 0:00 to 0:03: Close on the first pizza leaving the oven.", reference }
+            : { prompt: "Video idea: Three pizzas for three moods\nOpening: \"Your mood decides your pizza tonight\"", reference }} />
       )}
     </div>
   );
