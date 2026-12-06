@@ -16,6 +16,7 @@ import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
+import { CANNOT_LEAD, compactValue } from "@/lib/editingKnowledge/contextBlock";
 import { knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { storeDeps } from "@/lib/editingKnowledge/retrieve";
@@ -157,12 +158,12 @@ describe("what a cut is given at each level", () => {
     for (const a of AT) {
       const got = inCut(c, ids.get(a.path)!, a.path);
       // Applied and partly: a rule set the editor from it. Guidance: the model is given it, and no rule set anything.
-      // Saved: nothing won its path, no rule set it, and the model is told the editor cannot set it.
+      // Saved: nothing won its path, no rule set it, and its value is not given to the model at all.
       const expected = {
         applied: { won: "confirmed_preference", toModel: true, ruled: true },
         partly: { won: "confirmed_preference", toModel: true, ruled: true },
         guidance: { won: "confirmed_preference", toModel: true, ruled: false },
-        // The preference's own line is still among what the model is given (its words), beside "cannot be set".
+        // The preference is in the package (the record of what was weighed); what the model reads of it is checked below.
         saved: { won: "capability_or_security (not this one)", toModel: true, ruled: false },
       }[a.level];
       expect([a.path, got]).toEqual([a.path, expected]);
@@ -177,15 +178,18 @@ describe("what a cut is given at each level", () => {
     const headline = c.k!.pkg.decisions.find((d) => d.path === "typography.headline")!;
     expect([headline.winner.rank, headline.winner.value]).toEqual(["capability_or_security", null]);
     expect(c.done!.skipped.filter((s) => s.path === "typography.headline").map((s) => s.reason)).toEqual(["The editor cannot do this."]);
-    // The package says the editor cannot set it. The block the model reads keeps that line only where there is room:
-    // it is a constraint of low priority (contextBlock.ts), and with these preferences it is left out for length, and
-    // recorded as left out. The preference's own line, a confirmed preference of priority 0, is kept. So the model can
-    // read the headline look as the brand's without being told the editor cannot set it; the editor still cannot, which
-    // is all the sentence claims ("it does not change your videos today").
+    // The package says the editor cannot set it. The block the model reads keeps that constraint line only where
+    // there is room (it is of low priority, contextBlock.ts), and with these preferences it is left out for length and
+    // recorded as left out. So the preference's own line, a confirmed preference of the first priority, says it
+    // itself: it names the path as one the editor cannot do, and the value is nowhere in what the model reads.
     expect(c.k!.pkg.constraints.filter((x) => x.kind === "unsupported_capability" && x.text.startsWith("typography.")).map((x) => x.text)).toEqual([expect.stringMatching(/^typography\.headline cannot be set: /)]);
     expect(block).not.toMatch(/typography\.headline cannot be set/);
     expect(c.k!.blockRecord.omitted.filter((o) => o.from.constraint === "unsupported_capability" && o.text.includes("typography.")).map((o) => o.text)).toEqual([expect.stringMatching(/typography\.headline cannot be set/)]);
-    expect(block).toContain("TEST typography.headline (explicit, confirmed): typography.headline");
+    expect(block).toContain(`TEST typography.headline (explicit, confirmed): ${CANNOT_LEAD}: typography.headline [`);
+    // Its name and its path, and nothing else about it.
+    expect(block.split("typography.headline").length - 1).toBe(2);
+    expect(block).not.toContain(compactValue({ italic: true, case: "upper" }));
+    expect(block).not.toMatch(/italic/);
     expect(c.done!.changes.map((x) => x.path).sort()).toEqual(["captions.placement", "captions.style"]);
     // The finding confirmed as their style: given to the model, set by no rule.
     expect(inCut(c, ids.get("pacing.durationSec")!, "pacing.durationSec")).toEqual({ won: "confirmed_preference", toModel: true, ruled: false });

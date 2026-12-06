@@ -9,7 +9,7 @@ import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
-import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
+import { CANNOT_LEAD, contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
@@ -90,7 +90,7 @@ describe("every path the profile can hold, at its level, against what a cut does
     expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated"]);
   });
 
-  it("applied and partly: a rule changes the cut from the preference; guidance: the model is given it and no rule sets it; saved: nothing wins, nothing is set, and the model is told it cannot be set", async () => {
+  it("applied and partly: a rule changes the cut from the preference; guidance: the model is given it and no rule sets it; saved: nothing wins, nothing is set, and its value is not given to the model", async () => {
     for (const path of paths) {
       const level = pathLevel(path, "stated").level;
       const { pkg, done, block, changed } = await onACut(path);
@@ -108,11 +108,24 @@ describe("every path the profile can hold, at its level, against what a cut does
         expect([path, decision.winner.rank, decision.winner.value, ruled, changed]).toEqual([path, "capability_or_security", null, false, false]);
         expect([path, block.includes(`${path} cannot be set`)]).toEqual([path, true]);
         expect(done.skipped.filter((s) => s.path === path).map((s) => s.reason), path).toEqual(["The editor cannot do this."]);
-        // The preference's own line is still in what the model is given, beside the line that says it cannot be set:
-        // so the sentence says it does not change a video, not that nothing reads it.
-        expect([path, block.includes(marker(path))]).toEqual([path, true]);
+        // The preference's own line names the path as one the editor cannot do and does not give its value, so
+        // nothing the model reads asks for it: it is kept, and it does not change a video.
+        expect([path, block.includes(marker(path)), block.includes(`${CANNOT_LEAD}: ${path} [`)]).toEqual([path, false, true]);
       }
     }
+  });
+
+  it("one preference with a part the editor can set and a part it cannot: the first is given as a value, the second only named as not for this edit", async () => {
+    const mixed = pref(WS_A, { ...stated, category: "typography", name: "TEST mixed", value: RULE_VALUES["typography.font"].value });
+    const value = { typography: { font: RULE_VALUES["typography.font"].value.typography!.font, position: marker("typography.position"), headline: marker("typography.headline") } } as unknown as StyleSpec;
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [{ ...mixed, value }] }));
+    const block = contextBlock(pkg).text;
+    const line = block.split("\n").find((l) => l.includes("TEST mixed"))!;
+    expect(line).toContain(`: typography.font playfair 700; ${CANNOT_LEAD}: typography.position, typography.headline [`);
+    expect(block).not.toContain(marker("typography.position"));
+    expect(block).not.toContain(marker("typography.headline"));
+    // The rule still sets the font from it.
+    expect(personalizeEdl(cut(), pkg).changes.map((c) => c.path)).toEqual(["typography.font"]);
   });
 
   it("a partly supported path's sentence names the part that is set", () => {

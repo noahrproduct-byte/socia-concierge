@@ -16,14 +16,12 @@
 //             reads it only together with another path (the text outline, read with the text background).
 //   guidance  the mark is editor_only or not_recorded: no rule sets it, and on a cut it applies to the preference is
 //             a line of the knowledge the editing model is given (retrieve.ts puts every preference that applies in
-//             personal_dna; contextBlock.ts writes each as a line). The model is given words; nothing is set.
+//             personal_dna; contextBlock.ts writes each as a line). Words are given; nothing is set.
 //   saved     the mark is unsupported: the editor does not have the operation. On a cut nothing wins for the path
-//             (the decision's winner is the editor's capability, with no value), no rule sets it, and the package
-//             holds a constraint saying it cannot be set. That constraint is of low priority in the block the model
-//             reads (contextBlock.ts) and is left out when the block is full, while the preference's own line, a
-//             confirmed preference, is kept: so "nothing reads it" would be false, and so would "the model is told
-//             it cannot be set". What is true, and what the sentence says, is that the editor cannot do it, so
-//             confirming it does not make a video do it today. Also saved: a preference for some kinds of
+//             (the decision's winner is the editor's capability, with no value), no rule sets it, and in the block
+//             the editing model reads, the preference's own line names the path as one the editor cannot do and does
+//             not give its value (contextBlock.ts cannotText). So nothing on a cut acts on the value: it is kept,
+//             and it does not change a video today. Also saved: a preference for some kinds of
 //             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
 //             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
 // Who holds a value changes its level as it changes its mark (./support.ts supportFor): a rule sets a cut only from

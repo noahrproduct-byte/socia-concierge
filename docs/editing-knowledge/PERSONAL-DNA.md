@@ -670,7 +670,7 @@ path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
 | `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
 | `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence; the whole value is also a line of the knowledge the editing model is given |
 | `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
-| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the package holds a constraint that it cannot be set |
+| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value |
 
 At the schema's 84 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
 shadow of all text; caption style), at `partly` at 4 (the text outline; caption placement, key words and
@@ -678,12 +678,15 @@ background), at `saved` at 7 (free text position and the six looks for each kind
 the other 69. `supportLevel.test.ts` puts a stated preference at every one of the 84 paths through a real cut's
 knowledge and rules and holds each level to what happened.
 
-What is true at `saved`, and what is not. The preference is still given to the editing model: its own line is in
-the knowledge block, as a confirmed preference of the brand. The constraint saying it cannot be set is of low
-priority in the block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one
-brand it was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). So the sentence does not say that nothing reads
-it, or that the model is told it cannot be done. It says what holds on every cut: the editor cannot do it, so it
-does not change a video today, and it is kept.
+What a cut is given at `saved`. The package's constraint saying the path cannot be set is of low priority in the
+knowledge block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one brand it
+was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
+the first priority, and a value in it reads as something to follow. So the line itself carries the fact
+(`contextBlock.ts` `cannotText`): a part the editor has no means for is named after "kept, not for this edit
+(SOCIA's editor cannot do it)" and its value is not written anywhere in the block. A preference with one part the
+editor can set and one it cannot gives the first as a value and only names the second. The value stays whole in
+the profile and in the package's record of what was weighed. So the sentence holds on every cut: the editor
+cannot do it, it does not change a video today, and it is kept for when the editor can.
 
 Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
 SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be

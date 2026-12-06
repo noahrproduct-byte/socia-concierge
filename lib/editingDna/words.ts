@@ -88,7 +88,7 @@ const LEAF_WORDS: Record<string, string> = {
 /** A style path's short name in words, lower case: "text background" for "typography.background". */
 export const leafName = (path: string): string => LEAF_WORDS[path] ?? split(path.split(".")[1] ?? path);
 /** "avgShotSec" → "avg shot sec": the field's own name, split into words. */
-const split =(camel: string) => camel.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+const split = (camel: string) => camel.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const fontLabel = (id: unknown) => FONTS.find((f) => f.id === id)?.label ?? null;
 const captionLabel = (id: unknown) => CAPTION_STYLES.find((c) => c.id === id)?.label ?? null;
