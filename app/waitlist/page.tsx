@@ -65,7 +65,6 @@ export default function WaitlistPage() {
           <Image src="/brand/socia-mark.png" alt="" width={28} height={28} className="wl-mark" priority />
           <span>SOCIA</span>
         </Link>
-        <Link href="/login" className="wl-login">Log in</Link>
       </header>
 
       <main id="main">

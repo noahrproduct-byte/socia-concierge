@@ -59,12 +59,10 @@ html:has(.wl) { background: #f7f6f3; }
 .wl-wrap { width: 100%; max-width: var(--wl-max); margin-inline: auto; padding-inline: var(--wl-pad); }
 .wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Top bar: the mark, and a way in for people who already have an account. */
+/* Top bar: the mark only (no log-in or sign-up link: Noah, 2026-12-05). */
 .wl-top { display: flex; align-items: center; justify-content: space-between; padding-block: 20px; }
 .wl-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 15px; color: var(--wl-ink); letter-spacing: 0.01em; }
 .wl-mark { border-radius: 7px; }
-.wl-login { font-size: 14px; font-weight: 500; color: var(--wl-ash); text-decoration: none; padding: 8px 4px; }
-.wl-login:hover { color: var(--wl-ink); }
 
 /* Type */
 .wl-h1, .wl-h2 { font-family: var(--wl-head); font-weight: 600; color: var(--wl-ink); margin: 0; text-wrap: balance; }
