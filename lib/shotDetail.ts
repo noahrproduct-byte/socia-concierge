@@ -156,14 +156,24 @@ function deviceAt(clause: string): number[] {
   for (const m of clause.matchAll(DEVICE)) {
     const before = clause.slice(0, m.index);
     const after = clause.slice(m.index! + m[0].length);
-    if (/\b(her|his|their|its|a|an|someone'?s|customer'?s|my)\s+$/i.test(before)) continue;
+    if (/\b(her|his|their|its|a|an|someone'?s|customer'?s)\s+$/i.test(before)) continue;
     // The phone ringing, or the word naming something else ("phone notification", "lens cap", "camera store").
-    if (/^\s+(rings?|ringing|buzz(es|ing)?|vibrat\w*|screens?|case|cover|calls?|lights? up|glows?|notifications?|alerts?|messages?|texts?|apps?|caps?|stores?|shops?|bags?|straps?|battery|charger|number|roll|wallpaper|lock ?screen|ringtone)\b/i.test(after)) continue;
+    if (/^\s+(rings?|ringing|buzz(es|ing)?|vibrat\w*|screens?|case|cover|calls?|lights? up|glows?|notifications?|alerts?|messages?|texts?|apps?|caps?|stores?|shops?|bags?|straps?|battery|charger|number|roll|wallpaper|lock ?screen|ringtone|pop-?ups?|widgets?|icons?|banners?|badges?|keyboards?|home ?screen|alarms?|timer|flash|torch)\b/i.test(after)) continue;
     if (AGENT.test(before)) continue;
     out.push(before.split(/\s+/).filter(Boolean).length);
   }
   return out;
 }
+
+/**
+ * Between the device and a move, the person the camera is on is its target, not someone else acting: "hold the phone on
+ * her and push in", "the phone stays on the waiter and follows him". Those words are set aside before the check.
+ */
+const withoutTargets = (between: string) =>
+  between.replace(/\b(?:on|at|toward|towards|to|past|after|behind|with)\s+(?:the\s+|a\s+|your\s+)?(?:hands?|fingers?|thumbs?|customers?|guests?|owner|chef|cook|barista|bartender|waiter|waitress|server|staff|kids?|children|people|someone|couple|friends?|her|him|them)\b/gi, " ");
+
+/** What may stay between the camera's target and its move: a step joined by "and" or "then". */
+const TARGET_THEN = /^(?:(?:stays?|keeps?|kept|holds?|held|remains?|is)\s+)?(?:and|then|and then)$/i;
 
 type Rule = { re: RegExp; label: (m: RegExpExecArray) => string; anywhere?: boolean };
 
@@ -187,7 +197,19 @@ function firstLabel(rules: Rule[], text: string): string | null {
         if (!r.anywhere) {
           const from = c.slice(0, m.index).split(/\s+/).filter(Boolean).length;
           const to = from + m[0].split(/\s+/).filter(Boolean).length - 1;
-          if (!devices.some((d) => d >= from - NEAR && d <= to + NEAR)) continue;
+          const words = c.split(/\s+/).filter(Boolean);
+          // Beside the device (the person the camera is on doesn't count), with nobody else named between them:
+          // "phone propped as kids walk in" is the kids walking; "phone on the chef and push in" is the camera.
+          const beside = devices.some((d) => {
+            const raw = words.slice(Math.min(d, to) + 1, Math.max(d, from)).join(" ");
+            const left = withoutTargets(raw).replace(/\s+/g, " ").trim();
+            // A person set aside as the camera's target counts only when the move is a new step for the camera ("on her
+            // and push in", "stays on the waiter and follows him"), never their own action ("on the chef pulling back
+            // the foil", "on the chef who walks in").
+            if (left !== raw.replace(/\s+/g, " ").trim()) return TARGET_THEN.test(left);
+            return left.split(" ").filter(Boolean).length < NEAR && !AGENT.test(left);
+          });
+          if (!beside) continue;
         }
         return r.label(m as RegExpExecArray);
       }
@@ -238,7 +260,7 @@ const MOVES: Rule[] = [
   { re: /\bwalk(?:s|ing)? (?:in|into frame|toward|towards|up to)\b/i, label: () => "Walk in" },
   { re: /\bscreen[ -]?record/i, label: () => "Screen recording", anywhere: true },
   { re: /\blocked[- ]off\b|\bon a tripod\b/i, label: () => "Static", anywhere: true },
-  { re: /\b(?:keep|hold|leave)(?:s|ing)?\s+(?:the |your )?(?:camera|phone)\s+(?:\w+\s+)?still\b|\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
+  { re: /\b(?:keep|hold|leave)(?:s|ing)?\s+(?:the |your |my )?(?:camera|phone)\s+(?:\w+\s+){0,3}still\b(?!\s+ring)|\b(?:static|stays still|held still|doesn'?t move)\b/i, label: () => "Static" },
 ];
 
 /** The camera move a shot's words name, as a short label; null when they name none. Pure. */

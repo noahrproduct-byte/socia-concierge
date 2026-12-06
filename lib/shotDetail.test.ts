@@ -185,3 +185,38 @@ describe("Still, and words that only start with a device", () => {
     expect(moveOf("Phone on a stand, slide the phone right along the menu.")).toBe("Slide right");
   });
 });
+
+// Sentinel's review of #481, 2026-12-05.
+describe("More phone props and ways to say still", () => {
+  it("doesn't take app screens or a phone someone else is near for the camera", () => {
+    for (const t of ["The phone popup slides in from the right.", "Phone widget slides left.", "Phone propped as kids walk in.", "Phone alarm goes off at eye level."]) {
+      expect(moveOf(t) ?? framingOf(t), t).toBeNull();
+    }
+  });
+  it("reads more ways of keeping the phone still", () => {
+    for (const t of ["Keep the phone steady and still.", "Keep the phone in your hand still.", "Keep my phone still."]) expect(moveOf(t), t).toBe("Static");
+    expect(moveOf("Keep the phone still ringing in the shot.")).toBeNull();
+  });
+  it("keeps real directions", () => {
+    expect(moveOf("Walk in with the phone at eye level.")).toBe("Walk in");
+    expect(moveOf("Hold the camera low and follow the waiter.")).toBe("Follow");
+    expect(framingOf("Stand at your cut table with the phone at chest height.")).toBe("Chest height");
+  });
+});
+
+// Sentinel's should-fix on #482: the person the camera is on is its target.
+describe("A camera kept on someone", () => {
+  it("keeps the move when the person is who the camera is on", () => {
+    expect(moveOf("Hold the phone on her and push in.")).toBe("Push in");
+    expect(moveOf("Phone on the chef and push in.")).toBe("Push in");
+    expect(moveOf("The phone stays on the waiter and follows him.")).toBe("Follow");
+  });
+  it("never reads the person's own action as the camera's", () => {
+    for (const t of ["Camera on the chef pulling back the foil.", "Phone on the chef sliding the pizza right.", "Phone on the customers moving left.", "Phone on the waiter following the guest.", "Phone on the chef who walks in.", "Phone on the kids walking in.", "Phone with the owner walking toward the oven."]) {
+      expect(moveOf(t), t).toBeNull();
+    }
+  });
+  it("still drops someone else acting near the phone", () => {
+    for (const t of ["Phone propped as kids walk in.", "Phone at the counter as the chef walks in.", "Phone on the tripod as the barista walks in."]) expect(moveOf(t), t).toBeNull();
+  });
+});
