@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { retrieveEditingContext } from "./retrieve";
 import { LENGTH_PATH } from "./personalize";
-import { LENGTH_AIM, isLengthNote, lengthAimFor, lengthAimOf, lengthNote } from "./lengthAim";
+import { LENGTH_AIM, isLengthNote, lengthAimOf, lengthNote } from "./lengthAim";
 import { P1, WS_A, deps, pref, stated } from "./testFixtures";
 import type { EditingContextPackage, Preference } from "./types";
 
@@ -83,23 +83,6 @@ describe("lengthAimOf: the confirmed length in a cut's knowledge", () => {
       { min: 20, max: Infinity }, { min: 0, max: 2.99 }, { min: 0, max: 3600.01 }, { min: 0, max: 3601 }, null, [20, 30], 25, "20 to 30",
     ];
     for (const v of refused) expect([v, await at(v)], String(JSON.stringify(v))).toEqual([v, null]);
-  });
-});
-
-describe("lengthAimFor: the length a cut is held to, or none", () => {
-  it("only where the person said nothing of their own and gave no reference or voiceover: every combination of the three", async () => {
-    const knowledge = { pkg: await pkgOf([LEN()]) };
-    const range = lengthAimOf(knowledge.pkg);
-    expect(range).toMatchObject(RANGE);
-    for (const ownWords of [false, true]) for (const reference of [false, true]) for (const voiceover of [false, true]) {
-      const cut = { ownWords, reference, voiceover };
-      expect([cut, lengthAimFor(knowledge, cut)]).toEqual([cut, ownWords || reference || voiceover ? null : range]);
-    }
-    const plain = { ownWords: false, reference: false, voiceover: false };
-    expect(lengthAimFor(null, plain)).toBeNull();
-    expect(lengthAimFor(undefined, plain)).toBeNull();
-    // Knowledge without a confirmed length.
-    expect(lengthAimFor({ pkg: await pkgOf([]) }, plain)).toBeNull();
   });
 });
 
