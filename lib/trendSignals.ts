@@ -361,6 +361,8 @@ export type ReelRef = {
   basis: TrendingReel["basis"];
   /** The hook structure of its opening line, when it has one SOCIA recognises. */
   structure: string | null;
+  /** Its cover, for the "example to film from" on a plan post (a platform link that can expire; hidden when it fails). */
+  thumb?: string | null;
   /** How Reels like it did in the niche, as a counted score with its parts; absent when the niche's trends weren't read. */
   track?: TrackRecord;
 };
@@ -370,6 +372,7 @@ export function refOf(r: ProvenReel): ReelRef {
     url: r.url, platform: r.platform, account: accountLabel(r), title: r.line ?? (r.title ? r.title.slice(0, 120) : null),
     views: r.views, likes: r.likes, comments: r.comments, multiplier: r.multiplier != null ? Math.round(r.multiplier * 10) / 10 : null,
     basis: r.basis, structure: r.structures[0] ?? null,
+    ...(r.thumb && /^https:\/\//.test(r.thumb) ? { thumb: r.thumb.slice(0, 1000) } : {}),
     ...(r.track ? { track: r.track } : {}),
   };
 }
@@ -379,6 +382,19 @@ export function pickRef(id: unknown, list: ProvenReel[]): ReelRef | null {
   if (typeof id !== "string") return null;
   const hit = list.find((r) => r.id === id.trim().toUpperCase());
   return hit ? refOf(hit) : null;
+}
+
+/**
+ * The Reel a filmed post is filmed from: the one the model cited, only when its account makes videos a person
+ * films (talking, screen recording, footage, a skit), never animation or slides, and never one whose way of
+ * making was never read (2026-11-23: an animated Reel was shown as the example for a talking-to-camera post). Pure.
+ */
+export function pickFilmRef(id: unknown, list: ProvenReel[], styles: Record<string, string | null | undefined>): ReelRef | null {
+  if (typeof id !== "string" || !id.trim()) return null;
+  const key = id.trim().toUpperCase();
+  const style = styles[key];
+  if (!style || style === "animated" || style === "slides") return null;
+  return pickRef(key, list);
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
@@ -395,6 +411,7 @@ export function sanitizeRef(v: unknown): ReelRef | null {
   return {
     url: o.url, platform, account, title: s(o.title, 160), views: num(o.views), likes: num(o.likes), comments: num(o.comments),
     multiplier: num(o.multiplier), basis: o.basis === "likes and comments" ? "likes and comments" : "views", structure: s(o.structure, 40),
+    ...(typeof o.thumb === "string" && /^https:\/\/[^\s"'<>]+$/.test(o.thumb) && o.thumb.length <= 1000 ? { thumb: o.thumb } : {}),
     ...(sanitizeTrack(o.track) ? { track: sanitizeTrack(o.track)! } : {}),
   };
 }
@@ -422,7 +439,7 @@ export function refLine(r: ReelRef): string {
  * Each line carries the id to cite. Other accounts' results, never a
  * prediction, and their wording is never reused.
  */
-export function provenEvidence(list: ProvenReel[], isCompetitor?: (r: ProvenReel) => boolean): string {
+export function provenEvidence(list: ProvenReel[], isCompetitor?: (r: ProvenReel) => boolean, madeOf?: (r: ProvenReel) => string | null): string {
   const proven = list.filter((r) => r.proven);
   if (!proven.length) return "";
   const lines = [
@@ -437,6 +454,8 @@ export function provenEvidence(list: ProvenReel[], isCompetitor?: (r: ProvenReel
       r.structures.length ? `hook structure: ${r.structures.join(", ")}` : null,
       r.topics.length ? `topic: ${r.topics.join(", ")}` : null,
       r.track ? `track record ${r.track.score}/100` : null,
+      // How its account's videos are made (Discover's read of its covers): what a filming example must match.
+      madeOf?.(r) ? `made: ${madeOf(r)}` : null,
     ];
     lines.push(`- ${bits.filter(Boolean).join(" | ")}`);
   }

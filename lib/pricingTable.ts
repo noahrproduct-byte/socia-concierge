@@ -71,12 +71,8 @@ function feature(key: FeatureKey, note?: string): ComparisonRow {
 /** Every platform a workspace can hold, as prose. */
 export const CONNECTED_PLATFORMS = WORKSPACE_PLATFORMS.map((p) => PLATFORM_NAME[p]).join(", ");
 
-/**
- * Platforms SOCIA can publish to today. Facebook publishing waits on Meta's
- * pages_manage_posts review and TikTok on TikTok's content-posting audit, so
- * neither is listed as publishing until it is real.
- */
-export const PUBLISHING_PLATFORMS = "Instagram and YouTube";
+/** Platforms SOCIA can publish to today. */
+export const PUBLISHING_PLATFORMS = "Instagram, Facebook, YouTube and TikTok";
 
 export const COMPARISON: ComparisonCategory[] = [
   {
@@ -135,7 +131,7 @@ export const COMPARISON: ComparisonCategory[] = [
     rows: [
       { label: "Content Studio rating", note: "Rate a video or photo before you post it.", cells: creditCell("content_studio") },
       { label: "Hooks, captions and CTAs", cells: creditCell("content_generation") },
-      feature("build_from_clips", "Upload your clips; SOCIA finds the posts they support and you edit them in the Video editor."),
+      feature("build_from_clips", "Upload your clips and edit them in the Video editor."),
       { label: "Footage analysis", note: "One for each batch of clips SOCIA watches and understands.", cells: creditCell("content_build") },
       { label: "Clips per project", cells: limitCell("studio_clips_per_project") },
       { label: "Footage per project", cells: limitCell("studio_footage_minutes", (m) => `${m} minutes`) },
@@ -167,7 +163,7 @@ export const COMPARISON: ComparisonCategory[] = [
   {
     category: "Publishing",
     rows: [
-      { label: "Scheduling and direct publishing", note: `On ${PUBLISHING_PLATFORMS} today. Facebook after Meta's review, TikTok after TikTok's audit.`, cells: publishingCells() },
+      { label: "Scheduling and direct publishing", note: `On ${PUBLISHING_PLATFORMS}.`, cells: publishingCells() },
       feature("comment_replies", "SOCIA drafts a reply to each comment; you approve before anything is sent."),
     ],
   },

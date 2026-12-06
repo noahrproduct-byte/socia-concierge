@@ -31,6 +31,7 @@ import { fileLabel } from "@/lib/publishing/postLabel";
 import type { VideoSummary } from "@/lib/studioClips/videos";
 import LearnCard, { useStudioLearn } from "./LearnCard";
 import StudioEmpty from "./StudioEmpty";
+import QuickEdit from "./QuickEdit";
 import NicheScanCard from "@/components/NicheScanCard";
 import { SHRINK_ABOVE, UPLOAD_LIMIT_TEXT, needsTranscode, shrinkForUpload } from "@/lib/studioClips/shrink";
 
@@ -52,8 +53,10 @@ const errCopy = (e: unknown): string => {
   return m.replace(/^Upload failed: /, "");
 };
 
-export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
+export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fromPlan = null }: {
   viewerId: string; modeTabs?: ReactNode;
+  /** A planned post opened in the editor: its plan, written as the prompt (lib/planEditorBrief.ts). */
+  fromPlan?: { title: string; day: string; prompt: string; from?: "post"; reference?: HandoffReference | null } | null;
   /** build: SOCIA understands the clips as soon as they're in and leads with Make and schedule. edit: the person's videos, and new footage opens straight in the editor. audio: a video dropped here opens on Music, with a track added from the brand's taste. */
   variant?: "build" | "edit" | "audio";
 }) {
@@ -96,10 +99,16 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
   const [autoText, setAutoText] = useState(false);
   // A video idea from the Dashboard: its plan starts the prompt.
   const [startPrompt, setStartPrompt] = useState<string | null>(null);
+  // The creative style chosen in Ask SOCIA, for the brief panel's direction defaults.
+  const [startStyle, setStartStyle] = useState<import("@/lib/research/direction").CreativeStyle | null>(null);
   // A Reel from Discover to read as the reference ("Make a video like this").
   const [startReference, setStartReference] = useState<HandoffReference | null>(null);
   // Edit: every video made in this brand (null while loading).
   const [videos, setVideos] = useState<VideoSummary[] | null>(null);
+  // Video editor: one screen for every way in (components/studio/QuickEdit.tsx). `running` is a video being made there,
+  // which holds new footage until it's done; `session` starts the screen afresh after "Edit another".
+  const [running, setRunning] = useState(false);
+  const [session, setSession] = useState(0);
   const projectRef = useRef<StudioProject | null>(null);
   projectRef.current = project;
 
@@ -123,7 +132,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
         // upload): it isn't usable, so it says so instead of "Ready".
         if (c.status === "registered") {
           if (prev && prev.phase !== "done" && prev.phase !== "error") return prev;
-          return { key: c.id, name: c.name, phase: "error", progress: 0, stageNote: null, error: "This clip didn't finish uploading. Remove it and add it again.", thumb: prev?.thumb ?? null, clip: c, durationSec: c.durationSec, reused: c.reused };
+          // What went wrong in this tab is kept (too big to convert, signed out, storage refused it): it says what to do.
+          return { key: c.id, name: c.name, phase: "error", progress: 0, stageNote: null, error: prev?.phase === "error" && prev.error ? prev.error : "This clip didn't finish uploading. Remove it and add it again.", thumb: prev?.thumb ?? null, clip: c, durationSec: c.durationSec, reused: c.reused };
         }
         return {
           key: c.id, name: c.name, phase: c.status === "failed" ? "error" : "done", progress: 1, stageNote: null,
@@ -312,6 +322,9 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
       const handed = takeHandoff(audio ? "audio" : "edit");
       if (editing && handed.data.prompt) setStartPrompt(handed.data.prompt);
       if (editing && handed.data.reference) setStartReference(handed.data.reference);
+      if (editing && handed.data.style) setStartStyle(handed.data.style);
+      // Everything handed over fills the Video editor's one screen; nothing is made until the person presses Make the video
+      // (Noah, 2026-11-25: no expensive generation starts by itself, Ask SOCIA's "send to the editor" included).
       if (!handed.files.length) return;
       if (editing) { overlaysRef.current = handed.data.layers?.length ? handed.data.layers : null; fixRef.current = handed.data.fix ?? null; }
       void onFiles(handed.files);
@@ -406,6 +419,9 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
     return "Understanding is taking longer than usual. Try again in a minute.";
   }, [busyIds, openProject]);
 
+  /** The spoken line SOCIA found in a clip it has watched (the clip's card), for deciding whether its speech carries it. */
+  const hookLineOf = useCallback((clipId: string): string | null => projectRef.current?.clips.find((c) => c.id === clipId)?.card?.speech.hookLine ?? null, []);
+
   // Video editor: clips picked from Your clips join the video being made here.
   const addFromLibrary = useCallback(async (clipIds: string[]): Promise<string | null> => {
     const p = projectRef.current ?? (await ensureProject());
@@ -489,37 +505,47 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
 
   const backToStart = () => {
     setProject(null); setLocals([]); setOpenOpp(null); setBuilding(false); setAdding(false); setCustom(null); setManual(null);
+    setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null);
     router.replace(`/studio?mode=${modeParam}`, { scroll: false });
     void loadMeta();
     if (editing) void loadVideos();
+  };
+
+  // Video editor: one screen whatever the way in (a new video, a project in the address, a hand-off), until a cut is open in the editor.
+  const editorScreen = editing && !migration && view !== "custom" && view !== "manual";
+  /** Files dropped or chosen anywhere on the page join the video being set up; while one is being made they wait. */
+  const incoming = (list: FileList | File[]) => {
+    if (running) { setNotice("Wait for this video to finish, then add more footage."); return; }
+    void onFiles(list);
   };
 
   const dropZone = (compact: boolean) => (
     <div className={`st-drop cb-drop${compact ? " compact" : ""}${drag ? " drag" : ""}`} role="button" tabIndex={0} onClick={() => input.current?.click()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}>
       <span className="st-drop-ico"><Upload size={compact ? 16 : 22} /></span>
       <b>{drag ? "Drop them" : compact ? "Drop more clips, or click to browse" : audio ? "Drop a video to add music, or click to browse" : editing ? "Drop your clips here, or click to browse" : "Drop your raw clips here, or click to browse"}</b>
-      {!compact && <p>MP4 or MOV{audio ? ". SOCIA listens to it, makes a track for it from your taste and puts it in." : editing ? ", one video or many clips." : ", the raw footage from your phone."} SOCIA measures each clip on your device, keeps a few frames and the sound for analysis, and keeps the footage privately until you delete it, so you can post it again or use it in a new video.</p>}
+      {!compact && <p>MP4 or MOV{audio ? ". SOCIA listens to it and puts in a song from your playlist that fits your taste." : editing ? ", one video or many clips." : ", the raw footage from your phone."} SOCIA measures each clip on your device, keeps a few frames and the sound for analysis, and keeps the footage privately until you delete it, so you can post it again or use it in a new video.</p>}
       {limits && <small className="cb-limits">Up to {limits.clipsPerProject} clips · {limits.footageMinutes} minutes · {limits.uploadMb} MB per project</small>}
     </div>
   );
 
   return (
-    <div className="st cb" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files?.length && view !== "understanding") void onFiles(e.dataTransfer.files); }}>
+    <div className="st cb" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files?.length && view !== "understanding") incoming(e.dataTransfer.files); }}>
       <PageHeader
         title="Content Studio"
-        sub={audio ? "Drop a video. SOCIA adds music made for it from your taste, and you can hear the others and pick one." : editing ? "Put in your clips, then write what you want or add a video to copy. SOCIA cuts it, and you finish it in the editor." : "Drop your raw clips. SOCIA finds the posts in them, makes the videos and schedules them after you check the list."}
+        sub={audio ? "Drop a video. SOCIA puts in a song from your playlist that fits your taste, and you can hear the others and pick one." : editing ? "Put in your clips, then write what you want or add a video to copy. SOCIA cuts it, and you finish it in the editor." : "Drop your raw clips. SOCIA finds the posts in them, makes the videos and schedules them after you check the list."}
         status={meta ? <span className="ov-status"><i className={meta.transcription ? "live" : ""} />{meta.transcription ? "Speech is transcribed with timestamps" : "No transcription service configured. Clips are understood from frames and measured sound"}</span> : null}
         actions={
           <>
             {(project || custom) && view !== "understanding" && <button type="button" className="ov-btn ghost" onClick={backToStart}><FolderOpen size={14} /> {editing ? "Your videos" : "Projects"}</button>}
-            <button type="button" className="ov-btn primary" disabled={view === "understanding"} onClick={() => input.current?.click()}><Upload size={14} /> {audio ? "Upload a video" : "Add clips"}</button>
-            <input ref={input} type="file" hidden accept="video/mp4,video/quicktime,video/webm,video/*" multiple onChange={(e) => { if (e.target.files) void onFiles(e.target.files); e.target.value = ""; }} />
+            <button type="button" className="ov-btn primary" disabled={view === "understanding" || running} onClick={() => input.current?.click()}><Upload size={14} /> {audio ? "Upload a video" : "Add clips"}</button>
+            <input ref={input} type="file" hidden accept="video/mp4,video/quicktime,video/webm,video/*" multiple onChange={(e) => { if (e.target.files) incoming(e.target.files); e.target.value = ""; }} />
           </>
         }
       />
       {modeTabs}
       {/* What goes viral in the niche: the cuts follow it (lib/nicheScan). Only while researching or once there is a playbook. */}
-      {!audio && <NicheScanCard compact />}
+      {/* The Video editor shows a small row of Reels to make the video like instead (components/studio/Inspiration.tsx). */}
+      {!audio && !editing && <NicheScanCard compact />}
 
       {migration && (
         <div className="ov-card st-error cb-notice"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Build from Clips isn&apos;t set up in the database yet</b><p>{migration}</p></div></div>
@@ -527,37 +553,36 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
       {planError && <div className="ov-card st-error cb-notice"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact onCta={() => setPlanError(null)} /></div></div>}
       {notice && <div className="cal2-toast cb-toast" role="status">{notice}<button type="button" className="ov-x" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button></div>}
 
-      {editing && view !== "custom" && view !== "manual" && !migration && (
-        <div className="cb-editor">
-          <section className="ov-card cbp" aria-labelledby="cb-ed-clips">
-            <div className="cbp-head">
-              <h3 id="cb-ed-clips"><Layers size={15} /> Clips for this video</h3>
-              {readyClips.length > 0 && <span className="cbp-muted">{readyClips.length} clip{readyClips.length === 1 ? "" : "s"} · {fmtMinutes(footageSec)}{uploading ? " · adding more" : ""}</span>}
-            </div>
-            {locals.length > 0 && <ClipGrid clips={locals} onRemove={(c) => void removeClip(c)} busy={uploading || view === "understanding"} />}
-            {view === "understanding" && project ? <UnderstandCard progress={project.progress} clipCount={readyClips.length} /> : locals.length > 0 ? dropZone(true) : (
-              <StudioEmpty art="video" title="Add your first clips" compact action={<button type="button" className="ov-btn primary small" onClick={() => input.current?.click()}><Upload size={13} /> Add clips</button>}>
-                One video or many clips, MP4 or MOV. Then write what you want, add a video to copy, or edit them yourself.
-              </StudioEmpty>
-            )}
-          </section>
-          <BriefPanel
-            projectId={project && readyClips.length ? project.id : null}
+      {editorScreen && (
+        <div className="cb-editor cb-editor-quick">
+          {fromPlan && (
+            fromPlan.from === "post"
+              ? <p className="qe-from-plan" role="status"><b>A new version of {fromPlan.title}</b>. What to change, from how that post did, is in the prompt below. Add your clips, read it through and make the video.</p>
+              : <p className="qe-from-plan" role="status"><b>From your plan: {fromPlan.title}</b> ({fromPlan.day}). Its shots, opening line and ending are in the prompt below. Add your clips and change the words first if you filmed it differently.</p>
+          )}
+          <QuickEdit
+            key={session}
             viewerId={viewerId}
-            canMake={meta ? meta.autoBuild : null}
-            heading="Prompt and reference"
-            initialPrompt={startPrompt}
-            initialReference={startReference}
-            noClipsNote="Add clips above first, or pick some from Your clips below."
-            beforeMake={ensureUnderstood}
-            onOpen={(id, title) => setCustom({ id, title })}
+            locals={locals}
+            uploading={uploading}
+            projectId={project?.id ?? null}
+            understood={Boolean(project?.yield && project.status === "ready")}
+            canTranscribe={meta ? meta.transcription : null}
+            canPicture={meta ? meta.autoBuild : null}
+            drag={drag}
+            onPick={(files) => incoming(files)}
+            onRemove={(c) => void removeClip(c)}
+            understand={ensureUnderstood}
+            hookLineOf={hookLineOf}
+            onOpenEditor={(id, title) => { setRunning(false); setCustom({ id, title }); }}
+            onManual={() => void openManual()}
+            manualBusy={manualBusy}
+            onReset={backToStart}
+            onRunning={setRunning}
+            handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null }}
           />
-          <div className="ov-card cb-manual">
-            <div><b><Scissors size={14} /> Or edit them yourself</b><small>Cut, arrange, reframe and add text and music to these clips by hand. No AI, nothing counted against your plan.</small></div>
-            <button type="button" className="ov-btn ghost small" disabled={!readyClips.length || uploading || manualBusy} onClick={() => void openManual()}>{manualBusy ? <Loader2 size={13} className="spin" /> : null} Open the editor</button>
-          </div>
-          <VideoList videos={videos} onOpen={(v) => setCustom({ id: v.id, title: v.title })} />
-          <ClipLibrary onOpenCut={(id, title) => setCustom({ id, title })} onUse={addFromLibrary} useLabel="Add to this video" />
+          {!running && <VideoList videos={videos} onOpen={(v) => setCustom({ id: v.id, title: v.title })} />}
+          {!running && <ClipLibrary onOpenCut={(id, title) => setCustom({ id, title })} onUse={addFromLibrary} useLabel={project ? "Add to this video" : "Add to a new video"} />}
         </div>
       )}
 
@@ -565,7 +590,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
         <div className="st-grid empty">
           <div className="st-preview">
             <StudioEmpty art="music" title="Add music to a video" action={<button type="button" className="ov-btn primary" onClick={() => input.current?.click()}><Upload size={14} /> Upload a video</button>}>
-              Drop a finished video, MP4 or MOV. SOCIA listens to it, makes a track for it from your taste and puts it in; you can hear the others and pick one instead.
+              Drop a finished video, MP4 or MOV. SOCIA listens to it and puts in a song from your playlist that fits your taste; you can hear the others and pick one instead.
             </StudioEmpty>
           </div>
           <div className="st-work">
@@ -573,9 +598,9 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
               <h2>What happens</h2>
               <ul>
                 <li><b>1 · Drop a video</b><span>It&apos;s measured on this device and kept privately until you delete it.</span></li>
-                <li><b>2 · SOCIA picks the music</b><span>From your taste: how your best posts sound, whether music or your own sound has done better, and the tracks you chose before. Lower under speech.</span></li>
+                <li><b>2 · SOCIA picks the music</b><span>A song from your playlist, chosen by your taste: how your best posts sound, whether music or your own sound has done better, and the tracks you chose before. Lower under speech.</span></li>
                 <li><b>3 · Hear the others</b><span>The rest of the playlist is there to listen to and pick instead, with levels for the music and the video&apos;s own sound.</span></li>
-                <li><b>4 · Make it and post it</b><span>Make the video with the music in, then schedule it. Each track counts as a music track on your plan.</span></li>
+                <li><b>4 · Make it and post it</b><span>Make the video with the music in, then schedule it.</span></li>
               </ul>
             </div>
           </div>
@@ -598,7 +623,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build" }: {
                 <li><b>3 · Make the videos</b><span>Pick the ideas, post each clip on its own, or describe a video or give a reference to copy. SOCIA makes each one and writes its caption.</span></li>
                 <li><b>4 · Check, then schedule</b><span>See every video with its day, time and caption, change anything, then schedule them all with one click. Or tell Ask SOCIA when to post them.</span></li>
               </ul>
-              <p className="ov-source">No invented scores. Picture and sound fixes appear only where the measurements support them. From Starter, music made from your taste goes in on its own; you can pick another or take it out.</p>
+              <p className="ov-source">No invented scores. Picture and sound fixes appear only where the measurements support them. From Starter, a song from your playlist goes in on its own, chosen by your taste; you can pick another or take it out.</p>
             </div>
             <LearnCard />
             <ProjectList projects={projects} onOpen={(id) => void openProject(id)} onDelete={(id) => void deleteProject(id)} busy={uploading} />

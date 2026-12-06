@@ -1,6 +1,7 @@
 // Build from Clips: the shapes shared by the browser (ingest, UI) and the
 // server (analysis, routes). No SDK imports here — this file is bundled into
 // client components.
+import type { SplitSkinId } from "./splitSkins";
 import type { Transcript, TranscriptWord } from "@/lib/transcribe/types";
 
 import type { EdlStyle, VideoPresets } from "./style";
@@ -9,6 +10,7 @@ import type { Soundtrack } from "@/lib/music/taste";
 import type { EditStyleId } from "./profiles";
 import type { HouseGenre } from "./houseStyle";
 import type { CaptionOverride } from "./captionMotion";
+import type { EdlScene } from "./scenes";
 
 export type { Transcript, TranscriptWord };
 
@@ -359,6 +361,8 @@ export type Edl = {
   cleanSound?: boolean;
   /** Editor V2: font, brand accent, text background and caption style (lib/studioClips/style.ts). Absent = the original look. */
   style?: EdlStyle;
+  /** Several clips on screen at once over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts). */
+  grid?: import("./grid").EdlGrid;
   /** A cut made from a written brief and/or a reference video (lib/studioClips/reference.ts): what it follows, so Regenerate follows it too. */
   brief?: EdlBrief;
   /** The ending in big type in the middle of the frame: the place, the ask, the website. */
@@ -385,7 +389,36 @@ export type Edl = {
   broll?: BrollItem[];
   /** The person's changes to single captions (a style, the emphasised word, its beat, a callout's anchor), by caption key (lib/studioClips/captionMotion.ts). */
   captionOverrides?: Record<string, CaptionOverride>;
+  /** Graphic scenes over the picture, each anchored to the word it starts on (lib/studioClips/scenes.ts). Every word on them was said in the cut. */
+  scenes?: EdlScene[];
+  /** The graphic scenes sit behind the person talking, who is cut out of the shot in the browser (lib/studioClips/matte.ts). Absent = in front. */
+  scenesBehind?: true;
+  /** The graphic scenes take the top of the frame as a panel of their own and the picture moves down under them while one is up. Absent = a card over the picture. */
+  scenesSplit?: true;
+  /** The look a split screen wears (lib/studioClips/splitSkins.ts). Absent = SOCIA's own. */
+  scenesSkin?: SplitSkinId;
+  /** A short sound as each graphic or effect lands (lib/studioClips/sceneFx.ts sceneSound). */
+  scenesSound?: true;
+  /** Split screen: where the person's face is in the picture, top (0) to bottom (1), so it stays in view under the field. Set when the cut is looked at (lib/studioClips/placement.ts). */
+  scenesFocus?: number;
+  /** The brand's logo on this cut (a small image kept with the cut): in the corner throughout, and/or on the ending. */
+  logo?: EdlLogo;
 };
+
+/** A logo kept with the cut: a PNG, JPEG or WebP made small in the browser (components/studio/LogoPanel.tsx), as a data URL. */
+export type EdlLogo = { src: string; name?: string; corner?: true; ending?: true };
+/** The longest a logo's data URL may be (about 110 KB of image). */
+export const LOGO_MAX_CHARS = 150_000;
+const LOGO_SRC = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+/** A logo from anywhere (the browser, stored JSON), bounded; undefined when it is not one or shows nowhere. */
+export function sanitizeLogo(v: unknown): EdlLogo | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.src !== "string" || o.src.length > LOGO_MAX_CHARS || !LOGO_SRC.test(o.src)) return undefined;
+  if (o.corner !== true && o.ending !== true) return undefined;
+  const name = typeof o.name === "string" ? o.name.replace(/\u2014/g, ",").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  return { src: o.src, ...(name ? { name } : {}), ...(o.corner === true ? { corner: true as const } : {}), ...(o.ending === true ? { ending: true as const } : {}) };
+}
 
 /** A theme by id, and the person's overrides as a diff on top of it (a partial Theme, lib/studioClips/themes/schema.ts). */
 export type EdlTheme = { id: string; overrides?: Record<string, unknown> };
@@ -427,7 +460,13 @@ export type EdlBrief = {
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */
-export type VoiceoverAsk = { on: true; notes: string | null };
+export type VoiceoverAsk = {
+  on: true; notes: string | null;
+  /** the voice the person picked from the list (lib/voiceover/elevenlabs.ts listVoices); absent = the one that suits the cut */
+  voiceId?: string;
+  /** the notes are a script the person read and approved (Auto improve): the voiceover reads these words, not a new script */
+  approved?: true;
+};
 
 /** The most a person's voiceover notes may run. */
 export const VOICE_NOTES_MAX = 800;
@@ -437,7 +476,10 @@ export function sanitizeVoiceAsk(v: unknown): VoiceoverAsk | undefined {
   if (!v || typeof v !== "object" || (v as { on?: unknown }).on !== true) return undefined;
   const n = (v as { notes?: unknown }).notes;
   const notes = typeof n === "string" ? n.replace(/\u2014/g, ",").replace(/[ \t]+/g, " ").trim().slice(0, VOICE_NOTES_MAX) : "";
-  return { on: true, notes: notes || null };
+  const vid = (v as { voiceId?: unknown }).voiceId;
+  const voiceId = typeof vid === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(vid) ? vid : undefined;
+  const approved = (v as { approved?: unknown }).approved === true && Boolean(notes);
+  return { on: true, notes: notes || null, ...(voiceId ? { voiceId } : {}), ...(approved ? { approved: true as const } : {}) };
 }
 
 /**

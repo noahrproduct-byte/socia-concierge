@@ -9,6 +9,10 @@ export type Deliverable = {
   /** Older plans carry a model-written 0-100 score. It was never measured, so nothing shows it. */
   healthScore?: number;
   headline: string; // one-line diagnosis
+  /** The person's own ideas (lib/planIdeas.ts) that no post of this plan was made from. Set by SOCIA, not the model. */
+  ideasLeft?: string[];
+  /** A plan built one day at a time (lib/planSteps.ts): where each day stands. Absent on plans built in one go. */
+  build?: PlanBuild;
   auditSummary: string; // 2-4 sentence plain-English read
   strengths: string[];
   problems: { issue: string; evidence: string; impact: string }[];
@@ -57,6 +61,12 @@ export type Deliverable = {
     evidenceSplit?: EvidenceSplit;
     /** The running experiment this post tests (its id in the Growth Strategy), when it tests one. */
     experiment?: string;
+    /** For a filmed post: what to copy from its example Reel when filming (framing, camera, setting, pacing), never its words. Plans before 2026-11-23 lack it. */
+    filmLike?: string;
+    /** The id of the listed Reel to film from ("R5"), as the model wrote it; replaced by `filmRef`. Can differ from `reference` (the idea). */
+    filmReference?: string;
+    /** The Reel to film from: made the same way as this post is filmed, never animated or slides. Set by SOCIA from `filmReference`. */
+    filmRef?: import("./trendSignals").ReelRef;
     /** The id of the niche Reel the model built this post on ("R2"), as it wrote it; replaced by `ref` when the plan is saved. */
     reference?: string;
     /** The niche Reel this post is built on, with the numbers SOCIA read for it (lib/trendSignals.ts ReelRef). Set by SOCIA from `reference`, never by the model. */
@@ -73,6 +83,8 @@ export type Deliverable = {
     source?: "socia" | "own";
     /** The person's call on the idea, and why when they turned it down. Not part of the model's schema. */
     decision?: PlanDecision;
+    /** How far the person says they have got with making it (lib/planStage.ts). Not part of the model's schema. */
+    made?: PlanMade;
     /** Studio's production guide for this post, once written (lib/studioGuide.ts). Not part of the model's schema. */
     guide?: ProductionGuide;
   }[];
@@ -85,7 +97,49 @@ export type Deliverable = {
 import type { ProductionGuide } from "./studioGuide";
 
 /** One timed beat of a planned video: "The problem", 0 to 7 seconds, what is on screen, and the words said or written. */
-export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string };
+/**
+ * One timed shot of a planned video. `frameJob` and `frame` are set only by "Draw the storyboard"
+ * (lib/storyboardDraw.ts): the image job while it draws, then the stored drawing's path in the owner's
+ * ai-media folder (turned into a link on the server, never used as one directly).
+ */
+/** A day's short idea, before its full post is written (lib/planSteps.ts). */
+export type IdeaCard = { title: string; pillar: string; description: string; format: string; template?: "compare" | "counter" | "words"; /** Animated days only: the first line a viewer reads. */ hook?: string; fromIdea?: number };
+
+/** One day of a plan built one day at a time. `key` is the day its post is saved under ("Monday", "Monday (animated)"). */
+export type BuildSlot = {
+  key: string;
+  /** 0 Monday to 6 Sunday. */
+  weekday: number;
+  kind: "filmed" | "animated";
+  slot?: 1 | 2;
+  /** waiting: no idea yet; reviewing: the person decides; writing: accepted, its full post is being written; done; failed: the post couldn't be written. */
+  state: "waiting" | "reviewing" | "writing" | "done" | "failed";
+  idea?: IdeaCard;
+  /** Ideas shown for this day before the current one. */
+  earlier: IdeaCard[];
+  /** "Try another idea" used for this day. */
+  tries: number;
+  /** Attempts at writing the full post. */
+  writes?: number;
+  /** The weeklyPlan item written for it. */
+  itemId?: string;
+  error?: string;
+};
+
+export type PlanBuild = {
+  v: 1;
+  /** Goes up by one with every save, so two saves at once never overwrite each other (lib/planStepsServer.ts). */
+  rev: number;
+  status: "building" | "done";
+  startedAt: string;
+  /** The form as it was when the plan started, so every step reads the same brief. */
+  input: GenerateInput;
+  slots: BuildSlot[];
+  /** The week-level read (headline, audit, fixes, competitors), written once every day is approved. */
+  audit?: "writing" | "done" | "failed";
+};
+
+export type PlanBeat = { label: string; from: number; to: number; show: string; say?: string; frameJob?: string; frame?: string };
 
 /**
  * A planned post's evidence in three kinds that are never mixed. `observed`
@@ -95,6 +149,9 @@ export type PlanBeat = { label: string; from: number; to: number; show: string; 
  * to stand on, and "experiment" when the post is a test.
  */
 export type EvidenceSplit = { observed: string[]; reading: string; expect: string; basis: "data" | "thin" | "experiment" };
+
+/** The person's own word that a planned video is filmed, or filmed and edited. */
+export type PlanMade = { step: "filmed" | "edited"; at: string };
 
 export type PlanDecision = { status: "approved" | "rejected"; at: string; reasons?: string[]; note?: string | null };
 
@@ -184,9 +241,12 @@ export const deliverableSchema = {
           },
           maker: { type: "string", enum: ["you", "claude"] },
           reference: { type: "string" },
+          filmReference: { type: "string" },
+          filmLike: { type: "string" },
           cta: { type: "string" },
           editing: { type: "string" },
           ownRefs: { type: "array", items: { type: "string" } },
+          fromIdea: { type: "integer" },
           evidenceSplit: {
             type: "object",
             additionalProperties: false,
@@ -202,9 +262,12 @@ export const deliverableSchema = {
         required: [
           "maker",
           "reference",
+          "filmReference",
+          "filmLike",
           "cta",
           "editing",
           "ownRefs",
+          "fromIdea",
           "evidenceSplit",
           "day",
           "concept",
@@ -249,6 +312,8 @@ export type GenerateInput = {
   recentPosts: string;
   competitors: string;
   goal: string;
+  /** The person's own video ideas for this week, one per line (lib/planIdeas.ts). Optional. */
+  ideas?: string;
   /** Audience timing, computed in the browser (viewer's time zone) from the
    *  account's own posts. Optional; empty when there isn't enough data. */
   audienceWindows?: string;

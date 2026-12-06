@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { trackEvent } from "./events";
 import { addSpend, claudeMicros, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
+import { addJobSpend, currentJob } from "./jobBudget";
 
 // What each AI call actually cost, from the response's own usage numbers, so
 // plan allowances can be set from real data instead of estimates. One
@@ -12,8 +13,8 @@ export type AiFeature =
   | "niche_analyze" | "niche_opportunity" | "niche_formats" | "growth_strategy" | "content_guide" | "account_audit" | "niche_describe"
   | "competitor_research" | "content_plan" | "comment_reply"
   | "clip_card" | "clip_batch" | "clip_edl" | "transcribe" | "music_playlist" | "video_ideas" | "place_scan"
-  | "clipper_captions" | "clipper_pick" | "clipper_frame" | "studio_ideas" | "brief_enhance" | "animated_script" | "animated_fit" | "animated_pick" | "animated_plan" | "video_style" | "animated_review"
-  | "voiceover_script" | "niche_scan" | "discover_styles" | "studio_instruct";
+  | "clipper_captions" | "clipper_pick" | "clipper_frame" | "studio_ideas" | "studio_brief" | "brief_enhance" | "animated_script" | "animated_fit" | "animated_pick" | "animated_plan" | "video_style" | "animated_review"
+  | "voiceover_script" | "niche_scan" | "discover_styles" | "studio_instruct" | "studio_visuals" | "brand_knowledge" | "discover_adapt" | "trend_fit" | "video_workspace_research" | "video_workspace_plan";
 
 type Usage = {
   input_tokens?: number; output_tokens?: number;
@@ -38,6 +39,8 @@ export function usageProps(feature: AiFeature, res: unknown): Record<string, unk
 }
 
 function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0): void {
+  // Inside an automatic job the cost also counts toward the jobs' daily ceiling (lib/jobBudget.ts).
+  if (currentJob()) void addJobSpend(micros);
   if (!ownerId) return;
   // The cost also goes into the owner's month (lib/aiSpend.ts), which every
   // later AI action checks against the plan's ceiling.

@@ -10,16 +10,18 @@
 // is encoded to AAC with the ffmpeg.wasm SOCIA already ships (WAV when it
 // can't load) and uploaded under the person's own folder.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, ListMusic, Loader2, Music, Pause, Pencil, Play, Save, Trash2, Upload, X } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import { uploadMedia } from "@/lib/supabase/uploadMedia";
-import { loadFfmpeg } from "@/lib/videoCompress";
-import { STUDIO_BUCKET, fmtClock, type Edl } from "@/lib/studioClips/types";
+import { AlertTriangle, Check, ListMusic, ListPlus, Loader2, Music, Pause, Pencil, Play, Plus, Save, Trash2, Upload, X } from "lucide-react";
+import { decodeFile, saveSoundPart } from "@/lib/music/soundFile";
+import { fmtClock, type Edl } from "@/lib/studioClips/types";
 import type { Soundtrack } from "@/lib/music/taste";
 import type { Track } from "@/lib/music/tracks";
+import { addList, filterTracks, normalizePlaylists, removeList, toggleInList, type Playlist } from "@/lib/music/playlists";
+import { soundName } from "@/lib/music/soundName";
 import { DUCK } from "@/lib/studioClips/musicDuck";
+import { analysisOfTrack, type TrackAnalysis } from "@/lib/studioClips/beatClient";
+import { NO_CHOICE_SLACK_SEC, bestParts, clampStart, latestStart, type PartPick } from "@/lib/music/bestPart";
 
-const MAX_SEC = 180, MIN_SEC = 2, DEFAULT_SEC = 30;
+const MAX_SEC = 180, MIN_SEC = 2;
 const BARS = 480;
 const MAX_FILE_MB = 600;
 
@@ -59,68 +61,7 @@ function peaksBetween(buf: AudioBuffer, fromSec: number, toSec: number, bars: nu
   return out;
 }
 
-/** The chosen part as 16-bit WAV bytes. */
-function wavOf(buf: AudioBuffer, fromSec: number, toSec: number): Uint8Array {
-  const rate = buf.sampleRate, chans = Math.min(2, buf.numberOfChannels);
-  const from = Math.floor(fromSec * rate), to = Math.min(buf.length, Math.floor(toSec * rate));
-  const n = Math.max(0, to - from);
-  const data = new DataView(new ArrayBuffer(44 + n * chans * 2));
-  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, "RIFF"); data.setUint32(4, 36 + n * chans * 2, true); str(8, "WAVE"); str(12, "fmt "); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, chans, true);
-  data.setUint32(24, rate, true); data.setUint32(28, rate * chans * 2, true); data.setUint16(32, chans * 2, true); data.setUint16(34, 16, true); str(36, "data"); data.setUint32(40, n * chans * 2, true);
-  const src = Array.from({ length: chans }, (_, c) => buf.getChannelData(c));
-  let o = 44;
-  for (let i = 0; i < n; i++) for (let c = 0; c < chans; c++) { const v = Math.max(-1, Math.min(1, src[c][from + i])); data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
-  return new Uint8Array(data.buffer);
-}
-
-/** The part, encoded: AAC in an .m4a through ffmpeg.wasm, or the WAV itself when that can't load. */
-async function encodePart(buf: AudioBuffer, fromSec: number, toSec: number): Promise<{ file: File; ext: "m4a" | "wav" }> {
-  const wav = wavOf(buf, fromSec, toSec);
-  const ff = await loadFfmpeg().catch(() => null);
-  if (ff) {
-    try {
-      await ff.writeFile("part.wav", wav);
-      const code = await ff.exec(["-i", "part.wav", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "part.m4a"]);
-      if (code === 0) {
-        const out = (await ff.readFile("part.m4a")) as Uint8Array;
-        if (out?.byteLength) return { file: new File([out.slice().buffer as ArrayBuffer], "part.m4a", { type: "audio/mp4" }), ext: "m4a" };
-      }
-    } catch { /* WAV below */ } finally {
-      try { await ff.deleteFile("part.wav"); } catch { /* not written */ }
-      try { await ff.deleteFile("part.m4a"); } catch { /* not written */ }
-    }
-  }
-  return { file: new File([wav.slice().buffer as ArrayBuffer], "part.wav", { type: "audio/wav" }), ext: "wav" };
-}
-
-/** The file's sound as an AudioBuffer: the browser's decoder first; a video it can't open goes through ffmpeg.wasm. */
-async function decodeFile(file: File, ctx: AudioContext, note: (s: string) => void): Promise<AudioBuffer> {
-  const bytes = await file.arrayBuffer();
-  try {
-    return await ctx.decodeAudioData(bytes.slice(0));
-  } catch {
-    note("Taking the sound out of the video…");
-    const ff = await loadFfmpeg().catch(() => null);
-    if (!ff) throw new Error("This browser can't read that file. Drop an .mp3, .m4a or .wav instead.");
-    const ext = (file.name.split(".").pop() ?? "bin").replace(/[^a-z0-9]/gi, "").toLowerCase() || "bin";
-    const inName = `drop.${ext}`;
-    try {
-      await ff.writeFile(inName, new Uint8Array(bytes));
-      const code = await ff.exec(["-i", inName, "-vn", "-ac", "2", "-ar", "44100", "-t", String(MAX_SEC * 4), "-c:a", "pcm_s16le", "drop.wav"]);
-      if (code !== 0) throw new Error("no sound");
-      const out = (await ff.readFile("drop.wav")) as Uint8Array;
-      return await ctx.decodeAudioData(out.slice().buffer as ArrayBuffer);
-    } catch {
-      throw new Error("No sound SOCIA could read in that file. Try an .mp3, .m4a or .mp4 with sound.");
-    } finally {
-      try { await ff.deleteFile(inName); } catch { /* not written */ }
-      try { await ff.deleteFile("drop.wav"); } catch { /* not written */ }
-    }
-  }
-}
-
-export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, onSoundtrack, onLevels, onDuck, onTrackUrl }: {
+export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0, onSoundtrack, onLevels, onDuck, onTrackUrl, onStart, videoSec = 0, trackUrl = null }: {
   buildId: string;
   edl: Edl;
   canEdit: boolean;
@@ -135,15 +76,33 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
   onDuck: (on: boolean) => void;
   /** a playable link for the track now in the cut */
   onTrackUrl: (trackId: string, url: string) => void;
+  /** the person chose where in the sound this video's music starts, seconds (saved with the cut) */
+  onStart?: (sec: number) => void;
+  /** how long the video is, seconds */
+  videoSec?: number;
+  /** a playable link to the sound in the cut */
+  trackUrl?: string | null;
 }) {
   const st = edl.soundtrack ?? null;
-  const supabase = useMemo(() => createClient(), []);
   const [tracks, setTracks] = useState<Track[] | null>(null);
+  // Playlists (lib/music/playlists.ts), search, and which list is showing.
+  const [lists, setLists] = useState<Playlist[]>(() => normalizePlaylists([]));
+  const [listId, setListId] = useState("all");
+  const [query, setQuery] = useState("");
+  const [newList, setNewList] = useState<string | null>(null);
+  const saveLists = useCallback(async (next: Playlist[]) => {
+    const was = lists;
+    setLists(next);
+    const res = await fetch("/api/studio/tracks/playlists", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ playlists: next }) }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => null)) as { playlists?: Playlist[]; error?: string } | null) : null;
+    if (!res?.ok || !j?.playlists) { setLists(was); setError(j?.error ?? "Couldn't save your playlists. Try again."); return; }
+    setLists(j.playlists);
+  }, [lists]);
   const [listErr, setListErr] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [sel, setSel] = useState<{ from: number; to: number }>({ from: 0, to: DEFAULT_SEC });
+  const [sel, setSel] = useState<{ from: number; to: number }>({ from: 0, to: MAX_SEC });
   const [name, setName] = useState("");
   const [playing, setPlaying] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
@@ -177,6 +136,7 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
     const j = res ? ((await res.json().catch(() => null)) as { tracks?: Track[]; error?: string } | null) : null;
     if (!res?.ok || !j?.tracks) { setListErr(j?.error ?? "Couldn't read your playlist."); setTracks([]); return; }
     setListErr(null); setTracks(j.tracks);
+    fetch("/api/studio/tracks/playlists").then((r) => (r.ok ? r.json() : null)).then((p: { playlists?: Playlist[] } | null) => { if (p?.playlists) setLists(p.playlists); }).catch(() => {});
     if (st && j.tracks.some((t) => t.id === st.trackId && t.url)) onTrackUrl(st.trackId, j.tracks.find((t) => t.id === st.trackId)!.url!);
     // Once on open; the cut's own link is signed by the editor's load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -195,8 +155,9 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
       const buffer = await decodeFile(file, audioCtx(), (note) => setPhase({ kind: "reading", note }));
       if (buffer.duration < MIN_SEC) { setError(`That sound is ${buffer.duration.toFixed(1)} s long; it needs at least ${MIN_SEC} s.`); setPhase({ kind: "idle" }); return; }
       setLoaded({ name: file.name, buffer, peaks: peaksOf(buffer), top: loudest(buffer) });
-      setSel({ from: 0, to: Math.min(buffer.duration, DEFAULT_SEC) });
-      setName(file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 80) || "Untitled sound");
+      // The whole sound, up to MAX_SEC: each video then picks which stretch of it plays (SongPart below).
+      setSel({ from: 0, to: Math.min(buffer.duration, MAX_SEC) });
+      setName(soundName(file.name).slice(0, 80) || "Untitled sound");
       setPhase({ kind: "idle" });
     } catch (e) {
       setError((e as Error).message || "Couldn't read that file.");
@@ -289,20 +250,12 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
     stop(); setError(null);
     setPhase({ kind: "saving", note: "Cutting the part…", progress: 0 });
     try {
-      const { file, ext } = await encodePart(loaded.buffer, sel.from, sel.to);
-      setPhase({ kind: "saving", note: "Saving to your playlist…", progress: 0 });
-      const reg = await fetch("/api/studio/tracks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim() || "Untitled sound", sourceName: loaded.name, durationSec: sel.to - sel.from, ext }) }).catch(() => null);
-      const rj = reg ? ((await reg.json().catch(() => null)) as { id?: string; path?: string; error?: string } | null) : null;
-      if (!reg?.ok || !rj?.id || !rj.path) throw new Error(rj?.error ?? "Couldn't save the sound. Try again.");
-      await uploadMedia(supabase, STUDIO_BUCKET, rj.path, file, (sent, total) => setPhase({ kind: "saving", note: "Saving to your playlist…", progress: total ? sent / total : 0 }));
-      const ok = await fetch(`/api/studio/tracks/${rj.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploaded: true }) }).catch(() => null);
-      const oj = ok ? ((await ok.json().catch(() => null)) as { track?: Track; error?: string } | null) : null;
-      if (!ok?.ok || !oj?.track) throw new Error(oj?.error ?? "The sound was uploaded but couldn't be listed. Reload and look in your playlist.");
-      setTracks((t) => [oj.track!, ...(t ?? [])]);
+      const saved = await saveSoundPart(loaded.buffer, sel.from, sel.to, { name: name.trim() || "Untitled sound", sourceName: loaded.name }, (note, progress) => setPhase({ kind: "saving", note: note.replace("library", "playlist"), progress }));
+      setTracks((t) => [saved, ...(t ?? [])]);
       setLoaded(null);
       setPhase({ kind: "idle" });
       // The sound just saved goes into the cut when it has none.
-      if (!st && canEdit) await putInCut(oj.track);
+      if (!st && canEdit) await putInCut(saved);
     } catch (e) {
       setError((e as Error).message || "Couldn't save the sound.");
       setPhase({ kind: "idle" });
@@ -381,7 +334,7 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
         <div className="sd-trim">
           <div className="sd-trim-head">
             <b>{loaded.name}</b>
-            <small>{fmtClock(loaded.buffer.duration)} long. Drag across the top wave to choose a part (up to {fmtClock(MAX_SEC)}), then trim it on the close-up.</small>
+            <small>{fmtClock(loaded.buffer.duration)} long. {loaded.buffer.duration > MAX_SEC ? `The first ${fmtClock(MAX_SEC)} is chosen, the most a playlist sound can hold. Drag across the top wave to keep another part.` : "All of it is chosen. Drag across the top wave to keep only a part."} Each video then picks which stretch of it plays.</small>
             <button type="button" className="sd-iconbtn" aria-label="Put this sound away" onClick={() => { stop(); setLoaded(null); }}><X size={14} /></button>
           </div>
           <canvas ref={canvas} className="sd-wave sd-wave-all" onPointerDown={onDown(0, loaded.buffer.duration)} onPointerMove={onMove(0, loaded.buffer.duration)} onPointerUp={onUp} onPointerCancel={onUp} aria-label="The whole sound; drag to choose a part" />
@@ -404,10 +357,31 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
 
       {listErr ? <p className="cbm-bad"><AlertTriangle size={11} /> {listErr}</p>
         : tracks == null ? <p className="cbm-muted"><Loader2 size={12} className="spin" /> Reading your playlist…</p>
-        : tracks.length === 0 ? <p className="cbm-muted">Nothing saved yet. Drop a sound above, choose the part you want, and it stays here for every video.</p>
+        : tracks.length === 0 ? <p className="cbm-muted">Nothing saved yet. Drop a sound above and it stays here for every video. Each video picks its own part of it.</p>
         : (
+          <>
+          <div className="cbm-filter">
+            <input type="search" className="cbm-search" placeholder="Search your sounds" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search your sounds" />
+            <div className="cbm-lists" role="radiogroup" aria-label="Playlists">
+              {[{ id: "all", name: "All", trackIds: tracks.map((t) => t.id) } as Playlist, ...lists].map((p) => (
+                <button key={p.id} type="button" role="radio" aria-checked={listId === p.id} className={`cbm-chip${listId === p.id ? " on" : ""}`} onClick={() => setListId(p.id)}>{p.name} <span>{p.trackIds.length}</span></button>
+              ))}
+              {canEdit && (newList == null
+                ? <button type="button" className="cbm-chip" onClick={() => setNewList("")}><Plus size={12} aria-hidden /> New playlist</button>
+                : (
+                  <form className="cbm-newlist" onSubmit={(e) => { e.preventDefault(); const id = `own-${crypto.randomUUID().slice(0, 8)}`; const next = addList(lists, newList, id); if (!next) { setError("Give the playlist a name you haven't used (20 of your own at most)."); return; } setNewList(null); setListId(id); void saveLists(next); }}>
+                    <input type="text" value={newList} autoFocus maxLength={40} placeholder="Playlist name" aria-label="New playlist name" onChange={(e) => setNewList(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setNewList(null); }} />
+                    <button type="submit" className="ov-btn ghost small" disabled={!newList.trim()}>Add</button>
+                  </form>
+                ))}
+            </div>
+            {canEdit && lists.some((p) => p.id === listId && !p.builtIn) && (
+              <button type="button" className="cbm-linkbtn" onClick={() => { const next = removeList(lists, listId); setListId("all"); void saveLists(next); }}>Delete this playlist (its sounds stay in your library)</button>
+            )}
+          </div>
+          {filterTracks(tracks, lists, listId, query).length === 0 && <p className="cbm-muted">{query.trim() ? "No sounds match that search." : "Nothing in this playlist yet. Add a sound to it from its playlists button."}</p>}
           <ol className="cbm-list">
-            {tracks.map((t) => {
+            {filterTracks(tracks, lists, listId, query).map((t) => {
               const inUse = st?.trackId === t.id;
               return (
                 <li key={t.id} className={inUse ? "on" : ""}>
@@ -415,7 +389,7 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
                     {renaming?.id === t.id
                       ? <input type="text" className="sd-rename" value={renaming.name} autoFocus maxLength={80} onChange={(e) => setRenaming({ id: t.id, name: e.target.value })} onBlur={() => void rename()} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }} aria-label="Sound name" />
                       : <b>{t.name}</b>}
-                    <small>{fmtClock(t.durationSec)}{t.sourceName ? ` · from ${t.sourceName}` : ""}</small>
+                    <small>{fmtClock(t.durationSec)}{t.sourceName && soundName(t.sourceName) !== t.name ? ` · from ${soundName(t.sourceName)}` : ""}</small>
                     {t.url && <audio ref={(el) => { audioEls.current[t.id] = el; }} src={t.url} preload="none" onEnded={() => setListening((l) => (l === t.id ? null : l))} onPause={() => setListening((l) => (l === t.id ? null : l))} />}
                   </div>
                   <div className="sd-track-actions">
@@ -423,6 +397,16 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
                     {canEdit && (inUse
                       ? <span className="cb-badge built"><Check size={11} /> In the video</span>
                       : <button type="button" className="ov-btn ghost small" disabled={busyId === t.id || fixture} onClick={() => void putInCut(t)}>{busyId === t.id ? <Loader2 size={12} className="spin" /> : <Music size={12} />} Use this</button>)}
+                    {canEdit && (
+                      <details className="cbm-pl">
+                        <summary className="sd-iconbtn" aria-label={`Playlists for ${t.name}`} title="Playlists"><ListPlus size={13} /></summary>
+                        <div className="cbm-pl-menu">
+                          {lists.map((p) => (
+                            <label key={p.id}><input type="checkbox" checked={p.trackIds.includes(t.id)} onChange={() => void saveLists(toggleInList(lists, p.id, t.id))} /> {p.name}</label>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                     {canEdit && <button type="button" className="sd-iconbtn" aria-label={`Rename ${t.name}`} onClick={() => setRenaming({ id: t.id, name: t.name })}><Pencil size={13} /></button>}
                     {canEdit && <button type="button" className="sd-iconbtn" aria-label={`Remove ${t.name} from your playlist`} disabled={busyId === t.id} onClick={() => void del(t)}><Trash2 size={13} /></button>}
                   </div>
@@ -430,11 +414,13 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
               );
             })}
           </ol>
+          </>
         )}
 
       {st && (
         <div className="cbm-mix">
           <b>Mix: {st.name}</b>
+          <SongPart key={st.trackId} url={trackUrl} name={st.name} startSec={st.startSec ?? 0} videoSec={videoSec} savedSec={tracks?.find((t) => t.id === st.trackId)?.durationSec ?? null} canEdit={canEdit && Boolean(onStart)} onStart={(sec) => onStart?.(sec)} />
           <label><span>Music</span><input type="range" min={0} max={100} step={5} value={Math.round(st.musicVolume * 100)} disabled={!canEdit} onChange={(e) => onLevels(Number(e.target.value) / 100, st.originalVolume)} /><em>{Math.round(st.musicVolume * 100)}%</em></label>
           <label><span>Original sound</span><input type="range" min={0} max={100} step={5} value={Math.round(st.originalVolume * 100)} disabled={!canEdit} onChange={(e) => onLevels(st.musicVolume, Number(e.target.value) / 100)} /><em>{Math.round(st.originalVolume * 100)}%</em></label>
           {speechPct > 0 ? (
@@ -448,5 +434,132 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
       )}
       {error && <p className="cbb-err" role="alert"><AlertTriangle size={12} /> {error}</p>}
     </section>
+  );
+}
+
+/**
+ * Which stretch of the sound plays under this video: the whole sound drawn
+ * from its own levels, this video's stretch marked on it. Drag or use the
+ * slider to move it, listen to it, or let SOCIA pick the strongest stretch
+ * from what it measures (lib/music/bestPart.ts).
+ */
+function SongPart({ url, name, startSec, videoSec, savedSec, canEdit, onStart }: { url: string | null; name: string; startSec: number; videoSec: number; savedSec: number | null; canEdit: boolean; onStart: (sec: number) => void }) {
+  const [a, setA] = useState<TrackAnalysis | null | "reading">("reading");
+  const [moving, setMoving] = useState<number | null>(null);
+  const [picks, setPicks] = useState<{ list: PartPick[]; at: number } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const stopAt = useRef(0);
+
+  useEffect(() => {
+    if (!url) { setA(null); return; }
+    let alive = true;
+    setA("reading");
+    analysisOfTrack(url).then((r) => { if (alive) setA(r); });
+    return () => { alive = false; };
+  }, [url]);
+  useEffect(() => () => { audio.current?.pause(); }, []);
+  // Drawn again whenever the strip changes size (it can mount before the panel has its width).
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setWidth(c.clientWidth));
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [a]);
+
+  const trackSec = a && a !== "reading" ? a.durationSec : savedSec ?? 0;
+  const len = Math.min(videoSec, trackSec);
+  const start = moving ?? clampStart(startSec, trackSec, videoSec);
+  const choice = trackSec > 0 && videoSec > 0 && trackSec > videoSec + NO_CHOICE_SLACK_SEC;
+  const last = latestStart(trackSec, videoSec);
+
+  // The sound's levels as bars, this video's stretch dark, the rest light.
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || !a || a === "reading" || !choice) return;
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext("2d"); if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const styles = getComputedStyle(c);
+    const ink = styles.getPropertyValue("--ink").trim() || "#111", muted = styles.getPropertyValue("--border").trim() || "#ccc", accent = styles.getPropertyValue("--accent").trim() || "#2a5bd7";
+    const bars = Math.max(40, Math.floor(w / 3)), per = Math.max(1, Math.floor(a.rms.length / bars));
+    let top = 0; for (let i = 0; i < a.rms.length; i++) if (a.rms[i] > top) top = a.rms[i];
+    const X = (t: number) => (t / trackSec) * w, x0 = X(start), x1 = X(start + len);
+    g.fillStyle = accent; g.globalAlpha = 0.12; g.fillRect(x0, 0, x1 - x0, h); g.globalAlpha = 1;
+    for (let b = 0; b < bars; b++) {
+      let m = 0; for (let i = b * per; i < Math.min(a.rms.length, (b + 1) * per); i += 2) if (a.rms[i] > m) m = a.rms[i];
+      const x = (b / bars) * w, ph = Math.max(2, (m / (top || 1)) * (h - 6)), mid = x + w / bars / 2;
+      g.fillStyle = mid >= x0 && mid <= x1 ? ink : muted;
+      g.fillRect(x + 0.5, (h - ph) / 2, Math.max(1, w / bars - 1), ph);
+    }
+    g.fillStyle = accent; g.fillRect(x0 - 1, 0, 2, h); g.fillRect(x1 - 1, 0, 2, h);
+  }, [a, start, len, trackSec, choice, width]);
+
+  const stop = () => { audio.current?.pause(); setPlaying(false); };
+  const listen = () => {
+    if (!url) return;
+    if (playing) { stop(); return; }
+    if (!audio.current) {
+      const el = new Audio(url);
+      el.ontimeupdate = () => { if (el.currentTime >= stopAt.current) { el.pause(); setPlaying(false); } };
+      el.onended = () => setPlaying(false);
+      audio.current = el;
+    }
+    const el = audio.current;
+    stopAt.current = start + len;
+    el.currentTime = start;
+    void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+  };
+  const commit = (sec: number) => { stop(); onStart(clampStart(sec, trackSec, videoSec)); };
+  const pick = () => {
+    if (!a || a === "reading") return;
+    // The first press picks the best; each press after gives the next one SOCIA found.
+    const list = picks?.list ?? bestParts(a.rms, videoSec, a.beat).picks;
+    const at = picks ? (picks.at + 1) % list.length : 0;
+    setPicks({ list, at });
+    commit(list[at].startSec);
+  };
+
+  const secAt = (e: React.PointerEvent<HTMLCanvasElement>) => { const r = e.currentTarget.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * trackSec; };
+  const reading = a === "reading";
+
+  if (!videoSec) return null;
+  if (!choice) {
+    return trackSec > 0
+      ? <small className="sd-part-note">“{name}” is {fmtClock(trackSec)} and this video is {fmtClock(videoSec)}, so it plays from the start. Save a longer part of the song to choose which stretch plays.</small>
+      : null;
+  }
+  const shown = picks && picks.list[picks.at]?.startSec === start ? picks.list[picks.at] : null;
+  return (
+    <div className="sd-part">
+      <div className="sd-part-head">
+        <span>Part of the song</span>
+        <em>{fmtClock(start)} to {fmtClock(start + len)} of {fmtClock(trackSec)}</em>
+      </div>
+      {reading ? <p className="cbm-muted"><Loader2 size={12} className="spin" /> Reading the sound…</p>
+        : a == null ? <p className="cbm-muted">The sound couldn&apos;t be read in this browser. Use the slider to choose where it starts.</p>
+        : (
+          <canvas
+            ref={canvas}
+            className="sd-wave sd-part-wave"
+            aria-hidden
+            onPointerDown={(e) => { if (!canEdit) return; e.currentTarget.setPointerCapture(e.pointerId); stop(); setMoving(clampStart(secAt(e) - len / 2, trackSec, videoSec)); }}
+            onPointerMove={(e) => { if (moving == null) return; setMoving(clampStart(secAt(e) - len / 2, trackSec, videoSec)); }}
+            onPointerUp={() => { if (moving == null) return; const m = moving; setMoving(null); setPicks(null); commit(m); }}
+            onPointerCancel={() => setMoving(null)}
+          />
+        )}
+      <input className="sd-part-slider" type="range" min={0} max={last} step={0.5} value={start} disabled={!canEdit} aria-label="Where the music starts in the song" aria-valuetext={`Starts at ${fmtClock(start)}`} onChange={(e) => { setPicks(null); commit(Number(e.target.value)); }} />
+      <div className="sd-part-actions">
+        <button type="button" className="ov-btn ghost small" disabled={!url} onClick={listen}>{playing ? <Pause size={12} /> : <Play size={12} />} {playing ? "Stop" : "Listen to this part"}</button>
+        {canEdit && <button type="button" className="ov-btn ghost small" disabled={reading || a == null} onClick={pick}><Music size={12} /> {picks ? "Try another part" : "Pick the best part for me"}</button>}
+      </div>
+      {shown?.reason && <small className="sd-part-why" role="status">{shown.reason}{picks && picks.list.length > 1 ? ` Choice ${picks.at + 1} of ${picks.list.length}.` : ""}</small>}
+    </div>
   );
 }

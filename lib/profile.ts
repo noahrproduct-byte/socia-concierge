@@ -14,6 +14,10 @@ export type BrandDetail = {
   growth?: GrowthProfile;
   /** The Growth Strategy SOCIA wrote and the person may edit (lib/strategy.ts). */
   strategy?: GrowthStrategy;
+  /** Competitors the person marked as a priority, "platform:handle" (lib/intel/rank.ts). */
+  competitorPins?: string[];
+  /** Creative styles chosen in Ask SOCIA's reference gallery (lib/creativePrefs.ts). */
+  creative?: import("./creativePrefs").CreativePrefs;
   /** The person's IANA time zone from their browser, on their own profile row (the Sunday plan's clock). */
   timezone?: string;
   website?: string;
@@ -23,6 +27,8 @@ export type BrandDetail = {
   /** "Post animated videos": the person's choice, and SOCIA's last scan of whether it suits the account (lib/animated/fit.ts). */
   animated?: AnimatedPref;
   description?: string;
+  /** What the business offers and the facts it states, read from its website and/or written by the person (lib/brandKnowledge.ts); written by /api/brand/knowledge only. */
+  knowledge?: import("./brandKnowledge").BrandKnowledge;
   /** The kinds of video the account posts, as the person confirmed them from SOCIA's read of its Reels (lib/brandBrief.ts). */
   formats?: BrandFormat[];
   /** What the account's videos share (palette, type, logo, characters), as confirmed. */

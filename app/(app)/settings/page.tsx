@@ -34,6 +34,8 @@ import InstagramConnect from "@/components/InstagramConnect";
 import FacebookConnect, { type FbPageOption } from "@/components/FacebookConnect";
 import YouTubeConnect from "@/components/YouTubeConnect";
 import TikTokConnect from "@/components/TikTokConnect";
+import PlatformLaunch from "@/components/PlatformLaunch";
+import { launchDates } from "@/lib/platformLaunch";
 import { ttAuthConfigured } from "@/lib/tiktokAuth";
 import { ytAuthConfigured } from "@/lib/youtubeAuth";
 import { YT_WRITE_SCOPES } from "@/lib/publishing/capabilities";
@@ -55,7 +57,8 @@ import WorkspacesManager, { type WorkspaceRow } from "@/components/settings/Work
 import TeamManager, { type TeamMemberRow, type TeamInviteRow } from "@/components/settings/TeamManager";
 import { resolveContext, can, brandWorkspace } from "@/lib/context";
 import { teamEnabled, listMembers, listInvites, seatsUsed } from "@/lib/team";
-import { Gift, Users } from "lucide-react";
+import { Gift, SunMoon, Users } from "lucide-react";
+import { AppearanceSetting } from "@/components/AppearanceChoice";
 import type { BrandDetail } from "@/lib/profile";
 import { workspacesEnabled, listWorkspaces, getActiveWorkspace, activeWorkspaces, scopeToWorkspace, competitorScopeId } from "@/lib/workspaces";
 import { listTracked } from "@/lib/trackedCompetitors";
@@ -63,8 +66,9 @@ import { listGoals } from "@/lib/growthStore";
 import { recordStartingPoints } from "@/lib/briefingLoad";
 import type { GoalPlatform } from "@/lib/growth";
 import GrowthProfileCard from "@/components/growth/GrowthProfileCard";
-import { Briefcase, Eye, MapPin, Palette } from "lucide-react";
+import { Briefcase, Eye, Globe, MapPin, Palette } from "lucide-react";
 import PlaceScan from "@/components/PlaceScan";
+import BrandKnowledge from "@/components/BrandKnowledge";
 import { offlineFor } from "@/lib/platformAccess";
 import { isAdminEmail } from "@/lib/admin";
 import { teamActivity, teamWorkFor, workspacePeople } from "@/lib/teamWorkServer";
@@ -405,6 +409,16 @@ export default async function SettingsPage({
               <BrandSettings email={user.email ?? ""} goalsManaged={growthGoals.tableReady} />
             </section>
 
+            {/* What the business offers, from its website or typed (lib/brandKnowledge.ts): every writer names only these. */}
+            <section className="st2-card" id="offer">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><Globe size={15} /></span>
+                <h3>What you offer</h3>
+                <span className="st2-card-note">Scripts, posts and replies name only these</span>
+              </div>
+              <BrandKnowledge />
+            </section>
+
             {/* 1a: Your place: photos SOCIA turns into filming directions */}
             <section className="st2-card" id="place">
               <div className="st2-card-head">
@@ -494,6 +508,7 @@ export default async function SettingsPage({
                 paused={pausedOn("facebook")}
                 offline={offlineFor("facebook", user.email)}
               />
+              {!fbConn && offlineFor("facebook", user.email) && <PlatformLaunch platform="facebook" at={launchDates().facebook} />}
               <div className="st2-divider"><span>YouTube</span></div>
               <YouTubeConnect
                 status={yt}
@@ -517,6 +532,7 @@ export default async function SettingsPage({
                 canPublishDirect={ttDirect}
                 offline={offlineFor("tiktok", user.email)}
               />
+              {!ttConn && offlineFor("tiktok", user.email) && <PlatformLaunch platform="tiktok" at={launchDates().tiktok} />}
             </section>
 
             {/* 3 — SOCIA Intelligence */}
@@ -576,6 +592,16 @@ export default async function SettingsPage({
               </div>
               <StrategistSettings />
               <AnimatedChoice canEdit={connCtx.role !== "member"} />
+            </section>
+
+            {/* Appearance: Light, Dark or System (lib/appearance.ts) */}
+            <section className="st2-card" id="appearance">
+              <div className="st2-card-head">
+                <span className="st2-card-ico"><SunMoon size={15} /></span>
+                <h3>Appearance</h3>
+                <span className="st2-card-note">Saved to your account</span>
+              </div>
+              <AppearanceSetting />
             </section>
 
             {/* 6 — Notifications & Reports (planned; no fake toggles) */}

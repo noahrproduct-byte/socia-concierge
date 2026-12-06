@@ -6,10 +6,18 @@ import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import { PlatformMark } from "@/components/system/PlatformMark";
 import { FEATURE_MIN_PLAN, PLANS, type FeatureKey } from "@/lib/plans";
-import { awaitingAccessText, platformRequestHref } from "@/lib/platformStatus";
+import { awaitingAccessText, offlineReason, openPlatformsText, platformRequestHref, type OfflinePlatform } from "@/lib/platformStatus";
 import ReelDemo from "./ReelDemo";
 import { WEEK } from "./exampleWeek";
 import "./features.css";
+
+/** The platforms the Connected accounts preview lists: what each gives today, or its wait when offline. */
+const CONNS = [
+  { platform: "instagram", name: "Instagram", what: "Analytics, scheduling and publishing" },
+  { platform: "facebook", name: "Facebook", what: "Page analytics, scheduling and publishing" },
+  { platform: "youtube", name: "YouTube", what: "Analytics, video and Shorts uploads" },
+  { platform: "tiktok", name: "TikTok", what: "Video stats and posting" },
+] as const;
 
 // "One platform. Every part of your workflow.": SOCIA's features in five
 // groups (create, video, intelligence, strategy, workflow). Choosing a group
@@ -120,53 +128,6 @@ const FEATURES: Feature[] = [
             <em>3.1× her median, 6 days ago</em>
           </span>
         </div>
-      </div>
-    ),
-  },
-  {
-    key: "build",
-    name: "Build from clips",
-    group: "Create",
-    line: "Raw clips in, finished videos out.",
-    does: "Drop the clips you already have. SOCIA finds the moments worth posting, cuts the videos and drafts the posts. Nothing is scheduled until you check it.",
-    screen: "Content Studio: Build",
-    href: "/studio?mode=clips",
-    cta: "Open Content Studio",
-    icon: (
-      <Icon>
-        <rect x="2.5" y="4" width="4.5" height="7" rx="1" />
-        <rect x="8" y="4" width="4.5" height="7" rx="1" />
-        <rect x="13.5" y="4" width="4" height="7" rx="1" />
-        <path d="M3 14.5h14M3 16.5h9" />
-      </Icon>
-    ),
-    preview: (
-      <div className="fx-gen">
-        <div className="fx-drop">
-          <span className="fx-label">6 clips dropped</span>
-          <span className="fx-drop-grid">
-            {["lighting", "talking-camera", "desk-edit", "vlog-street", "planning-wall", "studio-film"].map((p) => (
-              <Thumb key={p} src={`${C}/${p}.jpg`} />
-            ))}
-          </span>
-        </div>
-        <ol className="fx-gen-list">
-          {[
-            ["lighting", "Light a video with one lamp", "0:14"],
-            ["planning-wall", "How I plan a month of posts", "0:21"],
-            ["desk-edit", "Three edits people skip", "0:11"],
-          ].map(([src, title, len], n) => (
-            <li key={title} style={i(n)}>
-              <Thumb src={`${C}/${src}.jpg`} className="is-tall" />
-              <span>
-                <b>{title}</b>
-                <em>{len}, captions and music, cut from 2 clips</em>
-              </span>
-              <span className="fx-status">Draft</span>
-            </li>
-          ))}
-        </ol>
-        <p className="fx-note fx-gen-note">Each draft keeps its cuts, captions and music editable. Approve it and it goes to the plan&apos;s open slot.</p>
       </div>
     ),
   },
@@ -766,7 +727,7 @@ const FEATURES: Feature[] = [
     name: "Calendar and publishing",
     group: "Workflow",
     line: "One post to every connected account.",
-    does: "Schedule one post to Instagram and YouTube together from the Calendar. Nothing publishes until it is scheduled, and you can withdraw a post until it goes out.",
+    does: `Schedule one post to ${openPlatformsText()} together from the Calendar. Nothing publishes until it is scheduled, and you can withdraw a post until it goes out.`,
     screen: "Calendar",
     href: "/plan/calendar",
     cta: "Open the Calendar",
@@ -916,8 +877,8 @@ const FEATURES: Feature[] = [
     key: "accounts",
     name: "Connected accounts",
     group: "Workflow",
-    line: "Instagram and YouTube today.",
-    does: "Connect Instagram and YouTube with each platform's own sign-in. Facebook and TikTok are waiting on platform access; email us and we'll tell you when they open.",
+    line: `${openPlatformsText()} today.`,
+    does: `Connect ${openPlatformsText()} with each platform's own sign-in.`,
     screen: "Settings: connections",
     href: "/settings",
     cta: "Open Settings",
@@ -929,34 +890,29 @@ const FEATURES: Feature[] = [
     ),
     preview: (
       <ul className="fx-conns">
-        <li style={i(0)}>
-          <PlatformMark platform="instagram" brand />
-          <span>
-            <b>Instagram</b>
-            <em>Analytics, scheduling and publishing</em>
-          </span>
-          <span className="fx-status is-on">Available</span>
-        </li>
-        <li style={i(1)}>
-          <PlatformMark platform="youtube" brand />
-          <span>
-            <b>YouTube</b>
-            <em>Analytics, video and Shorts uploads</em>
-          </span>
-          <span className="fx-status is-on">Available</span>
-        </li>
-        {(["facebook", "tiktok"] as const).map((p, n) => (
-          <li key={p} style={i(n + 2)} className="is-pending">
-            <PlatformMark platform={p} brand />
-            <span>
-              <b>{p === "facebook" ? "Facebook" : "TikTok"}</b>
-              <em>{awaitingAccessText(p)}</em>
-            </span>
-            <a className="fx-chip fx-contact" href={platformRequestHref(p)}>
-              <Mail aria-hidden /> Contact us
-            </a>
-          </li>
-        ))}
+        {CONNS.map((c, n) =>
+          offlineReason(c.platform) ? (
+            <li key={c.platform} style={i(n)} className="is-pending">
+              <PlatformMark platform={c.platform} brand />
+              <span>
+                <b>{c.name}</b>
+                <em>{awaitingAccessText(c.platform as OfflinePlatform)}</em>
+              </span>
+              <a className="fx-chip fx-contact" href={platformRequestHref(c.platform as OfflinePlatform)}>
+                <Mail aria-hidden /> Contact us
+              </a>
+            </li>
+          ) : (
+            <li key={c.platform} style={i(n)}>
+              <PlatformMark platform={c.platform} brand />
+              <span>
+                <b>{c.name}</b>
+                <em>{c.what}</em>
+              </span>
+              <span className="fx-status is-on">Available</span>
+            </li>
+          ),
+        )}
       </ul>
     ),
   },

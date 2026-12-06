@@ -1,5 +1,6 @@
 "use client";
 
+import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -54,20 +55,24 @@ import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
-import { Storyboard, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import DrawStoryboard from "@/components/plan/DrawStoryboard";
+import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
+import { cleanIdeas, MAX_IDEAS_TEXT } from "@/lib/planIdeas";
+import ContentIdeas from "@/components/plan/ContentIdeas";
+import VideoWorkspace from "@/components/plan/VideoWorkspace";
+import { FilmExample, PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import { planStage, postBuilderHref } from "@/lib/planStage";
 import { animatedHour, weekdayOf } from "@/lib/animated/day";
 
 // Loaded on demand: the video preview and renderer are large and only needed once someone presses Make it with AI.
 const MakeWithAi = dynamic(() => import("@/components/animated/MakeWithAi"), { ssr: false });
 const WeekAnimator = dynamic(() => import("@/components/animated/WeekAnimator"), { ssr: false });
 import { PlanTaskRow, usePlanTasks } from "@/components/plan/PlanTasks";
-import { reasonLabel } from "@/lib/planItems";
+import { reasonLabel, wholeSentences } from "@/lib/planItems";
 import { Tabs, TabList, Tab, TabPanel } from "@/components/system";
 import type { GrowthStrategy } from "@/lib/strategy";
 import PlanMixControls, { type MixValue } from "@/components/plan/PlanMixControls";
 import PlanCompetitors from "@/components/plan/PlanCompetitors";
-import PlanBuilding, { newBuild, type BuildState } from "@/components/plan/PlanBuilding";
-import { typicalSeconds, type PlanEvent } from "@/lib/planProgress";
 import type { PlanCompetitor } from "@/lib/planEvidence";
 import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
@@ -135,14 +140,21 @@ function MiniAvatar({ c }: { c: PlanCompetitor }) {
   return <span>{letter}</span>;
 }
 
-export default function ContentPlanClient({ context, canSchedule = true }: { context: PlanContext; canSchedule?: boolean }) {
+/** The plan left open, so leaving the page and coming back shows it again. */
+const OPEN_KEY = "socia.plan.open";
+const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
+
+/** `initial` opens with a plan already on screen (the dev lab's fixture). */
+export default function ContentPlanClient({ context, canSchedule = true, initial = null }: { context: PlanContext; canSchedule?: boolean; initial?: { data: Deliverable; id: string | null } | null }) {
   const [form, setForm] = useState<GenerateInput>(context.prefill);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<PlanError | null>(null);
   // Known only after a generate response; before that nothing is rendered.
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
-  const [result, setResult] = useState<{ data: Deliverable; id: string | null } | null>(null);
+  const [result, setResult] = useState<{ data: Deliverable; id: string | null } | null>(initial);
+  // Help me make a video: its workspace in place of the weekly plan, which stays as it is.
+  const [videoWs, setVideoWs] = useState(false);
   const [history, setHistory] = useState<SavedPlan[]>([]);
   const [outcomes, setOutcomes] = useState<PlanOutcomeSummary[]>([]);
   // This week's mix, starting from the last plan's (lib/planMix.ts).
@@ -151,19 +163,25 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
   // The competitors this plan builds on; unticked ones are left out of this plan only.
   const [competitors, setCompetitors] = useState<PlanCompetitor[]>(context.competitors);
   const [skip, setSkip] = useState<Set<string>>(new Set());
-  // Each step of the build as the server reports it (lib/planProgress.ts).
-  const [build, setBuild] = useState<BuildState>(newBuild);
+  // With a plan open the settings step aside; "New plan" brings them back.
+  const [setup, setSetup] = useState(false);
+  useEffect(() => {
+    if (!result?.id) return;
+    try { localStorage.setItem(OPEN_KEY, result.id); } catch { /* storage may be off */ }
+  }, [result?.id]);
 
   // Deep links ("Add to Content Plan" from Dashboard / Analytics insights and
   // content drawers) arrive as ?note= and show as a note on the form, which
   // the person can remove before anything is generated.
   useEffect(() => {
     try {
-      const note = new URLSearchParams(window.location.search).get("note");
-      if (note) {
-        setForm((f) => ({ ...f, recentPosts: f.recentPosts ? `${f.recentPosts}\n${note}` : note }));
-        window.history.replaceState(null, "", "/plan");
-      }
+      const q = new URLSearchParams(window.location.search);
+      const note = q.get("note");
+      if (note) setForm((f) => ({ ...f, recentPosts: f.recentPosts ? `${f.recentPosts}\n${note}` : note }));
+      // "Add to my plan" from Discover: the idea goes in Your ideas, so the next plan makes it one of the week's posts.
+      const idea = q.get("idea")?.replace(/\s+/g, " ").trim().slice(0, 300);
+      if (idea) { setForm((f) => ({ ...f, ideas: f.ideas?.trim() ? `${f.ideas.trim()}\n${idea}` : idea })); setSetup(true); }
+      if (note || idea) window.history.replaceState(null, "", "/plan");
     } catch {
       /* no-op */
     }
@@ -172,7 +190,15 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
   useEffect(() => {
     fetch("/api/plans")
       .then((r) => (r.ok ? r.json() : { plans: [] }))
-      .then((j) => { setHistory(j.plans ?? []); setOutcomes(Array.isArray(j.outcomes) ? j.outcomes : []); })
+      .then((j) => {
+        const plans: SavedPlan[] = j.plans ?? [];
+        setHistory(plans); setOutcomes(Array.isArray(j.outcomes) ? j.outcomes : []);
+        // Coming back to the page shows the plan that was open (or the newest one), not an empty stage.
+        let want: string | null = null;
+        try { want = localStorage.getItem(OPEN_KEY); } catch { /* storage may be off */ }
+        const open = plans.find((p) => p.id === want) ?? plans[0];
+        if (open) setResult((r) => r ?? { data: open.data, id: open.id });
+      })
       .catch(() => {});
   }, []);
 
@@ -192,69 +218,31 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
     );
   }
 
-  function onEvent(e: PlanEvent) {
-    setBuild((b) => {
-      if (e.type === "step") return { ...b, live: true, steps: { ...b.steps, [e.step]: e.state } };
-      if (e.type === "found") return { ...b, live: true, found: { competitors: e.competitors, reels: e.reels, posts: e.posts } };
-      if (e.type === "posts") return { ...b, live: true, posts: { started: e.started, total: e.total, firstAt: b.posts?.firstAt ?? Date.now() } };
-      return b;
-    });
-  }
-
-  function finish(json: { data?: unknown; saved?: unknown; usage?: unknown }) {
-    if (json.usage) setUsage(json.usage as UsageSnapshot);
-    setResult({ data: json.data as Deliverable, id: (json.saved as SavedPlan | null)?.id ?? null });
-    if (json.saved) setHistory((h) => [json.saved as SavedPlan, ...h]);
-  }
-
+  // A plan is built one day at a time (lib/planSteps.ts): starting it writes only the first day's idea.
   async function generate() {
     setLoading(true);
     setError(null);
     setPlanError(null);
     setResult(null);
-    setBuild(newBuild());
     try {
-      const res = await fetch("/api/generate", {
+      const res = await fetch("/api/plan/steps", {
         method: "POST",
-        // Asks the server to report each step as it happens.
-        headers: { "Content-Type": "application/json", "x-plan-progress": "1" },
+        headers: { "Content-Type": "application/json" },
         // Timing is computed here, in the viewer's time zone, from real posts.
-        body: JSON.stringify({ ...form, ...mix, skipCompetitors: [...skip], audienceWindows: audienceWindowsText(context.posts) }),
+        body: JSON.stringify({ action: "start", ...form, ...mix, skipCompetitors: [...skip], audienceWindows: audienceWindowsText(context.posts) }),
       });
-      if (res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) {
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = "";
-        let ended = false;
-        for (;;) {
-          const { value, done } = await reader.read();
-          buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
-          let nl;
-          while ((nl = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, nl).trim();
-            buf = buf.slice(nl + 1);
-            if (!line) continue;
-            const e = JSON.parse(line) as PlanEvent;
-            if (e.type === "done") { finish(e as { data?: unknown; saved?: unknown; usage?: unknown }); ended = true; }
-            else if (e.type === "error") {
-              ended = true;
-              if (isPlanError(e.body)) setPlanError(e.body);
-              else throw new Error((e.body as { error?: string } | null)?.error || "The plan couldn't be built. Try again in a minute.");
-            } else onEvent(e);
-          }
-          if (done) break;
-        }
-        if (!ended) throw new Error("The connection closed before the plan was ready. Check Recent plans, then try again.");
-        return;
-      }
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (isPlanError(json)) { setPlanError(json); return; }
-        throw new Error(json.error || "The plan couldn't be built just now. It didn't use up a plan. Try again.");
+        throw new Error((json as { error?: string }).error || "The plan couldn't be started just now. It didn't use up a plan. Try again.");
       }
-      finish(json);
+      const saved = (json as { plan: SavedPlan }).plan;
+      if ((json as { usage?: unknown }).usage) setUsage((json as { usage: UsageSnapshot }).usage);
+      setResult({ data: saved.data, id: saved.id });
+      setHistory((h) => [saved, ...h]);
+      setSetup(false);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "The plan couldn't be built just now. Try again.");
+      setError(e instanceof Error ? e.message : "The plan couldn't be started just now. Try again.");
     } finally {
       setLoading(false);
     }
@@ -263,6 +251,12 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
   const onFile = context.evidence;
   const competitorsUsed = competitors.filter((c) => !skip.has(c.handle)).length;
   const total = mix.onCamera + mix.animated;
+  // The person's own ideas fill this week's on-camera posts first (lib/planIdeas.ts).
+  const ideaCount = cleanIdeas(form.ideas).length;
+  const ideasNote = !ideaCount ? null
+    : mix.onCamera === 0 ? "Your ideas go into on-camera posts. Add on-camera posts above to use them."
+    : ideaCount > mix.onCamera ? `This week has ${mix.onCamera} on-camera post${mix.onCamera === 1 ? "" : "s"}, so the first ${mix.onCamera} idea${mix.onCamera === 1 ? " is" : "s are"} used. Add posts above to fit more.`
+    : `${ideaCount} of this week's ${mix.onCamera} on-camera post${mix.onCamera === 1 ? "" : "s"} will be your idea${ideaCount === 1 ? "" : "s"}.`;
   // An animated-led account turns on-camera videos on and off as a whole.
   function toggleOnCamera(on: boolean) {
     setAddOnCamera(on);
@@ -270,11 +264,11 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
   }
 
   return (
-    <div className="cpl">
+    <div className={`cpl${result && !loading && !setup ? " pl-solo" : ""}`}>
       {/* header */}
       <PageHeader
-        title="Content Plan"
-        sub={"SOCIA builds a weekly plan from your posts and your competitors' Reels. Choose how many posts, then generate."}
+        title="Planner"
+        sub="Plan it, film it, edit it, post it."
         status={
           context.connected ? (
             <span className="ov-status">
@@ -290,6 +284,13 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
         }
       />
 
+      {result && !loading && (
+        <div className="pl-bar">
+          <button type="button" className="ov-btn ghost small" aria-expanded={setup} onClick={() => setSetup((v) => !v)}>
+            {setup ? "Hide plan settings" : "New plan and settings"}
+          </button>
+        </div>
+      )}
       <div className="cpl-grid">
         {/* configuration */}
         <section className="cpl-form">
@@ -349,6 +350,21 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
           </div>
 
           <div className="cpl-side">
+            <h3><label htmlFor="cpl-ideas">Your ideas</label></h3>
+            <p className="cpl-ideas-help" id="cpl-ideas-help">Videos you want to make this week, one per line. Each one becomes a post, and SOCIA plans the rest around them.</p>
+            <textarea
+              id="cpl-ideas"
+              rows={3}
+              aria-describedby="cpl-ideas-help"
+              placeholder={"e.g. Behind the scenes of our Saturday rush\nHow we make the dough"}
+              value={form.ideas ?? ""}
+              maxLength={MAX_IDEAS_TEXT}
+              onChange={(e) => set("ideas", e.target.value)}
+            />
+            {ideasNote && <small className="cpl-auto" role="status">{ideasNote}</small>}
+          </div>
+
+          <div className="cpl-side">
             <h3>Goal</h3>
             {context.profile.goal ? (
               <p className="cpl-fixed">
@@ -404,7 +420,7 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
           <button className="cpl-generate" onClick={generate} disabled={loading} type="button">
             {loading ? (
               <>
-                <span className="cpl-btn-spin" aria-hidden /> Building your plan…
+                <span className="cpl-btn-spin" aria-hidden /> Starting your plan…
               </>
             ) : (
               <>
@@ -430,7 +446,7 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
                   }}
                 >
                   <b>{h.client_handle || h.niche || "Untitled plan"}</b>
-                  <small>{new Date(h.created_at).toLocaleDateString()}</small>
+                  <small>{new Date(h.created_at).toLocaleDateString()}{stillBuilding(h.data) ? ", in progress" : ""}</small>
                   {outcomes.find((o) => o.planId === h.id)?.line && (
                     <span className="cpl-recent-outcome">{outcomes.find((o) => o.planId === h.id)!.line}</span>
                   )}
@@ -442,10 +458,20 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
 
         {/* plan stage */}
         <section className="cpl-stage">
-          {loading ? (
-            <PlanBuilding build={build} onCamera={mix.onCamera} animated={mix.animated} typical={typicalSeconds(history.map((h) => h.data?.buildSeconds))} />
+          {/* One video at a time, above the week (components/plan/ContentIdeas.tsx); Help me make a video takes the week's place until Back. */}
+          {videoWs ? (
+            <VideoWorkspace onBack={() => setVideoWs(false)} niche={context.profile.niche} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
+              onPlanSaved={(items) => setResult((r) => (r ? { ...r, data: { ...r.data, weeklyPlan: items as typeof r.data.weeklyPlan } } : r))} />
+          ) : <ContentIdeas onMakeVideo={() => { setVideoWs(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+          {videoWs ? null : loading ? (
+            <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
+          ) : result?.id && stillBuilding(result.data) ? (
+            <StepPlan planId={result.id} data={result.data} onChange={(data) => {
+              setResult((r) => (r && r.id === result.id ? { ...r, data } : r));
+              setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
+            }} />
           ) : result ? (
-            <Report data={result.data} planId={result.id} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} />
+            <Report data={result.data} planId={result.id} createdAt={history.find((h) => h.id === result.id)?.created_at ?? null} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} />
           ) : (
             <div className="cpl-empty">
               <div className="cpl-empty-ico">
@@ -453,8 +479,8 @@ export default function ContentPlanClient({ context, canSchedule = true }: { con
               </div>
               <h2>Your plan appears here.</h2>
               <p>
-                Hit Generate and you&apos;ll get a plan of {total} {total === 1 ? "post" : "posts"} with score, timing,
-                hooks, content ideas, and more.
+                Generate a plan of {total} {total === 1 ? "post" : "posts"} one day at a time: SOCIA suggests each day&apos;s
+                video, and you keep it, ask for another or change it before the next.
               </p>
 
               <div className="cpl-caps">
@@ -594,7 +620,7 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   );
 }
 
-function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate }: { data: Deliverable; planId: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void }) {
+function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void }) {
   const [section, setSection] = useState<PlanSectionId>("week");
   const team = usePlanTasks(planId);
   // Times are SOCIA's, from the audience data, never the model's guess. The
@@ -629,6 +655,15 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
   const [animatingWeek, setAnimatingWeek] = useState(false);
   // The post shown in full (its index in the saved plan); the first of the week until one is chosen.
   const [focus, setFocus] = useState(-1);
+  // The video left open in this plan is the one shown on the way back.
+  useEffect(() => {
+    if (!planId) return;
+    try { const v = Number(localStorage.getItem(focusKey(planId))); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
+  }, [planId]);
+  const pickFocus = (i: number) => {
+    setFocus(i);
+    if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
+  };
   const persist = async (weeklyPlan: Deliverable["weeklyPlan"], ok: string): Promise<boolean> => {
     onUpdate({ ...data, weeklyPlan });
     if (!planId) { setSaveNote("Changed on screen. Generate or open a saved plan to keep changes."); return false; }
@@ -641,25 +676,15 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
   };
   const withItem = (i: number, patch: Partial<Deliverable["weeklyPlan"][number]>) => data.weeklyPlan.map((d, j) => (j === i ? { ...d, ...patch } : d));
   // The week a plan is put on: this one until Wednesday, the next one from Thursday (the same rule as "Schedule this week").
+  // The week a plan was made for (made Thursday to Sunday, it is the next week's), said by date once that week is over.
+  const oldWeek = (() => {
+    if (!createdAt) return null;
+    const made = new Date(createdAt);
+    if (Number.isNaN(made.getTime())) return null;
+    const forWeek = new Date(mondayOf(made).getTime() + (made.getDay() === 0 || made.getDay() >= 4 ? 7 : 0) * DAY_MS);
+    return forWeek.getTime() < mondayOf(new Date()).getTime() ? forWeek.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
+  })();
   const planWeekStart = (now: Date) => new Date(mondayOf(now).getTime() + (now.getDay() === 0 || now.getDay() >= 4 ? 7 : 0) * DAY_MS);
-  const approve = async (i: number) => {
-    const item = data.weeklyPlan[i];
-    setItemBusy(i);
-    try {
-      const now = new Date();
-      const { drafts } = draftsFromPlan([item], planWeekStart(now), (wd) => suggestedHour(aud, (wd + 6) % 7));
-      const draft = drafts[0];
-      if (!draft || new Date(draft.scheduled_at).getTime() <= now.getTime()) {
-        setSaveNote(`${item.day} has already passed this week. Edit it to another day, then approve.`);
-        return;
-      }
-      const res = await fetch("/api/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [{ ...draft, plan_id: planId }] }) });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) { setSaveNote(j.error ?? "Couldn't put it on the Calendar."); return; }
-      setOutcomeTick((t) => t + 1);
-      await persist(withItem(i, { decision: { status: "approved", at: now.toISOString() } }), `${item.day} approved: it's on the Calendar as a draft. Nothing publishes until you schedule it with media.`);
-    } finally { setItemBusy(null); }
-  };
   const reject = async (i: number, reasons: string[], note: string | null, replace: boolean) => {
     const item = data.weeklyPlan[i];
     setRejecting(null);
@@ -686,6 +711,12 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
       await persist(withItem(target, { ...d, ...(changed ? { direction: undefined, production: undefined } : {}) }), `${d.day} saved.`);
     }
   };
+  // The person's own word that a video is filmed or edited, saved on the plan; then on to the next place.
+  const markMade = async (i: number, step: "filmed" | "edited", go: string) => {
+    setItemBusy(i);
+    try { await persist(withItem(i, { made: { step, at: new Date().toISOString() } }), `${data.weeklyPlan[i].day} marked ${step}.`); } finally { setItemBusy(null); }
+    window.location.assign(go);
+  };
   const onCalendar = (i: number) => (itemOutcome(i)?.state ?? "unscheduled") !== "unscheduled";
 
   // The hour a post goes out on its weekday: the audience's best hour; an animated post a few hours either side of it.
@@ -699,14 +730,7 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
   };
   // One plan item into Create Post: the hook as the first line, the concept
   // under it, both as the plan wrote them. planId only when the plan is saved.
-  const createHref = (post: { day: string; concept: string; hook: string }): string => {
-    const q = new URLSearchParams();
-    q.set("caption", `${post.hook.trim()}\n\n${post.concept.trim()}`);
-    if (planId) q.set("planId", planId);
-    q.set("planDay", post.day);
-    q.set("from", "plan");
-    return `/create?${q.toString()}`;
-  };
+  const createHref = (post: { day: string; concept: string; hook: string }): string => postBuilderHref(planId, post);
   const ev = data.evidenceUsed;
   // Shown Monday first; actions keep each post's index in the saved plan.
   const weekIdx = useMemo(() => (data.weeklyPlan ?? []).map((_, i) => i).sort((a, b) => weekOrder(data.weeklyPlan[a].day) - weekOrder(data.weeklyPlan[b].day) || a - b), [data.weeklyPlan]);
@@ -734,7 +758,7 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
 
   // Days still waiting for a decision: not turned down, not approved, not already on the Calendar.
   // Animated posts go on the Calendar with their video ("Generate animated videos"), not through Approve week.
-  const pendingDays = (data.weeklyPlan ?? []).filter((d, i) => !d.animated && !d.decision && !onCalendar(i)).length;
+  const pendingDays = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).length;
   const anyApproved = (data.weeklyPlan ?? []).some((d) => !d.animated && d.decision?.status === "approved");
 
   // When a plan day would post if placed now: the same week and audience hour
@@ -759,12 +783,19 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
       // Thursday or later (or Sunday): most of this week is gone, use next.
       const nextWeek = now.getDay() === 0 || now.getDay() >= 4;
       const weekStart = new Date(mondayOf(now).getTime() + (nextWeek ? 7 : 0) * DAY_MS);
-      // Ideas the person turned down never go on the Calendar.
-      const { drafts, skipped } = draftsFromPlan((data.weeklyPlan ?? []).filter((d) => !d.animated && d.decision?.status !== "rejected"), weekStart, (wd) =>
+      // Only days still waiting for a decision: a day turned down never goes
+      // on the Calendar, and one already approved or placed is never placed a
+      // second time (in a later week, or at a different hour).
+      const waiting = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).map((i) => data.weeklyPlan[i]);
+      if (!waiting.length) {
+        setSched({ busy: false, ok: true, planError: null, msg: "Every day of this plan is already approved, turned down or on your Calendar." });
+        return;
+      }
+      const { drafts, skipped } = draftsFromPlan(waiting, weekStart, (wd) =>
         suggestedHour(aud, (wd + 6) % 7)
       );
       const usable = drafts.filter((d) => new Date(d.scheduled_at).getTime() > now.getTime());
-      if (!usable.length) throw new Error("None of the plan's days land on a future date this week or next.");
+      if (!usable.length) throw new Error("None of the days still waiting land on a future date this week or next.");
       const res = await fetch("/api/schedule", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -779,7 +810,7 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
       const already = Number(j.skipped ?? 0);
       setOutcomeTick((t) => t + 1);
       const placed = new Set(usable.map((d) => d.plan_day));
-      const decided = (data.weeklyPlan ?? []).map((it) => (it.decision || !placed.has(it.day) ? it : { ...it, decision: { status: "approved" as const, at: now.toISOString() } }));
+      const decided = (data.weeklyPlan ?? []).map((it) => (it.decision || it.animated || !placed.has(it.day) ? it : { ...it, decision: { status: "approved" as const, at: now.toISOString() } }));
       if (planId && await persist(decided, "")) setSaveNote(null);
       const wk = weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const notes = [
@@ -807,38 +838,15 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
     <div className="cpl-r">
       <div className="cpl-rhead">
         <div>
-          <h1>Your next {data.weeklyPlan?.length ?? 0} post{data.weeklyPlan?.length === 1 ? "" : "s"}</h1>
+          <h1>{oldWeek ? `Week of ${oldWeek}` : "This week"}: {data.weeklyPlan?.length ?? 0} video{data.weeklyPlan?.length === 1 ? "" : "s"}</h1>
           <div className="cpl-rsub">
             {[data.clientHandle, data.niche, data.platform].filter(Boolean).join(", ")}
           </div>
+          {oldWeek && <p className="cpl-rsub" role="status">This plan was for the week of {oldWeek}. Make this week&apos;s with New plan and settings.</p>}
         </div>
       </div>
 
-      <div className="cpl-evidence" title="What this plan was built from">
-        <Database size={12} />
-        {ev ? (
-          <>
-            <span>Built from</span>
-            <b>{ev.posts > 0 ? `${ev.posts} of your posts` : "no account posts"}</b>
-            <b>{ev.competitors > 0 ? `${ev.competitors} competitor${ev.competitors === 1 ? "" : "s"}` : "no competitors on file"}</b>
-            <b>{ev.winning > 0 ? `${ev.winning} winning videos` : "no winning content"}</b>
-            <b>{ev.windows ? "your audience windows" : "no timing data"}</b>
-            {ev.outcomes != null && ev.outcomes > 0 && <b>{`what became of ${ev.outcomes} planned post${ev.outcomes === 1 ? "" : "s"}`}</b>}
-            {ev.trends != null && ev.trends > 0 && <b>{`trends from ${ev.trends} recent niche Reel${ev.trends === 1 ? "" : "s"}`}</b>}
-          </>
-        ) : (
-          <span>Built from the brief you typed. No account data was attached to this plan.</span>
-        )}
-      </div>
-
       <Tabs value={section} onValueChange={(v) => setSection(v as PlanSectionId)}>
-        <TabList className="cpl-tabs" aria-label="Plan sections">
-          {PLAN_SECTIONS.map((t) => (
-            <Tab key={t.id} value={t.id}>
-              {t.label}
-            </Tab>
-          ))}
-        </TabList>
         {/* Every panel stays mounted (hidden when not chosen) so Export as PDF prints the whole plan. */}
         <TabPanel value="overview" keepMounted className="cpl-panel">
           <OverviewSection data={data} onCalendar={outcome?.summary.onCalendar ?? null} onOpen={setSection} />
@@ -858,7 +866,6 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
       {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
           <div className="cpl-rsec-head">
-            <h3>Monday to Sunday</h3>
             <button type="button" className="ov-btn ghost small" onClick={() => setAsk({ q: null, day: null })}><Sparkles size={12} /> Ask SOCIA about this plan</button>
             <Button
               variant="primary"
@@ -876,13 +883,6 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
               </Button>
             )}
           </div>
-          <p className="cpl-approve-note">
-            {pendingDays === 0
-              ? "Every day is decided. Approved days are on the Calendar as drafts."
-              : canSchedule
-                ? `Approving puts ${pendingDays === 1 ? "the 1 waiting day" : `all ${pendingDays} waiting days`} on the Calendar as drafts at your audience's hour. Nothing publishes until you add media and schedule it.`
-                : `Approving saves ${pendingDays === 1 ? "the 1 waiting day" : `all ${pendingDays} waiting days`} to the Calendar as drafts. Publishing needs ${PLANS[minPlanWithFeature("scheduling")].name}.`}
-          </p>
           {sched.planError && <PlanNotice error={sched.planError} compact />}
           {sched.msg && (
             <p className={`cpl-sched-msg${sched.ok ? " ok" : ""}`}>
@@ -904,6 +904,11 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
             </p>
           )}
           {saveNote && <p className="cpl-sched-msg ok">{saveNote}</p>}
+          {data.ideasLeft?.length ? (
+            <p className="cpl-sched-msg">
+              Not in this plan: {data.ideasLeft.map((t) => `"${t}"`).join(", ")}. {data.ideasLeft.length === 1 ? "It didn't" : "They didn't"} fit this week&apos;s posts. Add {data.ideasLeft.length === 1 ? "it" : "them"} with Add your own idea, or type {data.ideasLeft.length === 1 ? "it" : "them"} in again for next week&apos;s plan.
+            </p>
+          ) : null}
           {outcome && outcome.summary.onCalendar > 0 && (
             <div className="cpl-outcome" role="status">
               <span><b>{outcome.summary.published} of {outcome.summary.total}</b> posted</span>
@@ -925,6 +930,8 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
             const when = timeFor(post);
             const length = beatsLength(post.beats);
             const basis = builtOn(post.ref);
+            const calState = itemOutcome(i)?.state ?? null;
+            const stage = planStage(post, calState);
             const stripItems: StripItem[] = weekIdx.map((k) => {
               const it = data.weeklyPlan[k];
               return {
@@ -934,11 +941,12 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
                 title: it.title ?? it.hook,
                 animated: Boolean(it.animated),
                 state: it.decision?.status === "rejected" ? "rejected" : it.decision?.status === "approved" ? "approved" : onCalendar(k) ? "calendar" : null,
+                stage: planStage(it, itemOutcome(k)?.state),
               };
             });
             return (
               <>
-                <WeekStrip items={stripItems} selected={i} onSelect={setFocus} />
+                <WeekStrip items={stripItems} selected={i} onSelect={pickFocus} />
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
@@ -949,17 +957,29 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
                       ? <a className="pf-basis" href={post.ref.url} target="_blank" rel="noopener noreferrer" title="Open the Reel this is built on. Its numbers are another account's result, not a prediction">{basis}</a>
                       : <span className="pf-basis" title="From the numbers SOCIA read for that Reel; another account's result, not a prediction">{basis}</span>)}
                   </div>
-                  {post.title && <h2 className="pf-title">{post.title}</h2>}
-                  <p className="pf-concept">{post.concept}</p>
+                  {post.decision?.status !== "rejected" && <PlanTrack stage={stage} />}
+                  <h2 className="pf-title">{post.title ?? post.hook}</h2>
                   {post.hook.trim() && (
                     <div className="pf-hook"><b>Hook</b><span>{post.hook}</span></div>
                   )}
+                  {/* A filmed post shows a Reel to film from before its beats. */}
+                  {!post.animated && <FilmExample r={post.filmRef} filmLike={post.filmRef ? post.filmLike : undefined} direction={post.direction} />}
                   {post.beats?.length ? (
-                    <Storyboard beats={post.beats} />
+                    <DrawStoryboard beats={post.beats} planId={planId} itemId={post.id} niche={data.niche} canDraw={canSchedule} />
                   ) : post.animated ? (
                     <p className="pf-note">Animated, no filming: SOCIA writes it as a comparison, a counter or words on screen and makes it in this browser. Make it to see every scene before it&apos;s saved.</p>
                   ) : null}
 
+                  {(post.audience || post.cta || post.successMetric) && (
+                    <dl className="pl-facts">
+                      {post.audience && <div><dt>For</dt><dd>{post.audience}</dd></div>}
+                      {post.cta && <div><dt>The ask</dt><dd>{post.cta}</dd></div>}
+                      {post.successMetric && <div><dt>Goal</dt><dd>{post.successMetric}</dd></div>}
+                    </dl>
+                  )}
+                  <details className="pl-more">
+                    <summary>Why SOCIA picked this</summary>
+                    <p className="pf-concept">{post.concept}</p>
                   <Tabs defaultValue="overview" key={i}>
                     <TabList className="pf-tabs" aria-label="About this post">
                       <Tab value="overview">Overview</Tab>
@@ -981,7 +1001,7 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
                     {!post.animated && (
                       <TabPanel value="guide" className="pf-panel">
                         <dl className="pf-facts">
-                          {post.direction && (<><dt>Direction</dt><dd>{post.direction}</dd></>)}
+                          {post.direction && (<><dt>Direction</dt><dd>{wholeSentences(post.direction)}</dd></>)}
                           {post.production ? (<><dt>To make it</dt><dd>{post.production}</dd></>) : formatLabel(post.format) !== post.format.trim() && (<><dt>Production</dt><dd>{post.format}</dd></>)}
                           {post.editing && (<><dt>Editing</dt><dd>{post.editing}</dd></>)}
                         </dl>
@@ -1006,6 +1026,8 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
                     </TabPanel>
                   </Tabs>
 
+                  </details>
+
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}
                   <div className="pf-actions">
@@ -1014,30 +1036,35 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
                         )
+                      ) : stage === 1 ? (
+                        <>
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "filmed", planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit")} title="Marks it filmed and opens the video editor, where you drop in your clips"><Clapperboard size={15} aria-hidden /> I filmed it. Open the editor</Button>
+                          {planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>}
+                        </>
+                      ) : stage === 2 ? (
+                        <>
+                          <Button variant="primary" busy={itemBusy === i} onClick={() => markMade(i, "edited", createHref(post))} title="Marks it edited and opens the post builder with this hook"><Check size={15} aria-hidden /> It&apos;s edited. Build the post</Button>
+                          <ButtonLink href={planId ? `/studio?mode=edit&plan=${encodeURIComponent(planId)}&i=${i}` : "/studio?mode=edit"}>Open the editor</ButtonLink>
+                        </>
+                      ) : stage === 3 ? (
+                        <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and pick a day"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>
                       ) : (
-                        <ButtonLink variant="primary" href={planId ? `/studio?mode=guide&plan=${planId}&i=${i}` : createHref(post)} title={planId ? "Hooks, script and shot list, then film and edit it in Studio" : "Open Create Post with this hook and concept"}>
-                          <Clapperboard size={15} aria-hidden /> Create the Reel
-                        </ButtonLink>
+                        <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
                       )
                     )}
-                    {!post.decision && (
+                    {!post.decision && stage < 4 && (
                       <>
-                        <Button onClick={() => setEditing(i)}><PenSquare size={14} aria-hidden /> Edit idea</Button>
-                        {!post.animated && (
-                          <Button onClick={() => approve(i)} busy={itemBusy === i} disabled={!planId || onCalendar(i)} title={!planId ? "Open a saved plan to approve." : onCalendar(i) ? "Already on the Calendar." : "Put it on the Calendar as a draft at your audience's hour"}>
-                            <Check size={14} aria-hidden /> Approve
-                          </Button>
-                        )}
-                        <Button variant="ghost" onClick={() => setRejecting(i)}><X size={14} aria-hidden /> Turn down</Button>
+                        <Button onClick={() => setEditing(i)}><PenSquare size={14} aria-hidden /> Change the idea</Button>
+                        <Button variant="ghost" onClick={() => setRejecting(i)}><X size={14} aria-hidden /> Not doing this one</Button>
                       </>
                     )}
                     {post.decision?.status === "rejected" && <Button variant="ghost" onClick={() => undo(i)} busy={itemBusy === i}><Undo2 size={14} aria-hidden /> Undo</Button>}
                     {post.decision?.status === "approved" && <span className="pi-hint">On the <Link href="/plan/calendar" className="s-link">Calendar</Link> as a draft.</span>}
                     <span className="pf-actions-end">
                       <button type="button" className="ov-link" title={`Ask SOCIA to rework ${post.day}`} onClick={() => setAsk({ q: `Give me a stronger idea for ${post.day}, keeping it easy to make.`, day: post.day })}><Sparkles size={11} /> Improve</button>
-                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => setFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
+                      <IconButton label="Previous post" size="sm" variant="ghost" disabled={pos <= 0} onClick={() => pickFocus(weekIdx[pos - 1])}><ChevronLeft size={16} aria-hidden /></IconButton>
                       <span className="pf-count">{pos + 1} of {weekIdx.length}</span>
-                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => setFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
+                      <IconButton label="Next post" size="sm" variant="ghost" disabled={pos >= weekIdx.length - 1} onClick={() => pickFocus(weekIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
                 </article>
@@ -1066,6 +1093,33 @@ function Report({ data, planId, posts, canSchedule, strategy, goal, animatedOn =
       )}
       {!data.weeklyPlan?.length && <p className="cpl-sec-empty">This plan has no posts for the week.</p>}
         </TabPanel>
+        <details className="pl-more">
+          <summary>More about this plan</summary>
+        <TabList className="cpl-tabs" aria-label="Plan sections">
+          {PLAN_SECTIONS.map((t) => (
+            <Tab key={t.id} value={t.id}>
+              {t.label}
+            </Tab>
+          ))}
+        </TabList>
+          <div className="cpl-evidence" title="What this plan was built from">
+        <Database size={12} />
+        {ev ? (
+          <>
+            <span>Built from</span>
+            <b>{ev.posts > 0 ? `${ev.posts} of your posts` : "no account posts"}</b>
+            <b>{ev.competitors > 0 ? `${ev.competitors} competitor${ev.competitors === 1 ? "" : "s"}` : "no competitors on file"}</b>
+            <b>{ev.winning > 0 ? `${ev.winning} winning videos` : "no winning content"}</b>
+            <b>{ev.windows ? "your audience windows" : "no timing data"}</b>
+            {ev.outcomes != null && ev.outcomes > 0 && <b>{`what became of ${ev.outcomes} planned post${ev.outcomes === 1 ? "" : "s"}`}</b>}
+            {ev.trends != null && ev.trends > 0 && <b>{`trends from ${ev.trends} recent niche Reel${ev.trends === 1 ? "" : "s"}`}</b>}
+          </>
+        ) : (
+          <span>Built from the brief you typed. No account data was attached to this plan.</span>
+        )}
+      </div>
+
+        </details>
       </Tabs>
 
       {ask && (

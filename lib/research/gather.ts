@@ -5,7 +5,7 @@
 // the person, so an answer never implies research that didn't happen.
 
 import { channelAverages, researchVideos, videoById, youtubeVideoId, ytConfigured } from "@/lib/youtube";
-import { loadCachedNicheRead } from "@/lib/trendSignalsLoad";
+import { nicheReadFor } from "@/lib/intel/profileLoad";
 import { trendsEvidence } from "@/lib/trendSignals";
 import { exampleLine, rankExamples, type ResearchExample } from "./examples";
 import { linkIn, type ResearchIntent, type SourcePlan } from "./intent";
@@ -40,7 +40,7 @@ const cache = new Map<string, { at: number; v: ResearchExample[] }>();
 export const wantsShort = (i: Pick<ResearchIntent, "format" | "platform">): boolean =>
   !/\b(long|youtube video|full video|podcast|vlog|webinar)\b/i.test(`${i.format} ${i.platform}`);
 
-async function youtubeExamples(query: string, short: boolean, days: number): Promise<ResearchExample[]> {
+export async function youtubeExamples(query: string, short: boolean, days: number): Promise<ResearchExample[]> {
   const key = `${query}|${short}|${days}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.v;
@@ -79,6 +79,8 @@ async function reference(url: string): Promise<ResearchReference> {
 export async function gatherResearch(opts: {
   client: Supa; ownerId: string; scopeId: string | null; question: string; intent: ResearchIntent; plan: SourcePlan;
   location?: string | null; now?: Date;
+  /** links already shown in this chat's gallery ("show different examples") */
+  exclude?: string[];
 }): Promise<Research> {
   const { intent, plan } = opts;
   const now = opts.now ?? new Date();
@@ -91,7 +93,7 @@ export async function gatherResearch(opts: {
   const link = plan.reference ? linkIn(opts.question) : null;
   const [yt, niche, ref] = await Promise.all([
     ytOn ? within(Promise.all(intent.queries.slice(0, 2).map((q) => youtubeExamples(q, short, days))).then((r) => r.flat()), [] as ResearchExample[]) : Promise.resolve([] as ResearchExample[]),
-    plan.niche ? within(loadCachedNicheRead(opts.client, opts.ownerId, opts.scopeId, { location: opts.location ?? null, now }), null) : Promise.resolve(null),
+    plan.niche ? within(nicheReadFor(opts.client, opts.ownerId, opts.scopeId, { need: "saved", location: opts.location ?? null, now }), null) : Promise.resolve(null),
     link ? within(reference(link), null) : Promise.resolve(null),
   ]);
 
@@ -110,7 +112,11 @@ export async function gatherResearch(opts: {
   if (plan.external || plan.niche) notes.push("Instagram and TikTok have no public search, so examples from them come only from accounts SOCIA already reads.");
 
   const topic = [intent.topic, intent.format, intent.goal].filter(Boolean).join(" ");
-  const examples = rankExamples([...yt, ...nicheEx], { topic, now, freshDays: days, shortOnly: short, max: 6 });
+  const seen = new Set((opts.exclude ?? []).map((u) => u.replace(/^https?:\/\/(www\.|m\.)?/, "").replace(/\/$/, "").toLowerCase()));
+  const fresh = [...yt, ...nicheEx].filter((x) => !seen.has(x.url.replace(/^https?:\/\/(www\.|m\.)?/, "").replace(/\/$/, "").toLowerCase()));
+  if (seen.size && !fresh.length) notes.push("Every comparable video SOCIA found was already shown.");
+  // More candidates than the gallery shows, so the answer can pick four in different styles.
+  const examples = rankExamples(fresh, { topic, now, freshDays: days, shortOnly: short, max: 10 });
   if (examples.length) {
     blocks.push(`# Comparable public videos SOCIA found for this request (real videos with the numbers their platform publishes; cite them only by [R#]; SOCIA read their titles and numbers, it did not watch them)\n${examples.map(exampleLine).join("\n")}`);
   } else if (plan.external || plan.niche) {

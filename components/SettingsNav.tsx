@@ -18,8 +18,10 @@ import {
   Bot,
   Target,
   MapPin,
+  Globe,
   Eye,
   Palette,
+  SunMoon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +35,7 @@ const GROUPS: Group[] = [
       { id: "about", label: "About your account", Icon: Eye },
       { id: "video-style", label: "Your video style", Icon: Palette },
       { id: "brand", label: "Profile & Brand", Icon: UserRound },
+      { id: "offer", label: "What you offer", Icon: Globe },
       { id: "place", label: "Your place", Icon: MapPin },
       { id: "growth", label: "Growth Profile", Icon: Target },
       { id: "workspaces", label: "Brand Workspaces", Icon: Briefcase },
@@ -46,6 +49,7 @@ const GROUPS: Group[] = [
   {
     label: "Preferences",
     items: [
+      { id: "appearance", label: "Appearance", Icon: SunMoon },
       { id: "notifications", label: "Notifications & Reports", Icon: Bell },
     ],
   },

@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { refuseCrossSite } from "@/lib/crossSite";
 import { can, forbiddenCopy } from "@/lib/context";
 import { studioRequest, requireMutate } from "@/lib/studioClips/auth";
-import { sanitizeStyle } from "@/lib/studioClips/style";
+import { sanitizeSheet, sanitizeStyle } from "@/lib/studioClips/style";
 import { changePresets, readPresets } from "@/lib/studioClips/styleStore";
+import { sheetFromVideoStyle } from "@/lib/studioClips/styleTemplates";
+import { savedVideoStyle } from "@/lib/videoStyleLoad";
 
 export const runtime = "nodejs";
 
@@ -13,7 +15,10 @@ export const runtime = "nodejs";
 export async function GET() {
   const r = await studioRequest();
   if (!r.ok) return r.res;
-  return NextResponse.json(await readPresets(r.ctx));
+  const presets = await readPresets(r.ctx);
+  // Without an approved sheet, the style in force is the account's own (lib/studioClips/styleTemplates.ts).
+  const auto = presets.sheet ? null : sheetFromVideoStyle(await savedVideoStyle(r.ctx).catch(() => null));
+  return NextResponse.json({ ...presets, auto });
 }
 
 export async function POST(req: Request) {
@@ -36,6 +41,14 @@ export async function POST(req: Request) {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     if (!style || !name) return NextResponse.json({ error: "Give the template a name." }, { status: 400 });
     saved = await changePresets(ctx, { action: "template", name, style, width: w, height: h });
+  } else if (b?.action === "sheet") {
+    // The style sheet every cut follows: the brand's, so owners and admins approve or remove it.
+    if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+    const sheet = b.sheet == null ? null : sanitizeSheet(b.sheet);
+    if (b.sheet != null && !sheet) return NextResponse.json({ error: "That style sheet is empty." }, { status: 400 });
+    saved = await changePresets(ctx, { action: "sheet", sheet });
+    // Its caption look becomes the brand's video style too, when it came with one.
+    if (saved && sheet && style) saved = (await changePresets(ctx, { action: "brand", style, width: w, height: h })) ?? saved;
   } else if (b?.action === "delete_template" && typeof b.id === "string") {
     saved = await changePresets(ctx, { action: "delete_template", id: b.id });
   } else {

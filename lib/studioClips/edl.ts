@@ -15,8 +15,12 @@ import { cleanVolume, isCaptionStyleId, sanitizeStyle } from "./style";
 import { cutSpeaks } from "../music/taste";
 import { cleanEndCard } from "./teach";
 import { isEditStyle } from "./profiles";
+import { sanitizeGrid } from "./grid";
 import { readEmphasis } from "@/lib/clipper/emphasis";
 import { sanitizeCaptionOverrides } from "./captionMotion";
+import { sanitizeScenes } from "./scenes";
+import { sanitizeLogo } from "./types";
+import { isSplitSkin } from "./splitSkins";
 
 /** The most highlighted words a cut keeps. */
 const MAX_EMPHASIS = 40;
@@ -381,6 +385,17 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
   // The person's changes to single captions (lib/studioClips/captionMotion.ts), bounded.
   const overrides = sanitizeCaptionOverrides(edited.captionOverrides, isCaptionStyleId);
   if (overrides) r.edl.captionOverrides = overrides;
+  // Graphic scenes (lib/studioClips/scenes.ts), bounded, for the clips still in the cut.
+  const scenes = sanitizeScenes(edited.scenes, new Set(r.edl.segments.map((s) => s.clipId)));
+  if (scenes) r.edl.scenes = scenes;
+  if (scenes && edited.scenesSplit === true) { r.edl.scenesSplit = true; if (isSplitSkin(edited.scenesSkin) && edited.scenesSkin !== "socia") r.edl.scenesSkin = edited.scenesSkin; if (typeof edited.scenesFocus === "number" && Number.isFinite(edited.scenesFocus)) r.edl.scenesFocus = Math.round(Math.min(0.85, Math.max(0.15, edited.scenesFocus)) * 100) / 100; }
+  else if (scenes && edited.scenesBehind === true) r.edl.scenesBehind = true;
+  if (scenes && edited.scenesSound === true) r.edl.scenesSound = true;
+  const logo = sanitizeLogo(edited.logo);
+  if (logo) r.edl.logo = logo;
+  // The grid of clips over the start of the cut (lib/studioClips/grid.ts), for clips still in the project.
+  const grid = sanitizeGrid(edited.grid, new Map(clips.map((c) => [c.id, c.durationSec])), edlDurationSec(r.edl));
+  if (grid) r.edl.grid = grid;
   if (typeof edited.lookAuto === "string" && !Number.isNaN(Date.parse(edited.lookAuto))) r.edl.lookAuto = new Date(edited.lookAuto).toISOString();
   return r;
 }

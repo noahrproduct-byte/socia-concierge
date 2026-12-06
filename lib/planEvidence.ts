@@ -3,6 +3,7 @@
 // competitors it tracks or discovered, and the winning content it found. The
 // model reasons over these facts; it is told to cite nothing else.
 
+import { STYLE_LABEL, sanitizeMemory, styleKey, type Style } from "./discoverStyle";
 import type { IgMediaItem, IgSnapshot } from "./instagramSync";
 import { engagementOf, median, postsPerWeek } from "./metrics";
 import type { EvidenceUsed } from "./schema";
@@ -16,9 +17,11 @@ import { experimentResults } from "./experimentsLoad";
 import { experimentsEvidence } from "./experiments";
 import type { GrowthStrategy } from "./strategy";
 import type { Deliverable } from "./schema";
-import { loadNicheRead } from "./trendSignalsLoad";
+import { intelFor } from "./intel/profileLoad";
+import { opportunitiesFrom } from "./intel/opportunitiesLoad";
+import { opportunitiesEvidence } from "./intel/opportunities";
+import type { BrandDetail } from "./profile";
 import { playbookTextFor } from "./nicheScan/run";
-import { nicheVetted } from "./discovery";
 import { provenEvidence, trendsEvidence, type ProvenReel } from "./trendSignals";
 import { isOwnAccount, ownAccounts } from "./ownAccounts";
 import { createServiceClient } from "./supabase/service";
@@ -26,6 +29,8 @@ import { dismissedHandles } from "./competitorAutoPick";
 import { ownPostNumbers, type OwnPostRef } from "./planEvidenceFormat";
 export { ownPostNumbers, type OwnPostRef };
 import { goalMetric, type Goal } from "./growth";
+import { interactionsTotal } from "./engagement";
+import { readinessLines, readinessOf, readinessThresholds } from "./starter/readiness";
 
 export type Evidence = {
   postsBlock: string;
@@ -40,10 +45,14 @@ export type Evidence = {
   decisionsBlock: string;
   /** How the strategy's experiments are going: their test posts' results and verdicts. */
   experimentsBlock: string;
+  /** Growth opportunities: what comparable accounts do that works and this one hasn't tried (lib/intel/opportunities.ts). */
+  opportunitiesBlock?: string;
   /** Hook structures, topics and opening lines leading in the niche's recent Reels (lib/trendSignals.ts). */
   trendsBlock: string;
   /** The niche's Reels that took off, each with the id a post cites (lib/trendSignals.ts provenEvidence), and the Reels behind those ids. */
   provenBlock?: string;
+  /** How each listed Reel's account makes its videos (null when SOCIA hasn't read it), by the Reel's id. */
+  provenStyles?: Record<string, Style | null>;
   proven?: ProvenReel[];
   /** The account's own posts behind the P# ids in postsBlock, so a post's cited ids can be turned into links. */
   ownPosts?: OwnPostRef[];
@@ -51,6 +60,10 @@ export type Evidence = {
   calendarBlock?: string;
   /** The brand's measurable goals with where they stand (goalsBlock); "" when none. */
   goalsBlock?: string;
+  /** How much of the account's own history there is to build on (lib/starter/readiness.ts). */
+  readinessBlock?: string;
+  /** "starting" | "learning" | "established", from the same read. */
+  stage?: "starting" | "learning" | "established";
   used: EvidenceUsed;
 };
 
@@ -438,7 +451,7 @@ export async function planCompetitors(supabase: Supa, userId: string, workspaceI
 
 /** Everything the strategist may cite, read from the user's own rows. Each
  *  source is best-effort: a missing table simply contributes nothing. */
-export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnapshot | null, workspaceId?: string | null, opts: { outcomes?: PlanOutcome[]; strategy?: GrowthStrategy | null; location?: string | null; skip?: string[]; timeZone?: string | null; now?: Date; brandWorkspaceId?: string | null } = {}): Promise<Evidence> {
+export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnapshot | null, workspaceId?: string | null, opts: { targetPerWeek?: number | null;  outcomes?: PlanOutcome[]; strategy?: GrowthStrategy | null; location?: string | null; skip?: string[]; timeZone?: string | null; now?: Date; brandWorkspaceId?: string | null; discover?: unknown } = {}): Promise<Evidence> {
   // Competitors the person unticked on the form, and accounts they removed on Discover, are left out of this plan entirely.
   const skip = new Set((opts.skip ?? []).map(handleKey).filter(Boolean));
   try {
@@ -449,35 +462,22 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   const media = snap?.media ?? [];
   const followers = snap?.followers_count ?? null;
 
-  let accounts: CompetitorRow[] = [];
+  // The brand's intelligence profile (lib/intel/profileLoad.ts): the discovered accounts and posts and the
+  // niche read every feature shares, read live at most once a day unless the competitors changed.
+  const intel = await intelFor({ client: supabase, ownerId: userId, scopeId: workspaceId ?? null }, { need: "live", location: opts.location ?? null }).catch(() => null);
+  // YouTube search results count only once they passed the niche check (lib/nicheCheck.ts); the profile keeps only those.
+  const accounts: CompetitorRow[] = withoutSkipped((intel?.accounts ?? []) as unknown as CompetitorRow[], skip, (a) => [a.handle, a.display_name]).slice(0, 12);
   let tracked: TrackedRow[] = [];
-  let winning: WinningRow[] = [];
-  try {
-    const { data } = await scopeToWorkspace(supabase
-      .from("discovered_accounts")
-      .select("platform, handle, display_name, followers, location, category, classification, relevance_score, data_source, relevance_reasons")
-      .eq("user_id", userId), workspaceId)
-      .order("relevance_score", { ascending: false, nullsFirst: false })
-      .limit(40);
-    // YouTube search results count only once they passed the niche check (lib/nicheCheck.ts).
-    accounts = withoutSkipped(((data ?? []) as (CompetitorRow & { data_source?: string; relevance_reasons?: unknown })[]).filter(nicheVetted), skip, (a) => [a.handle, a.display_name]).slice(0, 12);
-  } catch { /* none */ }
   try {
     tracked = withoutSkipped(await listTracked<TrackedRow>(supabase, userId, "platform, handle", { limit: 20, workspaceId }), skip, (t) => [t.handle]);
   } catch { /* none */ }
-  try {
-    const { data } = await scopeToWorkspace(supabase
-      .from("discovered_content")
-      .select("platform, account_name, title, views, likes, comments, multiplier, trend_tags, why_recommended, published_at, data_source, relevance_reasons")
-      .eq("user_id", userId), workspaceId)
-      .order("multiplier", { ascending: false, nullsFirst: false })
-      .limit(80);
-    winning = withoutSkipped(((data ?? []) as (WinningRow & { data_source?: string; relevance_reasons?: unknown })[]).filter(nicheVetted), skip, (w) => [w.account_name]).slice(0, 30);
-  } catch { /* none */ }
+  // In the ranking's order (lib/intel/rank.ts): the person's priority accounts and the best to learn from first.
+  const rankAt = new Map((intel?.roster ?? []).map((r, i) => [r.key, i]));
+  if (rankAt.size) tracked.sort((x, y) => (rankAt.get(`${x.platform}:${x.handle.replace(/^@/, "").toLowerCase()}`) ?? 1e9) - (rankAt.get(`${y.platform}:${y.handle.replace(/^@/, "").toLowerCase()}`) ?? 1e9));
+  const winning: WinningRow[] = withoutSkipped((intel?.content ?? []) as unknown as WinningRow[], skip, (w) => [w.account_name]).slice(0, 30);
 
-  // The niche's trends read live alongside the stored rows; null off the plan feature or on a slow platform.
   // Twice as many Reels as a plan shows, so there are still eight once the ones earlier plans used are left out.
-  const trendsP = loadNicheRead(supabase, userId, workspaceId ?? null, { location: opts.location ?? null, provenMax: 16 }).catch(() => null);
+  const trendsP = Promise.resolve(intel?.niche ?? null);
   const formats = await activeFindings(supabase, userId, workspaceId, FORMATS_PRODUCER, 5);
   // What goes viral in the niche, from the Reels the niche scan studied (lib/nicheScan).
   const playbook = await playbookTextFor(supabase, userId, workspaceId).catch(() => "");
@@ -523,6 +523,15 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   const outcomesBlock_ = outcomesBlock(opts.outcomes ?? []);
   const outcomeItems = (opts.outcomes ?? []).filter((o) => o.summary.onCalendar > 0).slice(0, 2).reduce((n, o) => n + o.items.length, 0);
   const trackedKeys = new Set(tracked.map((t) => handleKey(t.handle)));
+  // How each Reel's account makes its videos, from the brand's Discover reads (lib/discoverStyle.ts): a
+  // filmed post's example to film from has to be made the same way (2026-11-23: an animated Reel was shown
+  // as the example for a talking-to-camera post).
+  const styles = sanitizeMemory(opts.discover).accounts;
+  const styleOfReel = (r: ProvenReel): Style | null => {
+    const h = (r.accountHandle ?? "").replace(/^@/, "").toLowerCase();
+    const s = h ? styles[styleKey(r.platform, h)]?.style : undefined;
+    return s && s !== "mixed" ? s : null;
+  };
 
   return {
     postsBlock,
@@ -532,13 +541,16 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     playbookBlock: playbook,
     decisionsBlock: decisionsBlock(recentPlans),
     experimentsBlock: experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => [])),
+    opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.
-    provenBlock: provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName))),
+    provenBlock: provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName)), (r) => { const s = styleOfReel(r); return s ? STYLE_LABEL[s] : null; }),
+    provenStyles: Object.fromEntries(proven.map((r) => [r.id, styleOfReel(r)])),
     proven,
     ownPosts: postsBlock ? ownPostRefs(media) : [],
     calendarBlock: calendar,
     goalsBlock: goals,
+    ...readinessOfMedia(media, opts.now ?? new Date()),
     used: {
       outcomes: outcomesBlock_ ? outcomeItems : 0,
       posts: postsBlock ? Math.min(media.length, 25) : 0,
@@ -550,4 +562,10 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
       trends: trendsBlock_ && trends ? trends.reelsRead : 0,
     },
   };
+}
+
+/** How much Instagram history the plan can build on, as a prompt block and its stage. */
+function readinessOfMedia(media: IgMediaItem[], now: Date): { readinessBlock: string; stage: "starting" | "learning" | "established" } {
+  const r = readinessOf(media.map((m) => ({ date: m.timestamp ?? null, format: fmtOf(m), metric: m.insights?.views != null ? { value: m.insights.views } : { value: interactionsTotal(m) } })), now, readinessThresholds());
+  return { readinessBlock: readinessLines(r), stage: r.stage };
 }

@@ -13,17 +13,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Loader2, Plus, Search, Trash2, Users, X } from "lucide-react";
+import { ExternalLink, Loader2, Plus, Search, Trash2, Users, X, Star } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import PlanNotice from "@/components/PlanNotice";
 import AddCompetitor from "@/components/competitors/AddCompetitor";
-import { ReelsToCopy } from "@/components/competitors/TrendingNiche";
 import { fmtN } from "@/components/competitors/shared";
 import { fmtRate } from "@/lib/metrics";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
 import { PLATFORM_WORD } from "@/lib/discoverStyle";
 import type { DiscoverAccount, DiscoverData } from "./types";
 import CopyFrom from "./CopyFrom";
+import ReelFeed from "./ReelFeed";
 
 const GATE_WORD: Record<string, string> = {
   not_business: "Not a Business or Creator account, so Instagram shares nothing about it.",
@@ -78,9 +78,10 @@ function AccountCard({ a, action, footer }: { a: DiscoverAccount; action: React.
       <div className="dsc-acct-tags">
         {a.style && <span className={`dsc-tag${a.sameStyle ? " is-same" : ""}`}>{a.style}{a.sameStyle ? ", like yours" : ""}</span>}
         {a.addedBy === "you" && <span className="dsc-tag is-quiet">Added by you</span>}
-        {a.addedBy === "socia" && <span className="dsc-tag is-quiet">Picked by SOCIA</span>}
+        {a.addedBy === "socia" && <span className="dsc-tag is-quiet">Found by SOCIA</span>}
       </div>
-      {a.why && !a.posts.length ? <p className="dsc-acct-why">{a.why}</p> : a.why && a.addedBy !== "you" ? <p className="dsc-acct-why">{a.why}</p> : null}
+      {a.rank && a.rank.reasons.length > 0 && <p className="dsc-acct-rank">{a.rank.reasons.join(" · ")}</p>}
+      {a.why && !a.posts.length ? <p className="dsc-acct-why">{a.why}</p> : a.why && a.addedBy !== "you" && !a.rank?.reasons.length ? <p className="dsc-acct-why">{a.why}</p> : null}
       {status && <p className="dsc-acct-status">{a.reading && <Loader2 size={12} className="cx-spin" aria-hidden />} {status}</p>}
       {footer}
     </li>
@@ -135,6 +136,19 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
   }, [router, startRead]);
 
   // Removing a competitor, or saying no to a suggestion: either way SOCIA won't suggest it again.
+  // Priority (lib/intel/rank.ts): a marked account comes first wherever SOCIA ranks the accounts it learns from.
+  const [pinNote, setPinNote] = useState<{ id: string; text: string } | null>(null);
+  const togglePin = useCallback(async (a: DiscoverAccount) => {
+    setBusy(a.id); setPinNote(null);
+    try {
+      const res = await fetch("/api/competitors/priority", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: a.platform, handle: a.handle, on: !a.rank?.pinned }) });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); setPinNote({ id: a.id, text: j.error ?? "Couldn't save that. Try again." }); return; }
+      router.refresh();
+    } catch {
+      setPinNote({ id: a.id, text: "Couldn't reach SOCIA. Try again." });
+    } finally { setBusy(null); }
+  }, [router]);
+
   const drop = useCallback(async (a: DiscoverAccount) => {
     setBusy(a.id); setDropError(null);
     try {
@@ -190,7 +204,7 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
     <div className="cx cx2 dsc">
       <PageHeader
         title="Discover"
-        sub="Your competitors, the Reels of theirs worth copying, and accounts like them to track next."
+        sub="Reels worth making your own version of, the accounts you learn from, and more like them."
         status={reading ? <span className="ov-status"><Loader2 size={12} className="cx-spin" aria-hidden /> Reading your competitors on Instagram</span> : undefined}
         actions={
           <>
@@ -209,6 +223,14 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
       )}
       {readError && <div className="dsc-note" role="status">{readError}</div>}
 
+      <ReelFeed
+        recommended={d.recommended} trending={d.trending} trendingNext={d.trendingNext} adapted={d.adapted}
+        now={d.now} nicheAccess={d.nicheAccess} nicheUpgrade={d.nicheUpgrade}
+        emptyWhy={d.igEnabled || d.ytConfigured
+          ? d.competitors.length ? "None of the Reels SOCIA has read went viral in the last 30 days yet. Track more accounts, or wait for SOCIA to finish reading them." : "Track a few competitors above and SOCIA fills this with their best Reels and others like them."
+          : "Link a Facebook Page to your Instagram so SOCIA can read Reels."}
+      />
+
       <section className="ov-card cx2-card" aria-labelledby="dsc-comp">
         <div className="cx2-card-head">
           <h2 id="dsc-comp"><Users size={14} /> Your competitors</h2>
@@ -224,14 +246,19 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
             {d.competitors.map((a) => (
               <AccountCard key={a.id} a={a}
                 action={
-                  <button type="button" className="ov-btn ghost small dsc-remove" aria-label={`Remove @${a.handle}`} aria-expanded={confirming === a.id} disabled={busy === a.id} onClick={() => { setDropError(null); setConfirming(confirming === a.id ? null : a.id); }}>
-                    <Trash2 size={12} aria-hidden /> Remove
-                  </button>
+                  <span className="dsc-acct-acts">
+                    <button type="button" className={`ov-btn ${a.rank?.pinned ? "primary" : "ghost"} small`} aria-pressed={Boolean(a.rank?.pinned)} disabled={busy === a.id} onClick={() => void togglePin(a)}>
+                      <Star size={12} aria-hidden /> {a.rank?.pinned ? "Priority" : "Make priority"}
+                    </button>
+                    <button type="button" className="ov-btn ghost small dsc-remove" aria-label={`Remove @${a.handle}`} aria-expanded={confirming === a.id} disabled={busy === a.id} onClick={() => { setDropError(null); setConfirming(confirming === a.id ? null : a.id); }}>
+                      <Trash2 size={12} aria-hidden /> Remove
+                    </button>
+                  </span>
                 }
                 footer={confirming === a.id ? (
                   <div className="dsc-confirm" role="group" aria-label={`Remove @${a.handle}`}
                     onKeyDown={(e) => { if (e.key === "Escape") setConfirming(null); }}>
-                    <p>Stop tracking @{a.handle}? Its Reels leave Reels you can copy, it frees a place on your plan, and SOCIA won&apos;t suggest it again. You can add it back any time.</p>
+                    <p>Stop tracking @{a.handle}? Its Reels leave Reels you can copy, it frees a place on your plan, and SOCIA won&apos;t suggest or add it again. You can add it back any time.</p>
                     <div className="dsc-actions">
                       <button type="button" className="ov-btn small dsc-danger" autoFocus disabled={busy === a.id} onClick={() => drop(a)}>
                         {busy === a.id ? <Loader2 size={12} className="cx-spin" aria-hidden /> : <Trash2 size={12} aria-hidden />} {busy === a.id ? "Removing…" : "Remove"}
@@ -240,17 +267,17 @@ export default function DiscoverPage({ d }: { d: DiscoverData }) {
                     </div>
                     {dropError?.id === a.id && <p className="dsc-confirm-err" role="alert">{dropError.text}</p>}
                   </div>
-                ) : null}
+                ) : pinNote?.id === a.id ? <p className="dsc-confirm-err" role="alert">{pinNote.text}</p> : null}
               />
             ))}
           </ul>
         )}
+        {d.competitors.length > 1 && <p className="dsc-own">Ranked by how much you can learn from each: a business like yours, a similar audience, growth, how their Reels do and whether you could make their kind of video. Your priority accounts come first, and SOCIA studies the top ones first.</p>}
         {d.ownStyle && <p className="dsc-own">Your own Reels read as <b>{d.ownStyle}</b>. Competitors and Reels made the same way come first.</p>}
       </section>
 
       <CopyFrom accounts={d.copyFrom} limit={d.limit} onChanged={startRead} />
 
-      <ReelsToCopy d={{ nicheAccess: d.nicheAccess, nicheUpgrade: d.nicheUpgrade, now: d.now, reelsToCopy: d.reelsToCopy, nicheReels: d.nicheReels, styleReels: d.styleReels, ownStyle: d.ownStyle, viralFrom: d.viralFrom, viralWho: d.viralWho, reelsRead: d.reelsRead, ytConfigured: d.ytConfigured, ig: { enabled: d.igEnabled } }} />
 
       <section ref={sugRef} className="ov-card cx2-card" aria-labelledby="dsc-sug">
         <div className="cx2-card-head">

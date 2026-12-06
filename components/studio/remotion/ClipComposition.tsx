@@ -23,6 +23,7 @@ import { scanlines } from "@remotion/effects/scanlines";
 import { clipSecAt, motionAt, speedPieces, transformCss } from "@/lib/studioClips/motion";
 import { letterboxPx, lookCssFilter, lookPlan, type LookStep } from "@/lib/studioClips/look";
 import { resolveTheme } from "@/lib/studioClips/themes/apply";
+import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
 import { DEFAULT_STYLE, captionLayout, captionStyle, withCaptionStyle, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
@@ -36,6 +37,12 @@ import type { CaptionAnimation } from "@/lib/studioClips/style";
 import { rankingBox, type RankingOverlay } from "@/lib/clipper/ranking";
 import { emphasisIndex } from "@/lib/clipper/emphasis";
 import { RankingLayer } from "./RankingLayer";
+import { SceneLayer, splitShare } from "./SceneLayer";
+import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
+import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
+import { PersonCutout } from "./PersonCutout";
+import { EffectFront, EffectLayer, fxShare, pictureFx } from "./EffectLayer";
+import { fxNeedsPerson, fxShakes, landingShake, sceneSound } from "@/lib/studioClips/sceneFx";
 import type { BuildSource, Edl, EdlText, EndCard } from "@/lib/studioClips/types";
 import { END_CARD_SEC, endLineSize } from "@/lib/studioClips/teach";
 import { viewAt, viewBox } from "@/lib/clipper/reframe";
@@ -93,12 +100,16 @@ const MUSIC_FADE_IN = 6, MUSIC_FADE_OUT = 24;
 /** The ending: the frame softens behind big type in the middle (lib/studioClips/teach.ts). */
 const END_FRAMES = Math.round(END_CARD_SEC * FPS);
 const END_SOFTEN_FRAMES = 9;
+/** How long the logo holds the ending when the cut has no ending card. */
+const LOGO_END_FRAMES = Math.round(1.5 * FPS);
+const NO_SPANS: SceneSpan[] = [];
 
 /** The cut sound (public/editor-sfx, made with ffmpeg: filtered noise, no recording): half a second, led in by six frames. */
 const SFX_WHOOSH = "/editor-sfx/whoosh.m4a";
 const SFX_FRAMES = 15, SFX_LEAD_FRAMES = 6, SFX_LEVEL = 0.5;
 const SFX_POP = "/editor-sfx/pop.m4a";
 const POP_FRAMES = 8, POP_LEVEL = 0.5;
+const SCENE_SOUND_LEVEL = 0.42;
 
 /** How long before a shot appears the Player starts loading it. */
 const PREMOUNT_FRAMES = 45;
@@ -329,13 +340,17 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
   }
   const base0 = captionLayout(style.captions);
   const ty = theme?.typography;
+  // The theme's weight, letter spacing and alignment belong to the theme's own caption style. On a style the person
+  // picked instead they made every style look like the theme's (a left-set, wide-spaced "Classic"), so they are left out.
+  const own = !theme || (themeById(theme.id)?.typography.captionPreset ?? style.captions.preset) === style.captions.preset;
+  const tyOwn = own ? ty : undefined;
   // A lower third sits at the bottom of the safe zone: captions set low move up above it so the two never overlap.
   const base = lowerThird && base0.bottom && style.captions.position === "bottom" ? { ...base0, bottom: "38%" } : base0;
   // One word at a time reads at half again the size; a theme scales the type on top.
   const l = { ...base, fontSize: Math.round(base.fontSize * (spec.maxWords === 1 ? 1.5 : 1) * (ty?.sizeScale ?? 1) * (width / 1080)) };
   const outline = style.textBox === "outline";
   const hi = style.captions.highlight;
-  const left = spec.id === "vox" || ty?.align === "left";
+  const left = spec.id === "vox" || tyOwn?.align === "left";
   const animation: CaptionAnimation = style.captions.animation ?? spec.animation;
   // The page's entrance: a spring pop, a short rise, a fade, a bounce, letters typed in, or nothing.
   const enter = spring({ frame, fps, config: { damping: 14, stiffness: 220, mass: 0.6 }, durationInFrames: 10 });
@@ -360,9 +375,9 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
       <div style={{ position: "absolute", ...(l.top ? { top: l.top } : { bottom: l.bottom! }), left: left ? "8%" : "6%", right: left ? "14%" : "6%", textAlign: left ? "left" : "center", ...pageStyle }}>
         <span
           style={{
-            display: "inline-block", fontFamily, fontWeight: outlineWeight(style.font) === 400 ? 400 : ty?.weight && ty.weight >= 700 ? ty.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
+            display: "inline-block", fontFamily, fontWeight: outlineWeight(style.font) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
             textTransform: style.captions.uppercase ? "uppercase" : "none",
-            letterSpacing: ty?.letterSpacing ? `${ty.letterSpacing}em` : undefined,
+            letterSpacing: tyOwn?.letterSpacing ? `${tyOwn.letterSpacing}em` : undefined,
             padding: "10px 18px", borderRadius: 16, backgroundColor: pill,
             textShadow: style.captions.box || outline ? "none" : "0 2px 14px rgba(0,0,0,0.8)",
             ...stroke,
@@ -481,10 +496,15 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
   // The cut's own motion (lib/studioClips/motion.ts): the slow move, word punches and shake, one transform with the transition's.
   const mo = motionAt(s.motion, f, s.durationFrames, clipSec, index);
   const css = transformCss({ ...mo, scale: mo.scale * look.scale * punch, x: mo.x + look.x / 100, y: mo.y + look.y / 100 });
-  const fx: Effects = [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width))];
-  if (look.zoomBlur > 0.5) fx.push(zoomBlur({ amount: look.zoomBlur, samples: 16 }));
-  if (look.blur > 0.5) fx.push(blur({ radius: look.blur, horizontal: look.blurAxis !== "y", vertical: look.blurAxis !== "x" }));
-  if (look.noise > 0) fx.push(noise({ amount: 0.6 * look.noise, seed: f }));
+  // The Player's video element takes no WebGL effects, so none are built there (they were made and thrown away on every frame of every shot).
+  const preview = useContext(PreviewCtx);
+  const fx: Effects = preview ? [] : [...(effects ?? []), ...lookEffects(lookPlan(theme?.color.grade, s.startFrame + f, width))];
+  if (!preview && look.zoomBlur > 0.5) fx.push(zoomBlur({ amount: look.zoomBlur, samples: 16 }));
+  if (!preview && look.blur > 0.5) fx.push(blur({ radius: look.blur, horizontal: look.blurAxis !== "y", vertical: look.blurAxis !== "x" }));
+  if (!preview && look.noise > 0) fx.push(noise({ amount: 0.6 * look.noise, seed: f }));
+  // What the CSS filter can't carry is drawn over the shot in the Player, so the preview is closer to the export:
+  // the look's darkened corners and its scanlines (grain and the colour split are export only).
+  const grade = preview ? theme?.color.grade : undefined;
   // The Player's video element takes no WebGL effects: the grade and a join's blur become a CSS filter there.
   const cssFilter = [lookCssFilter(theme?.color.grade), look.blur > 0.5 ? `blur(${Math.round(look.blur / 4)}px)` : undefined, look.zoomBlur > 0.5 ? `blur(${Math.round(look.zoomBlur / 8)}px)` : undefined].filter(Boolean).join(" ") || undefined;
   // Behind the ending the picture stays sharp (its last shot is the payoff); only the bottom darkens for the words.
@@ -497,6 +517,8 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
       <AbsoluteFill style={{ clipPath: tearing ? tearClip(look.wipe, 3) : undefined }}>
         {children({ effects: fx.length ? fx : undefined, frame: f, cssFilter })}
       </AbsoluteFill>
+      {grade && grade.vignette > 0 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse at center, rgba(0,0,0,0) ${Math.round((0.7 - grade.vignette * 0.15) * 70)}%, rgba(0,0,0,${Math.min(1, grade.vignette * 0.9).toFixed(2)}) 115%)`, pointerEvents: "none" }} /> : null}
+      {grade && grade.scanlines > 0 ? <AbsoluteFill style={{ backgroundImage: `repeating-linear-gradient(to bottom, rgba(0,0,0,${Math.min(1, grade.scanlines * 0.6).toFixed(2)}) 0px, rgba(0,0,0,0) ${Math.max(2, Math.round((4 * width) / 1080))}px)`, pointerEvents: "none" }} /> : null}
       {look.flash > 0 ? <AbsoluteFill style={{ background: "#fff", opacity: look.flash, pointerEvents: "none" }} /> : null}
       {look.leak > 0 ? <AbsoluteFill style={{ background: "linear-gradient(115deg, rgba(255,140,40,0.95) 0%, rgba(255,232,190,1) 55%, rgba(255,110,30,0.9) 100%)", opacity: Math.min(1, look.leak * 1.05), mixBlendMode: "screen", pointerEvents: "none" }} /> : null}
       {soft > 0 && <AbsoluteFill style={{ background: "linear-gradient(to top, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.25) 45%, rgba(0,0,0,0) 70%)", opacity: soft }} />}
@@ -504,24 +526,52 @@ function SegmentLayer({ s, index, into, out, effects, theme, softenFrom, childre
   );
 }
 
+/**
+ * The person in a cut, drawn again above a graphic scene (PersonCutout): the same move the cut under it makes
+ * (its slow move, punch-ins and shake), shown only in the band at the top of the frame where the scenes sit, so
+ * nothing of the second copy is seen anywhere a graphic is not.
+ */
+function CutoutFrame({ s, index, offset, low, full, grow, lift = 0, children }: { s: TimelineSegment; index: number; /** frames into the cut where this run starts */ offset: number; low: boolean; /** the whole frame, not just the band a card sits in (an effect scene) */ full?: boolean; /** how much larger the person is drawn, from their feet (a dolly zoom) */ grow?: number; /** how far down they are moved, in pixels (the open canvas, where they stand in the smaller picture) */ lift?: number; children: React.ReactNode }) {
+  const f = useCurrentFrame() + offset;
+  const { width, height } = useVideoConfig();
+  const zone = safeZoneFor(width, height);
+  const clipSec = clipSecAt(s, f);
+  const punch = s.punches?.length ? punchScaleAt(s, clipSec) : 1;
+  const mo = motionAt(s.motion, f, s.durationFrames, clipSec, index);
+  const css = transformCss({ ...mo, scale: mo.scale * punch });
+  const top = full ? 0 : Math.max(0, Math.round(zone.y + (low ? zone.height * 0.3 : 0) - height * 0.02));
+  const band = full ? height : Math.round(height * 0.42);
+  if (full && grow && grow !== 1) {
+    return (
+      <div style={{ position: "absolute", left: 0, top: 0, width, height, pointerEvents: "none", transform: `translateY(${lift}px) scale(${grow})`, transformOrigin: "50% 100%" }}>
+        <div style={{ position: "absolute", left: 0, top: 0, width, height, transform: css.transform, transformOrigin: css.transformOrigin }}>{children}</div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ position: "absolute", left: 0, top, width, height: band, overflow: "hidden", pointerEvents: "none" }}>
+      <div style={{ position: "absolute", left: 0, top: -top, width, height, transform: css.transform, transformOrigin: css.transformOrigin }}>{children}</div>
+    </div>
+  );
+}
+
 /** A clip's picture inside a cut, in constant-rate pieces (a speed ramp is two or three of them). Sound stays on the first child's volume callback. */
 function SegmentVideo({ s, src, effects, cssFilter, volume, muted, objectFit, style }: { s: TimelineSegment; src: string; effects: Effects | undefined; /** the look for the Player's video element (no WebGL there) */ cssFilter?: string; volume: (f: number) => number; muted: boolean; objectFit: "cover" | "fill"; style: React.CSSProperties }) {
   const preview = useContext(PreviewCtx);
-  const pieces = speedPieces(s);
+  // Worked out once per shot, not per frame: a new volume function on every frame made Remotion compute the piece's
+  // whole volume curve again each time.
+  const pieces = useMemo(() => { let from = 0; return speedPieces(s).map((p) => { const at = from; from += p.frames; return { ...p, at, volume: (f: number) => volume(at + f) }; }); }, [s, volume]);
   if (pieces.length === 1 && pieces[0].rate === 1) {
     return <ShotVideo preview={preview} src={src} trimBefore={s.inFrame} frames={s.durationFrames} effects={effects} cssFilter={cssFilter} volume={volume} muted={muted} objectFit={objectFit} style={style} />;
   }
-  let from = 0;
   return (
     <>
-      {pieces.map((p, i) => {
-        const at = from; from += p.frames;
-        return (
-          <Sequence key={i} from={at} durationInFrames={p.frames} name={`${p.rate}x`}>
-            <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={(f) => volume(at + f)} muted={muted} objectFit={objectFit} style={style} />
-          </Sequence>
-        );
-      })}
+      {pieces.map((p, i) => (
+        // Each piece after the first loads before it is due, like a shot does: a speed ramp used to hitch where the rate changes.
+        <Sequence key={i} from={p.at} durationInFrames={p.frames} premountFor={i ? Math.min(PREMOUNT_FRAMES, p.at) : undefined} name={`${p.rate}x`}>
+          <ShotVideo preview={preview} src={src} trimBefore={secToFrames(p.in)} frames={p.frames} playbackRate={p.rate} effects={effects} cssFilter={cssFilter} volume={p.volume} muted={muted} objectFit={objectFit} style={style} />
+        </Sequence>
+      ))}
     </>
   );
 }
@@ -632,7 +682,75 @@ function Watermark({ url }: { url: string }) {
   return <Img src={url} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", opacity: 0.85 }} pauseWhenLoading />;
 }
 
-export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, captionsOn, ranking, captionWords, emphasis, finishOn, musicUrl, voiceUrls, cleanAudio, safeZoneGuide, watermarkUrl, preview, beat }) => {
+/** The cut's logo in the top-right corner, inside the safe zone; it steps aside for the ending. */
+export function LogoCorner({ src, until }: { src: string; until: number }) {
+  const f = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const zone = safeZoneFor(width, height);
+  const size = Math.round(120 * (width / 1080));
+  const opacity = interpolate(f, [0, 8, until - 6, until], [0, 0.92, 0.92, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  return <Img src={src} style={{ position: "absolute", right: width - (zone.x + zone.width), top: zone.y, width: size, height: size, objectFit: "contain", objectPosition: "right top", opacity }} />;
+}
+
+/**
+ * The logo on the ending. With an ending card it lands above the card's lines; on its own the picture
+ * dims and the logo lands in the middle with the brand's name under it and a rule drawn in the accent.
+ */
+export function LogoEnding({ src, name, accent, withCard, fontFamily }: { src: string; name?: string; accent: string; withCard: boolean; fontFamily: string }) {
+  const f = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const s = width / 1080;
+  const land = spring({ frame: f - 2, fps, config: { damping: 13, stiffness: 150 }, durationInFrames: 18 });
+  const seen = Math.min(1, Math.max(0, (f - 2) / 4));
+  if (withCard) {
+    const size = 230 * s;
+    return <Img src={src} style={{ position: "absolute", left: (width - size) / 2, top: height * 0.16, width: size, height: size, objectFit: "contain", opacity: seen, transform: `translateY(${(1 - land) * -30 * s}px) scale(${0.7 + 0.3 * land})` }} />;
+  }
+  const size = 380 * s;
+  const rule = interpolate(f, [12, 26], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ backgroundColor: "#000", opacity: interpolate(f, [0, 10], [0, 0.62], { extrapolateRight: "clamp" }) }} />
+      <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", flexDirection: "column", paddingBottom: "6%" }}>
+        <Img src={src} style={{ width: size, height: size, objectFit: "contain", opacity: seen, transform: `scale(${0.6 + 0.4 * land})` }} />
+        <div style={{ marginTop: 34 * s, width: 220 * s * rule, height: Math.max(3, Math.round(7 * s)), borderRadius: 999, backgroundColor: accent }} />
+        {name && <div style={{ marginTop: 30 * s, fontFamily, fontWeight: 800, fontSize: 62 * s, letterSpacing: `${0.06 * 62 * s}px`, textTransform: "uppercase", color: "#fff", textAlign: "center", maxWidth: "84%", opacity: interpolate(f, [16, 26], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), transform: `translateY(${interpolate(f, [16, 26], [16, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) * s}px)` }}>{name}</div>}
+      </AbsoluteFill>
+    </AbsoluteFill>
+  );
+}
+
+/** The person over an effect: for a dolly zoom they grow toward the camera while the effect is in. */
+function FxPerson({ span, at, children }: { span: SceneSpan; /** frames into the scene where this run starts */ at: number; children: (share: number) => React.ReactNode }) {
+  const f = useCurrentFrame() + at;
+  const { fps } = useVideoConfig();
+  return <>{children(fxShare(f, span.durationInFrames, fps))}</>;
+}
+
+/** Split screen: while a graphic scene holds the top of the frame, the picture sits lower so the person stays in view under the panel. */
+function PictureShift({ spans, effects, skin, focus, children }: { spans: SceneSpan[]; /** effect scenes that move the picture itself (frame pop, pull-out reveal) */ effects: SceneSpan[]; /** the split screen's look: where the picture sits under the field */ skin: SplitSkinId | undefined; /** where the person's face is in the picture, top to bottom, when the cut was looked at */ focus: number | undefined; children: React.ReactNode }) {
+  const f = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const fxNow = effects.find((sp) => f >= sp.from && f < sp.from + sp.durationInFrames);
+  const p = fxNow ? pictureFx(fxNow.scene.fx, fxShare(f - fxNow.from, fxNow.durationInFrames, fps), width, height) : null;
+  const share = p ? 0 : spans.reduce((m, sp) => (f >= sp.from && f < sp.from + sp.durationInFrames ? Math.max(m, splitShare(f - sp.from, sp.durationInFrames, fps)) : m), 0);
+  const look = skinOf(skin);
+  const win = pictureWindow(look, share, width, height, focus);
+  // A hard landing shakes the picture for a moment.
+  const hit = effects.find((sp) => fxShakes(sp.scene.fx) && f >= sp.from + 4 && f < sp.from + 4 + fps / 2);
+  const shake = hit && !p ? landingShake((f - hit.from - 4) / fps) : null;
+  // The same three boxes whatever is happening, so the shots inside are never mounted again when a scene starts:
+  // the ground, the box the picture is clipped to, and the full-size picture moved inside that box.
+  return (
+    <AbsoluteFill style={p ? { backgroundColor: p.ground ?? "#0b0c10" } : share ? { backgroundColor: look.bg } : undefined}>
+      <div style={p ? { position: "absolute", left: 0, top: 0, width, height, transform: p.transform, borderRadius: p.radius, overflow: "hidden" } : { position: "absolute", ...win.box, overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: p ? 0 : win.inner.left, top: p ? 0 : win.inner.top, width, height, ...(shake ? { transform: `translate(${(shake.x * width) / 1080}px, ${(shake.y * width) / 1080}px) scale(${1 + 0.03 * shake.k})` } : {}) }}>{children}</div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, captionsOn, ranking, captionWords, emphasis, finishOn, musicUrl, voiceUrls, cleanAudio, safeZoneGuide, watermarkUrl, preview, beat }) => {
   const { fps, width, height } = useVideoConfig();
   const style = edl.style ?? DEFAULT_STYLE;
   // The cut's theme with the person's overrides (lib/studioClips/themes): the look, the overlays, the caption type.
@@ -641,7 +759,9 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
   const hasLowerThird = Boolean(theme && theme.layout.lowerThird !== "none" && edl.lowerThird && (edl.lowerThird.name || edl.lowerThird.line));
   const fontFamily = useMemo(() => familyFor(style.font), [style.font]);
   // The theme's second face (the key word of a "script" caption page, the ending's line): loaded with the cut's own.
-  const scriptFont = theme?.typography.scriptFont as FontId | undefined;
+  // The "Script key word" caption style promises a script face on any cut, so it brings one when the theme has none.
+  const usesScript = style.captions.preset === "script" || Object.values(edl.captionOverrides ?? {}).some((o) => o.preset === "script");
+  const scriptFont = (theme?.typography.scriptFont ?? (usesScript ? "kaushan" : undefined)) as FontId | undefined;
   const scriptFamily = useMemo(() => (scriptFont ? familyFor(scriptFont) : undefined), [scriptFont]);
   useEffect(() => {
     if (!scriptFont) return;
@@ -696,6 +816,22 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
   // The Editorial theme's captions sit lower left, away from any line, so they stay up there too.
   const linesClearCaptions = theme?.typography.titleAnimation !== "letters" && theme?.typography.captionPreset !== "vox";
   const pages = useMemo(() => (captionsOn ? clearOfText(captionPages(edl, words, fps, pageMs, pageWords), linesClearCaptions ? edl : { text: [] }, fps, cardFrom) : []), [edl, words, captionsOn, fps, pageMs, pageWords, cardFrom, linesClearCaptions]);
+  // Graphic scenes (lib/studioClips/scenes.ts): each sits where the word it is anchored to is now.
+  const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
+  // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
+  // Effect scenes (lib/studioClips/sceneFx.ts) are drawn by EffectLayer; the rest are cards.
+  const usable = (sp: SceneSpan) => tl.segments.every((s) => {
+    if (sp.from >= s.startFrame + s.durationFrames || sp.from + sp.durationInFrames <= s.startFrame) return true;
+    const srcOf = sources[s.clipId];
+    return Boolean(srcOf?.width && srcOf?.height) && !s.frame?.path && !effects[s.clipId]?.length && (!s.motion?.speed || s.motion.speed.rate === 1);
+  });
+  // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
+  const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
+  const cards = scenes.filter((sp) => sp.scene.kind !== "effect");
+  const fxCutouts = cutoutSpans(fxSpans.filter((sp) => sp.scene.fx && fxNeedsPerson(sp.scene.fx)), tl.segments);
+  const split = Boolean(edl.scenesSplit);
+  const cutouts = useMemo(() => (edl.scenesBehind && !split ? cutoutSpans(scenes.filter((sp) => sp.scene.kind !== "effect"), tl.segments) : []), [edl.scenesBehind, split, scenes, tl]);
+  const logo = edl.logo;
   // With ducking on, the music sits low under speech and comes up between (lib/studioClips/musicDuck.ts).
   const spoken = useMemo(() => (music?.duck ? speechSpans(edl, words) : []), [music?.duck, edl, words]);
   // A voiceover (lib/studioClips/voiceover.ts): its voiced lines play where they sit, and the
@@ -708,6 +844,7 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
   return (
     <PreviewCtx.Provider value={Boolean(preview)}>
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily }}>
+      <PictureShift spans={split ? cards : NO_SPANS} effects={fxSpans} skin={edl.scenesSkin} focus={edl.scenesFocus}>
       {tl.segments.map((s, i) => {
         const src = sources[s.clipId];
         if (!src) return null;
@@ -783,6 +920,30 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
           </Sequence>
         );
       })}
+      </PictureShift>
+      {/* A wall of clips over the start of the cut, when the reference is built that way (lib/studioClips/grid.ts): each tile
+          is one of the project's clips from its own in point, muted; the cut underneath keeps the sound. */}
+      {edl.grid && (() => {
+        const g = edl.grid;
+        const frames = Math.min(tl.durationFrames, Math.max(1, secToFrames(g.sec)));
+        const gap = Math.round(edl.width * 0.008);
+        return (
+          <Sequence from={0} durationInFrames={frames} name={`grid · ${g.cols} by ${g.rows}`}>
+            <AbsoluteFill style={{ background: "#000", display: "grid", gridTemplateColumns: `repeat(${g.cols}, 1fr)`, gridTemplateRows: `repeat(${g.rows}, 1fr)`, gap, padding: gap }}>
+              {g.tiles.map((t, k) => {
+                const src = sources[t.clipId];
+                // A tile never runs past its clip: a short clip holds its last frame rather than going black.
+                const tileFrames = src ? Math.max(1, Math.min(frames, secToFrames(Math.max(0.2, src.durationSec - t.in)))) : 0;
+                return (
+                  <div key={k} style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0 }}>
+                    {src && <ShotVideo preview={Boolean(preview)} src={src.url} trimBefore={secToFrames(t.in)} frames={tileFrames} effects={undefined} cssFilter={lookCssFilter(theme?.color.grade)} muted volume={0} objectFit="cover" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+                  </div>
+                );
+              })}
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })()}
       {bars > 0 && <Letterbox px={bars} />}
       {theme?.layout.progressBar && <ProgressBar total={tl.durationFrames} color={theme.color.accent} />}
       {hasLowerThird && theme && edl.lowerThird && (
@@ -791,11 +952,15 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
         </Sequence>
       )}
       {theme?.layout.dateStamp && <Sequence from={0} durationInFrames={tl.durationFrames} name="rec"><DateStamp fontFamily={fontFamily} color={theme.color.text} hideFrames={edl.text.filter((t) => t.text.trim()).map((t) => [secToFrames(t.at), secToFrames(t.end)] as [number, number])} /></Sequence>}
-      {theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
+      {logo?.corner
+        ? <Sequence from={0} durationInFrames={tl.durationFrames} name="logo"><LogoCorner src={logo.src} until={logo.ending ? Math.max(8, tl.durationFrames - LOGO_END_FRAMES) : tl.durationFrames + 99} /></Sequence>
+        : theme?.layout.watermark && watermarkUrl && <Watermark url={watermarkUrl} />}
       {music && (
         <Sequence from={0} durationInFrames={tl.durationFrames} name="soundtrack">
           <Audio
             src={musicUrl!}
+            // This video's part of the sound (Soundtrack.startSec): it plays from there.
+            trimBefore={music.startSec ? Math.round(music.startSec * fps) : undefined}
             volume={(f) => music.musicVolume * Math.min(spoken.length ? duckLevel(f / fps, spoken) : 1, underVoiceover(f / fps)) * Math.min(1, f / MUSIC_FADE_IN, (tl.durationFrames - f) / MUSIC_FADE_OUT)}
           />
         </Sequence>
@@ -817,7 +982,63 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
         </Sequence>
       ))}
       {ranking && <RankingLayer ranking={ranking} fontFamily={fontFamily} />}
-      {pages.map((p, i) => (
+      {edl.scenesSound && [...fxSpans, ...cards].map((sp) => {
+        // A short sound as each one lands (synthesised originals from Motus's style packs).
+        const snd = sceneSound(sp.scene.kind, sp.scene.fx);
+        if (snd.delay + snd.frames > sp.durationInFrames) return null;
+        return <Sequence key={`snd-${sp.scene.id}`} from={sp.from + snd.delay} durationInFrames={snd.frames} name="graphic sound"><Audio src={snd.src} volume={SCENE_SOUND_LEVEL} /></Sequence>;
+      })}
+      {fxSpans.map((sp) => (
+        <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`effect · ${sp.scene.fx}`}>
+          <EffectLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
+        </Sequence>
+      ))}
+      {fxCutouts.map((c) => {
+        const s = tl.segments[c.seg];
+        const src = s ? sources[s.clipId] : undefined;
+        const b = s ? box(s) : null;
+        const sp = fxSpans.find((x) => c.id.startsWith(`${x.scene.id}-`));
+        if (!s || !src || !b || !sp) return null;
+        const fx = sp.scene.fx;
+        return (
+          <Sequence key={`fx-${c.id}`} from={c.from} durationInFrames={c.frames} premountFor={PREMOUNT_FRAMES} name="person in front of the effect">
+            <FxPerson span={sp} at={c.from - sp.from}>
+              {(share) => (
+                // Dolly zoom: the person grows from their feet.
+                <CutoutFrame s={s} index={c.seg} offset={c.offset} low={false} full grow={fx === "dolly" ? 1 + 0.16 * share : 1}>
+                  <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade)} edge={fx === "paper" ? { width: 0.012, color: "#ffffff" } : fx === "sketch" ? { width: 0.006, color: "#ffffff", wobble: true } : undefined} />
+                </CutoutFrame>
+              )}
+            </FxPerson>
+          </Sequence>
+        );
+      })}
+      {fxSpans.filter((sp) => sp.scene.fx === "ribbon" && sp.scene.label).map((sp) => (
+        <Sequence key={`front-${sp.scene.id}`} from={sp.from} durationInFrames={sp.durationInFrames} name="effect · line in front">
+          <EffectFront span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} />
+        </Sequence>
+      ))}
+      {cards.map((sp) => (
+        <Sequence key={sp.scene.id} from={sp.from} durationInFrames={sp.durationInFrames} name={`scene · ${sp.scene.kind}`}>
+          <SceneLayer span={sp} fontFamily={fontFamily} accent={theme?.color.accent ?? style.accent} low={style.captions.position === "top"} split={split} skin={edl.scenesSkin} />
+        </Sequence>
+      ))}
+      {cutouts.map((c) => {
+        const s = tl.segments[c.seg];
+        const src = s ? sources[s.clipId] : undefined;
+        const b = s ? box(s) : null;
+        // Not where the picture's size is unknown, the frame moves on a path, or the clip carries a measured
+        // colour correction the cut-out could not match: the graphic stays in front there.
+        if (!s || !src || !b || s.frame?.path || effects[s.clipId]?.length) return null;
+        return (
+          <Sequence key={c.id} from={c.from} durationInFrames={c.frames} premountFor={PREMOUNT_FRAMES} name="person in front">
+            <CutoutFrame s={s} index={c.seg} offset={c.offset} low={style.captions.position === "top"}>
+              <PersonCutout src={(s.stabilize && src.stable?.[s.stabilize.strength]) || src.url} trimBefore={s.inFrame + c.offset} frames={c.frames} style={b} filter={lookCssFilter(theme?.color.grade)} />
+            </CutoutFrame>
+          </Sequence>
+        );
+      })}
+      {pages.filter((p) => !fxSpans.some((sp) => sp.scene.fx === "ribbon" && sp.scene.label && p.from < sp.from + sp.durationInFrames && sp.from < p.from + p.durationInFrames)).map((p, i) => (
         <Sequence key={`c${i}`} from={p.from} durationInFrames={p.durationInFrames} name="captions">
           <CaptionPage page={p.page} style={style} fontFamily={fontFamily} scriptFamily={scriptFamily} emphasis={emphasis ?? edl.emphasis} theme={theme} lowerThird={hasLowerThird} override={edl.captionOverrides?.[p.key]} durationInFrames={p.durationInFrames} beat={beat} />
         </Sequence>
@@ -827,8 +1048,22 @@ export const ClipComposition: React.FC<ClipCompositionProps> = ({ edl, sources, 
           <EndCardLayer card={card} width={width} accent={theme?.color.accent} variant={theme?.layout.outro === "lockup" ? "lockup" : "cta"} scriptFamily={scriptFamily} />
         </Sequence>
       )}
+      {logo?.ending && tl.durationFrames > LOGO_END_FRAMES + 20 && (
+        <Sequence from={card ? Math.max(0, tl.durationFrames - END_FRAMES + END_SOFTEN_FRAMES) : tl.durationFrames - LOGO_END_FRAMES} premountFor={PREMOUNT_FRAMES} name="logo ending">
+          <LogoEnding src={logo.src} name={logo.name} accent={theme?.color.accent ?? style.accent} withCard={Boolean(card)} fontFamily={fontFamily} />
+        </Sequence>
+      )}
       {safeZoneGuide && <SafeZoneLayer width={width} height={height} />}
     </AbsoluteFill>
     </PreviewCtx.Provider>
   );
 };
+
+/**
+ * The composition the Player and the browser render are given. Memoised: the Player draws its child again on every
+ * frame (its own UI reads the frame), and before 2026-11-26 that re-ran this whole component 30 times a second, with
+ * new volume functions for every shot each time, so Remotion worked every shot's volume curve out again per frame.
+ * That was the largest single cause of the preview stuttering. Now it runs when the cut or its media change, and
+ * only the layers that read the frame (a shot's move, a caption page, a transition) run per frame.
+ */
+export const ClipComposition: React.FC<ClipCompositionProps> = React.memo(ClipCompositionView);

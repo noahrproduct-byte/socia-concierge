@@ -4,8 +4,11 @@ import type { GenerateInput } from "./schema";
 import type { BrandDetail } from "./profile";
 import type { Evidence } from "./planEvidence";
 import { FILMING_ALLOWANCE_LINE } from "./filmingPlan";
+import { shortVideoName } from "./planPlatform";
 import { FILMING_DIRECTION_RULE, placeLines } from "./place";
 import { MADE_LABEL } from "./intel/reelReadCore";
+import { knowledgeLines, sanitizeKnowledge } from "./brandKnowledge";
+import { cleanIdeas, ideasBlock } from "./planIdeas";
 
 /** Renders the user's saved brand & strategist settings as prompt context.
  *  Returns "" when nothing is set, so callers can append unconditionally. */
@@ -17,6 +20,8 @@ export function brandContext(brand?: BrandDetail | null): string {
     brand.location ? `Location / market: ${brand.location}` : null,
     brand.website ? `Website: ${brand.website}` : null,
     brand.description ? `About the brand: ${brand.description}` : null,
+    // What it offers and the facts it states, from its website and the person (lib/brandKnowledge.ts).
+    ...knowledgeLines(sanitizeKnowledge(brand.knowledge)),
     // How the account posts, confirmed by the owner from SOCIA's read of its Reels (lib/brandBrief.ts).
     brand.formats?.length
       ? `How the account posts (confirmed by the owner; keep to these kinds of video unless told otherwise):\n${brand.formats.map((f) => `- ${f.name} (${MADE_LABEL[f.made]?.toLowerCase() ?? f.made}): ${f.look}`).join("\n")}`
@@ -58,6 +63,7 @@ Rules:
 - Every weeklyPlan item has an experiment field: the id of the running experiment it tests (from the strategy), or an empty string.
 - Every weeklyPlan item also carries: title (a working title, at most 8 words); purpose (which strategy pillar or priority it serves, or the goal when there is no strategy); audience (who it is for, in a few words); platform (one connected platform: Instagram, Facebook, YouTube or TikTok; the primary platform when unsure); direction (for a filmed post, where to film and what the camera does, shot by shot, in one to three sentences that follow the filming directions rule below; look and pacing come after); production (what it takes to make: people, gear and roughly how long, within the resources given; never more equipment, editing skill or help than they said they have); successMetric (the one number that says whether it worked, and only one SOCIA measures: on Instagram and Facebook "Interactions against your median" (likes, comments, saves and shares together), on YouTube "Views against your median"; name it that way and add a target only when the evidence supports one, for example "Interactions against your median: aim for 1.5x, your best Reels did 2x"). beats: the video as 3 or 4 timed beats in order, for a storyboard: label (2 to 4 words, like "The problem", "The fix", "The result", "The ending"), from and to (whole seconds; the first starts at 0, each starts where the last ended, the whole length fits the format), show (one sentence: what is on screen, following the filming directions rule for a filmed post), and say (the actual words spoken or written in that beat, in the account's voice: a script the person can read out, not a description of one; "" for a beat with no words).
 - Every weeklyPlan item also has: cta (the one action the post asks the viewer to take, written as the viewer would read it, tied to the goal: for a business the customer action, otherwise follow, save or comment; never more than one), and editing (one or two sentences on how to cut it: the length of the opening shot, where to cut, captions on screen, pacing; within the editing skill the person said they have, and "No editing: one take" when they don't edit).
+- Every weeklyPlan item has fromIdea: the number of the person's own idea it makes, from the list of videos they want to make, or 0 for an idea of yours.
 - Every weeklyPlan item has ownRefs: the ids of the account's own posts it draws on (for example ["P3", "P7"]), [] when none; only ids listed under the account's recent posts.
 - Every weeklyPlan item has evidenceSplit, the evidence in its three kinds: observed (one to three lines, each restating numbers from the evidence and naming the id it comes from in brackets, for example "[P3] Your kitchen Reel had 412 interactions, 2.3x your median" or "[R2] @cafe_x's menu POV Reel reached 48,000 views, 6x their usual"; no line without an id; [] when nothing in the evidence supports the post), reading (one or two sentences: what you take from those facts and why the post should work, written as your interpretation), expect (one short sentence: what you expect, framed as a guess, against the account's own median, never another account's number), and basis ("data" when observed lines support the post, "thin" when there is too little of the account's own data to stand on, "experiment" when the post is a test). When the account has fewer than five of its own posts, or nothing in the evidence supports a post, use "thin" or "experiment", say in reading what is missing, and write the post as a test with a clear hypothesis and the number that will judge it.
 - Every competitorInsights item has basis: "measured" when it rests on numbers listed for that account in the evidence, "general" when it is a pattern from general knowledge. A "general" insight names no real account: its competitor field says "General pattern in this niche".
@@ -65,18 +71,29 @@ Rules:
 - A "claude" post is made entirely on a computer, with no filming and no footage of the person: only the kinds listed under "Videos their Claude may make" (animated graphics and animated text when none are listed). Its format is Reel, or Carousel for a photo slideshow. Its direction says, concretely, what is on screen scene by scene and the text that appears; its production says "Made by your Claude:" and the kind of video, with no gear or filming. Its evidence and rationale follow the same rules as every other post.
 - ${FILMING_DIRECTION_RULE}`;
 
-export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null, evidence?: Evidence | null): string {
+/**
+ * The plan prompt. With `context: true` it is only what every step of a plan built one day at a time shares
+ * (lib/planSteps.ts): the account, its evidence and settings, without the week's post count, the person's
+ * ideas or the task, which each step adds after it, so this part can be cached between steps.
+ */
+export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null, evidence?: Evidence | null, opts: { context?: boolean } = {}): string {
   const parts: string[] = [];
   parts.push(`# My account`);
   parts.push(`Account / handle: ${input.clientHandle || "(not given)"}`);
   parts.push(`Niche: ${input.niche || "(not given)"}`);
   parts.push(`Primary platform: ${input.platform || "Instagram"}`);
+  // A short vertical video has the platform's own name: a Short on YouTube, never a Reel.
+  if (input.platform && shortVideoName(input.platform) !== "Reel") parts.push(`On ${input.platform} a short vertical video is a "${shortVideoName(input.platform)}": use that word for format, never "Reel". Do not call ${input.platform} anything other than the primary platform.`);
   if (input.goal.trim()) parts.push(`My goal: ${input.goal.trim()}`);
   if (input.brandVoice.trim())
     parts.push(`Brand voice / notes: ${input.brandVoice.trim()}`);
 
   const brandBlock = brandContext(brand);
   if (brandBlock) parts.push(brandBlock);
+
+  // The videos the person typed on the Planner: each one is a post of the week (lib/planIdeas.ts).
+  const ideas = opts.context ? "" : ideasBlock(cleanIdeas(input.ideas), input.onCamera);
+  if (ideas) parts.push(ideas);
 
   // The Growth Strategy (lib/strategy.ts): the week is built from it.
   const strategy = strategyLines(brand?.strategy);
@@ -100,6 +117,21 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
   if (brand?.growth?.routine?.filming?.length) {
     parts.push(`\n# Filming time`);
     parts.push(FILMING_ALLOWANCE_LINE);
+  }
+
+  // How much of the account's own history there is: a new account's plan is a
+  // set of tests built on its goals and niche, not a read of its own results.
+  if (evidence?.readinessBlock) {
+    parts.push(`\n# How much to lean on the account's own results`);
+    parts.push(evidence.readinessBlock);
+    if (evidence.stage && evidence.stage !== "established") {
+      parts.push(`This is a starter plan. SOCIA doesn't know yet what works for this account, so the week is built to find out:
+- Each post tests one running experiment (put its id in "experiment"), and the week covers each running experiment with posts for both of its options, so they can be compared.
+- Concepts, hooks and beats are original for this account. A pattern from the niche may shape a post; name it in the evidence as seen on other accounts, never as proof it will work here, and never copy their content.
+- Every post is complete enough to make without asking: the hook, the beats (the storyboard), the filming direction, the editing and the CTA, inside the person's stated time, gear and editing skill.
+- Post on the person's posting days and only as often as their target; plan filming on their filming days. Never suggest posting daily unless they chose seven days.
+- Each post's evidence split: observed is only what SOCIA read (the niche numbers, their profile); expected is a hypothesis to test, never a prediction of views or growth.`);
+    }
   }
 
   // Real data first, the user's own notes after it. When SOCIA holds nothing,
@@ -132,6 +164,12 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
       input.competitors.trim() ||
         "(none provided: base competitor insights on well-known patterns in this niche, give each basis \"general\", and name no real account)",
     );
+  }
+
+  if (evidence?.opportunitiesBlock) {
+    parts.push(`\n# Growth opportunities`);
+    parts.push(evidence.opportunitiesBlock);
+    parts.push(`Where one fits the brand and its resources, build a post on it as a test and say so in that post's evidence (observed on other accounts, expected only as a hypothesis). Never present one as proven for this account.`);
   }
 
   if (evidence?.experimentsBlock) {
@@ -171,7 +209,8 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
     parts.push(`Each Reel says whether it is from one of the account's competitors (the ones it follows on Discover) or from another account in its niche, and none of them has been used in an earlier plan. Build the week on them, in two ways:
 - Remake one Reel: keep its format, hook structure, pacing and angle, and remake it with this account's own subject, place, footage and words.
 - Combine and adapt: take what works in two or more of the Reels (one Reel's hook, another's format, a third's topic) and turn it into a new idea that fits this account's niche, product and audience better than any one of them does. Not every post has to copy a competitor; the best idea is often a competitor's Reel changed to suit this account.
-Use the competitors' Reels first, then the other niche Reels. Start with the higher track records (a count, out of 100, of how that Reel and the niche Reels sharing its hook and topic did). Put the id of the Reel the post leans on most (for example "R2") in its "reference" field, and in its evidence field name whose Reels it uses and what it takes from each. When a Reel can't be filmed or made by this account at all, skip it, and leave "reference" as "" for a post that isn't built on one. Never reuse a Reel's wording, never cite an id that isn't listed, and never say the post will match a Reel's result: those are other accounts' numbers.`);
+Use the competitors' Reels first, then the other niche Reels. Start with the higher track records (a count, out of 100, of how that Reel and the niche Reels sharing its hook and topic did). Put the id of the Reel the post leans on most (for example "R2") in its "reference" field, and in its evidence field name whose Reels it uses and what it takes from each. When a Reel can't be filmed or made by this account at all, skip it, and leave "reference" as "" for a post that isn't built on one. Never reuse a Reel's wording, never cite an id that isn't listed, and never say the post will match a Reel's result: those are other accounts' numbers.
+Every post the person films (not an animated one) gets an example to film from (Noah, 2026-11-23: "first it gives an example of what the video should look like"), separate from the idea's "reference": "filmReference" is the id of the listed Reel made the same way this post is filmed, by its "made:" (talking to camera, screen recording, filmed footage or a skit, matching the post's beats), with a similar setting and framing, even on a different topic. It can be a different Reel from "reference". Never a Reel made as animation or slides for a filmed post, and never one whose "made:" isn't given. Then "filmLike" says in one sentence what to copy from it when filming: camera distance and angle, movement, setting, light, pacing of the cuts. Never its words. For an animated post, or when no listed Reel was made that way, "filmReference" and "filmLike" are "".`);
   }
 
   if (evidence?.outcomesBlock) {
@@ -181,6 +220,8 @@ Use the competitors' Reels first, then the other niche Reels. Start with the hig
       `Use this. Keep and build on what beat the median (same format and hook structure, a new angle). Change what fell short: a different format, hook or topic, and say what you changed. A planned post that was never made is a signal about effort, not about the idea: re-propose it at most once, simplified so it is easier to film, and only if it still fits the goal. For every post in the new plan whose idea follows from a previous result, say so in its evidence field (for example "Follows last week's Friday Reel, which did 2.1× the median").`,
     );
   }
+
+  if (opts.context) return parts.join("\n");
 
   // The number of filmed posts the person chose (or their last plan's, lib/planMix.ts) beats every general rule above.
   if (input.onCamera != null) {

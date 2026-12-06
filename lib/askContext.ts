@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AskContext, AskPage } from "./ask";
 import { getProfile, type Profile, type BrandSource } from "./profile";
 import { FILMING_DIRECTION_RULE } from "./place";
+import { brandKind, type BrandKind } from "./discoverRules";
 import { scopeToWorkspace, competitorScopeId } from "./workspaces";
 import { brandContext } from "./prompt";
 import { getIgSnapshot, readDailySnapshots, type IgMediaItem } from "./instagramSync";
@@ -23,15 +24,22 @@ import { experimentResults } from "./experimentsLoad";
 import { experimentsEvidence } from "./experiments";
 import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { listTracked } from "./trackedCompetitors";
-import { nicheVetted } from "./discovery";
 import type { SavedPlan } from "./schema";
 import { planHeadline } from "./planHeadline";
 import type { SourcePlan } from "./research/intent";
+import { readinessLines, readinessOf, readinessThresholds } from "./starter/readiness";
+import { intelFor } from "./intel/profileLoad";
+import { opportunitiesFrom } from "./intel/opportunitiesLoad";
+import { opportunitiesEvidence } from "./intel/opportunities";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
 export type AskEvidence = {
+  /** What kind of brand this is (lib/discoverRules.ts): an app's scripts never ask for photos of a place. */
+  kind: BrandKind;
+  /** Whether filming at the brand's own place makes sense (a business customers visit, not an app or creator). */
+  placeFilming: boolean;
   system: string;
   evidence: string;
   posts: PostCard[];
@@ -54,7 +62,18 @@ const PAGE_RULES: Record<AskPage, string> = {
   studio: "The user is in Content Studio with a piece of content analysed. When asked for hooks, captions, CTAs or on-screen text, return a text proposal with 3 options; never rewrite their content silently.",
 };
 
-function systemPrompt(page: AskPage, profile: Profile | null): string {
+/**
+ * Where the shots happen, by kind of brand. The filming rule names a shop's front door and counter, which
+ * made an app's explainer ask for storefront photos (2026-11-18); an app or a creator films at a desk, on a
+ * phone and in screen recordings.
+ */
+export function filmingFor(kind: BrandKind, hasPlace: boolean): string {
+  if (kind.app) return "This brand is an app or software: shots are the person at their desk or with their phone, and screen recordings of the app itself (name the real screen). Never a storefront, counter, front door or photos of a place.";
+  if (!kind.business) return "This is a creator or personal brand: shots are the person where they actually film (their desk, their room, out and about as they say), and screen recordings or b-roll of what they talk about. Never a storefront or counter.";
+  return hasPlace ? "This business has a real place: use its spots by name from \"Your place\"." : "This business has a place customers visit: name a spot it usually has, written as theirs to swap (\"your counter\").";
+}
+
+function systemPrompt(page: AskPage, profile: Profile | null, kind: BrandKind, hasPlace: boolean): string {
   const acct = profile?.niche
     ? `The user's account: niche ${profile.niche}${profile.brand_name ? `, brand ${profile.brand_name}` : ""}${profile.goals ? `, goal "${profile.goals}"` : ""}${profile.platforms?.length ? `, platforms ${profile.platforms.join(", ")}` : ""}.`
     : "The user has not set a niche yet; reason from the evidence and say when something is missing.";
@@ -77,11 +96,13 @@ Rules:
   - Name the place in the hook or the first line when the brand serves local customers. With more than one location, or an offer at "your nearest" location, name the wider city or metro area they are all in (a Hermitage brand with several locations: "Nashville"), never one neighborhood; a single-location brand names its own city or neighborhood.
   - Unless the user says otherwise, an offer or promo video is made to win new customers: talk to people who haven't tried the brand yet, show the range of what they can get (for a restaurant: the pizza, the pasta, the whole menu), and close with an invitation to try it ("come give us a try").
   - Never state facts about the business that aren't in the evidence or the conversation: equipment, ingredients, recipes, awards, prices, hours, years in business. Describe what the camera sees instead.
-  - Numbered beats, each on its own lines: "1. 0 to 2s", then "Film:" (where to stand, what the camera does and what is in frame first, following the filming directions rule below), "On screen:", "Say:" and "Transition:" (how it cuts into the next beat: a match cut, whip pan, hand over the lens, cut on action, a reveal; the last beat has none). 15 to 30 seconds unless the user says otherwise.
+  - Write it to be said out loud: short sentences, everyday words, one idea per line, a story that moves (a problem or moment, a turn, a result), and specific benefits instead of slogans. No stock marketing phrases ("game-changer", "level up", "unlock", "take it to the next level", "all-in-one solution") and no line that says the same thing as an earlier one.
+  - Fit the length the person asked for; when they didn't, 15 to 45 seconds, at about 2.5 spoken words a second.
   - The product or brand comes up once, naturally, and there is exactly one call to action, at the end.
-  - After the beats, short parts: "Caption:" ready to post, with up to 5 hashtags, including a local one when the brand is local; "Sound:" the kind of audio that fits (Discover lists Instagram's trending audio); "Filming notes:" two or three practical lines (light, sound, what to have ready before you start); "Editing:" one or two lines for the AI editor (pacing, where the captions go, any zoom, cut or speed change); and, whenever someone speaks in the video, "Your lines:" every "Say" line in order as one block to read from a phone or teleprompter, about 2.5 words a second for the video's length.
+  - Which parts the answer contains (beats, only the spoken lines, a filming guide, a caption) is set by the deliverable rule for this message, never by habit.
+  - When the script names what the business offers (its features, products, dishes or services), use only what is listed under "What it offers" in the brand settings, by those names. Never describe a feature or product that isn't listed; when nothing is listed, describe it in general words.
   - ${FILMING_DIRECTION_RULE}
-  - A follow-up ("shorter", "change the hook", "add X") returns the whole revised script, not just the changed part.
+  - ${filmingFor(kind, hasPlace)}
 ${PAGE_RULES[page]}
 ${acct}${brandContext(profile?.brand_detail)}`;
 }
@@ -134,6 +155,9 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
     : [`# Account evidence (assembled by SOCIA from the connected account)`, acct.text];
   let plan: SavedPlan | null = null;
   const now = new Date();
+  // How much of the account's own history there is: a new account's answers rest on its goals, niche and experiments.
+  const ready = readinessOf(acct.media.map((m) => ({ date: m.timestamp ?? null, format: m.media_type === "VIDEO" ? "Reel" : m.media_type === "CAROUSEL_ALBUM" ? "Carousel" : "Static", metric: m.insights?.views != null ? { value: m.insights.views } : { value: interactionsTotal(m) } })), now, readinessThresholds());
+  parts.push(`# How much of the account's own history there is (Instagram)`, readinessLines(ready));
 
   // Insights and gaps: the same deterministic detectors the pages show.
   if (wantFull && acct.media.length >= 5) {
@@ -182,9 +206,11 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
     let tracked: { platform: string; handle: string }[] = [];
     let winning: { platform: string; account_name: string | null; title: string | null; views: number | null; likes: number | null; comments: number | null; multiplier: number | null; trend_tags: string[] | null; why_recommended: string | null; published_at: string | null }[] = [];
     const cwid = await competitorScopeId(supabase, workspaceId);
-    try { const { data } = await scopeToWorkspace(supabase.from("discovered_accounts").select("platform, platform_account_id, handle, display_name, followers, location, category, classification, relevance_score, data_source, relevance_reasons").eq("user_id", userId), cwid).order("relevance_score", { ascending: false, nullsFirst: false }).limit(40); accounts = (data ?? []).filter(nicheVetted).slice(0, 12); } catch { /* none */ }
+    // The discovered accounts and posts from the brand's intelligence profile (lib/intel/profileLoad.ts).
+    const intel = await intelFor({ client: supabase, ownerId: userId, scopeId: cwid }, { need: "saved", location: profile?.brand_detail?.location ?? null }).catch(() => null);
+    accounts = (intel?.accounts ?? []).slice(0, 12) as typeof accounts;
     try { tracked = await listTracked<{ platform: string; handle: string }>(supabase, userId, "platform, handle", { limit: 20, workspaceId: cwid }); } catch { /* none */ }
-    try { const { data } = await scopeToWorkspace(supabase.from("discovered_content").select("platform, account_name, title, views, likes, comments, multiplier, trend_tags, why_recommended, published_at, data_source, relevance_reasons").eq("user_id", userId), cwid).order("multiplier", { ascending: false, nullsFirst: false }).limit(80); winning = (data ?? []).filter(nicheVetted).slice(0, 30); } catch { /* none */ }
+    winning = (intel?.content ?? []).slice(0, 30) as typeof winning;
     // The numbers SOCIA last read from Instagram for these accounts (the same saved reads Discover shows).
     const igSnaps = await loadIgSnaps(supabase, userId, [...tracked, ...accounts].filter((x) => x.platform === "instagram" && x.handle).map((x) => x.handle!));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -203,6 +229,14 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
         ...selectedIgLines(igSnaps, [sel?.handle, ctx.competitorId, ctx.competitorName]),
         theirs.length ? `Their analysed content:\n${theirs.slice(0, 8).map((w) => `- "${w.title ?? "(untitled)"}" · views ${n(w.views)}, likes ${n(w.likes)}, comments ${n(w.comments)}${w.multiplier != null ? `, ${Number(w.multiplier).toFixed(1)}× their median` : ""}${w.trend_tags?.length ? ` · features: ${w.trend_tags.join(", ")}` : ""}${w.why_recommended ? ` · web-research note: ${w.why_recommended}` : ""}`).join("\n")}` : "No analysed posts stored for this account.");
     }
+  }
+
+  // Growth opportunities (lib/intel/opportunities.ts), from the saved profile and the account's own posts.
+  if (wantFull && (ctx.page === "global" || ctx.page === "dashboard" || ctx.page === "plan" || ctx.page === "analytics")) {
+    const scope = await competitorScopeId(supabase, workspaceId ?? null).catch(() => workspaceId ?? null);
+    const intel = await intelFor({ client: supabase, ownerId: userId, scopeId: scope }, { need: "saved", location: profile?.brand_detail?.location ?? null }).catch(() => null);
+    const ops = opportunitiesEvidence(opportunitiesFrom(intel, acct.media, profile?.brand_detail ?? null, now));
+    if (ops) parts.push(`# Growth opportunities`, ops);
   }
 
   // What the experiments have shown so far (lib/experiments.ts), on the pages where it guides a decision.
@@ -238,7 +272,10 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
       s.caption ? `Draft caption: """${s.caption.slice(0, 600)}"""` : "No caption yet.");
   }
 
-  return { system: systemPrompt(ctx.page, profile), evidence: parts.join("\n\n"), posts: acct.posts, plan, handle: acct.handle };
+  const bd = profile?.brand_detail;
+  const kind = brandKind({ accountType: bd?.growth?.account_type ?? null, name: profile?.brand_name ?? null, niche: profile?.niche ?? null, about: [bd?.description, bd?.growth?.business?.offer] });
+  const hasPlace = Boolean(bd?.place);
+  return { system: systemPrompt(ctx.page, profile, kind, hasPlace), evidence: parts.join("\n\n"), posts: acct.posts, plan, handle: acct.handle, kind, placeFilming: !kind.app && kind.business };
 }
 
 /** The selected competitor's saved Instagram read: its numbers and its most-liked recent posts, when SOCIA holds one. */

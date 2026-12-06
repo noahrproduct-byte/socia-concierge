@@ -8,6 +8,8 @@
 import type { AskInstagram, AskRatedVideo } from "./assistant/askExtras";
 import type { ResearchExample } from "./research/examples";
 import type { IntentKind } from "./research/intent";
+import type { CreativeDirection, CreativeStyle } from "./research/direction";
+import type { CreativeBrief, Deliverable } from "./assistant/brief";
 
 export type AskPage = "global" | "dashboard" | "analytics" | "post" | "competitors" | "plan" | "studio";
 
@@ -46,6 +48,14 @@ export type AskContext = {
   newPosts?: string[];
   /** Videos rated in Content Studio in this tab ("the video I just rated"); lib/assistant/rated.ts. */
   rated?: AskRatedVideo[];
+  /** The creative brief SOCIA returned with its last answer in this chat (lib/assistant/brief.ts). */
+  brief?: CreativeBrief | null;
+  /** The creative direction the person chose from a reference gallery in this chat (lib/research/direction.ts). */
+  direction?: CreativeDirection | null;
+  /** This message is the one that chose the direction (a gallery button): write in it now, no new research. */
+  choseNow?: boolean;
+  /** "Show different examples": the gallery's links so far, to leave out of the next search. */
+  moreRefs?: string[];
 };
 
 export type PlanDayDraft = { concept: string; hook: string; format: string; rationale: string };
@@ -87,7 +97,7 @@ export type AskResearch = {
   /** the recommended approach, in two sentences */
   approach: string;
   /** real videos SOCIA found, each with why it is comparable; every number comes from the platform */
-  examples: (ResearchExample & { why: string })[];
+  examples: (ResearchExample & { why: string; letter: string; style: CreativeStyle; techniques: string[] })[];
   /** how the research supports the approach: patterns, kept apart from guesses */
   why: string;
   /** how to judge the result after posting */
@@ -110,13 +120,23 @@ export type AskAnswer = {
   post: AskPost | null;
   /** Something the person asked SOCIA to write (a script, caption, hooks, a reply), in full. */
   draft?: AskDraft | null;
+  /** The creative brief after this answer: sent back with the next message (lib/assistant/brief.ts). */
+  brief?: CreativeBrief | null;
+  /** The deliverable this answer was written as, for the actions shown under it. */
+  deliverable?: Deliverable;
+  /** Whether "photos of your place" applies (a business customers visit, with a filmed script). */
+  placeScan?: boolean;
+  /** Said under the answer when a check found something SOCIA couldn't fix (an answer cut off, a wrong claim). */
+  notice?: string | null;
 };
 
 export type AskDraftKind = "script" | "caption" | "hooks" | "reply" | "other";
-export type AskDraft = { kind: AskDraftKind; title: string; body: string };
+export type AskDraft = { kind: AskDraftKind; title: string; body: string; /** spoken length at about 2.5 words a second */ seconds?: number | null };
 
 export type AskMessage = {
   role: "user" | "assistant"; content: string; answer?: AskAnswer;
+  /** a user message that chose a creative direction */
+  direction?: CreativeDirection;
   /** drafts this turn saved from footage the person added in the chat */
   drafts?: string[];
 };
@@ -162,6 +182,8 @@ export type ActionType = (typeof ACTION_TYPES)[number];
 
 export type ModelAnswer = {
   text: string;
+  /** The creative brief as the model updated it this turn (lib/assistant/brief.ts sanitizes and merges it). */
+  brief?: Partial<CreativeBrief> | null;
   observed: string[];
   derived: string[];
   interpretation: string;
@@ -182,7 +204,7 @@ export type ModelAnswer = {
   /** kind "none" when nothing was asked to be written */
   draft: { kind: AskDraftKind | "none"; title: string; body: string };
   /** a research answer; approach "" and examples [] when the request wasn't one */
-  research: { approach: string; examples: { ref: string; why: string }[]; why: string; test: string; steps: { type: ResearchStep; label: string }[] };
+  research: { approach: string; examples: { ref: string; why: string; style: CreativeStyle; techniques: string[] }[]; why: string; test: string; steps: { type: ResearchStep; label: string }[] };
   postId: string;
   /** Scheduling: what the person asked for, in their own terms. The server works out the times. */
   schedule: {
@@ -256,12 +278,24 @@ export const askAnswerSchema = {
       },
       required: ["kind", "title", "body"],
     },
+    brief: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        contentType: { type: "string" }, topic: { type: "string" }, audience: { type: "string" }, platform: { type: "string" },
+        goal: { type: "string" }, hook: { type: "string" }, duration: { type: "string" }, mustInclude: { type: "array", items: { type: "string" } },
+        tone: { type: "string" }, structure: { type: "string" }, cta: { type: "string" },
+      },
+      required: ["contentType", "topic", "audience", "platform", "goal", "hook", "duration", "mustInclude", "tone", "structure", "cta"],
+    },
     research: {
       type: "object",
       additionalProperties: false,
       properties: {
         approach: { type: "string" },
-        examples: { type: "array", items: { type: "object", additionalProperties: false, properties: { ref: { type: "string" }, why: { type: "string" } }, required: ["ref", "why"] } },
+        // style stays a plain string: an enum here pushed the compiled grammar over Anthropic's limit and
+        // every Ask request failed (2026-11-20). The prompt lists the style ids; buildResearch keeps only valid ones.
+        examples: { type: "array", items: { type: "object", additionalProperties: false, properties: { ref: { type: "string" }, why: { type: "string" }, style: { type: "string" }, techniques: { type: "array", items: { type: "string" } } }, required: ["ref", "why", "style", "techniques"] } },
         why: { type: "string" },
         test: { type: "string" },
         steps: { type: "array", items: { type: "object", additionalProperties: false, properties: { type: { type: "string", enum: [...RESEARCH_STEPS] }, label: { type: "string" } }, required: ["type", "label"] } },
@@ -296,5 +330,5 @@ export const askAnswerSchema = {
       required: ["want", "posts", "startLocal", "spacingMinutes", "perDay", "times", "days", "videos", "trialReel", "trialShare", "collaborators", "ideas"],
     },
   },
-  required: ["text", "observed", "derived", "interpretation", "recommendation", "actions", "proposals", "postId", "draft", "research", "schedule"],
+  required: ["text", "observed", "derived", "interpretation", "recommendation", "actions", "proposals", "postId", "draft", "brief", "research", "schedule"],
 } as const;

@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: November 16, 2026</p>
+      <p className="legal-date">Last updated: November 17, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -82,9 +82,8 @@ export default function PrivacyPage() {
           <code>user.info.stats</code>, <code>video.list</code>,{" "}
           <code>video.upload</code>), we read your profile, follower and video
           counts, and your public videos and their counts, and send a video you
-          schedule to your TikTok account. If TikTok approves direct posting,
-          we also ask for <code>video.publish</code> to post a video you
-          schedule.
+          schedule to your TikTok account. When direct posting is on, we also
+          ask for <code>video.publish</code> to post a video you schedule.
         </li>
         <li>
           <b>Twitch</b>: when you connect Twitch for Live streams in the AI
@@ -118,8 +117,12 @@ export default function PrivacyPage() {
           other accounts&apos; public Reels and Shorts (their captions, cover
           images and published numbers), sends the ones that took off to
           Anthropic to describe their format and on-screen text, and keeps a
-          playbook of the patterns with links to those posts. Each new
-          research run replaces the last playbook; cover images are not kept.
+          playbook of the patterns with links to those posts. Where the
+          platform&apos;s API gives the video file, SOCIA also measures how each
+          one is cut (its length, how often the shot changes and when the first
+          cut comes) and keeps those numbers, with links to the posts, as your
+          brand&apos;s editing patterns. Each new research run replaces the last
+          playbook and patterns; cover images and video files are not kept.
         </li>
         <li>
           <b>Reading your own account</b>: when you set up a brand, and when
@@ -207,6 +210,12 @@ export default function PrivacyPage() {
           each feature used, so we can set fair plan limits. Our hosting keeps
           server logs for operating and debugging the service.
         </li>
+        <li>
+          <b>Platform launch requests</b>: when you ask to be told when TikTok
+          or Facebook connections open, we keep that choice with the email
+          address you sign in with, only to send that one message. Stop it any
+          time from the same button.
+        </li>
       </ul>
 
       <h2>How we use it</h2>
@@ -249,7 +258,7 @@ export default function PrivacyPage() {
           <b>ElevenLabs</b>: makes the original music tracks in a video&apos;s
           playlist. Only a description of how each track should sound (genre,
           mood, tempo, instruments, length) is sent; no video, voice or personal
-          details. The tracks are stored privately with the project&apos;s clips.
+          details; for a video made like a reference, that description comes from the reference&apos;s measured tempo and energy, never its audio. The tracks are stored privately in your music library until you remove them.
           It also reads out a video&apos;s voiceover: only the words of each
           line and the chosen stock voice are sent, never your footage or your
           own voice. The voiced lines are stored privately with the
