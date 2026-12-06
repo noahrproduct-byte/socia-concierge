@@ -9,7 +9,7 @@ import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { DECISION_NOTES, DECISION_SOURCE, SETTLED, STAGING_NOTES, addPreference, addRange, changePreference, changeRange, decidePattern, resetPreference } from "@/lib/editingDna/decisions";
-import { RANGE_NOTES } from "@/lib/editingDna/ownRange";
+import { RANGE_NOTES, rangeEffect } from "@/lib/editingDna/ownRange";
 import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
@@ -513,7 +513,9 @@ describe("a range the customer sets or changes by hand", () => {
     expect(await decidePattern(ranges(), "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes(before.name) });
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toMatchObject({ id: before.id, name: before.name, blocksYes: true, blocksNo: false, standing: "stated", outside: false });
     // Under such a finding nothing is said about what saying yes would do: the sentence about the editor is about a range for this thing.
-    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
+    // The video's length is the one measure the editor holds a cut to (lib/editingKnowledge/lengthAim.ts): its sentence says it is used.
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toBe(rangeEffect("pacing.durationSec", "blocked"));
     expect(v.patterns.all.filter((x) => !x.own?.blocksYes && !(x.answer?.matches && x.answer.standing === "stated")).every((x) => x.effect.startsWith("If you say this is your style, it "))).toBe(true);
     const h = await listHistory(svc, "preferences", before.id, ranges());
     expect(h.ok && h.data.at(-1)).toMatchObject({ change: "update", reason: DECISION_SOURCE.changed, changedBy: U.B });
@@ -616,10 +618,17 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
     // Every finding carries what the editor does with it.
     // ...as an "if" while it is not the customer's style, and as a fact once they have said it is.
     for (const p of after.patterns.all) {
-      expect(p.effect, p.path).toMatch(/no cut is checked against it\./);
       const theirs = p.answer?.matches && p.answer.standing === "stated";
+      // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
+      if (p.path === "pacing.durationSec") {
+        expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. / : /^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
+        expect(p.effect, p.path).toBe(rangeEffect(p.path, theirs ? "answered" : "finding"));
+        continue;
+      }
+      expect(p.effect, p.path).toMatch(/no cut is checked against it\./);
       expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\./ : /^If you say this is your style, it is guidance/);
     }
+    expect(after.patterns.all.map((p) => p.path)).toContain("pacing.durationSec");
     expect(after.patterns.all.filter((p) => p.answer?.matches && p.answer.standing === "stated").map((p) => p.path)).toContain("color.pictureSaturation");
     expect(after.patterns.all.some((p) => !p.answer)).toBe(true);
   });

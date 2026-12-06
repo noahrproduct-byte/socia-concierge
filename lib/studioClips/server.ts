@@ -20,6 +20,7 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
+import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
@@ -913,8 +914,16 @@ const STYLE_DISAGREES = /^SOCIA's read of the footage and its editing style disa
  * `person`, the person's own request only (askedOf), never SOCIA's version, its guidance or a style's lines.
  * Exported for the build tests; pure.
  */
-export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false, person: string | null = null): Edl {
-  const shapedEdl = finishCut(taught(paced(textForStyle({ ...validateEdl(raw, forEdl, { fresh: true }).edl, editStyle: style }), forEdl, briefed), raw, acct, forEdl), forEdl, asked);
+export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, asked: string | null | undefined, style: EditStyleId, pick: StylePick | null, briefed = false, person: string | null = null, aim: LengthAim | null = null): Edl {
+  // The brand's confirmed length, where it applies to this cut (lib/editingKnowledge/lengthAim.ts): the cut's target
+  // is that range, in place of the model's own, so a longer cut is trimmed to its top here, before the pacing and the
+  // joins; and the usual length for the kind of video does not trim it again (paced). With no such length the cut is
+  // made exactly as before.
+  const valid = validateEdl(raw, forEdl, { fresh: true, ...(aim ? { targetSec: { min: Math.max(1, aim.min), max: aim.max } } : {}) }).edl;
+  // The validator's own line about a short cut calls the target "recommended"; this target is the customer's, and
+  // the note about it is written once the cut is finished, from what it then runs (lengthNote).
+  if (aim) valid.notes = valid.notes.filter((n) => !UNDER_TARGET_NOTE.test(n));
+  const shapedEdl = finishCut(taught(paced(textForStyle({ ...valid, editStyle: style }), forEdl, briefed || Boolean(aim)), raw, acct, forEdl), forEdl, asked);
   // A line the person wrote in the brief stays, whole, whatever the steps above did to it; then its words as they wrote them.
   const edl = keepPersonLines(shapedEdl, raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
@@ -925,6 +934,7 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   return edl;
 }
 
+const UNDER_TARGET_NOTE = /^This cut runs [\d.]+s, under the recommended /;
 const JOIN_NOTE = /^SOCIA chose each join/;
 const CHECK_NOTE = /^SOCIA checked the cut/;
 const SPEECH_NOTE = /^SOCIA tightened the speech/;
@@ -1011,18 +1021,21 @@ function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForE
   return out;
 }
 
-async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null): Promise<{ edl: Edl; model: string }> {
+async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEdl; model: string }>, forEdl: ClipForEdl[], footageSec: number, acct: AccountContext, pick: StylePick, asked?: string | null, briefed = false, person: string | null = null, aim: LengthAim | null = null): Promise<{ edl: Edl; model: string }> {
   const first = await make(null);
-  let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person);
+  let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
   let model = first.model;
-  const len = edlDurationSec(edl);
+  // Whether the model is asked again is decided exactly as it is with no confirmed length: from the cut as it would
+  // be shaped with none. A cut that is short only because it was trimmed to the customer's own range is not "far too
+  // short", and a confirmed length never causes a model call that would not have been made without it.
+  const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);
   // A genre with a short band (a 7 s one-take skit, a 7–14 s food reel) is not "too short".
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
   const floor = Math.min(10, genreMin, footageSec * 0.5);
   if (footageSec >= 6 && len < floor) {
     const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
-    const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person);
-    if (edlDurationSec(second) > len) { edl = second; model = again.model; }
+    const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
+    if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }
   }
   return { edl, model };
 }
@@ -1055,7 +1068,11 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
-  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick);
+  // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
+  // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from
+  // a brief (buildFromBrief) is never held to it, whoever wrote the brief. Null with editing knowledge off.
+  const aim = lengthAimOf(knowledge?.pkg);
+  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick, undefined, false, null, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
@@ -1064,6 +1081,9 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const themed = withDefaultTheme(edl, forEdl);
   const mine = personalized(themed, knowledge, forEdl);
   Object.assign(edl, asNewCut(mine));
+  // What the cut runs against the brand's confirmed length, said once and last: after the joins, the theme and the
+  // new cut's own clean-up, each of which can change how long it runs.
+  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);

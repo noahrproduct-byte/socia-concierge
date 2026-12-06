@@ -684,10 +684,10 @@ That is how Phase 2 was built, and this change does not touch it.
 
 | Mark | What it means | Paths, of 84 |
 | --- | --- | --- |
-| Set by rule | A rule reads it to set an editor field from a confirmed preference | 8: the font, text background and shadow of all text; caption style, placement, background and key words; and the outline of all text, which is read only as part of the text background's rule and sets nothing by itself |
+| Set by rule | A rule reads it to set an editor field from a confirmed preference | 9: the font, text background and shadow of all text; caption style, placement, background and key words; the outline of all text, which is read only as part of the text background's rule and sets nothing by itself; and the video's length, in part, which is held where the cut is shaped and not by the rules that set the look (see "A confirmed length holds a cut's length") |
 | Editor only | The editor has the operation, in whole or in part, or has code for it that has not been checked; no rule sets it from a preference | 20: among them shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part), speed ramps and beat sync (not checked) |
 | Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot | 7: free text position, and a look set field by field for each of the six kinds of text |
-| Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 49: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
+| Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 48: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
 font that is not one of the editor's), and says so on the cut.
@@ -741,14 +741,14 @@ path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
 | Level | Label | Worked out from | What a cut is given (held on a real cut) |
 | --- | --- | --- | --- |
 | `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
-| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence; the whole value is also a line of the knowledge the editing model is given |
+| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence (for the video's length, where the cut is shaped: `personalize.ts` skips it and says so); the whole value is also a line of the knowledge the editing model is given |
 | `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
 | `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value |
 
 At the schema's 84 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
-shadow of all text; caption style), at `partly` at 4 (the text outline; caption placement, key words and
-background), at `saved` at 7 (free text position and the six looks for each kind of text) and at `guidance` at
-the other 69. `supportLevel.test.ts` puts a stated preference at every one of the 84 paths through a real cut's
+shadow of all text; caption style), at `partly` at 5 (the text outline; caption placement, key words and
+background; the video's length), at `saved` at 7 (free text position and the six looks for each kind of text) and
+at `guidance` at the other 68. `supportLevel.test.ts` puts a stated preference at every one of the 84 paths through a real cut's
 knowledge and rules and holds each level to what happened.
 
 What a cut is given at `saved`. The package's constraint saying the path cannot be set is of low priority in the
@@ -779,8 +779,9 @@ differ, its sentence says so and each part's own level is shown under "What the 
 
 A finding is given the level a stated answer would have (`findingLevel`), said as an "if": "once your editing
 style is confirmed" on a profile that is not confirmed, and without those words on one that is, where the answer
-is used from the next new cut. Every finding SOCIA makes today is about a measure no rule sets, so every finding is at
-`guidance`. The form that adds a range says the same level (`rangeThings`).
+is used from the next new cut. Every finding SOCIA makes today but one is about a measure no rule sets, and is at
+`guidance`; the one is the video's length, at `partly` (see "A confirmed length holds a cut's length"). The form
+that adds a range says the same level (`rangeThings`).
 
 Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
 whatever its level (held on a real cut in the database test). A row's level sentence is said behind the staging
@@ -794,8 +795,9 @@ value, a preference of the customer's own that it would contradict or repeat (`c
 decision lock, or a range outside the schema. The database test adds and confirms a preference at each level on
 My Editing Style, with its history, and removes and adds one at `saved` again. The add-a-preference route
 (`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes; the screen offers it only for
-ranges of the measured things, which are all at `guidance`. A finding or a range at `applied`, `partly` or `saved`
-cannot be made from the screen today, because no finding and no measured range sits at such a path.
+ranges of the measured things, which are all at `guidance` but the video's length, at `partly`. A finding or a
+range at `applied` or `saved` cannot be made from the screen today, because no finding and no measured range sits
+at such a path.
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
 sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
@@ -1229,16 +1231,17 @@ place when the profile is confirmed (see "Staged until the profile is confirmed"
 (`add`, and `PATCH` with a name or value) follow the same rule and still have no form.
 
 **What the editor does with a range, and how a person is told** (the consolidated review of 2026-12-05 found the
-form let a person believe the editor would cut to their numbers). None of the thirteen things has an editor
-setting. A range for any of them is guidance for the editing model once the profile is confirmed, and no cut is
-checked against it. For length and pace there is more to say, because after the model proposes a cut the editor
+form let a person believe the editor would cut to their numbers). None of the thirteen things but the video's
+length has an editor setting. A range for any of the other twelve is guidance for the editing model once the
+profile is confirmed, and no cut is checked against it. A range for the video's length is that too, and it also
+holds the length of a new cut (see "A confirmed length holds a cut's length"). For length and pace there is more to say, because after the model proposes a cut the editor
 reshapes it whatever a preference says. A cut SOCIA makes passes through several steps
 (`lib/studioClips/server.ts`: `shaped` and `paced`, `edlWithFloor`, and for a cut made from a brief `fillCut`
 and `finishCut`):
 
 - the house style (`houseStyle.ts`) joins a one-take skit's pieces into one shot where they follow on in one
   clip, and trims a cut that has a kind and was made without the person's own prompt, reference or voiceover to
-  its kind's usual length;
+  its kind's usual length (not a cut held to a confirmed length);
 - the pacing pass (`pacing.ts` `applyPacing`) shortens shots that drag. Its own limits are 5 seconds for a shot
   with no speech and 10 for one with speech (12 either way for a one-take skit, 9 with no speech for a matched
   before and after), stopping at the end of a word or at a pause, which can be a little later; the editing style
@@ -1260,9 +1263,14 @@ not say).
 What a person is told now (`EDITOR_ACTS` in `ownRange.ts`) is what the editor does and what follows for them:
 for the measures of pace, "the editor then shapes the cut by rules of its own: it shortens shots that drag,
 joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut.
-So a cut can come out outside these numbers."; for length, that it can fill out a short cut with more of the
-person's footage and trims a long one to its kind's usual length when they gave no prompt, reference or
-voiceover. `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+So a cut can come out outside these numbers."; for length, what is done with a confirmed range and when it is
+not: "For a post SOCIA suggests from your footage, SOCIA trims a cut that runs longer toward the top of the
+range, keeping its opening shot whole. For a video made from a brief, a reference or a voiceover, what is asked
+for that video comes first, and nothing is trimmed to meet the range. It is not done for a cut made again from an
+earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in
+making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs." The
+first words of the length's own sentence are "... is guidance for the editing model when SOCIA makes a new cut
+..., and on a post SOCIA suggests the editor also trims the cut toward it" (`EFFECT.length`). `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
 holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
 the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
@@ -1272,7 +1280,8 @@ guidance for the editing model when SOCIA makes a new cut" and leaves the "when"
 since a row can be a preference the customer already had, which a cut reads today; a finding the customer has
 already said is their style says it as a fact ("It is guidance ... under your confirmed editing style"), and a
 finding they cannot say yes to (a preference of their own stands in the way) says "A range for this is guidance
-...", with nothing about what saying yes would do. A row
+...", with nothing about what saying yes would do. For the video's length the same first words say "is used when
+SOCIA makes a new cut ..., and it is also guidance for the editing model" (`EFFECT.length`). A row
 that is no longer read (set aside under a confirmed profile) does not show it. Nor does a row the sentence would
 be false for: a rejection (the model is told to avoid it), a preference for some kinds of video or platforms
 (no cut reads it today), one project's instruction, or SOCIA's own note. Each of those keeps the line it had
@@ -1364,7 +1373,9 @@ How it behaves:
     is read only for a request that names one of them, and its row says that limit (`words.ts` `scopeWords`);
   - "guidance" is what reaches the editing model as knowledge and sets nothing by itself.
   A pattern's sentence answers "if you make this your style". It is given the pattern's own mark, which is right
-  while no measured pattern sits on a path a rule sets (true today, and a test fails if that changes).
+  while no measured pattern sits on a path a rule sets. One does: the video's length. Its finding always shows
+  its own sentence about a range (`rangeEffect`), so the pattern's mark is never what is said for it; for every
+  other measure it holds, and a test fails if either changes.
 - Every date on the screen is said in one time zone, the reader's own as their browser last reported it (UTC
   when none is stored), chosen on the server and used by the browser too, so the two never show different days.
 - A brand with more videos than are read at once (10,000) gets a page that says so. It is not told to load the
@@ -1438,8 +1449,89 @@ nobody saved is left out.
   none were held back.
 
 Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (the eight paths in
-"What a profile can hold"); the editor's own screens do not say which system governed a cut; an edit made by hand
+"What a profile can hold"), except a confirmed length, which holds the length of a post SOCIA suggests (next section); the editor's own screens do not say which system governed a cut; an edit made by hand
 in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
+
+## A confirmed length holds a cut's length
+
+Phase 3, workstream D, item D1 (`lib/editingKnowledge/lengthAim.ts`, wired in `lib/studioClips/server.ts`). A
+customer's confirmed range for how long their videos run (`pacing.durationSec`, set or confirmed on My editing
+style) is the first thing about pace that changes a cut and is not only read by the editing model.
+
+**Where it is held: only on a post SOCIA suggests from the footage** (`buildOpportunity`), where nobody asked
+anything for the video. A cut made from a brief (`buildFromBrief`) is never held to it, whoever wrote the brief:
+that function is line for line what it is on main, and the range reaches it only as guidance in the knowledge the
+editing model reads, as before this part. What a person asks for a video comes first (tracker 21), and whether a
+brief speaks of a length cannot be told without guessing at its words. Two narrower rules were tried and each was
+shown to override a request:
+
+- reading the person's words and chosen settings for digits of seconds (`askedSeconds`, 5 to 600), and holding the
+  range otherwise: on the real brief path "a one minute video", "a 4 second video" and "make it short" were each
+  overridden by the stored range;
+- holding the range only where nothing was typed and no setting chosen: a brief SOCIA writes on another screen
+  (Ask SOCIA, a planned post, Discover, the Dashboard) arrives with nothing typed and still carries what the person
+  asked for there, so "a one minute video" asked in Ask SOCIA would have been overridden.
+
+What is done. The range reaches the cut as a decision of its knowledge package, like every confirmed preference,
+and only once the profile is confirmed (the staging above). `lengthAimOf` takes it only when it was decided by a
+confirmed preference or this project's instruction, not by a rejection, and only when it is a range a cut can be
+held to: two numbers in order, the bottom not below 0, the top from 3 seconds to 3600 (the longest a customer can
+set on My editing style). Then (`shaped`):
+
+- the cut's target is the range, in place of the model's own and of the usual length for its kind of video;
+- a cut that runs longer than the top is trimmed toward it from the end, keeping the opening shot whole and no
+  other shot below the shortest a shot may be (`edl.ts` `trimToMax`), so a range shorter than the opening shot and
+  those shortest shots is not reached; the house style does not trim it again to its kind's usual length;
+- a cut that runs shorter is not made longer: nothing is added to a suggested post;
+- the validator's own line calling its target "recommended" is not put on the new cut. After that the cut's
+  stored target is the customer's range: its edit guide shows that range as the recommended length, and a save
+  after an edit measures the cut against it, so a cut shorter than the range can get that line back then.
+
+The model is asked again exactly when it would be with no range (`edlWithFloor`): whether the first cut is far too
+short is read from the cut as shaped without the range, and the message gives that length. A first version read
+the cut after the trim, so a short range asked the model a second time where nothing else would (ranges of 4 to 6,
+5 to 6, 3 to 3 and 0 to 3 on 14 seconds of footage: two calls against one). Where a second cut is asked for, it is
+kept if it runs longer than the first as held to the range. With eight ranges from 0 to 3 to 3 to 3600 a
+suggested post asks the model once, as with no range.
+
+The steps after that still run (the pacing pass, the joins, the speech, the check of the cut). They can let a
+sentence finish, close a pause or let a very short shot run longer, so a cut can end outside the range (a range of
+4 to 6 seconds on the fixture footage: trimmed to 6, the pacing pass lets the last shot run from 0.8 to 1.5 seconds,
+and the cut ends at 6.4). What the cut runs is said on it in one note, written last, after the cut's look is
+applied and the new cut is cleaned up (`asNewCut`), so its number is what the saved cut runs (`lengthNote`). It says
+the range and that number and nothing else: "Your editing style says your videos run 20 to 30 seconds. This cut
+runs 24 seconds.", with ", which is longer." or ", which is shorter." when the cut ends outside the range. It gives
+no reason, because none holds for every cut. It is of the cut as it was made: a save after an edit drops it
+(`edl.ts` `revalidateEdl`, `STYLE_LENGTH_NOTE`), as it already dropped the validator's own line about length.
+
+Not done either, and the cut is made exactly as before: editing knowledge is off for the account; the profile is
+not confirmed; the range is not confirmed, was observed, or was rejected; the range is not one a cut can be held to
+(its top under three seconds, or its numbers out of order); the cut is made again from an earlier one
+(`regenerateBuild`, which reads no knowledge).
+
+What the customer is told, word for word: the range's row and the form say "... is guidance for the editing model
+when SOCIA makes a new cut ..., and on a post SOCIA suggests the editor also trims the cut toward it.", followed by the length's
+sentence quoted under "A range set by hand". At the "Partially supported" level the sentence is "SOCIA's editor
+does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a post
+SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a
+brief, a reference or a voiceover, not on a cut made again from an earlier one, and not for a range that ends under
+three seconds). The rest is given to the editing model as guidance and sets nothing."
+
+The marks follow (`support.ts`): the video's length is set by rule in part (`RULE_SETS_ONLY`, `LENGTH_ONLY`), so a
+stated length is at `partly` ("Partially supported"), where it was at `guidance`. `personalizeEdl`, which sets
+the look and runs last, leaves it alone and says where it is held (`LENGTH_HELD_ELSEWHERE`). The average shot
+length, the first shot's length, cuts a minute, the pace of each third and the spread of shot lengths are still
+guidance only: no step after the pacing pass holds an average or a spread, so none is aimed at.
+
+Held by tests: `lengthAim.test.ts` (which decisions and ranges give a length, every note),
+`lib/studioClips/shapedLength.test.ts` (`shaped` with and without one), `cutKnowledge.wiring.test.ts` on the real
+build paths with the switch on (every kind of brief, with ranges of 20 to 30 and 4 to 6: the saved cut, what the
+model is sent outside the knowledge block and the number of model calls equal to those with no range; the
+suggested post's trim, note and note number; the model asked as often as with no range for eight ranges, and again
+where it would be without one; the note dropped on a save; and the wiring read from the source),
+`editorLimits.test.ts` (each thing the customer is told, shown by the editor's own functions), and the support and
+level tests. Not done: nothing was rendered, no cut was made on a real account, and the editor's own screens do not
+show the range.
 
 ## What a person changes by hand, kept as evidence
 

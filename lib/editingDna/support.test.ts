@@ -9,7 +9,8 @@ import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
 import { blockedPath } from "@/lib/editingKnowledge/conflicts";
-import { INSIDE_SUPPORTED_PART, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { INSIDE_SUPPORTED_PART, LENGTH_HELD_ELSEWHERE, LENGTH_ONLY, LENGTH_PATH, REJECTION_SETS_NOTHING, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
+import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { retrieveEditingContext } from "@/lib/editingKnowledge/retrieve";
 import { STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "@/lib/editingKnowledge/style";
@@ -54,13 +55,14 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([84, { set_by_rule: 8, editor_only: 20, unsupported: 7, not_recorded: 49 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([84, { set_by_rule: 9, editor_only: 20, unsupported: 7, not_recorded: 48 }]);
     // The five added for what a file reading measures of the picture and the sound: the editor has no setting that
     // aims at a measured value, so none is recorded for them.
     for (const path of ["color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth", "audio.loudnessLufs"]) expect(supportOfPath(path).level, path).toBe("not_recorded");
     expect(marks.filter((m) => m.level === "set_by_rule").map((m) => m.path)).toEqual([
       "typography.font", "typography.background", "typography.outline", "typography.shadow",
       "captions.style", "captions.placement", "captions.highlight", "captions.background",
+      "pacing.durationSec",
     ]);
     expect(marks.filter((m) => m.level === "unsupported").map((m) => [m.path, m.capability])).toEqual([
       ["typography.position", "text_free_position"], ["typography.headline", "text_look_per_purpose"], ["typography.supporting", "text_look_per_purpose"], ["typography.label", "text_look_per_purpose"],
@@ -109,6 +111,8 @@ describe("every path the profile can hold has one mark", () => {
       "captions.style": { kind: "whole" }, "captions.placement": { kind: "part", part: RULE_SETS_ONLY["captions.placement"] }, "captions.background": { kind: "part", part: RULE_SETS_ONLY["captions.background"] },
       "captions.highlight": { kind: "part", part: INSIDE_SUPPORTED_PART.caption_word_highlight },
       "typography.outline": { kind: "with", path: "typography.background" },
+      // The video's length: held where the cut is shaped (lib/editingKnowledge/lengthAim.ts), in part.
+      "pacing.durationSec": { kind: "part", part: LENGTH_ONLY },
     });
     for (const m of schemaSupport()) expect(Boolean(m.rule), m.path).toBe(m.level === "set_by_rule");
     // Held by anyone a rule does not set from, the mark is no longer "set by rule" and the note goes with it.
@@ -193,7 +197,9 @@ describe("the mark of a value as one holder holds it", () => {
       "captions.highlight": { value: { captions: { highlight: { mode: "selective", color: "#ff3366" } } } },
       "captions.background": { value: { captions: { background: { kind: "box" } } } },
     };
-    expect(Object.keys(AT).sort()).toEqual([...Object.keys(RULE_PATHS), ...Object.keys(RULE_PATHS_READ_WITH)].sort());
+    // Every path a rule sets or reads, and the video's length, which is the one not set here but where the cut is
+    // shaped (lib/editingKnowledge/lengthAim.ts): it is held to its own account below.
+    expect([...Object.keys(AT), LENGTH_PATH].sort()).toEqual([...Object.keys(RULE_PATHS), ...Object.keys(RULE_PATHS_READ_WITH)].sort());
     const run = async (prefs: ReturnType<typeof pref>[]) => {
       const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
       // The cut has a key word of its own, so the highlight rule has a word to colour.
@@ -223,6 +229,33 @@ describe("the mark of a value as one holder holds it", () => {
       expect(struck.done.skipped.filter((s) => s.path === path).map((s) => s.reason), path).toEqual([REJECTION_SETS_NOTHING]);
       expect(supportFor(path, "rejected").level, path).toBe("editor_only");
     }
+    // The video's length: personalizeEdl leaves the cut alone at it whoever holds it, and says where it is held. What
+    // holds it is lengthAimOf, read where the cut is shaped: the range when the customer stated it, nothing when the
+    // only thing left at the path is a rejection.
+    const range = { min: 20, max: 30 };
+    const length: StyleSpec = { pacing: { durationSec: range } };
+    const base = await run([]);
+    const whenStated = await run([pref(WS_A, { ...stated, category: "pacing", name: "TEST length stated", value: length })]);
+    expect(whenStated.look).toBe(base.look);
+    expect(whenStated.done.changes).toEqual(base.done.changes);
+    expect(whenStated.done.skipped.filter((s) => s.path === LENGTH_PATH).map((s) => s.reason)).toEqual([LENGTH_HELD_ELSEWHERE]);
+    expect(lengthAimOf(whenStated.pkg)).toEqual({ ...range, provenance: whenStated.pkg.decisions.find((x) => x.path === LENGTH_PATH)!.winner.provenance });
+    const lengthObserved = pref(WS_A, { kind: "observed", confidence: "high", category: "pacing", name: "TEST length observed", value: length, source: "TEST scan", observations: 9, isSynthetic: true });
+    const lengthRejected = pref(WS_A, { ...stated, kind: "rejected", category: "pacing", name: "TEST length rejected", value: length });
+    for (const prefs of [[lengthObserved, lengthRejected], [lengthRejected]]) {
+      const got = await run(prefs);
+      expect(got.look, `length rejected (${prefs.length})`).toBe(base.look);
+      expect(got.done.changes).toEqual(base.done.changes);
+      expect(got.pkg.constraints.some((c) => c.kind === "avoid" && c.text.includes("TEST length rejected"))).toBe(true);
+      expect(lengthAimOf(got.pkg), `length rejected (${prefs.length})`).toBeNull();
+    }
+    // Beside the observed one, the rejection is what is left standing at the path, and it sets nothing.
+    const struck = await run([lengthObserved, lengthRejected]);
+    expect(struck.pkg.decisions.find((x) => x.path === LENGTH_PATH)!.winner.value).toEqual({ avoid: range });
+    expect(struck.done.skipped.filter((s) => s.path === LENGTH_PATH).map((s) => s.reason)).toEqual([REJECTION_SETS_NOTHING]);
+    // Observed only, it is not the customer's: no length is held.
+    expect(lengthAimOf((await run([lengthObserved])).pkg)).toBeNull();
+    expect(supportFor(LENGTH_PATH, "rejected").level).toBe("editor_only");
   });
 });
 
@@ -252,9 +285,16 @@ describe("the marks against a real cut", () => {
     }
   });
 
-  it("no measure of pace is marked as something the editor can do: every path filed under cutting says nothing aims at a number", () => {
-    const pace = schemaSupport().filter((m) => m.capability === "cut_trim_reorder");
-    expect(pace.map((m) => m.path).sort()).toEqual(["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.ending", "pacing.middle", "pacing.opening", "pacing.openingShotSec", "pacing.shotLengthCv"]);
+  it("no measure of pace but the video's length is marked as something the editor can do: every other path filed under cutting says nothing aims at a number", () => {
+    const cutting = schemaSupport().filter((m) => m.capability === "cut_trim_reorder");
+    expect(cutting.map((m) => m.path).sort()).toEqual(["pacing.avgShotSec", "pacing.cutsPerMin", "pacing.durationSec", "pacing.ending", "pacing.middle", "pacing.opening", "pacing.openingShotSec", "pacing.shotLengthCv"]);
+    // The one exception, by name: the video's length is held where the cut is shaped (lib/editingKnowledge/lengthAim.ts), in part.
+    expect(supportOfPath(LENGTH_PATH)).toEqual({
+      path: LENGTH_PATH, level: "set_by_rule", capability: "cut_trim_reorder", status: "full",
+      says: `A rule sets part of this on a cut from a confirmed preference: ${LENGTH_ONLY}.`, rule: { kind: "part", part: LENGTH_ONLY },
+    });
+    const pace = cutting.filter((m) => m.path !== LENGTH_PATH);
+    expect(pace.length).toBe(7);
     for (const m of pace) {
       expect([m.path, m.level, "rule" in m]).toEqual([m.path, "editor_only", false]);
       expect(m.says, m.path).toMatch(/^The editor has the operation this comes from \(.+\) and nothing in it aims at a number for this\. /);
@@ -264,9 +304,12 @@ describe("the marks against a real cut", () => {
   });
 
   it("a rule that leaves part of a value out is marked as setting part, with what it sets and leaves out; on a real cut it does leave it out", async () => {
+    expect(LENGTH_HELD_ELSEWHERE).toBe("Where it applies to a cut, its length is held to this where the cut is shaped, before its joins (lengthAim.ts); nothing is set here.");
+    expect(LENGTH_ONLY).toBe("the length of a post SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a brief, a reference or a voiceover, not on a cut made again from an earlier one, and not for a range that ends under three seconds)");
     expect(RULE_SETS_ONLY).toEqual({
       "captions.background": "the caption box on or off; its colour, opacity and shape are not set",
       "captions.placement": "the slot (top, middle or bottom); an exact position is not set",
+      "pacing.durationSec": "the length of a post SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a brief, a reference or a voiceover, not on a cut made again from an earlier one, and not for a range that ends under three seconds)",
     });
     for (const [path, part] of Object.entries(RULE_SETS_ONLY)) {
       expect(supportOfPath(path)).toMatchObject({ level: "set_by_rule", rule: { kind: "part", part }, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.` });

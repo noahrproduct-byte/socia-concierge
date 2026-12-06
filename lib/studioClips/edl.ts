@@ -222,6 +222,12 @@ export const edlDurationSec = (edl: Pick<Edl, "segments"> & Partial<Pick<Edl, "t
  * longer than `maxSec`, each new out-point snapped to a word or pause. Mutates
  * the segments; returns the new length.
  */
+/**
+ * The note a new cut carries about the brand's confirmed length (lib/editingKnowledge/lengthAim.ts lengthNote): it
+ * gives the length the cut ran when it was made, so it is dropped when the cut is saved after an edit (revalidateEdl).
+ */
+export const STYLE_LENGTH_NOTE = /^Your editing style says your videos run /;
+
 export function trimToMax(segments: EdlSegment[], byId: Map<string, ClipForEdl>, maxSec: number): number {
   let total = edlDurationSec({ segments });
   for (let i = segments.length - 1; i >= 0 && total > maxSec; i--) {
@@ -344,7 +350,8 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),
     cta: edited.cta, music: edited.music, caption: edited.caption,
-    notes: edited.notes.filter((n) => !/^This cut runs/.test(n)),
+    // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.
+    notes: edited.notes.filter((n) => !/^This cut runs/.test(n) && !STYLE_LENGTH_NOTE.test(n)),
   };
   const r = validateEdl(raw, clips);
   // Captions are derived from speech; an explicit "off" from the person is kept, and so is an explicit "on"

@@ -191,22 +191,36 @@ describe("the ends of what a measure can hold", () => {
 });
 
 describe("what a person is told the editor does with a range, before they set one", () => {
-  it("every thing a range can be set for says the same true thing: guidance for the editing model, no editor setting, no check", () => {
+  it("every thing a range can be set for but the video's length says the same true thing: guidance for the editing model, no editor setting, no check; the length says that on a post SOCIA suggests the editor also trims the cut toward it", () => {
     const things = rangeThings();
     expect(things).toHaveLength(MEASURES.length);
+    // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
+    expect(things.find((t) => t.path === "pacing.durationSec")!.effect).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it. For a post SOCIA suggests from your footage, SOCIA trims a cut that runs longer toward the top of the range, keeping its opening shot whole. For a video made from a brief, a reference or a voiceover, what is asked for that video comes first, and nothing is trimmed to meet the range. It is not done for a cut made again from an earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs.");
     for (const t of things) {
       expect(t.effect, t.path).toBe(rangeEffect(t.path, "form"));
-      expect(t.effect, t.path).toMatch(/no cut is checked against it\./);
-      expect(t.effect, t.path).toMatch(MEASURED_LEAVES[t.path] ? /Nothing in SOCIA's editor can aim at a number for it/ : /SOCIA's editor has no setting for it/);
       // Nothing promises a setting that is not planned, and nothing says the editor applies, sets or follows it.
       expect(t.effect, t.path).not.toMatch(/\byet\b|\bwill\b|applies it|sets it|follows it|supported/i);
       expect(t.effect, t.path).not.toMatch(/—|–|undefined|NaN/);
+      if (t.path === "pacing.durationSec") continue;
+      expect(t.effect, t.path).toMatch(/no cut is checked against it\./);
+      expect(t.effect, t.path).toMatch(MEASURED_LEAVES[t.path] ? /Nothing in SOCIA's editor can aim at a number for it/ : /SOCIA's editor has no setting for it/);
     }
     expect(rangeEffect("captions.style", "form")).toBe("");
   });
 
   it("the sentence fits where it is said: the form and a finding say when a cut reads it, a row leaves that to its standing line", () => {
-    for (const m of MEASURES) {
+    // The video's length, said where it is said: used, and also guidance (lib/editingKnowledge/lengthAim.ts).
+    const len = (["form", "finding", "row", "answered", "blocked"] as const).map((at) => rangeEffect("pacing.durationSec", at));
+    expect(len.map((s) => s.slice(0, s.indexOf(". ") + 1))).toEqual([
+      "A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "It is guidance for the editing model when SOCIA makes a new cut, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+    ]);
+    for (const s of len) expect(s.slice(s.indexOf(". ") + 2)).toBe(EDITOR_ACTS.length);
+    expect(len[2]).not.toMatch(/confirm/);
+    for (const m of MEASURES.filter((x) => x.path !== "pacing.durationSec")) {
       const [form, finding, row, answered, blocked] = (["form", "finding", "row", "answered", "blocked"] as const).map((at) => rangeEffect(m.path, at));
       // A finding the customer cannot say yes to: nothing about what saying yes would do.
       expect(blocked, m.path).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style\. /);
@@ -228,10 +242,13 @@ describe("what a person is told the editor does with a range, before they set on
   });
 
   it("length and every measure of pace say what the editor does to a cut whatever is set, and that a cut can come out outside the range (./editorLimits.test.ts shows the editor doing each thing)", () => {
-    expect(rangeEffect("pacing.durationSec", "form")).toBe(`${EFFECT.guidance("form")} ${EDITOR_ACTS.length}`);
+    expect(rangeEffect("pacing.durationSec", "form")).toBe(`${EFFECT.length("form")} ${EDITOR_ACTS.length}`);
+    expect(EFFECT.length("form")).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.");
     for (const path of ["pacing.openingShotSec", "pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"]) expect(rangeEffect(path, "finding"), path).toBe(`${EFFECT.guidance("finding")} ${EDITOR_ACTS.shots}`);
-    // Every measure of pace or length has such a sentence: none is left with the bare one.
-    for (const m of MEASURES.filter((x) => x.path.startsWith("pacing."))) expect(rangeEffect(m.path, "form"), m.path).toMatch(/Whatever the numbers are, .* So a cut can come out outside these numbers\.$/);
+    // Every measure of pace has such a sentence: none is left with the bare one. The length says what is done with
+    // the range, and that a cut can still end a little outside it.
+    for (const m of MEASURES.filter((x) => x.path.startsWith("pacing.") && x.path !== "pacing.durationSec")) expect(rangeEffect(m.path, "form"), m.path).toMatch(/Whatever the numbers are, .* So a cut can come out outside these numbers\.$/);
+    expect(rangeEffect("pacing.durationSec", "form")).toMatch(/ so a cut can end outside these numbers\. The cut says how long it runs\.$/);
     // The case the consolidated review found: 8 to 10 seconds for the first shot is kept, and the person is told
     // before they set it that a cut can come out outside it. No number is promised in its place.
     expect(rangeValue("pacing.openingShotSec", 8, 10).ok).toBe(true);

@@ -238,13 +238,24 @@ function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
 /** The Style tab's names for the caption edge (components/studio/ClipBuilder.tsx, Caption edge). */
 const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outline: "Outline", plain: "None" };
 /**
+ * How long the brand's videos run: the one path a rule acts on that is not a field of the cut's style. It is held
+ * where the cut is shaped, before its joins and checks (./lengthAim.ts, lib/studioClips/server.ts), not by
+ * personalizeEdl, which runs last and changes the look only. It is listed here so that everything that reads "which
+ * paths does a rule act on" (lib/editingDna/support.ts, the customer's support levels) says the truth about it.
+ */
+export const LENGTH_PATH = "pacing.durationSec";
+/** What the rule for the length does and leaves out: said after "a rule sets only this part: ". */
+export const LENGTH_ONLY = "the length of a post SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a brief, a reference or a voiceover, not on a cut made again from an earlier one, and not for a range that ends under three seconds)";
+export const LENGTH_HELD_ELSEWHERE = "Where it applies to a cut, its length is held to this where the cut is shaped, before its joins (lengthAim.ts); nothing is set here.";
+
+/**
  * The style paths a rule here can set on a cut, each with the capability it uses. A path that is not listed here or in
  * RULE_PATHS_READ_WITH is never read by a rule: a confirmed preference for it is skipped and reaches the model as
  * knowledge only.
  */
-export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability]));
+export const RULE_PATHS: Readonly<Record<string, CapabilityId>> = { ...Object.fromEntries(Object.entries(MAPPINGS).map(([path, m]) => [path, m.capability])), [LENGTH_PATH]: "cut_trim_reorder" };
 /** The paths whose rule sets only part of what a value there can say, with what it sets and leaves out (Mapping.only). */
-export const RULE_SETS_ONLY: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(MAPPINGS).flatMap(([path, m]) => (m.only ? [[path, m.only]] : [])));
+export const RULE_SETS_ONLY: Readonly<Record<string, string>> = { ...Object.fromEntries(Object.entries(MAPPINGS).flatMap(([path, m]) => (m.only ? [[path, m.only]] : []))), [LENGTH_PATH]: LENGTH_ONLY };
 /** A path read only as part of another path's rule: the outline chooses between the editor's two looks for "no text background". */
 export const RULE_PATHS_READ_WITH: Readonly<Record<string, string>> = { "typography.outline": "typography.background" };
 
@@ -304,6 +315,7 @@ export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { wor
       continue;
     }
     if (decidedByRejection(d)) { skipped.push({ path, reason: REJECTION_SETS_NOTHING, provenance: prov }); continue; }
+    if (path === LENGTH_PATH) { skipped.push({ path, reason: LENGTH_HELD_ELSEWHERE, provenance: prov }); continue; }
     const m = MAPPINGS[path];
     if (!m) {
       if (path !== "typography.outline") skipped.push({ path, reason: "No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block.", provenance: prov });

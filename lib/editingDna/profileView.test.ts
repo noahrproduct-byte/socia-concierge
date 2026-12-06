@@ -3,6 +3,7 @@ import { pref, stated, WS_A } from "@/lib/editingKnowledge/testFixtures";
 import { patternsByKind } from "./kindPatterns";
 import { DECISION_SOURCE } from "./answers";
 import { VIDEO_STATES, profileView } from "./profileView";
+import { supportFor } from "./support";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
 const NOW = "2026-12-02T15:00:00.000Z";
@@ -104,7 +105,11 @@ describe("what a person is shown of their brand's editing profile", () => {
     const v = profileView(profile(), rows, []);
     const length = v.patterns.all.find((p) => p.path === "pacing.durationSec")!;
     expect([length.status, length.seen, length.of, length.agreeing.length + length.differing.length]).toEqual(["observed", 5, 8, 8]);
-    expect(length.support).toMatchObject({ path: "pacing.durationSec", level: "not_recorded" });
+    // A rule holds a confirmed length (lib/editingKnowledge/lengthAim.ts), but only one the customer stated: a pattern
+    // is not, so it is not set by rule, and the mark says why.
+    expect(length.support).toMatchObject({ path: "pacing.durationSec", level: "editor_only", capability: "cut_trim_reorder" });
+    expect(length.support).toEqual(supportFor("pacing.durationSec", "pattern"));
+    expect("rule" in length.support).toBe(false);
     const pace = v.patterns.all.find((p) => p.path === "pacing.cutsPerMin")!;
     expect(pace.support).toMatchObject({ level: "editor_only", capability: "cut_trim_reorder" });
     // No pattern is marked as set on a cut: none is a preference.

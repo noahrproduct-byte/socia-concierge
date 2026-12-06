@@ -17,6 +17,8 @@ import { HOUSE_GENRE_IDS, HOUSE_PACING, applyHouseStyle, type HouseGenre } from 
 import { PACING, applyPacing } from "@/lib/studioClips/pacing";
 import { EDIT_STYLE_IDS } from "@/lib/studioClips/profiles";
 import { fillCut } from "@/lib/studioClips/reference";
+import { repairCut } from "@/lib/studioClips/cutCheck";
+import { EDL_DEFAULTS, edlDurationSec, validateEdl } from "@/lib/studioClips/edl";
 import { joinContinuous } from "@/lib/studioClips/teach";
 import type { Edl, EdlSegment } from "@/lib/studioClips/types";
 
@@ -108,6 +110,50 @@ describe("each thing a person is told the editor does, shown happening", () => {
     expect(len(out[0])).toBeLessThan(shotCapSec(undefined, true, true) + 0.7);
   });
 
+  // The length (EDITOR_ACTS.length): what the cut-making code does with a confirmed range (lib/studioClips/server.ts
+  // shaped and buildFromBrief, lib/editingKnowledge/lengthAim.ts), each step run here as it runs there.
+  it("length: a cut that runs longer is trimmed to the top of the range, from the end and never the opening shot", () => {
+    // Twelve shots of 4.5 s from twelve clips nobody speaks in: 54 s, held to 20 to 30 s as shaped does (the range
+    // as the validator's target).
+    const clips = Array.from({ length: 12 }, (_, i) => clip(`c${i}`, i, false, 8));
+    // The model's own target is 15 to 60 s, which the range takes the place of.
+    const raw = { targetSec: { min: 15, max: 60 }, segments: clips.map((c) => ({ clipId: c.id, in: 0, out: 4.5 })), text: [], enhance: [], cta: null, music: null, caption: "", notes: [] };
+    const { edl: held } = validateEdl(raw, clips, { fresh: true, targetSec: { min: 20, max: 30 } });
+    expect(total(validateEdl(raw, clips, { fresh: true }).edl.segments)).toBe(54);
+    expect(held.targetSec).toEqual({ min: 20, max: 30 });
+    expect(total(held.segments)).toBeLessThanOrEqual(30);
+    expect(total(held.segments)).toBeGreaterThan(29);
+    expect([held.segments[0].in, held.segments[0].out]).toEqual([0, 4.5]);
+    // The house style does not trim it again to the usual length for its kind (a food reel's is 7 to 14 s): the cut is
+    // shaped as one made from a brief.
+    expect(total(applyHouseStyle({ ...held, genre: "food_reel" } as Edl, clips, { briefed: true }).edl.segments)).toBe(total(held.segments));
+  });
+
+  it("length: the trim keeps the opening shot whole, so a range shorter than the opening shot and the shortest the others may be is not reached", () => {
+    // The same twelve shots held to 3 to 5 s: the opening shot alone is 4.5 s, and each of the other eleven can be no
+    // shorter than EDL_DEFAULTS.minSegmentSec. The trim goes toward the top and stops there.
+    const clips = Array.from({ length: 12 }, (_, i) => clip(`c${i}`, i, false, 8));
+    const raw = { targetSec: { min: 15, max: 60 }, segments: clips.map((c) => ({ clipId: c.id, in: 0, out: 4.5 })), text: [], enhance: [], cta: null, music: null, caption: "", notes: [] };
+    const { edl: held } = validateEdl(raw, clips, { fresh: true, targetSec: { min: 3, max: 5 } });
+    expect([held.segments[0].in, held.segments[0].out]).toEqual([0, 4.5]);
+    expect(held.segments).toHaveLength(12);
+    for (const s of held.segments.slice(1)) expect(Math.round((s.out - s.in) * 100) / 100).toBe(EDL_DEFAULTS.minSegmentSec);
+    expect(total(held.segments)).toBe(Math.round((4.5 + 11 * EDL_DEFAULTS.minSegmentSec) * 100) / 100);
+    expect(total(held.segments)).toBeGreaterThan(5);
+  });
+
+  it("length: a later step can let a sentence finish, so a cut can end outside the range", () => {
+    // A talking clip whose sentence ends at 31.4 s, in a cut trimmed to end at 30 s (the top of a 20 to 30 s range): the
+    // check that runs after shaping lets the sentence finish, and the cut ends past the range.
+    const words = Array.from({ length: 64 }, (_, i) => ({ text: i === 62 ? "done." : "word", startMs: i * 500, endMs: i * 500 + 500, confidence: 1 }));
+    const talk: ClipForEdl = { ...clip("a", 0, true, 40), words };
+    const cut = edl([{ ...seg("s1", "a", 30), role: "opener" }], { targetSec: { min: 20, max: 30 } });
+    const { edl: after, fixed } = repairCut(cut, [talk]);
+    expect(fixed).toEqual([expect.stringMatching(/runs to .* so its sentence isn't cut off$/)]);
+    expect(edlDurationSec(after)).toBeGreaterThan(30);
+    expect(edlDurationSec(after)).toBeLessThan(32);
+  });
+
   it("it trims a long cut to the usual length for its kind of video when the person gave no prompt, reference or voiceover, and not when they did", () => {
     for (const genre of HOUSE_GENRE_IDS) {
       // Ten shots of 30 seconds from ten clips: five minutes, longer than any kind's length.
@@ -127,9 +173,16 @@ describe("each thing a person is told the editor does, shown happening", () => {
 
   it("the sentences name those things, promise no number, and say what follows for the person", () => {
     expect(EDITOR_ACTS.shots).toBe("Whatever the numbers are, the editor then shapes the cut by rules of its own: it shortens shots that drag, joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut. So a cut can come out outside these numbers.");
-    expect(EDITOR_ACTS.length).toBe("Whatever the numbers are, the editor then shapes the cut by rules of its own: it can fill out a short cut with more of your footage, and trims a long one to the usual length for its kind of video when you gave no prompt, reference or voiceover. So a cut can come out outside these numbers.");
+    // The length names the things shown above: on a post SOCIA suggests, trimmed toward the top with the opening shot
+    // kept whole; a later step can change the length; when it is not done; that a shorter cut is not made longer; and
+    // that the cut says what it runs.
+    expect(EDITOR_ACTS.length).toBe("For a post SOCIA suggests from your footage, SOCIA trims a cut that runs longer toward the top of the range, keeping its opening shot whole. For a video made from a brief, a reference or a voiceover, what is asked for that video comes first, and nothing is trimmed to meet the range. It is not done for a cut made again from an earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs.");
+    expect(EDITOR_ACTS.shots).toMatch(/So a cut can come out outside these numbers\.$/);
+    expect(EDITOR_ACTS.length).toMatch(/so a cut can end outside these numbers\. The cut says how long it runs\.$/);
+    expect(EDITOR_ACTS.length).toMatch(/^For a post SOCIA suggests from your footage, /);
+    expect(EDITOR_ACTS.length).toContain("keeping its opening shot whole");
+    expect(EDITOR_ACTS.length).toContain("A shorter cut is not made longer");
     for (const said of Object.values(EDITOR_ACTS)) {
-      expect(said).toMatch(/So a cut can come out outside these numbers\.$/);
       // No number, no "at most", no "always" or "never", nothing about the editing style, no promise.
       expect(said).not.toMatch(/\d|at most|at least|always|never|editing style|\byet\b|\bwill\b|—|–|undefined|NaN/);
     }
