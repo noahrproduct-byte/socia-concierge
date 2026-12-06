@@ -13,7 +13,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
-import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
+import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
 import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
@@ -589,15 +589,15 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
                 {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")}
                   conflict={{
                     things,
-                    onKeep: (f) => { if (f.own) void change(`keep:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", keepMineBody(f.path, f.own!.id)), conflictSaved("keep", f.own, confirmed)); },
+                    onKeep: (f) => { if (f.own) void change(`keep:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", keepMineBody(f.path, f.own!.id, shownOf({ found: f.found, own: f.own! }))), conflictSaved("keep", f.own, confirmed)); },
                     // Replacing a preference of the customer's own is asked first, naming it (Noah, 2026-12-05: "Require explicit approval before replacing a customer-confirmed preference").
-                    onUse: (f) => { if (f.own) { const own = f.own; setAsking({ ask: adoptDiscoveredAsk(own, confirmed), key: "ask", run: () => change("ask", `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", adoptDiscoveredBody(f.path, own.id)), conflictSaved("use", own, confirmed)) }); } },
+                    onUse: (f) => { if (f.own) { const own = f.own; setAsking({ ask: adoptDiscoveredAsk(own, confirmed), key: "ask", run: () => change("ask", `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", adoptDiscoveredBody(f.path, own.id, shownOf({ found: f.found, own }))), conflictSaved("use", own, confirmed)) }); } },
                     onCustomize: (f, min, max) => {
                       const own = f.own;
                       if (!own) return Promise.resolve(false);
                       const thing = things.find((t) => t.path === f.path);
                       const numbers = `${min} to ${max}${thing?.unit ? ` ${thing.unit}` : ""}`;
-                      const run = () => change(`customize:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", customizeBody(f.path, own.id, min, max)), conflictSaved("customize", own, confirmed));
+                      const run = () => change(`customize:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", customizeBody(f.path, own.id, min, max, shownOf({ found: f.found, own }))), conflictSaved("customize", own, confirmed));
                       return new Promise<boolean>((resolve) => setAsking({ ask: customizeAsk(own, confirmed, numbers), key: `customize:${f.path}`, run: async () => { const saved = await run(); resolve(saved); return saved; }, cancel: () => resolve(false) }));
                     },
                   }}

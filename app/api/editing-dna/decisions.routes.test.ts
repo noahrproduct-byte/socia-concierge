@@ -150,21 +150,27 @@ describe("deciding about a pattern or adding a preference", () => {
   it("the three choices where a finding conflicts with the customer's own preference: each names that preference, as the screen sends it, and nothing else rides along", async () => {
     const THEIRS = "11111111-2222-4333-8444-555555555555";
     // The bodies are the ones the screen builds, so the screen and the route cannot name a choice differently.
-    const kept = await decide.POST(req("POST", keepMineBody("pacing.durationSec", THEIRS)));
-    expect([kept.status, keepMine.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS]]]);
-    const used = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS)));
-    expect([used.status, adoptDiscovered.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS]]]);
+    // With each goes what was on screen when the person chose: the two numbers found and the version of their preference.
+    const SHOWN = { found: { min: 15, max: 25 }, version: 3 };
+    const kept = await decide.POST(req("POST", keepMineBody("pacing.durationSec", THEIRS, SHOWN)));
+    expect([kept.status, keepMine.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS, SHOWN]]]);
+    const used = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS, SHOWN)));
+    expect([used.status, adoptDiscovered.mock.calls.map((c) => [c[0], c[1], c[2], c[3] instanceof Date, c[4]])]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS, true, SHOWN]]]);
     // "Use discovered style" is not the plain answer: the plain answer replaces nothing, and is still refused by its own rule where something stands in the way.
     expect(decidePattern).not.toHaveBeenCalled();
-    const own = await decide.POST(req("POST", customizeBody("pacing.durationSec", THEIRS, 18, 28)));
-    expect([own.status, customizeOver.mock.calls]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS, { min: 18, max: 28 }]]]);
+    const own = await decide.POST(req("POST", customizeBody("pacing.durationSec", THEIRS, 18, 28, SHOWN)));
+    expect([own.status, customizeOver.mock.calls.map((c) => [c[0], c[1], c[2], c[3], c[4] instanceof Date, c[5]])]).toEqual([200, [[STORE, "pacing.durationSec", THEIRS, { min: 18, max: 28 }, true, SHOWN]]]);
     expect((await own.json()).preference).toMatchObject({ id: ID, source: "Changed in My Editing Style" });
     // A refusal is the rule's own sentence.
     adoptDiscovered.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Your preferences have changed since this was shown. Load the page again and choose again." } as never);
-    const moved = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS)));
+    const moved = await decide.POST(req("POST", adoptDiscoveredBody("pacing.durationSec", THEIRS, SHOWN)));
     expect([moved.status, await moved.json()]).toEqual([400, { error: "Your preferences have changed since this was shown. Load the page again and choose again." }]);
     for (const m of writers) m.mockClear();
     for (const body of [
+      // A choice that does not say what was on screen is not a choice the screen sends, and is refused.
+      { confirm: "pacing.durationSec", replacing: THEIRS }, { keepMine: { path: "pacing.durationSec", preference: THEIRS } }, { customize: { path: "pacing.durationSec", replacing: THEIRS, min: 18, max: 28 } },
+      { confirm: "pacing.durationSec", replacing: THEIRS, shown: { found: { min: 15, max: 25 } } }, { confirm: "pacing.durationSec", replacing: THEIRS, shown: { found: { min: "15", max: 25 }, version: 3 } },
+      { confirm: "pacing.durationSec", replacing: THEIRS, shown: { found: { min: 15, max: 25 }, version: 0 } }, { keepMine: { path: "pacing.durationSec", preference: THEIRS, shown: { found: { min: 15, max: 25 }, version: 3, value: 1 } } },
       { confirm: "pacing.durationSec", replacing: "theirs" }, { confirm: "pacing.durationSec", replacing: THEIRS, value: { pacing: { durationSec: { min: 1, max: 2 } } } }, { confirm: "pacing.durationSec", replacing: [THEIRS] },
       { reject: "pacing.durationSec", replacing: THEIRS }, { confirm: "pacing.durationSec", replacing: THEIRS, workspaceId: "ws-2" },
       { keepMine: { path: "pacing.durationSec" } }, { keepMine: { path: "pacing.durationSec", preference: "theirs" } }, { keepMine: { path: "pacing.durationSec", preference: THEIRS, how: "customized" } }, { keepMine: "pacing.durationSec" },

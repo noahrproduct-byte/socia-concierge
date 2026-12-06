@@ -20,11 +20,13 @@ export const maxDuration = 30;
 //                                        things SOCIA measures; the value is
 //                                        built by the server (ownRange.ts)
 // and, where what SOCIA found conflicts with a preference of their own (each
-// names that preference by its id; an approval is for the one they were shown):
-//   { "keepMine": { path, preference } }                  theirs stays
-//   { "confirm": path, "replacing": id }                  what SOCIA found
+// names that preference by its id and says what was on screen: the version of
+// that preference and the two numbers found. The server refuses the choice if
+// either has changed, so an approval is for what the person was shown):
+//   { "keepMine": { path, preference, shown } }           theirs stays
+//   { "confirm": path, "replacing": id, "shown": ... }    what SOCIA found
 //                                                         takes its place
-//   { "customize": { path, replacing, min, max } }        their own numbers do
+//   { "customize": { path, replacing, min, max, shown } } their own numbers do
 // For the brand's owner and Admins on an account Personal Editing DNA is
 // switched on for (lib/editingDna/routeGate.ts). A confirmed or rejected value
 // is never taken from the request: it is worked out from the brand's videos at
@@ -33,11 +35,12 @@ export const maxDuration = 30;
 const MEMBER = "Only the workspace owner or an admin can change this brand's editing style.";
 const path = z.string().regex(/^[a-z]+\.[a-zA-Z]+$/).max(80);
 const id = z.string().uuid();
+const shown = z.object({ found: z.object({ min: z.number().finite(), max: z.number().finite() }).strict().nullable(), version: z.number().int().min(1) }).strict();
 const decision = z.union([
   z.object({ confirm: path }).strict(),
-  z.object({ confirm: path, replacing: id }).strict(),
-  z.object({ keepMine: z.object({ path, preference: id }).strict() }).strict(),
-  z.object({ customize: z.object({ path, replacing: id, min: z.unknown().optional(), max: z.unknown().optional() }).strict() }).strict(),
+  z.object({ confirm: path, replacing: id, shown }).strict(),
+  z.object({ keepMine: z.object({ path, preference: id, shown }).strict() }).strict(),
+  z.object({ customize: z.object({ path, replacing: id, min: z.unknown().optional(), max: z.unknown().optional(), shown }).strict() }).strict(),
   z.object({ reject: path }).strict(),
   z.object({ add: z.object({ category: z.enum(STYLE_CATEGORIES as [StyleCategory, ...StyleCategory[]]), name: z.string().trim().min(1).max(120), value: styleSpec }).strict() }).strict(),
   // The two numbers are checked by the rule itself, which answers a missing or odd one with a sentence for a person.
@@ -57,9 +60,9 @@ export async function POST(req: Request) {
   const parsed = decision.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: BAD }, { status: 400 });
   const d = parsed.data;
-  const done = "keepMine" in d ? await keepMine(who.store, d.keepMine.path, d.keepMine.preference)
-    : "customize" in d ? await customizeOver(who.store, d.customize.path, d.customize.replacing, { min: d.customize.min, max: d.customize.max })
-    : "confirm" in d && "replacing" in d ? await adoptDiscovered(who.store, d.confirm, d.replacing)
+  const done = "keepMine" in d ? await keepMine(who.store, d.keepMine.path, d.keepMine.preference, d.keepMine.shown)
+    : "customize" in d ? await customizeOver(who.store, d.customize.path, d.customize.replacing, { min: d.customize.min, max: d.customize.max }, new Date(), d.customize.shown)
+    : "confirm" in d && "replacing" in d ? await adoptDiscovered(who.store, d.confirm, d.replacing, new Date(), d.shown)
     : "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm")
     : "reject" in d ? await decidePattern(who.store, d.reject, "reject")
     : "addRange" in d ? await addRange(who.store, d.addRange)

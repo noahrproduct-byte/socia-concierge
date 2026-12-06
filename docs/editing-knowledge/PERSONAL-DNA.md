@@ -1523,8 +1523,8 @@ finding counts as waiting for the customer until they have chosen (`awaitsAnswer
 
 - **Keep my preference** (`keepMine`). No preference is written, changed or removed, and nothing a cut reads
   changes. What is written is one row saying the customer chose this for this finding as it stands
-  (`editing_dna_kept`: the path, their preference, what SOCIA had found). The screen then says "You chose to
-  keep your own preference" and stops counting the finding as waiting. The row holds only while that preference
+  (`editing_dna_kept`: the path, their preference, what SOCIA had found). The screen then says "This brand's
+  own preference ("...") was kept here. SOCIA asks again only if what it finds changes." and stops counting the finding as waiting. The row holds only while that preference
   is still the one in the way and the finding still has that value: if what SOCIA finds changes, or the
   customer's preference is another one, the question is asked again. No cut reads the row.
 - **Use discovered style** (`adoptDiscovered`). Asked first, in a dialog whose title names the preference that is
@@ -1533,9 +1533,13 @@ finding counts as waiting for the customer until they have chosen (`awaitsAnswer
   takes the place of their preference by the staging rule of part 13a (`inPlaceOf`, shared with a change of
   numbers): one a cut reads today is not touched, it is marked as replaced, stays in use until the editing style
   is confirmed, and comes back by itself if the new one is removed; one made on this page is removed, with its
-  history kept and the reason written there. The request names the preference by its id, and is refused if that
-  is no longer the one in the way ("Your preferences have changed since this was shown"): the approval is for
-  the preference the customer was shown, not for whichever stands there now.
+  history kept and the reason written there. The request names the preference by its id and says what was on screen when the customer chose: the
+  version of that preference and the two numbers SOCIA had found. It is refused if that preference is no longer
+  the one in the way or has changed since ("Your preferences have changed since this was shown"), or if what
+  SOCIA found is no longer those numbers ("What SOCIA found here has changed since this was shown"): the
+  approval is for what the customer was shown, not for whatever stands there now. (The consolidated review found
+  the id alone checked: more videos read between the screen and the click, and "Use discovered style" saved
+  numbers the customer had never seen.) The same goes for the other two choices.
 - **Customize** (`customizeOver`). The range form opens under the finding with SOCIA's two numbers filled in;
   the customer changes what they want changed and saves, and is asked the same way ("Replace "..." with 18 to 28
   seconds?"). Their numbers become a preference they wrote by hand (not an answer to the finding), in the place
@@ -1567,7 +1571,12 @@ written, nothing is changed.
   preferences in the way it could be said of one that says something else. It is asked of that very preference
   now (`own.agrees`).
 - Where two of the customer's preferences stand in the way, replacing the one shown is refused for the other.
-  The screen is told there is another (`own.also`), offers only "Keep my preference", and says what clears it.
+  The screen is told there is another (`own.also`) and says what clears it. Beside another stated value it
+  offers only "Keep my preference"; beside a rejection of what SOCIA found it offers "Customize" too.
+- An answer to a finding that gives way to a later answer (one answer to one finding) may itself stand in the
+  place of a preference a cut reads. That original stays set aside behind the answer that is kept. (The
+  consolidated review found its mark left naming the removed answer, so the original came back into use beside
+  the new one after the customer had approved replacing it.)
 - A preference limited to some kinds of video or platforms says so beside its value, and the question says that
   what takes its place is for every video of the brand.
 - With the lock taken away, two replacements of one preference made on this page could both go through: once
@@ -1599,7 +1608,8 @@ written, nothing is changed.
 says the same thing for some kinds of video), the older sentence is still shown. "Customize" makes one range, for
 the thing the finding is about; it cannot change the other things a preference says. The choice of "Keep my preference" is not written into the
 preference's own history (the preference is not touched); it is one row that is replaced by a later choice and
-removed with the preference. A kind's own finding cannot be answered at all yet, so it has no three-way choice
+removed when the preference is removed by the customer (where the preference goes because another takes its
+place, the row is left and no longer matches anything). A kind's own finding cannot be answered at all yet, so it has no three-way choice
 either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
 
 ## Looking at a video's frames: the text on screen (part 14, built and not switched on)

@@ -92,6 +92,8 @@ export type PatternView = ObservedPattern & {
    */
   own: {
     id: string;
+    /** The preference's version as it was read, sent back with a choice so the approval is for what was shown. */
+    version: number;
     name: string;
     blocksYes: boolean;
     blocksNo: boolean;
@@ -235,7 +237,7 @@ function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"
   const said = (l: (typeof lines)[number]) => `${l.label}: ${l.words}`;
   const other = inWay.find((x) => x.id !== theirs.id) ?? null;
   return {
-    id: theirs.id, name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no),
+    id: theirs.id, version: theirs.version, name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no),
     standing: theirs.kind === "rejected" ? "rejected" : "stated",
     lines: lines.map(said),
     rest: [...restInside(theirs.value, p), ...lines.filter((l) => l.path !== p.path).map(said)],

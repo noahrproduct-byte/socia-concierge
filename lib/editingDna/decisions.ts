@@ -30,7 +30,7 @@ import {
 import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
-import { RANGE_NOTES, changeableRange, rangeValue } from "./ownRange";
+import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
 import { patternsOf, type ObservedPattern } from "./patterns";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
@@ -84,6 +84,7 @@ export const STAGING_NOTES = {
 export const CONFLICT_NOTES = {
   none: "Nothing of your own stands in the way of this any more. Load the page again.",
   moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
+  foundMoved: "What SOCIA found here has changed since this was shown. Load the page again and choose again.",
 } as const;
 export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
 export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Style";
@@ -186,7 +187,14 @@ async function settle(ctx: BrandCtx, path: string, category: StyleCategory, writ
   const mine = answersAt(path, held.data);
   if (mine.length < 2) return { ok: true, data: written };
   const keep = answerFor(path, held.data)!;
-  for (const p of mine) if (p.id !== keep.id) await removePreference(ctx, p.id, SETTLED);
+  for (const p of mine) {
+    if (p.id === keep.id) continue;
+    // An earlier answer may itself stand in the place of a preference a cut reads (the customer chose "Use
+    // discovered style" once before). That original stays set aside behind the answer that is kept: without this
+    // its mark would name a removed preference, hold nothing, and the original would come back beside the new answer.
+    await repointReplaced(ctx, p.id, keep.id);
+    await removePreference(ctx, p.id, SETTLED);
+  }
   return { ok: true, data: keep };
 }
 
@@ -476,8 +484,20 @@ async function keepPreferenceHeld(ctx: BrandCtx, id: string): Promise<StoreResul
 // their own. Each of the three names that preference by its id, and is refused if it is no longer the one in the
 // way: an approval is for the preference the customer was shown, not for whichever stands there now.
 
-/** The finding and the customer's own preference that stands in its way, read together for one of the three choices. */
-async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string) {
+/**
+ * What the customer was looking at when they chose: the finding's two numbers (null where it is not a range) and
+ * the version of the preference of theirs that stood in the way. The screen sends it with each of the three
+ * choices, and the route requires it.
+ */
+export type Shown = { found: { min: number; max: number } | null; version: number };
+
+/**
+ * The finding and the customer's own preference that stands in its way, read together for one of the three choices.
+ * With `shown`, the choice is refused unless both are still what was shown: the same preference at the same
+ * version, and the same numbers found. An approval is for what the customer saw, not for what stands there now.
+ * (A caller that passes no `shown` is not passing on anybody's approval of something shown; the route always does.)
+ */
+async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string, shown?: Shown) {
   const found = await findingAt(ctx, path);
   if (!found.ok) return found;
   const stand = await standingPreferences(ctx);
@@ -490,6 +510,12 @@ async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string) {
   if (!inWay.length) return fail<never>("invalid", CONFLICT_NOTES.none);
   const theirs = inWay.find((p) => p.id === preferenceId);
   if (!theirs) return fail<never>("invalid", CONFLICT_NOTES.moved);
+  if (shown) {
+    if (theirs.version !== shown.version) return fail<never>("invalid", CONFLICT_NOTES.moved);
+    const now = rangeIn(found.data.value);
+    const sameFound = shown.found === null ? now === null : now !== null && now.min === shown.found.min && now.max === shown.found.max;
+    if (!sameFound) return fail<never>("invalid", CONFLICT_NOTES.foundMoved);
+  }
   return { ok: true as const, data: { pattern: found.data, theirs, held, earlier, category, stale: stand.data.stale.get(theirs.id) } };
 }
 
@@ -497,9 +523,9 @@ async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string) {
  * Keep my preference: nothing about the brand's preferences changes. What is written is that the customer chose
  * this, for this finding as it stands now, so the screen stops asking; if the finding later changes, it asks again.
  */
-async function keepMineHeld(ctx: BrandCtx, path: string, preferenceId: string): Promise<StoreResult<Preference>> {
+async function keepMineHeld(ctx: BrandCtx, path: string, preferenceId: string, shown?: Shown): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
-  const c = await conflictAt(ctx, path, preferenceId);
+  const c = await conflictAt(ctx, path, preferenceId, shown);
   if (!c.ok) return c;
   const kept = await recordKept(ctx, { path, preferenceId, found: c.data.pattern.value, how: "kept" });
   return kept.ok ? { ok: true, data: c.data.theirs } : kept;
@@ -511,9 +537,9 @@ async function keepMineHeld(ctx: BrandCtx, path: string, preferenceId: string): 
  * where it was made on the screen). The customer approved replacing that very preference: the request names it.
  * Refused where another preference of theirs would still contradict the answer; that one is named.
  */
-async function adoptDiscoveredHeld(ctx: BrandCtx, path: string, replacing: string, now = new Date()): Promise<StoreResult<Preference>> {
+async function adoptDiscoveredHeld(ctx: BrandCtx, path: string, replacing: string, now = new Date(), shown?: Shown): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
-  const c = await conflictAt(ctx, path, replacing);
+  const c = await conflictAt(ctx, path, replacing, shown);
   if (!c.ok) return c;
   const { pattern, theirs, held, earlier, category, stale } = c.data;
   const decided = answerOf(pattern, "confirm", now);
@@ -532,11 +558,11 @@ async function adoptDiscoveredHeld(ctx: BrandCtx, path: string, replacing: strin
  * place of the preference of theirs that stood in the way (inPlaceOf). It is a preference they wrote by hand, not
  * an answer to the finding. The choice is recorded so the screen stops asking while the finding stays as it is.
  */
-async function customizeOverHeld(ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> {
+async function customizeOverHeld(ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date(), shown?: Shown): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   const r = rangeValue(path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);
-  const c = await conflictAt(ctx, path, replacing);
+  const c = await conflictAt(ctx, path, replacing, shown);
   if (!c.ok) return c;
   const { pattern, theirs, held, stale } = c.data;
   const other = collidesWith({ kind: "explicit", value: r.value }, held, theirs.id);
@@ -584,8 +610,8 @@ export const resetPreference = (ctx: BrandCtx, id: string, opts: { applyNow?: bo
 /** The customer keeps a preference they had set aside (keepPreferenceHeld). */
 export const keepPreference = (ctx: BrandCtx, id: string): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepPreferenceHeld(ctx, id));
 /** Keep my preference, where a finding conflicts with it (keepMineHeld). */
-export const keepMine = (ctx: BrandCtx, path: string, preferenceId: string): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepMineHeld(ctx, path, preferenceId));
+export const keepMine = (ctx: BrandCtx, path: string, preferenceId: string, shown?: Shown): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => keepMineHeld(ctx, path, preferenceId, shown));
 /** Use discovered style in the place of the customer's own preference, which the request names (adoptDiscoveredHeld). */
-export const adoptDiscovered = (ctx: BrandCtx, path: string, replacing: string, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => adoptDiscoveredHeld(ctx, path, replacing, now));
+export const adoptDiscovered = (ctx: BrandCtx, path: string, replacing: string, now = new Date(), shown?: Shown): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => adoptDiscoveredHeld(ctx, path, replacing, now, shown));
 /** Customize: the customer's own numbers in the place of their preference, which the request names (customizeOverHeld). */
-export const customizeOver = (ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => customizeOverHeld(ctx, path, replacing, input, now));
+export const customizeOver = (ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date(), shown?: Shown): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => customizeOverHeld(ctx, path, replacing, input, now, shown));

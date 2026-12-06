@@ -27,7 +27,7 @@ let db: Db;
 let svc: any;
 const NOW = new Date("2026-12-05T18:00:00.000Z");
 const O = U.B;
-const W = { KEEP: "dddddddd-1111-4000-8000-0000000000a1", USE: "dddddddd-1111-4000-8000-0000000000a2", OWN: "dddddddd-1111-4000-8000-0000000000a3", ELSE: "dddddddd-1111-4000-8000-0000000000a4" };
+const W = { KEEP: "dddddddd-1111-4000-8000-0000000000a1", USE: "dddddddd-1111-4000-8000-0000000000a2", OWN: "dddddddd-1111-4000-8000-0000000000a3", ELSE: "dddddddd-1111-4000-8000-0000000000a4", BACK: "dddddddd-1111-4000-8000-0000000000b1", SHOWN: "dddddddd-1111-4000-8000-0000000000b2" };
 const brand = (ws: string, owner: string = O, viewer: string | undefined = owner): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
 let n = 0;
 /** A video of the brand's own, read whole: `secs` long with a cut every `every` seconds. */
@@ -83,7 +83,7 @@ describe("a finding that conflicts with the customer's own preference is shown w
     const mine = await made(await fromEditor(b, "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
     const f = await finding(b);
     expect(f.value).toEqual(LENGTH);
-    expect(f.own).toEqual({ id: mine.id, name: "TEST videos of about a minute", blocksYes: true, blocksNo: false, standing: "stated", lines: ["Video length: 50 to 70 seconds"], rest: [], scope: "", agrees: false, also: null, outside: true });
+    expect(f.own).toEqual({ id: mine.id, version: mine.version, name: "TEST videos of about a minute", blocksYes: true, blocksNo: false, standing: "stated", lines: ["Video length: 50 to 70 seconds"], rest: [], scope: "", agrees: false, also: null, outside: true });
     expect([f.found, f.kept, inConflict(f), awaitsAnswer(f)]).toEqual([{ min: 15, max: 25 }, null, true, true]);
     // The plain answer is still refused, as before: nothing is replaced without the customer naming what is replaced.
     expect(await decidePattern(b, "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes("TEST videos of about a minute") });
@@ -465,5 +465,66 @@ describe("what the first review found, each held by a test", () => {
     await made(await confirmProfile(b(), NOW));
     expect(decided((await cut(W6)).k)["pacing.durationSec"]).toEqual([{ min: 15, max: 25 }, 0]);
     await clearConfirmation(b());
+  });
+});
+
+describe("the consolidated review's two findings", () => {
+  it("a preference the customer replaced stays replaced when the answer that took its place gives way to a later answer", async () => {
+    const b = brand(W.BACK);
+    // Theirs, from the editor: a cut reads it today.
+    const theirs = await made(await fromEditor(b, "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
+    // "Use discovered style": what SOCIA found takes its place, and theirs is marked as replaced by that answer.
+    const first = await made(await adoptDiscovered(b, "pacing.durationSec", theirs.id, NOW));
+    expect((await made(await listSetAside(b))).filter((m) => m.preferenceId === theirs.id)).toMatchObject([{ reason: "replaced", replacedBy: first.id }]);
+    // They then say it is not their style after all (the answer is changed in place), set numbers of their own on
+    // the page, and choose "Use discovered style" over those. The earlier answer gives way to the new one.
+    await made(await decidePattern(b, "pacing.durationSec", "reject", NOW));
+    const own = await made(await addRange(b, { path: "pacing.durationSec", min: 30, max: 40 }, NOW));
+    const second = await made(await adoptDiscovered(b, "pacing.durationSec", own.id, NOW));
+    expect(second.id).not.toBe(first.id);
+    // The review found the original's mark left naming the removed answer, so it held nothing and the original
+    // came back into use beside the new one. It names the answer that stands now.
+    expect((await made(await listSetAside(b))).filter((m) => m.preferenceId === theirs.id)).toMatchObject([{ reason: "replaced", replacedBy: second.id }]);
+    const kept = (await made(await listPreferences(b))).filter((p) => p.category === "pacing" && p.status === "active").map((p) => p.id).sort();
+    expect(kept).toEqual([theirs.id, second.id].sort());
+    await made(await confirmProfile(b, NOW));
+    // One value for the length on a cut, and nothing it had to beat: the replaced original is not read.
+    expect(decided((await cut(W.BACK)).k)["pacing.durationSec"]).toEqual([{ min: 15, max: 25 }, 0]);
+  });
+
+  it("a choice is for what was on screen: it is refused when what SOCIA found, or the preference in the way, has changed since", async () => {
+    const b = brand(W.SHOWN);
+    const mine = await made(await addRange(b, { path: "pacing.durationSec", min: 50, max: 70 }, NOW));
+    const f = await finding(b);
+    const shown = { found: f.found, version: f.own!.version };
+    expect(shown).toEqual({ found: { min: 15, max: 25 }, version: mine.version });
+    const state = async () => JSON.stringify([(await made(await listPreferences(b))).map((p) => [p.id, p.status, p.version, p.value]), await made(await listSetAside(b)), await made(await listKept(b))]);
+    const before = await state();
+    // Another number for the preference than the one shown: all three are refused, and nothing changes.
+    const stale = { ...shown, version: shown.version + 1 };
+    for (const r of [await keepMine(b, "pacing.durationSec", mine.id, stale), await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, stale), await customizeOver(b, "pacing.durationSec", mine.id, { min: 18, max: 28 }, NOW, stale)])
+      expect(r).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    // Other numbers found than the ones shown (the review: more videos were read, and "Use discovered style"
+    // saved 30 to 50, which the customer had never seen).
+    for (const found of [{ min: 30, max: 50 }, { min: 15, max: 25.01 }, null]) {
+      const other = { ...shown, found };
+      for (const r of [await keepMine(b, "pacing.durationSec", mine.id, other), await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, other), await customizeOver(b, "pacing.durationSec", mine.id, { min: 18, max: 28 }, NOW, other)])
+        expect(r, JSON.stringify(found)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.foundMoved });
+    }
+    expect(await state()).toBe(before);
+    // The finding really changes: longer videos are read, and what is found is no longer what was shown.
+    const added = [];
+    for (let i = 0; i < 20; i++) added.push(await read(b, 44 + (i % 3), 2));
+    const now = await finding(b);
+    // Twenty of twenty-five videos now run about 45 seconds: a usual length is still found, and it is another one.
+    expect([now.usual, now.found?.min !== shown.found!.min, inConflict(now)]).toEqual([true, true, true]);
+    for (const r of [await keepMine(b, "pacing.durationSec", mine.id, shown), await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, shown), await customizeOver(b, "pacing.durationSec", mine.id, { min: 18, max: 28 }, NOW, shown)])
+      expect(r).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.foundMoved });
+    expect(await state()).toBe(before);
+    for (const v of added) await made(await setVideoExcluded(b, v.id, true));
+    // Back to what was shown: the same choice, with what was shown, goes through.
+    expect((await finding(b)).found).toEqual(shown.found);
+    const used = await made(await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, shown));
+    expect(used.value).toEqual(LENGTH);
   });
 });

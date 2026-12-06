@@ -77,9 +77,12 @@ export const changeRangeBody = (min: number, max: number, now = false) => ({ ran
  * (POST /api/editing-dna/preferences; lib/editingDna/decisions.ts). Each names that preference by its id: the
  * approval is for the one the person was shown.
  */
-export const keepMineBody = (path: string, preference: string) => ({ keepMine: { path, preference } });
-export const adoptDiscoveredBody = (path: string, replacing: string) => ({ confirm: path, replacing });
-export const customizeBody = (path: string, replacing: string, min: number, max: number) => ({ customize: { path, replacing, min, max } });
+/** What the person was looking at when they chose (lib/editingDna/decisions.ts Shown): sent with each of the three. */
+export type ShownBody = { found: { min: number; max: number } | null; version: number };
+export const shownOf = (f: { found: { min: number; max: number } | null; own: { version: number } }): ShownBody => ({ found: f.found ? { min: f.found.min, max: f.found.max } : null, version: f.own.version });
+export const keepMineBody = (path: string, preference: string, shown: ShownBody) => ({ keepMine: { path, preference, shown } });
+export const adoptDiscoveredBody = (path: string, replacing: string, shown: ShownBody) => ({ confirm: path, replacing, shown });
+export const customizeBody = (path: string, replacing: string, min: number, max: number, shown: ShownBody) => ({ customize: { path, replacing, min, max, shown } });
 /** What the screen sends with a removal to do it now (DELETE .../<id>), and to keep a preference it had set aside (PATCH .../<id>). */
 export const removeNowBody = () => ({ now: true });
 export const keepBody = () => ({ keep: true });

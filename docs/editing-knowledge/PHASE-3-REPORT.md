@@ -416,6 +416,7 @@ Not done: a security review by a person; any check on production.
     and when, for as long as the cut exists, with no person named;
   - for what is staged and chosen on the My editing style screen (`editing-dna-staging.sql`): which of the brand's preferences is set aside until the profile is confirmed and which choice was made where a finding and a preference conflict, each with the person who did it;
   - before `EDITING_DNA_LOOK` is set anywhere, for a look at a video's frames (`video-observations.sql`): that stills of the customer's own videos are sent to the model provider, and that what the model said about how the text on screen is styled (none of its words) is kept for that customer, shared by their brands, for as long as the video is in one of their editing profiles.
+- Known and left for the next slice (consolidated review, 2026-12-05): the decision lock's 30 seconds equals the decision routes' own time limit, with no margin, and compares the server's clock with the database's; a "kept" choice's row is not cleared when its preference is replaced by another (it no longer matches anything); the reader's version number was not raised when it began to refuse two more kinds of file (no stored reading exists yet); the settings page and the editing-style routes load the model client's module though they never call it.
 - Phase 2's own live acceptance is still deferred, and Phase 3 stands on it.
 
 ## 26. Recommendations
