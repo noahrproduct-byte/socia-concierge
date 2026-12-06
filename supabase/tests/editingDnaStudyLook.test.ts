@@ -20,7 +20,8 @@ import { JOB, pickUpRuns, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
 import { STUDY_LOOK, STUDY_LOOK_NOTES, studyKey, studyLook, studyLookOn, type StudyLookDeps } from "@/lib/editingDna/studyLook";
 import { estimateLook } from "@/lib/videoObservations/cost";
-import { LOOK } from "@/lib/videoObservations/look";
+import { OBSERVATION_KINDS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { lookBudget } from "@/lib/videoObservations/look";
 import { fileKey } from "@/lib/videoObservations/keys";
 import type { TakenFrame } from "@/lib/videoObservations/look";
 import { TYPOGRAPHY_NOTES } from "@/lib/videoObservations/typography";
@@ -70,9 +71,23 @@ const reader = (o: { measurements?: FileReading["measurements"]; during?: (url: 
   };
   return { read, calls };
 };
-/** The look's dependencies: switched on, with time and budget, and a model that answers with one caption. */
+const ALL = [...OBSERVATION_KINDS];
+/** The kinds a prompt asks about, by the keys it names. */
+const kindsIn = (prompt: string) => ALL.filter((k) => prompt.includes(`"${k}":`));
+/** A made-up answer with a part for each kind the words ask about, describing each frame that was sent. */
+const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
+  const each = frames.map((_, i) => i);
+  const whole: Record<ObservationKind, unknown> = {
+    typography: { hasText: true, elements: [caption] },
+    composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
+    techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },
+    color: { palette: ["#c8a064"], temperature: "warm", saturation: "natural", contrast: "medium", brightness: "medium", grade: "none_apparent", consistent: "yes", confidence: "medium" },
+  };
+  return Object.fromEntries(kindsIn(prompt).map((k) => [k, whole[k]]));
+};
+/** The look's dependencies: switched on, with time and budget, and a model that answers about every kind it is asked about. */
 const looking = (over: Partial<StudyLookDeps> = {}) => {
-  const ask = vi.fn(async (_prompt: string, _frames: TakenFrame[]) => ({ answer: { hasText: true, elements: [caption] } as unknown, model: MODEL, usage: USAGE as { input_tokens: number; output_tokens: number } | null }));
+  const ask = vi.fn(async (prompt: string, frames: TakenFrame[], _opts?: { maxOutputTokens?: number }) => ({ answer: answerFor(prompt, frames), model: MODEL, usage: USAGE as { input_tokens: number; output_tokens: number } | null }));
   const askWithin = vi.fn((_ms: number) => ask);
   const addSpend = vi.fn(async (_micros: number) => undefined);
   const d: StudyLookDeps = { svc, on: () => true, askWithin, model: MODEL, spent: async () => false, addSpend, leftMs: () => 200_000, now: () => at(0), ...over };
@@ -88,7 +103,16 @@ const slice = async (b: BrandCtx, n: number, prefix: string, r: ReturnType<typeo
   if (!s.data.ran) throw new Error(`did not run: ${s.data.reason}`);
   return s.data;
 };
-const rows = async (like: string) => (await db.query<{ video_key: string; status: string; cost_micros: string; owner_id: string | null }>(`select video_key, status, cost_micros, owner_id from public.video_observations where video_key like $1 order by video_key`, [like])).rows;
+/** What is on record for each video whose key matches: its kinds together (their states, and what they cost in all). */
+const rows = async (like: string) => {
+  const all = (await db.query<{ video_key: string; kind: string; status: string; cost_micros: string; owner_id: string | null }>(`select video_key, kind, status, cost_micros, owner_id from public.video_observations where video_key like $1 order by video_key, kind`, [like])).rows;
+  const keys = Array.from(new Set(all.map((x) => x.video_key)));
+  return keys.map((video_key) => {
+    const mine = all.filter((x) => x.video_key === video_key);
+    const states = Array.from(new Set(mine.map((x) => x.status)));
+    return { video_key, kinds: mine.map((x) => x.kind), status: states.length === 1 ? states[0] : states.sort().join("+"), cost_micros: String(mine.reduce((n, x) => n + Number(x.cost_micros), 0)), owner_id: mine[0].owner_id };
+  });
+};
 const runCost = async (b: BrandCtx) => { const p = await getProfile(b); if (!p.ok || !p.data) throw new Error("no profile"); return p.data.progress?.cost ?? p.data.cost ?? {}; };
 const readStatuses = async (b: BrandCtx) => { const v = await listVideos(b); if (!v.ok) throw new Error(v.error); return v.data.map((x) => x.analysisStatus).sort(); };
 
@@ -138,7 +162,7 @@ describe("the setting", () => {
     expect([product.ask.mock.calls.length, product.add.mock.calls.length]).toEqual([0, 0]);
     // Under it: the model is asked once, with a time limit, and what it cost goes on the day's total.
     product.spent.mockResolvedValue(false);
-    product.ask.mockResolvedValue({ answer: { hasText: true, elements: [caption] }, model: MODEL, usage: USAGE });
+    product.ask.mockImplementation(async (prompt: string, frames: TakenFrame[]) => ({ answer: answerFor(prompt, frames), model: MODEL, usage: USAGE }));
     product.add.mockResolvedValue(undefined);
     expect(await look.choose(video, { measurements: MEASURED, fingerprint })).toEqual(PLAN);
     expect(await look.see(video, reading)).toEqual({ status: "seen", costUsd: PAID / 1e6 });
@@ -151,7 +175,7 @@ describe("the setting", () => {
     // The model the estimate is priced at is the one that comes with the call: a video that is over the ceiling
     // on the larger model and under it on the faster one is refused or taken by which of them the call asks.
     const busy = { ...MEASURED, durationSec: 60, cutTimes: Array.from({ length: 59 }, (_, i) => i + 1), cuts: 59 };
-    const at16 = (model: string) => estimateLook({ frames: 16, model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd;
+    const at16 = (model: string) => estimateLook({ frames: 16, model, ...lookBudget(["typography"]) }).usd;
     expect([at16("claude-sonnet-5-5") <= STUDY_LOOK.maxUsdPerVideo, at16("claude-opus-5-5") <= STUDY_LOOK.maxUsdPerVideo]).toEqual([true, false]);
     product.model = "claude-opus-5-5";
     expect(await runDeps(svc).look!({ leftMs: () => 40_000 })!.choose(video, { measurements: busy, fingerprint: fingerprintOf(FILE("TEST-wired4")) })).toEqual([]);
@@ -187,9 +211,10 @@ describe("a study that looks", () => {
     // The moments are the frame plan's for those measurements.
     expect(PLAN.length).toBeGreaterThanOrEqual(3);
     expect(r.calls.map((c) => c.times)).toEqual([PLAN, PLAN, PLAN]);
-    // One call of the model for each video, with that video's stills, and nothing more.
+    // One call of the model for each video, with that video's stills, about all four kinds at once, and nothing more.
     expect(L.ask).toHaveBeenCalledTimes(3);
-    for (const call of L.ask.mock.calls) expect(call[1].map((f) => f.atSec)).toEqual(PLAN);
+    for (const call of L.ask.mock.calls) expect([call[1].map((f) => f.atSec), kindsIn(call[0]), call[2]?.maxOutputTokens]).toEqual([PLAN, ALL, lookBudget(ALL).outputTokens]);
+    expect((await rows(`file:${U.B}:%`)).map((x) => x.kinds)).toEqual([[...ALL].sort(), [...ALL].sort(), [...ALL].sort()]);
     // What was seen is kept once, under the customer and the file, with what it really cost.
     const kept = await rows(`file:${U.B}:%`);
     expect(kept.map((x) => [x.video_key, x.status, Number(x.cost_micros), x.owner_id])).toEqual(media(3, "TEST-a").map((m) => [fileKey(U.B, fingerprintOf(m.media_url)), "ok", PAID, U.B]).sort());
@@ -353,10 +378,10 @@ describe("a look that goes wrong is that look's failure and nothing else's", () 
     const L = looking({ askWithin: () => async () => { throw new Error("TEST the call was stopped at its time limit"); } });
     const s = await slice(b, 2, "TEST-fail", reader(), studyLook(L.d));
     expect([s.read, s.status, await readStatuses(b)]).toEqual([2, "completed", ["completed", "completed"]]);
-    const said = "look at ID failed: The model could not be asked: TEST the call was stopped at its time limit (what the call cost is not known; the estimate was counted toward the day's total)";
+    const said = "look at ID failed: typography, composition, techniques, color: The model could not be asked: TEST the call was stopped at its time limit (what the call cost is not known; the estimate was counted toward the day's total)";
     expect(s.trouble?.map((t) => t.replace(/look at [0-9a-f-]{36}/, "look at ID"))).toEqual([said, said]);
     // The estimate for the stills that were sent, on the day's total only: the ceiling errs on the side of stopping.
-    const estimate = Math.round(estimateLook({ frames: PLAN.length, model: MODEL, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd * 1e6);
+    const estimate = Math.round(estimateLook({ frames: PLAN.length, model: MODEL, ...lookBudget(ALL) }).usd * 1e6);
     expect(estimate).toBeGreaterThan(PAID);
     expect(L.addSpend.mock.calls.map((c) => c[0])).toEqual([estimate, estimate]);
     // Nothing measured: the run has no money on it and the video's row says the try failed at no known cost.
@@ -370,7 +395,7 @@ describe("a look that goes wrong is that look's failure and nothing else's", () 
     let calls = 0;
     const L = looking({ leftMs: () => (calls++ < 2 ? 200_000 : STUDY_LOOK.minAskMs + STUDY_LOOK.afterMs - 1) });
     const s = await slice(b, 1, "TEST-notime", reader(), studyLook(L.d));
-    expect(s.trouble?.[0]).toContain(`failed: The model could not be asked: ${STUDY_LOOK_NOTES.noTimeToAsk}`);
+    expect(s.trouble?.[0]).toContain(`failed: typography, composition, techniques, color: The model could not be asked: ${STUDY_LOOK_NOTES.noTimeToAsk}`);
     expect(s.trouble?.[0]).not.toContain("not known");
     expect([L.askWithin.mock.calls.length, L.ask.mock.calls.length, L.addSpend.mock.calls.length, s.read]).toEqual([0, 0, 0, 1]);
     expect(STUDY_LOOK.minAskMs).toBe(10_000);
@@ -419,7 +444,8 @@ describe("a look that goes wrong is that look's failure and nothing else's", () 
     const L = looking({ model: "claude-opus-5-5" });
     const taken = planFrames(busy).frames.map((f) => still(f.atSec));
     const r = await studyLook(L.d).see({ userId: U.B } as never, { status: "completed", fingerprint: "c".repeat(64), had: { footage: true, audio: true }, measurements: busy, limitations: [], cost: {}, stills: { asked: taken.length, taken } });
-    expect(r).toEqual({ status: "over_budget" });
+    // Nothing fits under the ceiling on the larger model at sixteen frames, so nothing is open to look at.
+    expect(r).toEqual({ status: "nothing_open" });
     expect([L.ask.mock.calls.length, L.addSpend.mock.calls.length, (await rows(`file:${U.B}:${"c".repeat(64)}`)).length]).toEqual([0, 0, 0]);
   });
 
@@ -427,7 +453,7 @@ describe("a look that goes wrong is that look's failure and nothing else's", () 
     const b = await started(U.B, 1, "TEST-odd");
     const L = looking({ askWithin: () => async () => ({ answer: "the captions are bold", model: MODEL, usage: USAGE }) });
     const s = await slice(b, 1, "TEST-odd", reader(), studyLook(L.d));
-    expect(s.trouble?.[0]).toContain(`failed: ${TYPOGRAPHY_NOTES.unreadable}`);
+    expect(s.trouble?.[0]).toContain(`failed: typography, composition, techniques, color: ${TYPOGRAPHY_NOTES.unreadable}`);
     expect(L.addSpend.mock.calls.map((c) => c[0])).toEqual([PAID]);
     expect(await runCost(b)).toEqual({ seconds: 1.5, bytes: 1000, vision: PAID / 1e6 });
     expect((await rows(`file:${U.B}:${fingerprintOf(FILE("TEST-odd00"))}`)).map((x) => [x.status, Number(x.cost_micros)])).toEqual([["failed", PAID]]);

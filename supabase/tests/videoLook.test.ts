@@ -10,7 +10,9 @@ import { pgClient } from "./pgClient";
 import { seed } from "./seed";
 import { claudeMicros } from "@/lib/aiSpend";
 import { igKey } from "@/lib/videoObservations/keys";
-import { LOOK, LOOK_NOTES, lookAtTypography, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
+import { LOOK, LOOK_NOTES, LOOK_VERSION, lookAtTypography, lookAtVideo, lookBudget, lookPrompt, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
+import { OBSERVATION_KINDS, OBSERVATION_LIMITS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { VISUAL_NOTES } from "@/lib/videoObservations/visual";
 import { estimateLook, estimateStudy } from "@/lib/videoObservations/cost";
 import { OBSERVATION_GONE, readObservation } from "@/lib/videoObservations/store";
 import { TYPOGRAPHY_NOTES, typographyPrompt } from "@/lib/videoObservations/typography";
@@ -213,5 +215,143 @@ describe("what comes back from the model is held to what was sent", () => {
     const r = await look(d, k);
     expect(r).toEqual({ status: "failed", error: OBSERVATION_GONE, costMicros: claudeMicros(MODEL, USAGE) });
     expect(JSON.stringify(r)).not.toMatch(/took this video over/);
+  });
+});
+
+describe("one look for every kind a video still needs", () => {
+  const ALL = [...OBSERVATION_KINDS];
+  const later = (min: number) => new Date(T0.getTime() + min * 60_000);
+  /** A made-up answer with a part for each kind asked for, describing each frame that was sent. */
+  const parts = (frames: TakenFrame[], kinds: readonly ObservationKind[], over: Partial<Record<ObservationKind, unknown>> = {}) => {
+    const each = frames.map((_, i) => i);
+    const whole: Record<ObservationKind, unknown> = {
+      typography: { hasText: true, elements: [{ ...caption, frames: [0] }] },
+      composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
+      techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },
+      color: { palette: ["#c8a064"], temperature: "warm", saturation: "natural", contrast: "medium", brightness: "medium", grade: "none_apparent", consistent: "yes", confidence: "medium" },
+    };
+    return Object.fromEntries(kinds.map((k) => [k, k in over ? over[k] : whole[k]]));
+  };
+  /** A model that answers about whichever kinds the words ask for, and remembers what it was asked. */
+  const model = (over: Partial<Record<ObservationKind, unknown>> = {}, usage: typeof USAGE = USAGE) => {
+    const calls: { kinds: ObservationKind[]; maxOutputTokens: number | undefined; frames: number }[] = [];
+    const ask: LookDeps["ask"] = async (prompt, frames, opts) => {
+      const kinds = ALL.filter((k) => prompt.includes(`"${k}":`));
+      calls.push({ kinds, maxOutputTokens: opts?.maxOutputTokens, frames: frames.length });
+      return { answer: parts(frames, kinds, over), model: MODEL, usage };
+    };
+    return { ask, calls };
+  };
+  const rows = async (key: string) => (await db.query<{ kind: string; version: number; status: string; cost_micros: string; attempts: number }>(`select kind, version, status, cost_micros, attempts from public.video_observations where video_key = $1 order by kind`, [key])).rows.map((r) => ({ ...r, cost_micros: Number(r.cost_micros) }));
+  const every = (d: LookDeps, key: string, over: object = {}) => lookAtVideo(d, { key, measurements: VIDEO, textChanges: [], maxUsd: 0.2, kinds: ALL, ...over });
+
+  it("asks once about all four, keeps each as its own row at its own version, and the rows' costs add up to what the call cost", async () => {
+    const k = igKey("TESTmany0001")!;
+    // A cost that does not divide by four, so the split has something left over to place.
+    const ODD = { input_tokens: 7001, output_tokens: 400 };
+    const m = model({}, ODD);
+    const r = await every({ ...deps().d, ask: m.ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    expect(m.calls).toEqual([{ kinds: ALL, maxOutputTokens: lookBudget(ALL).outputTokens, frames: r.frames.length }]);
+    expect(Object.fromEntries(Object.entries(r.kinds).map(([kind, v]) => [kind, v.status]))).toEqual({ typography: "seen", composition: "seen", techniques: "seen", color: "seen" });
+    const total = claudeMicros(MODEL, ODD);
+    expect([r.asked, r.costMicros, total % 4 !== 0]).toEqual([ALL, total, true]);
+    const kept = await rows(k);
+    expect(kept.map((x) => [x.kind, x.version, x.status, x.attempts])).toEqual([...ALL].sort().map((kind) => [kind, LOOK_VERSION[kind], "ok", 1]));
+    // To the millionth: nothing lost and nothing counted twice in the split.
+    expect(kept.reduce((n, x) => n + x.cost_micros, 0)).toBe(total);
+    expect(Object.values(r.kinds).reduce((n, v) => n + (v.status === "seen" ? v.costMicros : 0), 0)).toBe(total);
+    // Asked again by anyone: everything is on record, nothing is taken or asked.
+    const again = deps();
+    const second = await every(again.d, k);
+    expect(second.status === "looked" && [Object.values(second.kinds).map((v) => v.status), second.asked, second.costMicros]).toEqual([["already", "already", "already", "already"], [], 0]);
+    expect([again.frames.mock.calls.length, again.ask.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("asks only about what is missing: a video whose text was already read is asked about the other three, and the text is not paid for again", async () => {
+    const k = igKey("TESTmany0002")!;
+    const first = await look(deps().d, k);
+    expect(first.status).toBe("seen");
+    const m = model();
+    const r = await every({ ...deps().d, ask: m.ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    const three = ALL.filter((x) => x !== "typography");
+    expect([m.calls.map((c) => [c.kinds, c.maxOutputTokens]), r.kinds.typography?.status, r.asked]).toEqual([[[three, lookBudget(three).outputTokens]], "already", three]);
+    expect((await rows(k)).map((x) => [x.kind, x.status, x.attempts])).toEqual([...ALL].sort().map((kind) => [kind, "ok", 1]));
+    // One kind asked for by name: only that one is looked at.
+    const one = model();
+    const only = await lookAtVideo({ ...deps().d, ask: one.ask }, { key: igKey("TESTmany0003")!, measurements: VIDEO, maxUsd: 0.2, kinds: ["color"] });
+    expect([one.calls.map((c) => c.kinds), only.status === "looked" && Object.keys(only.kinds)]).toEqual([[["color"]], ["color"]]);
+    expect((await rows(igKey("TESTmany0003")!)).map((x) => x.kind)).toEqual(["color"]);
+  });
+
+  it("a part of the answer that cannot be read, or is not there, is that kind's failed try with its share of the cost; the others are kept; later only that kind is asked again", async () => {
+    const k = igKey("TESTmany0004")!;
+    const bad = model({ composition: { frames: [{ frame: 0, framing: "TEST very tight" }] }, color: undefined });
+    const r = await every({ ...deps().d, ask: bad.ask }, k);
+    if (r.status !== "looked") throw new Error(r.status);
+    expect(Object.fromEntries(Object.entries(r.kinds).map(([kind, v]) => [kind, v.status === "failed" ? `failed: ${v.error}` : v.status]))).toEqual({
+      typography: "seen", composition: `failed: ${VISUAL_NOTES.unreadable}`, techniques: "seen", color: `failed: ${VISUAL_NOTES.unreadable}`,
+    });
+    const total = claudeMicros(MODEL, USAGE);
+    const kept = await rows(k);
+    expect(kept.map((x) => [x.kind, x.status])).toEqual([["color", "failed"], ["composition", "failed"], ["techniques", "ok"], ["typography", "ok"]]);
+    expect(kept.reduce((n, x) => n + x.cost_micros, 0)).toBe(total);
+    // Too soon: nothing is asked. After the wait: the two that failed, and only those.
+    const soon = model();
+    const waiting = await every({ ...deps().d, ask: soon.ask }, k);
+    expect([soon.calls, waiting.status === "looked" && [waiting.kinds.composition, waiting.kinds.color]]).toEqual([[], [{ status: "not_now", why: "failed_recently" }, { status: "not_now", why: "failed_recently" }]]);
+    const good = model();
+    const retry = await every({ ...deps().d, ask: good.ask, now: () => later(OBSERVATION_LIMITS.retryAfterHours * 60 + 1) }, k);
+    expect([good.calls.map((c) => c.kinds), retry.status === "looked" && Object.values(retry.kinds).map((v) => v.status).sort()]).toEqual([[["composition", "color"]], ["already", "already", "seen", "seen"]]);
+    expect((await rows(k)).map((x) => [x.kind, x.status, x.attempts])).toEqual([["color", "ok", 2], ["composition", "ok", 2], ["techniques", "ok", 1], ["typography", "ok", 1]]);
+  });
+
+  it("the estimate is for what is still to be asked, priced at the model asked, and a look over the limit starts nothing", async () => {
+    // All four at the ceiling of 16 frames on the faster model fit under 10 cents; on the larger model they do not.
+    const b = lookBudget(ALL);
+    expect(b).toEqual({ promptTokens: 2100, outputTokens: 5400 });
+    const at16 = (m: string, kinds: readonly ObservationKind[]) => estimateLook({ frames: 16, model: m, ...lookBudget(kinds) }).usd;
+    expect([at16(MODEL, ALL) <= 0.1, at16("claude-opus-5-5", ALL) <= 0.1, at16("claude-opus-5-5", ["color"]) <= 0.1]).toEqual([true, false, true]);
+    expect(Math.round(at16(MODEL, ALL) * 10_000) / 10_000).toBe(0.0965);
+    expect(lookBudget(["typography"]).outputTokens).toBe(LOOK.maxOutputTokens);
+    const busy = { durationSec: 60, cutTimes: Array.from({ length: 59 }, (_, i) => i + 1) };
+    const k = igKey("TESTmany0005")!;
+    const dear = model();
+    const over = await lookAtVideo({ ...deps().d, ask: dear.ask, model: "claude-opus-5-5" }, { key: k, measurements: busy, maxUsd: 0.1, kinds: ALL });
+    expect([over.status, dear.calls, await rows(k)]).toEqual(["over_budget", [], []]);
+    // The same video with one kind left to look at fits, and is asked about that one.
+    const cheap = model();
+    const fits = await lookAtVideo({ ...deps().d, ask: cheap.ask, model: "claude-opus-5-5" }, { key: k, measurements: busy, maxUsd: 0.1, kinds: ["color"] });
+    expect([fits.status, cheap.calls.map((c) => c.kinds)]).toEqual(["looked", [["color"]]]);
+  });
+
+  it("two requests at the same moment ask once; a model that does not answer fails every kind it was asked about at no known cost", async () => {
+    const k = igKey("TESTmany0006")!;
+    const m = model();
+    const d = { ...deps().d, ask: m.ask };
+    const [a, b] = await Promise.all([every(d, k), every(d, k)]);
+    expect(m.calls).toHaveLength(1);
+    const statuses = [a, b].map((r) => (r.status === "looked" ? Object.values(r.kinds).map((v) => v.status) : [r.status]));
+    expect(statuses.filter((s) => s.every((x) => x === "seen"))).toHaveLength(1);
+    expect(statuses.filter((s) => s.every((x) => x === "not_now"))).toHaveLength(1);
+    const down = igKey("TESTmany0007")!;
+    const r = await every({ ...deps().d, ask: async () => { throw new Error("TEST overloaded"); } }, down);
+    expect(r.status === "looked" && [Object.values(r.kinds), r.costMicros]).toEqual([ALL.map(() => ({ status: "failed", error: "The model could not be asked: TEST overloaded", costMicros: 0 })), 0]);
+    expect((await rows(down)).map((x) => [x.status, x.cost_micros])).toEqual(ALL.map(() => ["failed", 0]));
+  });
+
+  it("the words ask only for the kinds wanted, each under its own key, and never for a judgement", () => {
+    const frames = [{ atSec: 0.2 }, { atSec: 4 }];
+    const p = lookPrompt(frames, ALL);
+    for (const kind of ALL) expect(p, kind).toContain(`"${kind}":`);
+    expect(p).toContain('with exactly these keys: "typography", "composition", "techniques", "color"');
+    const two = lookPrompt(frames, ["color", "composition"]);
+    expect([two.includes('"typography":'), two.includes('"techniques":'), two.includes('with exactly these keys: "composition", "color"')]).toEqual([false, false, true]);
+    expect(lookPrompt(frames, ["color"])).toContain('with exactly this key: "color"');
+    expect(p).toContain('answer "cannot_tell" instead of guessing');
+    expect(p).not.toMatch(/recommend|should|best practice|viral|—|–/i);
+    // The words fit inside what the estimate counts for them, at the ceiling of frames.
+    expect(lookPrompt(Array.from({ length: 16 }, (_, i) => ({ atSec: i })), ALL).length / 3).toBeLessThan(lookBudget(ALL).promptTokens);
   });
 });

@@ -35,13 +35,12 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { estimateLook } from "@/lib/videoObservations/cost";
-import { fileKey, notNow } from "@/lib/videoObservations/keys";
-import { LOOK, lookAtTypography, type LookDeps } from "@/lib/videoObservations/look";
+import { OBSERVATION_KINDS, fileKey, notNow, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_VERSION, lookAtVideo, lookBudget, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
 import { readObservation } from "@/lib/videoObservations/store";
-import { TYPOGRAPHY_VERSION } from "@/lib/videoObservations/typography";
 import { planFrames } from "./framePlan";
 import type { LookOutcome, RunDeps } from "./run";
-import type { DnaVideo } from "./types";
+import type { DnaVideo, Measurements } from "./types";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
@@ -85,70 +84,107 @@ export type StudyLookDeps = {
 /** The video's key in the store of what was seen: the customer and the file. Null when either is missing. */
 export const studyKey = (video: Pick<DnaVideo, "userId">, fingerprint: string | null | undefined): string | null => fileKey(video.userId, fingerprint);
 
+/** Why no look is begun now, or null. The checks that cost nothing come first. */
+async function held(deps: StudyLookDeps): Promise<"off" | "no_time" | "job_budget" | null> {
+  if (!deps.on()) return "off";
+  if (deps.leftMs() < STUDY_LOOK.minMs) return "no_time";
+  if (await deps.spent().catch(() => true)) return "job_budget";
+  return null;
+}
+
+/**
+ * The kinds of a video that a look may ask about now: those not on record, not being looked at and not waiting out
+ * a failed try, taken in the kinds' own order for as long as asking about them together stays under the most one
+ * video may cost (the first kind that would take the look over it, and those after it, are left for another time). None when the store cannot
+ * be read: a row that cannot be read is not taken for "never seen".
+ */
+export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now">, key: string, frames: number): Promise<ObservationKind[]> {
+  const open: ObservationKind[] = [];
+  for (const k of OBSERVATION_KINDS) {
+    const row = await readObservation(deps.svc, key, k, LOOK_VERSION[k]);
+    if (!row.ok) return [];
+    if (!notNow(row.data, deps.now())) open.push(k);
+  }
+  const fit: ObservationKind[] = [];
+  for (const k of open) {
+    // In the kinds' own order, the text on screen first: when the next one does not fit, the look stops there, so a
+    // dearer model is never paid for the frames only to be asked about the least of what they show.
+    if (!(estimateLook({ frames, model: deps.model, ...lookBudget([...fit, k]) }).usd <= STUDY_LOOK.maxUsdPerVideo)) break;
+    fit.push(k);
+  }
+  return fit;
+}
+
+/**
+ * The moments to take stills at for a video that was just measured, or none: the setting is off, the video has no
+ * key or no frame to look at, nothing about it is still to be looked at, or a look is held back. Never throws.
+ */
+export async function stillsToTake(deps: StudyLookDeps, key: string | null, measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">): Promise<number[]> {
+  try {
+    if (!deps.on() || !key) return [];
+    const plan = planFrames(measurements);
+    if (!plan.frames.length) return [];
+    if (!(await openKinds(deps, key, plan.frames.length)).length) return [];
+    if (await held(deps)) return [];
+    return plan.frames.map((f) => f.atSec);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * One look at one video with stills already in hand, for every kind still to be looked at, under every guard:
+ * the setting, the time left, the day's ceiling, the most one video may cost. What it really cost is added to the
+ * day's total; a call sent and not answered has its estimate added instead (see the header).
+ */
+export async function lookWithStills(deps: StudyLookDeps, a: { key: string | null; measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">; taken: TakenFrame[] }): Promise<LookOutcome> {
+  const stop = await held(deps);
+  if (stop) return { status: stop };
+  if (!a.key) return { status: "no_key" };
+  if (!a.taken.length) return { status: "no_stills" };
+  const kinds = await openKinds(deps, a.key, planFrames(a.measurements).frames.length);
+  if (!kinds.length) return { status: "nothing_open" };
+  // How long the model is waited for is worked out at the moment it is asked, after the look has claimed the
+  // video, from what is then left of the call.
+  let sent = 0;
+  let answered = false;
+  let asked: ObservationKind[] = kinds;
+  const ask: LookDeps["ask"] = async (prompt, frames, opts) => {
+    const ms = Math.min(STUDY_LOOK.askMs, deps.leftMs() - STUDY_LOOK.afterMs);
+    if (ms < STUDY_LOOK.minAskMs) throw new Error(STUDY_LOOK_NOTES.noTimeToAsk);
+    sent = frames.length;
+    const said = await deps.askWithin(ms)(prompt, frames, opts);
+    answered = true;
+    return said;
+  };
+  const r = await lookAtVideo(
+    // The stills were taken while the file was held: a look is handed those. (It uses only the ones taken at the
+    // moments it asks for: lib/videoObservations/look.ts.) The look checks its own estimate against the same
+    // ceiling again, from the measurements it is given.
+    { svc: deps.svc, frames: async () => a.taken, ask, model: deps.model, now: deps.now },
+    { key: a.key, measurements: a.measurements, maxUsd: STUDY_LOOK.maxUsdPerVideo, kinds },
+  );
+  if (r.status !== "looked") return { status: r.status };
+  if (r.asked.length) asked = r.asked;
+  // Sent and not answered: what it cost is not known, and it may be billed. The day's total takes the estimate.
+  const unknown = sent > 0 && !answered;
+  const counted = unknown ? Math.round(estimateLook({ frames: sent, model: deps.model, ...lookBudget(asked) }).usd * 1_000_000) : r.costMicros;
+  if (counted > 0) await deps.addSpend(counted).catch(() => undefined);
+  const of = (status: string) => (Object.keys(r.kinds) as ObservationKind[]).filter((k) => r.kinds[k]!.status === status);
+  const failed = of("failed");
+  const errors = Array.from(new Set(failed.map((k) => (r.kinds[k] as { error: string }).error)));
+  const why = of("not_now").map((k) => (r.kinds[k] as { why: string }).why);
+  return {
+    status: failed.length ? "failed" : of("seen").length ? "seen" : of("already").length === Object.keys(r.kinds).length ? "already" : `not_now:${why[0] ?? "taken"}`,
+    ...(r.costMicros > 0 ? { costUsd: r.costMicros / 1_000_000 } : {}),
+    ...(failed.length ? { note: `${failed.join(", ")}: ${errors.join(" ")}${unknown ? " (what the call cost is not known; the estimate was counted toward the day's total)" : ""}` } : {}),
+  };
+}
+
 /** The look as a study's slice takes it. Never throws from `choose`; `see` gives back what happened. */
 export function studyLook(deps: StudyLookDeps): NonNullable<RunDeps["look"]> {
-  /** Why no look is begun now, or null. The checks that cost nothing come first. */
-  const held = async (): Promise<string | null> => {
-    if (!deps.on()) return "off";
-    if (deps.leftMs() < STUDY_LOOK.minMs) return "no_time";
-    if (await deps.spent().catch(() => true)) return "job_budget";
-    return null;
-  };
   return {
-    choose: async (video, a) => {
-      try {
-        if (!deps.on()) return [];
-        const key = studyKey(video, a.fingerprint);
-        if (!key) return [];
-        const plan = planFrames(a.measurements);
-        if (!plan.frames.length) return [];
-        if (!(estimateLook({ frames: plan.frames.length, model: deps.model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd <= STUDY_LOOK.maxUsdPerVideo)) return [];
-        // Already seen, being looked at, or waiting out a failed try: no still is taken. A row that cannot be read
-        // is not taken for "never seen".
-        const row = await readObservation(deps.svc, key, "typography", TYPOGRAPHY_VERSION);
-        if (!row.ok || notNow(row.data, deps.now())) return [];
-        if (await held()) return [];
-        return plan.frames.map((f) => f.atSec);
-      } catch {
-        return [];
-      }
-    },
-    see: async (video, reading): Promise<LookOutcome> => {
-      const stop = await held();
-      if (stop) return { status: stop };
-      const key = studyKey(video, reading.fingerprint);
-      if (!key) return { status: "no_key" };
-      const taken = reading.stills?.taken ?? [];
-      if (!taken.length) return { status: "no_stills" };
-      // How long the model is waited for is worked out at the moment it is asked, after the look has claimed the
-      // video, from what is then left of the call.
-      let sent = 0;
-      let answered = false;
-      const ask: LookDeps["ask"] = async (prompt, frames) => {
-        const ms = Math.min(STUDY_LOOK.askMs, deps.leftMs() - STUDY_LOOK.afterMs);
-        if (ms < STUDY_LOOK.minAskMs) throw new Error(STUDY_LOOK_NOTES.noTimeToAsk);
-        sent = frames.length;
-        const said = await deps.askWithin(ms)(prompt, frames);
-        answered = true;
-        return said;
-      };
-      const r = await lookAtTypography(
-        // The stills were taken while the reader held the file: a look is handed those. (It uses only the ones
-        // taken at the moments it asks for: lib/videoObservations/look.ts.) The look checks its own estimate
-        // against the same ceiling again, from the reading it is given.
-        { svc: deps.svc, frames: async () => taken, ask, model: deps.model, now: deps.now },
-        { key, measurements: reading.measurements, maxUsd: STUDY_LOOK.maxUsdPerVideo },
-      );
-      const micros = r.status === "seen" || r.status === "failed" ? r.costMicros : 0;
-      // Sent and not answered: what it cost is not known, and it may be billed. The day's total takes the estimate.
-      const unknown = sent > 0 && !answered;
-      const counted = unknown ? Math.round(estimateLook({ frames: sent, model: deps.model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd * 1_000_000) : micros;
-      if (counted > 0) await deps.addSpend(counted).catch(() => undefined);
-      return {
-        status: r.status === "not_now" ? `not_now:${r.why}` : r.status,
-        ...(micros > 0 ? { costUsd: micros / 1_000_000 } : {}),
-        ...(r.status === "failed" ? { note: unknown ? `${r.error} (what the call cost is not known; the estimate was counted toward the day's total)` : r.error } : {}),
-      };
-    },
+    choose: (video, a) => stillsToTake(deps, studyKey(video, a.fingerprint), a.measurements),
+    see: (video, reading) => lookWithStills(deps, { key: studyKey(video, reading.fingerprint), measurements: reading.measurements, taken: reading.stills?.taken ?? [] }),
   };
 }
