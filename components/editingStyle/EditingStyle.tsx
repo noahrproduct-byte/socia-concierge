@@ -230,7 +230,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
 
 /**
  * One thing a look at the brand's own videos saw (lib/editingDna/seenFindings.ts): its parts, each with its own
- * count, and one answer for the parts that have a usual value. Every number and sentence is the view's own.
+ * count, and one answer for the parts that are kept (a part with a usual value can still be left out; it then says why). Every number and sentence is the view's own.
  */
 function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; onAnswer: (path: string, answer: "confirm" | "reject") => void }) {
   const stated = Boolean(f.answer?.matches) && f.answer?.standing === "stated";

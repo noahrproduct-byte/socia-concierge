@@ -155,7 +155,7 @@ describe("answering what a look saw", () => {
     const f = (await findings(mixed)).findings.find((x) => x.path === "composition.seen")!;
     expect([f.usual, f.value, f.parts.length]).toEqual([false, null, 5]);
     const before = await snapshot(mixed);
-    expect(await decidePattern(mixed, "composition.seen", "confirm", NOW, svc)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.noUsual });
+    expect(await decidePattern(mixed, "composition.seen", "confirm", NOW, svc)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.seenNothingKept });
     expect(await decidePattern(mixed, "typography.headlineSeen", "confirm", NOW, svc)).toEqual({ ok: false, code: "not_found", error: DECISION_NOTES.noPattern });
     expect(await decidePattern(seenBrand(), "color.seen", "reject", NOW, svc)).toEqual({ ok: false, code: "not_found", error: DECISION_NOTES.noPattern });
     expect(await snapshot(mixed)).toBe(before);

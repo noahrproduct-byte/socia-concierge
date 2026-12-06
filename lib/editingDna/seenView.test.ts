@@ -258,7 +258,7 @@ describe("the words", () => {
     expect(findingLevel("pacing.cutsPerMin").says).toMatch(/^If you say this is your style, once your editing style is confirmed: /);
   });
 
-  it("stageWords: \"\" only for one made here, replacing nothing, whose whole is saved and not mixed; the held line everywhere else", () => {
+  it("stageWords: \"\" only for one made here, replacing nothing, whose whole is saved and not mixed, and that is something wanted or is only about what was seen; the held line everywhere else", () => {
     const held = { name: "TEST", stage: "held" as const, setAside: null, replaces: null };
     const HELD = "Not used until you confirm your editing style.";
     // Something the customer wants, at a place the editor cannot do: confirming changes nothing for it.

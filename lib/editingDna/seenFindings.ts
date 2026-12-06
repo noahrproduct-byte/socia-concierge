@@ -69,8 +69,10 @@
 // What a confirmed finding does: nothing on a cut, today. The editor has no
 // operation that takes a description in a look's words
 // (lib/editingKnowledge/capabilities.ts look_as_seen), so it is kept in the
-// profile, said to be "saved, not yet used", and its value is not given to
-// the editing model (lib/editingKnowledge/contextBlock.ts cannotText).
+// profile, the customer is told it is "Learned and saved, but not yet
+// supported by the editor", and nothing of it reaches a cut: what a
+// preference says at these places is taken out before a cut's knowledge is put
+// together (lib/editingKnowledge/retrieve.ts, conflicts.ts withoutSeen).
 
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";

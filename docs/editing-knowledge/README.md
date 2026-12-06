@@ -757,11 +757,14 @@ that said something else, the rule and why (`StyleDecision`), so the editor can 
 At the same rank the entry scoped to this format comes first, then the newer one.
 
 - A path whose editor capability is `none` (for example `typography.position`, no free text position)
-  has no winner: the decision names the capability and a constraint says it cannot be set.
+  has no winner: the decision names the capability and a constraint says it cannot be set. (The nine places that
+  hold what a look at a brand's videos saw, Personal Editing DNA, never get that far: what a preference says there
+  is taken out in stage 1, inventory D64, so they have no decision and no constraint.)
 - A technique the editor cannot carry out (`canExecute` finds a missing capability) is shown, marked
   "Not executable", lends no style value, and adds an `unsupported_capability` constraint.
 - A rejected preference is not a candidate. It becomes an `avoid` constraint, and every weaker
-  candidate with the rejected value loses to it. An explicit instruction for this project still wins.
+  candidate with the rejected value loses to it. (Except what it says at one of the nine places for what a look
+  saw: that is taken out first, D64, and a rejection that says only that becomes nothing.) An explicit instruction for this project still wins.
 - A reference SOCIA could not see contributes no visual value, whatever its record claims; a
   `missing_data` constraint says so.
 

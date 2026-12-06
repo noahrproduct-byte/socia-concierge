@@ -15,7 +15,7 @@ file with ffmpeg (length, cuts, silence, and since part 12a how the picture look
 model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
-confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and the counting of what that text has in common across a brand's videos, which nothing shows yet (sections 9 and 10 below; `PERSONAL-DNA.md`, "Looking at a video's frames"). **Not built:** anything else a
+confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
 model sees or describes (composition, music, colour, hooks, structure), preferences by kind
 of video, a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
@@ -163,21 +163,22 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 | --- | --- | --- |
 | Length; cuts a minute; average shot; first shot; pace of each third; how even the cutting is | Built, partly verified | Eight measures. A change of shot is a cut (the picture changes all at once) or, since 2026-12-05, a dissolve (one picture mixed into the next, found from small grey frames with no model): on the one real edit tried, 0 cuts became 3 changes of shot, with more still missed. A wipe, a slide or a whip is not found; a fast pan or a flash can read as a cut. Not checked against a customer's Reels |
 | Silence share | Built, partly verified | Stored per video. No pattern is made from it yet |
-| Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called. A study can take the look, only on a server where `EDITING_DNA_LOOK` is 1, which none is; nothing reads what was seen (`PERSONAL-DNA.md`, "Looking at a video's frames") |
-| Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised: no burst of frames is taken, and nothing a model says about movement is kept |
-| Composition, framing (12) | Not built | |
-| Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
-| Music, voice, sound effects (14) | Partly built (parts 12a and 12b, both merged) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
-| Colour (15) | Partly built (parts 12a and 12b, both merged) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used |
+| Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called. A study can take the look, only on a server where `EDITING_DNA_LOOK` is 1, which none is. What was seen is counted across a brand's videos and shown on My editing style as one finding for each kind of text, which the customer can confirm or reject; a confirmed one is saved and reaches no cut (`PERSONAL-DNA.md`, "Looking at a video's frames", "Findings from what a look saw") |
+| Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised: no burst of frames is taken, and nothing a model says about movement is kept. Counted and shown as the captions' finding, as typography is |
+| Composition, framing (12) | Built in part, never run | The same look can keep, frame by frame, the framing, what the frame is mainly of, the camera's angle, where the subject sits and how many people are seen; counted across a brand's videos and shown as a finding the customer can confirm or reject, saved and used by no cut. Movement is not kept: stills do not show it |
+| Transitions and effects (13) | Partly built | Dissolves are found from the file with no model and counted as changes of shot (reader version 3); wipes, slides, whips and a dissolve between two moving shots are not found, and a cut's kind is otherwise not told apart. The look can keep the layout, graphics, background treatment and picture effect seen in stills (never run), counted and shown as the editing techniques' finding |
+| Music, voice, sound effects (14) | Partly built (parts 12a and 12b, both merged) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured: two detectors' judgements of whether each is likely are kept beside the measurements (reader version 4), as likelihoods with no known accuracy here, and counted across a brand's videos by a module nothing reads yet |
+| Colour (15) | Partly built (parts 12a and 12b, both merged) | The picture's brightness, contrast, strength of colour and colour balance, measured per video, each with a pattern across the brand's videos: how the picture measures, not which grade or filter was used. The look can also keep the colour in words (temperature, strength, contrast, brightness, grade, main colour; never run), counted and shown as the colour's finding |
 | Hooks (16), structure (17) | Not built | |
 
 ## 7. Profile structure
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
-fills in: see sections 5 and 6). The schema can hold 84 style paths (79 before part 12b).
+fills in: see sections 5 and 6). The schema can hold 93 style paths (79 before part 12b, 84 before the nine places for what a look saw).
 What the editor does with them today: set by a rule 9 (the ninth, the video's length, since workstream D's item
-D1), the editor has the operation but no rule sets it 20, the editor cannot 7, not recorded in the capability map 48.
+D1), the editor has the operation but no rule sets it 20, the editor cannot 16 (the nine places for what a look saw
+among them), not recorded in the capability map 48.
 
 ## 8. Evidence and confidence
 

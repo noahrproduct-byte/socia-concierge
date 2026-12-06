@@ -42,9 +42,10 @@
 //     knowledge system must not be limited by the current capabilities of its
 //     video editor... Preserve these preferences so future editing engine
 //     improvements can use them without requiring customers to rebuild their
-//     profiles." No rule sets a cut from one of them and none is given to the
-//     editing model as a value yet: the capability map says so
-//     (look_as_seen), and a customer is told "saved, not yet used".
+//     profiles." The editor has no operation that takes such a description
+//     (capability look_as_seen), nothing of one reaches a cut (retrieve.ts
+//     takes it out first), and a customer is told it is "Learned and saved,
+//     but not yet supported by the editor".
 // A video's structure stays the sentence in storytelling.structure. An ordered
 // list of beats would be a second place for the same fact, and nothing decides
 // between two places that hold one fact.

@@ -741,7 +741,8 @@ holds the value (`supportFor`):
 
 A rejection sets nothing. On a cut it applies to (one made for a format or platform decides a path only on
 cuts known to be for it: `README.md`, the format filters), the editing model is told to avoid the value, and a source of the same or lower priority that says the
-same thing is not used. The second review of this part found one case where that was false in Phase 2's rules:
+same thing is not used. (One exception: a rejection at one of the nine places that hold what a look saw reaches no
+cut in any form and is not told to the model; see "Findings from what a look saw".) The second review of this part found one case where that was false in Phase 2's rules:
 with "no text background" stated, an outline the customer had rejected was read as an outline they had confirmed
 whenever the rejection was all that was left at the path, and the outline was switched on. Fixed here in
 `personalize.ts`: a path decided by a rejection (`conflicts.ts` `decidedByRejection`) is never read as a value
@@ -762,7 +763,8 @@ editing model is told it cannot be set, and the cut's record says so. A test rea
 confirmed headline look and a confirmed end card look and holds it to that. This was read in the editor's code;
 no cut was rendered to show it. The entry also adds one row to the capability table on the admin page.
 
-Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
+Not done here (as this part was built; the marks have since been shown on the My editing style screen as the four
+levels, below): no mark was shown to anyone, nothing new is set on a cut, and the
 capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).
 
 ### The four levels a customer is told (`lib/editingDna/supportLevel.ts`)
@@ -811,7 +813,10 @@ given to the model as a hint), or at `saved` where the editor cannot do the thin
 instruction keeps the path's level and says it is that project's only. A preference for some kinds of video or
 some platforms is at `saved` whatever its path, because no cut names a kind of video or a platform, so retrieval
 leaves it out; a rejection is the exception, because retrieval still tells the model to avoid it, and its row now
-says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too).
+says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too). (A rejection for some kinds
+of video at one of the nine places for what a look saw would be told to nobody, and its row would still say the
+model is told to avoid it. Nothing in the product can make one: answers to findings are for the whole brand, and
+adding a value at those places is refused. It is noted here because the store itself would accept one.)
 
 A value at several paths. Each path has its own level (`PreferenceView.levels`, one for each support mark). The
 whole value's level (`PreferenceView.level`) is the weakest of them, in the order applied, partly, guidance,
@@ -844,9 +849,10 @@ path. At `saved` the screen makes one where a finding from what a look saw is an
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
 sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
-has said yes or where a preference of their own stands in the way; the fuller account of what the editor does
-stays under "Why SOCIA says this", with no label, because a finding is in use nowhere and a pattern of one kind
-of video cannot be answered at all), on each preference's row, and before a range is added. No pill, colour or
+has said yes or where a preference of their own stands in the way; for a measured finding the fuller account of
+what the editor does stays under "Why SOCIA says this", with no label, because a finding is in use nowhere and a
+pattern of one kind of video cannot be answered at all; a finding from what a look saw has no fuller account
+there, only its consistency rule and its parts), on each preference's row, and before a range is added. No pill, colour or
 icon: it is a fact about the editor, not a score. A preference that holds only words and no style value shows no
 level yet. Looked at in a browser on made-up data, at desktop
 and phone width, with a preference at each of the four levels.
@@ -1026,7 +1032,8 @@ video"); listing a video for study never marks one as theirs.
   says only that the two stated ranges do not meet.
 
 Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
-fixed formats and a brand's own kinds are still two different lists); no screen shows them.
+fixed formats and a brand's own kinds are still two different lists). (When this part was built no screen showed
+them; the My editing style screen now lists them under "By kind of video", where they cannot be answered.)
 
 ## Speech and music across a brand's videos (built, called by nothing)
 
@@ -1174,8 +1181,8 @@ form is narrower, and has its own two requests (below, "A range set by hand").
 | --- | --- | --- |
 | Confirm what SOCIA found | `POST app/api/editing-dna/preferences` `{ "confirm": path }` | The pattern at that style path becomes the customer's stated preference |
 | Reject it | the same, `{ "reject": path }` | Its value is kept as something the customer does not want |
-| Add a preference of their own | the same, `{ "add": { category, name, value } }` | A stated preference for the whole brand, checked by the style schema |
-| Change one | `PATCH app/api/editing-dna/preferences/[id]` `{ name, value }` | Changes its name, its value or both |
+| Add a preference of their own | the same, `{ "add": { category, name, value } }` | A stated preference for the whole brand, checked by the style schema. Refused for a value at one of the nine places that hold what a look saw: those are written only by answering a finding |
+| Change one | `PATCH app/api/editing-dna/preferences/[id]` `{ name, value }` | Changes its name, its value or both. A new value at one of the nine places for what a look saw is refused |
 | Reset one | `DELETE app/api/editing-dna/preferences/[id]` | It is no longer used; its history stays |
 | Confirm the profile | `POST app/api/editing-dna/confirm` | Records that the customer confirmed it, and when |
 | Take that back | `DELETE app/api/editing-dna/confirm` | Clears the confirmation; preferences and videos are not touched |
@@ -1469,8 +1476,8 @@ How it behaves:
   the brand's preferences; making an existing cut again does not (see "One style system for a cut").
 
 Not done here: forms to add or change a preference of any other shape than a range (see "A range set by hand");
-anything about typography, captions, visuals, music,
-transitions or hooks (nothing measures them); visual previews; answers by kind of video; a cold start from uploads
+anything about music, transitions or hooks (nothing measures them; typography, captions, framing, techniques and
+colour have findings from what a look saw, where a video has been looked at); visual previews; answers by kind of video; a cold start from uploads
 or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
 375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
 seen to succeed in a browser. The screen has no rendering test.
@@ -1488,7 +1495,7 @@ to the build, or by the build itself for a cut made from one of SOCIA's suggesti
 | | The existing behaviour | The confirmed profile governs |
 | --- | --- | --- |
 | When | The account is not switched on, or the brand has no profile, or the customer has not confirmed it, or anything needed to tell could not be read | The account is switched on, the brand has a profile and the customer confirmed it |
-| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules |
+| The preferences made in My Editing Style: an answer to what SOCIA found, one added there, and one of SOCIA's or an answer whose value was set there (their source is one of the four sentences in `answers.ts`) | Not read by the cut. The cut's record counts them and says why (inventory D62 in the knowledge package's counts) | Read like any other preference of the brand, by Phase 2's one resolver and rules. One exception: an answer at one of the nine places that hold what a look saw is taken out before a cut's knowledge is put together, so no cut reads it (see "Findings from what a look saw") |
 | The look SOCIA read from the account's Reels by itself, while nobody has saved it (the brand's Video style card still says SOCIA read it) | Used as before, as SOCIA's guidance and as the cut's starting look | Not handed to the cut as guidance or as its starting look, and the editor's style panel does not show it as the style in force (`cutAuthority.ts` `ownLookFor`). Phase 2's knowledge still lists it as something SOCIA observed or inferred (its pacing as observed, the rest as inferred), below everything the customer stated, as on any account the knowledge system is on for |
 | What a person chose: a ready-made style, the sheet the owner approved, the brand's saved look, a video style the owner or an Admin saved | Used as before | Used as before |
 | Every other preference of the brand (Phase 2's: stated in the editor, read from the approved sheet) | Read as before | Read as before |
@@ -2127,10 +2134,12 @@ is passed over and not tried again (`lib/jobBudget.ts`); and a call of the
 job that the server stops outright loses whatever it had not yet written. A
 video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
 later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
-Nothing reads what was seen yet: no pattern, no screen.
+What was seen is read by the counting below, and from there by the My editing style screen and by an answer to a
+finding (see "Findings from what a look saw"); no cut reads it.
 
 **What the text in a brand's videos has in common** (`textPatterns.ts`, `textPatternsLoad.ts`; part 14e, first
-half). **Built and read by nothing: no route, no screen, no cut.** Across the videos the measured patterns
+half). **Read by `seenFindingsLoad.ts`, for the profile's route and page and for an answer to a finding; no cut
+reads it.** Across the videos the measured patterns
 count (chosen by the same function, with the same dates) that were also looked at, it counts for each kind of
 text (captions, headlines, supporting text, labels, calls to action, end cards) the videos it was seen in, and
 for each property of it (kind and width of typeface, typeface where it is one of the editor's, weight, size,
@@ -2176,7 +2185,8 @@ function for the confidence word):
 
 What it does not say: how text moves or when it appears (nothing of that is kept from a look); anything about a
 video that was not looked at; that a kind of text is absent from a video (the frames are a sample: the count
-says "seen in"). **No pattern here suggests a preference or reaches a cut**, and none is shown anywhere. The
+says "seen in"). **No pattern here reaches a cut**; each is shown on My editing style as a part of a finding,
+and what a customer can answer is made from these patterns without changing a count (see "Findings from what a look saw"). The
 loader builds every key it asks for from the brand's owner and a file one of the brand's own rows holds, so
 another customer's look at the same file, and a public post's row, are never read for a brand. Anything on a
 row that is not in the shape a look keeps is passed over. When nothing is counted, the note says which it is:
@@ -2186,8 +2196,8 @@ the number of videos (a channel has 256 values at most), which a test holds at 2
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
 **What the composition, editing techniques and colour of a brand's videos have in common**
-(`visualPatterns.ts`, `visualPatternsLoad.ts`; workstream B, item B1). **Built and read by nothing: no route, no
-screen, no cut.** The same videos as the text (the measured patterns' videos, by the same function), of which those
+(`visualPatterns.ts`, `visualPatternsLoad.ts`; workstream B, item B1). **Read by `seenFindingsLoad.ts`, for the profile's
+route and page and for an answer to a finding; no cut reads it.** The same videos as the text (the measured patterns' videos, by the same function), of which those
 with a look of at least one of the three kinds (below, "Three more kinds of observation"). The counting is the
 text's own code, moved into `countRule.ts` so both use it; what the text's counting gives is unchanged. A video
 counts as looked at only when something in the shape a look keeps is on record for it.
@@ -2316,9 +2326,10 @@ changed. Their patterns are grouped by place:
   word that spoke for each part and not for the whole. So, for a set of parts, M is the videos that tell every
   part of it and N the videos that agree on every part of it, and the set stands only with M at least three and N
   at least three in five of M (`PATTERN_RULE`). The finding's count, its confidence word and the sentence under
-  the word are that N and M (`count`, `together`, `SEEN_CONFIDENCE`), and its line, the evidence kept with an
-  answer give "N of the M videos that tell all of these agree on all of them", and its row "N of the M videos
-  that tell every part listed here agree on all of them". On the row the lowest word is labelled "Few videos":
+  the word are that N and M (`count`, `together`, `SEEN_CONFIDENCE`). Where more than one part is kept, its line
+  and the evidence kept with an answer end "N of the M videos that tell all of these agree on all of them", and
+  its row says "N of the M videos that tell every part listed here agree on all of them"; with one part kept,
+  that part's own count is the whole's and nothing is added. On the row the lowest word is labelled "Few videos":
   a finding that can be answered always has at least three in five agreeing, so its lowest word never means the
   videos do not agree (`words.ts` `SEEN_CONFIDENCE_WORDS`; a measured pattern's lowest word can mean either, and
   keeps "Not consistent");
@@ -2380,7 +2391,8 @@ page load asks for as many files as were studied, not for every post on record, 
 
 Known limits: the answer is whole or nothing; a finding by kind of video does not exist (the patterns are
 counted for the brand as a whole only); nothing about how text moves, when it appears, cuts or transitions is in
-a look; a row with sixteen parts is long, and nothing groups them yet; the names and the plain words were not
+a look; a captions row can have eighteen parts (the other kinds of text seventeen), which is long, and nothing
+groups them yet; the names and the plain words were not
 read by a customer; and none of it has met a real model's answer.
 
 ## Each kind of analysis by itself, and a look at videos already read (built and not switched on)
