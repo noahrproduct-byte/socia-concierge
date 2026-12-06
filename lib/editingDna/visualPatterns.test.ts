@@ -66,13 +66,15 @@ describe("what one video says, from its frames", () => {
     // A logo in two frames of five: it is in the video. (By the most frames it would have been "absent in 3 of 3".)
     const logo = tech(...same(2, { graphics: ["logo_or_watermark"] }), ...same(3, { graphics: [] }));
     const p = visualPatternsFrom([video(0, { techniques: logo }), video(1, { techniques: logo }), video(2, { techniques: logo }), video(3, { techniques: tech(...same(5, { graphics: [] })) })]);
-    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ usual: true, value: SEEN, seen: 3, of: 4, counts: [{ value: SEEN, videos: 3 }, { value: NOT_SEEN, videos: 1 }], says: "Editing techniques: a logo or watermark was seen in 3 of 4 videos, and not in the frames looked at of the other 1." });
-    expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: true, value: NOT_SEEN, seen: 4, of: 4, says: "Editing techniques: a progress bar was not seen in the frames looked at of any of the 4 videos." });
+    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ usual: true, value: SEEN, seen: 3, of: 4, agreeing: ["v00", "v01", "v02"], differing: ["v03"], counts: [{ value: SEEN, videos: 3 }, { value: NOT_SEEN, videos: 1 }], says: "Editing techniques: a logo or watermark was seen in 3 of 4 videos, and not in the frames looked at of the other 1." });
+    // Every field is about the videos it was seen in: seen in none is 0 of 4 with no usual value, never "not seen in 4 of 4".
+    expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: false, value: null, seen: 0, of: 4, agreeing: [], differing: ["v00", "v01", "v02", "v03"], counts: [{ value: NOT_SEEN, videos: 4 }], says: "Editing techniques: a progress bar was not seen in the frames looked at of any of the 4 videos." });
     // A sighting in a frame the model was unsure of does not count; one sure frame does.
     const unsure = tech({ graphics: ["illustration"], confidence: "low" }, ...same(4, { graphics: [] }));
     const once = tech({ graphics: ["illustration"] }, ...same(4, { graphics: [] }));
     const q = visualPatternsFrom([video(0, { techniques: unsure }), video(1, { techniques: unsure }), video(2, { techniques: once })]);
-    expect(find(q, "graphics.illustration", "techniques")).toMatchObject({ value: NOT_SEEN, seen: 2, of: 3, counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }] });
+    expect(find(q, "graphics.illustration", "techniques")).toMatchObject({ usual: false, value: null, seen: 1, of: 3, agreeing: ["v02"], differing: ["v00", "v01"], counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }], says: "Editing techniques: an illustration was seen in 1 of 3 videos, and not in the frames looked at of the other 2." });
+    for (const x of [...p.patterns, ...q.patterns].filter((y) => y.property.startsWith("graphics."))) expect(x.value === null || x.value === SEEN).toBe(true);
     // No sentence this module can write says a graphic is absent or present.
     for (const x of [...p.patterns, ...q.patterns].filter((y) => y.property.startsWith("graphics."))) expect(x.says).not.toMatch(/absent|present|is none/);
     expect(sightingValue([], () => SEEN)).toBeNull();
@@ -89,7 +91,7 @@ describe("what one video says, from its frames", () => {
     // Video 3 told its graphics in two frames only, and both show the bar: a sighting needs no more than one frame.
     expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: true, value: SEEN, seen: 4, of: 4, says: "Editing techniques: a progress bar was seen in 4 of 4 videos." });
     // The logo: seen in video 1; not seen in videos 0 and 2 (three told frames each); video 3 told too few frames to say it was not seen.
-    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ value: NOT_SEEN, seen: 2, of: 3, counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }] });
+    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ value: null, seen: 1, of: 3, agreeing: ["v01"], counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }] });
     expect(find(p, "layout", "techniques")).toMatchObject({ value: "full_frame", seen: 4, of: 4 });
     expect(TECHNIQUES_PROPERTIES.filter((x) => x.key.startsWith("graphics.")).length).toBe(6);
   });

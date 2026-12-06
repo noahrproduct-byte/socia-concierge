@@ -163,12 +163,15 @@ export const VISUAL_NOTES = {
   framesUnsure: (k: VisualKind, n: number) => `${nVideos(n)} had fewer than ${min} frames whose ${kindWord(k)} the model did not mark as unsure, so ${n === 1 ? "it was" : "they were"} not counted for ${them(k)}.`,
   colorUnsure: (n: number) => `The model marked as unsure what it saw of the colour of ${nVideos(n)}, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
   colorChanges: (n: number) => `By the model's reading the colour of ${nVideos(n)} changes from part to part, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
-  basis: `These counts come from what a model said it saw in still frames of each video. For composition and editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here suggests a preference or changes a cut. A graphic is counted as seen in a video when any of those frames shows it; where none does, it was not seen in the frames looked at, which is not the same as not being in the video.`,
+  basis: `These counts come from what a model said it saw in still frames of each video. For composition, and for the layout, background and effect among the editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here suggests a preference or changes a cut. A graphic is counted as seen in a video when any of those frames shows it; where none does, it was not seen in the frames looked at, which is not the same as not being in the video.`,
 } as const;
 
 export type VisualPattern = {
   kind: VisualKind;
   /** The property's key ("framing", "graphics.progress_bar", "palette.main"). */
+  // For a graphic (a thing seen or not), `usual`, `value`, `seen`, `agreeing`, `differing` and `recent` are about
+  // the videos it was SEEN in: `value` is "seen" when at least three in five of the videos show it and null
+  // otherwise, and it is never "not_seen".
   property: string;
   /** In words: "Composition: the framing". */
   what: string;
@@ -302,7 +305,13 @@ export function visualPatternsFrom(videos: LookedVisual[]): VisualPatterns {
     for (const p of props) {
       const had: Had[] = counted.flatMap((c) => { const value = valueOf(c.x, p); return value == null ? [] : [{ id: c.id, publishedAt: c.publishedAt, value }]; });
       if (had.length < PATTERN_RULE.minVideos) { notes.push(VISUAL_NOTES.tooFew(kind, p.what, had.length, counted.length)); continue; }
-      const { group, agreeing, differing, share, usual, counts, inGroup, recent } = countOf(had, Boolean(p.color));
+      const tally = countOf(had, Boolean(p.color));
+      // For a thing seen or not, every field is about the videos it was SEEN in, as its sentence is: `seen`,
+      // `agreeing`, `recent` and the usual value count sightings, never the videos it was not seen in. (Counted
+      // with the same rule, by treating "not seen" as no single value, which is never in N.) `counts` keeps both.
+      const { group, agreeing, differing, share, usual, counts, inGroup, recent } = p.sighting
+        ? { ...countOf(had.map((x) => (x.value === SEEN ? x : { ...x, value: MORE_THAN_ONE })), false), counts: tally.counts }
+        : tally;
       const what = `${KIND_WORDS[kind]}: ${p.what}`;
       const words = (cs: { value: string; videos: number }[]) => cs.map((c) => `${visualValueWords(c.value, p)} in ${c.videos}`).join(", ");
       const near = `within ${COLOR_NEAR} of each other on red, green and blue`;

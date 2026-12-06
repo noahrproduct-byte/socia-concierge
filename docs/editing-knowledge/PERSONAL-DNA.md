@@ -1957,7 +1957,8 @@ What one video says:
   interface screenshot, an illustration) is not counted by the most frames: a logo that shows in two frames of
   five is in the video. A graphic is "seen" in a video when any frame that counts shows it, and "not seen in the
   frames looked at" when at least 3 frames told their graphics and none showed it. It is never said to be absent:
-  the frames are a sample. Its sentence says how many videos it was seen in;
+  the frames are a sample. Its sentence, and every number kept for it (how many videos, which ones, whether it
+  is usual), are about the videos it was seen in;
 - colour (temperature, strength of colour, contrast, brightness, grade, and the first of the main colours): one
   answer for the video. Marked low confidence, it is not counted; otherwise, if the model said its colour changes
   from part to part, it is not counted either. A note gives each count (a video that is both is counted once, as
