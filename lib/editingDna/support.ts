@@ -33,7 +33,7 @@
 
 import type { z } from "zod";
 import { CAPABILITIES, isCapabilityId, type CapabilityId, type CapabilityStatus } from "@/lib/editingKnowledge/capabilities";
-import { blockedPath, leaves } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, blockedPath, leaves } from "@/lib/editingKnowledge/conflicts";
 import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY } from "@/lib/editingKnowledge/personalize";
 import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 
@@ -71,6 +71,16 @@ const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 
 /** The mark for one style path ("section.leaf"). Pure. */
 export function supportOfPath(path: string): SupportMark {
+  // A place for what was seen that the editor acts on in part (conflicts.ts SEEN_IN_EDITOR_TERMS): the parts a look's
+  // word names exactly are carried over into the editor's own places when a cut's knowledge is put together, and
+  // the rules for those places set them. No one capability stands for it, so none is named.
+  const carried = own(SEEN_IN_EDITOR_TERMS, path);
+  if (carried) return { path, level: "set_by_rule", capability: null, status: null, says: `A rule sets part of this on a cut from a confirmed preference: ${carried.only}.`, rule: { kind: "part", part: carried.only } };
+  return markOfPath(path);
+}
+
+/** The mark of a path from the rules, the resolver and the capability map alone. */
+function markOfPath(path: string): SupportMark {
   const ruleCap = own(RULE_PATHS, path);
   if (ruleCap) {
     const status = CAPABILITIES[ruleCap].status;
@@ -124,7 +134,10 @@ export const ONE_PROJECT_READ = "This one is an instruction for one project, so 
  * Otherwise the mark is the path's own.
  */
 export function supportFor(path: string, holder: Holder): SupportMark {
-  const m = supportOfPath(path);
+  // What was seen is carried into the editor's settings only from what the customer stated and confirmed for the
+  // whole brand (lib/editingKnowledge/retrieve.ts). Held any other way (rejected, noticed by SOCIA, one project's) it
+  // reaches no cut at all, in any form, so its mark is the place's own: the editor cannot do it.
+  const m = own(SEEN_IN_EDITOR_TERMS, path) && holder !== "stated" && holder !== "pattern" ? markOfPath(path) : supportOfPath(path);
   if (holder === "stated") return m;
   if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
   if (m.level !== "set_by_rule") return m;

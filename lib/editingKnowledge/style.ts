@@ -42,9 +42,12 @@
 //     knowledge system must not be limited by the current capabilities of its
 //     video editor... Preserve these preferences so future editing engine
 //     improvements can use them without requiring customers to rebuild their
-//     profiles." No rule sets a cut from one of them and none is given to the
-//     editing model as a value yet: the capability map says so
-//     (look_as_seen), and a customer is told "saved, not yet used".
+//     profiles." The editor has no operation that takes such a description
+//     (capability look_as_seen), nothing of one is given to the editing model,
+//     and a customer is told "saved, not yet used". One exception: three
+//     parts of the captions as seen name a choice the editor already has a
+//     rule for, and are carried over into the editor's own places for a cut
+//     (conflicts.ts SEEN_IN_EDITOR_TERMS).
 // A video's structure stays the sentence in storytelling.structure. An ordered
 // list of beats would be a second place for the same fact, and nothing decides
 // between two places that hold one fact.
@@ -367,10 +370,11 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
  *   of      what it is about: one kind of text (a look's role), or one of the three things a look says of the
  *           picture;
  *   beside  the places that can say the same thing in the editor's terms (a hex colour, a slot, a font, a grade).
- *           One fact can so be held twice, once as seen and once as set. Nothing compares the two: a look says
- *           "lower middle" and the editor has three slots, and no rule maps one onto the other yet. The person is
- *           told when they hold both (lib/editingDna/answers.ts besideSeen). Today only the editor's own places
- *           reach a cut; a place here reaches none (STYLE_CAPABILITY: look_as_seen).
+ *           One fact can so be held twice, once as seen and once as set. Nothing compares the two. The person is
+ *           told when they hold both (lib/editingDna/answers.ts besideSeen). Only the editor's own places reach a
+ *           cut. A place here reaches none as it is (STYLE_CAPABILITY: look_as_seen); for the captions, the three
+ *           parts whose word names an editor's choice exactly are carried over into those places, and only where
+ *           the brand holds nothing else there (conflicts.ts SEEN_IN_EDITOR_TERMS).
  */
 export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; beside: readonly string[] }> = {
   "captions.seen": { of: "caption", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },

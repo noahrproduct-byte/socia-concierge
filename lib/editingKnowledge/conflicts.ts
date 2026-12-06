@@ -122,10 +122,11 @@ export function rejectedWords(style: StyleSpec | null | undefined): string | nul
 
 /**
  * A style without what it says at the places that hold what was SEEN in the brand's videos (style.ts SEEN_LEAVES),
- * and how many such places it spoke to. Those places are kept in the profile and used by no cut yet, so retrieval
- * takes them out before anything is weighed (retrieve.ts): a confirmed one must cost a cut nothing, not a line of
- * the knowledge block and not a character of the package's room, or it would push other knowledge out while the
- * customer is told it changes no video. `style` is null where nothing else was said.
+ * and how many such places it spoke to. A cut has no use for a description in a look's words, so retrieval takes
+ * these places out before anything is weighed (retrieve.ts): what a customer is told changes no video must cost a
+ * cut nothing, not a line of the knowledge block and not a character of the package's room, or it would push other
+ * knowledge out. (What the editor CAN act on is put back in the editor's own places by seenInEditorTerms, below.)
+ * `style` is null where nothing else was said.
  */
 export function withoutSeen(style: StyleSpec | null | undefined): { style: StyleSpec | null; seen: number } {
   if (!style || typeof style !== "object") return { style: style ?? null, seen: 0 };
@@ -138,6 +139,41 @@ export function withoutSeen(style: StyleSpec | null | undefined): { style: Style
   }
   if (!seen) return { style, seen: 0 };
   return { style: Object.keys(out).length ? (out as StyleSpec) : null, seen };
+}
+
+/**
+ * The one place for what was seen that the editor can act on in part, and what that part is (Phase 3, workstream D,
+ * item D2). A look says of a brand's captions "no background", "at the top", "key words stand out by a colour"; three
+ * of those are, word for word, choices SOCIA's editor already has a rule for. Only those are carried over, and only
+ * where the look's word names the editor's choice exactly:
+ *   background  none, box or pill    -> captions.background { kind }    (the rule sets the caption box on or off)
+ *   position    top, middle, bottom  -> captions.placement { slot }     ("upper middle" and "lower middle" name no slot)
+ *   highlight   none                 -> captions.highlight { mode: "none" }
+ *               color                -> captions.highlight { mode: "selective", color } with the highlight's colour where one was kept
+ * Nothing else of the look is carried over: its typeface, weight, size, case, colour, outline, shadow, spacing and
+ * how many words are on screen have no rule in the editor, and a band, a box behind each line, or key words that
+ * stand out by weight, size or a background are not choices the editor has. Those stay kept and reach no cut.
+ */
+export const SEEN_IN_EDITOR_TERMS: Readonly<Record<string, { leaves: readonly string[]; only: string }>> = {
+  "captions.seen": {
+    leaves: ["captions.background", "captions.placement", "captions.highlight"],
+    only: "the caption box on or off (where no background, a box or a pill was seen), the top, middle or bottom of the frame (where that is where they were seen), and key words highlighted in a colour or not at all",
+  },
+};
+
+/**
+ * What a style says was seen, in the editor's own places, for the parts SEEN_IN_EDITOR_TERMS names. One style leaf
+ * for each part that is carried over; {} where none is. Never a guess: a word with no exact choice gives nothing.
+ */
+export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<string, unknown> {
+  const seen = (style as { captions?: { seen?: Record<string, unknown> } } | null | undefined)?.captions?.seen;
+  const out: Record<string, unknown> = {};
+  if (!seen || typeof seen !== "object") return out;
+  if (seen.background === "none" || seen.background === "box" || seen.background === "pill") out["captions.background"] = { kind: seen.background };
+  if (seen.position === "top" || seen.position === "middle" || seen.position === "bottom") out["captions.placement"] = { slot: seen.position };
+  if (seen.highlight === "none") out["captions.highlight"] = { mode: "none" };
+  else if (seen.highlight === "color") out["captions.highlight"] = typeof seen.highlightColor === "string" && /^#[0-9a-f]{6}$/i.test(seen.highlightColor) ? { mode: "selective", color: seen.highlightColor.toLowerCase() } : { mode: "selective" };
+  return out;
 }
 
 export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });

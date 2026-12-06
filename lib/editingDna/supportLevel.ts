@@ -43,6 +43,7 @@
 // happens "when SOCIA makes a new cut this applies to"; the screen puts the staging line in front of them
 // (./words.ts NOT_USED_YET), and a finding's sentence is an "if".
 
+import { SEEN_IN_EDITOR_TERMS } from "@/lib/editingKnowledge/conflicts";
 import { supportFor, type Holder, type SupportMark } from "./support";
 import { leafName } from "./words";
 
@@ -77,6 +78,8 @@ const PROJECT = " This is for one project, so it applies to that project's video
 export const SAYS = {
   applied: `SOCIA's editor has a setting for this. ${WHEN}, a rule sets that setting from it as far as the editor's own choices allow, depending on the value and on the cut.`,
   partly: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. The rest is given to the editing model as guidance and sets nothing.`,
+  /** The same for what was SEEN in the brand's videos: the rest of it is given to nobody. */
+  partlySeen: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. A setting of your own for the same thing comes first. The rest is kept and does not change your videos today.`,
   with: (other: string) => `SOCIA's editor uses this only together with the ${other}: a rule reads the two at once, and this sets nothing by itself. It is also given to the editing model as guidance.`,
   guidance: `${WHEN}, it is given to the editing model as guidance for the edit. It does not set anything in SOCIA's editor.`,
   rejected: `${WHEN}, the editing model is told to avoid this. It does not set anything in SOCIA's editor.`,
@@ -99,7 +102,7 @@ export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scop
     : holder === "rejected" ? (level === "saved" ? SAYS.savedRejected : SAYS.rejected)
     : holder === "observed" || holder === "inferred" ? (level === "saved" ? SAYS.savedNoted : SAYS.noted)
     : level === "applied" ? SAYS.applied
-    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
+    : level === "partly" ? (mark.rule?.kind === "with" ? SAYS.with(leafName(mark.rule.path)) : Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) ? SAYS.partlySeen(mark.rule?.kind === "part" ? mark.rule.part : "") : SAYS.partly(mark.rule?.kind === "part" ? mark.rule.part : ""))
     : level === "saved" ? SAYS.saved
     : SAYS.guidance;
   return { path, level, label: LEVEL_LABELS[level], says: `${says}${whose}` };
@@ -132,7 +135,7 @@ export function findingLevel(path: string, confirmed = false): FindingLevel {
   // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
   // At level "saved" nothing changes on a cut before or after the editing style is confirmed, so the "if" does not
   // wait for a confirmation either.
-  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
+  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.", Object.hasOwn(SEEN_IN_EDITOR_TERMS, path)) };
 }
 
 /**
@@ -140,9 +143,11 @@ export function findingLevel(path: string, confirmed = false): FindingLevel {
  * profile that is confirmed and one that is not: nothing made there is read by a cut before it is confirmed. At
  * level "saved" the two are the same, and say it does not change a video today. Pure.
  */
-export function savedLevelWords(level: Level, lead: string): { confirmed: string; notConfirmed: string } {
+export function savedLevelWords(level: Level, lead: string, seen = false): { confirmed: string; notConfirmed: string } {
   if (level === "saved") return { confirmed: `${lead} ${SAYS.saved}`, notConfirmed: `${lead} ${SAYS.saved}` };
-  return { confirmed: `${lead} From the next new cut on, ${DOES[level]}.`, notConfirmed: `${lead} Once you confirm your editing style, ${DOES[level]}.` };
+  // For what was SEEN in the brand's videos, the part no rule sets is given to nobody: it is kept.
+  const does = seen && level === "partly" ? "a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing" : DOES[level];
+  return { confirmed: `${lead} From the next new cut on, ${does}.`, notConfirmed: `${lead} Once you confirm your editing style, ${does}.` };
 }
 /** What a confirmed answer does on a cut, at each level a cut acts on, after "From the next new cut on, ". */
 const DOES: Record<Exclude<Level, "saved">, string> = {

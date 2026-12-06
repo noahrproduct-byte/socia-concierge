@@ -155,8 +155,8 @@ function seenWords(path: string, v: Record<string, unknown>): string {
 }
 
 /**
- * What stands above the findings from a look: how many videos were looked at, what a part's count means, and that
- * an answer changes no video today. `looked`: the brand's own counted videos that were looked at, for the text on
+ * What stands above the findings from a look: how many videos were looked at, what a part's count means, and where
+ * to read what an answer does. `looked`: the brand's own counted videos that were looked at, for the text on
  * screen and for the picture (the two can differ: a look may have kept one and not the other).
  */
 export function seenLead(looked: { text: number; visual: number }, findings = 1): string {
@@ -167,7 +167,7 @@ export function seenLead(looked: { text: number; visual: number }, findings = 1)
     : `still frames of this brand's own videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
   // With nothing counted there are no parts and no answers to speak of: only that, and where the reasons are.
   if (!findings) return `What a model said it saw in ${of}. Nothing in them could be counted across videos; the reasons are below.`;
-  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.`;
+  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. Each one says what SOCIA's editor does with an answer today. Where it does nothing yet, the answer is saved and does not change your videos.`;
 }
 
 /** Said of a finding none of whose parts can be kept: there is nothing to say yes or no to. */
@@ -183,7 +183,7 @@ export function besideSeenWords(names: string[], answered = false, blockedYes = 
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  const said = `This brand also has ${one ? "a preference" : "preferences"} about this in the editor's own settings: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
+  const said = `This brand also has ${one ? "a preference" : "preferences"} about this in the editor's own settings: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}, and where the two are about the same setting, what was seen is not used for it.`;
   return answered ? `${said} ${one ? "Both" : "All"} are kept as they are.` : `${said} If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
 }
 /** A style path's short name in words, lower case: "text background" for "typography.background". */

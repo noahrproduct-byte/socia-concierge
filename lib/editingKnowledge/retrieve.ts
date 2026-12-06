@@ -103,7 +103,7 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type Rejection } from "./conflicts";
+import { hasRejected, leaves, rankIndex, resolveConflicts, seenInEditorTerms, withoutSeen, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
@@ -480,13 +480,43 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences of another brand", reason: "not this brand's", count: libPrefs.filter((p) => p.workspaceId !== brandId).length });
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences that are not active", reason: "deprecated, superseded or removed: no longer the brand's preference (the history keeps them)", count: libPrefs.filter((p) => p.workspaceId === brandId && p.status !== "active").length });
   tally({ inventory: "D33", stage: "filter", library: "brand", what: "existing-style preferences of another brand", reason: "read from a workspace that is not this request's brand", count: existing.filter((p) => p.workspaceId !== brandId).length });
-  // What was SEEN in the brand's own videos (style.ts SEEN_LEAVES) is kept in the profile and used by no cut yet. It
-  // is taken out here, before anything is weighed, so that it costs a cut nothing: no item, no decision, no
-  // constraint, no room in the package or the block. A preference that says only that is not used at all; one that
-  // also says something else is used for the rest. Counted, never named (D64).
-  const mine = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active").map((p) => ({ p, rest: withoutSeen(p.value) }));
+  // What was SEEN in the brand's own videos (style.ts SEEN_LEAVES) is kept in the profile in a look's own words. It
+  // is taken out here, before anything is weighed, so that what the editor has no use for costs a cut nothing: no
+  // item, no decision, no constraint, no room in the package or the block. A preference that says only that is not
+  // used at all; one that also says something else is used for the rest. Counted, never named (D64).
+  //
+  // One part of it the editor does have rules for (conflicts.ts SEEN_IN_EDITOR_TERMS: the caption box, the caption
+  // slot, key words). For a preference the customer stated and confirmed, that part is carried over into the editor's
+  // own places, where the same rules act on it as on any confirmed preference. Only into a place nothing else of the
+  // brand speaks to: where the brand holds any other preference at that place (its own, one SOCIA noticed, the
+  // saved video style, a rejection), that one stands and nothing is carried over there, so what was seen never
+  // competes with a setting somebody made in the editor's terms (D65).
+  const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
+  const ownExisting = existing.filter((p) => p.workspaceId === brandId);
+  const heldElsewhere = (leaf: string, but: string): boolean =>
+    active.some((p) => p.id !== but && leaves(withoutSeen(p.value).style).has(leaf)) || ownExisting.some((p) => leaves(p.value).has(leaf));
+  let carried = 0;
+  let stoodAside = 0;
+  const mine = active.map((p) => {
+    const rest = withoutSeen(p.value);
+    if (!rest.seen || p.kind !== "explicit" || p.confidence !== "confirmed") return { p, rest };
+    const add: Record<string, Record<string, unknown>> = {};
+    for (const [path, value] of Object.entries(seenInEditorTerms(p.value))) {
+      // Its own other leaves come first too: a preference that says a slot in the editor's terms keeps it.
+      if (leaves(rest.style).has(path) || heldElsewhere(path, p.id)) { stoodAside++; continue; }
+      const [section, leaf] = path.split(".");
+      (add[section] ??= {})[leaf] = value;
+      carried++;
+    }
+    if (!Object.keys(add).length) return { p, rest };
+    const merged: Record<string, Record<string, unknown>> = { ...(rest.style as Record<string, Record<string, unknown>> | null ?? {}) };
+    for (const [section, v] of Object.entries(add)) merged[section] = { ...(merged[section] ?? {}), ...v };
+    return { p, rest: { style: merged as StyleSpec, seen: rest.seen } };
+  });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
-  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style !== null).length });
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so the editor's rule for that setting acts on it", count: carried });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "the brand holds another preference for the same setting, and that one stands", count: stoodAside });
   const prefs: Pref[] = [
     ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,

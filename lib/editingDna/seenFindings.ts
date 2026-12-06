@@ -66,11 +66,14 @@
 // The answer is all the kept parts or none: there is no form yet for keeping
 // some and changing others (workstream C, item C4).
 //
-// What a confirmed finding does: nothing on a cut, today. The editor has no
-// operation that takes a description in a look's words
+// What a confirmed finding does on a cut: for eight of the nine, nothing. The
+// editor has no operation that takes a description in a look's words
 // (lib/editingKnowledge/capabilities.ts look_as_seen), so it is kept in the
-// profile, said to be "saved, not yet used", and its value is not given to
-// the editing model (lib/editingKnowledge/contextBlock.ts cannotText).
+// profile, said to be "saved, not yet used", and nothing of it is given to a
+// cut (lib/editingKnowledge/conflicts.ts withoutSeen). The ninth is the
+// captions: three of their parts name a choice the editor has a rule for, and
+// those are carried over where a cut's knowledge is put together
+// (conflicts.ts SEEN_IN_EDITOR_TERMS, lib/editingKnowledge/retrieve.ts).
 
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";
