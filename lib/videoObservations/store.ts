@@ -76,6 +76,27 @@ export async function readObservations(svc: Svc, keys: string[], kind: Observati
   return { ok: true, data: out };
 }
 
+/** Where one kind of observation of one video stands, at one version of its shape: no observation itself is read. */
+export type ObservationState = { videoKey: string; kind: ObservationKind; version: number; status: "pending" | "ok" | "failed"; attempts: number; claimedAt: string; observedAt: string | null };
+
+/**
+ * Where every kind of observation stands for several videos, whatever its state and version (a row that is being
+ * looked at, one that failed, one at an older version of its shape). For telling what a video still needs. The same
+ * rule as readObservations: the caller builds the keys itself, for the customer it is acting for.
+ */
+export async function readObservationStates(svc: Svc, keys: string[]): Promise<ObservationResult<ObservationState[]>> {
+  const wanted = Array.from(new Set(keys.filter(isVideoKey)));
+  const out: ObservationState[] = [];
+  for (let i = 0; i < wanted.length; i += READ_MANY_AT_ONCE) {
+    const { data, error } = await svc.from("video_observations").select("video_key, kind, version, status, attempts, claimed_at, observed_at").in("video_key", wanted.slice(i, i + READ_MANY_AT_ONCE));
+    if (error) return { ok: false, error: error.message };
+    for (const r of (data ?? []) as { video_key: string; kind: string; version: number; status: ObservationState["status"]; attempts: number; claimed_at: unknown; observed_at: unknown }[]) {
+      if (isObservationKind(r.kind)) out.push({ videoKey: r.video_key, kind: r.kind, version: r.version, status: r.status, attempts: r.attempts, claimedAt: iso(r.claimed_at)!, observedAt: iso(r.observed_at) });
+    }
+  }
+  return { ok: true, data: out };
+}
+
 export type Claim =
   /** This request may make the paid call: `attempt` is the try it holds, `priorCostMicros` what earlier tries cost. */
   | { claimed: true; attempt: number; priorCostMicros: number }
