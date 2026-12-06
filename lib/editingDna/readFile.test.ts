@@ -694,6 +694,28 @@ describe("reading a video's file", () => {
         expect(tight.ok && tight.data.limitations.includes(READ_NOTES.voiceNoTime)).toBe(true);
       });
 
+      it("sound under a second is not given to the speech detector: nothing about speech is kept, and it says the sound was too short", async () => {
+        // Under about half a second the detector answers "no voice" without examining anything; that is not kept as a judgement.
+        const short = await data(read({ duration: "00:00:00.80", listen: { out: tone(0.8) } }));
+        expect(["speechLikely" in short.measurements, "speechGlideShare" in short.measurements]).toEqual([false, false]);
+        expect(short.limitations).toContain(READ_NOTES.voiceTooShort);
+        expect(short.limitations).not.toContain(MEASURE_LIMITS.speech);
+        expect([short.limitations.includes(READ_NOTES.voiceNoTime), short.limitations.includes(READ_NOTES.voiceStopped)]).toEqual([false, false]);
+        // A second of sound is given to it.
+        const enough = await data(read({ duration: "00:00:01.00", listen: { out: tone(1) } }));
+        expect([typeof enough.measurements.speechLikely, enough.limitations.includes(READ_NOTES.voiceTooShort)]).toEqual(["boolean", false]);
+        expect(VOICE_PASS.minSoundSec).toBe(1);
+      });
+
+      it("the note a reading carries about speech gives no figure of how often the detector is right", () => {
+        // Its record (57 clips) is of its other use, on at most the first 45 seconds of a clip; a customer can be shown this note.
+        expect(MEASURE_LIMITS.speech).not.toMatch(/\d/);
+        expect(MEASURE_LIMITS.speech).toMatch(/not a measurement/);
+        expect(MEASURE_LIMITS.speech).toMatch(/is not known/);
+        expect(MEASURE_LIMITS.music).toMatch(/No accuracy is known/);
+        for (const n of [MEASURE_LIMITS.speech, MEASURE_LIMITS.music, READ_NOTES.voiceTooShort]) { expect(n.length).toBeLessThanOrEqual(300); expect(n).not.toMatch(/[\u2013\u2014]/); }
+      });
+
       it("stopped when the listen's time is used up: nothing about speech is kept, and it says so", async () => {
         // Each look at the clock after the decode moves it on by two thirds of the listen's time: begun with a third
         // left, then stopped at its first check.

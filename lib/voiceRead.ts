@@ -67,7 +67,11 @@ export function voiceFeatures(samples: Float32Array, rate: number = VOICE_READ_R
   return voiceFeaturesUntil(samples, rate, () => false)!;
 }
 
-/** How many frames the pitch is found for between two asks of `stop` (about 0.1 s of work at 16 kHz). */
+/**
+ * How many frames the pitch is found for between two asks of `stop`. Measured at 16 kHz: about a tenth to a quarter
+ * of a second of work between asks on a quiet machine, and up to three quarters of a second on a busy one, so a
+ * caller's limit can be passed by that much.
+ */
 const STOP_EVERY = 1000;
 
 /**

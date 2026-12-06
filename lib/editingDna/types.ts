@@ -159,8 +159,10 @@ export const measurements = z.object({
   if (speech === 1) ctx.addIssue({ code: "custom", path: ["speechGlideShare"], message: "Whether speech is likely comes with the share it was decided from." });
   if (music === 1) ctx.addIssue({ code: "custom", path: ["musicScore"], message: "Whether music is likely comes with the score it was decided from." });
   if ((speech || music) && (m.hasAudio !== true || m.silenceShare == null)) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech and music are judged only from sound read over the whole video." });
-  // The detectors' own rules: speech needs at least SPEECH_SHARE of gliding voice (a share kept to two places can
-  // round up to it without the detector having said yes, so only that way round); music is likely exactly from MUSIC_LIKELY_AT.
+  // The detectors' own rules: speech needs at least SPEECH_SHARE of gliding voice; music is likely exactly from
+  // MUSIC_LIKELY_AT. The speech rule is held one way only. The detector decides on the share as it worked it out and
+  // the share kept here is rounded to two places, so a share just under the line (0.075 to 0.08) is kept as 0.08
+  // beside "not likely": the stored pair is then what the detector said, and the number alone does not give its answer.
   if (m.speechLikely === true && m.speechGlideShare != null && m.speechGlideShare < SPEECH_SHARE) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech is likely only at the detector's own share." });
   if (m.musicLikely != null && m.musicScore != null && m.musicLikely !== (m.musicScore >= MUSIC_LIKELY_AT)) ctx.addIssue({ code: "custom", path: ["musicLikely"], message: "Music is likely exactly at the detector's own score." });
 });

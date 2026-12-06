@@ -13,14 +13,15 @@
 // likely speaks and whether music likely plays, the judgements of two existing
 // detectors on the same sound the share of silence is measured from
 // (lib/voiceRead.ts readVoice, lib/audio/features.ts musicLikely). They are
-// likelihoods, not measurements, and every reading that has them says so in
-// the words of the detectors' own notes: the speech detector was set on 57
-// clips (30 of 31 voices found, none of 26 others taken for one, expect a
-// little worse on new ones, errs toward "no voice"); the music detector has no
-// stated accuracy. Both hear the whole sound, up to READ_LIMITS.listenMaxSec;
-// elsewhere SOCIA hears only the first 45 seconds with the speech detector
-// (lib/videoStyleLoad.ts), so how its threshold holds over longer sound is not
-// known.
+// likelihoods, not measurements, and every reading that has them says so.
+// Neither has a known accuracy here. The speech detector's own record (set on
+// 57 clips: 30 of 31 voices found, none of 26 others taken for one, a little
+// worse expected on new ones, errs toward "no voice") is of its other use,
+// which hears only the first 45 seconds of a Reel (lib/videoStyleLoad.ts).
+// Here both detectors hear the whole sound, up to READ_LIMITS.listenMaxSec,
+// and how the speech detector's threshold holds over longer sound is not
+// known: so a reading's note, which a customer can be shown, gives no figure
+// of how often it is right. The music detector has no stated accuracy at all.
 // The length, the frame's size and its rate are what the file states about
 // itself, and are given whenever the file opens. Everything else is given
 // only when the tool finished without an error and what it read covers the
@@ -97,7 +98,14 @@ export const BLEND_PASS = { minMs: 3_000, minFps: 8 } as const;
  * `minMs` left, and it is stopped when the listen's time is used up: then nothing about speech is kept. The sound is
  * decoded at the rate the detector was made for (READ_LIMITS.rate is VOICE_READ_RATE).
  */
-export const VOICE_PASS = { minMs: 1_000 } as const;
+export const VOICE_PASS = {
+  minMs: 1_000,
+  /**
+   * Sound shorter than this is not given to the speech detector: under about half a second it answers "no voice"
+   * without examining anything (lib/voiceRead.ts returns early), and that would be kept as a judgement it never made.
+   */
+  minSoundSec: 1,
+} as const;
 
 export const READ_STILLS = {
   /** The longest the caller's choice of moments is waited for. */
@@ -118,6 +126,7 @@ export const READ_NOTES = {
   scanStopped: "The scan of the picture was stopped before it finished (it took too long, or printed more than is kept), so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
   voiceNoTime: "Reading the sound left too little time for the speech detector, so whether someone speaks was not judged.",
+  voiceTooShort: "The sound is too short for the speech detector, so whether someone speaks was not judged.",
   voiceStopped: "The speech detector did not finish in the time the listen has, so whether someone speaks was not judged.",
   lookNotTried: "The scan of the picture was stopped before it finished, so its brightness and colour were not measured either.",
   lookNoLength: "The video's length is not known, so nothing says a measurement of its picture covers it, and its brightness and colour were not measured.",
@@ -395,7 +404,8 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
           // Whether someone likely speaks: in what is left of the listen's time, stopped when that is used up. A
           // clock that stepped back, or is not a number, is taken to have used it all, as for the dissolves.
           const used = () => { const t = elapsed() - listenBegan; return Number.isFinite(t) && t >= 0 ? t : L.listenMs; };
-          if (L.listenMs - used() < VOICE_PASS.minMs) limitations.push(READ_NOTES.voiceNoTime);
+          if (samples.length < VOICE_PASS.minSoundSec * VOICE_READ_RATE) limitations.push(READ_NOTES.voiceTooShort);
+          else if (L.listenMs - used() < VOICE_PASS.minMs) limitations.push(READ_NOTES.voiceNoTime);
           else {
             const voice = readVoiceUntil(samples, VOICE_READ_RATE, () => used() >= L.listenMs);
             if (voice) raw.speech = { likely: voice.speech, glideShare: voice.speechShare };

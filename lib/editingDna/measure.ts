@@ -61,7 +61,10 @@ export const MEASURE_LIMITS = {
   oddHeard: (what: "speech" | "music") => `What the ${what} detector gave is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
-  speech: "Whether someone speaks is a detector's likelihood, not a measurement. Set on 57 clips, it found 30 of 31 voices and took none of 26 others for one; expect a little worse on new ones. It errs toward no voice, and a voice in a small part of a long video can be missed.",
+  // No figure of how often it is right is given: the detector's own record (lib/voiceRead.ts: 57 clips) is of its
+  // other use, on at most the first 45 seconds of a clip, and here it hears a whole video. A reading's notes are
+  // shown to the customer, so the note says only what holds here.
+  speech: "Whether someone speaks is a detector's likelihood, not a measurement, and how often it is right over a whole video is not known. It errs toward no voice, and a voice in a small part of a long video can be missed.",
   music: "Whether music plays is a detector's likelihood, not a measurement, from how steady a beat is, how little the sound stops and how tonal it is. No accuracy is known for it. A steady tonal sound, such as a held tone, scores as music.",
 } as const;
 

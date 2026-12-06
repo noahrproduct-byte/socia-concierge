@@ -370,7 +370,10 @@ already uses. No model is asked anything.
   detector's score, 0 to 1, likely from 0.5). Each pair is kept whole or not at all, and only beside a share of
   silence, so only for sound that covers the video: whenever the share of silence is not given, the note that says
   so now also says "speech and music were not judged". The schema refuses a pair that breaks its detector's own
-  rule, and a video whose row says SOCIA did not have its sound cannot hold them (both in SOCIA's code; the
+  rule, with one thing to know: the speech detector decides on the share as it worked it out, and the share kept
+  is rounded to two places, so a share just under the line is kept as 0.08 beside "not likely". The answer kept is
+  the detector's; the number beside it does not always give that answer back. (Music's score is rounded before
+  the detector decides, so its pair always agrees.) A video whose row says SOCIA did not have its sound cannot hold them (both in SOCIA's code; the
   database's own check does not look at these keys). The schema's old `speechShare`
   and `musicPresent` were removed: nothing ever wrote them, and they named as measured what nothing here measures.
   - The speech detector (`lib/voiceRead.ts`) follows how a voice's pitch moves: a speaking voice glides in short
@@ -379,8 +382,12 @@ already uses. No model is asked anything.
     so it is expected to do a little worse on new ones; the one it missed was a quiet narration, so it errs toward
     "no voice". Its line is a share of the whole sound, so a voice in a small part of a long video can be missed.
     Elsewhere SOCIA uses it on the first 45 seconds of a Reel (`lib/videoStyleLoad.ts`); here it hears the whole
-    sound, up to 300 seconds, and how its line holds over longer sound is not known. Every reading that has the
-    judgement says the first part of this in a note.
+    sound, up to 300 seconds, and how its line holds over longer sound is not known. So no figure of how often it is
+    right is known for this use, and the note a reading carries (which a customer can be shown on the video's row)
+    gives none: it says that this is a likelihood and not a measurement, that how often it is right over a whole
+    video is not known, that it errs toward no voice, and that a voice in a small part of a long video can be
+    missed. Sound under a second is not given to the detector at all (under about half a second it answers "no
+    voice" without examining anything), and the reading says the sound was too short.
   - The music detector (`lib/audio/features.ts`) scores how steady a beat is, how little the sound stops and how
     tonal it is. No accuracy is known for it: nothing in the code or here records one. A steady tonal sound that
     barely stops, such as a held tone, scores as music (the tests show a plain 220 Hz tone does). Every reading
