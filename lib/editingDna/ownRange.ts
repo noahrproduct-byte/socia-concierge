@@ -139,7 +139,7 @@ export const EFFECT = {
   guidance: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. SOCIA's editor has no setting for it, and no cut is checked against it.`,
   measured: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it.`,
   /** The length of the video: the one measure the editor holds a cut to (lib/editingKnowledge/lengthAim.ts). */
-  length: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}, and on some cuts SOCIA's editor holds the cut to it.`,
+  length: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}, and on a post SOCIA suggests the editor also trims the cut toward it.`,
 } as const;
 /**
  * What the editor does to a cut after the editing model has proposed it, whatever a range says: said for length

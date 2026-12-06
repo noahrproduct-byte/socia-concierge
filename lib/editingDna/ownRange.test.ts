@@ -191,11 +191,11 @@ describe("the ends of what a measure can hold", () => {
 });
 
 describe("what a person is told the editor does with a range, before they set one", () => {
-  it("every thing a range can be set for but the video's length says the same true thing: guidance for the editing model, no editor setting, no check; the length says on some cuts the editor holds the cut to it", () => {
+  it("every thing a range can be set for but the video's length says the same true thing: guidance for the editing model, no editor setting, no check; the length says that on a post SOCIA suggests the editor also trims the cut toward it", () => {
     const things = rangeThings();
     expect(things).toHaveLength(MEASURES.length);
     // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
-    expect(things.find((t) => t.path === "pacing.durationSec")!.effect).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it. For a post SOCIA suggests from your footage, SOCIA trims a cut that runs longer toward the top of the range, keeping its opening shot whole. For a video made from a brief, a reference or a voiceover, what is asked for that video comes first, and nothing is trimmed to meet the range. It is not done for a cut made again from an earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs.");
+    expect(things.find((t) => t.path === "pacing.durationSec")!.effect).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it. For a post SOCIA suggests from your footage, SOCIA trims a cut that runs longer toward the top of the range, keeping its opening shot whole. For a video made from a brief, a reference or a voiceover, what is asked for that video comes first, and nothing is trimmed to meet the range. It is not done for a cut made again from an earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs.");
     for (const t of things) {
       expect(t.effect, t.path).toBe(rangeEffect(t.path, "form"));
       // Nothing promises a setting that is not planned, and nothing says the editor applies, sets or follows it.
@@ -212,11 +212,11 @@ describe("what a person is told the editor does with a range, before they set on
     // The video's length, said where it is said: used, and also guidance (lib/editingKnowledge/lengthAim.ts).
     const len = (["form", "finding", "row", "answered", "blocked"] as const).map((at) => rangeEffect("pacing.durationSec", at));
     expect(len.map((s) => s.slice(0, s.indexOf(". ") + 1))).toEqual([
-      "A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it.",
-      "If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it.",
-      "It is guidance for the editing model when SOCIA makes a new cut, and on some cuts SOCIA's editor holds the cut to it.",
-      "It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it.",
-      "A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it.",
+      "A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "It is guidance for the editing model when SOCIA makes a new cut, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
+      "A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.",
     ]);
     for (const s of len) expect(s.slice(s.indexOf(". ") + 2)).toBe(EDITOR_ACTS.length);
     expect(len[2]).not.toMatch(/confirm/);
@@ -243,7 +243,7 @@ describe("what a person is told the editor does with a range, before they set on
 
   it("length and every measure of pace say what the editor does to a cut whatever is set, and that a cut can come out outside the range (./editorLimits.test.ts shows the editor doing each thing)", () => {
     expect(rangeEffect("pacing.durationSec", "form")).toBe(`${EFFECT.length("form")} ${EDITOR_ACTS.length}`);
-    expect(EFFECT.length("form")).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it.");
+    expect(EFFECT.length("form")).toBe("A range set here is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it.");
     for (const path of ["pacing.openingShotSec", "pacing.avgShotSec", "pacing.cutsPerMin", "pacing.opening", "pacing.middle", "pacing.ending", "pacing.shotLengthCv"]) expect(rangeEffect(path, "finding"), path).toBe(`${EFFECT.guidance("finding")} ${EDITOR_ACTS.shots}`);
     // Every measure of pace has such a sentence: none is left with the bare one. The length says what is done with
     // the range, and that a cut can still end a little outside it.

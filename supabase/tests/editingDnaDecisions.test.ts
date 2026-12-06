@@ -514,7 +514,7 @@ describe("a range the customer sets or changes by hand", () => {
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.own).toMatchObject({ id: before.id, name: before.name, blocksYes: true, blocksNo: false, standing: "stated", outside: false });
     // Under such a finding nothing is said about what saying yes would do: the sentence about the editor is about a range for this thing.
     // The video's length is the one measure the editor holds a cut to (lib/editingKnowledge/lengthAim.ts): its sentence says it is used.
-    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it\. /);
+    expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toMatch(/^A range for this is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
     expect(v.patterns.all.find((x) => x.path === "pacing.durationSec")!.effect).toBe(rangeEffect("pacing.durationSec", "blocked"));
     expect(v.patterns.all.filter((x) => !x.own?.blocksYes && !(x.answer?.matches && x.answer.standing === "stated")).every((x) => x.effect.startsWith("If you say this is your style, it "))).toBe(true);
     const h = await listHistory(svc, "preferences", before.id, ranges());
@@ -621,7 +621,7 @@ describe("what SOCIA found in the picture and the sound is answered like anythin
       const theirs = p.answer?.matches && p.answer.standing === "stated";
       // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
       if (p.path === "pacing.durationSec") {
-        expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it\. / : /^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on some cuts SOCIA's editor holds the cut to it\. /);
+        expect(p.effect, p.path).toMatch(theirs ? /^It is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. / : /^If you say this is your style, it is guidance for the editing model when SOCIA makes a new cut under your confirmed editing style, and on a post SOCIA suggests the editor also trims the cut toward it\. /);
         expect(p.effect, p.path).toBe(rangeEffect(p.path, theirs ? "answered" : "finding"));
         continue;
       }

@@ -1270,7 +1270,7 @@ for that video comes first, and nothing is trimmed to meet the range. It is not 
 earlier one, or for a range that ends under three seconds. A shorter cut is not made longer, and later steps in
 making the cut can change its length, so a cut can end outside these numbers. The cut says how long it runs." The
 first words of the length's own sentence are "... is guidance for the editing model when SOCIA makes a new cut
-..., and on some cuts SOCIA's editor holds the cut to it" (`EFFECT.length`). `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+..., and on a post SOCIA suggests the editor also trims the cut toward it" (`EFFECT.length`). `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
 holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
 the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
@@ -1483,7 +1483,9 @@ set on My editing style). Then (`shaped`):
   other shot below the shortest a shot may be (`edl.ts` `trimToMax`), so a range shorter than the opening shot and
   those shortest shots is not reached; the house style does not trim it again to its kind's usual length;
 - a cut that runs shorter is not made longer: nothing is added to a suggested post;
-- the validator's own line calling its target "recommended" is not put on the cut.
+- the validator's own line calling its target "recommended" is not put on the new cut. After that the cut's
+  stored target is the customer's range: its edit guide shows that range as the recommended length, and a save
+  after an edit measures the cut against it, so a cut shorter than the range can get that line back then.
 
 The model is asked again exactly when it would be with no range (`edlWithFloor`): whether the first cut is far too
 short is read from the cut as shaped without the range, and the message gives that length. A first version read
@@ -1508,7 +1510,7 @@ not confirmed; the range is not confirmed, was observed, or was rejected; the ra
 (`regenerateBuild`, which reads no knowledge).
 
 What the customer is told, word for word: the range's row and the form say "... is guidance for the editing model
-when SOCIA makes a new cut ..., and on some cuts SOCIA's editor holds the cut to it.", followed by the length's
+when SOCIA makes a new cut ..., and on a post SOCIA suggests the editor also trims the cut toward it.", followed by the length's
 sentence quoted under "A range set by hand". At the "Partially supported" level the sentence is "SOCIA's editor
 does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a post
 SOCIA suggests from your footage (a cut longer than your range is trimmed toward it; not on a video made from a

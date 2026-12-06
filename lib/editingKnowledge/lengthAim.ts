@@ -90,8 +90,8 @@ const span = (a: Pick<LengthAim, "min" | "max">) => (a.min === a.max ? `${r1(a.m
 /**
  * The one note a cut carries about its length: the range, and what the finished cut runs. Only that. An earlier
  * wording gave a reason ("as long as SOCIA could make it from this footage", "trimmed as far as its shots allow"),
- * and neither holds for every cut: the fill can stop short of what the footage has, and later steps can lengthen a
- * cut that was trimmed. So it says where the cut ended up, which is measured, and no why.
+ * and neither holds for every cut: later steps can lengthen a cut that was trimmed, and a cut can be short for
+ * reasons the editor does not record. So it says where the cut ended up, which is measured, and no why.
  */
 export function lengthNote(aim: Pick<LengthAim, "min" | "max">, cutSec: number): string {
   const runs = r1(cutSec);
