@@ -513,8 +513,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       drop({ inventory, stage: "filter", library: lib, kind, entryId: p.id, name: p.name, rank: prefRecordRank(p),
         reason: asked ? `it applies to ${nice(scope)} only and this request is for ${nice([asked])}` : `it applies to ${nice(scope)} only and the request named no ${dim}` });
       if (!asked) {
-        scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
         const what = p.kind === "rejected" ? rejectedWords(p.value) : null;
+        // A rejection that speaks only to what was seen in the brand's videos is handed to no cut (conflicts.ts
+        // rejectedWords), so it is not counted among the rejections that "still stand as an avoid constraint": it
+        // does not. It is in filtered.items like any other that was left out.
+        if (p.kind !== "rejected" || what !== null) scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
         if (p.kind === "rejected" && what !== null) {
           constraints.push({ kind: "avoid", text: `The customer rejected, for ${nice(scope)} only: ${p.name}${what ? ` (${what})` : ""}. The request named no ${dim}, so this decided no style path; it applies if the video is for ${nice(scope)}.`, provenance: { library: lib, entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
         }

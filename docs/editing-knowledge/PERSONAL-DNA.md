@@ -1340,7 +1340,12 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   level's label and its sentence, `supportLevel.ts`, in place of the sentence below), and Remove behind a dialog
   that states the consequence. A preference made on this page before the profile is confirmed says "Not used
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
-  `madeHere`; see "One style system for a cut"). A preference from anywhere else that is simply in use has no
+  `madeHere`; see "One style system for a cut"). The one exception is a preference SOCIA's editor cannot use in any
+  part (its whole level is "saved"): confirming changes nothing for it, so its row does not say it is waiting for
+  that, and its level's sentence says it does not change a video today. That covers something the customer wants
+  at such a place, and anything about what was seen, wanted or not. A "no" to any other thing the editor cannot do
+  keeps the line: once the style is confirmed the editing model is told to avoid it (`words.ts` `stageWords`).
+  A preference from anywhere else that is simply in use has no
   such line; one that is set aside or replaced says how it stands (see "Staged until the profile is confirmed").
 - **Videos:** every row with how far SOCIA got, why the sample took it, what could not be read, and three marks:
   its kind, a favourite (the brand's own videos only), and taking it out or putting it back. A kind SOCIA
@@ -2241,7 +2246,12 @@ is shown, the note that said typography and captions have no pattern is replaced
 answered finding's row in the preferences says its value part by part in plain words, and, being something the
 editor cannot use in any part, does not say "not used until you confirm": confirming changes nothing for it. If
 the looks cannot be read when the page loads, the profile is shown without the section and the failure is
-logged.
+logged. The row's words for a kept value are the finding's own (a test holds every part and every value a look
+can give to the same words in both places), and the editing techniques' row is headed "Editing techniques", not
+by the section it is kept in.
+
+What was seen is asked for only for the brand's own files that were read (`textPatternsLoad.ts` `lookKeys`), so a
+page load asks for as many files as were studied, not for every post on record, and the video rows are read once.
 
 Known limits: the answer is whole or nothing; a finding by kind of video does not exist (the patterns are
 counted for the brand as a whole only); nothing about how text moves, when it appears, cuts or transitions is in

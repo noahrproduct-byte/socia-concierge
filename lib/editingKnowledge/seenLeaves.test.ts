@@ -190,7 +190,7 @@ describe("a rejection of what was seen is kept and is not handed to the editing 
     expect(contextBlock(pkg).text).not.toMatch(/#abcdef|captions\.seen/i);
   });
 
-  it.fails("FAULT: the count of what was left out still calls a seen-only rejection \"still an avoid constraint for its scope\" when none was written (retrieve.ts KIND_WORDS.rejection)", async () => {
+  it("a seen-only rejection left out for its scope is not counted among the rejections that still stand as an avoid constraint", async () => {
     const pkg = await ask([no(SEEN_VALUE, { platforms: ["tiktok"] })]);
     expect(JSON.stringify(pkg)).not.toContain("still an avoid constraint for its scope");
   });

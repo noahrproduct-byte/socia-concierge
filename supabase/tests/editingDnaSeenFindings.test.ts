@@ -187,7 +187,7 @@ describe("answering what a look saw", () => {
     expect(kept.ok && kept.data).toEqual([]);
   });
 
-  it.fails("FAULT: customizeOver at a seen place is refused with the range's own note, not CONFLICT_NOTES.seenNoChoice (decisions.ts customizeOverHeld checks the range before conflictAt)", async () => {
+  it("customizeOver at a seen place is refused with the reason that is true of it, before any number is checked", async () => {
     const theirs = (await prefs(seenBrand())).find((p) => p.name === "TEST my framing")!;
     expect(await customizeOver(seenBrand(), "composition.seen", theirs.id, { min: 1, max: 2 }, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.seenNoChoice });
   });

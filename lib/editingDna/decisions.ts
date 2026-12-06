@@ -598,6 +598,8 @@ async function adoptDiscoveredHeld(ctx: BrandCtx, path: string, replacing: strin
  */
 async function customizeOverHeld(ctx: BrandCtx, path: string, replacing: string, input: { min?: unknown; max?: unknown }, now = new Date(), shown?: Shown): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  // Said before the numbers are checked: what was seen has no numbers, and the reason given should be that one.
+  if (isSeenPath(path)) return fail("invalid", CONFLICT_NOTES.seenNoChoice);
   const r = rangeValue(path, input.min, input.max);
   if (!r.ok) return fail("invalid", r.error);
   const c = await conflictAt(ctx, path, replacing, shown);

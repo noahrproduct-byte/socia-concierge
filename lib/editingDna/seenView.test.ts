@@ -14,8 +14,10 @@ import { PATTERN_NOTES } from "./patterns";
 import { MEASURED_ONLY, preferenceView, profileView } from "./profileView";
 import { SEEN_NAMES, seenFindingsFrom, type SeenFindings } from "./seenFindings";
 import { findingLevel, pathLevel, SAYS } from "./supportLevel";
-import { TEXT_NOTES, type TextPattern } from "./textPatterns";
-import { VISUAL_NOTES, type VisualPattern } from "./visualPatterns";
+import { TEXT_NOTES, TEXT_PROPERTIES, valueWords, type TextPattern } from "./textPatterns";
+import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualValueWords, type VisualPattern } from "./visualPatterns";
+import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
+import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import { besideSeenWords, leafName, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
@@ -153,20 +155,57 @@ describe("the words", () => {
     expect(line).toMatchObject({ path: "captions.seen", section: "Captions", label: "As seen in this brand's videos" });
     expect(line.words).not.toMatch(/[a-z][A-Z]|_|—|–|#[0-9a-f]*[a-f][0-9a-f]*\b/);
     for (const hex of ["#ABCDEF", "#FFD400", "#000000", "#112233"]) expect(line.words).toContain(hex);
-    expect(line.words).toContain("alignment centre");
-    expect(line.words).toContain("key words stand out by a colour");
-    expect(line.words).toContain("text on screen at once two or three words");
+    expect(line.words).toContain("alignment: centre");
+    expect(line.words).toContain("what makes key words stand out: a colour");
+    expect(line.words).toContain("amount of text on screen at once: two or three words");
     const t = styleWords({ composition: { treatmentSeen: { layout: "picture_in_picture", background: "solid_color", graphics: ["progress_bar", "logo_or_watermark"] }, seen: { subjectPlace: "center", framing: "extreme_close_up" } }, color: { seen: { mainColor: "#c0ffee", grade: "warm_film" } } } as never);
-    expect(t.map((l) => [l.path, l.label])).toEqual([["composition.treatmentSeen", "Editing techniques, as seen in this brand's videos"], ["composition.seen", "As seen in this brand's videos"], ["color.seen", "As seen in this brand's videos"]]);
+    expect(t.map((l) => [l.path, l.label])).toEqual([["composition.treatmentSeen", "As seen in this brand's videos"], ["composition.seen", "As seen in this brand's videos"], ["color.seen", "As seen in this brand's videos"]]);
+    // Editing techniques are kept beside the framing and are not framing: their row is not headed "Framing".
+    expect(t.map((l) => l.section)).toEqual(["Editing techniques", "Framing", "Colour"]);
     for (const l of t) expect(l.words, l.path).not.toMatch(/[a-z][A-Z]|_|\bcolor\b|\bcenter\b/);
-    expect(t[0].words).toContain("background a solid colour");
-    expect(t[0].words).toContain("graphics seen progress bar and logo or watermark");
-    expect(t[2].words).toContain("main colour #C0FFEE");
+    expect(t[0].words).toContain("what is behind the subject: a solid colour");
+    expect(t[0].words).toContain("graphics seen: a progress bar and a logo or watermark");
+    expect(t[2].words).toContain("main colour: #C0FFEE");
     // A place that is not one of the nine is said the old way, even with an object value.
     expect(styleWords({ captions: { placement: { slot: "top" } } } as never)[0].words).not.toContain("position");
   });
 
-  it.fails("FAULT: a typeface's name is a name: its capitals are kept (words.ts seenValue lower-cases it)", () => {
+  it("a kept value is said on its row in the words the finding's own row uses, for every part and every value a look can give", () => {
+    const said = (path: string, inner: Record<string, unknown>) => { const [section, leaf] = path.split("."); return styleWords({ [section]: { [leaf]: inner } } as never)[0].words; };
+    const name = (what: string) => what.replace(/^the /, "");
+    const VALUES: Record<string, readonly string[]> = {
+      "font.category": FONT_CATEGORIES, "font.width": FONT_WIDTHS, weight: WEIGHTS, size: SIZES, letterCase: LETTER_CASES, align: ALIGNS, position: POSITIONS, lineSpacing: LINE_SPACINGS,
+      shadow: SHADOWS, outline: OUTLINES, background: TEXT_BACKGROUNDS, highlight: HIGHLIGHTS, grouping: GROUPINGS,
+    };
+    let checked = 0;
+    for (const p of TEXT_PROPERTIES) {
+      const values = p.color ? ["#a1b2c3"] : p.key === "font.name" ? ["Anton"] : VALUES[p.key];
+      expect(values, p.key).toBeTruthy();
+      for (const v of values) {
+        const inner = p.key.startsWith("font.") ? { font: { [p.key.slice(5)]: v } } : { [p.key]: v };
+        const want = p.key === "font.name" ? v : valueWords(v, p);
+        for (const path of p.roles ? ["captions.seen"] : ["captions.seen", "typography.headlineSeen", "typography.endCardSeen"]) { expect(said(path, inner), `${path} ${p.key} ${v}`).toBe(`${name(p.what)}: ${want}`); checked++; }
+      }
+    }
+    const PICTURE: [string, readonly { key: string; what: string; words?: Readonly<Record<string, string>>; sighting?: boolean; color?: boolean }[], Record<string, readonly string[]>][] = [
+      ["composition.seen", COMPOSITION_PROPERTIES, { framing: FRAMINGS, subject: SUBJECTS, angle: ANGLES, subjectPlace: PLACES, people: PEOPLE }],
+      ["composition.treatmentSeen", TECHNIQUES_PROPERTIES, { layout: LAYOUTS, background: BACKGROUNDS, effect: EFFECTS }],
+      ["color.seen", COLOR_PROPERTIES, { temperature: TEMPERATURES, saturation: STRENGTHS, contrast: CONTRASTS, brightness: LIGHTS, grade: GRADES }],
+    ];
+    for (const [path, props, values] of PICTURE) for (const p of props) {
+      if (p.sighting) {
+        // A graphic is listed by its own name, the one its part of the finding has.
+        expect(said(path, { graphics: [p.key.slice("graphics.".length)] }), p.key).toBe(`graphics seen: ${p.what}`);
+        checked++;
+        continue;
+      }
+      const key = p.key === "palette.main" ? "mainColor" : p.key;
+      for (const v of p.color ? ["#a1b2c3"] : values[p.key]) { expect(said(path, { [key]: v }), `${path} ${p.key} ${v}`).toBe(`${name(p.what)}: ${visualValueWords(v, p)}`); checked++; }
+    }
+    expect(checked).toBeGreaterThan(150);
+  });
+
+  it("a typeface's name is a name: its capitals are kept", () => {
     expect(styleWords({ captions: { seen: { font: { name: "Playfair Display" } } } } as never)[0].words).toContain("Playfair Display");
   });
 
@@ -177,7 +216,10 @@ describe("the words", () => {
     expect(seenLead({ text: 1, visual: 3 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 3 videos for the picture). ${tail}`);
   });
 
-  it.fails("FAULT: seenLead with nothing looked at for one side says \"0 videos for the picture\" (words.ts seenLead; the view shows a finding when only one side was looked at)", () => {
+  it("seenLead with nothing looked at for one side gives the other side's number and never \"0 videos\"", () => {
+    expect(seenLead({ text: 3, visual: 0 })).toContain("still frames of 3 videos of this brand's own.");
+    expect(seenLead({ text: 0, visual: 1 })).toContain("still frames of 1 video of this brand's own.");
+    expect(seenLead({ text: 0, visual: 2 })).not.toMatch(/\b0 videos\b/);
     expect(seenLead({ text: 3, visual: 0 })).not.toMatch(/\b0 videos\b/);
   });
 
@@ -206,10 +248,19 @@ describe("the words", () => {
   it("stageWords: \"\" only for one made here, replacing nothing, whose whole is saved and not mixed; the held line everywhere else", () => {
     const held = { name: "TEST", stage: "held" as const, setAside: null, replaces: null };
     const HELD = "Not used until you confirm your editing style.";
-    expect(stageWords({ ...held, level: { level: "saved", mixed: false } })).toBe("");
-    expect(stageWords({ ...held, level: { level: "saved", mixed: true } })).toBe(HELD);
-    expect(stageWords({ ...held, replaces: "TEST old", level: { level: "saved", mixed: false } })).toBe(`${HELD} It then takes the place of "TEST old".`);
-    for (const level of ["applied", "partly", "guidance"]) expect(stageWords({ ...held, level: { level, mixed: false } }), level).toBe(HELD);
+    // Something the customer wants, at a place the editor cannot do: confirming changes nothing for it.
+    const wanted = { ...held, standing: "stated", levels: [{ path: "typography.headline" }] };
+    expect(stageWords({ ...wanted, level: { level: "saved", mixed: false } })).toBe("");
+    expect(stageWords({ ...wanted, level: { level: "saved", mixed: true } })).toBe(HELD);
+    expect(stageWords({ ...wanted, replaces: "TEST old", level: { level: "saved", mixed: false } })).toBe(`${HELD} It then takes the place of "TEST old".`);
+    for (const level of ["applied", "partly", "guidance"]) expect(stageWords({ ...wanted, level: { level, mixed: false } }), level).toBe(HELD);
+    // A "no" at such a place keeps the line (confirming hands it to the editing model), unless it is only about
+    // what was seen, which is handed to no cut either way.
+    expect(stageWords({ ...wanted, standing: "rejected", level: { level: "saved", mixed: false } })).toBe(HELD);
+    expect(stageWords({ ...held, standing: "rejected", levels: [{ path: "captions.seen" }], level: { level: "saved", mixed: false } })).toBe("");
+    expect(stageWords({ ...held, standing: "rejected", levels: [{ path: "captions.seen" }, { path: "typography.headline" }], level: { level: "saved", mixed: false } })).toBe(HELD);
+    // With nothing said of whose it is or what it is about, the line is kept.
+    expect(stageWords({ ...held, level: { level: "saved", mixed: false } })).toBe(HELD);
     expect(stageWords(held)).toBe(HELD);
     expect(stageWords({ ...held, level: null })).toBe(HELD);
     // Other stages are as before whatever the level.
@@ -218,6 +269,8 @@ describe("the words", () => {
     // What a row hands it: a preference made here at a seen place has the whole at saved, not mixed.
     const row = preferenceView(own({ source: DECISION_SOURCE.confirmed, value: CAPTIONS_VALUE }));
     expect(row.level).toMatchObject({ level: "saved", mixed: false });
+    expect(stageWords({ ...row, stage: "held" })).toBe("");
+    expect(stageWords({ ...preferenceView(own({ source: DECISION_SOURCE.rejected, kind: "rejected", value: CAPTIONS_VALUE })), stage: "held" })).toBe("");
   });
 
   it("seenAwaitsAnswer, as a function: an agreeing preference of the customer's own is not waiting, whatever it blocks", () => {
@@ -240,8 +293,10 @@ describe("the words", () => {
     const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [no] }));
     expect(pkg.constraints.filter((c) => c.kind === "avoid").map((c) => c.text)).toEqual(['The customer rejected: TEST no italic headlines (typography.headline {"italic":true})']);
   });
-  it.fails("FAULT: stageWords drops \"Not used until you confirm your editing style.\" for that rejection, though confirming is what hands it to the model (words.ts stageWords, the saved branch)", () => {
+  it("stageWords keeps \"Not used until you confirm your editing style.\" for that rejection: confirming is what hands it to the model", () => {
     const no = headlineNo();
+    const row = preferenceView(no);
+    expect(stageWords({ ...row, stage: "held" })).toBe("Not used until you confirm your editing style.");
     expect(stageWords({ name: no.name, stage: "held", setAside: null, replaces: null, level: preferenceView(no).level })).toBe("Not used until you confirm your editing style.");
   });
 

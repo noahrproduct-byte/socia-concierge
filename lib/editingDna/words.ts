@@ -79,6 +79,8 @@ const SECTION_WORDS: Record<string, string> = {
   typography: "Text", captions: "Captions", pacing: "Pace", transitions: "Transitions", animation: "Motion", audio: "Sound", color: "Colour",
   composition: "Framing", hook: "Opening", storytelling: "Structure", cta: "Call to action", branding: "Branding",
 };
+/** A place whose section's name would misname it: editing techniques are kept beside the framing and are not framing. */
+const SECTION_BY_PATH: Record<string, string> = { "composition.treatmentSeen": "Editing techniques" };
 const LEAF_WORDS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(PATTERN_NAMES).map(([k, v]) => [k, v.toLowerCase()])),
   "typography.font": "font", "typography.background": "text background", "typography.outline": "text outline", "typography.shadow": "text shadow",
@@ -88,26 +90,56 @@ const LEAF_WORDS: Record<string, string> = {
   // Each reads after its section's name on a preference's row: "Captions: as seen in this brand's videos".
   "captions.seen": "as seen in this brand's videos", "typography.headlineSeen": "headlines, as seen in this brand's videos", "typography.supportingSeen": "supporting text, as seen in this brand's videos",
   "typography.labelSeen": "labels, as seen in this brand's videos", "typography.callToActionSeen": "calls to action, as seen in this brand's videos", "typography.endCardSeen": "end cards, as seen in this brand's videos",
-  "composition.seen": "as seen in this brand's videos", "composition.treatmentSeen": "editing techniques, as seen in this brand's videos", "color.seen": "as seen in this brand's videos",
+  "composition.seen": "as seen in this brand's videos", "composition.treatmentSeen": "as seen in this brand's videos", "color.seen": "as seen in this brand's videos",
 };
 /**
- * How each part of what was seen is named when a kept value is said in words: "weight bold, colour #FFFFFF,
- * position lower middle". The look's own words are kept; only the part's name is put in plain words.
+ * How a kept value of what was seen is said in words on a preference's row, part by part: "weight: bold, colour:
+ * #FFFFFF, position: lower middle". Each part's name and each value's words are the ones the finding's own row uses
+ * (./textPatterns.ts TEXT_PROPERTIES, ./visualPatterns.ts): they are written out again here because this file is
+ * read in the browser and those are not, and a test holds the two to the same words for every part and value.
  */
-const SEEN_PART_WORDS: Record<string, string> = {
-  category: "kind of typeface", width: "width", name: "typeface", weight: "weight", size: "size", letterCase: "letter case", color: "colour", align: "alignment",
-  position: "position", lineSpacing: "line spacing", shadow: "shadow", outline: "outline", outlineColor: "outline colour", background: "background",
-  backgroundColor: "background colour", highlight: "key words stand out by", highlightColor: "highlight colour", grouping: "text on screen at once",
-  framing: "framing", subject: "mainly of", angle: "camera angle", subjectPlace: "subject sits", people: "people in frame", layout: "layout", effect: "effect over the picture",
-  graphics: "graphics seen", temperature: "colour temperature", saturation: "strength of colour", contrast: "contrast", brightness: "brightness", grade: "colour grade", mainColor: "main colour",
+const SEEN_TEXT_PARTS: Record<string, string> = {
+  category: "kind of typeface", width: "width of the typeface", name: "typeface", weight: "weight", size: "size", letterCase: "letter case", color: "colour", align: "alignment",
+  position: "position", lineSpacing: "line spacing", shadow: "shadow", outline: "outline", outlineColor: "outline's colour", background: "background",
+  backgroundColor: "background's colour", highlight: "what makes key words stand out", highlightColor: "highlight's colour", grouping: "amount of text on screen at once",
 };
-const SEEN_PATHS: ReadonlySet<string> = new Set(["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
-/** The look's words that are spelt another way in the rest of the page. */
-const SEEN_VALUE_WORDS: Record<string, string> = { center: "centre", color: "a colour", solid_color: "a solid colour" };
-const seenValue = (v: unknown): string => (typeof v === "string" ? (/^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : SEEN_VALUE_WORDS[v] ?? split(v)) : Array.isArray(v) ? v.map(seenValue).join(" and ") : String(v));
+const SEEN_PICTURE_PARTS: Record<string, string> = {
+  framing: "framing", subject: "what the frame is mainly of", angle: "camera's angle", subjectPlace: "where the subject sits", people: "how many people can be seen",
+  layout: "layout", background: "what is behind the subject", effect: "an effect over the picture", graphics: "graphics seen",
+  temperature: "colour temperature", saturation: "strength of colour", contrast: "contrast", brightness: "brightness", grade: "colour grade", mainColor: "main colour",
+};
+/** A value's words where the look's own word does not read well, by the part it is a value of. */
+const SEEN_VALUE_WORDS: Record<string, Record<string, string>> = {
+  category: { sans: "sans serif", slab: "slab serif", mono: "monospaced", script: "a script", display: "a display face" },
+  letterCase: { upper: "upper case", lower: "lower case", mixed: "mixed case" },
+  align: { center: "centre" },
+  shadow: { none: "absent" },
+  outline: { none: "absent" },
+  // The text's background and what is behind the subject share a name and no value.
+  background: { none: "absent", box: "a box", pill: "a pill", band: "a band", per_line: "a box behind each line", as_filmed: "the place as filmed", solid_color: "a solid colour", gradient: "a gradient" },
+  highlight: { none: "nothing", color: "a colour", background: "a background", weight: "a heavier weight", size: "a larger size" },
+  grouping: { one_word: "one word", two_or_three_words: "two or three words", one_line: "one line", two_lines: "two lines", more: "more than two lines" },
+  subject: { person_to_camera: "a person to camera", person_not_to_camera: "a person not to camera", hands_or_process: "hands or a process", product_or_object: "a product or object", food_or_drink: "food or drink", place: "a place", screen_or_graphic: "a screen or graphic", text_only: "text only" },
+  subjectPlace: { center: "the centre", left: "the left", right: "the right", upper: "the top", lower: "the bottom" },
+  people: { none: "no one" },
+  layout: { picture_in_picture: "picture in picture" },
+  effect: { strong_filter: "a strong filter", vignette: "a vignette", glow: "a glow" },
+  graphics: { stickers_or_emoji: "a sticker or emoji", arrows_or_shapes: "an arrow or shape", progress_bar: "a progress bar", logo_or_watermark: "a logo or watermark", interface_screenshot: "an interface screenshot", illustration: "an illustration" },
+  grade: { none_apparent: "none apparent", warm_film: "a warm film look", cool_teal: "a cool teal look", black_and_white: "black and white", high_contrast: "a high contrast look", pastel: "a pastel look", other: "another look" },
+};
+const SEEN_TEXT_PATHS: readonly string[] = ["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen"];
+const SEEN_PATHS: ReadonlySet<string> = new Set([...SEEN_TEXT_PATHS, "composition.seen", "composition.treatmentSeen", "color.seen"]);
+/** One value of one part: a colour in capitals, a typeface's name as it is written, a listed word in its plain words. */
+const seenValue = (part: string, v: unknown): string =>
+  Array.isArray(v) ? v.map((x) => seenValue(part, x)).join(" and ")
+  : typeof v !== "string" ? String(v)
+  : /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase()
+  : part === "name" ? v
+  : SEEN_VALUE_WORDS[part]?.[v] ?? split(v);
 /** A kept value of what was seen, part by part. A part inside the typeface (its kind, width, name) is said like any other. */
-function seenWords(v: Record<string, unknown>): string {
-  return Object.entries(v).flatMap(([k, x]) => (isObj(x) ? Object.entries(x) : [[k, x] as const])).filter(([, x]) => x !== undefined).map(([k, x]) => `${SEEN_PART_WORDS[k] ?? split(k)} ${seenValue(x)}`).join(", ");
+function seenWords(path: string, v: Record<string, unknown>): string {
+  const names = SEEN_TEXT_PATHS.includes(path) ? SEEN_TEXT_PARTS : SEEN_PICTURE_PARTS;
+  return Object.entries(v).flatMap(([k, x]) => (isObj(x) ? Object.entries(x) : [[k, x] as const])).filter(([, x]) => x !== undefined).map(([k, x]) => `${names[k] ?? split(k)}: ${seenValue(k, x)}`).join(", ");
 }
 
 /**
@@ -117,7 +149,8 @@ function seenWords(v: Record<string, unknown>): string {
  */
 export function seenLead(looked: { text: number; visual: number }): string {
   const n = (k: number) => `${k} ${k === 1 ? "video" : "videos"}`;
-  const of = looked.text === looked.visual ? `still frames of ${n(looked.text)} of this brand's own`
+  // Where only one of the two was looked at, only that one has findings, and only its number is said.
+  const of = looked.text === looked.visual || !looked.visual || !looked.text ? `still frames of ${n(looked.text || looked.visual)} of this brand's own`
     : `still frames of this brand's own videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
   return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it have it, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.`;
 }
@@ -283,11 +316,16 @@ const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere 
  * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
  * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
  */
-export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { level?: { level: string; mixed: boolean } | null }): string {
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { standing?: string; level?: { level: string; mixed: boolean } | null; levels?: readonly { path: string }[] }): string {
   // One made on this page that SOCIA's editor cannot use in any part is not waiting for a confirmation to be used:
   // confirming changes nothing for it, and its level's own sentence says it does not change a video today. Saying
-  // "not used until you confirm" above that would promise a use that does not come.
-  if (p.stage === "held" && !p.replaces && p.level?.level === "saved" && !p.level.mixed) return "";
+  // "not used until you confirm" above that would promise a use that does not come. That holds for something the
+  // customer wants (a cut is told only that it is kept), and for anything about what was SEEN, wanted or not. It does
+  // not hold for a "no" to any other thing the editor cannot do: once the style is confirmed the editing model is
+  // told to avoid it, so that one keeps the line.
+  const wholeSaved = p.level?.level === "saved" && !p.level.mixed;
+  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
+  if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || (p.standing !== undefined && p.standing !== "rejected"))) return "";
   const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
   const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
   if (p.stage === "leaving") {
@@ -393,7 +431,7 @@ const NESTED_NAMES: Record<string, string> = { avgShotSec: "average shot length"
 
 /** The values with a name of their own in the editor are said by that name. */
 function known(path: string, v: unknown): string | null {
-  if (SEEN_PATHS.has(path) && isObj(v)) return seenWords(v);
+  if (SEEN_PATHS.has(path) && isObj(v)) return seenWords(path, v);
   if (path === "typography.font" && isObj(v)) {
     const label = fontLabel(v.supportedFontId);
     const family = typeof v.family === "string" ? v.family : null;
@@ -509,7 +547,7 @@ export function styleWords(value: StyleSpec | null | undefined): StyleLine[] {
     for (const [leaf, v] of Object.entries(leaves)) {
       if (v === undefined) continue;
       const path = `${section}.${leaf}`;
-      out.push({ path, section: SECTION_WORDS[section] ?? sentenceCase(split(section)), label: sentenceCase(LEAF_WORDS[path] ?? split(leaf)), words: known(path, v) ?? valueWords(v, leaf) });
+      out.push({ path, section: SECTION_BY_PATH[path] ?? SECTION_WORDS[section] ?? sentenceCase(split(section)), label: sentenceCase(LEAF_WORDS[path] ?? split(leaf)), words: known(path, v) ?? valueWords(v, leaf) });
     }
   }
   return out;
