@@ -63,7 +63,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           <span className="hm-eyebrow">Plans</span>
           <h1 className="hm-h2 is-center">Know what to do next.</h1>
           <p className="hm-lead">
-            Start free with one brand, then choose the plan that matches how many brands you run and how much you want SOCIA to do each month.
+            Choose the plan that matches how many brands you run and how much you want SOCIA to do each month. The free plan covers one brand.
           </p>
           {!checkout && (
             <p className="pr-note">

@@ -100,7 +100,7 @@ export default function LoginPage() {
     });
     setLoading(false);
     if (error && !createAllowed && /signups? not allowed/i.test(error.message)) {
-      setErr("There's no SOCIA account for that email. New accounts are closed for now: join the waitlist and we'll email you when your access is ready.");
+      setErr("There's no SOCIA account for that email. New accounts are closed for now: join the waitlist to be first in line.");
     } else if (error) setErr(sendProblem(error) ?? error.message);
     else setMsg(`Magic link sent to ${email}. Check your inbox.`);
   }
