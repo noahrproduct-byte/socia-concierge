@@ -118,7 +118,13 @@ type Chosen = { atSec: number; why: FrameWhy };
  * `m`: the video's measurements as the reader stored them (./measure.ts). `textChanges`: seconds where on-screen
  * text was measured to change, when a caller has them; null when that was not measured.
  */
-export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">, opts: { limits?: Partial<FrameLimits>; textChanges?: number[] | null } = {}): FramePlan {
+/** How far past the end of a blend (or before its start) a moment moved out of it is put, in seconds. */
+const BLEND_EDGE_SEC = 0.05;
+
+/** What a frame plan is made from: the video's length and changes of shot, and which of them are blends where that is known. */
+export type Planned = Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec"> & Partial<Pick<Measurements, "blendTimes" | "blendSec">>;
+
+export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; textChanges?: number[] | null } = {}): FramePlan {
   const L = frameLimits(opts.limits);
   const length = m.durationSec;
   if (length == null || !Number.isFinite(length)) return { frames: [], dropped: {}, shots: { known: null, covered: null }, notes: [FRAME_NOTES.noLength] };
@@ -135,12 +141,35 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   // Each cut once: the same time twice would make a shot of no length.
   const cuts = Array.from(new Set((m.cutTimes ?? []).filter((t) => t > 0 && t < scanned))).sort((x, y) => x - y);
   const starts = m.cutTimes ? [0, ...cuts] : [];
-  const shots = starts.map((start, i) => ({ start, end: i + 1 < starts.length ? starts[i + 1] : scanned }));
+  // A blend is at its middle: half of it is the start of the shot after it and half is the end of the shot before,
+  // and a frame from inside it shows two pictures at once. So a shot's own picture begins and ends that much in.
+  const half = new Map<number, number>();
+  (m.blendTimes ?? []).forEach((t, i) => { const len = m.blendSec?.[i]; if (typeof len === "number" && len > 0) half.set(t, len / 2); });
+  const shots = starts.map((start, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1] : scanned;
+    const [from, to] = [start + (half.get(start) ?? 0), end - (half.get(end) ?? 0)];
+    // A shot shorter than the blends at its two ends has no moment of its own: its middle is the best there is.
+    return from < to ? { start: from, end: to } : { start: (start + end) / 2, end: (start + end) / 2 };
+  });
   if (!m.cutTimes) notes.push(FRAME_NOTES.noCuts);
   else if (scanned < length) notes.push(FRAME_NOTES.partCuts(r2(scanned)));
 
+  // No still is taken inside a blend, where there is a moment outside it to take instead: a moment that falls in
+  // one is moved to just past its end (what the moment was chosen for, a new shot or a change of text, is there to
+  // see once the blend is over), or to just before its start when there is no room after. (A video that is one
+  // blend after another has nowhere else to look.)
+  const spans = Array.from(half, ([t, h]) => ({ start: t - h, end: t + h })).sort((x, y) => x.start - y.start);
+  const within = (t: number) => spans.find((s) => t > s.start && t < s.end);
+  const clear = (t: number): number => {
+    const s = within(t);
+    if (!s) return t;
+    const [after, before] = [Math.ceil((s.end + BLEND_EDGE_SEC) * 100) / 100, Math.floor((s.start - BLEND_EDGE_SEC) * 100) / 100];
+    const free = [after, before].filter((x) => x >= first && x <= last && !within(x));
+    return free.length ? free[0] : t;
+  };
   const chosen: Chosen[] = [];
-  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(inside(atSec)), why });
+  // Rounded first, then moved: a moment that only rounding would carry over a blend's edge is moved out as well.
+  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(clear(r2(inside(atSec)))), why });
   // A moment inside a shot, a little after it starts; the middle of a shot too short for that.
   const settled = (s: { start: number; end: number }) => (s.end - s.start > L.settleSec * 2 ? s.start + L.settleSec : (s.start + s.end) / 2);
 
@@ -246,7 +275,11 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
     let at = -1, gap = L.minGapSec * 2;
     for (let i = 0; i + 1 < kept.length; i++) if (kept[i + 1].atSec - kept[i].atSec > gap) { gap = kept[i + 1].atSec - kept[i].atSec; at = i; }
     if (at < 0) break;
-    kept.splice(at + 1, 0, { atSec: r2((kept[at].atSec + kept[at + 1].atSec) / 2), why: new Set<FrameWhy>(["long_shot"]) });
+    // The middle of the gap, moved out of a blend if it falls in one; a moment that then sits on a frame already
+    // there adds nothing, and the plan stays short of the fewest instead of looking inside the blend.
+    const mid = r2(clear(r2((kept[at].atSec + kept[at + 1].atSec) / 2)));
+    if (mid - kept[at].atSec < L.minGapSec || kept[at + 1].atSec - mid < L.minGapSec) break;
+    kept.splice(at + 1, 0, { atSec: mid, why: new Set<FrameWhy>(["long_shot"]) });
   }
 
   const shotOf = (t: number): number | null => { if (!shots.length || t >= scanned) return null; let n = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].start) n = i; return n; };
