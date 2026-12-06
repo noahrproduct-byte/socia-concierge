@@ -733,7 +733,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     // What a project's settings say of what was SEEN in a brand's videos is not an instruction the editor has any use
     // for, and is given to no cut, like a preference's (withoutSeen). Counted (D64); the rest is used as before.
     const rest = parsed.success ? withoutSeen(parsed.data) : null;
-    if (rest?.seen) tally({ inventory: "D64", stage: "filter", library: "request", what: "what this project's settings say was seen in the brand's videos", reason: "SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: rest.seen });
+    if (rest?.seen) tally({ inventory: "D64", stage: "filter", library: "request", what: "this project's settings, for what they say was seen in the brand's videos", reason: "SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: 1 });
     if (parsed.success && rest && !rest.style) {
       // Nothing else was said: there is no instruction to carry.
     } else if (parsed.success) {

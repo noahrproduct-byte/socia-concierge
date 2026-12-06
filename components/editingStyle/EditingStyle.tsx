@@ -251,6 +251,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: M
           {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
         </dl>
       ) : <p className="es-says">{SEEN_NOTHING_KEPT}</p>}
+      {kept.length > 1 && <p className="es-note">{count(f.together, "video")} agree on every part listed here.</p>}
       {f.usual && !stated && !f.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>}
       {f.usual && beside && <p className="es-note">{beside}</p>}
       {f.usual && (
@@ -275,7 +276,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: M
               <dd>{p.says}{p.recent ? ` ${p.recent.seen} of the newest ${p.recent.of} agree.` : ""} Videos that agree: <VideoLinks ids={p.agreeing} videos={videos} /> Videos that differ: <VideoLinks ids={p.differing} videos={videos} /></dd>
             </div>
           ))}
-          {rest.length > 0 && (<><dt>{f.usual ? "Not part of your answer" : "What was counted"}</dt><dd>{rest.map((p) => p.says).join(" ")}</dd></>)}
+          {rest.length > 0 && (<><dt>{f.usual ? "Not part of your answer" : "What was counted"}</dt><dd>{rest.map((p) => (p.why ? `${p.says} ${p.why}` : p.says)).join(" ")}</dd></>)}
         </dl>
       </details>
     </li>

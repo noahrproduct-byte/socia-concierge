@@ -2234,15 +2234,17 @@ changed. Their patterns are grouped by place:
 - a colour that belongs to something is kept only with that thing: an outline's only where the usual outline is
   thin or thick, a background's only where the usual background is not "none", a highlight's only where key
   words usually stand out by a colour or a background;
-- a typeface's name is kept only where every video that agrees on the name also agrees on the usual kind and
-  width of typeface, where those are kept. A name is read in fewer videos than a kind is (a model gives one only
-  when it is sure), so without this a value could name a serif face beside "sans serif", each usual over
-  different videos. (Found in review.) Other parts are not tied to each other this way: each is usual over the
-  videos it was counted in, each says its own count, and a value can so hold two parts that no one video has
-  both of;
-- two parts that cannot both describe a video are both left out (`CANNOT_BOTH`: a frame mainly of a person beside
-  "no one can be seen"; black and white beside vivid colour). Neither is picked over the other. (Found in the
-  second review, for the same reason as the name.)
+- the kept parts are all true together of real videos. Each part is usual over the videos it was counted in, and
+  those differ from part to part (a typeface's name is read in fewer videos than its kind; one video tells the
+  colour grade and not the strength of colour). Left at that, a value could hold "sans serif" beside the name of
+  a serif face, or "black and white" beside "vivid", that no video has: three reviews each built such a pair,
+  and a list of pairs was never going to be complete. So parts are taken in order of how many videos agree on
+  them (most first; ties in the parts' own order), and a part is kept only while at least two videos
+  (`SEEN_RULE.together`) agree on it and on every part kept before it. A part that would leave fewer is left out
+  and says so under "Why SOCIA says this"; the finding says how many videos agree on every kept part, in its line,
+  in the evidence kept with an answer and on its row. This is about which videos agree, not about what the words
+  mean: where a model says two things of one video that sit oddly together, both are what it said of that video
+  and both are kept. Two is SOCIA's own number: one video's look is one observation;
 - a colour counted as a group of colours close to one another is said as "close to" that colour wherever the
   finding states it (the part, the finding's line, the evidence kept with an answer, the finding's row), never as
   that colour in every one of those videos. The value an answer keeps is the group's most common colour, and a

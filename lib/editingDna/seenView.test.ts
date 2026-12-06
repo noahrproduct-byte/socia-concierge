@@ -41,10 +41,10 @@ const video = (secs: number, every: number, over: Partial<DnaVideo> = {}): DnaVi
   } as DnaVideo;
 };
 const tp = (property: string, value: string | null, role = "caption"): TextPattern => ({
-  role: role as TextPattern["role"], property, what: `TEST ${property}`, status: "observed", usual: value != null, value, seen: 4, of: 5, confidence: "medium", counts: [], agreeing: [], differing: [], recent: null, says: `TEST ${property}.`,
+  role: role as TextPattern["role"], property, what: `TEST ${property}`, status: "observed", usual: value != null, value, seen: 4, of: 5, confidence: "medium", counts: [], agreeing: ["v0", "v1", "v2", "v3"], differing: ["v4"], recent: null, says: `TEST ${property}.`,
 });
 const vp = (kind: VisualPattern["kind"], property: string, value: string | null): VisualPattern => ({
-  kind, property, what: `TEST ${property}`, status: "observed", usual: value != null, value, seen: 4, of: 5, confidence: "medium", counts: [], agreeing: [], differing: [], recent: null, says: `TEST ${property}.`,
+  kind, property, what: `TEST ${property}`, status: "observed", usual: value != null, value, seen: 4, of: 5, confidence: "medium", counts: [], agreeing: ["v0", "v1", "v2", "v3"], differing: ["v4"], recent: null, says: `TEST ${property}.`,
 });
 const SEEN_SOME: SeenFindings = seenFindingsFrom(
   { looked: 5, withText: 5, roles: [], patterns: [tp("weight", "bold"), tp("color", "#ffffff"), tp("weight", null, "label")], notes: ["TEST text note", TEXT_NOTES.basis] },
