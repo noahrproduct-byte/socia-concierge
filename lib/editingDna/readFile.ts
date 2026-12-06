@@ -9,6 +9,18 @@
 // rate, where the picture cuts, the share of the sound that is silence, how
 // the picture measures (brightness, contrast, saturation, warmth) and how
 // loud the sound is (./look.ts).
+// Beside those, and kept apart from them as what they are: whether someone
+// likely speaks and whether music likely plays, the judgements of two existing
+// detectors on the same sound the share of silence is measured from
+// (lib/voiceRead.ts readVoice, lib/audio/features.ts musicLikely). They are
+// likelihoods, not measurements, and every reading that has them says so in
+// the words of the detectors' own notes: the speech detector was set on 57
+// clips (30 of 31 voices found, none of 26 others taken for one, expect a
+// little worse on new ones, errs toward "no voice"); the music detector has no
+// stated accuracy. Both hear the whole sound, up to READ_LIMITS.listenMaxSec;
+// elsewhere SOCIA hears only the first 45 seconds with the speech detector
+// (lib/videoStyleLoad.ts), so how its threshold holds over longer sound is not
+// known.
 // The length, the frame's size and its rate are what the file states about
 // itself, and are given whenever the file opens. Everything else is given
 // only when the tool finished without an error and what it read covers the
@@ -36,14 +48,11 @@
 // One picture: the first video stream that is not a cover image. Its size
 // and rate are stated, it is the one scanned for cuts, and its packets say
 // where the picture ends. The first sound stream is the one listened to.
-// What it does not: whether someone speaks and whether music plays. The
-// existing estimates of those (lib/voiceRead.ts, lib/audio/features.ts
-// musicLikely) are likelihoods, not measurements, so they are not written
-// into the measured numbers here.
 //
 // Limits, all said in the reading itself when they bite: a file larger than
 // READ_LIMITS.maxBytes is not read; the scan, the look, the listen and the
-// loudness each stop at their time limit; sound longer than
+// loudness each stop at their time limit (the speech detector runs inside the
+// listen's own time: VOICE_PASS); sound longer than
 // READ_LIMITS.listenMaxSec is not measured in part.
 
 import { execFile } from "node:child_process";
@@ -51,6 +60,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzeAudio } from "@/lib/audio/features";
+import { VOICE_READ_RATE, readVoiceUntil } from "@/lib/voiceRead";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { BLEND, findBlends } from "./blends";
@@ -63,7 +73,7 @@ import type { Cost, Measurements } from "./types";
 import type { TakenFrame } from "@/lib/videoObservations/look";
 import { STILL_LIMITS, takeStills } from "@/lib/videoObservations/stills";
 
-export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: 16_000 } as const;
+export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: VOICE_READ_RATE } as const;
 
 /**
  * The longest the timed steps of one read can take in all: the fetch, opening the file, the scan of the picture,
@@ -81,6 +91,14 @@ export const BLEND_PASS = { minMs: 3_000, minFps: 8 } as const;
  * (READ_MAX_MS, or less for a caller with tighter limits), so a read with stills can take no longer than a read
  * without. A read that used its time gets none.
  */
+/**
+ * The speech detector (lib/voiceRead.ts) runs on the sound after it is decoded, in what is left of the listen's own
+ * time (READ_LIMITS.listenMs), so the listen takes no longer than it could before. It is not begun with less than
+ * `minMs` left, and it is stopped when the listen's time is used up: then nothing about speech is kept. The sound is
+ * decoded at the rate the detector was made for (READ_LIMITS.rate is VOICE_READ_RATE).
+ */
+export const VOICE_PASS = { minMs: 1_000 } as const;
+
 export const READ_STILLS = {
   /** The longest the caller's choice of moments is waited for. */
   askMs: 3_000,
@@ -93,13 +111,14 @@ export const STILLS_NOTES = {
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
   soundNotRead: "The sound could not be read, so nothing about it was measured.",
-  soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence and no loudness were measured.`,
-  soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence and no loudness were measured.`,
-  soundPast: (heard: number, length: number) => `The sound runs past the length the video states (${heard} seconds were read and the video states ${length}), so no share of silence and no loudness were measured.`,
-  noLengthForSound: "The video's length is not known, so no share of silence and no loudness were measured.",
+  soundTooLong: (sec: number) => `Only the first ${sec} seconds of sound can be measured at once and this video is longer, so no share of silence and no loudness were measured, and speech and music were not judged.`,
+  soundShort: (heard: number, length: number) => `The sound that could be read is ${heard} seconds and the video is ${length}, so no share of silence and no loudness were measured, and speech and music were not judged.`,
+  soundPast: (heard: number, length: number) => `The sound runs past the length the video states (${heard} seconds were read and the video states ${length}), so no share of silence and no loudness were measured, and speech and music were not judged.`,
+  noLengthForSound: "The video's length is not known, so no share of silence and no loudness were measured, and speech and music were not judged.",
   scanStopped: "The scan of the picture was stopped before it finished (it took too long, or printed more than is kept), so no cut or shot length was measured.",
   extentUnknown: "Where the picture in the file ends could not be read, so no cut or shot length was measured.",
-  noSpeechOrMusic: "Whether someone speaks and whether music plays are not measured here.",
+  voiceNoTime: "Reading the sound left too little time for the speech detector, so whether someone speaks was not judged.",
+  voiceStopped: "The speech detector did not finish in the time the listen has, so whether someone speaks was not judged.",
   lookNotTried: "The scan of the picture was stopped before it finished, so its brightness and colour were not measured either.",
   lookNoLength: "The video's length is not known, so nothing says a measurement of its picture covers it, and its brightness and colour were not measured.",
   lookPartPicture: (picture: number, length: number) => `The picture runs for ${picture} of the video's ${length} seconds, so its brightness and colour were not measured as the video's.`,
@@ -117,7 +136,7 @@ export const READ_NOTES = {
 } as const;
 
 /** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
-export const READER_VERSION = 3;
+export const READER_VERSION = 4;
 
 export type FileReading = {
   /** As ./measure.ts wholeReading says of the measurements: completed, or partial when the cuts or the silence are missing or cover only part of the video. */
@@ -350,6 +369,8 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
 
     let heard = false;
     if (probe.hasAudio) {
+      // The listen's time runs from here, by the same clock as the scan's: the decode below and the speech detector after it share it.
+      const listenBegan = elapsed();
       const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(L.listenMaxSec), "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(L.rate), "-f", "f32le", "pipe:1"], L.listenMs, L.listenMaxSec * L.rate * 4 + 1_000_000);
       const n = Math.floor(pcm.out.length / 4);
       const seconds = Math.round((n / L.rate) * 100) / 100;
@@ -366,8 +387,20 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
         else {
           // Copied so the samples start on a 4-byte boundary.
           const samples = new Float32Array(pcm.out.buffer.slice(pcm.out.byteOffset, pcm.out.byteOffset + n * 4));
-          const audible = analyzeAudio(samples, L.rate).audibleRatio;
+          const heardAs = analyzeAudio(samples, L.rate);
+          const audible = heardAs.audibleRatio;
           if (Number.isFinite(audible)) raw.silenceShare = Math.min(1, Math.max(0, 1 - audible));
+          // Whether music is likely: the detector's own judgement of the same sound, worked out in the same call.
+          raw.music = { likely: heardAs.musicLikely, score: heardAs.musicScore };
+          // Whether someone likely speaks: in what is left of the listen's time, stopped when that is used up. A
+          // clock that stepped back, or is not a number, is taken to have used it all, as for the dissolves.
+          const used = () => { const t = elapsed() - listenBegan; return Number.isFinite(t) && t >= 0 ? t : L.listenMs; };
+          if (L.listenMs - used() < VOICE_PASS.minMs) limitations.push(READ_NOTES.voiceNoTime);
+          else {
+            const voice = readVoiceUntil(samples, VOICE_READ_RATE, () => used() >= L.listenMs);
+            if (voice) raw.speech = { likely: voice.speech, glideShare: voice.speechShare };
+            else limitations.push(READ_NOTES.voiceStopped);
+          }
           // How loud it is, on the file's own sound as it is (not the single channel listened to above), under the
           // same condition: sound that covers the video.
           const loud = await exec(bin, ["-hide_banner", "-nostdin", "-nostats", "-xerror", "-i", file, "-map", "0:a:0", "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], L.loudMs, 5_000_000);
@@ -385,7 +418,7 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     } else if (probe.hasAudio === false) limitations.push(READ_NOTES.noSound);
 
     const measured = measurementsFrom(raw);
-    limitations.push(...measured.limitations, READ_NOTES.noSpeechOrMusic);
+    limitations.push(...measured.limitations);
     const fingerprint = fingerprintBytes(bytes);
 
     // Stills, last, and only for a caller that asks: from the picture that was measured, in what is left of the

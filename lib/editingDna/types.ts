@@ -10,6 +10,8 @@
 import { z } from "zod";
 import { PLATFORMS, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { ANALYSIS_STATUSES, AUDIO_OBSERVATION_KINDS, OBSERVATION_KINDS, PERFORMANCE_CLASSES, VISUAL_OBSERVATION_KINDS } from "@/lib/editingKnowledge/types";
+import { MUSIC_LIKELY_AT } from "@/lib/audio/features";
+import { SPEECH_SHARE } from "@/lib/voiceRead";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const iso = z.string().datetime({ offset: true });
@@ -82,7 +84,9 @@ export type DnaObservation = z.infer<typeof dnaObservation>;
 
 /**
  * Numbers measured from the file (brief section 7), every one optional: a
- * number that could not be measured is absent, never guessed. Seconds are
+ * number that could not be measured is absent, never guessed. The one
+ * exception is said where it is: whether speech and music are likely, which
+ * are detectors' judgements kept beside the measurements, not measurements. Seconds are
  * seconds; shares are 0..1 of the video's length. Without the file only
  * durationSec may be present, because platforms publish it.
  */
@@ -112,9 +116,19 @@ export const measurements = z.object({
   medianShotSec: z.number().min(0).max(36_000).optional(),
   openingShotSec: z.number().min(0).max(36_000).optional(),
   hasAudio: z.boolean().optional(),
-  speechShare: z.number().min(0).max(1).optional(),
   silenceShare: z.number().min(0).max(1).optional(),
-  musicPresent: z.boolean().optional(),
+  /**
+   * NOT measurements: what two detectors make of the sound, kept only when the sound was read over the whole video
+   * (so only beside a share of silence). Whether someone likely speaks (lib/voiceRead.ts readVoice), with the share
+   * of the sound's 10 ms frames it found to be a short gliding pitch, which is what it decides from; and whether
+   * music likely plays (lib/audio/features.ts), with the score it decides from. Each pair is kept whole or not at
+   * all. (This schema once had `speechShare` and `musicPresent`, which nothing ever wrote: they named as measured
+   * what no detector here measures, so they were removed.)
+   */
+  speechLikely: z.boolean().optional(),
+  speechGlideShare: z.number().min(0).max(1).optional(),
+  musicLikely: z.boolean().optional(),
+  musicScore: z.number().min(0).max(1).optional(),
   /** How many times the framing or layout changed without a cut, when counted. */
   compositionChanges: count.optional(),
   /**
@@ -140,6 +154,15 @@ export const measurements = z.object({
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
   if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });
+  const speech = [m.speechLikely, m.speechGlideShare].filter((v) => v != null).length;
+  const music = [m.musicLikely, m.musicScore].filter((v) => v != null).length;
+  if (speech === 1) ctx.addIssue({ code: "custom", path: ["speechGlideShare"], message: "Whether speech is likely comes with the share it was decided from." });
+  if (music === 1) ctx.addIssue({ code: "custom", path: ["musicScore"], message: "Whether music is likely comes with the score it was decided from." });
+  if ((speech || music) && (m.hasAudio !== true || m.silenceShare == null)) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech and music are judged only from sound read over the whole video." });
+  // The detectors' own rules: speech needs at least SPEECH_SHARE of gliding voice (a share kept to two places can
+  // round up to it without the detector having said yes, so only that way round); music is likely exactly from MUSIC_LIKELY_AT.
+  if (m.speechLikely === true && m.speechGlideShare != null && m.speechGlideShare < SPEECH_SHARE) ctx.addIssue({ code: "custom", path: ["speechLikely"], message: "Speech is likely only at the detector's own share." });
+  if (m.musicLikely != null && m.musicScore != null && m.musicLikely !== (m.musicScore >= MUSIC_LIKELY_AT)) ctx.addIssue({ code: "custom", path: ["musicLikely"], message: "Music is likely exactly at the detector's own score." });
 });
 export type Measurements = z.infer<typeof measurements>;
 /** The one measurement a platform publishes without the file. */
@@ -217,6 +240,9 @@ export function unseenIssues(v: { availability: Availability; characteristics?: 
     if (chars.includes("audio")) out.push("Without the sound or a transcript there are no audio characteristics.");
     if (obs.some((o) => (AUDIO_OBSERVATION_KINDS as readonly string[]).includes(o.kind))) out.push("Without the sound or a transcript there are no speech, music or sound observations.");
   }
+  // The detectors listen to the sound itself; a transcript is not what they read.
+  const m = v.measurements ?? {};
+  if (!v.availability.audio && (m.speechLikely != null || m.musicLikely != null)) out.push("Without the sound nothing is judged about speech or music from it.");
   return out;
 }
 

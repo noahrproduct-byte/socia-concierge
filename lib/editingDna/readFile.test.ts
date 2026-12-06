@@ -13,7 +13,8 @@ import { MEASURE_LIMITS } from "./measure";
 import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
 import { BLEND } from "./blends";
 import { planFrames } from "./framePlan";
-import { BLEND_PASS, READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, readVideoFile, readingInput, stillsOfFile } from "./readFile";
+import { BLEND_PASS, READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, VOICE_PASS, readVideoFile, readingInput, stillsOfFile } from "./readFile";
+import { VOICE_READ_RATE } from "@/lib/voiceRead";
 import { STILL_LIMITS, wholeJpeg } from "@/lib/videoObservations/stills";
 import { dnaVideoInput } from "./types";
 import { measurements } from "./types";
@@ -84,6 +85,13 @@ beforeAll(() => {
   make("partpic.mp4", ["-f", "lavfi", "-i", "color=c=red:s=160x120:d=4:r=10", "-f", "lavfi", "-i", "sine=f=440:d=10", "-map", "0:v", "-map", "1:a", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   // A third of a second of picture under a loud tone of the same length.
   make("blip.mp4", ["-f", "lavfi", "-i", "testsrc2=s=160x120:r=30:d=0.3", "-f", "lavfi", "-i", "sine=f=1000:d=0.3:sample_rate=48000,volume=4", "-map", "0", "-map", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
+  // For the speech and music detectors, eight seconds each under one grey picture: a steady tone; noise; and a
+  // made-up sound built to look like speech to the speech detector (syllables of 0.18 s whose pitch glides down
+  // from 160 Hz, a gap after each). It is not speech, and nothing here claims it is.
+  const heard = (name: string, src: string) => make(name, ["-f", "lavfi", "-i", "color=c=gray:s=160x120:d=8:r=10", "-f", "lavfi", "-i", src, "-map", "0:v", "-map", "1:a", "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  heard("tone8.mp4", "sine=frequency=220:duration=8");
+  heard("noise8.mp4", "anoisesrc=d=8:c=white:a=0.3:seed=7");
+  heard("glide.mp4", "aevalsrc=0.3*lt(mod(t\\,0.25)\\,0.18)*sin(PI*mod(t\\,0.25)/0.18)*sin(2*PI*(160*mod(t\\,0.25)-125*mod(t\\,0.25)^2)):s=16000:d=8");
   const blank = new Uint8Array(made["big.mp4"]);
   const at = Buffer.from(blank).indexOf("mdat");
   blank.fill(0, at + 8);
@@ -108,11 +116,12 @@ describe("reading a video's file", () => {
     // Three of four seconds are silent.
     expect(m.silenceShare).toBeGreaterThan(0.65);
     expect(m.silenceShare).toBeLessThan(0.85);
-    // Not measured here, so absent: never a guess.
+    // Speech and music are judged by the detectors, kept under names that say so, and never as a measured share or presence.
     expect("speechShare" in m || "musicPresent" in m).toBe(false);
+    expect([typeof m.speechLikely, typeof m.musicLikely]).toEqual(["boolean", "boolean"]);
     // Dissolves were looked for and there is none: the one change of shot is a cut.
     expect([m.blendTimes, m.blendSec]).toEqual([[], []]);
-    expect(r.data.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.joinsAndBlends, READ_NOTES.noSpeechOrMusic]));
+    expect(r.data.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.joinsAndBlends, MEASURE_LIMITS.speech, MEASURE_LIMITS.music]));
     expect(r.data.limitations).not.toContain(MEASURE_LIMITS.joins);
     expect(r.data.had).toEqual({ footage: true, audio: true });
     expect(r.data.status).toBe("completed");
@@ -215,6 +224,28 @@ describe("reading a video's file", () => {
     expect(hurried.data.limitations).toEqual(expect.arrayContaining([READ_NOTES.lookStopped, READ_NOTES.loudNotRead]));
     expect([hurried.data.status, hurried.data.measurements.cuts]).toEqual(["completed", 0]);
     expect(hurried.data.measurements.silenceShare).toBeLessThan(0.05);
+  }, 120_000);
+
+  withFfmpeg("judges real sound for speech and music, keeps the judgements under names that say they are likelihoods, and says what they are", async () => {
+    const read = async (name: string) => { const r = await readVideoFile(URL_OK, { fetchImpl: serve(made[name]), bin }); if (!r.ok) throw new Error(`${name}: ${r.detail}`); return r.data; };
+    const [tone, noise, glide, hush] = [await read("tone8.mp4"), await read("noise8.mp4"), await read("glide.mp4"), await read("hush.mp4")];
+    for (const [name, r] of [["tone", tone], ["noise", noise], ["glide", glide], ["hush", hush]] as const) {
+      expect(measurements.safeParse(r.measurements).success, name).toBe(true);
+      expect(r.limitations, name).toEqual(expect.arrayContaining([MEASURE_LIMITS.speech, MEASURE_LIMITS.music]));
+      expect(r.status, name).toBe("completed");
+    }
+    // A steady tone: no voice; and music likely, because the music detector scores a steady tonal sound as music (its
+    // own rule, and what the note on every reading says).
+    expect(tone.measurements).toMatchObject({ speechLikely: false, musicLikely: true });
+    // Noise and digital silence: neither.
+    expect(noise.measurements).toMatchObject({ speechLikely: false, musicLikely: false });
+    expect(hush.measurements).toMatchObject({ speechLikely: false, speechGlideShare: 0, musicLikely: false, musicScore: 0 });
+    // The made-up gliding sound is what the speech detector calls speech; it is a test signal, not a voice.
+    expect(glide.measurements.speechLikely).toBe(true);
+    expect(glide.measurements.speechGlideShare!).toBeGreaterThanOrEqual(0.08);
+    // A file with no sound track: nothing judged and nothing said about it beyond that.
+    const none = await read("silent.mp4");
+    expect(["speechLikely" in none.measurements, "musicLikely" in none.measurements, none.limitations.includes(MEASURE_LIMITS.speech)]).toEqual([false, false, false]);
   }, 120_000);
 
   withFfmpeg("a file with no sound track says so and measures nothing heard", async () => {
@@ -377,7 +408,7 @@ describe("reading a video's file", () => {
     const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["shortsound.mp4"]), bin });
     if (!r.ok) throw new Error(r.detail);
     expect("silenceShare" in r.data.measurements).toBe(false);
-    expect(r.data.limitations.some((l) => /^The sound that could be read is 0\.\d+ seconds and the video is 4(\.\d+)?, so no share of silence and no loudness were measured\.$/.test(l))).toBe(true);
+    expect(r.data.limitations.some((l) => /^The sound that could be read is 0\.\d+ seconds and the video is 4(\.\d+)?, so no share of silence and no loudness were measured, and speech and music were not judged\.$/.test(l))).toBe(true);
     expect(r.data.limitations).not.toContain(READ_NOTES.soundNotRead);
     // The sound was read: it is short, not unreadable.
     expect([r.data.status, r.data.had, r.data.measurements.cuts]).toEqual(["partial", { footage: true, audio: true }, 1]);
@@ -603,6 +634,88 @@ describe("reading a video's file", () => {
       expect(over.limitations).toContain(READ_NOTES.soundTooLong(20));
     });
 
+    describe("whether speech and music are likely", () => {
+      const judged = (m: object) => ["speechLikely", "speechGlideShare", "musicLikely", "musicScore"].filter((k) => k in m);
+      /** The stand-in tool with a clock: decoding the sound takes `listenMs` of it, and after that every look at the clock moves it on by `tick`. */
+      const clocked = (o: Parameters<typeof tool>[0], listenMs: number, tick = 0) => {
+        let clock = 0;
+        let after = false;
+        const inner = tool(o);
+        const exec: Exec = async (b, args, timeout, max) => { if (args.includes("f32le")) { clock += listenMs; after = true; } return inner(b, args, timeout, max); };
+        const now = () => { if (after) clock += tick; return clock; };
+        return readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now, limits: { listenMaxSec: 20 } });
+      };
+      const data = async (p: Promise<Awaited<ReturnType<typeof readVideoFile>>>) => { const r = await p; if (!r.ok) throw new Error(`${r.reason}: ${r.detail}`); return r.data; };
+
+      it("the sound is decoded at the rate the speech detector was made for", async () => {
+        expect(READ_LIMITS.rate).toBe(VOICE_READ_RATE);
+        seen.length = 0;
+        await ok({});
+        const listen = seen.find((a) => a.includes("f32le"))!;
+        expect([listen[listen.indexOf("-ar") + 1], listen[listen.indexOf("-ac") + 1]]).toEqual([String(VOICE_READ_RATE), "1"]);
+      });
+
+      it("sound read over the whole video: both judged, each with what it was decided from, and the reading says what they are", async () => {
+        const r = await ok({});
+        expect(judged(r.measurements)).toEqual(["speechLikely", "speechGlideShare", "musicLikely", "musicScore"]);
+        expect(r.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.speech, MEASURE_LIMITS.music]));
+        expect(r.limitations.some((l) => /not judged/.test(l))).toBe(false);
+        // Neither is part of whether the reading is whole.
+        expect(r.status).toBe("completed");
+      });
+
+      it("sound that does not cover the video, that failed, that is longer than is heard at once, or of a video of unknown length: nothing judged, and the note says so", async () => {
+        for (const [what, o, note] of [
+          ["stops short", { listen: { out: tone(3) } }, READ_NOTES.soundShort(3, 10)],
+          ["runs past", { listen: { out: tone(15) } }, READ_NOTES.soundPast(15, 10)],
+          ["too long", { duration: "00:00:30.00", extent: { out: Buffer.from(packets(30)) }, listen: { out: tone(20) } }, READ_NOTES.soundTooLong(20)],
+          ["no length", { duration: "N/A" }, READ_NOTES.noLengthForSound],
+          ["failed", { listen: { out: tone(10), code: 1 } }, READ_NOTES.soundNotRead],
+        ] as [string, Parameters<typeof tool>[0], string][]) {
+          const r = await ok(o);
+          expect([what, judged(r.measurements)], what).toEqual([what, []]);
+          expect(r.limitations, what).toContain(note);
+          expect(r.limitations.includes(MEASURE_LIMITS.speech) || r.limitations.includes(MEASURE_LIMITS.music), what).toBe(false);
+        }
+        for (const n of [READ_NOTES.soundShort(300, 300), READ_NOTES.soundPast(300, 300), READ_NOTES.soundTooLong(300), READ_NOTES.noLengthForSound]) expect(n).toMatch(/speech and music were not judged\.$/);
+      });
+
+      it("the speech detector runs in what is left of the listen's time: not begun with too little left, and the music judgement stands", async () => {
+        const late = await data(clocked({}, READ_LIMITS.listenMs - VOICE_PASS.minMs + 1));
+        expect(["speechLikely" in late.measurements, late.measurements.musicLikely != null]).toEqual([false, true]);
+        expect(late.limitations).toContain(READ_NOTES.voiceNoTime);
+        expect(late.limitations).not.toContain(MEASURE_LIMITS.speech);
+        expect(late.status).toBe("completed");
+        // Just enough: it runs.
+        const just = await data(clocked({}, READ_LIMITS.listenMs - VOICE_PASS.minMs));
+        expect([typeof just.measurements.speechLikely, just.limitations.includes(READ_NOTES.voiceNoTime)]).toEqual(["boolean", false]);
+        // A caller with a tighter listen has that much less for it too.
+        const tight = await readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec: tool({}), now: () => 0, limits: { listenMaxSec: 20, listenMs: VOICE_PASS.minMs - 1 } });
+        expect(tight.ok && tight.data.limitations.includes(READ_NOTES.voiceNoTime)).toBe(true);
+      });
+
+      it("stopped when the listen's time is used up: nothing about speech is kept, and it says so", async () => {
+        // Each look at the clock after the decode moves it on by two thirds of the listen's time: begun with a third
+        // left, then stopped at its first check.
+        const r = await data(clocked({}, 0, Math.ceil((READ_LIMITS.listenMs * 2) / 3)));
+        expect(["speechLikely" in r.measurements, "speechGlideShare" in r.measurements, r.measurements.musicLikely != null]).toEqual([false, false, true]);
+        expect(r.limitations).toContain(READ_NOTES.voiceStopped);
+        expect(r.limitations).not.toContain(READ_NOTES.voiceNoTime);
+      });
+
+      it("a clock that steps back or is not a number during the listen leaves no time for the speech detector, and never fails the read", async () => {
+        for (const jump of [-3_600_000, Number.NaN, Number.POSITIVE_INFINITY]) {
+          const r = await data(clocked({}, jump));
+          expect([String(jump), "speechLikely" in r.measurements, r.limitations.includes(READ_NOTES.voiceNoTime)]).toEqual([String(jump), false, true]);
+        }
+      });
+
+      it("the listen, the speech detector included, takes no longer than it could before, and its notes fit what a row keeps", () => {
+        expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
+        for (const n of [READ_NOTES.voiceNoTime, READ_NOTES.voiceStopped, READ_NOTES.soundPast(300, 300), MEASURE_LIMITS.speech, MEASURE_LIMITS.music]) expect(n.length).toBeLessThanOrEqual(300);
+      });
+    });
+
     describe("the picture's look and the sound's loudness", () => {
       const lookKeys = ["brightness", "contrast", "saturation", "warmth", "lookFrames"] as const;
       const loudKeys = ["loudnessLufs", "truePeakDb"] as const;
@@ -615,8 +728,9 @@ describe("reading a video's file", () => {
         expect("loudnessRangeLu" in r.measurements).toBe(false);
         expect(r.limitations).toContain(MEASURE_LIMITS.look);
         expect(r.status).toBe("completed");
-        // A reading carries the reader's version. The second version added these; the third counts dissolves among the changes of shot.
-        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([3, 3]);
+        // A reading carries the reader's version. The second version added these; the third counts dissolves among the
+        // changes of shot; the fourth keeps whether speech and music are likely.
+        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([4, 4]);
         // The look is asked for at two frames a second (a picture shorter than that gap still gives its one frame),
         // small, in the broadcast range and the BT.709 matrix, 8 bits deep; an error in decoding ends the pass.
         const look = seen.filter((a) => a.some((x) => x.includes("signalstats"))).at(-1)!;
@@ -693,7 +807,7 @@ describe("reading a video's file", () => {
         seen.length = 0;
         const loud = await ok({ listen: { out: tone(15) } });
         expect(["silenceShare" in loud.measurements, has(loud.measurements, loudKeys), loud.status]).toEqual([false, 0, "partial"]);
-        expect(loud.limitations).toContain("The sound runs past the length the video states (15 seconds were read and the video states 10), so no share of silence and no loudness were measured.");
+        expect(loud.limitations).toContain("The sound runs past the length the video states (15 seconds were read and the video states 10), so no share of silence and no loudness were measured, and speech and music were not judged.");
         expect(seen.some((a) => a.includes("-af"))).toBe(false);
         const soundNear = await ok({ listen: { out: tone(10.5) } });
         expect([soundNear.measurements.silenceShare, has(soundNear.measurements, loudKeys)]).toEqual([0, 2]);
@@ -709,8 +823,8 @@ describe("reading a video's file", () => {
           seen.length = 0;
           const r = await ok(o);
           expect([what, "silenceShare" in r.measurements, has(r.measurements, loudKeys), r.limitations.includes(note)]).toEqual([what, false, 0, true]);
-          // The one note names both things that were not measured, and the loudness pass was not run.
-          expect(note, what).toMatch(/so no share of silence and no loudness were measured\.$/);
+          // The one note names everything that was not measured or judged, and the loudness pass was not run.
+          expect(note, what).toMatch(/so no share of silence and no loudness were measured, and speech and music were not judged\.$/);
           expect(seen.some((a) => a.includes("-af")), what).toBe(false);
           // No other note says the loudness "could not be measured" as if it had been tried.
           expect(r.limitations.includes(READ_NOTES.loudNotRead), what).toBe(false);

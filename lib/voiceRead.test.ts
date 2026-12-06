@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VOICE_READ_RATE as RATE, pitchGap, pitchWord, readHeard, readVoice, voiceKind } from "./voiceRead";
+import { VOICE_READ_RATE as RATE, pitchGap, pitchWord, readHeard, readVoice, readVoiceUntil, voiceFeatures, voiceFeaturesUntil, voiceKind } from "./voiceRead";
 
 /** Speech-like sound: syllables of about 180 ms whose pitch glides down a few semitones, with a short gap after each. */
 function talk(baseHz: number, seconds = 8): Float32Array {
@@ -68,5 +68,15 @@ describe("reading the kind of voice in a clip", () => {
     expect(readHeard(JSON.parse(JSON.stringify(saved)))?.stock).toEqual([{ id: "a", pitchHz: 208 }]);
     expect(readHeard({ own: {}, competitors: {} })).toBeNull();
     expect(readHeard(undefined)).toBeNull();
+  });
+  it("with a time limit: the same answer when it finishes, and nothing at all when it is stopped", () => {
+    for (const x of [talk(115), notes(), noise(), new Float32Array(RATE * 5)]) {
+      expect(readVoiceUntil(x, RATE, () => false)).toEqual(readVoice(x));
+      expect(voiceFeaturesUntil(x, RATE, () => false)).toEqual(voiceFeatures(x));
+    }
+    // Stopped part way: never a reading of part of the clip.
+    let asks = 0;
+    expect(readVoiceUntil(talk(115, 30), RATE, () => ++asks > 2)).toBeNull();
+    expect(asks).toBe(3);
   });
 });

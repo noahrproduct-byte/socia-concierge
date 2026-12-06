@@ -12,6 +12,8 @@
 //     whole video.
 //   - A number that was not measured is absent, never zero and never guessed.
 
+import { MUSIC_LIKELY_AT } from "@/lib/audio/features";
+import { SPEECH_SHARE } from "@/lib/voiceRead";
 import { measurements, type Measurements } from "./types";
 
 export type RawMeasure = {
@@ -33,10 +35,14 @@ export type RawMeasure = {
   pictureSec?: number | null;
   /** Whether the file has a sound track; null when unknown. */
   hasAudio?: boolean | null;
-  /** Share of the video with speech, with silence; null unless measured over sound that covers the video's length (see `covers`). */
-  speechShare?: number | null;
+  /** Share of the video that is silence; null unless measured over sound that covers the video's length (see `covers`). */
   silenceShare?: number | null;
-  musicPresent?: boolean | null;
+  /**
+   * What the speech detector (lib/voiceRead.ts) and the music detector (lib/audio/features.ts) made of that same
+   * sound: likelihoods, not measurements. Kept only beside a share of silence, so only for sound that covers the video.
+   */
+  speech?: { likely: boolean; glideShare: number } | null;
+  music?: { likely: boolean; score: number } | null;
   /** How the picture measures (./look.ts), only when the frames measured cover the video; null or absent when not measured. */
   look?: { frames: number; brightness: number; contrast: number; saturation: number; warmth: number } | null;
   /** How loud the sound is (./look.ts), only when the sound covers the video; null or absent when not measured. */
@@ -52,8 +58,11 @@ export const MEASURE_LIMITS = {
   manyCuts: (n: number) => `${n} cuts were found, more than SOCIA keeps one by one. Their number and the shot lengths are kept; their times are not.`,
   odd: (what: string) => `The file reports a ${what} outside what SOCIA records, so it was left out.`,
   oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
+  oddHeard: (what: "speech" | "music") => `What the ${what} detector gave is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
+  speech: "Whether someone speaks is a detector's likelihood, not a measurement. Set on 57 clips, it found 30 of 31 voices and took none of 26 others for one; expect a little worse on new ones. It errs toward no voice, and a voice in a small part of a long video can be missed.",
+  music: "Whether music plays is a detector's likelihood, not a measurement, from how steady a beat is, how little the sound stops and how tonal it is. No accuracy is known for it. A steady tonal sound, such as a held tone, scores as music.",
 } as const;
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
@@ -165,9 +174,23 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
   if (typeof raw.hasAudio === "boolean") m.hasAudio = raw.hasAudio;
   // Nothing is heard in a file with no sound; a share is kept only when the sound was there to measure.
   if (raw.hasAudio !== false) {
-    if (share(raw.speechShare)) m.speechShare = r2(raw.speechShare);
     if (share(raw.silenceShare)) m.silenceShare = r2(raw.silenceShare);
-    if (typeof raw.musicPresent === "boolean") m.musicPresent = raw.musicPresent;
+    // The detectors' judgements: only where the sound was read over the whole video (a share of silence was kept),
+    // each with the number it decided from, and only when the two agree by the detector's own rule.
+    if (m.hasAudio === true && m.silenceShare != null) {
+      const s = raw.speech;
+      if (s && typeof s.likely === "boolean" && share(s.glideShare)) {
+        if (!s.likely || r2(s.glideShare) >= SPEECH_SHARE) { m.speechLikely = s.likely; m.speechGlideShare = r2(s.glideShare); }
+        else limitations.push(MEASURE_LIMITS.oddHeard("speech"));
+      } else if (s) limitations.push(MEASURE_LIMITS.oddHeard("speech"));
+      if (m.speechLikely != null) limitations.push(MEASURE_LIMITS.speech);
+      const mu = raw.music;
+      if (mu && typeof mu.likely === "boolean" && share(mu.score)) {
+        const score = r2(mu.score);
+        if (mu.likely === score >= MUSIC_LIKELY_AT) { m.musicLikely = mu.likely; m.musicScore = score; limitations.push(MEASURE_LIMITS.music); }
+        else limitations.push(MEASURE_LIMITS.oddHeard("music"));
+      } else if (mu) limitations.push(MEASURE_LIMITS.oddHeard("music"));
+    }
     // Loudness is kept as the tool states it, to a tenth. A peak outside what SOCIA records is left out by itself; a
     // loudness outside it takes the peak with it.
     const l = raw.loudness;
