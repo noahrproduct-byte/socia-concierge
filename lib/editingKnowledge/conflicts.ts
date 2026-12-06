@@ -120,6 +120,26 @@ export function rejectedWords(style: StyleSpec | null | undefined): string | nul
   return said.map(([p, v]) => `${p} ${JSON.stringify(v)}`).join(", ");
 }
 
+/**
+ * A style without what it says at the places that hold what was SEEN in the brand's videos (style.ts SEEN_LEAVES),
+ * and how many such places it spoke to. Those places are kept in the profile and used by no cut yet, so retrieval
+ * takes them out before anything is weighed (retrieve.ts): a confirmed one must cost a cut nothing, not a line of
+ * the knowledge block and not a character of the package's room, or it would push other knowledge out while the
+ * customer is told it changes no video. `style` is null where nothing else was said.
+ */
+export function withoutSeen(style: StyleSpec | null | undefined): { style: StyleSpec | null; seen: number } {
+  if (!style || typeof style !== "object") return { style: style ?? null, seen: 0 };
+  let seen = 0;
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [section, v] of Object.entries(style)) {
+    if (!v || typeof v !== "object") continue;
+    const kept = Object.entries(v).filter(([leaf, value]) => { const is = value !== undefined && Object.hasOwn(SEEN_LEAVES, `${section}.${leaf}`); if (is) seen++; return !is; });
+    if (kept.length) out[section] = Object.fromEntries(kept);
+  }
+  if (!seen) return { style, seen: 0 };
+  return { style: Object.keys(out).length ? (out as StyleSpec) : null, seen };
+}
+
 export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });
 
 export type Resolution = {

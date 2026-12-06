@@ -25,6 +25,15 @@
 //     highlight's only where key words usually stand out by a colour or a
 //     background. Without that, a value could say "no outline" and name an
 //     outline colour, each counted over different videos.
+//   - A typeface's name is kept only where every video that agrees on the
+//     name also agrees on the usual kind and width of typeface, where those
+//     are kept. A name is read in fewer videos than a kind is (a model gives
+//     one only when it is sure), so without this a value could name a serif
+//     face beside "sans serif", each usual over different videos.
+//   - A colour counted as a group of colours close to one another (the
+//     counting's own rule) is said as "close to" that colour wherever it is
+//     stated, never as that colour in every one of those videos. The value
+//     an answer keeps is the group's most common colour.
 //   - A graphic (a sticker, a logo, a progress bar) is kept only where it was
 //     SEEN in at least three in five of the videos counted. A graphic that
 //     was not seen is never kept: "not seen in the frames looked at" is not a
@@ -45,9 +54,10 @@
 // the editing model (lib/editingKnowledge/contextBlock.ts cannotText).
 
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
-import type { PatternConfidence } from "./patterns";
+import { PATTERN_RULE, type PatternConfidence } from "./patterns";
 import { ROLE_WORDS, TEXT_PROPERTIES, valueWords, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, KIND_WORDS, SEEN, TECHNIQUES_PROPERTIES, visualValueWords, type VisualPattern, type VisualPatterns } from "./visualPatterns";
+import { SEEN_NOTHING_KEPT } from "./words";
 
 export type SeenOf = (typeof SEEN_LEAVES)[string]["of"];
 /** The place each thing is kept at ("caption" → "captions.seen"). */
@@ -79,8 +89,10 @@ export type SeenPart = {
   usual: boolean;
   /** The usual value as it was counted; null when there is none. */
   value: string | null;
-  /** The usual value in words ("bold", "#FFFFFF", "seen"); null when there is none. */
+  /** The usual value in words ("bold", "close to #FFFFFF", "seen"); null when there is none. */
   words: string | null;
+  /** A colour stated for a group of colours close to one another, not the same colour in each of the `seen` videos. */
+  close: boolean;
   /** N of M, the pattern's own. */
   seen: number;
   of: number;
@@ -111,6 +123,8 @@ export type SeenFinding = {
   count: number;
   /** The weakest confidence among the kept parts; "low" when none is kept. */
   confidence: PatternConfidence;
+  /** What that confidence word rests on, for the kept parts (SEEN_CONFIDENCE). */
+  rule: string;
   /** The kept parts with their counts in one line, at most SEEN_SAYS_MAX characters; where nothing is kept, that is said. */
   says: string;
 };
@@ -126,11 +140,25 @@ export type SeenFindings = {
 const ORDER: readonly PatternConfidence[] = ["high", "medium", "low"];
 const weakest = (cs: PatternConfidence[]): PatternConfidence => (cs.length ? ORDER[Math.max(...cs.map((c) => ORDER.indexOf(c)))] : "low");
 
-type Counted = Pick<TextPattern | VisualPattern, "property" | "usual" | "value" | "seen" | "of" | "confidence" | "says" | "agreeing" | "differing" | "recent">;
 type Words = { what: string; words?: Readonly<Record<string, string>> };
 
+/**
+ * What a finding's confidence word rests on. A finding's word is the weakest of its kept parts', and a kept part has
+ * a usual value, so: high, every kept part is high; medium, every kept part was counted in at least
+ * PATTERN_RULE.medium.videos; low, at least one was counted in fewer. These are counts of what a model said it saw,
+ * so none says "measured".
+ */
+export const SEEN_CONFIDENCE: Record<PatternConfidence, string> = {
+  high: `Every part in the answer was counted in at least ${PATTERN_RULE.high.videos} of the brand's own videos, with at least three in four of them agreeing.`,
+  medium: `Every part in the answer was counted in at least ${PATTERN_RULE.medium.videos} of the brand's own videos, with at least three in five of them agreeing.`,
+  low: `At least one part in the answer was counted in fewer than ${PATTERN_RULE.medium.videos} of the brand's own videos.`,
+};
+
+type Counted = Pick<TextPattern | VisualPattern, "property" | "usual" | "value" | "seen" | "of" | "confidence" | "says" | "agreeing" | "differing" | "recent" | "counts">;
+/** The usual colour stands for a group of colours close to one another: fewer videos have that very colour than are counted as agreeing. */
+const isClose = (p: Counted): boolean => p.usual && p.value != null && /^#[0-9a-fA-F]{6}$/.test(p.value) && (p.counts.find((c) => c.value.toLowerCase() === p.value!.toLowerCase())?.videos ?? p.seen) < p.seen;
 const part = (p: Counted, label: string, words: string | null, kept: boolean): SeenPart => ({
-  property: p.property, label, usual: p.usual, value: p.value, words, seen: p.seen, of: p.of, confidence: p.confidence, says: p.says,
+  property: p.property, label, usual: p.usual, value: p.value, words: words != null && isClose(p) ? `close to ${words}` : words, close: isClose(p), seen: p.seen, of: p.of, confidence: p.confidence, says: p.says,
   agreeing: p.agreeing, differing: p.differing, recent: p.recent, kept,
 });
 
@@ -152,7 +180,9 @@ function textFinding(of: SeenOf, patterns: TextPattern[]): { parts: SeenPart[]; 
     if (!p) continue;
     const has = p.usual && p.value != null;
     const need = NEEDS[prop.key];
-    const kept = has && (!need || need.when.includes(usualOf.get(need.parent) ?? ""));
+    // A name stands beside the usual kind and width only where the videos that agree on the name all agree on those.
+    const named = prop.key !== "font.name" || ["font.category", "font.width"].every((k) => { const other = patterns.find((x) => x.property === k); return !other?.usual || other.value == null || p.agreeing.every((id) => other.agreeing.includes(id)); });
+    const kept = has && named && (!need || need.when.includes(usualOf.get(need.parent) ?? ""));
     parts.push(part(p, prop.what, has ? valueWords(p.value!, prop) : null, kept));
     if (!kept) continue;
     if (prop.key.startsWith("font.")) font[prop.key.slice(5)] = p.value!;
@@ -191,7 +221,7 @@ const partLine = (p: SeenPart): string => `${p.label} ${p.value === SEEN ? "was"
  * do not, how many were left out of the line is said (they are still in the value).
  */
 export function seenSays(name: string, kept: SeenPart[]): string {
-  if (!kept.length) return `${name}: nothing was seen often enough across the videos counted to state a usual look.`;
+  if (!kept.length) return `${name}: ${SEEN_NOTHING_KEPT.charAt(0).toLowerCase()}${SEEN_NOTHING_KEPT.slice(1)}`;
   const lead = `${name}: `;
   const lines = kept.map(partLine);
   let n = lines.length;
@@ -211,7 +241,7 @@ function finding(of: SeenOf, built: { parts: SeenPart[]; inner: Record<string, u
   const kept = parts.filter((p) => p.kept);
   return {
     path, of, what: SEEN_NAMES[of], status: "observed", usual: kept.length > 0, value, parts,
-    count: kept.length ? Math.min(...kept.map((p) => p.of)) : 0, confidence: weakest(kept.map((p) => p.confidence)),
+    count: kept.length ? Math.min(...kept.map((p) => p.of)) : 0, confidence: weakest(kept.map((p) => p.confidence)), rule: SEEN_CONFIDENCE[weakest(kept.map((p) => p.confidence))],
     says: seenSays(SEEN_NAMES[of], kept),
   };
 }

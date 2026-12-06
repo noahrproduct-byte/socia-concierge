@@ -147,13 +147,19 @@ function seenWords(path: string, v: Record<string, unknown>): string {
  * an answer changes no video today. `looked`: the brand's own counted videos that were looked at, for the text on
  * screen and for the picture (the two can differ: a look may have kept one and not the other).
  */
-export function seenLead(looked: { text: number; visual: number }): string {
+export function seenLead(looked: { text: number; visual: number }, findings = 1): string {
   const n = (k: number) => `${k} ${k === 1 ? "video" : "videos"}`;
-  // Where only one of the two was looked at, only that one has findings, and only its number is said.
-  const of = looked.text === looked.visual || !looked.visual || !looked.text ? `still frames of ${n(looked.text || looked.visual)} of this brand's own`
+  // Where only one of the two was looked at, only its number is said. Where both were, both numbers are given even
+  // when they are equal: the videos looked at for the text and for the picture need not be the same ones.
+  const of = !looked.visual || !looked.text ? `still frames of ${n(looked.text || looked.visual)} of this brand's own`
     : `still frames of this brand's own videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
-  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it have it, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.`;
+  // With nothing counted there are no parts and no answers to speak of: only that, and where the reasons are.
+  if (!findings) return `What a model said it saw in ${of}. Nothing in them could be counted across videos; the reasons are below.`;
+  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it agree, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.`;
 }
+
+/** Said of a finding none of whose parts can be kept: there is nothing to say yes or no to. */
+export const SEEN_NOTHING_KEPT = "Nothing here can be kept as a usual look across the videos counted.";
 
 /**
  * Said under a finding about what was seen, and on the row of an answer to one, when the brand also holds a

@@ -209,10 +209,10 @@ describe("the words", () => {
     expect(styleWords({ captions: { seen: { font: { name: "Playfair Display" } } } } as never)[0].words).toContain("Playfair Display");
   });
 
-  it("seenLead: one, several, and differing counts", () => {
-    const tail = "Each part gives how many of the videos counted for it have it, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.";
-    expect(seenLead({ text: 1, visual: 1 })).toBe(`What a model said it saw in still frames of 1 video of this brand's own. ${tail}`);
-    expect(seenLead({ text: 4, visual: 4 })).toBe(`What a model said it saw in still frames of 4 videos of this brand's own. ${tail}`);
+  it("seenLead: the videos looked at for the text and for the picture are given apart whenever both were, even when the numbers are equal", () => {
+    const tail = "Each part gives how many of the videos counted for it agree, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.";
+    expect(seenLead({ text: 1, visual: 1 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 1 video for the picture). ${tail}`);
+    expect(seenLead({ text: 4, visual: 4 })).toBe(`What a model said it saw in still frames of this brand's own videos (4 videos for the text on screen, 4 videos for the picture). ${tail}`);
     expect(seenLead({ text: 1, visual: 3 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 3 videos for the picture). ${tail}`);
   });
 
@@ -221,6 +221,12 @@ describe("the words", () => {
     expect(seenLead({ text: 0, visual: 1 })).toContain("still frames of 1 video of this brand's own.");
     expect(seenLead({ text: 0, visual: 2 })).not.toMatch(/\b0 videos\b/);
     expect(seenLead({ text: 3, visual: 0 })).not.toMatch(/\b0 videos\b/);
+  });
+
+  it("seenLead with no finding speaks of no part and no answer", () => {
+    expect(seenLead({ text: 3, visual: 0 }, 0)).toBe("What a model said it saw in still frames of 3 videos of this brand's own. Nothing in them could be counted across videos; the reasons are below.");
+    expect(seenLead({ text: 2, visual: 2 }, 0)).not.toMatch(/part|answer/);
+    expect(seenLead({ text: 2, visual: 2 }, 3)).toMatch(/Each part/);
   });
 
   it("besideSeenWords: one and several names, answered or not, and nothing where the yes is blocked and not answered", () => {

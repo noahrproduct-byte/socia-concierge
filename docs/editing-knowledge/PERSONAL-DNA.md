@@ -2197,13 +2197,30 @@ the two. The person is told when they hold both, under the finding and after ans
 
 **What the editor does with one: nothing, and it says so.** The capability map has an entry for it with no
 operation (`capabilities.ts` `look_as_seen`), all nine places need it, and so each is marked unsupported, at the
-customer's level "Learned and saved, but not yet supported by the editor": nothing wins the place on a cut, no
-rule sets anything, and a confirmed one's line in the knowledge block names the place as kept without giving its
-value (`contextBlock.ts` `cannotText`). A "no" to one is kept the same way and is not handed to the editing model
-as something to avoid (`conflicts.ts` `rejectedWords`): a rejection of any other thing is, but the customer is
-told that saying no to what was seen changes no video today, and a line telling the model to stay away from
-upper-case white captions could change one. Making the editor act on the parts it has the means for, and on a
-"no", is workstream D, item D2, and is not built.
+customer's level "Learned and saved, but not yet supported by the editor". The customer is told an answer "does
+not change your videos today", and that has to be true of the knowledge a cut gives the editing model as well as
+of the editor's settings. So what a preference says at one of these places is taken out before a cut's knowledge
+is put together (`retrieve.ts`, stage 1, `conflicts.ts` `withoutSeen`; counted as left out, inventory D64): a
+preference that says only that is not used at all, and one that also says something else is used for the rest.
+Nothing of it becomes an item, a decision, a constraint or a line of the block, wanted or rejected. With one to
+nine confirmed answers, or nine rejections, the package and the block are character for character those of the
+brand without them (`seenLeaves.test.ts`).
+
+The first version did less, and a review showed why that was not enough. It left the preference in the package as
+"kept, not for this edit" with no value. The value was not given, but the line and the package's room were
+taken: with two confirmed answers a brand's cut lost every one of SOCIA's technique lines from the block, and
+with five it lost the customer's own "avoid" line for something else. An answer the customer was told changes
+nothing was changing what the editing model read.
+
+A "no" is treated the same way, and a second rule stands behind it where a rejection is weighed
+(`conflicts.ts` `rejectedWords`): it is never written as something for the model to avoid. Making the editor act
+on the parts it has the means for, and on a "no", is workstream D, item D2, and is not built.
+
+A value cannot be written at one of these places by hand: adding a preference or changing a preference's value
+there is refused (`decisions.ts` `seenByAnswer`). Only an answer to a finding writes one, with the value worked
+out from the looks on record, so nothing is shown as "seen in this brand's videos" that nobody saw. (Phase 2's
+own preference store accepts any value the schema does; no screen or route of Personal Editing DNA writes one
+there.)
 
 **A finding** (`lib/editingDna/seenFindings.ts`, pure). The counting is the two modules' above and is not
 changed. Their patterns are grouped by place:
@@ -2215,18 +2232,29 @@ changed. Their patterns are grouped by place:
 - a colour that belongs to something is kept only with that thing: an outline's only where the usual outline is
   thin or thick, a background's only where the usual background is not "none", a highlight's only where key
   words usually stand out by a colour or a background;
+- a typeface's name is kept only where every video that agrees on the name also agrees on the usual kind and
+  width of typeface, where those are kept. A name is read in fewer videos than a kind is (a model gives one only
+  when it is sure), so without this a value could name a serif face beside "sans serif", each usual over
+  different videos. (Found in review.) Other parts are not tied to each other this way: each is usual over the
+  videos it was counted in, each says its own count, and a value can so hold two parts that no one video has
+  both of;
+- a colour counted as a group of colours close to one another is said as "close to" that colour wherever it is
+  stated (the part, the finding's line, the evidence kept with an answer, the row), never as that colour in every
+  one of those videos. The value an answer keeps is the group's most common colour;
 - a graphic is kept only where it was seen in at least three in five of the videos counted. One that was not
   seen is never kept: "not seen in the frames looked at" is not a wish to leave it out;
 - the finding can be answered when at least one part is kept, and its value is checked against the schema;
 - the number kept with an answer as how many videos stood behind it is the fewest any kept part was counted in,
-  and the confidence word is the weakest of the kept parts'.
+  and the confidence word is the weakest of the kept parts'. What the word rests on is said in sentences of its
+  own that count and never say "measured" (`SEEN_CONFIDENCE`): a look is a model's reading, not a measurement.
 
 The answer is all the kept parts or none. There is no form yet for keeping some and changing others (item C4).
 
 **Answering one** goes through the same decision as a measured pattern (`decisions.ts` `decidePattern`): the
 value is worked out again from the looks on record at that moment and never taken from the request, a second
-answer replaces the first, a preference of the customer's own at the same place refuses it, and it is staged
-like everything made on the page. Three things differ:
+answer replaces the first, a preference of the customer's own at the same place that it would contradict or
+repeat refuses it (a "no" beside their own different value is accepted, as for a measured pattern), and it is
+staged like everything made on the page. Three things differ:
 
 - the looks are kept where no browser session can read them, so the decision reads them with the server's own
   reader, which the route's gate has already limited to this brand; without it, the answer is refused and
@@ -2239,10 +2267,14 @@ like everything made on the page. Three things differ:
 
 **On the page** (`profileView.ts` `seen`, `EditingStyle.tsx`). The section is there only when at least one video
 that counts has been looked at; with none, the view holds nothing about it and the page says nothing. Each row
-lists its kept parts with their counts, the level with its sentence while an answer is open, the two answers,
+lists its kept parts with their counts, the level with its sentence until the customer has said it is their
+style (and not where their own preference stands in the way of saying so), the two answers,
 and under "Why SOCIA says this" each part's own sentence, its videos, and the parts that are not in the answer.
-The counting modules' notes (what the counts rest on, what could not be counted) are under the section. Once it
-is shown, the note that said typography and captions have no pattern is replaced by one that is still true. An
+The counting modules' notes (what the counts rest on, what could not be counted) are under the section. Where a
+video was looked at and nothing could be counted, the section says only that and where the reasons are. Once a
+finding is shown, the note that said typography and captions have no pattern is replaced by one that is still
+true. Where both the text and the picture were looked at, the lead gives the two numbers of videos apart, since
+they need not be the same videos. An
 answered finding's row in the preferences says its value part by part in plain words, and, being something the
 editor cannot use in any part, does not say "not used until you confirm": confirming changes nothing for it. If
 the looks cannot be read when the page loads, the profile is shown without the section and the failure is

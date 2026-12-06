@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES } from "./capabilities";
-import { blockedPath, rejectedWords } from "./conflicts";
-import { CANNOT_LEAD, contextBlock } from "./contextBlock";
+import { blockedPath, rejectedWords, withoutSeen } from "./conflicts";
+import { contextBlock } from "./contextBlock";
 import { personalizeEdl } from "./personalize";
 import { retrieveEditingContext } from "./retrieve";
 import { SEEN_LEAVES, STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "./style";
@@ -111,7 +111,7 @@ describe("the nine places", () => {
 });
 
 describe("a value at any of the nine is saved, and nothing on a cut changes", () => {
-  it("a confirmed preference holding a real value: unsupported for every holder, level saved, nothing wins, nothing is set, its value is not given to the model", async () => {
+  it("a confirmed preference holding a real value: unsupported for every holder, level saved, and it costs a cut nothing: no decision, no item, no constraint, and the block is the one a brand without it gets", async () => {
     for (const path of NINE) {
       expect(blockedPath(path)?.id, path).toBe("look_as_seen");
       expect(supportOfPath(path)).toMatchObject({ level: "unsupported", capability: "look_as_seen" });
@@ -123,21 +123,17 @@ describe("a value at any of the nine is saved, and nothing on a cut changes", ()
       const p0 = pref(WS_A, { ...stated, category, name: `TEST seen ${path}`, value });
       const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p0] }));
       const without = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [] }));
-      const decision = pkg.decisions.find((d) => d.path === path)!;
-      expect([path, decision.winner.rank, decision.winner.value]).toEqual([path, "capability_or_security", null]);
+      expect([path, pkg.decisions.filter((d) => d.path === path), pkg.constraints.filter((c) => c.text.includes(path)), pkg.parts.personal_dna]).toEqual([path, [], [], []]);
       const done = personalizeEdl(cut(), pkg);
-      expect([path, JSON.stringify(done.edl) === JSON.stringify(personalizeEdl(cut(), without).edl), done.changes.filter((c) => c.path === path)]).toEqual([path, true, []]);
-      expect(done.skipped.filter((s) => s.path === path).map((s) => s.reason), path).toEqual(["The editor cannot do this."]);
+      expect([path, JSON.stringify(done.edl) === JSON.stringify(personalizeEdl(cut(), without).edl), done.changes.filter((c) => c.path === path), done.skipped.filter((s) => s.path === path)]).toEqual([path, true, [], []]);
       const block = contextBlock(pkg).text;
-      expect(block, path).toContain(`${CANNOT_LEAD}: ${path} [`);
-      // The preference's own line names the place and gives none of its value; no value word of it reaches the block
-      // as a word of its own (the capability's description, which is the same for every brand, aside).
-      const line = block.split("\n").find((l) => l.includes(`TEST seen ${path}`))!;
-      expect(line, path).toMatch(new RegExp(`: kept, not for this edit \\(SOCIA's editor cannot do it\\): ${path.replace(".", "\\.")} \\[`));
-      for (const v of Object.values(ONE[path]).flatMap((x) => (typeof x === "object" ? Object.values(x as object) : [x])).map(String)) {
-        const word = new RegExp(`(^|[^a-z0-9_#])${v.toLowerCase().replace(/[#]/g, "\\#")}($|[^a-z0-9_])`);
-        expect([path, v, word.test(line.toLowerCase())]).toEqual([path, v, false]);
-      }
+      // The block is, character for character, the one a brand without the preference gets: it took no room and
+      // pushed nothing out. Neither its name nor its place is in it.
+      expect([path, block === contextBlock(without).text, block.includes(path), block.includes(`TEST seen ${path}`)]).toEqual([path, true, false, false]);
+      // Everything the package decided is the same too; what differs is the count of what was left out, and why.
+      expect([path, JSON.stringify(pkg.decisions) === JSON.stringify(without.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(without.constraints), JSON.stringify(pkg.parts) === JSON.stringify(without.parts)]).toEqual([path, true, true, true]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: 1 }]);
+      expect(without.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([]);
       // The whole block is the same, character for character, whatever value the place holds: nothing of it is given.
       const other = styleSpec.parse(at(path, path.startsWith("composition.treatment") ? { effect: "vignette" } : path === "composition.seen" ? { framing: "wide" } : path === "color.seen" ? { grade: "pastel" } : { weight: "thin" })) as StyleSpec;
       const pkg2 = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [{ ...p0, value: other }] }));
@@ -214,5 +210,68 @@ describe("a rejection of what was seen is kept and is not handed to the editing 
     expect(pkg.constraints.filter((c) => c.kind === "avoid").map((c) => c.text)).toEqual(["The customer rejected: TEST no to what was seen (no style value is stored for it, so it decides no style path)"]);
     const empty = await ask([no({} as StyleSpec)]);
     expect(empty.constraints.filter((c) => c.kind === "avoid").map((c) => c.text)).toEqual(["The customer rejected: TEST no to what was seen"]);
+  });
+});
+
+// --- what the first review found: a confirmed answer must cost a cut nothing -------------------------------------------
+
+describe("what was seen takes no room on a cut, however many answers a brand has", () => {
+  const ask = (prefs: ReturnType<typeof pref>[]) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
+  const VALUES: Record<string, Record<string, unknown>> = {
+    "captions.seen": { font: { category: "sans", width: "normal", name: "Playfair Display" }, weight: "bold", size: "large", letterCase: "upper", color: "#ffffff", position: "lower_middle", outline: "thick", outlineColor: "#000000", grouping: "two_or_three_words" },
+    "typography.headlineSeen": { font: { category: "serif" }, weight: "regular", size: "very_large", letterCase: "mixed", color: "#f4e9d8", position: "top", shadow: "soft" },
+    "typography.supportingSeen": { weight: "light", size: "small", color: "#dddddd", align: "left" },
+    "typography.labelSeen": { weight: "medium", background: "pill", backgroundColor: "#111111" },
+    "typography.callToActionSeen": { weight: "heavy", letterCase: "upper", background: "box", backgroundColor: "#ffd400" },
+    "typography.endCardSeen": { size: "large", align: "center", lineSpacing: "loose" },
+    "composition.seen": { framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none" },
+    "composition.treatmentSeen": { layout: "full_frame", background: "as_filmed", effect: "none", graphics: ["logo_or_watermark"] },
+    "color.seen": { temperature: "warm", saturation: "vivid", contrast: "medium", brightness: "bright", grade: "warm_film", mainColor: "#c8742a" },
+  };
+  const seen = (path: string, kind: "explicit" | "rejected" = "explicit") => pref(WS_A, { ...stated, kind, category: path.split(".")[0] as StyleCategory, name: `TEST seen ${path}`, value: styleSpec.parse(at(path, VALUES[path])) as StyleSpec });
+  // A brand with a rejection of its own and a stated preference, whose lines must stay in the block.
+  const own = [
+    pref(WS_A, { ...stated, kind: "rejected", category: "transitions", name: "TEST no whip pans", value: { transitions: { preferred: ["whip"] } } as StyleSpec }),
+    pref(WS_A, { ...stated, category: "captions", name: "TEST subtitle captions", value: { captions: { style: "subtitle" } } as StyleSpec }),
+  ];
+
+  it("with one to nine confirmed answers, and with nine rejections, the package and the block are those of the brand without them", async () => {
+    const base = await ask(own);
+    const baseBlock = contextBlock(base);
+    expect(baseBlock.text).toContain("TEST no whip pans");
+    for (const kind of ["explicit", "rejected"] as const) for (let k = 1; k <= NINE.length; k++) {
+      const pkg = await ask([...own, ...NINE.slice(0, k).map((p) => seen(p, kind))]);
+      const block = contextBlock(pkg);
+      expect([kind, k, block.text === baseBlock.text, JSON.stringify(block.omitted) === JSON.stringify(baseBlock.omitted)]).toEqual([kind, k, true, true]);
+      expect([kind, k, JSON.stringify(pkg.parts) === JSON.stringify(base.parts), JSON.stringify(pkg.decisions) === JSON.stringify(base.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(base.constraints)]).toEqual([kind, k, true, true, true]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => c.count)).toEqual([k]);
+      // Never named among what was left out: counted only.
+      expect(pkg.filtered.items.filter((i) => i.name.startsWith("TEST seen"))).toEqual([]);
+    }
+  });
+
+  it("a preference that says something else too is used for the rest, and only that", async () => {
+    const mixed = pref(WS_A, { ...stated, category: "captions", name: "TEST mixed", value: { captions: { style: "subtitle", seen: { weight: "bold", color: "#abcdef" } } } as StyleSpec });
+    const plain = { ...mixed, value: { captions: { style: "subtitle" } } as StyleSpec };
+    const [a, b] = [await ask([mixed]), await ask([plain])];
+    expect(contextBlock(a).text).toBe(contextBlock(b).text);
+    expect(JSON.stringify(a.parts)).toBe(JSON.stringify(b.parts));
+    expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
+    expect(JSON.stringify(a)).not.toMatch(/#abcdef|captions\.seen/);
+    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: 1 }]);
+  });
+
+  it("withoutSeen: the nine places and nothing else are taken out; a style with none of them is handed back as it is", () => {
+    const plain = { captions: { style: "subtitle" }, pacing: { durationSec: { min: 20, max: 30 } } } as StyleSpec;
+    expect(withoutSeen(plain)).toEqual({ style: plain, seen: 0 });
+    expect(withoutSeen(plain).style).toBe(plain);
+    expect(withoutSeen(null)).toEqual({ style: null, seen: 0 });
+    expect(withoutSeen(undefined)).toEqual({ style: null, seen: 0 });
+    for (const path of NINE) expect([path, withoutSeen(styleSpec.parse(at(path, VALUES[path])) as StyleSpec)]).toEqual([path, { style: null, seen: 1 }]);
+    const all = Object.fromEntries(["captions", "typography", "composition", "color"].map((section) => [section, Object.fromEntries(NINE.filter((p) => p.startsWith(`${section}.`)).map((p) => [p.split(".")[1], VALUES[p]]))]));
+    expect(withoutSeen(all as StyleSpec)).toEqual({ style: null, seen: 9 });
+    expect(withoutSeen({ ...all, captions: { ...(all.captions as object), style: "subtitle" }, pacing: plain.pacing } as StyleSpec)).toEqual({ style: plain, seen: 9 });
+    // A place named like one of the nine in another section is not one of them.
+    expect(withoutSeen({ pacing: { seen: 1 } } as never)).toEqual({ style: { pacing: { seen: 1 } }, seen: 0 });
   });
 });

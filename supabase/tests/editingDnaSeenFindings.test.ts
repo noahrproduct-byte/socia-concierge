@@ -9,7 +9,7 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U } from "./seed";
 import { createPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
-import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, SEEN_EVIDENCE_SOURCE, adoptDiscovered, customizeOver, decidePattern, keepMine } from "@/lib/editingDna/decisions";
+import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, SEEN_EVIDENCE_SOURCE, addPreference, adoptDiscovered, changePreference, customizeOver, decidePattern, keepMine } from "@/lib/editingDna/decisions";
 import { profileView } from "@/lib/editingDna/profileView";
 import { SEEN_NAMES } from "@/lib/editingDna/seenFindings";
 import { brandSeenFindings } from "@/lib/editingDna/seenFindingsLoad";
@@ -190,5 +190,20 @@ describe("answering what a look saw", () => {
   it("customizeOver at a seen place is refused with the reason that is true of it, before any number is checked", async () => {
     const theirs = (await prefs(seenBrand())).find((p) => p.name === "TEST my framing")!;
     expect(await customizeOver(seenBrand(), "composition.seen", theirs.id, { min: 1, max: 2 }, NOW)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.seenNoChoice });
+  });
+
+  it("a value at a seen place is written only by answering a finding: adding one by hand, or changing an answer's value, is refused and nothing is written", async () => {
+    const before = JSON.stringify(await prefs(seenBrand()));
+    const refused = { ok: false, code: "invalid", error: DECISION_NOTES.seenByAnswer };
+    expect(await addPreference(seenBrand(), { category: "captions", name: "TEST typed by hand", value: { captions: { seen: { weight: "bold" } } } }, NOW)).toEqual(refused);
+    // Beside an ordinary place in the same value too.
+    expect(await addPreference(seenBrand(), { category: "captions", name: "TEST typed by hand", value: { captions: { style: "subtitle", seen: { weight: "bold" } } } }, NOW)).toEqual(refused);
+    const any = (await prefs(seenBrand())).find((p) => p.status === "active")!;
+    expect(await changePreference(seenBrand(), any.id, { value: { captions: { seen: { weight: "thin" } } } }, NOW)).toEqual(refused);
+    expect(await changePreference(seenBrand(), any.id, { value: { color: { seen: { grade: "pastel" } } } }, NOW, { applyNow: true })).toEqual(refused);
+    expect(JSON.stringify(await prefs(seenBrand()))).toBe(before);
+    // An ordinary preference is added as before.
+    const ok = await addPreference(seenBrand(), { category: "captions", name: "TEST ordinary", value: { captions: { wordsPerPage: 3 } } }, NOW);
+    expect(ok.ok).toBe(true);
   });
 });

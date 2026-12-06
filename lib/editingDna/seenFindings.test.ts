@@ -9,7 +9,8 @@ import { techniquesFrom, GRAPHICS } from "@/lib/videoObservations/visual";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, TEXT_ROLES, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import type { PatternConfidence } from "./patterns";
-import { SEEN_NAMES, SEEN_PATH, SEEN_SAYS_MAX, isSeenPath, seenFindingsFrom, seenKindWords, seenSays, type SeenFinding } from "./seenFindings";
+import { PATTERN_CONFIDENCE } from "./patterns";
+import { SEEN_CONFIDENCE, SEEN_NAMES, SEEN_PATH, SEEN_SAYS_MAX, isSeenPath, seenFindingsFrom, seenKindWords, seenSays, type SeenFinding } from "./seenFindings";
 import { MORE_THAN_ONE, TEXT_NOTES, TEXT_PROPERTIES, textPatternsFrom, type LookedVideo, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, SEEN, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualPatternsFrom, type LookedVisual, type VisualPattern, type VisualPatterns } from "./visualPatterns";
 
@@ -86,7 +87,7 @@ describe("one finding for each of the nine places, with its parts", () => {
     expect(cap.parts[1].words).toBeNull();
     expect(cap).toMatchObject({ path: "captions.seen", of: "caption", what: SEEN_NAMES.caption, status: "observed", usual: true, value: { captions: { seen: { weight: "bold" } } } });
     expect(at(f, "headline")).toMatchObject({ path: "typography.headlineSeen", value: { typography: { headlineSeen: { weight: "heavy" } } }, count: 3, confidence: "low" });
-    expect(Object.keys(cap).sort()).toEqual(["confidence", "count", "of", "parts", "path", "says", "status", "usual", "value", "what"]);
+    expect(Object.keys(cap).sort()).toEqual(["confidence", "count", "of", "parts", "path", "rule", "says", "status", "usual", "value", "what"]);
   });
 
   it("no finding for a kind with no counted pattern", () => {
@@ -98,11 +99,11 @@ describe("one finding for each of the nine places, with its parts", () => {
     expect(odd.findings).toEqual([]);
   });
 
-  it("a finding with parts and none kept: usual false, value null, count 0, low, and its line says nothing was seen often enough", () => {
+  it("a finding with parts and none kept: usual false, value null, count 0, low, and its line says nothing here can be kept", () => {
     const f = at(seenFindingsFrom(text([tp("label", "weight", null, { seen: 2, of: 5, confidence: "high" }), tp("label", "size", null)]), NONE_V), "label")!;
     expect(f).toMatchObject({ usual: false, value: null, count: 0, confidence: "low" });
     expect(f.parts.every((p) => !p.kept)).toBe(true);
-    expect(f.says).toBe(`${SEEN_NAMES.label}: nothing was seen often enough across the videos counted to state a usual look.`);
+    expect(f.says).toBe(`${SEEN_NAMES.label}: nothing here can be kept as a usual look across the videos counted.`);
   });
 
   it("notes: each module's in its own words, one said by both said once, in order", () => {
@@ -221,7 +222,7 @@ describe("what is kept in the value an answer would save", () => {
   it("the schema has the last word: a value it refuses is no value, and nothing is kept", () => {
     const f = at(seenFindingsFrom(text([tp("caption", "weight", "ultra"), tp("caption", "size", "large")]), NONE_V), "caption")!;
     expect([f.usual, f.value, f.count, f.confidence, f.parts.map((p) => p.kept)]).toEqual([false, null, 0, "low", [false, false]]);
-    expect(f.says).toBe(`${SEEN_NAMES.caption}: nothing was seen often enough across the videos counted to state a usual look.`);
+    expect(f.says).toBe(`${SEEN_NAMES.caption}: nothing here can be kept as a usual look across the videos counted.`);
     const g = at(seenFindingsFrom(NONE_T, visual([vp("color", "palette.main", "not a colour")])), "color")!;
     expect([g.usual, g.value]).toEqual([false, null]);
   });
@@ -306,5 +307,90 @@ describe("the one line", () => {
       for (const p of f.parts) expect([p.label, p.words].join(" "), p.property).not.toMatch(/—|–|_/);
     }
     for (const n of Object.values(SEEN_NAMES)) expect(n).not.toMatch(/—|–/);
+  });
+});
+
+// --- what the first review found ---------------------------------------------------------------------------------------
+
+describe("what a finding says is no more than was seen", () => {
+  const caps = (videos: Record<string, unknown>[]) => at(seenFindingsFrom(textPatternsFrom(videos.map((over, i) => tvideo(i, typo(el(over))))), NONE_V), "caption")!;
+
+  it("a colour counted as a group of near colours is said as close to it, in the part's words, the finding's line and its count, never as that colour in every video", () => {
+    const f = caps([{ color: "#ffffff" }, { color: "#ffffff" }, { color: "#f4f4f4" }, { color: "#f6f6f6" }, { color: "#000000" }]);
+    const colour = f.parts.find((p) => p.property === "color")!;
+    expect(colour).toMatchObject({ kept: true, close: true, value: "#ffffff", words: "close to #FFFFFF", seen: 4, of: 5 });
+    expect(colour.says).toContain("is close to #FFFFFF in 4 of 5 videos");
+    expect(f.says).toContain("the colour is close to #FFFFFF (4 of 5 videos)");
+    expect(f.says).not.toContain("the colour is #FFFFFF");
+    // The value an answer keeps is the group's most common colour.
+    expect((f.value as { captions: { seen: { color: string } } }).captions.seen.color).toBe("#ffffff");
+    // The same colour in every agreeing video is said as that colour.
+    const exact = caps([{ color: "#ffffff" }, { color: "#ffffff" }, { color: "#ffffff" }, { color: "#ffffff" }, { color: "#000000" }]);
+    expect(exact.parts.find((p) => p.property === "color")).toMatchObject({ close: false, words: "#FFFFFF", seen: 4 });
+    expect(exact.says).toContain("the colour is #FFFFFF (4 of 5 videos)");
+    // A part that is not a colour is never "close".
+    for (const p of f.parts.filter((x) => !/olor$/i.test(x.property))) expect(p.close, p.property).toBe(false);
+  });
+
+  it("the picture's main colour is said the same way", () => {
+    const col = (hex: string) => ({ color: { version: 1, palette: [hex], temperature: "warm", saturation: "vivid", contrast: "medium", brightness: "bright", grade: "warm_film", consistent: "yes", confidence: "high", frames: 4, notes: [] } });
+    const f = at(seenFindingsFrom(NONE_T, visualPatternsFrom(["#c8742a", "#c8742a", "#d0803a", "#cc7a30", "#203040"].map((hex, i) => vvideo(i, col(hex))))), "color")!;
+    const main = f.parts.find((p) => p.property === "palette.main")!;
+    expect(main).toMatchObject({ kept: true, close: true, seen: 4, of: 5 });
+    expect(main.words).toMatch(/^close to #/);
+    expect(f.says).toMatch(/the main colour is close to #[0-9A-F]{6} \(4 of 5 videos\)/);
+  });
+
+  it("a typeface's name is kept only where the videos that agree on it also agree on the usual kind and width", () => {
+    // Three serif captions named Playfair Display and five unnamed sans ones: sans is usual (5 of 8), the name is usual (3 of 3), and no video has both.
+    const serifNamed = { font: { category: "serif", width: "normal", name: "Playfair Display" } };
+    const sans = { font: { category: "sans", width: "normal", name: null } };
+    const f = caps([serifNamed, serifNamed, serifNamed, sans, sans, sans, sans, sans]);
+    const part = (k: string) => f.parts.find((p) => p.property === k)!;
+    expect(part("font.category")).toMatchObject({ kept: true, value: "sans", seen: 5, of: 8 });
+    expect(part("font.name")).toMatchObject({ usual: true, kept: false, value: "Playfair Display", seen: 3, of: 3 });
+    expect((f.value as { captions: { seen: { font: Record<string, string> } } }).captions.seen.font).toEqual({ category: "sans", width: "normal" });
+    expect(f.says).not.toContain("Playfair");
+    // The same name on videos that all have the usual kind is kept, beside it.
+    const named = { font: { category: "serif", width: "normal", name: "Playfair Display" } };
+    const unnamed = { font: { category: "serif", width: "normal", name: null } };
+    const g = caps([named, named, named, unnamed, unnamed]);
+    expect(g.parts.find((p) => p.property === "font.name")).toMatchObject({ kept: true, seen: 3, of: 3 });
+    expect((g.value as { captions: { seen: { font: Record<string, string> } } }).captions.seen.font).toEqual({ category: "serif", width: "normal", name: "Playfair Display" });
+    // The width decides it as the kind does.
+    const wideNamed = { font: { category: "serif", width: "wide", name: "Playfair Display" } };
+    const h = caps([wideNamed, wideNamed, wideNamed, unnamed, unnamed, unnamed, unnamed, unnamed]);
+    expect(h.parts.find((p) => p.property === "font.name")).toMatchObject({ usual: true, kept: false });
+    // With no usual kind and no usual width there is nothing for a name to contradict.
+    const mixed = caps([named, named, named, { font: { category: "sans", width: "wide", name: null } }, { font: { category: "slab", width: "condensed", name: null } }, { font: { category: "mono", width: "wide", name: null } }]);
+    expect(mixed.parts.find((p) => p.property === "font.category")!.usual).toBe(false);
+    expect(mixed.parts.find((p) => p.property === "font.name")).toMatchObject({ kept: true });
+  });
+
+  it("a usual colour held back by its parent does not make the line say nothing was seen: it says nothing can be kept", () => {
+    const f = at(seenFindingsFrom(text([tp("label", "backgroundColor", "#111111", { seen: 4, of: 4 }), tp("label", "background", null)]), NONE_V), "label")!;
+    expect(f).toMatchObject({ usual: false, value: null });
+    expect(f.says).toBe(`${SEEN_NAMES.label}: nothing here can be kept as a usual look across the videos counted.`);
+    expect(f.says).not.toMatch(/seen often enough/);
+  });
+
+  it("the consistency sentence of a finding never says measured, and is true of the kept parts' counts", () => {
+    for (const s of Object.values(SEEN_CONFIDENCE)) expect(s).not.toMatch(/measur/i);
+    // The measured patterns' sentences do say it; they are not the ones a finding from a look carries.
+    for (const s of Object.values(PATTERN_CONFIDENCE)) expect(s).toMatch(/^Measured/);
+    const high = at(seenFindingsFrom(text([tp("caption", "weight", "bold", { seen: 7, of: 8, confidence: "high" })]), NONE_V), "caption")!;
+    expect([high.confidence, high.rule]).toEqual(["high", SEEN_CONFIDENCE.high]);
+    const medium = at(seenFindingsFrom(text([tp("caption", "weight", "bold", { seen: 7, of: 8, confidence: "high" }), tp("caption", "size", "large", { seen: 4, of: 6, confidence: "medium" })]), NONE_V), "caption")!;
+    expect([medium.confidence, medium.rule]).toEqual(["medium", SEEN_CONFIDENCE.medium]);
+    const low = at(seenFindingsFrom(text([tp("caption", "weight", "bold", { seen: 7, of: 8, confidence: "high" }), tp("caption", "size", "large", { seen: 3, of: 4, confidence: "low" })]), NONE_V), "caption")!;
+    expect([low.confidence, low.rule]).toEqual(["low", SEEN_CONFIDENCE.low]);
+    expect(SEEN_CONFIDENCE.low).toBe("At least one part in the answer was counted in fewer than 5 of the brand's own videos.");
+    // By the product's own counting: a kept part is low only when it was counted in fewer than five videos.
+    const few = caps([{}, {}, {}, {}]);
+    expect(few.confidence).toBe("low");
+    expect(Math.min(...few.parts.filter((p) => p.kept).map((p) => p.of))).toBeLessThan(5);
+    const five = caps([{}, {}, {}, {}, {}]);
+    expect(five.confidence).toBe("medium");
+    for (const p of five.parts.filter((x) => x.kept)) { expect(p.of).toBeGreaterThanOrEqual(5); expect(p.seen / p.of).toBeGreaterThanOrEqual(0.6); }
   });
 });

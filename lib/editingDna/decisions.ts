@@ -45,6 +45,12 @@ export const DECISION_NOTES = {
   noPattern: "There is no pattern for that in this brand's videos right now.",
   noUsual: "This brand's videos do not agree on that, so there is nothing to confirm or reject.",
   oneProject: "This preference belongs to one project and is changed there.",
+  /**
+   * A place that holds what was SEEN in the brand's videos is written by answering what SOCIA found there, with the
+   * value worked out from the looks on record. A value typed or sent for it was not seen by anyone, and would be
+   * shown as if it had been.
+   */
+  seenByAnswer: "What was seen in this brand's videos is saved by answering it under What SOCIA found, not written by hand.",
   /** What was seen in the brand's videos is kept where no browser session can read it; without the server's own reader there is nothing to answer from. */
   seenNotRead: "SOCIA couldn't read what was seen in this brand's videos just now, so nothing was changed.",
   nothingToChange: "Say what to change: the name, the value, or both.",
@@ -302,6 +308,7 @@ async function inPlaceOf(ctx: BrandCtx, old: Preference, stale: SetAsideMark | u
  */
 async function addPreferenceHeld(ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
+  if (Array.from(leaves(input.value).keys()).some(isSeenPath)) return fail("invalid", DECISION_NOTES.seenByAnswer);
   const stand = await standingPreferences(ctx);
   if (!stand.ok) return stand;
   const theirs = collidesWith({ kind: "explicit", value: input.value }, stand.data.standing.filter((p) => p.category === input.category));
@@ -336,6 +343,8 @@ async function addPreferenceHeld(ctx: BrandCtx, input: { category: StyleCategory
 async function changePreferenceHeld(ctx: BrandCtx, id: string, patch: { name?: string; value?: StyleSpec }, now = new Date(), opts: { applyNow?: boolean } = {}): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
   if (patch.name === undefined && patch.value === undefined) return fail("invalid", DECISION_NOTES.nothingToChange);
+  // A new value at a place for what was seen would be a value nobody saw (an answer's name can still be changed).
+  if (patch.value !== undefined && Array.from(leaves(patch.value).keys()).some(isSeenPath)) return fail("invalid", DECISION_NOTES.seenByAnswer);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
   if (cur.data.status !== "active") return fail("not_found", "That preference is not part of this brand.");

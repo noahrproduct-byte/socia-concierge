@@ -3,6 +3,7 @@
 // through retrieveEditingContext) and the knowledge block the editing model is given (contextBlock.ts). Pure; no
 // model call. Every preference is synthetic ("TEST").
 
+import { SEEN_LEAVES } from "@/lib/editingKnowledge/style";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
@@ -116,6 +117,13 @@ describe("every path the profile can hold, at its level, against what a cut does
         // Given to the editing model: the preference is a line of the knowledge block, with its value.
         expect([path, pkg.parts.personal_dna.length, block.includes(marker(path))]).toEqual([path, 1, true]);
         expect(done.skipped.filter((s) => s.path === path).map((s) => s.reason), path).toEqual(["No editor field is set for this by rule in Phase 2; the model reads it in the knowledge block."]);
+      } else if (Object.hasOwn(SEEN_LEAVES, path)) {
+        // What was seen in the brand's videos is saved and costs a cut nothing: no decision, no item, no word of the
+        // block, nothing set and nothing skipped. It is counted as left out (lib/editingKnowledge/retrieve.ts, D64).
+        expect([path, decision, pkg.parts.personal_dna.length, ruled, changed]).toEqual([path, undefined, 0, false, false]);
+        expect([path, block.includes(path), block.includes(marker(path))]).toEqual([path, false, false]);
+        expect(done.skipped.filter((s) => s.path === path), path).toEqual([]);
+        expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => c.count), path).toEqual([1]);
       } else {
         expect([path, decision.winner.rank, decision.winner.value, ruled, changed]).toEqual([path, "capability_or_security", null, false, false]);
         expect([path, block.includes(`${path} cannot be set`)]).toEqual([path, true]);

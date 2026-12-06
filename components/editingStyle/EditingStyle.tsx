@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -232,7 +232,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
  * One thing a look at the brand's own videos saw (lib/editingDna/seenFindings.ts): its parts, each with its own
  * count, and one answer for the parts that have a usual value. Every number and sentence is the view's own.
  */
-function SeenRow({ f, videos, rules, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice: Notice; onAnswer: (path: string, answer: "confirm" | "reject") => void }) {
+function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; onAnswer: (path: string, answer: "confirm" | "reject") => void }) {
   const stated = Boolean(f.answer?.matches) && f.answer?.standing === "stated";
   const rejected = Boolean(f.answer?.matches) && f.answer?.standing === "rejected";
   const earlier = f.answer && !f.answer.matches ? f.answer.standing : null;
@@ -250,7 +250,7 @@ function SeenRow({ f, videos, rules, busy, notice, onAnswer }: { f: SeenView; vi
         <dl className="es-facts es-facts--open">
           {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
         </dl>
-      ) : <p className="es-says">{f.says}</p>}
+      ) : <p className="es-says">{SEEN_NOTHING_KEPT}</p>}
       {f.usual && !stated && !f.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>}
       {f.usual && beside && <p className="es-note">{beside}</p>}
       {f.usual && (
@@ -268,14 +268,14 @@ function SeenRow({ f, videos, rules, busy, notice, onAnswer }: { f: SeenView; vi
       <details className="es-why">
         <summary>Why SOCIA says this</summary>
         <dl className="es-facts">
-          {f.usual && (<><dt>How consistent</dt><dd>{rules[f.confidence]} Where the parts differ, this is the least consistent of them.</dd></>)}
+          {f.usual && (<><dt>How consistent</dt><dd>{f.rule}</dd></>)}
           {kept.map((p) => (
             <div key={p.property}>
               <dt>{cap(p.label)}</dt>
               <dd>{p.says}{p.recent ? ` ${p.recent.seen} of the newest ${p.recent.of} agree.` : ""} Videos that agree: <VideoLinks ids={p.agreeing} videos={videos} /> Videos that differ: <VideoLinks ids={p.differing} videos={videos} /></dd>
             </div>
           ))}
-          {rest.length > 0 && (<><dt>Not part of your answer</dt><dd>{rest.map((p) => p.says).join(" ")}</dd></>)}
+          {rest.length > 0 && (<><dt>{f.usual ? "Not part of your answer" : "What was counted"}</dt><dd>{rest.map((p) => p.says).join(" ")}</dd></>)}
         </dl>
       </details>
     </li>
@@ -669,10 +669,10 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
           {view.seen && (
             <section className="es-section">
               <h2 className="es-h2">Seen in this brand&apos;s videos</h2>
-              <p className="es-lead">{seenLead(view.seen.looked)}</p>
+              <p className="es-lead">{seenLead(view.seen.looked, view.seen.findings.length)}</p>
               {view.seen.findings.length > 0 && (
                 <ul className="es-list">
-                  {view.seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
+                  {view.seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
                 </ul>
               )}
               {view.seen.notes.length > 0 && (
