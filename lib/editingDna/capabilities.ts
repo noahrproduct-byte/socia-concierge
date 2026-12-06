@@ -20,8 +20,13 @@
 // another: each can be run by itself, without the others and without reading
 // the study again.
 //
-// Audio (speech and music) and storytelling have no analyser yet. They are in
-// the list so that nothing reads their absence as "done", and they say so.
+// Audio is whether speech and music are likely: two detectors' judgements that
+// the reader keeps on the video's row from reader version 4 (./readFile.ts),
+// so audio is worked out from that row as the technical measurements are. No
+// look, no model and nothing paid is behind it, and nothing runs it by itself:
+// it comes with a reading of the file.
+// Storytelling has no analyser yet. It is in the list so that nothing reads its
+// absence as "done", and it says so.
 
 import { OBSERVATION_KINDS, notNow, type ObservationKind } from "@/lib/videoObservations/keys";
 import { LOOK_VERSION } from "@/lib/videoObservations/look";
@@ -42,12 +47,13 @@ export const CAPABILITY_WORDS: Record<AnalysisCapability, string> = {
 
 /**
  *   current      on record at today's version
- *   missing      never done
- *   outdated     done, at an older version of the reader or of the kind's shape
+ *   missing      not on record (for audio: not on a reading made at today's version)
+ *   outdated     done, at an older version of the reader or of the kind's shape (for audio: read by an older
+ *                reader, which listened to the sound and did not keep these judgements)
  *   in_progress  being done now
  *   failed       the last try failed; it may be tried again (after a wait, for a look)
  *   gave_up      tried as often as is allowed; not tried again by itself
- *   not_possible there is no file SOCIA read to do it from
+ *   not_possible there is no file SOCIA read to do it from (for audio, also: the file has no sound track)
  *   not_built    SOCIA has no analyser for it yet
  */
 export const CAPABILITY_STATES = ["current", "missing", "outdated", "in_progress", "failed", "gave_up", "not_possible", "not_built"] as const;
@@ -55,7 +61,7 @@ export type CapabilityState = (typeof CAPABILITY_STATES)[number];
 export type CapabilityStanding = { state: CapabilityState; /** The version on record, where there is one. */ version: number | null; /** When it was done, where it was. */ at: string | null };
 export type VideoCapabilities = Record<AnalysisCapability, CapabilityStanding>;
 
-type Video = Pick<DnaVideo, "analysisStatus" | "analysisVersion" | "analyzedAt" | "fingerprint" | "availability">;
+type Video = Pick<DnaVideo, "analysisStatus" | "analysisVersion" | "analyzedAt" | "fingerprint" | "availability"> & { measurements?: DnaVideo["measurements"] };
 
 /** Where the technical measurements of a video stand. */
 function technicalOf(v: Video): CapabilityStanding {
@@ -66,6 +72,27 @@ function technicalOf(v: Video): CapabilityStanding {
   if (v.analysisStatus === "unavailable") return { state: "not_possible", version: null, at: null };
   if (v.analysisStatus === "outdated") return { state: "outdated", version: v.analysisVersion || null, at };
   return { state: "failed", version: null, at: null };
+}
+
+/**
+ * Where the audio (whether speech and whether music are likely) stands, from the video's own reading:
+ *   not_possible  the video was not read (no reading to have them), or its file has no sound track;
+ *   outdated      read by a reader older than the one that keeps them (they are not on the row);
+ *   current       the reading at today's version holds both;
+ *   missing       the reading at today's version holds one or neither. Why is in the reading's own notes, not in this
+ *                 state: among the reasons, its sound did not cover the video, was longer than is heard at once, was
+ *                 too short for the speech detector or could not be read, the video's length is not known, the
+ *                 speech detector ran out of time, or a detector gave something outside what is recorded. Some of
+ *                 these can never change for the same file, so "missing" is not a promise that a later reading has it.
+ */
+function audioOf(v: Video): CapabilityStanding {
+  if (!wasRead(v)) return { state: "not_possible", version: null, at: null };
+  const m = v.measurements ?? {};
+  if (m.hasAudio === false) return { state: "not_possible", version: null, at: null };
+  const at = v.analyzedAt ?? null;
+  if (v.analysisVersion < READER_VERSION) return { state: "outdated", version: v.analysisVersion, at };
+  if (m.speechLikely != null && m.musicLikely != null) return { state: "current", version: v.analysisVersion, at };
+  return { state: "missing", version: null, at: null };
 }
 
 /** Where one kind of look stands, from that kind's rows for the video (every version). */
@@ -93,7 +120,7 @@ function lookedOf(kind: ObservationKind, v: Video, rows: ObservationState[], now
 export function capabilitiesOf(video: Video, rows: ObservationState[], now: Date): VideoCapabilities {
   const looked = Object.fromEntries(LOOKED_CAPABILITIES.map((k) => [k, lookedOf(k, video, rows, now)])) as Record<ObservationKind, CapabilityStanding>;
   const none: CapabilityStanding = { state: "not_built", version: null, at: null };
-  return { technical: technicalOf(video), ...looked, audio: none, storytelling: none };
+  return { technical: technicalOf(video), ...looked, audio: audioOf(video), storytelling: none };
 }
 
 /**
