@@ -71,6 +71,34 @@ describe("the frames chosen for one video come from what was measured in it", ()
   });
 });
 
+describe("what is kept under the ceiling is spread through the whole video", () => {
+  const widest = (p: FramePlan, length: number) => Math.max(...[0, ...at(p), length].slice(1).map((t, i, xs) => t - (i === 0 ? 0 : xs[i - 1])));
+  it("a busy 90 second video is not left with frames from its first seconds only (the first review's case)", () => {
+    const p = planFrames({ durationSec: 90, cutTimes: Array.from({ length: 89 }, (_, i) => i + 1) }, { textChanges: [] });
+    expect(p.frames).toHaveLength(16);
+    // Sixteen frames over ninety seconds: no stretch of more than about ten seconds without one.
+    expect(widest(p, 90)).toBeLessThan(11);
+    expect(at(p).filter((t) => t > 45).length).toBeGreaterThanOrEqual(6);
+    expect([at(p)[0], at(p).at(-1)]).toEqual([0.2, 89.8]);
+  });
+
+  it("an hour with no cut is looked at all the way through, not for its first minute", () => {
+    const p = planFrames({ durationSec: 3600, cutTimes: [] }, { textChanges: [] });
+    expect(p.frames).toHaveLength(16);
+    expect(widest(p, 3600)).toBeLessThan(400);
+    expect(at(p).filter((t) => t > 1800).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("the same cut time given twice is one cut, and a frame is never asked for past the video's last moment", () => {
+    const p = planFrames({ durationSec: 10, cutTimes: [5, 5] }, { textChanges: [] });
+    expect(p.shots).toEqual({ known: 2, covered: 2 });
+    for (const d of [195.4393, 7.004, 0.3333, 59.999]) for (const edgeSec of [0, 0.001, 0.2]) {
+      const q = planFrames({ durationSec: d, cutTimes: [] }, { limits: { edgeSec }, textChanges: [] });
+      expect(Math.max(...at(q)), `${d} ${edgeSec}`).toBeLessThanOrEqual(d);
+    }
+  });
+});
+
 describe("what was not measured is said, and never guessed", () => {
   it("no length: no frame. Cuts never measured: frames spread through the video, with no shot claimed", () => {
     expect(planFrames({})).toEqual({ frames: [], dropped: {}, shots: { known: null, covered: null }, notes: [FRAME_NOTES.noLength] });

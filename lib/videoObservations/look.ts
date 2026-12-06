@@ -37,6 +37,11 @@ export type LookDeps = {
   frames: (times: number[]) => Promise<TakenFrame[]>;
   /** Asks the model. Its answer is whatever it said, parsed as JSON where it could be. */
   ask: (prompt: string, frames: TakenFrame[]) => Promise<{ answer: unknown; model: string; usage: Usage | null }>;
+  /**
+   * The model `ask` will ask. The estimate that is checked against the caller's limit is priced at this, so the
+   * check and the call cannot be about two different models. (./askModel.ts exports the two together.)
+   */
+  model: string;
   now: () => Date;
 };
 
@@ -52,7 +57,7 @@ export const LOOK_NOTES = {
 } as const;
 
 export type LookResult =
-  /** Looked at now, and paid for: what was seen, and what it really cost. */
+  /** Looked at now, and paid for: what was seen, and what this look really cost (the row holds every try's cost together). */
   | { status: "seen"; typography: Typography; frames: PlannedFrame[]; costMicros: number; estimate: CostEstimate }
   /** Already on record: nobody paid again. */
   | { status: "already"; typography: Typography }
@@ -67,16 +72,16 @@ export type LookResult =
 
 /**
  * Looks at one video's on-screen text, once. `key`: the video's key, built by the caller from a video the brand
- * already holds (./keys.ts), never taken from a request. `model`: which model the estimate is priced at; the cost
- * written is priced at the model that actually answered.
+ * already holds (./keys.ts), never taken from a request. The estimate is priced at the model the look will ask
+ * (deps.model); the cost written is priced at the model that actually answered.
  */
 export async function lookAtTypography(
   deps: LookDeps,
-  a: { key: string; measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">; textChanges?: number[] | null; limits?: Partial<FrameLimits>; model: string; maxUsd: number },
+  a: { key: string; measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">; textChanges?: number[] | null; limits?: Partial<FrameLimits>; maxUsd: number },
 ): Promise<LookResult> {
   const plan = planFrames(a.measurements, { limits: a.limits, textChanges: a.textChanges });
   if (!plan.frames.length) return { status: "nothing_to_look_at", notes: plan.notes };
-  const estimate = estimateLook({ frames: plan.frames.length, model: a.model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens });
+  const estimate = estimateLook({ frames: plan.frames.length, model: deps.model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens });
   if (!(estimate.usd <= a.maxUsd)) return { status: "over_budget", estimate, maxUsd: a.maxUsd };
 
   const claim = await claimObservation(deps.svc, a.key, "typography", TYPOGRAPHY_VERSION, deps.now());
@@ -107,7 +112,7 @@ export async function lookAtTypography(
   const frames = used.map((t) => asked.get(t.atSec)!);
   const done = await finishObservation(deps.svc, a.key, "typography", TYPOGRAPHY_VERSION, claim, { observations: typography, frames, model: said.model, costMicros }, deps.now());
   if (!done.ok) return { status: "failed", error: done.error, costMicros };
-  // The try was taken over while this one was looking: what it saw is not written, and it says so.
+  // The try was taken over while this one was looking: what it saw is not written (its cost is counted all the same), and it says so.
   if (!done.data) return { status: "failed", error: "Another request took this video over while it was being looked at; what this one saw was not kept.", costMicros };
-  return { status: "seen", typography, frames, costMicros: claim.priorCostMicros + costMicros, estimate };
+  return { status: "seen", typography, frames, costMicros, estimate };
 }

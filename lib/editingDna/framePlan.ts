@@ -126,12 +126,14 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   const notes: string[] = [];
   // No frame is taken at the very start or the very end, or outside the video.
   const edge = Math.min(L.edgeSec, length / 4);
-  const [first, last] = [r2(edge), r2(Math.max(edge, length - edge))];
+  // Rounded down at the end, so a frame is never asked for past the video's last moment.
+  const [first, last] = [r2(edge), Math.max(r2(edge), Math.floor(Math.max(edge, length - edge) * 100) / 100)];
   const inside = (t: number) => clamp(t, first, last);
 
   // The shots, where the cuts are known: over the whole video, or over the part the scan covered.
   const scanned = m.cutTimes ? (m.cutScanSec != null ? Math.min(m.cutScanSec, length) : length) : 0;
-  const cuts = (m.cutTimes ?? []).filter((t) => t > 0 && t < scanned);
+  // Each cut once: the same time twice would make a shot of no length.
+  const cuts = Array.from(new Set((m.cutTimes ?? []).filter((t) => t > 0 && t < scanned))).sort((x, y) => x - y);
   const starts = m.cutTimes ? [0, ...cuts] : [];
   const shots = starts.map((start, i) => ({ start, end: i + 1 < starts.length ? starts[i + 1] : scanned }));
   if (!m.cutTimes) notes.push(FRAME_NOTES.noCuts);
@@ -173,17 +175,36 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   const tail = merged[merged.length - 1];
   if (tail.why.has("ending")) tail.atSec = merged.length > 1 ? last : tail.atSec;
 
-  // Too many: the least informative go first, and among equals the ones nearest another frame.
+  // Too many: the least informative kind goes first. Within a kind, the one that leaves the smallest hole is taken
+  // out, one at a time, so what is kept stays spread through the whole video. (Taking them all out at once by their
+  // first gaps dropped everything from the end: a 90 second video with a cut a second kept the first 16 seconds.)
   const best = (f: { why: Set<FrameWhy> }) => Math.min(...Array.from(f.why).map((w) => RANK[w]));
   const dropped: Partial<Record<FrameWhy, number>> = {};
   let kept = merged;
   if (kept.length > L.maxFrames) {
-    const order = kept.map((f, i) => ({ f, i, rank: best(f), near: Math.min(i > 0 ? f.atSec - kept[i - 1].atSec : Infinity, i + 1 < kept.length ? kept[i + 1].atSec - f.atSec : Infinity) }))
-      .sort((a, b) => b.rank - a.rank || a.near - b.near || b.i - a.i);
-    const out = new Set(order.slice(0, kept.length - L.maxFrames).map((o) => o.i));
-    for (const i of out) { const w = FRAME_WHY.find((x) => kept[i].why.has(x) && RANK[x] === best(kept[i]))!; dropped[w] = (dropped[w] ?? 0) + 1; }
-    notes.push(FRAME_NOTES.dropped(out.size, L.maxFrames));
-    kept = kept.filter((_, i) => !out.has(i));
+    // Each frame's kind is worked out once; how many of each kind are left is counted as they go.
+    const list = kept.map((f) => ({ f, rank: best(f) }));
+    const left: number[] = Array.from({ length: FRAME_WHY.length }, () => 0);
+    for (const x of list) left[x.rank]++;
+    let out = 0;
+    while (list.length > L.maxFrames) {
+      let worst = left.length - 1;
+      while (worst > 0 && left[worst] === 0) worst--;
+      let at = -1, hole = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].rank !== worst) continue;
+        // The stretch with no frame in it that taking this one out would leave.
+        const span = (i + 1 < list.length ? list[i + 1].f.atSec : length) - (i > 0 ? list[i - 1].f.atSec : 0);
+        if (span < hole) { hole = span; at = i; }
+      }
+      const gone = list.splice(at, 1)[0];
+      left[worst]--;
+      const w = FRAME_WHY.find((x) => gone.f.why.has(x) && RANK[x] === worst)!;
+      dropped[w] = (dropped[w] ?? 0) + 1;
+      out++;
+    }
+    notes.push(FRAME_NOTES.dropped(out, L.maxFrames));
+    kept = list.map((x) => x.f);
   }
   // Too few for a video with room for more: spread the rest through the widest gaps.
   while (kept.length < L.minFrames) {

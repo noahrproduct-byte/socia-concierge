@@ -27,8 +27,19 @@
 //   - when text was on screen is worked out from the frames' own times, here,
 //     and is said as "seen from ... to ...", which is the frames looked at, not
 //     when the text really appeared.
-// The observation says what was SEEN in one video. It holds nothing about a
-// brand and draws no conclusion about a style: that is the next part (14e).
+// The observation says what was SEEN in one video: how its text is styled. It
+// keeps none of the words on screen (they can name a brand or a person, and
+// the style does not need them), and draws no conclusion about anybody's
+// style: that is the next part (14e).
+//
+// What this version cannot give, though Noah asked for it "where sufficient
+// temporal evidence exists": caption timing, and how text comes on. The frame
+// plan takes single stills at least half a second apart and no burst of
+// frames, so there is no such evidence. The rule here keeps a claim about
+// movement only from two frames within half a second, which the plan produces
+// only by chance, and even then two stills cannot tell one kind of movement
+// from another. So in practice "animation" comes back "cannot tell". Taking
+// bursts on purpose is not built.
 
 import { z } from "zod";
 import { matchFont, type FontCategory, type FontMatch, type LearnedFace } from "@/lib/studioClips/fontMatch";
@@ -46,12 +57,14 @@ export const textElement = z.object({
   role: z.enum(TEXT_ROLES),
   /** The frames it was seen in, by their place in the list that was sent (0 is the first). */
   frames: z.array(z.number().int().min(0).max(999)).min(1).max(60),
-  /** A few of its words as read, so a person can find it in the frame. */
-  sample: z.string().trim().max(80).optional(),
   font: z.object({
     category: tell(z.enum(FONT_CATEGORIES)),
     width: tell(z.enum(["condensed", "normal", "wide"])),
-    /** A typeface's name, only where the model is sure of it; null otherwise. Always the model's reading. */
+    /**
+     * A typeface's name, only where the model is sure of it; null otherwise. Always the model's reading. Kept only
+     * from an element the model marked as high confidence (`typographyFrom`): "only if you are sure" is asked in
+     * the prompt and held here.
+     */
     name: z.string().trim().min(2).max(60).nullable(),
   }).strict(),
   weight: tell(z.enum(["thin", "light", "regular", "medium", "bold", "heavy"])),
@@ -104,6 +117,7 @@ export const TYPOGRAPHY_NOTES = {
   noFrames: "No frame was sent, so nothing can have been seen.",
   frameNotSent: (n: number) => `${n} ${n === 1 ? "mention of a frame" : "mentions of frames"} that ${n === 1 ? "was" : "were"} not sent ${n === 1 ? "was" : "were"} left out.`,
   noEvidence: (n: number) => `${n} ${n === 1 ? "thing was" : "things were"} left out because no frame that was sent shows ${n === 1 ? "it" : "them"}.`,
+  nameUnsure: (n: number) => `${n} typeface ${n === 1 ? "name was" : "names were"} left out because the model did not mark what it saw there as sure.`,
   animation: (n: number) => `How ${n === 1 ? "1 thing comes" : `${n} things come`} on screen was left as not known: the frames it was seen in were not taken close enough together to show movement.`,
   hasNone: "The answer said there is no text made in the edit, and listed some all the same; the list was kept and the video is counted as having text.",
 } as const;
@@ -121,7 +135,7 @@ export function typographyFrom(answer: unknown, frames: { atSec: number }[]): Ty
   const parsed = typographyAnswer.safeParse(answer);
   if (!parsed.success) return empty(TYPOGRAPHY_NOTES.unreadable);
   const notes: string[] = [];
-  let [notSent, dropped, still] = [0, 0, 0];
+  let [notSent, dropped, still, unsure] = [0, 0, 0, 0];
   const elements: SeenElement[] = [];
   for (const e of parsed.data.elements) {
     const sent = Array.from(new Set(e.frames)).filter((i) => i < frames.length).sort((a, b) => a - b);
@@ -132,10 +146,14 @@ export function typographyFrom(answer: unknown, frames: { atSec: number }[]): Ty
     const burst = times.some((t, i) => i > 0 && t - times[i - 1] <= BURST_GAP_SEC);
     const claimed = e.animation !== NO;
     if (claimed && !burst) still++;
-    elements.push({ ...e, frames: sent, animation: claimed && !burst ? NO : e.animation, seen: { firstSec: Math.min(...times), lastSec: Math.max(...times), frames: sent.length } });
+    // A name is a strong claim: it is kept only where the model marked the whole reading as sure.
+    const named = e.font.name !== null && e.confidence !== "high";
+    if (named) unsure++;
+    elements.push({ ...e, font: named ? { ...e.font, name: null } : e.font, frames: sent, animation: claimed && !burst ? NO : e.animation, seen: { firstSec: Math.min(...times), lastSec: Math.max(...times), frames: sent.length } });
   }
   if (notSent) notes.push(TYPOGRAPHY_NOTES.frameNotSent(notSent));
   if (dropped) notes.push(TYPOGRAPHY_NOTES.noEvidence(dropped));
+  if (unsure) notes.push(TYPOGRAPHY_NOTES.nameUnsure(unsure));
   if (still) notes.push(TYPOGRAPHY_NOTES.animation(still));
   if (!parsed.data.hasText && elements.length) notes.push(TYPOGRAPHY_NOTES.hasNone);
   const roles = new Set(elements.map((e) => e.role));
@@ -159,7 +177,11 @@ export function closestEditorFont(e: Pick<TextElement, "font" | "weight">): Font
     name: e.font.name,
   };
   if (!face.category && !face.name && face.weight == null && !face.width) return null;
-  return matchFont(face);
+  const m = matchFont(face);
+  // Only a name was read, and it is not one of the editor's fonts: the matcher falls back to the editor's default,
+  // which says nothing about this video. That is not offered as "closest".
+  if (!face.category && face.weight == null && !face.width && m.face !== "exact") return null;
+  return m;
 }
 
 /** The words sent with the frames. `frames`: the time each frame was taken at, in the order they are sent. */
@@ -169,7 +191,7 @@ export function typographyPrompt(frames: { atSec: number }[]): string {
     `You are shown ${frames.length} still ${frames.length === 1 ? "frame" : "frames"} from one short video, in order (${list}).`,
     "Describe the TEXT THAT WAS ADDED IN THE EDIT: captions of what is said, headlines, supporting lines, labels, calls to action, an end card. Ignore text that is part of the scene itself (a shop sign, packaging, a screen in the shot).",
     "Answer with one JSON object and nothing else, in exactly this shape:",
-    `{"hasText": boolean, "elements": [{"role": one of ${JSON.stringify(TEXT_ROLES)}, "frames": [the numbers of the frames it is visible in], "sample": "a few of its words", "font": {"category": one of ${JSON.stringify(FONT_CATEGORIES)}, "width": "condensed" | "normal" | "wide", "name": a typeface name or null}, "weight": "thin" | "light" | "regular" | "medium" | "bold" | "heavy", "size": "small" | "medium" | "large" | "very_large", "letterCase": "upper" | "lower" | "mixed", "color": "#rrggbb", "align": "left" | "center" | "right", "position": "top" | "upper_middle" | "middle" | "lower_middle" | "bottom", "lineSpacing": "tight" | "normal" | "loose", "shadow": "none" | "soft" | "hard", "outline": "none" | "thin" | "thick", "outlineColor": "#rrggbb", "background": "none" | "box" | "pill" | "band" | "per_line", "backgroundColor": "#rrggbb", "highlight": "none" | "color" | "background" | "weight" | "size", "highlightColor": "#rrggbb", "grouping": "one_word" | "two_or_three_words" | "one_line" | "two_lines" | "more", "animation": "none" | "pop" | "fade" | "slide" | "typewriter" | "word_by_word" | "other", "confidence": "low" | "medium" | "high"}], "hierarchy": [roles, most prominent first]}`,
+    `{"hasText": boolean, "elements": [{"role": one of ${JSON.stringify(TEXT_ROLES)}, "frames": [the numbers of the frames it is visible in], "font": {"category": one of ${JSON.stringify(FONT_CATEGORIES)}, "width": "condensed" | "normal" | "wide", "name": a typeface name or null}, "weight": "thin" | "light" | "regular" | "medium" | "bold" | "heavy", "size": "small" | "medium" | "large" | "very_large", "letterCase": "upper" | "lower" | "mixed", "color": "#rrggbb", "align": "left" | "center" | "right", "position": "top" | "upper_middle" | "middle" | "lower_middle" | "bottom", "lineSpacing": "tight" | "normal" | "loose", "shadow": "none" | "soft" | "hard", "outline": "none" | "thin" | "thick", "outlineColor": "#rrggbb", "background": "none" | "box" | "pill" | "band" | "per_line", "backgroundColor": "#rrggbb", "highlight": "none" | "color" | "background" | "weight" | "size", "highlightColor": "#rrggbb", "grouping": "one_word" | "two_or_three_words" | "one_line" | "two_lines" | "more", "animation": "none" | "pop" | "fade" | "slide" | "typewriter" | "word_by_word" | "other", "confidence": "low" | "medium" | "high"}], "hierarchy": [roles, most prominent first]}`,
     'Rules. One element for each distinct treatment of text: the same look in several frames is one element with all those frames. For ANY property you cannot tell from these frames, answer "cannot_tell" instead of guessing; that is a good answer. Give a typeface name ONLY if you are sure of it; otherwise null. Say how text comes on screen ("animation") only if two of the frames it is in are within half a second of each other and show it changing; otherwise "cannot_tell". Do not describe the video, the people or the brand, and do not say whether anything is good.',
   ].join("\n");
 }

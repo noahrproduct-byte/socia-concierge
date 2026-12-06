@@ -28,7 +28,14 @@ describe("taking stills, with a stand-in for the tool", () => {
       expect(a.indexOf("-ss")).toBeLessThan(a.indexOf("-i"));
       expect(a).toEqual(stillArgs("/TEST/video.mp4", Number(a[a.indexOf("-ss") + 1])));
       expect([a.includes("-nostdin"), a[a.indexOf("-frames:v") + 1], a.includes("-an"), a[a.indexOf("-vf") + 1], a.at(-1)]).toEqual([true, "1", true, "scale=720:-2", "pipe:1"]);
+      // The first picture of the file unless the caller measured another.
+      expect(a[a.indexOf("-map") + 1]).toBe("0:v:0");
     }
+    // The picture the reader measured is the one stills are taken from; anything that is not a stream's name is not passed on.
+    seen.length = 0;
+    await takeStills("/TEST/ffmpeg", "/TEST/video.mp4", [1], exec, { picture: "0:1" });
+    await takeStills("/TEST/ffmpeg", "/TEST/video.mp4", [1], exec, { picture: "-f lavfi" });
+    expect(seen.map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:1", "0:v:0"]);
   });
 
   it("a still that could not be taken is left out, and the rest still come back: an error, a stop for time, nothing printed, half a picture, a picture too large", async () => {

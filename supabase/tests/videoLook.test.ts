@@ -22,14 +22,14 @@ const T0 = new Date("2026-12-05T12:00:00.000Z");
 const VIDEO = { durationSec: 10, cutTimes: [2.5, 6] };
 const MODEL = "claude-sonnet-5-5";
 const still = (atSec: number): TakenFrame => ({ atSec, media_type: "image/jpeg", data: "VEVTVA==" });
-const caption = { role: "caption", frames: [1, 2], sample: "TEST wait for it", font: { category: "sans", width: "normal", name: null }, weight: "bold", size: "large", letterCase: "upper", color: "#ffffff", align: "center", position: "lower_middle", lineSpacing: "tight", shadow: "none", outline: "thick", outlineColor: "#000000", background: "none", backgroundColor: "cannot_tell", highlight: "color", highlightColor: "#ffd400", grouping: "two_or_three_words", animation: "cannot_tell", confidence: "high" };
+const caption = { role: "caption", frames: [1, 2], font: { category: "sans", width: "normal", name: null }, weight: "bold", size: "large", letterCase: "upper", color: "#ffffff", align: "center", position: "lower_middle", lineSpacing: "tight", shadow: "none", outline: "thick", outlineColor: "#000000", background: "none", backgroundColor: "cannot_tell", highlight: "color", highlightColor: "#ffd400", grouping: "two_or_three_words", animation: "cannot_tell", confidence: "high" };
 const USAGE = { input_tokens: 7000, output_tokens: 400 };
 const deps = (over: Partial<LookDeps> = {}) => {
   const frames = vi.fn(async (times: number[]) => times.map(still));
   const ask = vi.fn(async (_prompt: string, _frames: TakenFrame[]) => ({ answer: { hasText: true, elements: [caption], hierarchy: ["caption"] } as unknown, model: MODEL, usage: USAGE }));
-  return { d: { svc, frames, ask, now: () => T0, ...over } as LookDeps, frames, ask };
+  return { d: { svc, frames, ask, model: MODEL, now: () => T0, ...over } as LookDeps, frames, ask };
 };
-const look = (d: LookDeps, key: string, over: object = {}) => lookAtTypography(d, { key, measurements: VIDEO, textChanges: [], model: MODEL, maxUsd: 0.2, ...over });
+const look = (d: LookDeps, key: string, over: object = {}) => lookAtTypography(d, { key, measurements: VIDEO, textChanges: [], maxUsd: 0.2, ...over });
 
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
@@ -85,6 +85,28 @@ describe("the figures given to Noah before any paid run are the look's own estim
   });
 });
 
+describe("the limit is checked against the model that will be asked", () => {
+  it("a look that fits the limit on the faster model and not on the larger one is not started when the larger one is the one asked", async () => {
+    const k = igKey("TESTlook0012")!;
+    const cheap = estimateLook({ frames: 5, model: "claude-sonnet-5-5", promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd;
+    const dear = estimateLook({ frames: 5, model: "claude-opus-5-5", promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd;
+    const limit = (cheap + dear) / 2;
+    const big = deps({ model: "claude-opus-5-5" });
+    expect(await look(big.d, k, { maxUsd: limit })).toMatchObject({ status: "over_budget", estimate: { usd: dear } });
+    expect(big.ask).not.toHaveBeenCalled();
+    expect((await look(deps().d, k, { maxUsd: limit })).status).toBe("seen");
+  });
+
+  it("the real call and its model are handed to a look together, so they cannot differ", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/anthropic", () => ({ anthropic: { messages: { create: async () => { throw new Error("TEST the model is never called in a test"); } } }, FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
+    const real = await import("@/lib/videoObservations/askModel");
+    expect(real.REAL_LOOK.model).toBe(real.LOOK_MODEL);
+    expect(Object.keys(real.REAL_LOOK).sort()).toEqual(["ask", "model"]);
+    vi.doUnmock("@/lib/anthropic");
+  });
+});
+
 describe("nothing is paid for that should not be", () => {
   it("a look that would cost more than allowed is not started: no claim, no frame, no model", async () => {
     const k = igKey("TESTlook0003")!;
@@ -101,7 +123,7 @@ describe("nothing is paid for that should not be", () => {
   it("a video with no length has nothing to look at, and nothing is claimed", async () => {
     const k = igKey("TESTlook0004")!;
     const { d, ask } = deps();
-    expect(await lookAtTypography(d, { key: k, measurements: {}, model: MODEL, maxUsd: 1 })).toMatchObject({ status: "nothing_to_look_at" });
+    expect(await lookAtTypography(d, { key: k, measurements: {}, maxUsd: 1 })).toMatchObject({ status: "nothing_to_look_at" });
     expect(ask).not.toHaveBeenCalled();
     const row = await readObservation(svc, k, "typography", 1);
     expect(row.ok && row.data).toBeNull();
@@ -142,11 +164,13 @@ describe("what comes back from the model is held to what was sent", () => {
     expect(await look(d, k)).toEqual({ status: "failed", error: TYPOGRAPHY_NOTES.unreadable, costMicros: claudeMicros(MODEL, USAGE) });
     const row = await readObservation(svc, k, "typography", 1);
     expect(row.ok && [row.data!.status, row.data!.costMicros, row.data!.observations]).toEqual(["failed", claudeMicros(MODEL, USAGE), null]);
-    // Straight away it is not tried again; after the wait it is, and what both tries cost is kept.
+    // Straight away it is not tried again; after the wait it is, and what both tries cost is kept on the row.
     expect(await look(deps().d, k)).toEqual({ status: "not_now", why: "failed_recently" });
     const later = deps({ now: () => new Date(T0.getTime() + 7 * 3_600_000) });
     const again = await look(later.d, k);
-    expect(again.status === "seen" && again.costMicros).toBe(2 * claudeMicros(MODEL, USAGE));
+    expect(again.status === "seen" && again.costMicros).toBe(claudeMicros(MODEL, USAGE));
+    const both = await readObservation(svc, k, "typography", 1);
+    expect(both.ok && [both.data!.status, both.data!.attempts, both.data!.costMicros]).toEqual(["ok", 2, 2 * claudeMicros(MODEL, USAGE)]);
   });
 
   it("the model not answering at all is a failed try at no known cost", async () => {

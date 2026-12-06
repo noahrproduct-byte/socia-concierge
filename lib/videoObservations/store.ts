@@ -7,6 +7,8 @@
 //   2. the paid call (not here).
 //   3. finishObservation or failObservation, naming the try that was claimed,
 //      so a try that was taken over meanwhile cannot write over its successor.
+//      What a try cost is added to the row either way: a late try's result is
+//      dropped, its cost is not.
 // Nothing here knows about a brand: who may read an observation is decided by
 // the caller, from a video the brand already holds (the key is built from that
 // video, never taken from a request).
@@ -84,29 +86,31 @@ export async function claimObservation(svc: Svc, key: string, kind: ObservationK
 }
 
 /**
- * Writes what was seen, for the try that was claimed. `costMicros` is this try's own cost; what earlier tries cost
- * is added to it. False when the try is no longer the one on record (it was taken over): nothing is written then.
+ * Writes what was seen, for the try that was claimed. `costMicros` is this try's own cost. It is added to the row
+ * whatever happens: if the try is no longer the one on record (it was abandoned, taken over, and came back late),
+ * what it saw is not written, and what it cost is still counted, because it was spent. One statement in the
+ * database does both (socia_video_observation_close). `data` is whether the result was written.
  */
-export async function finishObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number; priorCostMicros: number }, done: { observations: unknown; frames: unknown; model: string; costMicros: number }, now: Date): Promise<ObservationResult<boolean>> {
+export async function finishObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, done: { observations: unknown; frames: unknown; model: string; costMicros: number }, now: Date): Promise<ObservationResult<boolean>> {
   if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
-  if (done.observations == null || typeof done.observations !== "object") return { ok: false, error: "An observation is an object; nothing was written." };
-  const { data, error } = await svc.from("video_observations")
-    .update({ status: "ok", observations: done.observations, frames: done.frames ?? null, model: done.model, cost_micros: Math.max(0, Math.round(claim.priorCostMicros + done.costMicros)), error: null, observed_at: now.toISOString() })
-    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("attempts", claim.attempt).eq("status", "pending")
-    .select("video_key");
-  if (error) return { ok: false, error: error.message };
-  return { ok: true, data: (data ?? []).length === 1 };
+  if (done.observations == null || typeof done.observations !== "object" || Array.isArray(done.observations)) return { ok: false, error: "An observation is an object; nothing was written." };
+  return close(svc, key, kind, version, claim.attempt, { ok: true, observations: done.observations, frames: done.frames ?? null, model: done.model, error: null, costMicros: done.costMicros, at: now });
 }
 
-/** Writes that the claimed try failed, with what it cost all the same. False when the try is no longer the one on record. */
-export async function failObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number; priorCostMicros: number }, failed: { error: string; costMicros: number }): Promise<ObservationResult<boolean>> {
+/** Writes that the claimed try failed. What it cost is counted in the same way, whether or not it is still the try on record. */
+export async function failObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, failed: { error: string; costMicros: number; model?: string | null }): Promise<ObservationResult<boolean>> {
   if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
-  const { data, error } = await svc.from("video_observations")
-    .update({ status: "failed", cost_micros: Math.max(0, Math.round(claim.priorCostMicros + failed.costMicros)), error: failed.error.slice(0, 500) })
-    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("attempts", claim.attempt).eq("status", "pending")
-    .select("video_key");
+  return close(svc, key, kind, version, claim.attempt, { ok: false, observations: null, frames: null, model: failed.model ?? null, error: failed.error, costMicros: failed.costMicros, at: null });
+}
+
+async function close(svc: Svc, key: string, kind: ObservationKind, version: number, attempt: number, w: { ok: boolean; observations: unknown; frames: unknown; model: string | null; error: string | null; costMicros: number; at: Date | null }): Promise<ObservationResult<boolean>> {
+  // A cost is a count of what was spent: never negative, never a fraction of a millionth.
+  const micros = Number.isFinite(w.costMicros) ? Math.max(0, Math.round(w.costMicros)) : 0;
+  const { data, error } = await svc.rpc("socia_video_observation_close", {
+    p_key: key, p_kind: kind, p_version: version, p_attempt: attempt, p_ok: w.ok, p_observations: w.observations, p_frames: w.frames, p_model: w.model, p_error: w.error, p_micros: micros, p_at: w.at ? w.at.toISOString() : null,
+  });
   if (error) return { ok: false, error: error.message };
-  return { ok: true, data: (data ?? []).length === 1 };
+  return { ok: true, data: data === true };
 }
 
 export { OBSERVATION_LIMITS };

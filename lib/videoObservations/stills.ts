@@ -37,11 +37,14 @@ export function wholeJpeg(b: Uint8Array): boolean {
 }
 
 /** The arguments for one still at `atSec`, `width` pixels wide with its height kept in proportion. */
-export function stillArgs(file: string, atSec: number, width: number = FRAME_SIZE.width): string[] {
+export function stillArgs(file: string, atSec: number, width: number = FRAME_SIZE.width, picture: string = "0:v:0"): string[] {
   return [
     "-hide_banner", "-nostdin", "-loglevel", "error",
     // Before the input: the tool goes straight to that moment and decodes from the nearest earlier key frame.
     "-ss", atSec.toFixed(2), "-i", file,
+    // The picture the measurements are of. A file can hold more than one (lib/editingDna/readFile.ts picks the one
+    // it measures and says which); a caller that measured another passes it.
+    "-map", /^\d+:(v:)?\d+$/.test(picture) ? picture : "0:v:0",
     "-frames:v", "1", "-an",
     "-vf", `scale=${Math.round(width)}:-2`,
     "-c:v", "mjpeg", "-q:v", String(STILL_LIMITS.quality), "-f", "image2pipe", "pipe:1",
@@ -52,7 +55,7 @@ export function stillArgs(file: string, atSec: number, width: number = FRAME_SIZ
  * The stills that could be taken, in the order asked for, each with the moment it was asked at. `times` are seconds
  * from the start, as the plan gives them. Never throws.
  */
-export async function takeStills(bin: string, file: string, times: number[], exec: Exec, opts: { now?: () => number; width?: number; limits?: { eachMs?: number; allMs?: number } } = {}): Promise<TakenFrame[]> {
+export async function takeStills(bin: string, file: string, times: number[], exec: Exec, opts: { now?: () => number; width?: number; /** Which picture of the file, as ffmpeg names it ("0:v:0", "0:1"); default the first. */ picture?: string; limits?: { eachMs?: number; allMs?: number } } = {}): Promise<TakenFrame[]> {
   const now = opts.now ?? Date.now;
   // A caller can only tighten.
   const tighter = (k: "eachMs" | "allMs") => { const v = opts.limits?.[k]; return typeof v === "number" && v > 0 && v < STILL_LIMITS[k] ? v : STILL_LIMITS[k]; };
@@ -64,7 +67,7 @@ export async function takeStills(bin: string, file: string, times: number[], exe
     const left = allMs - (now() - started);
     if (left <= 0) break;
     let ran: Ran;
-    try { ran = await exec(bin, stillArgs(file, atSec, opts.width), Math.min(eachMs, left), STILL_LIMITS.maxBytes + 1); } catch { continue; }
+    try { ran = await exec(bin, stillArgs(file, atSec, opts.width, opts.picture), Math.min(eachMs, left), STILL_LIMITS.maxBytes + 1); } catch { continue; }
     // A clean finish and one whole picture, or nothing: a run that was stopped part way has no still.
     if (ran.code !== 0 || ran.stopped || ran.out.byteLength > STILL_LIMITS.maxBytes || !wholeJpeg(ran.out)) continue;
     out.push({ atSec, media_type: "image/jpeg", data: ran.out.toString("base64") });

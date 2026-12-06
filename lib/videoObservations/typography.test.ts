@@ -9,7 +9,7 @@ import { BURST_GAP_SEC, FONT_CATEGORIES, TEXT_ROLES, TYPOGRAPHY_NOTES, TYPOGRAPH
 
 const FRAMES = [{ atSec: 0.2 }, { atSec: 2 }, { atSec: 2.3 }, { atSec: 6.3 }, { atSec: 9.8 }];
 const el = (over: Record<string, unknown> = {}) => ({
-  role: "caption", frames: [1, 2], sample: "TEST wait for it", font: { category: "sans", width: "normal", name: null }, weight: "bold", size: "large", letterCase: "upper", color: "#ffffff",
+  role: "caption", frames: [1, 2], font: { category: "sans", width: "normal", name: null }, weight: "bold", size: "large", letterCase: "upper", color: "#ffffff",
   align: "center", position: "lower_middle", lineSpacing: "tight", shadow: "none", outline: "thick", outlineColor: "#000000", background: "none", backgroundColor: "cannot_tell",
   highlight: "color", highlightColor: "#ffd400", grouping: "two_or_three_words", animation: "pop", confidence: "high", ...over,
 });
@@ -49,6 +49,17 @@ describe("what is kept of an answer", () => {
     expect(t.elements[1].seen).toEqual({ firstSec: 0.2, lastSec: 9.8, frames: 2 });
   });
 
+  it("a typeface name is kept only from a reading the model marked as sure, whatever the prompt asked; none of the words on screen is kept", () => {
+    const named = (confidence: string) => el({ font: { category: "serif", width: "normal", name: "TEST Playfair" }, confidence });
+    const t = typographyFrom(answer([named("high"), { ...named("medium"), role: "headline" }, { ...named("low"), role: "label" }]), FRAMES);
+    expect(t.elements.map((e) => [e.role, e.font.name, e.font.category])).toEqual([["caption", "TEST Playfair", "serif"], ["headline", null, "serif"], ["label", null, "serif"]]);
+    expect(t.notes).toEqual([TYPOGRAPHY_NOTES.nameUnsure(2)]);
+    // The shape has no place for words read off the screen: an answer that gives some is not in the shape asked for.
+    expect(typographyFrom(answer([el({ sample: "Visit TEST Cafe" })]), FRAMES).notes).toEqual([TYPOGRAPHY_NOTES.unreadable]);
+    expect(Object.keys(textElement.shape)).not.toContain("sample");
+    expect(typographyPrompt(FRAMES)).not.toMatch(/sample|words as read|its words/);
+  });
+
   it("an answer that is not in the shape asked for keeps nothing and says so; it never throws", () => {
     const bad: unknown[] = [null, undefined, "the captions are bold", 5, [], {}, { hasText: true }, { hasText: "yes", elements: [] }, answer([el({ role: "subtitle" })]), answer([el({ color: "white" })]), answer([el({ weight: "chunky" })]),
       answer([el({ frames: [] })]), answer([el({ extra: 1 })]), answer([el()], { verdict: "great typography" }), answer(Array.from({ length: 13 }, () => el())), answer([el({ font: { category: "sans", width: "normal", name: "x".repeat(61) } })])];
@@ -75,6 +86,11 @@ describe("the closest font the editor has is SOCIA's own matcher's word, not the
     // A name the editor does not have is never "exact".
     const other = closestEditorFont(textElement.parse(el({ font: { category: "serif", width: "normal", name: "TEST Canela Deck" }, weight: "bold" })))!;
     expect(other.match).toBe("approximate");
+    // Only a name was read, and the editor does not have it: the matcher's fallback is the editor's default, which
+    // says nothing about this video, so nothing is offered as closest. A name the editor does have is offered.
+    const bare = (name: string) => closestEditorFont(textElement.parse(el({ font: { category: "cannot_tell", width: "cannot_tell", name }, weight: "cannot_tell" })));
+    expect(bare("Comic Sans")).toBeNull();
+    expect(bare("Anton")?.font).toBe("anton");
   });
 });
 

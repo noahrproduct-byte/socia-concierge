@@ -26,6 +26,9 @@ export const LOOK_MODEL = process.env.ANTHROPIC_MODEL_DNA_LOOK || FAST_MODEL;
 
 const SYSTEM = "You describe the text that was added to a short video in the edit, from still frames. You answer with one JSON object and nothing else. You never guess: where the frames do not show something, you say you cannot tell.";
 
+/** The call and the model it asks, together, as a look takes them: `lookAtTypography({ ...deps, ...REAL_LOOK }, ...)`. */
+export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames) => askAboutStills(prompt, frames), model: LOOK_MODEL };
+
 export const askAboutStills: LookDeps["ask"] = async (prompt, frames) => {
   const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
   const res = await anthropic.messages.create({
