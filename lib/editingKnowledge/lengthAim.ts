@@ -31,8 +31,17 @@
 // and nothing else, because no reason for a difference holds for every cut.
 //
 // When it does NOT apply, and the cut is made exactly as before:
-//   - the person asked for a length for this video, in their words or the
-//     settings they chose (the current instruction beats a stored preference);
+//   - the person said anything of their own for this video: words they wrote,
+//     or settings they chose. What a person asks for a video beats a stored
+//     preference, and whether their words speak of its length cannot be told
+//     without guessing at them ("a one minute video", "make it short", "a
+//     quick teaser" name no number a reader of digits would find). A first
+//     version read only digits of seconds, and a review showed the stored
+//     range then overriding all three. So nothing is read: with any words or
+//     chosen settings of the person's, the stored length stays what it was
+//     before this file, guidance for the editing model, which reads both.
+//     It applies to the posts SOCIA suggests from the footage, and to a brief
+//     SOCIA wrote with nothing typed or chosen by the person;
 //   - they gave a reference video or a voiceover: the length is the
 //     reference's or the voiceover's;
 //   - the profile is not confirmed, the preference is not confirmed, or it was
@@ -43,6 +52,7 @@
 // It is not skipped for a look the person chose (a ready-made style): a look is
 // not a length.
 
+import { STYLE_LENGTH_NOTE } from "@/lib/studioClips/edl";
 import { decidedByRejection } from "./conflicts";
 import { APPLIED_RANKS, LENGTH_PATH } from "./personalize";
 import type { EditingContextPackage, Provenance } from "./types";
@@ -76,18 +86,17 @@ export function lengthAimOf(pkg: Pick<EditingContextPackage, "decisions"> | null
 }
 
 /**
- * The length this cut is held to, or null when it is made as before. `askedSec`: the length the person asked for
- * this video, where they asked for one (lib/studioClips/profiles.ts askedSeconds over their words and the settings
- * they chose); `reference` and `voiceover`: whether they gave one.
+ * The length this cut is held to, or null when it is made as before. `ownWords`: whether the person said anything
+ * of their own for this video, in words or in settings they chose (lib/studioClips/briefParts.ts settingsOf);
+ * `reference` and `voiceover`: whether they gave one. Any of the three and the stored length is not held.
  */
-export function lengthAimFor(knowledge: { pkg: Pick<EditingContextPackage, "decisions"> } | null | undefined, cut: { askedSec: number | null; reference: boolean; voiceover: boolean }): LengthAim | null {
-  if (!knowledge || cut.askedSec != null || cut.reference || cut.voiceover) return null;
+export function lengthAimFor(knowledge: { pkg: Pick<EditingContextPackage, "decisions"> } | null | undefined, cut: { ownWords: boolean; reference: boolean; voiceover: boolean }): LengthAim | null {
+  if (!knowledge || cut.ownWords || cut.reference || cut.voiceover) return null;
   return lengthAimOf(knowledge.pkg);
 }
 
-const LENGTH_NOTE = /^Your editing style says your videos run /;
-/** Whether a note on a cut is this file's. */
-export const isLengthNote = (note: string): boolean => LENGTH_NOTE.test(note);
+/** Whether a note on a cut is this file's (the pattern lives with the cut's other notes, lib/studioClips/edl.ts, which drops it when a cut is saved after an edit). */
+export const isLengthNote = (note: string): boolean => STYLE_LENGTH_NOTE.test(note);
 
 const span = (a: Pick<LengthAim, "min" | "max">) => (a.min === a.max ? `${r1(a.max)} seconds` : `${r1(a.min)} to ${r1(a.max)} seconds`);
 

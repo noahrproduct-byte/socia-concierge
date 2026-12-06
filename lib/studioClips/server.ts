@@ -822,9 +822,11 @@ export async function buildFromBrief(client: Supa, args: {
   const personal = args.knowledge?.personal ?? (await personalStyleFor(() => createServiceClient(), { ownerId, wsId }));
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
-  // The brand's confirmed length for its videos, unless the person asked a length for this one or gave a reference
-  // or a voiceover (lib/editingKnowledge/lengthAim.ts). Null with editing knowledge off, so nothing changes then.
-  const aim = lengthAimFor(knowledge, { askedSec: askedSeconds(said), reference: Boolean(reference), voiceover: Boolean(args.voiceover) });
+  // The brand's confirmed length for its videos, only where the person said nothing of their own for this one (no
+  // words, no chosen settings) and gave no reference or voiceover (lib/editingKnowledge/lengthAim.ts): what they
+  // ask for a video comes first, and no words of theirs are searched for a length. Null with editing knowledge
+  // off, so nothing changes then.
+  const aim = lengthAimFor(knowledge, { ownWords: Boolean(said?.trim()), reference: Boolean(reference), voiceover: Boolean(args.voiceover) });
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
@@ -1031,14 +1033,17 @@ async function edlWithFloor(make: (retry: string | null) => Promise<{ raw: RawEd
   const first = await make(null);
   let edl = shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
   let model = first.model;
-  const len = edlDurationSec(edl);
+  // Whether the model is asked again is decided exactly as it is with no confirmed length: from the cut as it would
+  // be shaped with none. A cut that is short only because it was trimmed to the customer's own range is not "far too
+  // short", and a confirmed length never causes a model call that would not have been made without it.
+  const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);
   // A genre with a short band (a 7 s one-take skit, a 7–14 s food reel) is not "too short".
   const genreMin = edl.genre ? HOUSE_PACING[edl.genre].lengthSec[0] : 10;
   const floor = Math.min(10, genreMin, footageSec * 0.5);
   if (footageSec >= 6 && len < floor) {
     const again = await make(`Your first cut was only ${len.toFixed(1)} seconds long, from ${Math.round(footageSec)} seconds of footage. That is far too short. Make a cut of at least ${Math.ceil(floor)} seconds that uses all the clips.`);
     const second = shaped(again.raw, forEdl, acct, asked, pick.id, pick, briefed, person, aim);
-    if (edlDurationSec(second) > len) { edl = second; model = again.model; }
+    if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }
   }
   return { edl, model };
 }
@@ -1072,7 +1077,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts): nothing was asked for this one.
-  const aim = lengthAimFor(knowledge, { askedSec: null, reference: false, voiceover: false });
+  const aim = lengthAimFor(knowledge, { ownWords: false, reference: false, voiceover: false });
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick, undefined, false, null, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
   const takeLine = takesNote(takes);
