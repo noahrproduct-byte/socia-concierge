@@ -362,8 +362,35 @@ already uses. No model is asked anything.
   numbers are not shown anywhere. The sentences a reading carries about them (what the four numbers are; why
   one was not measured) are among the video's notes, which the screen does show on each video's row. A row read
   by reader version 1 does not have them; nothing reads a video again because the reader changed.
-- Not measured: whether someone speaks and whether music plays. The existing estimates of those are likelihoods,
-  so they are not written into the measured numbers. Every reading says so.
+- Whether someone likely speaks and whether music likely plays (reader version 4). These are not measurements:
+  they are the judgements of two detectors SOCIA already had, run on the same 16 kHz sound the share of silence is
+  measured from, with no model and nothing paid. They are kept beside the measurements under names that say what
+  they are: `speechLikely` with `speechGlideShare` (the share of the sound's 10 ms frames the speech detector found
+  to be a short gliding pitch, which is what it decides from), and `musicLikely` with `musicScore` (the music
+  detector's score, 0 to 1, likely from 0.5). Each pair is kept whole or not at all, and only beside a share of
+  silence, so only for sound that covers the video: whenever the share of silence is not given, the note that says
+  so now also says "speech and music were not judged". The schema refuses a pair that breaks its detector's own
+  rule, and a video whose row says SOCIA did not have its sound cannot hold them (both in SOCIA's code; the
+  database's own check does not look at these keys). The schema's old `speechShare`
+  and `musicPresent` were removed: nothing ever wrote them, and they named as measured what nothing here measures.
+  - The speech detector (`lib/voiceRead.ts`) follows how a voice's pitch moves: a speaking voice glides in short
+    runs, held notes do not. Its own record: its line was set on 57 real clips, where it found 30 of 31 voices and
+    took none of 26 others (music, singing, room noise, silence) for one; the line was chosen on those same clips,
+    so it is expected to do a little worse on new ones; the one it missed was a quiet narration, so it errs toward
+    "no voice". Its line is a share of the whole sound, so a voice in a small part of a long video can be missed.
+    Elsewhere SOCIA uses it on the first 45 seconds of a Reel (`lib/videoStyleLoad.ts`); here it hears the whole
+    sound, up to 300 seconds, and how its line holds over longer sound is not known. Every reading that has the
+    judgement says the first part of this in a note.
+  - The music detector (`lib/audio/features.ts`) scores how steady a beat is, how little the sound stops and how
+    tonal it is. No accuracy is known for it: nothing in the code or here records one. A steady tonal sound that
+    barely stops, such as a held tone, scores as music (the tests show a plain 220 Hz tone does). Every reading
+    that has the judgement says so in a note.
+  - Time. The music detector is part of the arithmetic the reader already did on the sound. The speech detector is
+    slower, so it runs in what is left of the listen's own 30 seconds after the sound is decoded: it is not begun
+    with less than a second left, and it stops, keeping nothing about speech, when the 30 seconds are used up. Each
+    of those is said in the reading. A read takes no longer than it could before. Measured on this machine with
+    the shipped ffmpeg on made-up sound: see "Speech and music across a brand's videos" below.
+  - Neither is part of whether a reading is `completed`.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
   frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
@@ -447,8 +474,8 @@ there is a moment just outside it to take instead (the dissolves the reader give
 another, because two that touch or have a tenth of a second or less between them are kept as one change; so
 there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
 inside one, the video's first moment included, is moved to just after it. The video's last moment is taken
-whatever is there. The reader's version is 3; a row read by an
-older one shows as outdated for its technical measurements (`capabilities.ts`).
+whatever is there. Dissolves came with reader version 3 (the version is now 4, which added whether speech and
+music are likely); a row read by an older reader shows as outdated for its technical measurements (`capabilities.ts`).
 
 `blendTimes` is present, even when empty, only when dissolves were looked for and the changes of shot are kept
 one by one. It is left out, with the reason
@@ -846,8 +873,9 @@ are measurements of how the picture comes out. A video with no measured picture 
 were measured, or one whose reading says why it has none) is simply not counted for them; when fewer than three
 videos have them, the result says so once for the picture's four and once for the loudness, and does not say
 why. Nothing about typography, captions,
-transitions, music, hooks or structure is measured from a file. None of them has a pattern and none is invented;
-every result says what patterns are found in.
+transitions, music, hooks or structure is measured from a file. None of them has a pattern here and none is
+invented; every result says what patterns are found in. (How often speech and music are likely is counted apart,
+from detectors' judgements and not as a measure: "Speech and music across a brand's videos", below.)
 
 To hold what a customer confirms, the shared style schema has five new places (`lib/editingKnowledge/style.ts`):
 `color.pictureBrightness`, `color.pictureContrast`, `color.pictureSaturation`, `color.pictureWarmth` and
@@ -983,6 +1011,37 @@ video"); listing a video for study never marks one as theirs.
 
 Not done here: a kind's patterns are not preferences and are tied to no format of the style schema (its ten
 fixed formats and a brand's own kinds are still two different lists); no screen shows them.
+
+## Speech and music across a brand's videos (built, called by nothing)
+
+`lib/editingDna/audioPatterns.ts` counts, across a brand's own videos, how many the detectors judged likely to have
+someone speaking and how many likely to have music: "Speech is likely in 4 of 5 videos, by a detector's judgement of
+the sound." It is pure, nothing calls it, no screen shows it, and it suggests no preference and reaches no cut.
+
+- The videos are the measured patterns' own (`measuredVideos`): the brand's own, each file once, none taken out,
+  only those whose file was read. A video counts for speech only where its reading holds the speech judgement, and
+  for music likewise; how many do not is said.
+- The count is the one for a thing seen or not in the frames (`countRule.ts`): at least 3 videos judged, usual
+  ("likely") at three in five judged likely, the same confidence words, and recency over the newest third. A video
+  judged not likely is never counted as agreeing, and "not likely" is never a usual value: a detector that errs
+  toward "no voice" saying no is not a finding that there is none.
+- Every sentence says "likely". None says a video has, or has no, speech or music. The notes carry the detectors'
+  own limits (the same two notes a reading carries).
+
+Timing of the listen, measured 2026-12-06 on Noah's Mac (under load from other work) with the shipped ffmpeg, on
+made-up sound under a small picture: a steady 220 Hz tone, white noise, and a sound
+made to look like speech to the speech detector (syllables whose pitch glides down; not speech).
+
+| Sound length | Decoding the sound | Music detector (CPU) | Speech detector (CPU) | Whole read of the file |
+| --- | --- | --- | --- | --- |
+| 30 s | 0.01 to 0.03 s | 0.02 to 0.04 s | 0.2 to 0.35 s | 0.3 to 0.5 s |
+| 120 s | 0.02 to 0.06 s | 0.07 to 0.1 s | 0.85 to 1.04 s | 1.3 to 1.5 s |
+| 300 s | 0.14 to 0.19 s | 0.19 to 0.58 s | 2.4 to 5.1 s | 3.5 to 4.7 s |
+
+So the speech detector used at most about a sixth of the listen's 30 seconds. On the same machine a process was
+also seen paused for minutes while it used only seconds of work; the limit is by the clock, so on a machine that
+stalls like that the speech detector is skipped or stopped and the reading says so. The made-up speech-like sound
+was also judged music likely: its syllables come at a steady beat. Real speech was not tried.
 
 ## Seeing a brand's profile
 
@@ -2206,8 +2265,13 @@ another time (`openKinds`). On the larger model at 16 frames not even the text a
 capability's state is worked out, when asked, from the video's own row (technical measurements) and the store's
 rows for the video (the four looked kinds). The states: current, missing, outdated (done at an older version of
 the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
-not built. Audio (speech and music) and storytelling have no analyser yet and say "not built", so nothing reads
-their absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
+not built. Audio is whether speech and music are likely, from the video's own reading: not possible when the video
+was not read or its file has no sound track; outdated when it was read by a reader older than version 4, which
+listened to the sound and did not keep these; current when a version 4 reading holds both; missing when it holds
+one or neither (the sound did not cover the video, was longer than 300 seconds, could not be read, or the speech
+detector ran out of time: the reading's notes say which, the state does not). Nothing runs audio by itself; it
+comes with a reading, and no reading is made again because the reader changed. Storytelling has no analyser yet
+and says "not built", so nothing reads its absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
 Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer
 yet.
 
@@ -2253,8 +2317,8 @@ Limits of this pass, as built:
 
 ## Not built yet
 
-Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (the counting of patterns in on-screen text, composition, techniques and colour is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript, no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
+how loud the sound is (the counting of patterns in on-screen text, composition, techniques and colour, and of how often speech and music are likely, is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
