@@ -11,7 +11,7 @@
 // in too (only Stripe can set that; an account's own niche never counts).
 // To reopen sign-ups, set SIGNUPS_OPEN to true.
 export const SIGNUPS_OPEN = false;
-export const SIGNUPS_CLOSED_AT = "2026-12-06T03:30:42Z";
+export const SIGNUPS_CLOSED_AT = "2026-12-06T03:45:49Z";
 
 /** Where a signed-out "start" button goes, and what it says. */
 export const START_HREF = SIGNUPS_OPEN ? "/signup" : "/waitlist";
