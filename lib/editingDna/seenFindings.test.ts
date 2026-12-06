@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { SEEN_LEAVES, styleSpec } from "@/lib/editingKnowledge/style";
 import { typographyFrom, type Typography } from "@/lib/videoObservations/typography";
-import { colorFrom, compositionFrom, techniquesFrom, GRAPHICS } from "@/lib/videoObservations/visual";
+import { techniquesFrom, GRAPHICS } from "@/lib/videoObservations/visual";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, TEXT_ROLES, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import type { PatternConfidence } from "./patterns";
@@ -62,9 +62,7 @@ const el = (over: Record<string, unknown> = {}) => ({
 const typo = (...elements: Record<string, unknown>[]): Typography => typographyFrom({ hasText: elements.length > 0, elements }, TFRAMES);
 const tvideo = (n: number, t: Typography): LookedVideo => ({ id: `t${String(n).padStart(2, "0")}`, publishedAt: `2026-11-${String(n + 1).padStart(2, "0")}T12:00:00.000Z`, typography: t });
 const VFRAMES = Array.from({ length: 6 }, (_, i) => ({ atSec: 0.2 + i * 2 }));
-const comp = (n: number, f: Record<string, unknown> = {}) => compositionFrom({ frames: Array.from({ length: n }, (_, i) => ({ frame: i, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high", ...f })) }, VFRAMES);
 const tech = (n: number, f: Record<string, unknown> = {}) => techniquesFrom({ frames: Array.from({ length: n }, (_, i) => ({ frame: i, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high", ...f })) }, VFRAMES);
-const col = (over: Record<string, unknown> = {}) => colorFrom({ palette: ["#ffffff"], temperature: "warm", saturation: "natural", contrast: "medium", brightness: "bright", grade: "none_apparent", consistent: "yes", confidence: "high", ...over }, VFRAMES);
 const vvideo = (n: number, seen: Omit<LookedVisual, "id" | "publishedAt">): LookedVisual => ({ id: `p${String(n).padStart(2, "0")}`, publishedAt: `2026-11-${String(n + 1).padStart(2, "0")}T12:00:00.000Z`, ...seen });
 
 describe("one finding for each of the nine places, with its parts", () => {
@@ -119,6 +117,11 @@ describe("what is kept in the value an answer would save", () => {
     const f = at(seenFindingsFrom(text([tp("caption", "weight", "bold"), tp("caption", "size", "large", { usual: false })]), NONE_V), "caption")!;
     expect(f.parts.map((p) => [p.property, p.kept])).toEqual([["weight", true], ["size", false]]);
     expect(f.value).toEqual({ captions: { seen: { weight: "bold" } } });
+    // A value with no usual flag (counting never hands one back, and it is still not kept), for text and for the picture.
+    const t = at(seenFindingsFrom(text([tp("caption", "weight", "bold"), { ...tp("caption", "size", "large"), usual: false }]), NONE_V), "caption")!;
+    expect([t.parts.map((p) => p.kept), t.value]).toEqual([[true, false], { captions: { seen: { weight: "bold" } } }]);
+    const v = at(seenFindingsFrom(NONE_T, visual([vp("composition", "framing", "wide"), { ...vp("composition", "angle", "low"), usual: false }])), "composition")!;
+    expect([v.parts.map((p) => p.kept), v.value]).toEqual([[true, false], { composition: { seen: { framing: "wide" } } }]);
     // A usual flag with no value is not a usual value either.
     const g = at(seenFindingsFrom(text([{ ...tp("caption", "weight", "bold"), value: null }, tp("caption", "size", "large")]), NONE_V), "caption")!;
     expect(g.parts.map((p) => [p.property, p.kept, p.words])).toEqual([["weight", false, null], ["size", true, "large"]]);

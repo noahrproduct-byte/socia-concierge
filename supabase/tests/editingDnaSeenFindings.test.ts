@@ -56,7 +56,7 @@ const view = async (b: BrandCtx) => {
 };
 /** Every row of the brand's preferences, with what can change: so "nothing was written" is checked whole. */
 const snapshot = async (b: BrandCtx) => JSON.stringify((await prefs(b)).map((p) => [p.id, p.status, p.version, p.kind, p.value]));
-let ids: string[] = [];
+const ids: string[] = [];
 
 beforeAll(async () => {
   ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
