@@ -56,6 +56,10 @@ export async function readObservation(svc: Svc, key: string, kind: ObservationKi
  * What was seen in several videos at once: the finished observations among `keys`, by key. A key that is not one, a
  * video nobody has looked at, and a try that failed or is still under way are simply not in the answer. Asked in
  * parts, so a brand with many videos is not one long query.
+ *
+ * This reads whatever keys it is given and checks nothing about whose they are: a caller must build each key
+ * itself, from the customer it is acting for and a file that customer holds (as lib/editingDna/textPatternsLoad.ts
+ * does), and never pass on a key from a request.
  */
 export async function readObservations(svc: Svc, keys: string[], kind: ObservationKind, version: number): Promise<ObservationResult<Map<string, ObservationRow>>> {
   if (!isObservationKind(kind) || !Number.isInteger(version) || version < 1) return { ok: false, error: BAD_KEY };

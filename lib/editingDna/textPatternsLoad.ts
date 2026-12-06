@@ -27,16 +27,17 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 export async function brandTextPatterns(ctx: BrandCtx, svc: Svc): Promise<StoreResult<TextPatterns>> {
   const all = await listVideos(ctx);
   if (!all.ok) return all;
-  // The key is built from the row's own customer, which is the brand's owner; a row that is somehow another's is not asked about.
+  // Every key is built from the brand's owner and a file one of this brand's own rows holds, so nothing that was
+  // seen for another customer, or under a public post's key, can be asked for here.
   const byKey = new Map<string, string>();
   for (const v of all.data) {
-    if (v.userId !== ctx.ownerId) continue;
-    const k = fileKey(v.userId, v.fingerprint);
+    const k = fileKey(ctx.ownerId, v.fingerprint);
     if (k && v.fingerprint) byKey.set(k, v.fingerprint);
   }
   const seen = await readObservations(svc, Array.from(byKey.keys()), "typography", TYPOGRAPHY_VERSION);
   if (!seen.ok) return { ok: false, code: "db", error: `SOCIA couldn't read what was seen in the brand's videos: ${seen.error}` };
   const byFile = new Map<string, Typography>();
+  // What is on a row is handed on as it is: ./textPatterns.ts passes over anything that is not in the shape a look keeps.
   for (const [key, row] of seen.data) { const fp = byKey.get(key); if (fp) byFile.set(fp, row.observations as Typography); }
   return { ok: true, data: textPatternsOf(all.data, byFile) };
 }

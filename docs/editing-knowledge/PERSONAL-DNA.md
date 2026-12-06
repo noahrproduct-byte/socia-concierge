@@ -1488,29 +1488,51 @@ later study does not read its file again, so **such a video stays unlooked at un
 Nothing reads what was seen yet: no pattern, no screen.
 
 **What the text in a brand's videos has in common** (`textPatterns.ts`, `textPatternsLoad.ts`; part 14e, first
-half). **Built and read by nothing: no route, no screen, no cut.** Across the brand's own videos that count (each
-file once, read, not taken out) and were looked at, it counts for each kind of text (captions, headlines,
-supporting text, labels, calls to action, end cards) the videos it was seen in, and for each property of it
-(kind and width of typeface, typeface where it is one of the editor's, weight, size, case, colour, alignment,
-position, line spacing, shadow, outline and its colour, background and its colour, how key words stand out and
-in what colour, and for captions how many words are on screen together) how many videos agree. The rule is the
-measured patterns' own (`patterns.ts` `PATTERN_RULE`): fewer than 3 videos with a value state no pattern;
-"N of M" is the videos that have the most common value out of those that have any; it is the usual value when
-at least three in five have it, and otherwise the counts are given as they are; the confidence word comes from
-the same counts by the same function. What counts as a video's value:
+half). **Built and read by nothing: no route, no screen, no cut.** Across the videos the measured patterns
+count (chosen by the same function, with the same dates) that were also looked at, it counts for each kind of
+text (captions, headlines, supporting text, labels, calls to action, end cards) the videos it was seen in, and
+for each property of it (kind and width of typeface, typeface where it is one of the editor's, weight, size,
+case, colour, alignment, position, line spacing, shadow, outline and its colour, background and its colour, what
+makes key words stand out and in what colour, and for captions the amount of text on screen at once) how many
+videos agree.
 
-- "cannot tell" is not a value, and a reading the model marked as low confidence is not counted for any
-  property (the kind of text is still counted as seen);
-- a video with more than one treatment of a kind of text is counted by the one seen in the most frames; where
-  two are level and differ, the video has "more than one", which agrees with nothing;
-- a colour is counted only where the thing it colours is there, and two colours agree when each of red, green
-  and blue is within 32 (of 255) of the usual one.
+What one video says about one kind of text:
+
+- the video is counted by **one treatment** of that kind of text, the one seen in the most frames, and every
+  property is taken from that treatment and no other, so a video is never given a combination no treatment in
+  it has;
+- if the model marked that treatment as low confidence, the video is not counted for any property of that kind
+  of text (it is still counted as a video the kind of text was seen in), and a surer treatment seen in fewer
+  frames does not stand in for it;
+- "cannot tell" is not a value. A colour is a value only where the thing it colours has one: an outline's with
+  an outline, a background's with a background, a highlight's only where key words stand out by a colour or a
+  background;
+- two or more treatments level for the most frames: the video has a value only if every one of them tells it;
+  the same is that value, different is "more than one treatment", which is no single value.
+
+The count, for one property, follows the measured patterns' rule (`patterns.ts` `PATTERN_RULE`, and the same
+function for the confidence word):
+
+- M is the videos that have a value or more than one treatment; fewer than 3 state no pattern;
+- N is the videos that share the most common single value. A video with more than one treatment is in M and
+  never in N, and "more than one" is never the usual value, however many videos have it;
+- for a colour, sharing means being within 32 (of 255) of **each other** on each of red, green and blue: N is
+  the largest group of videos whose colours are all that close to one another, and the colour named is the most
+  common in that group. Colours are never chained (A near B and B near C does not put A with C), and the counts
+  are always given colour by colour as they were read. (The first review found a chain folded into one colour:
+  two videos at one grey, one at a middle grey and two at a third were stated as the middle grey "in 5 of 5".)
+- a tie for the most common value is settled by the values' own order (alphabetical; for colour groups the
+  darkest first). Two different values cannot both be had by three in five, so a tie is never a usual value;
+  overlapping colour groups can tie, and then the first in that order is named;
+- it is the usual value when at least three in five of M are in N; otherwise there is no usual value and the
+  counts are given as they are.
 
 What it does not say: how text moves or when it appears (nothing of that is kept from a look); anything about a
 video that was not looked at; that a kind of text is absent from a video (the frames are a sample: the count
 says "seen in"). **No pattern here suggests a preference or reaches a cut**, and none is shown anywhere. The
-loader reads what was seen only under this customer's own file keys, so another customer's look at the same
-file, and a public post's row, are never read for a brand. The thresholds are SOCIA's own, were not tuned on a
+loader builds every key it asks for from the brand's owner and a file one of the brand's own rows holds, so
+another customer's look at the same file, and a public post's row, are never read for a brand. Anything on a
+row that is not in the shape a look keeps is passed over. The thresholds are SOCIA's own, were not tuned on a
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
 **Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
