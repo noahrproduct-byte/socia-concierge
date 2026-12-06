@@ -269,7 +269,7 @@ function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean)
     const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
     if (theirs) own = { name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no), standing: theirs.kind === "rejected" ? "rejected" : "stated", agrees: agreeing(theirs) };
   }
-  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed) };
+  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value) };
 }
 
 /**
@@ -347,7 +347,7 @@ const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.form
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference): PreferenceView {
   const scoped = Boolean(p.formats?.length || p.platforms?.length);
-  const levels = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]).map((m) => pathLevel(m.path, STANDING[p.kind], scoped)) : [];
+  const levels = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]).map((m) => pathLevel(m.path, STANDING[p.kind], scoped, p.value)) : [];
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,

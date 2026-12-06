@@ -33,7 +33,7 @@
 
 import type { z } from "zod";
 import { CAPABILITIES, isCapabilityId, type CapabilityId, type CapabilityStatus } from "@/lib/editingKnowledge/capabilities";
-import { SEEN_IN_EDITOR_TERMS, blockedPath, leaves } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, blockedPath, leaves, seenInEditorTerms } from "@/lib/editingKnowledge/conflicts";
 import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY } from "@/lib/editingKnowledge/personalize";
 import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 
@@ -133,11 +133,15 @@ export const ONE_PROJECT_READ = "This one is an instruction for one project, so 
  * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
  * Otherwise the mark is the path's own.
  */
-export function supportFor(path: string, holder: Holder): SupportMark {
-  // What was seen is carried into the editor's settings only from what the customer stated and confirmed for the
-  // whole brand (lib/editingKnowledge/retrieve.ts). Held any other way (rejected, noticed by SOCIA, one project's) it
-  // reaches no cut at all, in any form, so its mark is the place's own: the editor cannot do it.
-  const m = own(SEEN_IN_EDITOR_TERMS, path) && holder !== "stated" && holder !== "pattern" ? markOfPath(path) : supportOfPath(path);
+export function supportFor(path: string, holder: Holder, value?: StyleSpec | null): SupportMark {
+  // What was seen is carried into the editor's settings only from what the customer stated and confirmed
+  // (lib/editingKnowledge/retrieve.ts). Held any other way (rejected, noticed by SOCIA, one project's) it reaches no
+  // cut at all, in any form, so its mark is the place's own: the editor cannot do it. The same where the value is
+  // given and none of its words names a choice the editor has (`value`: the whole style it is part of): then there
+  // is nothing to carry, and saying "partly" of it would promise a change that cannot come.
+  const carried = own(SEEN_IN_EDITOR_TERMS, path);
+  const nothingToCarry = Boolean(carried) && value != null && !Object.keys(seenInEditorTerms(value)).some((leaf) => carried!.leaves.includes(leaf));
+  const m = carried && ((holder !== "stated" && holder !== "pattern") || nothingToCarry) ? markOfPath(path) : supportOfPath(path);
   if (holder === "stated") return m;
   if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
   if (m.level !== "set_by_rule") return m;
@@ -146,7 +150,7 @@ export function supportFor(path: string, holder: Holder): SupportMark {
 
 /** One mark for each path a style speaks to, in path order. With a holder, the marks are that holder's. Pure. */
 export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated"): SupportMark[] {
-  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder));
+  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder, style));
 }
 
 /** How many of the marks are at each level. Pure. */

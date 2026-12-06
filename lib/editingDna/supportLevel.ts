@@ -44,6 +44,7 @@
 // (./words.ts NOT_USED_YET), and a finding's sentence is an "if".
 
 import { SEEN_IN_EDITOR_TERMS } from "@/lib/editingKnowledge/conflicts";
+import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import { supportFor, type Holder, type SupportMark } from "./support";
 import { leafName } from "./words";
 
@@ -94,8 +95,8 @@ export const SAYS = {
  * The level of one path as one holder holds it. `scoped`: the preference is for some kinds of video or some
  * platforms only (no cut reads it today, except a rejection, which the model is told to avoid). Pure.
  */
-export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false): PathLevel {
-  const mark = supportFor(path, holder);
+export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null): PathLevel {
+  const mark = supportFor(path, holder, value);
   const level: Level = scoped && holder !== "rejected" ? "saved" : levelOfMark(mark);
   const whose = holder === "this_project_only" && level !== "saved" ? PROJECT : "";
   const says = scoped && holder !== "rejected" ? SAYS.savedScoped
@@ -127,8 +128,8 @@ export type FindingLevel = PathLevel & {
   /** Said after "That is my style" is saved, for a profile that is (true) or is not (false) confirmed. */
   onConfirm: { confirmed: string; notConfirmed: string };
 };
-export function findingLevel(path: string, confirmed = false): FindingLevel {
-  const stated = pathLevel(path, "stated");
+export function findingLevel(path: string, confirmed = false, value?: StyleSpec | null): FindingLevel {
+  const stated = pathLevel(path, "stated", false, value);
   // "SOCIA's" keeps its capital after the lead; any other first word does not.
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
