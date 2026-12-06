@@ -828,14 +828,12 @@ export async function buildFromBrief(client: Supa, args: {
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
-  const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), aim ? Math.max(briefFloorSec(footageSec), aim.min) : briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
+  const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), aim ? aim.min : briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(rows.find((r) => r.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
   // Clips added so every one is in the cut join and sound like the rest of it.
   Object.assign(edl, finishCut({ ...edl, segments: filled.segments }, forEdl, said));
-  // What the cut really runs against the brand's confirmed length, said once, after every step that changes its length.
-  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl), { filled: true })];
   edl.segments = edl.segments.map((s) => (edl.actionSound && !s.sound ? { ...s, volume: QUIET_ROOM_VOLUME } : s));
   if (preset) { edl.width = preset.width; edl.height = preset.height; }
   edl.style = preset?.style ?? CLEAN_STYLE;
@@ -854,6 +852,9 @@ export async function buildFromBrief(client: Supa, args: {
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
   const mine = personalized(themed, lookKept ? null : knowledge, forEdl);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
+  // What the cut runs against the brand's confirmed length, said once and last: after the fill, the joins, the theme
+  // and the new cut's own clean-up, each of which can change how long it runs.
+  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);
@@ -1074,7 +1075,6 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const aim = lengthAimFor(knowledge, { askedSec: null, reference: false, voiceover: false });
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick, undefined, false, null, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
-  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl), { filled: false })];
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
   edl.style = edl.style ?? CLEAN_STYLE;
@@ -1082,6 +1082,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const themed = withDefaultTheme(edl, forEdl);
   const mine = personalized(themed, knowledge, forEdl);
   Object.assign(edl, asNewCut(mine));
+  // What the cut runs against the brand's confirmed length, said once and last (see buildFromBrief).
+  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);

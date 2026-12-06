@@ -19,12 +19,16 @@
 //     trimToMax: shots are shortened from the end, never the opening one, and
 //     none below the shortest a shot may be);
 //   - on a cut made from a brief, a cut shorter than the bottom of the range
-//     is filled toward it with more of the person's footage, as far as the
-//     footage allows (lib/studioClips/reference.ts fillCut).
+//     has more of the person's footage added toward it
+//     (lib/studioClips/reference.ts fillCut, with the bottom of the range as
+//     its floor in place of the usual one). The fill does not always reach it:
+//     it adds each clip's best moment and runs shots on a little, and a later
+//     check can take a repeated moment out again.
 // The steps after that still run (joins, speech, the check of the cut), and
 // they can let a sentence finish or tighten a pause, so the cut can end a
 // little outside the range. What it really runs is said on the cut, with the
-// range, in one note (lengthNote): nothing is claimed that was not measured.
+// range, in one note written after the last step (lengthNote): the two numbers
+// and nothing else, because no reason for a difference holds for every cut.
 //
 // When it does NOT apply, and the cut is made exactly as before:
 //   - the person asked for a length for this video, in their words or the
@@ -46,8 +50,8 @@ import type { EditingContextPackage, Provenance } from "./types";
 export const LENGTH_AIM = {
   /** A range whose top is under this is not held: no cut SOCIA makes is that short. */
   minTopSec: 3,
-  /** ... and one whose top is over this is not held either: it is past anything the editor is asked to make. */
-  maxTopSec: 600,
+  /** ... and the longest a range's top may be: the longest length a customer can set on My editing style (lib/editingDna/ownRange.ts), so no range they can make is left out for being long. */
+  maxTopSec: 3600,
 } as const;
 
 export type LengthAim = { min: number; max: number; provenance: Provenance };
@@ -88,15 +92,15 @@ export const isLengthNote = (note: string): boolean => LENGTH_NOTE.test(note);
 const span = (a: Pick<LengthAim, "min" | "max">) => (a.min === a.max ? `${r1(a.max)} seconds` : `${r1(a.min)} to ${r1(a.max)} seconds`);
 
 /**
- * The one note a cut carries about its length, from what the cut really runs once every step is done. Inside the
- * range it says so. Outside it, it says by how the cut ended up there, without a reason it cannot know.
+ * The one note a cut carries about its length: the range, and what the finished cut runs. Only that. An earlier
+ * wording gave a reason ("as long as SOCIA could make it from this footage", "trimmed as far as its shots allow"),
+ * and neither holds for every cut: the fill can stop short of what the footage has, and later steps can lengthen a
+ * cut that was trimmed. So it says where the cut ended up, which is measured, and no why.
  */
-export function lengthNote(aim: Pick<LengthAim, "min" | "max">, cutSec: number, opts: { /** Whether more footage was added to reach the range (a cut made from a brief). */ filled: boolean }): string {
+export function lengthNote(aim: Pick<LengthAim, "min" | "max">, cutSec: number): string {
   const runs = r1(cutSec);
   const lead = `Your editing style says your videos run ${span(aim)}.`;
-  if (runs > r1(aim.max)) return `${lead} This cut runs ${runs} seconds: SOCIA trimmed it as far as its shots and their sentences allow.`;
-  if (runs < r1(aim.min)) return opts.filled
-    ? `${lead} This cut runs ${runs} seconds: that is as long as SOCIA could make it from this footage.`
-    : `${lead} This cut runs ${runs} seconds, which is shorter: SOCIA trims a cut to your length, and does not add footage to a cut it suggested itself.`;
-  return `${lead} SOCIA held this cut to that: it runs ${runs} seconds.`;
+  if (runs > r1(aim.max)) return `${lead} This cut runs ${runs} seconds, which is longer.`;
+  if (runs < r1(aim.min)) return `${lead} This cut runs ${runs} seconds, which is shorter.`;
+  return `${lead} This cut runs ${runs} seconds.`;
 }

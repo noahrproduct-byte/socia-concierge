@@ -245,7 +245,7 @@ const CAPTION_EDGE_LABEL: Record<string, string> = { none: "Soft shadow", outlin
  */
 export const LENGTH_PATH = "pacing.durationSec";
 /** What the rule for the length does and leaves out: said after "a rule sets only this part: ". */
-export const LENGTH_ONLY = "the length of a new cut: a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter is filled toward it as far as your footage allows; not on a video you ask a length for or give a reference or a voiceover for, and not on a cut made again from an earlier one";
+export const LENGTH_ONLY = "the length of a new cut (a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter can have more of your footage added toward it; not on a video you ask a length for or give a reference or a voiceover for, not on a cut made again from an earlier one, and not for a range that ends under three seconds)";
 export const LENGTH_HELD_ELSEWHERE = "The cut's length is held to this where the cut is shaped, before its joins (lengthAim.ts); nothing is set here.";
 
 /**
