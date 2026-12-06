@@ -2194,8 +2194,11 @@ the two. The person is told when they hold both, under the finding and after ans
 operation (`capabilities.ts` `look_as_seen`), all nine places need it, and so each is marked unsupported, at the
 customer's level "Learned and saved, but not yet supported by the editor": nothing wins the place on a cut, no
 rule sets anything, and a confirmed one's line in the knowledge block names the place as kept without giving its
-value (`contextBlock.ts` `cannotText`). Making the editor act on the parts it has the means for is workstream D,
-item D2, and is not built.
+value (`contextBlock.ts` `cannotText`). A "no" to one is kept the same way and is not handed to the editing model
+as something to avoid (`conflicts.ts` `rejectedWords`): a rejection of any other thing is, but the customer is
+told that saying no to what was seen changes no video today, and a line telling the model to stay away from
+upper-case white captions could change one. Making the editor act on the parts it has the means for, and on a
+"no", is workstream D, item D2, and is not built.
 
 **A finding** (`lib/editingDna/seenFindings.ts`, pure). The counting is the two modules' above and is not
 changed. Their patterns are grouped by place:

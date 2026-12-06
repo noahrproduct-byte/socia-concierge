@@ -103,7 +103,7 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
+import { hasRejected, leaves, rankIndex, rejectedWords, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
@@ -514,8 +514,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
         reason: asked ? `it applies to ${nice(scope)} only and this request is for ${nice([asked])}` : `it applies to ${nice(scope)} only and the request named no ${dim}` });
       if (!asked) {
         scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
-        if (p.kind === "rejected") {
-          const what = Array.from(leaves(p.value), ([path, v]) => `${path} ${JSON.stringify(v)}`).join(", ");
+        const what = p.kind === "rejected" ? rejectedWords(p.value) : null;
+        if (p.kind === "rejected" && what !== null) {
           constraints.push({ kind: "avoid", text: `The customer rejected, for ${nice(scope)} only: ${p.name}${what ? ` (${what})` : ""}. The request named no ${dim}, so this decided no style path; it applies if the video is for ${nice(scope)}.`, provenance: { library: lib, entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
         }
       }

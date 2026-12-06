@@ -28,7 +28,7 @@
 // wins and the constraint says why.
 
 import { CAPABILITIES, isCapabilityId } from "./capabilities";
-import { STYLE_CAPABILITY, type StyleSpec } from "./style";
+import { SEEN_LEAVES, STYLE_CAPABILITY, type StyleSpec } from "./style";
 import { CONFLICT_PRIORITY, type ConflictRank, type Constraint, type Provenance, type StyleDecision } from "./types";
 
 export type Candidate = {
@@ -104,6 +104,20 @@ export function blockedPath(path: string): { id: string; what: string; ref: stri
   if (!id || !isCapabilityId(id)) return null;
   const c = CAPABILITIES[id];
   return c.status === "none" ? { id, what: c.what, ref: c.ref } : null;
+}
+
+/**
+ * What a rejection says, as the editing model is told to avoid it: each place with its value. What was SEEN in the
+ * brand's videos is kept and reaches no cut, as a wish or as a "no" (style.ts SEEN_LEAVES): a customer who says it
+ * is not their style is told that changes no video today, so it is never handed to the editing model as something
+ * to avoid. Null: the rejection speaks only to such places, and no line is written for it. "" for a rejection with
+ * no style value at all (its name alone is said).
+ */
+export function rejectedWords(style: StyleSpec | null | undefined): string | null {
+  const all = Array.from(leaves(style));
+  const said = all.filter(([p]) => !Object.hasOwn(SEEN_LEAVES, p));
+  if (all.length && !said.length) return null;
+  return said.map(([p, v]) => `${p} ${JSON.stringify(v)}`).join(", ");
 }
 
 export const EDITOR_PROVENANCE = (id: string, ref: string): Provenance => ({ library: "editor", entryId: id, source: `capability map: ${id} (${ref})`, evidence: "technical_fact", confidence: "high" });
@@ -193,7 +207,8 @@ export function resolveConflicts(candidates: Candidate[], rejections: Rejection[
   }
 
   for (const r of rejections) {
-    const what = Array.from(leaves(r.style), ([p, v]) => `${p} ${JSON.stringify(v)}`).join(", ");
+    const what = rejectedWords(r.style);
+    if (what === null) continue;
     constraints.push({ kind: "avoid", text: `The customer rejected: ${r.label}${what ? ` (${what})` : ""}`, provenance: r.provenance });
   }
   return { decisions, resolved: resolved as StyleSpec, constraints };
