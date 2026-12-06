@@ -1,0 +1,74 @@
+// What looking at a video's frames is expected to cost, worked out BEFORE any
+// paid call (Phase 3, part 14d). Pure arithmetic over the app's own price
+// table (lib/aiSpend.ts) and the model maker's documented rule for images.
+//
+// Noah, 2026-12-05: "Estimate the cost of model-based analysis before paid
+// execution. Do not introduce new customer credit charges."
+//
+// An estimate, never a bill: what a call really cost is read from the call's
+// own usage and written on the observation's row (./store.ts cost_micros).
+
+import { claudeMicros } from "@/lib/aiSpend";
+
+/**
+ * How an image is counted, from Anthropic's vision documentation
+ * (platform.claude.com/docs/en/build-with-claude/vision, read 2026-12-05):
+ *   - verbatim on the page: "An image, therefore, costs ⌈width / 28⌉ × ⌈height / 28⌉ visual tokens."
+ *   - the two tiers' limits below were read from a machine-made summary of the rest of that page, not from its
+ *     own words, because the page was cut short when it was fetched: standard, longest edge 1,568 px and 1,568
+ *     tokens; high resolution (the newest models), longest edge 2,576 px and 4,784 tokens. An image over a limit
+ *     is scaled down to fit. The limits only matter for frames larger than SOCIA sends (see FRAME_SIZE), and
+ *     are to be read again from the page before they are relied on for anything larger.
+ */
+export const IMAGE_RULE = {
+  patchPx: 28,
+  standard: { maxLongEdgePx: 1568, maxTokens: 1568 },
+  high: { maxLongEdgePx: 2576, maxTokens: 4784 },
+} as const;
+export type ImageTier = "standard" | "high";
+
+/**
+ * The size a frame is sent at for reading on-screen text: 720 px wide for a 9:16 video. Small text has to be
+ * legible (the trend watch's 480 px is enough to name a format, not to tell a font's weight), and at this size a
+ * frame is under both tiers' limits, so it is counted by the documented formula alone.
+ */
+export const FRAME_SIZE = { width: 720, height: 1280 } as const;
+
+/** The tokens one image is counted as. */
+export function imageTokens(width: number, height: number, tier: ImageTier = "standard"): number {
+  if (!(width > 0) || !(height > 0)) return 0;
+  const lim = IMAGE_RULE[tier];
+  const fit = Math.min(1, lim.maxLongEdgePx / Math.max(width, height));
+  const [w, h] = [Math.max(1, Math.round(width * fit)), Math.max(1, Math.round(height * fit))];
+  return Math.min(lim.maxTokens, Math.ceil(w / IMAGE_RULE.patchPx) * Math.ceil(h / IMAGE_RULE.patchPx));
+}
+
+export type CostEstimate = {
+  frames: number;
+  tokensPerFrame: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Millionths of a dollar, at the app's own prices for that model. */
+  micros: number;
+  usd: number;
+};
+
+/**
+ * What one look at one video is expected to cost: its frames, the words sent with them, and the most the answer
+ * may run to. `outputTokens` is the answer's ceiling, so the estimate is an upper one for the answer.
+ */
+export function estimateLook(a: { frames: number; model: string; promptTokens: number; outputTokens: number; width?: number; height?: number; tier?: ImageTier }): CostEstimate {
+  const frames = Math.max(0, Math.floor(a.frames));
+  const tokensPerFrame = imageTokens(a.width ?? FRAME_SIZE.width, a.height ?? FRAME_SIZE.height, a.tier ?? "standard");
+  const inputTokens = frames * tokensPerFrame + Math.max(0, Math.round(a.promptTokens));
+  const outputTokens = Math.max(0, Math.round(a.outputTokens));
+  const micros = claudeMicros(a.model, { input_tokens: inputTokens, output_tokens: outputTokens });
+  return { frames, tokensPerFrame, inputTokens, outputTokens, micros, usd: micros / 1_000_000 };
+}
+
+/** The same for a set of videos, each with its own number of frames: one total, and the dearest single video. */
+export function estimateStudy(videos: { frames: number }[], per: Omit<Parameters<typeof estimateLook>[0], "frames">): { videos: number; frames: number; micros: number; usd: number; dearestUsd: number } {
+  const each = videos.map((v) => estimateLook({ ...per, frames: v.frames }));
+  const micros = each.reduce((n, e) => n + e.micros, 0);
+  return { videos: each.length, frames: each.reduce((n, e) => n + e.frames, 0), micros, usd: micros / 1_000_000, dearestUsd: Math.max(0, ...each.map((e) => e.usd)) };
+}

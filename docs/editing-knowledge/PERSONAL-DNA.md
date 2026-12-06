@@ -1303,6 +1303,97 @@ any customer. What it will need to say: SOCIA keeps a record of settings changed
 its value before and after, when), for as long as the cut exists, for the brand's own editing style; no person is
 named in it.
 
+## Looking at a video's frames: the text on screen (part 14, built and not switched on)
+
+Noah, 2026-12-05: "Proceed with model-based typography and caption recognition before completing pacing
+integration"; "Do not simply select a fixed number of evenly spaced frames for every video"; "The same authorized
+video should not require repeated paid analysis simply because multiple SOCIA features need to understand it.
+Separate reusable video observations from private brand-specific preferences and recommendations"; "Estimate the
+cost of model-based analysis before paid execution"; "Do not claim to recognize exact fonts, animations or timing
+when the available evidence does not support that conclusion."
+
+**State.** Every piece below is written and tested with made-up frames and made-up model answers (and, for
+taking stills, the real ffmpeg on a small file made by the test). **No model has been called, nothing has been
+paid for, and nothing calls these pieces: no route, no job, no study.** The SQL file has not been run anywhere.
+What a real answer looks like on a real video is not known.
+
+**One store of what was seen** (`supabase/video-observations.sql`, `lib/videoObservations/store.ts`, `keys.ts`).
+A row says what a model saw in one video, for one kind of observation at one version of its shape, with the
+frames it rests on, the model, and what the calls really cost. Nothing about a brand is in it: no preference, no
+pattern, no advice. Which video a row is about:
+
+- `ig:<short code>`, a public Instagram post: one row for everyone who meets it;
+- `file:<customer>:<fingerprint>`, a file a customer gave SOCIA: shared by that customer's own brands and
+  features and by nobody else. The fingerprint samples a large file and is not a full hash
+  (`fingerprint.ts`), so two customers' files are never treated as one file, and a row made from one customer's
+  file is never read for another's.
+
+A row is claimed before the paid call (an insert that only one of two requests keeps), so the same video is not
+paid for twice. A failed or abandoned try is tried again after a wait, three times in all at most, and what
+every try cost is kept. A try that was taken over cannot write over its successor. A customer's file that is no
+longer in any of their editing profiles takes its row with it (a trigger on `editing_dna_videos`); a public
+post's row stays. No signed-in or signed-out session can read or write the table. An audit of what SOCIA already
+does with video (2026-12-05) found one such store already, `reel_watches` for the trending watch; it and the
+niche scan are not moved onto this one here, and still pay separately for a Reel they both meet.
+
+**Which frames** (`framePlan.ts`). Chosen from what the reader already measured in the video, not evenly spaced:
+the opening; a later moment of a first shot long enough to hold a line; each shot a little after its cut (so a
+dissolve has settled); extra frames inside a long shot, where framing or text can change without a cut; a frame
+just after each place on-screen text was measured to change, when a caller has measured that; the start of the
+last shot and the ending. Two videos of the same length get different frames at different moments. The limits
+can be set (most and fewest frames, the gaps, what counts as a long shot) inside hard ends. Past the ceiling
+(16 by default) the least informative moments go first (the extra looks into long shots, then shots), and what
+was left out is counted and said. Where cuts were not measured, or only over the start, frames are spread
+through the rest and the plan says so. Of the seven things Noah listed, "different caption treatments" and
+"important visual moments" cannot be known before a frame has been looked at; the plan claims neither. **Not
+built: the pass that finds where on-screen text changes.** Without it the plan says text that appears inside a
+shot can be missed.
+
+**Taking the stills** (`lib/videoObservations/stills.ts`). One short run of the shipped ffmpeg for each chosen
+moment, 720 pixels wide, each with its own time limit and one limit for all of them together. A still that could
+not be taken is left out. Stills live in memory until the model has been asked and are not stored.
+
+**The cost, before any call** (`cost.ts`). An image is counted by the rule in Anthropic's vision documentation
+(read 2026-12-05: one token for each 28 by 28 patch), at the app's own prices (`lib/aiSpend.ts`). A 720 by 1280
+still is 1,196 tokens. With the look's own settings (`LOOK` in `look.ts`: about 1,200 tokens of words sent, and an
+answer of at most 3,000 tokens, all of which the estimate counts), one video at 12 frames is at most about $0.06
+on the faster model, and a whole study of 60 videos at the ceiling of 16 frames is at most about $4.25; double
+that on the larger model. A real answer is likely shorter than its ceiling, so a real bill is likely lower. The size limits for larger
+images were read from a summary of that page, not its own words, and are marked so in the code; a still SOCIA
+sends is under them. An estimate, never a bill: the cost written on a row is read from the call's own usage.
+
+**What is asked, and what of the answer is kept** (`typography.ts`). For each distinct treatment of text added in
+the edit: its role (caption, headline, supporting text, label, call to action, end card), the frames it is in, a
+few of its words, the face (category, width, and a name only if the model is sure), weight, size against the
+frame, case, colour, alignment, position, line spacing, shadow, outline, background, how key words are made to
+stand out, how many words are on screen together, how it comes on, and how sure the model is; and the roles in
+order of prominence. Rules the code holds, whatever the model says:
+
+- every property may be "cannot tell", and stays that: it is never turned into a default;
+- a frame that was not sent is not evidence, and a thing seen only in such frames is dropped;
+- how text comes on screen is kept only where the frames it was seen in include two taken within half a second:
+  one still, or stills seconds apart, cannot show movement;
+- when text was on screen is worked out from the frames' own times and means "seen in the frames from ... to
+  ...", not when the text appeared;
+- the closest font the editor has is SOCIA's own matcher's word (`lib/studioClips/fontMatch.ts`), worked out
+  when it is read, and says itself whether it is exact or an approximation. A name the model read is evidence;
+- an answer that is not in the shape asked for keeps nothing, is written as a failed try (paid for all the
+  same), and can be tried again.
+
+The observation says what was seen in one video. It draws no conclusion about a brand's style.
+
+**One look** (`look.ts`): choose the frames; estimate the cost and stop if it is over the caller's limit; claim
+the video (already seen: give that back, nobody pays; someone else has it: stop); take the stills; ask; keep
+what was seen with the frames it rests on, the model and the real cost. The model call itself is
+`askModel.ts`: written, never run. It does not count against the customer's monthly allowance or credits
+("Do not introduce new customer credit charges"); whoever wires a look into a job must put it under that job's
+own spending guard first.
+
+**Still to build before any of this is used:** wiring a look into a study (the reader holds a video's file only
+while it reads it, so the stills have to be taken in that pass); the text-change pass; patterns across a
+brand's videos and their answers on the screen (part 14e); one paid look at one real video, on Noah's word, to
+see what a real answer is like before anything is built on it.
+
 ## Not built yet
 
 Anything a model describes or interprets, patterns in anything but length, pace, how the picture measures and

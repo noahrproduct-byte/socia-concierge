@@ -1,0 +1,132 @@
+// Which frames of a video are looked at (lib/editingDna/framePlan.ts, part 14c). Pure; every video here is made up.
+//
+// Noah, 2026-12-05: "Do not simply select a fixed number of evenly spaced frames for every video."
+
+import { describe, expect, it } from "vitest";
+import { FRAME_LIMITS, FRAME_LIMIT_ENDS, FRAME_NOTES, FRAME_WHY, frameLimits, planFrames, type FramePlan } from "./framePlan";
+
+const at = (p: FramePlan) => p.frames.map((f) => f.atSec);
+const said = (p: FramePlan) => p.frames.map((f) => `${f.atSec} ${f.why.join("+")}`);
+
+describe("the frames chosen for one video come from what was measured in it", () => {
+  it("three shots: the opening, a later moment of a first shot long enough to hold a line, each shot a little after its cut, and the ending", () => {
+    const p = planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: [] });
+    expect(said(p)).toEqual(["0.2 opening", "2 opening_hold", "2.8 shot", "6.3 shot+ending_start", "9.8 ending"]);
+    expect(p.frames.map((f) => f.shot)).toEqual([0, 0, 1, 2, 2]);
+    expect([p.shots, p.dropped, p.notes]).toEqual([{ known: 3, covered: 3 }, {}, []]);
+  });
+
+  it("two videos of the same length get different frames, at different moments, because their cuts differ: nothing is evenly spaced by rule", () => {
+    const calm = planFrames({ durationSec: 12, cutTimes: [7] }, { textChanges: [] });
+    const busy = planFrames({ durationSec: 12, cutTimes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }, { textChanges: [] });
+    expect(calm.frames.length).toBeLessThan(busy.frames.length);
+    expect(at(calm)).not.toEqual(at(busy).slice(0, calm.frames.length));
+    // The calm one: its long first shot is looked into, where framing or text can change without a cut.
+    expect(said(calm)).toEqual(["0.2 opening", "4 opening_hold+long_shot", "7.3 shot+ending_start", "11.8 ending"]);
+    // The busy one: one frame a shot, a little after each cut.
+    expect(busy.shots).toEqual({ known: 12, covered: 12 });
+    expect(at(busy).slice(1, 4)).toEqual([1.3, 2.3, 3.3]);
+    const gaps = (xs: number[]) => xs.slice(1).map((x, i) => Math.round((x - xs[i]) * 100) / 100);
+    expect(new Set(gaps(at(calm))).size).toBeGreaterThan(1);
+  });
+
+  it("where on-screen text was measured to change, a frame is taken just after each change, and joins a frame that is already there", () => {
+    const none = planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: [] });
+    const some = planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: [4, 6.1, 8.5] });
+    expect(said(some)).toEqual(["0.2 opening", "2 opening_hold", "2.8 shot", "4.3 text_change", "6.3 shot+text_change+ending_start", "8.8 text_change", "9.8 ending"]);
+    expect(some.frames.length).toBeGreaterThan(none.frames.length);
+    // Not measured at all is not the same as measured and none found: the plan says text inside a shot can be missed.
+    expect(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }).notes).toEqual([FRAME_NOTES.noText]);
+    expect(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: null }).notes).toEqual([FRAME_NOTES.noText]);
+    expect(none.notes).toEqual([]);
+    // A time outside the video, or not a number, is not a frame.
+    expect(said(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { textChanges: [-1, 11, Number.NaN, Infinity] }))).toEqual(said(none));
+  });
+
+  it("a long video with many cuts is held to the ceiling: what is left out is the least informative first, it is counted, and the opening and the ending stay", () => {
+    const cuts = Array.from({ length: 60 }, (_, i) => (i + 1) * 1.5);
+    const p = planFrames({ durationSec: 92, cutTimes: cuts }, { textChanges: [20, 45.2, 70] });
+    expect(p.frames).toHaveLength(FRAME_LIMITS.maxFrames);
+    expect([p.frames[0].why, p.frames.at(-1)!.why.includes("ending")]).toEqual([["opening"], true]);
+    // Every measured change of text is still there: it is worth more than one more shot.
+    expect(p.frames.filter((f) => f.why.includes("text_change"))).toHaveLength(3);
+    const left = Object.values(p.dropped).reduce((a, b) => a + b, 0);
+    expect(left).toBeGreaterThan(0);
+    expect(Object.keys(p.dropped)).toEqual(["shot"]);
+    expect(p.notes).toEqual([FRAME_NOTES.dropped(left, 16), FRAME_NOTES.notAll(p.shots.covered!, 61)]);
+    expect(p.shots.covered).toBeLessThan(61);
+    // A higher ceiling keeps more; a lower one keeps fewer, and the first to go are the extra looks into long shots.
+    expect(planFrames({ durationSec: 92, cutTimes: cuts }, { limits: { maxFrames: 40 }, textChanges: [] }).frames).toHaveLength(40);
+    const small = planFrames({ durationSec: 30, cutTimes: [20] }, { limits: { maxFrames: 4 }, textChanges: [] });
+    expect(small.frames).toHaveLength(4);
+    expect(Object.keys(small.dropped)).toEqual(["long_shot"]);
+    expect(small.frames.map((f) => f.why[0])).toEqual(["opening", "opening_hold", "shot", "ending"]);
+  });
+
+  it("a short video with one shot still gets the fewest frames there is room for, spread through it", () => {
+    expect(said(planFrames({ durationSec: 4, cutTimes: [] }, { textChanges: [] }))).toEqual(["0.2 opening", "2.4 opening_hold", "3.8 ending"]);
+    // Too short to hold three frames half a second apart: fewer, never two of the same moment.
+    expect(said(planFrames({ durationSec: 0.8, cutTimes: [] }, { textChanges: [] }))).toEqual(["0.2 opening+ending"]);
+    expect(said(planFrames({ durationSec: 1.4, cutTimes: [] }, { textChanges: [] }))).toEqual(["0.2 opening", "1.2 ending"]);
+  });
+});
+
+describe("what was not measured is said, and never guessed", () => {
+  it("no length: no frame. Cuts never measured: frames spread through the video, with no shot claimed", () => {
+    expect(planFrames({})).toEqual({ frames: [], dropped: {}, shots: { known: null, covered: null }, notes: [FRAME_NOTES.noLength] });
+    expect(planFrames({ durationSec: 0 }).notes).toEqual([FRAME_NOTES.tooShort]);
+    const p = planFrames({ durationSec: 20 }, { textChanges: [] });
+    expect(said(p)).toEqual(["0.2 opening", "4.2 long_shot", "8.2 long_shot", "12.2 long_shot", "16.2 long_shot", "19.8 ending"]);
+    expect([p.shots, p.notes, p.frames.every((f) => f.shot === null)]).toEqual([{ known: null, covered: null }, [FRAME_NOTES.noCuts], true]);
+  });
+
+  it("cuts measured over the start only: each shot there gets its frame, the rest is spread, and the plan says where the scan stopped", () => {
+    const p = planFrames({ durationSec: 30, cutTimes: [3, 6], cutScanSec: 10 }, { textChanges: [] });
+    expect(p.notes).toEqual([FRAME_NOTES.partCuts(10)]);
+    expect(p.shots).toEqual({ known: null, covered: null });
+    expect(said(p)).toEqual(["0.2 opening", "2 opening_hold", "3.3 shot", "6.3 shot", "14 long_shot", "18 long_shot", "22 long_shot", "26 long_shot", "29.8 ending"]);
+    // No shot is claimed for a frame past what was scanned.
+    expect(p.frames.map((f) => f.shot)).toEqual([0, 0, 1, 2, null, null, null, null, null]);
+  });
+});
+
+describe("the limits can be set, inside hard ends", () => {
+  it("a caller's limits are used; anything outside its ends, or not a number, is held or left at the default", () => {
+    expect(frameLimits()).toEqual(FRAME_LIMITS);
+    expect(frameLimits({ maxFrames: 8, longShotEverySec: 2 })).toMatchObject({ maxFrames: 8, longShotEverySec: 2, minFrames: 3 });
+    expect(frameLimits({ maxFrames: 9999, minGapSec: 0, settleSec: -1 })).toMatchObject({ maxFrames: 60, minGapSec: 0.1, settleSec: 0 });
+    expect(frameLimits({ maxFrames: Number.NaN, minFrames: Infinity } as never)).toEqual(FRAME_LIMITS);
+    // Never fewer asked for than the most allowed, and whole numbers.
+    expect(frameLimits({ maxFrames: 2.9, minFrames: 5 })).toMatchObject({ maxFrames: 2, minFrames: 2 });
+    for (const k of Object.keys(FRAME_LIMITS) as (keyof typeof FRAME_LIMITS)[]) { expect(FRAME_LIMITS[k], k).toBeGreaterThanOrEqual(FRAME_LIMIT_ENDS[k][0]); expect(FRAME_LIMITS[k], k).toBeLessThanOrEqual(FRAME_LIMIT_ENDS[k][1]); }
+    // One frame allowed: the opening.
+    expect(said(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { limits: { maxFrames: 1 }, textChanges: [] }))).toEqual(["0.2 opening"]);
+    expect(said(planFrames({ durationSec: 10, cutTimes: [2.5, 6] }, { limits: { maxFrames: 2 }, textChanges: [] }))).toEqual(["0.2 opening", "9.8 ending"]);
+  });
+
+  it("whatever the video and the limits: in order, inside the video, never two of the same moment, never over the ceiling, every frame with a reason, and the same plan every time", () => {
+    const videos: Parameters<typeof planFrames>[0][] = [];
+    for (const d of [0.3, 1, 2.5, 7, 15, 31.7, 60, 180, 900]) {
+      videos.push({ durationSec: d }, { durationSec: d, cutTimes: [] });
+      for (const step of [0.2, 0.9, 2.3, 7]) videos.push({ durationSec: d, cutTimes: Array.from({ length: Math.min(300, Math.max(0, Math.ceil(d / step) - 1)) }, (_, i) => Math.round((i + 1) * step * 100) / 100) });
+      videos.push({ durationSec: d, cutTimes: [d / 3], cutScanSec: d / 2 });
+    }
+    for (const m of videos) for (const limits of [{}, { maxFrames: 3 }, { maxFrames: 60, minGapSec: 0.1, longShotEverySec: 0.5 }, { minFrames: 10 }]) for (const textChanges of [null, [0, (m.durationSec ?? 0) / 2, m.durationSec ?? 0]]) {
+      const L = frameLimits(limits);
+      const p = planFrames(m, { limits, textChanges });
+      const what = JSON.stringify({ d: m.durationSec, cuts: m.cutTimes?.length, limits, text: Boolean(textChanges) });
+      expect(p.frames.length, what).toBeGreaterThan(0);
+      expect(p.frames.length, what).toBeLessThanOrEqual(L.maxFrames);
+      for (const [i, f] of p.frames.entries()) {
+        expect(f.atSec >= 0 && f.atSec <= m.durationSec!, what).toBe(true);
+        expect(f.why.length, what).toBeGreaterThan(0);
+        expect(f.why.every((w) => FRAME_WHY.includes(w)), what).toBe(true);
+        if (i > 0) expect(f.atSec, what).toBeGreaterThan(p.frames[i - 1].atSec);
+      }
+      expect(p.frames[0].why.includes("opening"), what).toBe(true);
+      if (p.frames.length > 1) expect(p.frames.at(-1)!.why.includes("ending"), what).toBe(true);
+      expect(planFrames(m, { limits, textChanges }), what).toEqual(p);
+      for (const n of p.notes) expect(n, what).not.toMatch(/undefined|NaN|—|–/);
+    }
+  });
+});

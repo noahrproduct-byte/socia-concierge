@@ -1,0 +1,51 @@
+// The one place that asks a model about a video's stills (Phase 3, part 14d).
+// Server only. Nothing calls it yet: it is handed to lookAtTypography as its
+// `ask` when a look is run for real, and no look is run for real without
+// Noah's word (his decision 8 of 2026-12-05: "Do not ... run paid live
+// evaluations ... without approval").
+//
+// What it does not do, on purpose:
+//   - it does not count the call against the customer's monthly AI allowance
+//     or their credits (lib/aiUsage.ts recordAiUsage, lib/aiSpend.ts addSpend):
+//     "Do not introduce new customer credit charges." What the call cost is
+//     returned to the caller, which writes it on the observation's row
+//     (./store.ts). Whoever wires a look into a job must put it under that
+//     job's own spending guard (lib/jobBudget.ts) before it runs for anyone;
+//   - it does not decide whether to ask: the caller has already chosen the
+//     stills, checked the estimate against its limit and claimed the video
+//     (./look.ts);
+//   - it does not interpret the answer: it hands back what the model said,
+//     parsed as JSON where it could be, and ./typography.ts decides what is
+//     kept. An answer that was cut off is handed back as no answer.
+
+import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { LOOK, type LookDeps } from "./look";
+
+/** The model a look is asked of, and priced at when its cost is estimated. Override with ANTHROPIC_MODEL_DNA_LOOK. */
+export const LOOK_MODEL = process.env.ANTHROPIC_MODEL_DNA_LOOK || FAST_MODEL;
+
+const SYSTEM = "You describe the text that was added to a short video in the edit, from still frames. You answer with one JSON object and nothing else. You never guess: where the frames do not show something, you say you cannot tell.";
+
+export const askAboutStills: LookDeps["ask"] = async (prompt, frames) => {
+  const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
+  const res = await anthropic.messages.create({
+    model: LOOK_MODEL, max_tokens: LOOK.maxOutputTokens, system: SYSTEM,
+    ...(Object.keys(effortFor(LOOK_MODEL, "low")).length ? { output_config: effortFor(LOOK_MODEL, "low") } : {}),
+    messages: [{ role: "user", content: [...images, { type: "text", text: prompt }] }],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any);
+  const m = res as { model?: string; usage?: { input_tokens?: number; output_tokens?: number } | null; stop_reason?: string; content: { type: string; text?: string }[] };
+  return { answer: answerFrom(m.stop_reason, m.content.find((b) => b.type === "text")?.text), model: m.model ?? LOOK_MODEL, usage: m.usage ?? null };
+};
+
+/**
+ * What the model said, as JSON, or null: an answer that was cut off, or that is not one JSON object, is no answer
+ * (./typography.ts then keeps nothing and says so, and the try is written as failed, paid for all the same).
+ * A fence around the object is taken off; nothing else is repaired. Pure.
+ */
+export function answerFrom(stopReason: string | null | undefined, text: string | null | undefined): unknown {
+  if (stopReason === "max_tokens" || !text) return null;
+  const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  if (!t.startsWith("{") || !t.endsWith("}")) return null;
+  try { return JSON.parse(t) as unknown; } catch { return null; }
+}
