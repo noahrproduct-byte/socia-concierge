@@ -701,8 +701,9 @@ whole value's level (`PreferenceView.level`) is the weakest of them, in the orde
 saved: a label true of one part and not another would claim more than is true of the whole. Where the parts
 differ, its sentence says so and each part's own level is shown under "What the editor does with each part today".
 
-A finding is given the level a stated answer would have (`findingLevel`), said as an "if" under the confirmed
-editing style. Every finding SOCIA makes today is about a measure no rule sets, so every finding is at
+A finding is given the level a stated answer would have (`findingLevel`), said as an "if": "once your editing
+style is confirmed" on a profile that is not confirmed, and without those words on one that is, where the answer
+is used from the next new cut. Every finding SOCIA makes today is about a measure no rule sets, so every finding is at
 `guidance`. The form that adds a range says the same level (`rangeThings`).
 
 Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
@@ -721,8 +722,10 @@ ranges of the measured things, which are all at `guidance`. A finding or a range
 cannot be made from the screen today, because no finding and no measured range sits at such a path.
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
-sentence: on each finding that can be answered, in its "Why SOCIA says this", on each preference's row, and
-before a range is added. No pill, colour or icon: it is a fact about the editor, not a score.
+sentence: on each finding that can be answered (in the open, beside the answer; the fuller account of what the
+editor does stays under "Why SOCIA says this"), on each preference's row, and before a range is added. No pill,
+colour or icon: it is a fact about the editor, not a score. Looked at in a browser on made-up data, at desktop
+and phone width, with a preference at each of the four levels.
 
 ## Patterns in a brand's own videos
 
@@ -1928,14 +1931,108 @@ the number of videos (a channel has 256 values at most), which a test holds at 2
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
 **Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
-answers to them (the rest of part 14e); a way to look at a video that was read without a
-look; one paid look at one real video, on Noah's word, to
-see what a real answer is like before anything is built on it.
+answers to them (the rest of part 14e); the same counting for composition, techniques and colour; one paid look
+at one real video, which Noah has authorized and which was refused for want of credit (below), to see what a real
+answer is like before anything is built on it.
+
+## Each kind of analysis by itself, and a look at videos already read (built and not switched on)
+
+Noah, 2026-12-05: "Build a way to visually analyze videos that have already completed technical analysis. Do not
+require the entire study to restart. Track analysis capabilities independently, including: Technical
+measurements. Typography and captions. Visual composition. Editing techniques. Color and aesthetics. Audio.
+Storytelling. A video that has completed one analysis should remain eligible for another analysis capability when
+needed. Reuse existing measurements, fingerprints, cached observations and authorized media where available. Only
+execute missing, outdated or explicitly requested analysis. Prevent duplicate paid calls and respect configurable
+cost limits."
+
+**State.** Everything here is tested with made-up stills and made-up answers (and, for the stills, the real
+ffmpeg on small files the tests make). **No model has been called.** The one paid look Noah authorized was tried
+once on 2026-12-05 and refused before any work, because the account behind the key had no credit; nothing was
+billed and it was not tried again. So what a real answer looks like is still not known. All of it sits behind
+`EDITING_DNA_LOOK`, which no server sets.
+
+**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `OBSERVATION_KINDS`). Beside
+the text on screen, a look can now keep, each as its own row of the store with its own version:
+
+- `composition`, frame by frame: how the subject is framed, what the subject is, the camera's angle, where the
+  subject sits, and how many people are in the picture;
+- `techniques`, frame by frame: the layout (full frame, split screen, picture in picture and so on), the graphics
+  on the picture, what was done to the background, and an effect on the picture;
+- `color`, for the video as a whole: up to five main colours, temperature, strength of colour, contrast,
+  brightness, the grade, and whether the frames agree with one another.
+
+Every value is one of a fixed list, a colour or a number; "cannot tell" is in every list. A description of a
+frame that was not sent is left out, and the row notes that it was; a frame is kept once (its first
+description); and an answer that is not in the shape asked for keeps nothing. Nothing here says how the picture
+moves: stills cannot show it.
+
+**One call for every kind a video still needs** (`lib/videoObservations/look.ts` `lookAtVideo`). The frames are
+the dear part of a look, so they are sent once and the model is asked about every open kind together. Each kind
+is claimed before the call and written by itself afterwards, so one kind's answer failing its shape does not lose
+the others, and the call's cost is split between the kinds in fixed shares that add up to exactly what was paid.
+The estimate before the call uses each kind's share of the prompt and of the answer (`lookBudget`). On the
+faster model, at the answer's ceiling:
+
+| Frames | Text on screen only | All four kinds |
+| --- | --- | --- |
+| 6 | $0.047 | $0.073 |
+| 12 | $0.061 | $0.087 |
+| 16 (the most) | $0.071 | $0.097 |
+
+These are ceilings worked out from token counts, not measured costs. The most one video may cost stays 10 cents
+(`studyLook.ts` `STUDY_LOOK.maxUsdPerVideo`). A server can lower it with `EDITING_DNA_LOOK_MAX_USD`
+(`lookMaxUsd`); the setting cannot raise it. Where all the open kinds together would go over the ceiling, the
+kinds are taken in their own order (text on screen first) for as long as they fit, and the rest are left for
+another time (`openKinds`). On the larger model at 16 frames not even the text alone fits, so nothing is asked.
+
+**Where each kind of analysis stands for one video** (`lib/editingDna/capabilities.ts`). No new table: a
+capability's state is worked out, when asked, from the video's own row (technical measurements) and the store's
+rows for the video (the four looked kinds). The states: current, missing, outdated (done at an older version of
+the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
+not built. Audio (speech and music) and storytelling have no analyser yet and say "not built", so nothing reads
+their absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
+Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer
+yet.
+
+**A look at a video that was read without one** (`lib/editingDna/lookAgain.ts`, `readFile.ts` `stillsOfFile`,
+`runJob.ts` `pickUpLooks`). A study reads each file once, and stills exist only while the file is held. So a
+video read before the look was switched on, or whose look failed or was held back, had nothing a look could be
+made from. The pass, after the job's runs:
+
+1. goes through the brands whose study has ended, newest first, a page of 50 at a time and at most 10 pages a
+   call, skipping a brand whose account is switched off;
+2. takes the brand's videos that count for its patterns (each file once, read, not taken out) and, for each,
+   the kinds it still needs;
+3. loads the brand's media only if a video needs its file, fetches that file under the reader's own rules (the
+   same addresses, no redirect, the same size limit), and takes nothing from it unless it is the very file that
+   was read: its fingerprint must be the one on record;
+4. takes only the stills the frame plan chooses from the measurements already on record. Nothing is measured
+   again, and the study and its readings are not touched;
+5. looks once, for every kind still needed, under every guard of the study's look: the setting, the day's
+   ceiling for automatic jobs, the time left in the call, and the most one video may cost.
+
+It looks at 3 videos of a brand in one call, so a brand of 20 videos takes about 7 calls. The file is on the
+server only for the length of the step and its folder is removed whatever happens. What a look cost is added to
+the day's total for automatic jobs; nothing is counted against a customer.
+
+What is written when a file cannot be had: a failed try on each kind the video needed, at no cost, so the file
+is not fetched again at every call. It waits like any failed try and is given up on after as many tries. That is
+for a file that is gone, is no longer the file that was read, or gave no still. Media that could not be loaded,
+or an Instagram account that is not connected, says nothing about any file: nothing is written and the brand is
+left for another call.
+
+Limits of this pass, as built:
+
+- a kind that was given up on is not tried again, even for a video a person names (`only`): nothing resets the
+  count of tries yet;
+- nothing in the product calls it for a person yet; only the job does;
+- only Instagram videos have a file that can be fetched again (the same as the study);
+- past 500 studied brands a call stops looking for work, newest first.
 
 ## Not built yet
 
-Anything a model describes or interprets other than the text on screen (part 14, above: built, behind a setting that is off, never run on a real video); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; soft transitions (the reader finds only sharp cuts); patterns a customer can see in anything but length, pace, how the picture measures and
+how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere; composition, techniques and colour are kept and not yet counted); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

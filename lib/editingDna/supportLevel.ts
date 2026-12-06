@@ -112,18 +112,20 @@ export function overallLevel(parts: PathLevel[]): OverallLevel | null {
 /**
  * A finding: the level it would have if the customer said it is their style (a stated preference at its path),
  * said as an "if", with what is said once the answer is saved. A finding reaches no cut until then, and the answer
- * reaches none until the editing style is confirmed. Pure.
+ * reaches none until the editing style is confirmed (`confirmed`: whether it is, so the "if" does not ask for a
+ * confirmation that was already given). Pure.
  */
 export type FindingLevel = PathLevel & {
   /** Said after "That is my style" is saved, for a profile that is (true) or is not (false) confirmed. */
   onConfirm: { confirmed: string; notConfirmed: string };
 };
-export function findingLevel(path: string): FindingLevel {
+export function findingLevel(path: string, confirmed = false): FindingLevel {
   const stated = pathLevel(path, "stated");
   // "SOCIA's" keeps its capital after the lead; any other first word does not.
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
-  return { ...stated, says: `If you say this is your style, once your editing style is confirmed: ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
+  // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
+  return { ...stated, says: `${confirmed ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
 }
 
 /**

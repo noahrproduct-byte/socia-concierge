@@ -9,13 +9,13 @@ import { addJobSpend, jobBudgetSpent } from "@/lib/jobBudget";
 import { JOB_LOOK } from "@/lib/videoObservations/askModel";
 import { readVideoFile, stillsOfFile } from "./readFile";
 import type { JobDeps } from "./runJob";
-import { studyLook, studyLookOn, type StudyLookDeps } from "./studyLook";
+import { lookMaxUsd, studyLook, studyLookOn, type StudyLookDeps } from "./studyLook";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
 
 /** The guards and the model of a look, as the product has them: the setting, the model with a time limit, the day's ceiling and total. */
-const lookDeps = (svc: Supa, leftMs: () => number): StudyLookDeps => ({ svc, on: studyLookOn, ...JOB_LOOK, spent: () => jobBudgetSpent("editing-dna-look"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date() });
+const lookDeps = (svc: Supa, leftMs: () => number): StudyLookDeps => ({ svc, on: studyLookOn, ...JOB_LOOK, spent: () => jobBudgetSpent("editing-dna-look"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date(), maxUsd: () => lookMaxUsd() });
 
 export function runDeps(svc: Supa): JobDeps {
   return {

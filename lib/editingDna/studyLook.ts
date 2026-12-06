@@ -20,7 +20,8 @@
 //      reached (lib/jobBudget.ts). A total that cannot be read counts as
 //      reached: a job that cannot see its spending does not spend;
 //   5. there is time left in this call of the job for a look;
-//   6. the look's own estimate is under the most one video may cost.
+//   6. the look's own estimate is under the most one video may cost (10 cents, or less where the server's
+//      EDITING_DNA_LOOK_MAX_USD says less; the setting cannot raise it).
 // What a look really cost is added to today's job total and handed back to
 // the slice, which writes it on the run as money spent on vision. Nothing is
 // counted against the customer's monthly allowance or credits ("Do not
@@ -60,6 +61,17 @@ export const STUDY_LOOK_NOTES = {
   noTimeToAsk: "Too little of the job's call was left to ask the model.",
 } as const;
 
+/**
+ * The most one look may cost by its estimate, in dollars, as this server has it set (EDITING_DNA_LOOK_MAX_USD). The
+ * setting can only LOWER the ceiling: a number above 0 and below the built-in ceiling is used; anything else (not
+ * set, not a number, 0 or less, or more than the built-in ceiling) leaves the built-in ceiling, which is the most
+ * Noah approved for one video (2026-12-05: "maximum approved budget of $0.10"). Pure.
+ */
+export function lookMaxUsd(raw: string | undefined = process.env.EDITING_DNA_LOOK_MAX_USD): number {
+  const n = raw?.trim() ? Number(raw) : Number.NaN;
+  return Number.isFinite(n) && n > 0 && n < STUDY_LOOK.maxUsdPerVideo ? n : STUDY_LOOK.maxUsdPerVideo;
+}
+
 /** The server's setting, read at the moment of use. On only when it is exactly 1. */
 export function studyLookOn(raw: string | undefined = process.env.EDITING_DNA_LOOK): boolean {
   return raw?.trim() === "1";
@@ -79,6 +91,14 @@ export type StudyLookDeps = {
   /** What is left of this call of the job, in ms. */
   leftMs: () => number;
   now: () => Date;
+  /** The most one look may cost by its estimate (lookMaxUsd); the built-in ceiling when not given, and never more than it. */
+  maxUsd?: () => number;
+};
+
+/** The ceiling for one look: the caller's where it is lower than the built-in one, the built-in one otherwise. */
+const ceiling = (deps: Pick<StudyLookDeps, "maxUsd">): number => {
+  const n = deps.maxUsd?.();
+  return typeof n === "number" && Number.isFinite(n) && n > 0 && n < STUDY_LOOK.maxUsdPerVideo ? n : STUDY_LOOK.maxUsdPerVideo;
 };
 
 /** The video's key in the store of what was seen: the customer and the file. Null when either is missing. */
@@ -98,7 +118,7 @@ async function held(deps: StudyLookDeps): Promise<"off" | "no_time" | "job_budge
  * video may cost (the first kind that would take the look over it, and those after it, are left for another time). None when the store cannot
  * be read: a row that cannot be read is not taken for "never seen".
  */
-export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now">, key: string, frames: number): Promise<ObservationKind[]> {
+export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now" | "maxUsd">, key: string, frames: number): Promise<ObservationKind[]> {
   const open: ObservationKind[] = [];
   for (const k of OBSERVATION_KINDS) {
     const row = await readObservation(deps.svc, key, k, LOOK_VERSION[k]);
@@ -109,7 +129,7 @@ export async function openKinds(deps: Pick<StudyLookDeps, "svc" | "model" | "now
   for (const k of open) {
     // In the kinds' own order, the text on screen first: when the next one does not fit, the look stops there, so a
     // dearer model is never paid for the frames only to be asked about the least of what they show.
-    if (!(estimateLook({ frames, model: deps.model, ...lookBudget([...fit, k]) }).usd <= STUDY_LOOK.maxUsdPerVideo)) break;
+    if (!(estimateLook({ frames, model: deps.model, ...lookBudget([...fit, k]) }).usd <= ceiling(deps))) break;
     fit.push(k);
   }
   return fit;
@@ -162,7 +182,7 @@ export async function lookWithStills(deps: StudyLookDeps, a: { key: string | nul
     // moments it asks for: lib/videoObservations/look.ts.) The look checks its own estimate against the same
     // ceiling again, from the measurements it is given.
     { svc: deps.svc, frames: async () => a.taken, ask, model: deps.model, now: deps.now },
-    { key: a.key, measurements: a.measurements, maxUsd: STUDY_LOOK.maxUsdPerVideo, kinds },
+    { key: a.key, measurements: a.measurements, maxUsd: ceiling(deps), kinds },
   );
   if (r.status !== "looked") return { status: r.status };
   if (r.asked.length) asked = r.asked;

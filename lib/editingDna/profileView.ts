@@ -281,13 +281,13 @@ function keptAt(p: ObservedPattern, own: PatternView["own"], kept: KeptChoice[])
   const k = kept.find((x) => x.path === p.path && x.preferenceId === own.id && same(x.found, p.value));
   return k ? { how: k.how, at: k.at } : null;
 }
-const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept: KeptChoice[] = []): PatternView => {
+const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept: KeptChoice[] = [], confirmed = false): PatternView => {
   const own = preferences ? ownAt(p, preferences) : null;
   const held = rangeIn(p.value);
-  return { ...base(p, preferences, own), found: held ? { min: held.min, max: held.max } : null, kept: keptAt(p, own, kept) };
+  return { ...base(p, preferences, own, confirmed), found: held ? { min: held.min, max: held.max } : null, kept: keptAt(p, own, kept) };
 };
-const base = (p: ObservedPattern, preferences: Preference[] | null, own: PatternView["own"]): Omit<PatternView, "found" | "kept"> => ({
-  ...p, support: supportFor(p.path, "pattern"), level: findingLevel(p.path), answer: preferences ? answerTo(p, preferences) : null, own,
+const base = (p: ObservedPattern, preferences: Preference[] | null, own: PatternView["own"], confirmed: boolean): Omit<PatternView, "found" | "kept"> => ({
+  ...p, support: supportFor(p.path, "pattern"), level: findingLevel(p.path, confirmed), answer: preferences ? answerTo(p, preferences) : null, own,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
   effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : preferences && ownAt(p, preferences)?.blocksYes ? "blocked" : "finding"),
 });
@@ -370,9 +370,9 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       counted: found.all.videos,
     },
     patterns: {
-      all: found.all.patterns.map((p) => withSupport(p, standing, kept)),
+      all: found.all.patterns.map((p) => withSupport(p, standing, kept, confirmed)),
       // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
-      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null)), notes: k.notes })),
+      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: k.notes })),
       notes: [...found.all.notes, ...found.notes],
     },
     preferences: active.map(shown),

@@ -172,6 +172,9 @@ describe("every path the profile can hold, at its level, against what a cut does
       const f = findingLevel(m.path);
       expect([m.path, f.level]).toEqual([m.path, pathLevel(m.path, "stated").level]);
       expect(f.says, m.path).toMatch(/^If you say this is your style, once your editing style is confirmed: /);
+      // On a confirmed editing style the same sentence, without asking for the confirmation again.
+      expect(findingLevel(m.path, true).says, m.path).toBe(f.says.replace(", once your editing style is confirmed:", ":"));
+      expect({ ...findingLevel(m.path, true), says: null }, m.path).toEqual({ ...f, says: null });
       expect(f.onConfirm, m.path).toEqual(savedLevelWords(f.level, "Saved as your style. It is in your preferences now."));
     }
     // Every finding SOCIA makes today is about a measure no rule sets.
@@ -200,7 +203,7 @@ describe("the words", () => {
     for (const path of schemaPaths()) {
       for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred"] as const) for (const scoped of [false, true]) out.push(pathLevel(path, holder, scoped).says);
     }
-    for (const m of MEASURES) { const f = findingLevel(m.path); out.push(f.says, f.onConfirm.confirmed, f.onConfirm.notConfirmed); }
+    for (const m of MEASURES) { const f = findingLevel(m.path); out.push(f.says, findingLevel(m.path, true).says, f.onConfirm.confirmed, f.onConfirm.notConfirmed); }
     for (const l of LEVELS) { const w = savedLevelWords(l, "Saved."); out.push(w.confirmed, w.notConfirmed); }
     return out;
   };

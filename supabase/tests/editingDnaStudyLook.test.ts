@@ -18,7 +18,7 @@ import type { FileReading, ReadResult } from "@/lib/editingDna/readFile";
 import { instagramFiles, runSlice, startRun, type RunDeps } from "@/lib/editingDna/run";
 import { JOB, pickUpRuns, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
-import { STUDY_LOOK, STUDY_LOOK_NOTES, studyKey, studyLook, studyLookOn, type StudyLookDeps } from "@/lib/editingDna/studyLook";
+import { STUDY_LOOK, STUDY_LOOK_NOTES, lookMaxUsd, studyKey, studyLook, studyLookOn, type StudyLookDeps } from "@/lib/editingDna/studyLook";
 import { estimateLook } from "@/lib/videoObservations/cost";
 import { OBSERVATION_KINDS, type ObservationKind } from "@/lib/videoObservations/keys";
 import { lookBudget } from "@/lib/videoObservations/look";
@@ -305,6 +305,37 @@ describe("what holds a look back: nothing is taken, asked or paid", () => {
     await slice(again, 1, "TEST-dear", cheap, studyLook(F.d));
     expect([cheap.calls[0].times?.length, F.ask.mock.calls.length]).toEqual([16, 1]);
     expect(STUDY_LOOK.maxUsdPerVideo).toBe(0.1);
+  });
+
+  it("the ceiling for one video is a setting that can only lower it: a lower one leaves the later kinds for another time, and nothing raises it", async () => {
+    for (const raw of [undefined, "", " ", "abc", "0", "-1", "0.1", "0.5", "5", "Infinity", "NaN"]) expect([raw, lookMaxUsd(raw)]).toEqual([raw, STUDY_LOOK.maxUsdPerVideo]);
+    expect([lookMaxUsd("0.05"), lookMaxUsd(" 0.06 "), lookMaxUsd("0.0999")]).toEqual([0.05, 0.06, 0.0999]);
+    // This video's look for all four kinds is estimated over five cents; for the text on screen alone it is under.
+    const [one, all] = [estimateLook({ frames: PLAN.length, model: MODEL, ...lookBudget(["typography"]) }).usd, estimateLook({ frames: PLAN.length, model: MODEL, ...lookBudget(ALL) }).usd];
+    expect([one <= 0.05, all > 0.05, all <= STUDY_LOOK.maxUsdPerVideo]).toEqual([true, true, true]);
+    const b = await started(U.A, 1, "TEST-low");
+    const L = looking({ maxUsd: () => 0.05 });
+    await slice(b, 1, "TEST-low", reader(), studyLook(L.d));
+    // One call, with the answer sized for the text on screen alone, and that kind alone is on record. (The text's
+    // own shape has a "color" property, so the kinds are told from the answer's size and the rows, not the prompt.)
+    expect(L.ask.mock.calls.map((c) => [c[0].includes('"composition":'), c[0].includes('"techniques":'), c[2]?.maxOutputTokens])).toEqual([[false, false, lookBudget(["typography"]).outputTokens]]);
+    const key = `file:${U.A}:${fingerprintOf(FILE("TEST-low00"))}`;
+    expect((await rows(key)).map((r) => [r.kinds, r.status])).toEqual([[["typography"], "ok"]]);
+    // A ceiling lower than any look: nothing is asked and no still is taken.
+    const c = await started(U.A, 1, "TEST-lower");
+    const N = looking({ maxUsd: () => 0.01 });
+    const none = reader();
+    await slice(c, 1, "TEST-lower", none, studyLook(N.d));
+    expect([none.calls.map((x) => x.times), N.ask.mock.calls.length]).toEqual([[[]], 0]);
+    // A setting that asks for more than the built-in ceiling changes nothing: the dearer model is still refused.
+    const busy = { ...MEASURED, durationSec: 60, cutTimes: Array.from({ length: 59 }, (_, i) => i + 1), cuts: 59 };
+    for (const [i, more] of [5, Number.POSITIVE_INFINITY, Number.NaN, -1, 0].entries()) {
+      const d = await started(U.A, 1, `TEST-raise${i}`);
+      const R = looking({ maxUsd: () => more, model: "claude-opus-5-5" });
+      const r = reader({ measurements: busy });
+      await slice(d, 1, `TEST-raise${i}`, r, studyLook(R.d));
+      expect([more, r.calls.map((x) => x.times), R.ask.mock.calls.length]).toEqual([more, [[]], 0]);
+    }
   });
 
   it("a video with no length has no frame to look at", async () => {

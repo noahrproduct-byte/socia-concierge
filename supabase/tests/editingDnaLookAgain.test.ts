@@ -127,7 +127,7 @@ describe("videos that were read before anyone looked", () => {
   it("only what is missing is asked: a video whose text was already read is asked about the other three, and one fully on record is not fetched", async () => {
     const b = await studied(U.B, 2, "TEST-lb");
     const key0 = fileKey(U.B, fingerprintOf(FILE("TEST-lb00")))!;
-    const seen = await lookAtTypography({ svc, frames: async (times) => times.map(still), ask: async (p, f) => ({ answer: { hasText: true, elements: [caption] }, model: MODEL, usage: USAGE }), model: MODEL, now: () => at(0) }, { key: key0, measurements: MEASURED, maxUsd: 1 });
+    const seen = await lookAtTypography({ svc, frames: async (times) => times.map(still), ask: async () => ({ answer: { hasText: true, elements: [caption] }, model: MODEL, usage: USAGE }), model: MODEL, now: () => at(0) }, { key: key0, measurements: MEASURED, maxUsd: 1 });
     expect(seen.status).toBe("seen");
     const A = again(2, "TEST-lb");
     const r = await run(b, A.deps);
