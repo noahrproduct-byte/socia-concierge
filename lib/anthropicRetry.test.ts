@@ -33,6 +33,16 @@ describe("an answer cut off at max_tokens", () => {
     expect(capped).toHaveBeenCalledTimes(1);
   });
 
+  it("the call for a caller that must be sent once is sent once, cut off or not, with its text made whole all the same", async () => {
+    const create = vi.fn().mockResolvedValue(reply("max_tokens"));
+    const c = fakeClient(create) as unknown as { messages: { createOnce: (p: unknown, o?: unknown) => Promise<{ stop_reason: string }> } };
+    const options = { timeout: 5, maxRetries: 0 };
+    const res = await c.messages.createOnce({ model: "m", max_tokens: 3000, system: "half \ud83d", messages: [] }, options);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(res.stop_reason).toBe("max_tokens");
+    expect(create.mock.calls[0]).toEqual([{ model: "m", max_tokens: 3000, system: "half \ufffd", messages: [] }, options]);
+  });
+
   it("asks only once more, never in a loop", async () => {
     const create = vi.fn().mockResolvedValue(reply("max_tokens"));
     const res = await fakeClient(create).messages.create({ model: "m", max_tokens: 1000, messages: [] } as never);

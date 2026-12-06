@@ -42,6 +42,11 @@ export function retryOnMaxTokens(client: Anthropic): void {
     if (clean?.stream) return raw(clean, options);
     return retried(clean, options);
   };
+  // The same call with no second try, for a caller that has a hard time limit and a cost ceiling and would rather
+  // have a cut-off answer than a second, larger, streamed call (createOnce, below).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (messages as any).createOnce = (params: any, options?: any) =>
+    raw(params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params, options);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retried = async (params: any, options?: any) => {
     const first = await raw(params, options);
@@ -65,6 +70,14 @@ export function retryOnMaxTokens(client: Anthropic): void {
   };
 }
 retryOnMaxTokens(anthropic);
+
+/**
+ * One non-streaming call through the shared client that is sent exactly once: an answer that stops at max_tokens
+ * comes back as it is and is NOT asked again with more room. The only caller is the look at a video's frames
+ * (lib/videoObservations/askModel.ts), whose cost is estimated and limited before it is made.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const createOnce = (params: any, options?: any): Promise<unknown> => (anthropic.messages as any).createOnce(params, options);
 
 // Opus 5.5 is the default: it succeeds Opus 5 at a lower price. The
 // deliverable quality is the whole product, so we don't downgrade for cost

@@ -25,6 +25,13 @@
 // the slice, which writes it on the run as money spent on vision. Nothing is
 // counted against the customer's monthly allowance or credits ("Do not
 // introduce new customer credit charges").
+//
+// One cost is not known: a call that was sent and came back with no answer
+// (stopped at its time limit, or failed on the way) may still be billed, and
+// nothing says what for. For such a call the look's own ESTIMATE is added to
+// the day's total, so the ceiling errs on the side of stopping early; nothing
+// is written on the run or on the video's row for it, because those hold only
+// what was measured.
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { estimateLook } from "@/lib/videoObservations/cost";
@@ -47,6 +54,11 @@ export const STUDY_LOOK = {
   askMs: 60_000,
   /** Kept back from what is left for the writes after the model has answered. */
   afterMs: 5_000,
+  /** The model is not asked at all with less than this to wait for it. */
+  minAskMs: 10_000,
+} as const;
+export const STUDY_LOOK_NOTES = {
+  noTimeToAsk: "Too little of the job's call was left to ask the model.",
 } as const;
 
 /** The server's setting, read at the moment of use. On only when it is exactly 1. */
@@ -108,19 +120,34 @@ export function studyLook(deps: StudyLookDeps): NonNullable<RunDeps["look"]> {
       if (!key) return { status: "no_key" };
       const taken = reading.stills?.taken ?? [];
       if (!taken.length) return { status: "no_stills" };
-      const askMs = Math.min(STUDY_LOOK.askMs, deps.leftMs() - STUDY_LOOK.afterMs);
+      // How long the model is waited for is worked out at the moment it is asked, after the look has claimed the
+      // video, from what is then left of the call.
+      let sent = 0;
+      let answered = false;
+      const ask: LookDeps["ask"] = async (prompt, frames) => {
+        const ms = Math.min(STUDY_LOOK.askMs, deps.leftMs() - STUDY_LOOK.afterMs);
+        if (ms < STUDY_LOOK.minAskMs) throw new Error(STUDY_LOOK_NOTES.noTimeToAsk);
+        sent = frames.length;
+        const said = await deps.askWithin(ms)(prompt, frames);
+        answered = true;
+        return said;
+      };
       const r = await lookAtTypography(
         // The stills were taken while the reader held the file: a look is handed those. (It uses only the ones
-        // taken at the moments it asks for: lib/videoObservations/look.ts.)
-        { svc: deps.svc, frames: async () => taken, ask: deps.askWithin(askMs), model: deps.model, now: deps.now },
+        // taken at the moments it asks for: lib/videoObservations/look.ts.) The look checks its own estimate
+        // against the same ceiling again, from the reading it is given.
+        { svc: deps.svc, frames: async () => taken, ask, model: deps.model, now: deps.now },
         { key, measurements: reading.measurements, maxUsd: STUDY_LOOK.maxUsdPerVideo },
       );
       const micros = r.status === "seen" || r.status === "failed" ? r.costMicros : 0;
-      if (micros > 0) await deps.addSpend(micros).catch(() => undefined);
+      // Sent and not answered: what it cost is not known, and it may be billed. The day's total takes the estimate.
+      const unknown = sent > 0 && !answered;
+      const counted = unknown ? Math.round(estimateLook({ frames: sent, model: deps.model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd * 1_000_000) : micros;
+      if (counted > 0) await deps.addSpend(counted).catch(() => undefined);
       return {
         status: r.status === "not_now" ? `not_now:${r.why}` : r.status,
         ...(micros > 0 ? { costUsd: micros / 1_000_000 } : {}),
-        ...(r.status === "failed" ? { note: r.error } : {}),
+        ...(r.status === "failed" ? { note: unknown ? `${r.error} (what the call cost is not known; the estimate was counted toward the day's total)` : r.error } : {}),
       };
     },
   };

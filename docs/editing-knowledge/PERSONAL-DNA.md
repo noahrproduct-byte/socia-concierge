@@ -1449,12 +1449,37 @@ with the stills the reader took. What holds a look back, each checked before any
 - today's ceiling on what automatic jobs may spend on AI is reached, or cannot be read (`lib/jobBudget.ts`,
   $15 a day across every automatic job unless `JOB_AI_DAILY_CAP_USD` says otherwise);
 - less than 25 seconds of the job's call is left. The model is waited for 60 seconds at most, or what is left
-  of the call less 5 seconds for the writes after it, and is sent once;
-- the look's own estimate is over the most one video may cost (10 cents).
+  of the call (worked out at the moment it is asked) less 5 seconds for the writes after it; with less than 10
+  seconds to wait, it is not asked at all;
+- the look's own estimate is over the most one video may cost (10 cents), checked when the stills are chosen
+  and again by the look itself.
 
-What a look really cost is added to that day's job total and written on the run as money spent on vision. It is
-not counted against the customer's allowance or credits. A look that fails, throws or runs out of time does not
-stop the file being read, its reading being kept, or the run going on; it is written to the server's log. A
+**The model is asked exactly once for a look.** Two things would otherwise ask again: the SDK's own retries
+(off for this call), and the shared client's rule for every other feature, which asks a second time, streamed
+and with 2.5 times the room, when an answer stops at its token ceiling (`lib/anthropic.ts`). A look does not go
+through that rule (`createOnce`): the estimate it is checked against counts one call with an answer of at most
+3,000 tokens, so one call is all that may be made. An answer that is cut off is no answer, and the try is a
+failed one, paid for. (The first review of this piece found the second call being made: up to about 19 cents a
+video against the 10 cent ceiling, with no time limit on its body.) **Not known:** on the current models the
+model's own thinking shares that 3,000 token ceiling, so how often a real answer is cut off has to be seen on a
+real video before the setting is turned on.
+
+What a look really cost is added to that day's job total and to the run's cost as money spent on vision (written
+with the run's next heartbeat, like the file's other costs; a pick-up that has lost the run by then does not
+write it there, and it is still on the video's own row and on the day's total). It is
+not counted against the customer's allowance or credits. **One cost is not known:** a call that was sent and
+came back with no answer (stopped at its time limit, or failed on the way) may still be billed. For such a call
+the look's estimate is added to the day's total, so the ceiling errs on the side of stopping early, and nothing
+is written on the run or the row, which hold only what was measured. A look that fails, throws or runs out of
+time does not stop the file being read, its reading being kept, or the run going on; it is written to the
+server's log. A pick-up that has lost its run while a file was being read pays for no look.
+
+**How far past the day's ceiling the looks can go.** The total is read before a look and added to after it, so
+a look that begins just under the ceiling goes over by what it costs (at most its estimate, under 10 cents).
+The job reads files one after another, so that is one look for each call of the job that is running at once.
+Two further things can leave the day's total too low, neither new here: the total is added to by reading it
+and writing it back, so two automatic jobs adding at the same moment can lose one of the two; and a call of the
+job that the server stops outright loses whatever it had not yet written. A
 video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
 later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
 Nothing reads what was seen yet: no pattern, no screen.

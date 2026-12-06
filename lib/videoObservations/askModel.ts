@@ -20,7 +20,7 @@
 //     parsed as JSON where it could be, and ./typography.ts decides what is
 //     kept. An answer that was cut off is handed back as no answer.
 
-import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { createOnce, FAST_MODEL, effortFor } from "@/lib/anthropic";
 import { LOOK, type LookDeps } from "./look";
 
 /** The model a look is asked of, and priced at when its cost is estimated. Override with ANTHROPIC_MODEL_DNA_LOOK. */
@@ -31,16 +31,26 @@ const SYSTEM = "You describe the text that was added to a short video in the edi
 /** The call and the model it asks, together, as a look takes them: `lookAtTypography({ ...deps, ...REAL_LOOK }, ...)`. */
 export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames) => askAboutStills(prompt, frames), model: LOOK_MODEL };
 
-export const askAboutStills: LookDeps["ask"] = (prompt, frames) => askOnce(prompt, frames);
+/**
+ * Sent exactly once, whatever comes back. Two things would otherwise send it again: the SDK's own retries (turned
+ * off here), and the shared client's second, larger, streamed call when an answer stops at max_tokens
+ * (lib/anthropic.ts retryOnMaxTokens; not used here: createOnce). The estimate a look is checked against counts
+ * one call with an answer of at most LOOK.maxOutputTokens, so one call is all that may be made. An answer that is
+ * cut off is handed back as no answer (answerFrom), and the try is a failed one, paid for.
+ */
+export const askAboutStills: LookDeps["ask"] = (prompt, frames) => askOnce(prompt, frames, { maxRetries: 0 });
 
 /**
- * The same call for a job that has only so long: stopped after `timeoutMs`, and sent once (the client's own second
- * and third tries would each take as long again). A call that is stopped throws, which a look writes as a failed
- * try at no known cost.
+ * The same call for a job that has only so long: stopped after `timeoutMs`, headers and body both (the SDK's own
+ * timer stops at the response's headers, so the call is also given a signal that ends it). A call that is stopped
+ * throws, which a look writes as a failed try. What such a call cost is not known: it may still be billed.
  */
-export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames) => askOnce(prompt, frames, { timeout: Math.max(1_000, Math.round(timeoutMs)), maxRetries: 0 });
+export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames) => {
+  const ms = Math.max(1_000, Math.round(timeoutMs));
+  return askOnce(prompt, frames, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) });
+};
 
-async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], options?: { timeout: number; maxRetries: number }): ReturnType<LookDeps["ask"]> {
+async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], options: { timeout?: number; maxRetries: 0; signal?: AbortSignal }): ReturnType<LookDeps["ask"]> {
   const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
   const body = {
     model: LOOK_MODEL, max_tokens: LOOK.maxOutputTokens, system: SYSTEM,
@@ -48,7 +58,7 @@ async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], o
     messages: [{ role: "user", content: [...images, { type: "text", text: prompt }] }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
-  const res = options ? await anthropic.messages.create(body, options) : await anthropic.messages.create(body);
+  const res = await createOnce(body, options);
   const m = res as { model?: string; usage?: { input_tokens?: number; output_tokens?: number } | null; stop_reason?: string; content: { type: string; text?: string }[] };
   return { answer: answerFrom(m.stop_reason, m.content.find((b) => b.type === "text")?.text), model: m.model ?? LOOK_MODEL, usage: m.usage ?? null };
 }

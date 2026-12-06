@@ -3,8 +3,11 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }) } }, FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
-const { answerFrom, LOOK_MODEL } = await import("./askModel");
+const retrying = vi.fn(async () => { throw new Error("TEST the client that asks again is never used for a look"); });
+const once = vi.fn();
+vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: retrying, stream: retrying } }, createOnce: (...a: unknown[]) => once(...a), FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
+const { answerFrom, LOOK_MODEL, askAboutStills, askAboutStillsWithin, REAL_LOOK } = await import("./askModel");
+const { LOOK } = await import("./look");
 
 describe("a model's reply", () => {
   it("is one JSON object, with a fence taken off if it came in one", () => {
@@ -20,5 +23,40 @@ describe("a model's reply", () => {
 
   it("is asked of the faster model unless a setting says otherwise", () => {
     expect(LOOK_MODEL).toBe("claude-sonnet-5-5");
+  });
+});
+
+describe("the call itself, with a stand-in for the client", () => {
+  const frames = [{ atSec: 0.2, media_type: "image/jpeg" as const, data: "VEVTVA==" }, { atSec: 2, media_type: "image/jpeg" as const, data: "VEVTVA==" }];
+  const cutOff = { model: "claude-sonnet-5-5", stop_reason: "max_tokens", usage: { input_tokens: 3000, output_tokens: 3000 }, content: [{ type: "text", text: '{"hasText": true, "elements": [' }] };
+
+  it("is sent exactly once, even when the answer is cut off: never through the client that asks again with more room", async () => {
+    for (const ask of [askAboutStills, askAboutStillsWithin(60_000), REAL_LOOK.ask]) {
+      once.mockReset();
+      once.mockResolvedValue(cutOff);
+      const said = await ask("TEST prompt", frames);
+      // The cut-off answer is no answer, and the usage is that one call's.
+      expect(said).toEqual({ answer: null, model: "claude-sonnet-5-5", usage: { input_tokens: 3000, output_tokens: 3000 } });
+      expect(once).toHaveBeenCalledTimes(1);
+      const [body, options] = once.mock.calls[0] as [{ max_tokens: number; stream?: boolean; messages: { content: { type: string }[] }[] }, { maxRetries: number }];
+      expect([body.max_tokens, body.stream, body.messages[0].content.map((c) => c.type), options.maxRetries]).toEqual([LOOK.maxOutputTokens, undefined, ["image", "image", "text"], 0]);
+    }
+    expect(retrying).not.toHaveBeenCalled();
+  });
+
+  it("for a job, is given a time limit that ends the whole call, not only the wait for its first bytes", async () => {
+    once.mockReset();
+    once.mockResolvedValue({ ...cutOff, stop_reason: "end_turn", content: [{ type: "text", text: '{"hasText": false, "elements": []}' }] });
+    await askAboutStillsWithin(42_000)("TEST prompt", frames);
+    await askAboutStillsWithin(10)("TEST prompt", frames);
+    const options = once.mock.calls.map((c) => c[1] as { timeout: number; maxRetries: number; signal: AbortSignal });
+    expect(options.map((o) => [o.timeout, o.maxRetries, o.signal instanceof AbortSignal, o.signal.aborted])).toEqual([[42_000, 0, true, false], [1_000, 0, true, false]]);
+    // The signal ends the call when the time is up.
+    const fired = AbortSignal.timeout(5);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fired.aborted).toBe(true);
+    // A call that is stopped throws, and the caller is told (a look writes that as a failed try).
+    once.mockRejectedValue(new Error("TEST Request timed out."));
+    await expect(askAboutStillsWithin(42_000)("TEST prompt", frames)).rejects.toThrow("TEST Request timed out.");
   });
 });
