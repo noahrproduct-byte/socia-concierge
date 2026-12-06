@@ -20,7 +20,7 @@ import { endOpeningWithShot } from "./cutCheck";
 import { pickEmphasis } from "./emphasis";
 import { editSpeech, paceAsked, speechNote } from "./speech";
 import { gridFromClips } from "./grid";
-import { isLengthNote, lengthAimFor, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
+import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/editingKnowledge/lengthAim";
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
@@ -822,15 +822,10 @@ export async function buildFromBrief(client: Supa, args: {
   const personal = args.knowledge?.personal ?? (await personalStyleFor(() => createServiceClient(), { ownerId, wsId }));
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
-  // The brand's confirmed length for its videos, only where the person said nothing of their own for this one (no
-  // words, no chosen settings) and gave no reference or voiceover (lib/editingKnowledge/lengthAim.ts): what they
-  // ask for a video comes first, and no words of theirs are searched for a length. Null with editing knowledge
-  // off, so nothing changes then.
-  const aim = lengthAimFor(knowledge, { ownWords: Boolean(said?.trim()), reference: Boolean(reference), voiceover: Boolean(args.voiceover) });
-  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked, aim);
+  const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
-  const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), aim ? aim.min : briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
+  const filled = fillCut(edl.segments, usable.map((r) => ({ id: r.id, position: r.position, durationSec: r.duration_s ?? 0, moments: r.card?.moments ?? [] })), briefFloorSec(footageSec), { maxSec: edl.targetSec.max, skip: new Set(takes.repeats.keys()) });
   if (filled.added.length) edl.notes.push(`SOCIA added ${filled.added.map((id) => clipLabel(rows.find((r) => r.id === id)?.position ?? 0)).join(", ")} so every clip you gave is in the cut, as far as the length allows.`);
   const takeLine = takesNote(takes);
   if (takeLine) edl.notes.push(takeLine);
@@ -854,9 +849,6 @@ export async function buildFromBrief(client: Supa, args: {
   const themed = withDefaultTheme(edl, forEdl, preset?.style ?? (reference ? edl.style : null));
   const mine = personalized(themed, lookKept ? null : knowledge, forEdl);
   Object.assign(edl, asNewCut(mine, { brief: asked }));
-  // What the cut runs against the brand's confirmed length, said once and last: after the fill, the joins, the theme
-  // and the new cut's own clean-up, each of which can change how long it runs.
-  if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   const guide = guideFromEdl(edl, forEdl);
@@ -1076,8 +1068,10 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
-  // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts): nothing was asked for this one.
-  const aim = lengthAimFor(knowledge, { ownWords: false, reference: false, voiceover: false });
+  // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
+  // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from
+  // a brief (buildFromBrief) is never held to it, whoever wrote the brief. Null with editing knowledge off.
+  const aim = lengthAimOf(knowledge?.pkg);
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick, undefined, false, null, aim);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
   const takeLine = takesNote(takes);
@@ -1087,7 +1081,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const themed = withDefaultTheme(edl, forEdl);
   const mine = personalized(themed, knowledge, forEdl);
   Object.assign(edl, asNewCut(mine));
-  // What the cut runs against the brand's confirmed length, said once and last (see buildFromBrief).
+  // What the cut runs against the brand's confirmed length, said once and last: after the joins, the theme and the
+  // new cut's own clean-up, each of which can change how long it runs.
   if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;

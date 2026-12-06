@@ -12,45 +12,42 @@
 // aimed at it: the model read it as a line of guidance and the editor then
 // shaped the cut by rules of its own.
 //
-// What the editor now does with it (lib/studioClips/server.ts):
-//   - the cut's target length is the range, in place of the model's own and of
-//     the usual length for its kind of video, so a cut that runs longer than
-//     the top of the range is trimmed to it (lib/studioClips/edl.ts
-//     trimToMax: shots are shortened from the end, never the opening one, and
-//     none below the shortest a shot may be);
-//   - on a cut made from a brief, a cut shorter than the bottom of the range
-//     has more of the person's footage added toward it
-//     (lib/studioClips/reference.ts fillCut, with the bottom of the range as
-//     its floor in place of the usual one). The fill does not always reach it:
-//     it adds each clip's best moment and runs shots on a little, and a later
-//     check can take a repeated moment out again.
-// The steps after that still run (joins, speech, the check of the cut), and
-// they can let a sentence finish or tighten a pause, so the cut can end a
-// little outside the range. What it really runs is said on the cut, with the
-// range, in one note written after the last step (lengthNote): the two numbers
-// and nothing else, because no reason for a difference holds for every cut.
+// What the editor now does with it, and where (lib/studioClips/server.ts
+// buildOpportunity): on a post SOCIA suggests from the brand's footage, the
+// cut's target length is the range, in place of the model's own and of the
+// usual length for its kind of video, so a cut that runs longer than the top
+// of the range is trimmed toward it (lib/studioClips/edl.ts trimToMax: shots
+// are shortened from the end, never the opening one, and none below the
+// shortest a shot may be). The steps after that still run (joins, speech, the
+// check of the cut) and can change its length, so the cut can end outside the
+// range. What it really runs is said on the cut, with the range, in one note
+// written after the last step (lengthNote): the two numbers and nothing else,
+// because no reason for a difference holds for every cut.
 //
-// When it does NOT apply, and the cut is made exactly as before:
-//   - the person said anything of their own for this video: words they wrote,
-//     or settings they chose. What a person asks for a video beats a stored
-//     preference, and whether their words speak of its length cannot be told
-//     without guessing at them ("a one minute video", "make it short", "a
-//     quick teaser" name no number a reader of digits would find). A first
-//     version read only digits of seconds, and a review showed the stored
-//     range then overriding all three. So nothing is read: with any words or
-//     chosen settings of the person's, the stored length stays what it was
-//     before this file, guidance for the editing model, which reads both.
-//     It applies to the posts SOCIA suggests from the footage, and to a brief
-//     SOCIA wrote with nothing typed or chosen by the person;
-//   - they gave a reference video or a voiceover: the length is the
-//     reference's or the voiceover's;
-//   - the profile is not confirmed, the preference is not confirmed, or it was
-//     decided by a rejection;
-//   - the range is not one a cut can be held to (see usable);
-//   - a cut that is made again from an existing one (regenerateBuild), which
-//     reads no knowledge at all today.
-// It is not skipped for a look the person chose (a ready-made style): a look is
-// not a length.
+// Only there. A suggested post is the one cut for which nobody asked anything,
+// so there is no request the stored length could override. It is NOT held on:
+//   - any cut made from a brief (buildFromBrief), whoever wrote the brief.
+//     What a person asks for a video beats a stored preference, and whether a
+//     brief speaks of the video's length cannot be told without guessing at
+//     its words ("a one minute video", "make it short", "a quick teaser").
+//     Two narrower rules were tried and both were shown to override a
+//     request: reading digits of seconds only (a review reproduced the stored
+//     range overriding all three of those), and holding it where the person
+//     typed and chose nothing (a brief SOCIA writes on another screen, from
+//     Ask SOCIA or a planned post, arrives with nothing typed and still
+//     carries what the person asked for there). On a brief cut the stored
+//     length stays what it was before this file: guidance for the editing
+//     model, which reads it beside the brief;
+//   - a cut made again from an existing one (regenerateBuild), which reads no
+//     knowledge at all today;
+//   - a profile or a preference that is not confirmed, or one decided by a
+//     rejection;
+//   - a range that is not one a cut can be held to (see usable).
+// A shorter cut is not lengthened: a suggested post has no fill step.
+//
+// It never adds a model call: whether the model is asked again for a very
+// short cut is decided from the cut as it would be shaped with no range
+// (lib/studioClips/server.ts edlWithFloor).
 
 import { STYLE_LENGTH_NOTE } from "@/lib/studioClips/edl";
 import { decidedByRejection } from "./conflicts";
@@ -83,16 +80,6 @@ export function lengthAimOf(pkg: Pick<EditingContextPackage, "decisions"> | null
   if (!d || decidedByRejection(d) || !APPLIED_RANKS.includes(d.winner.rank) || d.winner.provenance.confidence !== "confirmed") return null;
   const range = usable(d.winner.value);
   return range ? { ...range, provenance: d.winner.provenance } : null;
-}
-
-/**
- * The length this cut is held to, or null when it is made as before. `ownWords`: whether the person said anything
- * of their own for this video, in words or in settings they chose (lib/studioClips/briefParts.ts settingsOf);
- * `reference` and `voiceover`: whether they gave one. Any of the three and the stored length is not held.
- */
-export function lengthAimFor(knowledge: { pkg: Pick<EditingContextPackage, "decisions"> } | null | undefined, cut: { ownWords: boolean; reference: boolean; voiceover: boolean }): LengthAim | null {
-  if (!knowledge || cut.ownWords || cut.reference || cut.voiceover) return null;
-  return lengthAimOf(knowledge.pkg);
 }
 
 /** Whether a note on a cut is this file's (the pattern lives with the cut's other notes, lib/studioClips/edl.ts, which drops it when a cut is saved after an edit). */
