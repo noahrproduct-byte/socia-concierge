@@ -73,7 +73,7 @@ describe("every path the profile can hold, at its level, against what a cut does
   const paths = schemaPaths();
 
   it("the level is read from the path's mark, the mark from the decision system", () => {
-    expect(paths.length).toBe(84);
+    expect(paths.length).toBe(93);
     for (const path of paths) {
       const m = supportOfPath(path);
       const level = pathLevel(path, "stated").level;
@@ -87,10 +87,10 @@ describe("every path the profile can hold, at its level, against what a cut does
     }
     const at = (l: Level) => paths.filter((p) => pathLevel(p, "stated").level === l);
     // Quoted in docs/editing-knowledge/PERSONAL-DNA.md; the document changes with them.
-    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 5, 68, 7]);
+    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 5, 68, 16]);
     expect(at("applied")).toEqual(["typography.font", "typography.background", "typography.shadow", "captions.style"]);
     expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background", "pacing.durationSec"]);
-    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated"]);
+    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "captions.seen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
   });
 
   it("applied and partly: a rule changes the cut from the preference; guidance: the model is given it and no rule sets it; saved: nothing wins, nothing is set, and its value is not given to the model", async () => {

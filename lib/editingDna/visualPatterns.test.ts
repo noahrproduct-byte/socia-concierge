@@ -283,7 +283,7 @@ describe("which videos are counted", () => {
 });
 
 describe("what a pattern never is", () => {
-  it("it never speaks of movement or suggests a preference, says where the counts come from, and reads in plain words", () => {
+  it("it never speaks of movement or claims to change a cut, says where the counts come from, and reads in plain words", () => {
     const p = visualPatternsFrom([0, 1, 2, 3].map((n) => video(n, { composition: comp(...same(3, { framing: n ? "wide" : "close_up" })), techniques: tech(...same(3, { layout: "picture_in_picture", background: "solid_color" })), color: col({ grade: "cool_teal" }) })));
     expect(JSON.stringify(p)).not.toMatch(/recommend|should|—|–/i);
     for (const x of p.patterns) {
@@ -295,7 +295,8 @@ describe("what a pattern never is", () => {
     expect(find(p, "background", "techniques")?.says).toBe("Editing techniques: what is behind the subject is a solid colour in 4 of 4 videos.");
     expect(find(p, "grade", "color")?.says).toBe("Colour: the colour grade is a cool teal look in 4 of 4 videos.");
     expect(p.notes.at(-1)).toBe(VISUAL_NOTES.basis);
-    expect(VISUAL_NOTES.basis).toContain("nothing here suggests a preference or changes a cut");
+    expect(VISUAL_NOTES.basis).toContain("Stills show nothing of cuts, transitions, speed or movement, and nothing here changes a cut.");
+    expect(VISUAL_NOTES.basis).not.toMatch(/suggests? a preference/);
     for (const n of Object.values(VISUAL_NOTES).map((v) => (typeof v === "function" ? (v as (...a: unknown[]) => string)("composition", 2, 3, 4) : v))) expect(n).not.toMatch(/—|–|_/);
     expect([visualValueWords(MORE_THAN_ONE), visualValueWords("#ffd400"), visualValueWords("extreme_close_up")]).toEqual(["more than one value", "#FFD400", "extreme close up"]);
     expect([...COMPOSITION_PROPERTIES, ...TECHNIQUES_PROPERTIES, ...COLOR_PROPERTIES].map((x) => x.key)).not.toContain("transition");
