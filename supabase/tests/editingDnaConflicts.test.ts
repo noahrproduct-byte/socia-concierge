@@ -16,7 +16,7 @@ import { knowledgeForCut } from "@/lib/editingKnowledge/cut";
 import { storeDeps } from "@/lib/editingKnowledge/retrieve";
 import { createPreference, getPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
-import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, REPLACED_BY_FOUND, REPLACED_BY_OWN, addRange, customizeOver, decidePattern, keepMine, resetPreference, adoptDiscovered } from "@/lib/editingDna/decisions";
+import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, REPLACED_BY_FOUND, REPLACED_BY_OWN, addRange, changeRange, customizeOver, decidePattern, keepMine, resetPreference, adoptDiscovered } from "@/lib/editingDna/decisions";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
 import { DECISION_BUSY, SET_ASIDE_GONE, clearConfirmation, confirmProfile, ensureProfile, getProfile, listKept, listSetAside, listVideos, recordKept, releaseDecisionLock, saveVideo, setVideoExcluded, takeDecisionLock } from "@/lib/editingDna/store";
@@ -27,7 +27,7 @@ let db: Db;
 let svc: any;
 const NOW = new Date("2026-12-05T18:00:00.000Z");
 const O = U.B;
-const W = { KEEP: "dddddddd-1111-4000-8000-0000000000a1", USE: "dddddddd-1111-4000-8000-0000000000a2", OWN: "dddddddd-1111-4000-8000-0000000000a3", ELSE: "dddddddd-1111-4000-8000-0000000000a4", BACK: "dddddddd-1111-4000-8000-0000000000b1", SHOWN: "dddddddd-1111-4000-8000-0000000000b2" };
+const W = { KEEP: "dddddddd-1111-4000-8000-0000000000a1", USE: "dddddddd-1111-4000-8000-0000000000a2", OWN: "dddddddd-1111-4000-8000-0000000000a3", ELSE: "dddddddd-1111-4000-8000-0000000000a4", BACK: "dddddddd-1111-4000-8000-0000000000b1", SHOWN: "dddddddd-1111-4000-8000-0000000000b2", VER: "dddddddd-1111-4000-8000-0000000000b3" };
 const brand = (ws: string, owner: string = O, viewer: string | undefined = owner): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: viewer });
 let n = 0;
 /** A video of the brand's own, read whole: `secs` long with a cut every `every` seconds. */
@@ -526,5 +526,19 @@ describe("the consolidated review's two findings", () => {
     expect((await finding(b)).found).toEqual(shown.found);
     const used = await made(await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, shown));
     expect(used.value).toEqual(LENGTH);
+  });
+
+  it("the version the screen is given is the preference's own, so a preference changed after the screen was drawn is not replaced on an old approval", async () => {
+    const b = brand(W.VER);
+    const mine = await made(await addRange(b, { path: "pacing.durationSec", min: 50, max: 70 }, NOW));
+    const drawn = await finding(b);
+    const shown = { found: drawn.found, version: drawn.own!.version };
+    // Someone changes the preference's numbers on the page (the same row, a new version) before the click arrives.
+    const changed = await made(await changeRange(b, mine.id, { min: 55, max: 75 }, NOW));
+    const after = await finding(b);
+    expect([changed.id, changed.version > mine.version, after.own!.id, after.own!.version]).toEqual([mine.id, true, mine.id, changed.version]);
+    expect(await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, shown)).toEqual({ ok: false, code: "invalid", error: CONFLICT_NOTES.moved });
+    // With what is on screen now, it goes through.
+    await made(await adoptDiscovered(b, "pacing.durationSec", mine.id, NOW, { found: after.found, version: after.own!.version }));
   });
 });
