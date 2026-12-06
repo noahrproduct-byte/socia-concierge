@@ -10,6 +10,8 @@ import { INTRO_COOKIE, introDue } from "@/lib/intro";
 import { cookies } from "next/headers";
 import IntroGate from "@/components/intro/IntroGate";
 import RefCapture from "@/components/referrals/RefCapture";
+import { CLOSED_OUT_PATH } from "@/lib/signups";
+import { closedOut } from "@/lib/signupsServer";
 
 // Every signed-in section shares this shell. As a layout it stays mounted
 // while the person moves between sections: the sidebar and top bar are not
@@ -22,6 +24,8 @@ import RefCapture from "@/components/referrals/RefCapture";
 // (here or /onboarding).
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, user } = await getViewer();
+  // Sign-ups are closed: an account made since, that no team invited, is turned away.
+  if (user && (await closedOut(user))) redirect(CLOSED_OUT_PATH);
   if (user) {
     const ctx = await resolveContext(supabase, user.id);
     if (ctx.isOwner) {

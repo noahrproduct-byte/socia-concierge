@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { CLOSED_OUT_PATH } from "@/lib/signups";
+import { closedOut } from "@/lib/signupsServer";
 import { launchDates } from "@/lib/platformLaunch";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveConnection } from "@/lib/instagramSync";
@@ -35,6 +37,8 @@ export default async function OnboardingPage({
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  // Sign-ups are closed: an account made since, that no team invited, is turned away.
+  if (await closedOut(user)) redirect(CLOSED_OUT_PATH);
 
   const { ig, fb, yt, tt, billing, session_id } = await searchParams;
   const igConn = (await getActiveConnection(supabase, user.id, "username")) as {

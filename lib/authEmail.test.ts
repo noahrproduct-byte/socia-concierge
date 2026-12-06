@@ -33,6 +33,9 @@ describe("email confirmation", () => {
     expect(confirmNext("/settings#plan", o, "email")).toBe("/settings#plan");
     expect(confirmNext("https://sociaos.com/oauth/consent?x=1", o, "email")).toBe("/oauth/consent?x=1");
     expect(confirmNext("https://sociaos.com/auth/callback", o, "email")).toBe("/dashboard");
+    expect(confirmNext("https://sociaos.com/auth/callback?next=%2Finvite%2Fabc", o, "email")).toBe("/invite/abc");
+    expect(confirmNext("https://sociaos.com/auth/callback?next=https%3A%2F%2Fevil.example", o, "email")).toBe("/dashboard");
+    expect(confirmNext("https://sociaos.com/auth/callback?next=%2Fauth%2Fclosed", o, "email")).toBe("/dashboard");
     expect(confirmNext("https://evil.example/steal", o, "email")).toBe("/dashboard");
     expect(confirmNext("//evil.example", o, "email")).toBe("/dashboard");
     expect(confirmNext("https://sociaos.com.evil.example/x", o, "email")).toBe("/dashboard");

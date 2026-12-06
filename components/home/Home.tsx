@@ -19,6 +19,7 @@ import Transform from "./Transform";
 import Evidence from "./Evidence";
 import { LaunchCountdown, LaunchWas } from "@/components/pricing/Launch";
 import "./home.css";
+import { START_HREF, START_LABEL } from "@/lib/signups";
 
 // The public homepage. Every screen shown is an HTML example of a real SOCIA
 // screen, labelled "Example"; every number on them is illustrative and says
@@ -89,8 +90,8 @@ function PendingPlatform({ platform }: { platform: OfflinePlatform }) {
 }
 
 export default function Home({ signedIn, intro = false, yearly = false }: { signedIn: boolean; intro?: boolean; /** Yearly plans are on sale (lib/yearly.ts). */ yearly?: boolean }) {
-  const startHref = signedIn ? "/dashboard" : "/signup";
-  const startLabel = signedIn ? "Open your dashboard" : "Get started free";
+  const startHref = signedIn ? "/dashboard" : START_HREF;
+  const startLabel = signedIn ? "Open your dashboard" : START_LABEL;
 
   return (
     <div className="hm">

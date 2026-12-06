@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { START_HREF, START_LABEL } from "@/lib/signups";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import BrandMark from "@/components/BrandMark";
@@ -43,8 +44,8 @@ export default function HomeNav({ signedIn, current = "/" }: { signedIn: boolean
                 <Link href="/login" className="hm-btn hm-btn--ghost hm-btn--sm">
                   Log in
                 </Link>
-                <Link href="/signup" className="hm-btn hm-btn--primary hm-btn--sm">
-                  Get started free
+                <Link href={START_HREF} className="hm-btn hm-btn--primary hm-btn--sm">
+                  {START_LABEL}
                 </Link>
               </>
             )}
