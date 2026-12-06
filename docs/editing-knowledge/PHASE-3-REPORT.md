@@ -164,8 +164,8 @@ no text on screen is read, and music and voice are not told apart from other sou
 | --- | --- | --- |
 | Length; cuts a minute; average shot; first shot; pace of each third; how even the cutting is | Built, partly verified | Eight measures. Cuts are "where the picture changes sharply": a fast pan or a flash can read as a cut. Not checked against real Reels |
 | Silence share | Built, partly verified | Stored per video. No pattern is made from it yet |
-| Typography (section 9) | Not built | The profile can hold it; nothing recognises it |
-| Captions (10) | Not built | |
+| Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called. A study can take the look, only on a server where `EDITING_DNA_LOOK` is 1, which none is; nothing reads what was seen (`PERSONAL-DNA.md`, "Looking at a video's frames") |
+| Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised: no burst of frames is taken, and nothing a model says about movement is kept |
 | Composition, framing (12) | Not built | |
 | Transitions and effects (13) | Not built | A cut's kind (hard cut, fade) is not told apart |
 | Music, voice, sound effects (14) | Partly built (parts 12a and 12b, both merged) | How loud the sound is, measured per video, with a pattern across the brand's videos. Whether there is music or a voice is not measured |
@@ -328,7 +328,12 @@ applied. The wider list of what the editor lacks, including Noah's ten, is in
 
 ## 22 and 23. Costs and credits
 
-No model is called anywhere in Phase 3's code, so the analysis has no AI cost. Reading a file costs server time
+No model is called by anything that runs in Phase 3's code, so the analysis has no AI cost. (Part 14 adds the
+code for one model call, to read the text on screen in a video's stills. One thing can call it: a study's look,
+and only on a server where `EDITING_DNA_LOOK` is 1, which none is; it has never been run. Its cost is worked
+out before any call: at most about $0.06 for one video at 12 frames on the faster model, about $0.07 at the
+ceiling of 16 frames, at most about $4.25 for a
+study of 60 videos at 16 frames each, double that on the larger model. No customer allowance or credit is counted for it.) Reading a file costs server time
 and the bytes fetched, which each video and each run record; no real figure exists because no real run has been
 made. A start and every pick-up also load the connected Instagram account through the existing sync, which
 re-reads the account from Instagram and rewrites what SOCIA holds when that is stale: calls to Instagram's API

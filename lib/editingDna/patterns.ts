@@ -196,7 +196,8 @@ export type BrandPatterns = {
 
 const median = (sorted: number[]): number => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
 
-function confidenceOf(of: number, share: number): PatternConfidence {
+/** The confidence word for `of` videos with a value of which `share` agree (PATTERN_RULE). Shared with ./textPatterns.ts, so there is one rule. */
+export function confidenceOf(of: number, share: number): PatternConfidence {
   if (share < PATTERN_RULE.usualShare) return "low";
   if (of >= PATTERN_RULE.high.videos && share >= PATTERN_RULE.high.share) return "high";
   return of >= PATTERN_RULE.medium.videos ? "medium" : "low";

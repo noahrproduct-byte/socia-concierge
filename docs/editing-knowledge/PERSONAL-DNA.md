@@ -1602,6 +1602,251 @@ preference's own history (the preference is not touched); it is one row that is 
 removed with the preference. A kind's own finding cannot be answered at all yet, so it has no three-way choice
 either. Not verified: no action has been seen to succeed in a browser; the block was looked at from a fixture.
 
+## Looking at a video's frames: the text on screen (part 14, built and not switched on)
+
+Noah, 2026-12-05: "Proceed with model-based typography and caption recognition before completing pacing
+integration"; "Do not simply select a fixed number of evenly spaced frames for every video"; "The same authorized
+video should not require repeated paid analysis simply because multiple SOCIA features need to understand it.
+Separate reusable video observations from private brand-specific preferences and recommendations"; "Estimate the
+cost of model-based analysis before paid execution"; "Do not claim to recognize exact fonts, animations or timing
+when the available evidence does not support that conclusion."
+
+**State.** Every piece below is written and tested with made-up frames and made-up model answers (and, for
+taking stills, the real ffmpeg on a small file made by the test). **No model has been called and nothing has been
+paid for.** One thing can call these pieces: a study, and only on a server where `EDITING_DNA_LOOK` is set to 1,
+which it is on none (see "A study that looks" below). The SQL file has not been run anywhere.
+What a real answer looks like on a real video is not known.
+
+**One store of what was seen** (`supabase/video-observations.sql`, `lib/videoObservations/store.ts`, `keys.ts`).
+A row says what a model saw in one video, for one kind of observation at one version of its shape, with the
+frames it rests on, the model, and what the calls really cost. Nothing SOCIA concluded about a brand is in it:
+no preference, no pattern, no advice. For typography it holds how the text is styled and none of the words on
+screen (they can name a brand or a person, and the style does not need them): every value kept is one of a fixed
+list, a colour, a number, or the name of one of the editor's own fonts. (The second review found a typeface
+"name" kept as the model wrote it, which let any words through; see below.) Which video a row is about:
+
+- `ig:<short code>`, a public Instagram post: one row for everyone who meets it;
+- `file:<customer>:<fingerprint>`, a file a customer gave SOCIA: shared by that customer's own brands and
+  features and by nobody else. The fingerprint samples a large file and is not a full hash
+  (`fingerprint.ts`), so two customers' files are never treated as one file, and a row made from one customer's
+  file is never read for another's.
+
+A row is claimed before the paid call (an insert that only one of two requests keeps), so the same video is not
+paid for twice. A failed or abandoned try is tried again after a wait, three times in all at most. A try that
+was taken over cannot write over its successor. What every try cost is kept, including a try that was
+abandoned, taken over and then came back late: its result is dropped and its cost is added, by the one
+function that closes a try (`socia_video_observation_close`, which holds the row locked while it works), so two
+tries closing at once both count. Each try is counted once: the row keeps the numbers of the tries already
+counted, so a try closed a second time adds nothing, whenever the second close arrives. Something that is not
+an observation is written as a failed try with its cost. (The first review of this part found a late try's cost
+dropped while this section said every try's was kept. The second found a try that failed, was succeeded and was
+then closed again counted twice, and a try handed something that is not an observation left with no cost.) One
+cost reaches no row, and the caller is told: a try that closes after its row has gone (a customer's file that
+left their profiles while it was being looked at). A customer's file that is no
+longer in any of their editing profiles takes its row with it (a trigger on `editing_dna_videos`, on a video
+being removed and on a video's row coming to hold another file); a public
+post's row stays. No signed-in or signed-out session can read or write the table. An audit of what SOCIA already
+does with video (2026-12-05) found one such store already, `reel_watches` for the trending watch; it and the
+niche scan are not moved onto this one here, and still pay separately for a Reel they both meet.
+
+**Which frames** (`framePlan.ts`). Chosen from what the reader already measured in the video, not evenly spaced:
+the opening; a later moment of a first shot long enough to hold a line (never later than a long shot's first
+extra frame would be); each shot a little after its cut (so a
+dissolve has settled); extra frames inside a long shot, where framing or text can change without a cut; a frame
+just after each place on-screen text was measured to change, when a caller has measured that; the start of the
+last shot and the ending. Two videos of the same length get different frames at different moments. The limits
+can be set (most and fewest frames, the gaps, what counts as a long shot) inside hard ends. Past the ceiling
+(16 by default) the least informative kind of moment goes first: the extra looks into long shots, then the start
+of the last shot, then the later moment of the first shot, then shots; a measured change of text, the ending and
+the opening are kept longest. Within a kind, the one that leaves the smallest hole is taken out, one at a time,
+so what is kept stays spread through the whole video (the first version dropped everything from the end, and a
+90 second video with a cut a second kept only its first 16 seconds; the second review found the loosest limits
+on a ten hour video took about nine seconds to plan, and the same plan is now found at once). What was left out is counted and said. Where cuts were not measured, or only over the start, frames are spread
+through the rest and the plan says so. Of the seven things Noah listed, "different caption treatments" and
+"important visual moments" cannot be known before a frame has been looked at; the plan claims neither. **Not
+built: the pass that finds where on-screen text changes.** Without it the plan says text that appears inside a
+shot can be missed.
+
+**Taking the stills** (`lib/videoObservations/stills.ts`). One short run of the shipped ffmpeg for each chosen
+moment, from the picture the measurements are of (a file can hold more than one), in the video's own shape and
+as large as fits inside 720 by 1280 pixels (so a taller video gives a narrower still, and no still counts for
+more than the size the cost is estimated at), each with its own time limit and one limit for all of them together. A still that could
+not be taken is left out. Stills live in memory until the model has been asked and are not stored.
+
+**The cost, before any call** (`cost.ts`). An image is counted by the rule in Anthropic's vision documentation
+(read 2026-12-05: one token for each 28 by 28 patch), at the app's own prices (`lib/aiSpend.ts`). A 720 by 1280
+still is 1,196 tokens. With the look's own settings (`LOOK` in `look.ts`: about 1,200 tokens of words sent, and an
+answer of at most 3,000 tokens, all of which the estimate counts), one video at 12 frames is at most about $0.06
+on the faster model (about $0.07 at the ceiling of 16 frames, which is the most one video can come to), and a whole study of 60 videos at the ceiling of 16 frames is at most about $4.25; double
+that on the larger model. A real answer is likely shorter than its ceiling, so a real bill is likely lower. The size limits for larger
+images were read from a summary of that page, not its own words, and are marked so in the code; a still SOCIA
+sends is never larger than 720 by 1280, which is under them. (The second review found a video taller than 9:16
+gave a larger still than the estimate counted; stills are now fit inside that size.) An estimate, never a bill: the cost written on a row is read from the call's own usage.
+
+**What is asked, and what of the answer is kept** (`typography.ts`). For each distinct treatment of text added in
+the edit: its role (caption, headline, supporting text, label, call to action, end card), the frames it is in,
+the face (category, width, and a name only if the model is sure), weight, size against the
+frame, case, colour, alignment, position, line spacing, shadow, outline, background, how key words are made to
+stand out, how many words are on screen together, how it comes on, and how sure the model is; and the roles in
+order of prominence. Rules the code holds, whatever the model says:
+
+- every property may be "cannot tell", and stays that: it is never turned into a default;
+- a frame that was not sent is not evidence, and a thing seen only in such frames is dropped;
+- **how text comes on screen is never kept, whatever the model says.** The frame plan takes single stills and
+  no burst of frames, and two stills, however close, cannot tell one kind of movement from another, or from a
+  cut between them. So caption timing and animation, which Noah asked for "where sufficient temporal evidence
+  exists", are not recognised by this version: there is no such evidence. The field stays in the shape, always
+  "cannot tell", and the model is told to answer that. Taking bursts on purpose, and judging movement from
+  them, is not built. (Before the second review a claim was kept where two of its frames were within half a
+  second, which a plan can produce: a cut every half second, or a text change just after a cut. The reviewer got
+  "typewriter" kept from two such stills.);
+- a typeface's name is kept only from a reading the model marked as high confidence, and only when it is the
+  name of one of the editor's own fonts, written as the editor writes it. Any other name is dropped and
+  counted in the observation's notes: a free name is free text, and the reviewer got "Joe's Pizza Grand
+  Opening" kept as one. The face's category, width and weight are kept either way, and they are what the
+  matcher works from;
+- when text was on screen is worked out from the frames' own times and means "seen in the frames from ... to
+  ...", not when the text appeared;
+- the closest font the editor has is SOCIA's own matcher's word (`lib/studioClips/fontMatch.ts`), worked out
+  when it is read, and says itself whether it is exact or an approximation. Where nothing was seen of the
+  face, nothing is offered as closest: the matcher's fallback is the editor's default, which says nothing about
+  the video;
+- an answer that is not in the shape asked for keeps nothing, is written as a failed try (paid for all the
+  same), and can be tried again.
+
+The observation says what was seen in one video. It draws no conclusion about a brand's style.
+
+**One look** (`look.ts`): choose the frames; estimate the cost at the model that will be asked (the call and its
+model are handed to a look together, so the check and the call cannot be about two models) and stop if it is over
+the caller's limit; claim
+the video (already seen: give that back, nobody pays; someone else has it: stop); take the stills; ask; keep
+what was seen with the frames it rests on, the model and the real cost. The model call itself is
+`askModel.ts`: written, never run. It does not count against the customer's monthly allowance or credits
+("Do not introduce new customer credit charges"); the one caller, a study's look, is under the automatic jobs'
+spending guard (below).
+
+**The reader takes the stills** (`readFile.ts`, `ReadDeps.stills`). SOCIA holds a video's file only while it
+reads it, so that pass is the one moment a still can be taken. A caller may hand the reader a function that,
+given what was just measured and the file's fingerprint, answers with the moments to take stills at; the reader
+takes them last, from the picture it measured, and hands them back on the reading (in memory only: what the
+store keeps of a reading has no place for them). **A read with stills can take no longer than a read without:**
+stills get only what is left of the read's own time limit (`READ_MAX_MS`, 195 seconds, unchanged, and less for a
+caller with tighter limits), the choice of moments is waited for 3 seconds at most, and a read that used its
+time takes none. Not asked, the reader does what it did before.
+
+**A study that looks** (`studyLook.ts`, through `run.ts` and `runJob.ts`). **Off:** it exists only on a server
+where `EDITING_DNA_LOOK` is exactly `1`, and no server has that setting. With it off the product's own run asks
+the reader for no still and has no path to the model call. With it on, and only inside a study (which runs only
+for an account on the editing knowledge list), each video is looked at once, right after its reading is kept,
+with the stills the reader took. What holds a look back, each checked before anything is paid:
+
+- the setting, asked again for every video;
+- the video has no key (no customer or no fingerprint). A video in a study is keyed as that customer's file,
+  so what was seen is shared by that customer's brands and by nobody else;
+- the video was already looked at, is being looked at, or is waiting out a failed try: then no still is even
+  taken. A store that cannot be read is not taken for "never seen";
+- today's ceiling on what automatic jobs may spend on AI is reached, or cannot be read (`lib/jobBudget.ts`,
+  $15 a day across every automatic job unless `JOB_AI_DAILY_CAP_USD` says otherwise);
+- less than 25 seconds of the job's call is left. The model is waited for 60 seconds at most, or what is left
+  of the call (worked out at the moment it is asked) less 5 seconds for the writes after it; with less than 10
+  seconds to wait, it is not asked at all;
+- the look's own estimate is over the most one video may cost (10 cents), checked when the stills are chosen
+  and again by the look itself.
+
+**The model is asked exactly once for a look.** Two things would otherwise ask again: the SDK's own retries
+(off for this call), and the shared client's rule for every other feature, which asks a second time, streamed
+and with 2.5 times the room, when an answer stops at its token ceiling (`lib/anthropic.ts`). A look does not go
+through that rule (`createOnce`): the estimate it is checked against counts one call with an answer of at most
+3,000 tokens, so one call is all that may be made. An answer that is cut off is no answer, and the try is a
+failed one, paid for. (The first review of this piece found the second call being made: up to about 19 cents a
+video against the 10 cent ceiling, with no time limit on its body.) **Not known:** on the current models the
+model's own thinking shares that 3,000 token ceiling, so how often a real answer is cut off has to be seen on a
+real video before the setting is turned on.
+
+What a look really cost is added to that day's job total and to the run's cost as money spent on vision. It is
+written on the run at once, and again with the run's next heartbeat; a failed write there does not end the
+pick-up. It is not on the run only if the pick-up has lost the run by then or both writes fail, and it is on the
+video's own row and on the day's total either way. It is
+not counted against the customer's allowance or credits. **One cost is not known:** a call that was begun and
+came back with no answer (stopped at its time limit, failed on the way, or failed before it left) may still be
+billed. For such a call
+the look's estimate is added to the day's total, so the ceiling errs on the side of stopping early, and nothing
+is written on the run or the row, which hold only what was measured. A look that fails, throws or runs out of
+time does not stop the file being read, its reading being kept, or the run going on; it is written to the
+server's log. A pick-up that has lost its run while a file was being read pays for no look.
+
+**How far past the day's ceiling the looks can go.** The total is read before a look and added to after it, so
+a look that begins just under the ceiling goes over by what it costs (at most its estimate, under 10 cents).
+The job reads files one after another, so that is one look for each call of the job that is running at once.
+Three further things can leave the day's total too low, none new here: the total is added to by reading it
+and writing it back, so two automatic jobs adding at the same moment can lose one of the two; an add that fails
+is passed over and not tried again (`lib/jobBudget.ts`); and a call of the
+job that the server stops outright loses whatever it had not yet written. A
+video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
+later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
+Nothing reads what was seen yet: no pattern, no screen.
+
+**What the text in a brand's videos has in common** (`textPatterns.ts`, `textPatternsLoad.ts`; part 14e, first
+half). **Built and read by nothing: no route, no screen, no cut.** Across the videos the measured patterns
+count (chosen by the same function, with the same dates) that were also looked at, it counts for each kind of
+text (captions, headlines, supporting text, labels, calls to action, end cards) the videos it was seen in, and
+for each property of it (kind and width of typeface, typeface where it is one of the editor's, weight, size,
+case, colour, alignment, position, line spacing, shadow, outline and its colour, background and its colour, what
+makes key words stand out and in what colour, and for captions the amount of text on screen at once) how many
+videos agree.
+
+What one video says about one kind of text:
+
+- the video is counted by **one treatment** of that kind of text, the one seen in the most frames, and every
+  property is taken from that treatment and no other, so a video is never given a combination no treatment in
+  it has;
+- if the model marked that treatment as low confidence, the video is not counted for any property of that kind
+  of text (it is still counted as a video the kind of text was seen in), and a surer treatment seen in fewer
+  frames does not stand in for it. The same where treatments are level for the most frames and any one of them
+  is marked low confidence;
+- "cannot tell" is not a value. A colour is a value only where the thing it colours has one: an outline's with
+  an outline, a background's with a background, a highlight's only where key words stand out by a colour or a
+  background;
+- two or more treatments level for the most frames: the video has a value only if every one of them tells it;
+  the same is that value, and any difference (two close colours included) is "more than one treatment", which
+  is no single value. Nothing is picked between them. (Before the second review close colours of level
+  treatments were counted as the first of them in order, and that pick could change the count.)
+
+The count, for one property, follows the measured patterns' rule (`patterns.ts` `PATTERN_RULE`, and the same
+function for the confidence word):
+
+- M is the videos that have a value or more than one treatment; fewer than 3 state no pattern;
+- N is the videos that share the most common single value. A video with more than one treatment is in M and
+  never in N, and "more than one" is never the usual value, however many videos have it;
+- for a colour, sharing means being within 32 (of 255) of **each other** on each of red, green and blue: N is
+  the largest group of videos whose colours are all that close to one another, and the colour named is the most
+  common in that group. Colours are never chained (A near B and B near C does not put A with C), and the counts
+  are always given colour by colour, as each video's colour was read. (The first review found a chain folded into one colour:
+  two videos at one grey, one at a middle grey and two at a third were stated as the middle grey "in 5 of 5".)
+- a tie for the most common value is settled by the values' own order (alphabetical). Between colour groups of
+  the same size it is the group with the least red at its lowest, then the least green, then the least blue:
+  an order that says nothing about the colours and only makes the answer the same every time. Two different
+  values cannot both be had by three in five, so a tie is never a usual value;
+  overlapping colour groups can tie, and then the first in that order is named;
+- it is the usual value when at least three in five of M are in N; otherwise there is no usual value and the
+  counts are given as they are.
+
+What it does not say: how text moves or when it appears (nothing of that is kept from a look); anything about a
+video that was not looked at; that a kind of text is absent from a video (the frames are a sample: the count
+says "seen in"). **No pattern here suggests a preference or reaches a cut**, and none is shown anywhere. The
+loader builds every key it asks for from the brand's owner and a file one of the brand's own rows holds, so
+another customer's look at the same file, and a public post's row, are never read for a brand. Anything on a
+row that is not in the shape a look keeps is passed over. When nothing is counted, the note says which it is:
+nothing that counts was looked at, or what was read and looked at was all taken out of the profile (only where
+a row that was read was in fact taken out). The largest colour group is found in time that grows in step with
+the number of videos (a channel has 256 values at most), which a test holds at 2,000 videos. The thresholds are SOCIA's own, were not tuned on a
+real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
+
+**Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
+answers to them (the rest of part 14e); a way to look at a video that was read without a
+look; one paid look at one real video, on Noah's word, to
+see what a real answer is like before anything is built on it.
+
 ## Not built yet
 
 Anything a model describes or interprets, patterns in anything but length, pace, how the picture measures and

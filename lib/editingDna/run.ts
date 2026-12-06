@@ -50,11 +50,11 @@ import type { IgMediaItem } from "@/lib/instagramSync";
 import { readableVideo } from "@/lib/nicheScan/frames";
 import { wasRead } from "./evidence";
 import { MEASURES, PATTERN_NOTES, patternsOf } from "./patterns";
-import { readingInput, type ReadResult } from "./readFile";
+import { readingInput, type FileReading, type ReadDeps, type ReadResult } from "./readFile";
 import { planSample, type SampleSources } from "./samplePlan";
 import { DEFAULT_SAMPLING, type SamplingConfig } from "./sampling";
 import { VIDEO_EXCLUDED, ensureProfile, getProfile, listVideoForStudy, listVideos, requeueVideo, saveReadFailure, saveReading, updateProfileAt } from "./store";
-import { ANALYSIS_STEPS, addCost, freshProgress, totalWithRun, type AnalysisProgress, type AnalysisStep, type Cost, type DnaProfile, type DnaVideo, type ProfileStatus, type StepProgress } from "./types";
+import { ANALYSIS_STEPS, addCost, freshProgress, totalWithRun, type AnalysisProgress, type AnalysisStep, type Cost, type DnaProfile, type DnaVideo, type Measurements, type ProfileStatus, type StepProgress } from "./types";
 
 export const RUN = {
   /** A run not heard from for this long may be taken by another pick-up. A pick-up writes after every file, so this only has to outlast one file. */
@@ -339,9 +339,23 @@ export async function startRun(ctx: BrandCtx, sources: Omit<SampleSources, "exis
   return { ok: true, data: { started: true, profile: queued.data, listed: rows.length, toRead, refused } };
 }
 
+/** What a look at one video's frames came to, for the server's log and the run's cost. Never shown. */
+export type LookOutcome = { status: string; costUsd?: number; note?: string };
+
 export type RunDeps = {
-  /** Reads one file (./readFile.ts readVideoFile). */
-  read: (url: string) => Promise<ReadResult>;
+  /** Reads one file (./readFile.ts readVideoFile). `stills`: the reader's own option of that name, when a look is wanted. */
+  read: (url: string, opts?: { stills?: NonNullable<ReadDeps["stills"]> }) => Promise<ReadResult>;
+  /**
+   * A look at the text on screen in a video's frames (Phase 3, part 14; ./studyLook.ts). Not passed: no still is
+   * taken, no model is asked, and a pick-up is what it was. `choose` is asked while the reader still holds the
+   * file (the one moment a still can be taken) and answers with the moments to take stills at, or none. `see` is
+   * called only for a reading that was kept and has stills. Neither may stop a file from being read or its reading
+   * from being kept: a throw from either is that look's failure and nothing else's.
+   */
+  look?: {
+    choose: (video: DnaVideo, a: { measurements: Measurements; fingerprint: string }) => number[] | Promise<number[]>;
+    see: (video: DnaVideo, reading: FileReading) => Promise<LookOutcome>;
+  };
   /**
    * Where a video's file can be fetched from now; null when there is none SOCIA may read. The whole look-up is null
    * when it could not be loaded at all this time (the brand's media could not be read): the pick-up is still counted
@@ -435,7 +449,8 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
       if (!saved.ok && !notWanted(saved)) return saved;
     } else {
       let r: ReadResult;
-      try { r = await deps.read(url); } catch { r = { ok: false, reason: "read_failed", detail: RUN_NOTES.readStopped, cost: {} }; }
+      const look = deps.look;
+      try { r = await (look ? deps.read(url, { stills: (a) => look.choose(video, a) }) : deps.read(url)); } catch { r = { ok: false, reason: "read_failed", detail: RUN_NOTES.readStopped, cost: {} }; }
       const spent = r.ok ? r.data.cost : r.cost;
       // What the try cost goes on the run first, before anything is written about the file: if this process dies on
       // the next line, the cost was still spent and is still counted.
@@ -459,8 +474,27 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
       // it stands at the moment of the write. What the try cost is on the run either way.
       if (r.ok) {
         const kept = await saveReading(ctx, video.id, readingInput(r.data, iso(clock())));
-        if (kept.ok) read++;
-        else if (!notWanted(kept)) {
+        if (kept.ok) {
+          read++;
+          // The look, only for a reading that was kept, only with stills in hand, and only while this pick-up still
+          // holds the run (`costed.data`: a pick-up that has lost the run pays for nothing more). What it really
+          // cost is added to the run's cost as money spent on vision and written on the run at once, so that it is
+          // there whatever the next steps do; the heartbeat below writes it again with the count. Nothing about
+          // that first write can end a pick-up: if it fails, the server's log is told and the heartbeat is its
+          // second chance. The cost is not on the run only if this pick-up has lost the run, or if both writes
+          // fail; it is on the video's own row of what was seen and on the day's total either way (./studyLook.ts).
+          if (look && costed.data && r.data.stills?.taken.length) {
+            let seen: LookOutcome;
+            try { seen = await look.see(video, r.data); } catch (e) { seen = { status: "error", note: (e as Error)?.message ?? String(e) }; }
+            if (seen.costUsd && seen.costUsd > 0) {
+              cost = addCost(cost, { vision: Math.round(seen.costUsd * 1e6) / 1e6 });
+              progress = { ...progress, updatedAt: iso(clock()), cost };
+              const noted = await run.write({ progress }).catch((e: unknown) => ({ ok: false as const, error: (e as Error)?.message ?? String(e) }));
+              if (!noted.ok) trouble.push(`the cost of the look at ${video.id} is not on the run yet: ${noted.error}`);
+            }
+            if (seen.status === "failed" || seen.status === "error") trouble.push(`look at ${video.id} ${seen.status}${seen.note ? `: ${seen.note}` : ""}`);
+          }
+        } else if (!notWanted(kept)) {
           // A reading the row cannot hold is recorded as a failed read, with why and with what it cost, rather than lost.
           trouble.push(`reading of ${video.id} not kept: ${kept.error}`);
           const saved = await saveReadFailure(ctx, video.id, { status: "failed", reason: RUN_NOTES.notKept, cost: r.data.cost });
