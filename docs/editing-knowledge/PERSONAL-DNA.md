@@ -368,8 +368,9 @@ already uses. No model is asked anything.
   they are: `speechLikely` with `speechGlideShare` (the share of the sound's 10 ms frames the speech detector found
   to be a short gliding pitch, which is what it decides from), and `musicLikely` with `musicScore` (the music
   detector's score, 0 to 1, likely from 0.5). Each pair is kept whole or not at all, and only beside a share of
-  silence, so only for sound that covers the video: whenever the share of silence is not given, the note that says
-  so now also says "speech and music were not judged". The schema refuses a pair that breaks its detector's own
+  silence, so only for sound that covers the video: the four notes that say the sound did not cover the video (too long,
+  shorter than the video, past its stated length, no length known) now also say "speech and music were not
+  judged". (Where the sound could not be read at all, the note says nothing about it was measured.) The schema refuses a pair that breaks its detector's own
   rule, with one thing to know: the speech detector decides on the share as it worked it out, and the share kept
   is rounded to two places, so a share just under the line is kept as 0.08 beside "not likely". The answer kept is
   the detector's; the number beside it does not always give that answer back. (Music's score is rounded before
@@ -384,9 +385,9 @@ already uses. No model is asked anything.
     Elsewhere SOCIA uses it on the first 45 seconds of a Reel (`lib/videoStyleLoad.ts`); here it hears the whole
     sound, up to 300 seconds, and how its line holds over longer sound is not known. So no figure of how often it is
     right is known for this use, and the note a reading carries (which a customer can be shown on the video's row)
-    gives none: it says that this is a likelihood and not a measurement, that how often it is right over a whole
-    video is not known, that it errs toward no voice, and that a voice in a small part of a long video can be
-    missed. Sound under a second is not given to the detector at all (under about half a second it answers "no
+    gives none, and says nothing of which way the detector errs (that too comes from the record): it says that
+    this is a likelihood and not a measurement, that how often it is right over a whole video is not known, and
+    that a voice in a small part of a long video can be missed, which follows from the rule itself. Sound under a second is not given to the detector at all (under about half a second it answers "no
     voice" without examining anything), and the reading says the sound was too short.
   - The music detector (`lib/audio/features.ts`) scores how steady a beat is, how little the sound stops and how
     tonal it is. No accuracy is known for it: nothing in the code or here records one. A steady tonal sound that
@@ -395,7 +396,9 @@ already uses. No model is asked anything.
   - Time. The music detector is part of the arithmetic the reader already did on the sound. The speech detector is
     slower, so it runs in what is left of the listen's own 30 seconds after the sound is decoded: it is not begun
     with less than a second left, and it stops, keeping nothing about speech, when the 30 seconds are used up. Each
-    of those is said in the reading. A read takes no longer than it could before. Measured on this machine with
+    of those is said in the reading. The stop is at the detector's next check, so the listen can run past its 30
+    seconds by the gap between two checks (about a tenth of a second on a quiet machine, more on a busy one), which
+    the job's own margin covers. Measured on this machine with
     the shipped ffmpeg on made-up sound: see "Speech and music across a brand's videos" below.
   - Neither is part of whether a reading is `completed`.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
@@ -2275,8 +2278,10 @@ the reader or of the kind's shape), in progress, failed, gave up, not possible (
 not built. Audio is whether speech and music are likely, from the video's own reading: not possible when the video
 was not read or its file has no sound track; outdated when it was read by a reader older than version 4, which
 listened to the sound and did not keep these; current when a version 4 reading holds both; missing when it holds
-one or neither (the sound did not cover the video, was longer than 300 seconds, could not be read, or the speech
-detector ran out of time: the reading's notes say which, the state does not). Nothing runs audio by itself; it
+one or neither. Why is in the reading's notes, not in the state: among the reasons, the sound did not cover the
+video, was longer than 300 seconds, was too short for the speech detector or could not be read, the video's
+length is not known, the speech detector ran out of time, or a detector gave something outside what is recorded.
+Some of these can never change for the same file, so "missing" is not a promise that a later reading has it. Nothing runs audio by itself; it
 comes with a reading, and no reading is made again because the reader changed. Storytelling has no analyser yet
 and says "not built", so nothing reads its absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
 Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer

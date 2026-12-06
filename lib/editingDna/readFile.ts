@@ -16,8 +16,9 @@
 // likelihoods, not measurements, and every reading that has them says so.
 // Neither has a known accuracy here. The speech detector's own record (set on
 // 57 clips: 30 of 31 voices found, none of 26 others taken for one, a little
-// worse expected on new ones, errs toward "no voice") is of its other use,
-// which hears only the first 45 seconds of a Reel (lib/videoStyleLoad.ts).
+// worse expected on new ones, one quiet voice missed) is of other sound than
+// a whole video: its record does not say how long its clips were, and its only
+// other use hears the first 45 seconds of a Reel (lib/videoStyleLoad.ts).
 // Here both detectors hear the whole sound, up to READ_LIMITS.listenMaxSec,
 // and how the speech detector's threshold holds over longer sound is not
 // known: so a reading's note, which a customer can be shown, gives no figure
@@ -88,14 +89,10 @@ export const READ_MAX_MS = timedMs(READ_LIMITS);
 export const BLEND_PASS = { minMs: 3_000, minFps: 8 } as const;
 
 /**
- * Stills, where a caller asks for some (ReadDeps.stills): taken last, in whatever is left of the read's own time
- * (READ_MAX_MS, or less for a caller with tighter limits), so a read with stills can take no longer than a read
- * without. A read that used its time gets none.
- */
-/**
  * The speech detector (lib/voiceRead.ts) runs on the sound after it is decoded, in what is left of the listen's own
- * time (READ_LIMITS.listenMs), so the listen takes no longer than it could before. It is not begun with less than
- * `minMs` left, and it is stopped when the listen's time is used up: then nothing about speech is kept. The sound is
+ * time (READ_LIMITS.listenMs). It is not begun with less than `minMs` left, and it is stopped at its first check
+ * after the listen's time is used up: then nothing about speech is kept. So the listen can run past its time by the
+ * gap between two checks (a fraction of a second: lib/voiceRead.ts STOP_EVERY), which the job's own margin covers. The sound is
  * decoded at the rate the detector was made for (READ_LIMITS.rate is VOICE_READ_RATE).
  */
 export const VOICE_PASS = {
@@ -107,6 +104,11 @@ export const VOICE_PASS = {
   minSoundSec: 1,
 } as const;
 
+/**
+ * Stills, where a caller asks for some (ReadDeps.stills): taken last, in whatever is left of the read's own time
+ * (READ_MAX_MS, or less for a caller with tighter limits), so a read with stills can take no longer than a read
+ * without. A read that used its time gets none.
+ */
 export const READ_STILLS = {
   /** The longest the caller's choice of moments is waited for. */
   askMs: 3_000,

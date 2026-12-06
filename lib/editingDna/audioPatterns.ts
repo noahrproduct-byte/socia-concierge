@@ -8,8 +8,8 @@
 // (lib/voiceRead.ts) and whether music likely plays (lib/audio/features.ts).
 // Those are likelihoods, not measurements, so every sentence here says
 // "likely", and none says a video has speech or has music. A video the speech
-// detector did not call speech may still have someone speaking in it: the
-// detector errs toward "no voice".
+// detector did not call speech may still have someone speaking in it: how often
+// either detector is right over a whole video is not known.
 //
 // Which videos: the same ones the measured patterns count, chosen by the same
 // function (./patterns.ts measuredVideos): the brand's own, each file once,
@@ -22,9 +22,8 @@
 // fewer than PATTERN_RULE.minVideos state no pattern; N is the videos judged
 // likely; the usual value ("likely") needs at least PATTERN_RULE.usualShare of
 // them; the confidence word is PATTERN_RULE's. A video judged not likely is
-// never in N, and "not likely" is never a usual value: a detector that errs
-// toward "no voice" saying no in most videos is not a finding that they have
-// none. The thresholds are SOCIA's own and were not tuned on real accounts.
+// never in N, and "not likely" is never a usual value: a detector of unknown
+// accuracy saying no in most videos is not a finding that they have none. The thresholds are SOCIA's own and were not tuned on real accounts.
 
 import { MEASURE_LIMITS } from "./measure";
 import { MORE_THAN_ONE, countOf, type Had } from "./countRule";

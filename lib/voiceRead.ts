@@ -68,9 +68,10 @@ export function voiceFeatures(samples: Float32Array, rate: number = VOICE_READ_R
 }
 
 /**
- * How many frames the pitch is found for between two asks of `stop`. Measured at 16 kHz: about a tenth to a quarter
- * of a second of work between asks on a quiet machine, and up to three quarters of a second on a busy one, so a
- * caller's limit can be passed by that much.
+ * How many frames the pitch is found for between two asks of `stop`. Measured at 16 kHz on noise (the slowest case:
+ * every frame is searched): about a tenth of a second between asks on a quiet machine, and more on a busy one (one
+ * review saw up to three quarters of a second with the machine heavily loaded). A caller's limit can be passed by
+ * that gap.
  */
 const STOP_EVERY = 1000;
 

@@ -79,9 +79,11 @@ function technicalOf(v: Video): CapabilityStanding {
  *   not_possible  the video was not read (no reading to have them), or its file has no sound track;
  *   outdated      read by a reader older than the one that keeps them (they are not on the row);
  *   current       the reading at today's version holds both;
- *   missing       the reading at today's version holds one or neither: its sound did not cover the video, was longer
- *                 than is heard at once, could not be read, or the speech detector ran out of time. Which of those it
- *                 was is in the reading's own notes, not in this state.
+ *   missing       the reading at today's version holds one or neither. Why is in the reading's own notes, not in this
+ *                 state: among the reasons, its sound did not cover the video, was longer than is heard at once, was
+ *                 too short for the speech detector or could not be read, the video's length is not known, the
+ *                 speech detector ran out of time, or a detector gave something outside what is recorded. Some of
+ *                 these can never change for the same file, so "missing" is not a promise that a later reading has it.
  */
 function audioOf(v: Video): CapabilityStanding {
   if (!wasRead(v)) return { state: "not_possible", version: null, at: null };

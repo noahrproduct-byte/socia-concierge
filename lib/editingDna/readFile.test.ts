@@ -712,6 +712,8 @@ describe("reading a video's file", () => {
         expect(MEASURE_LIMITS.speech).not.toMatch(/\d/);
         expect(MEASURE_LIMITS.speech).toMatch(/not a measurement/);
         expect(MEASURE_LIMITS.speech).toMatch(/is not known/);
+        // Nor which way it errs: that too is from the record of its other use.
+        expect(MEASURE_LIMITS.speech).not.toMatch(/errs|toward/);
         expect(MEASURE_LIMITS.music).toMatch(/No accuracy is known/);
         for (const n of [MEASURE_LIMITS.speech, MEASURE_LIMITS.music, READ_NOTES.voiceTooShort]) { expect(n.length).toBeLessThanOrEqual(300); expect(n).not.toMatch(/[\u2013\u2014]/); }
       });
