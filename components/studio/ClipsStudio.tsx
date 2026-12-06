@@ -325,7 +325,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const take = () => {
       const handed = takeHandoff(audio ? "audio" : "edit");
       if (editing && handed.data.prompt) setStartPrompt(handed.data.prompt);
-      if (editing) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); }
+      // A handoff that brings a prompt brings who wrote it and its plan (or none); one without a prompt leaves them be.
+      if (editing && handed.data.prompt) { setStartTheirs(handed.data.theirs === true); setStartGuide(handed.data.guide ?? null); }
       if (editing && handed.data.reference) setStartReference(handed.data.reference);
       if (editing && handed.data.style) setStartStyle(handed.data.style);
       // Everything handed over fills the Video editor's one screen; nothing is made until the person presses Make the video
@@ -510,7 +511,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   const backToStart = () => {
     setProject(null); setLocals([]); setOpenOpp(null); setBuilding(false); setAdding(false); setCustom(null); setManual(null);
-    setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null);
+    setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null); setStartTheirs(false); setStartGuide(null);
     router.replace(`/studio?mode=${modeParam}`, { scroll: false });
     void loadMeta();
     if (editing) void loadVideos();
@@ -583,6 +584,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
             onManual={() => void openManual()}
             manualBusy={manualBusy}
             onReset={backToStart}
+            onPlanLeft={() => setStartGuide(null)}
             onRunning={setRunning}
             handed={{ prompt: startPrompt ?? fromPlan?.prompt ?? null, theirs: startPrompt != null && startTheirs, guide: startGuide, reference: startReference ?? fromPlan?.reference ?? null, style: startStyle, goal: fromPlan ? fromPlan.title : null }}
           />

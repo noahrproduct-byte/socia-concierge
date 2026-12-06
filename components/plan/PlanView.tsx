@@ -8,8 +8,8 @@
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Hand, Lightbulb, Mic, Move, Music, Palette, Scissors, Send, Subtitles, Type, Video, Zap } from "lucide-react";
 import { Button, SegmentedControl } from "@/components/system";
-import { EDIT_OPS, handList, opNote, opSupport, type EditOp } from "@/lib/videoEditOps";
-import type { WsPlan, WsShot } from "@/lib/videoWorkspace";
+import { EDIT_OPS, opNote, opSupport, type EditOp } from "@/lib/videoEditOps";
+import { planHand, planSeconds, shotCheckKey, type WsPlan, type WsShot } from "@/lib/videoWorkspace";
 import "./shot-plan.css";
 import "./plan-view.css";
 
@@ -30,7 +30,7 @@ const nameOf = (s: WsShot) => s.film.split(/[.,;:]/)[0].trim().slice(0, 48);
 export function checklistOf(p: WsPlan): { key: string; label: string; detail?: string }[] {
   return [
     ...(p.recording ? [{ key: "setup", label: "Set up to record", detail: p.recording }] : []),
-    ...p.shots.map((s, k) => ({ key: `shot-${k}`, label: `Film shot ${k + 1}: ${nameOf(s)}`, detail: [s.angle, s.move].filter(Boolean).join(", ") || undefined })),
+    ...p.shots.map((s, k) => ({ key: shotCheckKey(s), label: `Film shot ${k + 1}: ${nameOf(s)}`, detail: [s.angle, s.move].filter(Boolean).join(", ") || undefined })),
     ...(p.voiceover ? [{ key: "voice", label: "Record or approve the voiceover", detail: p.voiceover }] : []),
   ];
 }
@@ -43,17 +43,19 @@ function OpChip({ op }: { op: EditOp }) {
       {who === "hand" ? <Hand size={12} aria-hidden /> : <Check size={12} aria-hidden />}
       {EDIT_OPS[op].label}
       <span className="pv-op-who">{who === "editor" ? "SOCIA's editor" : who === "part" ? "Editor, in part" : "By hand"}</span>
+      {note && <span className="sr-only">: {note}</span>}
     </li>
   );
 }
 
 /** One part of a shot or the video, only when the plan wrote it. */
-function Part({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function Part({ icon, title, children, level = 5 }: { icon: ReactNode; title: string; children: ReactNode; level?: 4 | 5 }) {
+  const H = level === 4 ? "h4" : "h5";
   return (
     <section className="sp-part">
       {icon}
       <div>
-        <h5>{title}</h5>
+        <H>{title}</H>
         <div className="pv-part-body">{children}</div>
       </div>
     </section>
@@ -73,9 +75,12 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
   const [sel, setSel] = useState(0);
   const at = Math.min(sel, plan.shots.length - 1);
   const s = plan.shots[at];
-  const end = plan.shots[plan.shots.length - 1]?.to ?? plan.seconds;
-  const hand = handList(plan.shots, "hand");
-  const part = handList(plan.shots, "part");
+  const end = planSeconds(plan);
+  const hand = planHand(plan, "hand");
+  const part = planHand(plan, "part");
+  // The whole video's ops not already shown by its own part (captions has its own; graphics is "other").
+  const wholeOps = (plan.wholeOps ?? []).filter((o) => !(o === "captions" && plan.captions));
+  const where = (n: number[]) => n.map((x) => (x === 0 ? "the whole video" : `shot ${x}`)).join(", ");
   const meta = [
     plan.objective && ["Goal", plan.objective],
     plan.audience && ["Audience", plan.audience],
@@ -95,7 +100,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
         </ul>
       </div>
 
-      {(plan.hook.visual || plan.hook.text || plan.hook.say) && (
+      {(plan.hook.visual || plan.hook.text || plan.hook.say || plan.hook.sound) && (
         <div className="pf-hook pv-hook">
           <b><Zap size={15} aria-hidden /> Hook</b>
           <span>
@@ -110,7 +115,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
       <section className="sp" aria-labelledby="pv-shots-h">
         <div className="sp-head">
           <h3 id="pv-shots-h">Shots</h3>
-          <SegmentedControl options={VIEWS} value={view} onChange={setView} label="Show the plan as" role="tablist" panelId={(v) => `pv-${v}`} />
+          <SegmentedControl options={VIEWS} value={view} onChange={setView} label="Show the plan as" role="tablist" panelId={(v) => (v === view ? `pv-${v}` : "")} />
         </div>
 
         {view === "timeline" && s && (
@@ -133,7 +138,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
                     <button type="button" className={k === at ? "on" : undefined} aria-current={k === at ? "true" : undefined} onClick={() => setSel(k)}>
                       <span className="sp-n">{num(k)}</span>
                       <span className="sp-side-text"><b>{nameOf(x)}</b><small>{span(x)}</small></span>
-                      {checks.includes(`shot-${k}`) && <Check size={14} className="sp-done" aria-label="Filmed" />}
+                      {checks.includes(shotCheckKey(x)) && <Check size={14} className="sp-done" aria-label="Filmed" />}
                     </button>
                   </li>
                 ))}
@@ -143,7 +148,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
                   <h4 aria-live="polite">Shot {at + 1}: {nameOf(s)}</h4>
                   <span className="sp-badge">{span(s)}</span>
                   <label className="sp-filmed" htmlFor={`pv-filmed-${at}`}>
-                    <input id={`pv-filmed-${at}`} type="checkbox" checked={checks.includes(`shot-${at}`)} onChange={(e) => onCheck(`shot-${at}`, e.target.checked)} />
+                    <input id={`pv-filmed-${at}`} type="checkbox" checked={checks.includes(shotCheckKey(s))} onChange={(e) => onCheck(shotCheckKey(s), e.target.checked)} />
                     <span>Mark as filmed</span>
                   </label>
                 </div>
@@ -208,20 +213,25 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
         )}
       </section>
 
-      <div className="sp-grid pv-whole">
-        {plan.recording && <Part icon={<Clapperboard size={16} aria-hidden />} title="Recording">{plan.recording}</Part>}
-        {plan.voiceover && <Part icon={<Mic size={16} aria-hidden />} title="Voiceover">{plan.voiceover} The editor writes it for your approval before any audio is made.</Part>}
-        {plan.captions && <Part icon={<Subtitles size={16} aria-hidden />} title="Captions">{plan.captions}</Part>}
-        {plan.graphics && <Part icon={<Palette size={16} aria-hidden />} title="Graphics">{plan.graphics}</Part>}
-        {plan.music && <Part icon={<Music size={16} aria-hidden />} title="Music">{plan.music} Use a track you have the right to use: add it in the editor under Sound.</Part>}
-        {plan.editing && <Part icon={<Scissors size={16} aria-hidden />} title="Editing, the whole video">{plan.editing}</Part>}
+      <div className="sp-grid pv-whole" role="group" aria-label="The whole video">
+        {plan.recording && <Part level={4} icon={<Clapperboard size={16} aria-hidden />} title="Recording">{plan.recording}</Part>}
+        {plan.voiceover && <Part level={4} icon={<Mic size={16} aria-hidden />} title="Voiceover">{plan.voiceover} The editor writes it for your approval before any audio is made.</Part>}
+        {plan.captions && <Part level={4} icon={<Subtitles size={16} aria-hidden />} title="Captions">{plan.captions}<ul className="pv-ops" aria-label="Who does it"><OpChip op="captions" /></ul></Part>}
+        {plan.graphics && <Part level={4} icon={<Palette size={16} aria-hidden />} title="Graphics">{plan.graphics}<ul className="pv-ops" aria-label="Who does it"><OpChip op="other" /></ul></Part>}
+        {plan.music && <Part level={4} icon={<Music size={16} aria-hidden />} title="Music">{plan.music} Use a track you have the right to use: add it in the editor under Sound.</Part>}
+        {(plan.editing || wholeOps.length > 0) && (
+          <Part level={4} icon={<Scissors size={16} aria-hidden />} title="Editing, the whole video">
+            {plan.editing && <p>{plan.editing}</p>}
+            {wholeOps.length > 0 && <ul className="pv-ops" aria-label="Who does each edit">{wholeOps.map((o) => <OpChip key={o} op={o} />)}</ul>}
+          </Part>
+        )}
       </div>
 
       {part.length > 0 && (
         <section className="pv-hand" aria-labelledby="pv-part-h">
           <h3 id="pv-part-h"><Check size={16} aria-hidden /> Partly in SOCIA&apos;s editor</h3>
           <ul className="sp-notes">
-            {part.map((h) => <li key={h.op}><Lightbulb size={15} aria-hidden /><span><b>{h.label}</b> (shot{h.shots.length === 1 ? "" : "s"} {h.shots.join(", ")}). {h.note}</span></li>)}
+            {part.map((h) => <li key={h.op}><Lightbulb size={15} aria-hidden /><span><b>{h.label}</b> ({where(h.shots)}). {h.note}</span></li>)}
           </ul>
         </section>
       )}
@@ -229,10 +239,10 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
       {hand.length > 0 && (
         <section className="pv-hand" aria-labelledby="pv-hand-h">
           <h3 id="pv-hand-h"><Hand size={16} aria-hidden /> Done by hand</h3>
-          <p className="pv-muted">SOCIA&apos;s editor doesn&apos;t do these, so they aren&apos;t asked of it. Do them in your own app, or leave them out.</p>
+          <p className="pv-muted">SOCIA&apos;s editor can&apos;t do these, or hasn&apos;t been checked for them, so they aren&apos;t asked of it. Do them in your own app, or leave them out.</p>
           <ul className="sp-notes">
             {hand.map((h) => (
-              <li key={h.op}><Lightbulb size={15} aria-hidden /><span><b>{h.label}</b> (shot{h.shots.length === 1 ? "" : "s"} {h.shots.join(", ")}){h.op === "other" ? `: ${h.shots.map((n) => plan.shots[n - 1]?.edit).filter(Boolean).join(" ")}` : ""}. {h.op === "other" ? "" : h.note}</span></li>
+              <li key={h.op}><Lightbulb size={15} aria-hidden /><span><b>{h.label}</b> ({where(h.shots)}){h.op === "other" ? `: ${h.shots.map((n) => (n === 0 ? plan.graphics : plan.shots[n - 1]?.edit)).filter(Boolean).map((t) => t!.replace(/[.\s]+$/, "")).join("; ")}` : ""}. {h.op === "other" ? "" : h.note}</span></li>
             ))}
           </ul>
         </section>

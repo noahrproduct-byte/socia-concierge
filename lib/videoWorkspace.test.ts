@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorHandoffOf, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKey, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -21,7 +21,8 @@ describe("video workspace", () => {
     const { prompt, guide } = editorHandoffOf(sanitizePlan(raw)!, "  Show how we make our signature pizza  ");
     // The person's idea goes as their own words; the plan only as SOCIA's guidance.
     expect(prompt).toBe("Show how we make our signature pizza");
-    expect(guide).toContain('SOCIA\'s production plan for this video: reel, about 28 seconds, "Dough to first slice".');
+    // The length is where the shots end (here 8 s), the same as the plan's header shows.
+    expect(guide).toContain('SOCIA\'s production plan for this video: reel, about 8 seconds, "Dough to first slice".');
     expect(guide).toContain('Open on: Cheese pull from a fresh slice On screen first: "This is why they come back"');
     expect(guide).toContain("- 0:02 to 0:08: Hands stretch the dough Said: \"Dough at six.\". Edit: speed ramp");
     expect(guide).toContain("The words, as written:\nDough at six.");
@@ -43,7 +44,7 @@ describe("video workspace", () => {
   });
   it("opens a plan kept from before the new fields", () => {
     const p = sanitizePlan(raw)!;
-    expect(p).toMatchObject({ recording: "", captions: "", graphics: "" });
+    expect(p).toMatchObject({ recording: "", captions: "", graphics: "", wholeOps: [] });
     expect(p.shots.every((x) => Array.isArray(x.ops) && x.ops.length === 0)).toBe(true);
   });
   it("adds to the weekly plan as the person's own post, on the chosen day", () => {
@@ -193,5 +194,27 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
     const kept = keptResearch(fresh, now)!;
     expect(kept).toMatchObject({ learned: [{ area: "hook", insight: "x" }], sources: { read: 12 }, directions: [{ seconds: 4 }] });
     expect(kept.learned).toHaveLength(1);
+  });
+
+  it("gives the editor every by-hand edit, the ones it can't name included, and the whole video's", () => {
+    const p = sanitizePlan({ ...raw, graphics: "Logo sting at the end", wholeOps: ["captions", "color"], shots: [{ ...raw.shots[0], edit: "split screen with the menu", ops: ["other"] }, { ...raw.shots[1], ops: ["cut"] }] })!;
+    const { guide } = editorHandoffOf(p, "idea");
+    expect(guide).toMatch(/Not done in this editor[^\n]*the graphics \("Logo sting at the end"\); shot 1's "split screen with the menu"/);
+    expect(guide).toMatch(/Only partly possible in this editor: colour grade \(the whole video\)/);
+    expect(planHand(p, "hand").map((h) => [h.op, h.shots])).toEqual([["other", [0, 1]]]);
+  });
+  it("shortens the plan, never the general guide or the settings after it, to fit the editor's limit", () => {
+    const tail = "General guide. Settings SOCIA suggests for this footage: fast pace, bold captions.";
+    const build = (plan: string | null) => ({ guide: plan ? `${plan}\n\n${tail}` : tail });
+    const out = fitPlanGuide("Shot. ".repeat(400), build, 2000);
+    expect(out.guide.length).toBeLessThanOrEqual(2000);
+    expect(out.guide.endsWith(tail)).toBe(true);
+    expect(fitPlanGuide("short plan", build, 2000).guide).toBe(`short plan\n\n${tail}`);
+  });
+  it("keeps checklist ticks on the shots a change kept", () => {
+    const p = sanitizePlan({ ...raw, recording: "Phone on a tripod" })!;
+    const ticks = [shotCheckKey(p.shots[0]), shotCheckKey(p.shots[1]), "setup", "voice"];
+    const rewritten = sanitizePlan({ ...raw, recording: "Phone on a tripod", shots: [raw.shots[0], { ...raw.shots[1], film: "Hands fold the box" }] })!;
+    expect(keptChecks(ticks, rewritten)).toEqual([shotCheckKey(p.shots[0]), "setup"]);
   });
 });

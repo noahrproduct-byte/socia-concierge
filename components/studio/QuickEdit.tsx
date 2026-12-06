@@ -49,6 +49,7 @@ import MicButton from "./MicButton";
 import { lookAtCut } from "@/lib/studioClips/lookAtCut";
 import { placeClear, placeNote, samplesFor } from "@/lib/studioClips/placement";
 import { quickEditBrief, sociaText, typedBefore } from "@/lib/studioClips/briefRequest";
+import { fitPlanGuide } from "@/lib/videoWorkspace";
 import { PICTURE_BRIEF, carriedBySpeech, quickCut, quickLook, quickStats, rawOf, type QuickStats } from "@/lib/studioClips/quickEdit";
 import { renderFaults, type RenderReport } from "@/lib/studioClips/renderCheck";
 import { renderErrorCopy } from "@/lib/studioClips/renderErrors";
@@ -131,7 +132,7 @@ function Count({ value }: { value: number }) {
 }
 const usable = (l: LocalClip) => l.phase === "done" && !!l.clip && (l.clip.status === "uploaded" || l.clip.status === "ready");
 
-export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed }: {
+export default function QuickEdit({ viewerId, locals, uploading, projectId, understood, canTranscribe, canPicture, drag, onPick, onRemove, understand, hookLineOf, onOpenEditor, onManual, manualBusy, onReset, onRunning, handed, onPlanLeft }: {
   viewerId: string;
   /** the clips as ClipsStudio tracks them (their measuring and upload); empty before anything is added */
   locals: LocalClip[];
@@ -164,6 +165,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
   /** What another part of SOCIA sent here (Planner, Discover, Ask SOCIA, a Dashboard idea): the prompt, a Reel to make it like, a creative style, the goal. */
   /** `theirs`: the prompt is the person's own words; `guide`: SOCIA's production plan, sent as SOCIA's guidance */
   handed?: { prompt?: string | null; theirs?: boolean; guide?: string | null; reference?: HandoffReference | null; style?: CreativeStyle | null; goal?: string | null };
+  /** the person left the handed plan out: the screen that holds it forgets it, so it doesn't come back */
+  onPlanLeft?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const supabase = useMemo(() => createClient(), []);
@@ -395,16 +398,17 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       go("cut");
       setStep(choice.ref ? "Studying the reference and choosing the shots" : choice.voice ? "Choosing the shots and voicing the script" : "Choosing the shots");
       // The general guide for a cut from the picture, without its own length when a length or a reference sets it.
-      // With a production plan, the plan comes first and sets the length; the general guide follows it.
-      const guide = choice.plan ? `${choice.plan}\n\n${PICTURE_BRIEF.replace(", 15 to 30 seconds", "")}`
-        : choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
+      // The general guide; with a production plan, the plan comes before it and sets the length.
+      const guide = choice.plan || choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
       const voiceLen = choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "";
       // Who said what goes separately (lib/studioClips/briefParts.ts): what the person typed; SOCIA's own version of it
       // when the text in the box is the prompt helper's; the settings they set themselves; and SOCIA's guidance (its
       // general guide and the settings it only recommended). Joined into one text, SOCIA's guide was read as the
       // person's request and made every video here a "food and process" edit.
-      const parts = quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, chose: choice.chose, voiceLength: voiceLen, guide });
+      // The route keeps guidance to PROMPT_MAX characters, cutting the end: a plan is shortened first, so the general
+      // guide and the settings SOCIA recommends always arrive whole.
+      const parts = fitPlanGuide(choice.plan, (plan) => quickEditBrief({ typed: choice.prompt, helper: choice.helper, creative: choice.creative, mine: choice.mine, chose: choice.chose, voiceLength: voiceLen, guide: plan ? `${plan}\n\n${guide}` : guide }), PROMPT_MAX);
       const { from: _from, ...refFacts } = choice.ref ?? ({} as Reference); void _from;
       const res = await call(`/api/studio/projects/${projectId}/brief`, post({
         ...parts,
@@ -423,7 +427,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let data: BuildPlayerData | null = null;
       if (!buildId.current) {
         base.current = null;
-        if (ids.length > 1 || choice.ref || choice.voice) {
+        // A production plan handed over (Help me make a video) is followed only by a cut made from the clips, so one clip
+        // with a plan is cut that way too (where the account has it).
+        if (ids.length > 1 || choice.ref || choice.voice || (choice.plan && canPicture !== false)) {
           // Several clips, a reference or a voiceover: the cut is made from what is in them. Their words are heard as part of understanding them.
           if (canPicture === false) throw new Error(ids.length > 1 ? MANY_LOCKED : "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan.");
           buildId.current = await fromPicture();
@@ -926,8 +932,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             {speech.error && <small className="qe-prompt-err" role="alert">{speech.error}</small>}
             {planGuide && (
               <div className="qe-row">
-                <small>SOCIA&apos;s production plan goes with your words as guidance: the shots in order, the script and the editing. Your words come first.</small>
-                <button type="button" className="qe-btn is-small is-quiet" onClick={() => setPlanGuide(null)}>Leave the plan out</button>
+                <small>{canPicture === false
+                  ? "SOCIA's production plan guides a cut made from your clips, which is included from Starter. On your plan the clip plays as its own cut, without the plan."
+                  : "SOCIA's production plan goes with your words as guidance: the shots in order, the script and the editing. Your words come first."}</small>
+                <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPlanGuide(null); onPlanLeft?.(); }}>Leave the plan out</button>
               </div>
             )}
           </div>

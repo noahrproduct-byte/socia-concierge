@@ -17,7 +17,7 @@ import PlanView from "./PlanView";
 import { actionCredits } from "@/lib/credits/config";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { servedVideoOf } from "@/lib/studioClips/referenceSource";
-import { briefText, editorHandoffOf, planItemOf, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
+import { briefText, editorHandoffOf, keptChecks, planItemOf, sanitizePlan, PLAN_CHANGES, workspaceStoreKey, type PlanChange, type WsPlan, type WsResearch } from "@/lib/videoWorkspace";
 
 /** Keys kept before: v1 was shared by every brand (2026-12-01); v2 held research without timelines (2026-12-02). Cleared. */
 const OLD_STORES = ["socia.videoWorkspace.v1"];
@@ -69,6 +69,9 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
   useEffect(() => {
     let v: Saved | null = null;
     try { OLD_STORES.forEach((k) => window.localStorage.removeItem(k)); window.localStorage.removeItem(`${OLD_PREFIX}${brandKey}`); const raw = window.localStorage.getItem(workspaceStoreKey(brandKey)); if (raw) v = JSON.parse(raw) as Saved; } catch { /* none */ }
+    // A plan kept from before a change to its shape (2026-12-05: ops, recording, captions, graphics) is read through
+    // the sanitizer, like anything from outside, so it opens with the new parts empty.
+    if (v) v = { ...v, plan: v.plan ? sanitizePlan(v.plan) : null, checks: Array.isArray(v.checks) ? v.checks.filter((k): k is string => typeof k === "string") : [] };
     setS(v ?? { idea: "", research: null, picked: [], chosen: null, plan: null });
     setCachedFor(null); setBusy(null); setError(null); setNote(null); setStages([]);
     setLoaded(brandKey);
@@ -133,7 +136,13 @@ export default function VideoWorkspace({ onBack, niche, brandKey, planId, planIt
     try {
       const j = await call({ step: "plan", idea: s.idea, direction: chosen, refs: picked, ...(change && s.plan ? { change, current: s.plan } : {}) });
       if (brandNow.current !== forBrand) return;
-      setS((x) => ({ ...x, plan: j.plan as WsPlan, checks: [] }));
+      const next = sanitizePlan(j.plan);
+      if (!next) throw new Error("SOCIA's plan came back incomplete. Try again.");
+      // Ticks stay on the shots a change kept; ticks on shots it rewrote go, and the person is told.
+      const was = s.checks ?? [];
+      const kept = keptChecks(was, next);
+      setS((x) => ({ ...x, plan: next, checks: kept }));
+      if (was.length > kept.length) setNote(`${was.length - kept.length === 1 ? "One checklist tick was" : `${was.length - kept.length} checklist ticks were`} for a part this change rewrote, so ${was.length - kept.length === 1 ? "it was" : "they were"} cleared.`);
     } catch (e) { if (brandNow.current === forBrand) setError((e as Error).message); } finally { if (brandNow.current === forBrand) setBusy(null); }
   };
   const edit = (patch: Partial<WsPlan>) => setS((x) => (x.plan ? { ...x, plan: { ...x.plan, ...patch } } : x));
