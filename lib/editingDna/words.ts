@@ -27,6 +27,13 @@ export const REASON_WORDS: Record<SampleReason, string> = {
 /** How sure a pattern is, as a short label. The rule behind each word is PATTERN_CONFIDENCE in ./patterns.ts. */
 export const CONFIDENCE_WORDS: Record<PatternConfidence, string> = { high: "Consistent", medium: "Fairly consistent", low: "Not consistent" };
 
+/**
+ * The same label for a finding from what a look saw. Such a finding can be answered only where at least three in
+ * five of the videos agree on all of it, so its lowest word never means "the videos do not agree": it means fewer
+ * than five videos tell every part (./seenFindings.ts SEEN_CONFIDENCE), and says that.
+ */
+export const SEEN_CONFIDENCE_WORDS: Record<PatternConfidence, string> = { high: "Consistent", medium: "Fairly consistent", low: "Few videos" };
+
 export const STEP_STATE_WORDS: Record<StepState, string> = { waiting: "Not started", running: "In progress", done: "Done", skipped: "Skipped", failed: "Failed" };
 
 /** A pattern's short name, by its style path. A path with no entry falls back to what the pattern measures. */

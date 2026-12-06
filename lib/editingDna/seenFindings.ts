@@ -12,9 +12,10 @@
 //
 // One finding, and its parts:
 //   - Every counted pattern of the kind is a PART of the finding, with its own
-//     N of M, sentence, confidence and videos, exactly as it was counted. A
-//     finding never gives one count for the whole: its parts were counted over
-//     different videos, and one number for all of them would be made up.
+//     N of M, sentence, confidence and videos, exactly as it was counted. No
+//     part's count is used for another part or for the whole: the parts were
+//     counted over different videos. The whole has a count of its own, worked
+//     out from the videos themselves (below).
 //   - A part is KEPT in the value an answer would save only when it has a
 //     usual value (at least three in five of the videos counted for it). A
 //     part with no usual value is shown and is in no value. "More than one
@@ -186,6 +187,7 @@ const part = (p: Counted, label: string, words: string | null, kept: boolean, wh
 export const SEEN_WHY = {
   notTogether: "Left out of the answer: too few videos have it together with the parts that are in it.",
   noOwner: (owner: string) => `Left out of the answer: it is the colour of ${owner}, which is not in the answer with a value that has a colour.`,
+  refused: "Left out of the answer: the value could not be kept in the form SOCIA keeps what was seen.",
 } as const;
 
 /** A colour that belongs to something: the property it belongs to, the values of that property that have a colour, and what it is called. */
@@ -303,7 +305,9 @@ function finding(of: SeenOf, built: Built): SeenFinding | null {
   // The schema has the last word: a value it would refuse is no value, and then nothing can be answered.
   const parsed = Object.keys(built.inner).length ? styleSpec.safeParse({ [section]: { [leaf]: built.inner } }) : null;
   const value = parsed?.success ? parsed.data : null;
-  const parts = value ? built.parts : built.parts.map((p) => ({ ...p, kept: false }));
+  // Not reachable from what the counting gives (every value is from the look's own lists, which the schema's places
+  // are made of); if it ever were, each part that would have been kept says that it was refused.
+  const parts = value ? built.parts : built.parts.map((p) => ({ ...p, kept: false, why: p.kept ? SEEN_WHY.refused : p.why }));
   const [count, together] = value ? [built.told, built.together] : [0, 0];
   const kept = parts.filter((p) => p.kept);
   const confidence = kept.length ? wholeConfidence(count, together) : "low";

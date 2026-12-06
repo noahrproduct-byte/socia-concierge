@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -244,7 +244,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: M
     <li className="es-item">
       <div className="es-item-head">
         <h3>{f.what}</h3>
-        {f.usual && <span className="es-item-meta"><StatusPill tone={f.confidence === "high" ? "positive" : f.confidence === "medium" ? "neutral" : "outline"}>{CONFIDENCE_WORDS[f.confidence]}</StatusPill></span>}
+        {f.usual && <span className="es-item-meta"><StatusPill tone={f.confidence === "high" ? "positive" : f.confidence === "medium" ? "neutral" : "outline"}>{SEEN_CONFIDENCE_WORDS[f.confidence]}</StatusPill></span>}
       </div>
       {kept.length > 0 ? (
         <dl className="es-facts es-facts--open">

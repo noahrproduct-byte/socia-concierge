@@ -18,7 +18,7 @@ import { TEXT_NOTES, TEXT_PROPERTIES, valueWords, type TextPattern } from "./tex
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualValueWords, type VisualPattern } from "./visualPatterns";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
-import { besideSeenWords, leafName, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
+import { CONFIDENCE_WORDS, SEEN_CONFIDENCE_WORDS, besideSeenWords, leafName, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
 const NOW = "2026-12-06T15:00:00.000Z";
@@ -222,6 +222,12 @@ describe("the words", () => {
     expect(seenLead({ text: 0, visual: 1 })).toContain("still frames of 1 video of this brand's own.");
     expect(seenLead({ text: 0, visual: 2 })).not.toMatch(/\b0 videos\b/);
     expect(seenLead({ text: 3, visual: 0 })).not.toMatch(/\b0 videos\b/);
+  });
+
+  it("the row's label for the lowest word says few videos, never that the videos do not agree", () => {
+    expect(SEEN_CONFIDENCE_WORDS).toEqual({ high: "Consistent", medium: "Fairly consistent", low: "Few videos" });
+    // The measured patterns' lowest word also covers videos that do not agree, and keeps its own label.
+    expect(CONFIDENCE_WORDS.low).toBe("Not consistent");
   });
 
   it("seenLead with no finding speaks of no part and no answer", () => {

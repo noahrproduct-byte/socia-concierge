@@ -76,7 +76,7 @@ describe("one finding for each of the nine places, with its parts", () => {
     expect(["composition", "techniques", "color"].map((k) => seenKindWords(k as never))).toEqual(["Composition", "Editing techniques", "Colour"]);
   });
 
-  it("every counted pattern of a kind is a part, exactly as counted; the finding gives no one count for the whole", () => {
+  it("every counted pattern of a kind is a part, exactly as counted; no part's count stands in for another's", () => {
     const ps = [tp("caption", "weight", "bold", { seen: 5, of: 6, confidence: "high" }), tp("caption", "size", null, { seen: 2, of: 4 }), tp("headline", "weight", "heavy", { seen: 3, of: 3, confidence: "low" })];
     const f = seenFindingsFrom(text(ps), NONE_V);
     const cap = at(f, "caption")!;

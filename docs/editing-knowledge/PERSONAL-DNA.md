@@ -723,7 +723,7 @@ That is how Phase 2 was built, and this change does not touch it.
 | --- | --- | --- |
 | Set by rule | A rule reads it to set an editor field from a confirmed preference | 9: the font, text background and shadow of all text; caption style, placement, background and key words; the outline of all text, which is read only as part of the text background's rule and sets nothing by itself; and the video's length, in part, which is held where the cut is shaped and not by the rules that set the look (see "A confirmed length holds a cut's length") |
 | Editor only | The editor has the operation, in whole or in part, or has code for it that has not been checked; no rule sets it from a preference | 20: among them shot lengths and cuts a minute for the whole video and for each part, preferred transitions, music level, the colour grade (in part), speed ramps and beat sync (not checked) |
-| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot | 16: free text position, a look set field by field for each of the six kinds of text, and the nine places that hold what a look at the brand's own videos saw, in the look's own words (see "Findings from what a look saw") |
+| Unsupported | The editor does not have the operation. The preference is kept, nothing wins for it on a cut, the editing model is told it cannot be set, and the record of what was and was not set on the cut says the editor cannot. (For the nine places that hold what a look saw, less still: nothing of the preference reaches a cut at all, so there is nothing to win, tell or record.) | 16: free text position, a look set field by field for each of the six kinds of text, and the nine places that hold what a look at the brand's own videos saw, in the look's own words (see "Findings from what a look saw") |
 | Not recorded | The capability map names no editor operation for it, so SOCIA cannot say the editor does it | 48: among them text size, colour and case, shot types, composition, music style, hooks and structure, and the five measured ranges added for patterns in the picture and the sound (the picture's brightness, contrast, strength of colour and colour balance, and the sound's loudness): the editor has no setting that aims at a measured value |
 
 A mark is about the path, not about one value: a rule can still skip a value the editor has no setting for (a
@@ -780,7 +780,7 @@ path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
 | `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
 | `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence (for the video's length, where the cut is shaped: `personalize.ts` skips it and says so); the whole value is also a line of the knowledge the editing model is given |
 | `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
-| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value |
+| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | At free text position and the six looks for each kind of text: nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value. At the nine places for what a look saw: the preference is taken out before the cut's knowledge is put together, so the path has no decision, no line and no rule |
 
 At the schema's 93 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
 shadow of all text; caption style), at `partly` at 5 (the text outline; caption placement, key words and
@@ -789,7 +789,8 @@ the nine places for what a look saw) and
 at `guidance` at the other 68. `supportLevel.test.ts` puts a stated preference at every one of the 93 paths through a real cut's
 knowledge and rules and holds each level to what happened.
 
-What a cut is given at `saved`. The package's constraint saying the path cannot be set is of low priority in the
+What a cut is given at `saved` (at the seven paths that are not for what a look saw; at those nine it is given
+nothing, see "Findings from what a look saw"). The package's constraint saying the path cannot be set is of low priority in the
 knowledge block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one brand it
 was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
 the first priority, and a value in it reads as something to follow. So the line itself carries the fact
@@ -800,7 +801,9 @@ second. The value stays whole in the profile and in the package's record of what
 holds on every cut: the editor cannot do it, it does not change a video today, and it is kept for when the editor
 can. A rejection at such a path is another line ("Avoid: ..."), which does name the value: the model is told to
 stay away from something the editor cannot do anyway, and the rejection's own sentence says only that saying no
-to it does not change a video today.
+to it does not change a video today. That is so at seven of the sixteen `saved` paths (free text position and the
+six looks for each kind of text). At the other nine, the places for what a look saw, neither a preference nor a
+rejection reaches a cut in any form: no line, no value, no "Avoid" (see "Findings from what a look saw").
 
 Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
 SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be
@@ -817,8 +820,10 @@ differ, its sentence says so and each part's own level is shown under "What the 
 
 A finding is given the level a stated answer would have (`findingLevel`), said as an "if": "once your editing
 style is confirmed" on a profile that is not confirmed, and without those words on one that is, where the answer
-is used from the next new cut. Every finding SOCIA makes today but one is about a measure no rule sets, and is at
-`guidance`; the one is the video's length, at `partly` (see "A confirmed length holds a cut's length"). The form
+is used from the next new cut; and without them at `saved` whether it is confirmed or not, because confirming
+changes nothing for such an answer. Every finding SOCIA measures from the files but one is about a measure no
+rule sets, and is at `guidance`; the one is the video's length, at `partly` (see "A confirmed length holds a
+cut's length"). The nine findings from what a look saw are at `saved`. The form
 that adds a range says the same level (`rangeThings`).
 
 Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
@@ -834,8 +839,8 @@ decision lock, or a range outside the schema. The database test adds and confirm
 My Editing Style, with its history, and removes and adds one at `saved` again. The add-a-preference route
 (`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes; the screen offers it only for
 ranges of the measured things, which are all at `guidance` but the video's length, at `partly`. A finding or a
-range at `applied` or `saved` cannot be made from the screen today, because no finding and no measured range sits
-at such a path.
+range at `applied` cannot be made from the screen today, because no finding and no measured range sits at such a
+path. At `saved` the screen makes one where a finding from what a look saw is answered, and nowhere else.
 
 On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
 sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
@@ -2297,7 +2302,7 @@ there.)
 changed. Their patterns are grouped by place:
 
 - every counted pattern of the kind is a part of the finding, with its own count, sentence, confidence and
-  videos. A finding never gives one count for the whole;
+  videos. No part's count is used for another part or for the whole, which has a count of its own (below);
 - a part is kept in the value an answer would save only where it has a usual value. A part with none is shown
   and is in no value;
 - a colour that belongs to something is kept only with that thing: an outline's only where the usual outline is
@@ -2312,7 +2317,11 @@ changed. Their patterns are grouped by place:
   part of it and N the videos that agree on every part of it, and the set stands only with M at least three and N
   at least three in five of M (`PATTERN_RULE`). The finding's count, its confidence word and the sentence under
   the word are that N and M (`count`, `together`, `SEEN_CONFIDENCE`), and its line, the evidence kept with an
-  answer and its row all give "N of the M videos that tell all of these agree on all of them";
+  answer give "N of the M videos that tell all of these agree on all of them", and its row "N of the M videos
+  that tell every part listed here agree on all of them". On the row the lowest word is labelled "Few videos":
+  a finding that can be answered always has at least three in five agreeing, so its lowest word never means the
+  videos do not agree (`words.ts` `SEEN_CONFIDENCE_WORDS`; a measured pattern's lowest word can mean either, and
+  keeps "Not consistent");
 - which parts: first the parts that belong to nothing, then the colours that belong to something (an outline's, a
   background's, a highlight's), each group with the part most videos agree on first and ties in the parts' own
   order. A part is added when the set with it still stands and has not gone from five videos or more to fewer (a
