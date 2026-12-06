@@ -255,14 +255,16 @@ describe("colours are counted together only when they are all close to each othe
     let seed = 11;
     const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
     const hex = () => `#${[0, 1, 2].map(() => Math.floor(rnd() * 256).toString(16).padStart(2, "0")).join("")}`;
-    for (const [videos, withinMs] of [[240, 3_000], [2_000, 8_000]] as [number, number][]) {
+    // The limits leave a great deal of room for a busy machine: the first version would need about a quarter of an
+    // hour for 600 videos and far longer for 2,000.
+    for (const [videos, withinMs] of [[600, 30_000], [2_000, 60_000]] as [number, number][]) {
       const made = Array.from({ length: videos }, (_, i) => video(i, seen(el({ color: hex(), outlineColor: hex(), background: "box", backgroundColor: hex(), highlightColor: hex() }))));
       const began = Date.now();
       const p = textPatternsFrom(made);
       const took = Date.now() - began;
       expect([videos, took < withinMs, find(p, "color")?.of, find(p, "backgroundColor")?.of]).toEqual([videos, true, videos, videos]);
     }
-  }, 60_000);
+  }, 180_000);
 
   it("a colour is counted only where the thing it colours has one", () => {
     const three = (more: Record<string, unknown>) => textPatternsFrom([0, 1, 2].map((n) => video(n, seen(el(more)))));

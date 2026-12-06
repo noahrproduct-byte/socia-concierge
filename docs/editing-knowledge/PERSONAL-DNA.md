@@ -576,7 +576,7 @@ by the schema in code, for every write made through the store.
 | How even the cutting is | `pacing.shotLengthCv` | The standard deviation of a video's shot lengths divided by their mean. 0 is every shot the same length |
 
 Nothing fills these yet. No analyser writes them and no screen lets a person state them: the per-video
-measurements that exist (cut times, shot lengths) are not yet split by part, and no model reads a video's text.
+measurements that exist (cut times, shot lengths) are not yet split by part, and what a model's look at a video's text keeps (part 14, below, behind a setting that is off) is not written here.
 They are the places the next parts write to.
 
 A video's structure (brief section 17) keeps the one place it had, the sentence in `storytelling.structure`. An
@@ -1849,8 +1849,8 @@ see what a real answer is like before anything is built on it.
 
 ## Not built yet
 
-Anything a model describes or interprets, patterns in anything but length, pace, how the picture measures and
-how loud the sound is, preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+Anything a model describes or interprets other than the text on screen (part 14, above: built, behind a setting that is off, never run on a real video); patterns a customer can see in anything but length, pace, how the picture measures and
+how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

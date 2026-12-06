@@ -15,8 +15,8 @@ file with ffmpeg (length, cuts, silence, and since part 12a how the picture look
 model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
-confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Not built:** anything a
-model sees or describes (typography, captions, composition, music, colour, hooks, structure), preferences by kind
+confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and the counting of what that text has in common across a brand's videos, which nothing shows yet (sections 9 and 10 below; `PERSONAL-DNA.md`, "Looking at a video's frames"). **Not built:** anything else a
+model sees or describes (composition, music, colour, hooks, structure), preferences by kind
 of video, a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
@@ -155,8 +155,7 @@ merged 2026-12-05 as 06ade2c8, its last fix unreviewed) finds patterns in them a
 off or fragmented is refused, with the reason kept. **Class: Partly built** (the tracker's word for it too). What is
 built is tested on synthetic files only.
 
-Not built: anything described or interpreted. No frame is looked at by a model, no speech is transcribed for this,
-no text on screen is read, and music and voice are not told apart from other sound.
+Nothing described or interpreted reaches a customer. A study as it runs today looks at no frame with a model: the look at the text on screen (part 14) exists only behind `EDITING_DNA_LOOK`, which no server sets, and has never been run. No speech is transcribed for this, and music and voice are not told apart from other sound.
 
 ## 5 and 6. What can be identified, and what remains uncertain
 
@@ -401,10 +400,11 @@ Not done: a security review by a person; any check on production.
     (#471). The server reads the list only to decide what to record and records nothing while the setting is
     off; the cut that is saved is the same. The editor's side of this has no test and was not opened in a
     browser before it was merged.
-- Three SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`,
-  `editing-dna-staging.sql`. A fourth, `editing-dna-cron.sql`, schedules the pick-up and must wait until the
-  tables exist and an account is switched on. None is needed while no account is switched on; all are needed
-  before one is (the My editing style screen does not load without the staging table).
+- Four SQL files have not been run on production: `editing-dna.sql`, `editing-dna-feedback.sql`,
+  `editing-dna-staging.sql` and `video-observations.sql`. A fifth, `editing-dna-cron.sql`, schedules the pick-up and must wait until the
+  tables exist and an account is switched on. None is needed while no account is switched on and `EDITING_DNA_LOOK` is not set. The order when the time comes:
+  - `editing-dna.sql`, `editing-dna-feedback.sql` and `editing-dna-staging.sql` **before any account is put on the list**. With an account listed and the staging file not run, the My editing style screen says it could not load, the profile route answers 502, and a confirmed profile is not used by any cut (the cut is made as before);
+  - `video-observations.sql` **after `editing-dna.sql`** (it adds a clean-up trigger on that file's video table, and skips it without saying so if the table is not there yet, so it would have to be run again) and **before `EDITING_DNA_LOOK` is set** on any server. With the setting on and the file not run, no look happens.
 - The privacy policy (`/privacy`) describes only "Your video style" (up to eight Reels). It does not mention
   what Phase 3 keeps, and has to before any account is switched on:
   - a row for each of a brand's videos a study chose (`editing-dna.sql`): the post's link, its publish date, the
@@ -413,7 +413,9 @@ Not done: a security review by a person; any check on production.
     the brand exists, so further studies add to them (the code reads up to 10,000 for a brand). They go when the
     brand is deleted;
   - for hand edits (`editing-dna-feedback.sql`): which setting changed on a cut, its value before and after,
-    and when, for as long as the cut exists, with no person named.
+    and when, for as long as the cut exists, with no person named;
+  - for what is staged and chosen on the My editing style screen (`editing-dna-staging.sql`): which of the brand's preferences is set aside until the profile is confirmed and which choice was made where a finding and a preference conflict, each with the person who did it;
+  - before `EDITING_DNA_LOOK` is set anywhere, for a look at a video's frames (`video-observations.sql`): that stills of the customer's own videos are sent to the model provider, and that what the model said about how the text on screen is styled (none of its words) is kept for that customer, shared by their brands, for as long as the video is in one of their editing profiles.
 - Phase 2's own live acceptance is still deferred, and Phase 3 stands on it.
 
 ## 26. Recommendations
@@ -437,7 +439,7 @@ Before Phase 4, in this order:
    study's account check asks for (the brand and its paused mark; without either, every start answers "could
    not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes);
    `supabase/editing-dna-cron.sql` run with the cron secret filled in; `supabase/editing-dna-feedback.sql` run too, since switching an account on also switches on the
-   recording of hand edits for it; the privacy policy brought up to date; and item 2 done first.
+   recording of hand edits for it; `supabase/editing-dna-staging.sql` run too, before the account is listed (the My editing style screen does not load without it); the privacy policy brought up to date; and item 2 done first.
 4. Decide whether the next work is the editor setting pace from a confirmed preference (the smallest step that
    makes what a customer confirms change a cut), or recognising typography and captions with a model (the larger
    part of the brief, with a real cost per video).
