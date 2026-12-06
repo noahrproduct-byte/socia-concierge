@@ -2303,17 +2303,24 @@ changed. Their patterns are grouped by place:
 - a colour that belongs to something is kept only with that thing: an outline's only where the usual outline is
   thin or thick, a background's only where the usual background is not "none", a highlight's only where key
   words usually stand out by a colour or a background;
-- the kept parts are all true together of real videos. Each part is usual over the videos it was counted in, and
-  those differ from part to part (a typeface's name is read in fewer videos than its kind; one video tells the
-  colour grade and not the strength of colour). Left at that, a value could hold "sans serif" beside the name of
-  a serif face, or "black and white" beside "vivid", that no video has: three reviews each built such a pair,
-  and a list of pairs was never going to be complete. So parts are taken in order of how many videos agree on
-  them (most first; ties in the parts' own order), and a part is kept only while at least two videos
-  (`SEEN_RULE.together`) agree on it and on every part kept before it. A part that would leave fewer is left out
-  and says so under "Why SOCIA says this"; the finding says how many videos agree on every kept part, in its line,
-  in the evidence kept with an answer and on its row. This is about which videos agree, not about what the words
-  mean: where a model says two things of one video that sit oddly together, both are what it said of that video
-  and both are kept. Two is SOCIA's own number: one video's look is one observation;
+- the answer as a whole is counted by the same rule as any one pattern. Each part is usual over the videos it
+  was counted in, and those differ from part to part (a typeface's name is read in fewer videos than its kind;
+  one video tells the colour grade and not the strength of colour). Left at that, a value could hold "sans serif"
+  beside the name of a serif face that no video has, and a look labelled consistent could be one that two videos
+  in ten have: four reviews each found a form of this, first as pairs that contradict, last as a consistency
+  word that spoke for each part and not for the whole. So, for a set of parts, M is the videos that tell every
+  part of it and N the videos that agree on every part of it, and the set stands only with M at least three and N
+  at least three in five of M (`PATTERN_RULE`). The finding's count, its confidence word and the sentence under
+  the word are that N and M (`count`, `together`, `SEEN_CONFIDENCE`), and its line, the evidence kept with an
+  answer and its row all give "N of the M videos that tell all of these agree on all of them";
+- which parts: first the parts that belong to nothing, then the colours that belong to something (an outline's, a
+  background's, a highlight's), each group with the part most videos agree on first and ties in the parts' own
+  order. A part is added when the set with it still stands and has not gone from five videos or more to fewer (a
+  name told in three videos does not turn a look counted over eight into one counted over three). A part not
+  added is left out, and says so under "Why SOCIA says this". This order is simple, not best: another choice can
+  keep more parts over as many videos, and nothing looks for it. It is about which videos agree, not about what
+  the words mean: where a model says two things of one video that sit oddly together, both are what it said of
+  that video and both are kept;
 - a colour counted as a group of colours close to one another is said as "close to" that colour wherever the
   finding states it (the part, the finding's line, the evidence kept with an answer, the finding's row), never as
   that colour in every one of those videos. The value an answer keeps is the group's most common colour, and a
@@ -2323,9 +2330,7 @@ changed. Their patterns are grouped by place:
 - a graphic is kept only where it was seen in at least three in five of the videos counted. One that was not
   seen is never kept: "not seen in the frames looked at" is not a wish to leave it out;
 - the finding can be answered when at least one part is kept, and its value is checked against the schema;
-- the number kept with an answer as how many videos stood behind it is the fewest any kept part was counted in,
-  and the confidence word is the weakest of the kept parts'. What the word rests on is said in sentences of its
-  own that count and never say "measured" (`SEEN_CONFIDENCE`): a look is a model's reading, not a measurement.
+- the number kept with an answer as how many videos stood behind it is the whole's M, as a measured pattern's is.
 
 The answer is all the kept parts or none. There is no form yet for keeping some and changing others (item C4).
 

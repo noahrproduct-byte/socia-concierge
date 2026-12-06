@@ -25,20 +25,29 @@
 //     highlight's only where key words usually stand out by a colour or a
 //     background. Without that, a value could say "no outline" and name an
 //     outline colour, each counted over different videos.
-//   - The kept parts are all true TOGETHER of real videos. Each part is usual
-//     over the videos it was counted in, and those differ from part to part
-//     (a typeface's name is read in fewer videos than its kind; one video
-//     tells the colour grade and not the strength of colour). Left at that, a
-//     value could hold "sans serif" beside the name of a serif face, or
-//     "black and white" beside "vivid", that no video has. So parts are taken
-//     in order of how many videos agree on them (most first; ties in the
-//     parts' own order), and a part is kept only while at least
-//     SEEN_RULE.together videos agree on it AND on every part kept before it.
-//     A part that would leave fewer is left out, and says so. The finding
-//     says how many videos have every kept part (`together`). This is about
-//     which videos agree, not about what the words mean: where a model says
-//     two things of one video that sit oddly together, both are what it said
-//     of that video, and they are kept.
+//   - The answer AS A WHOLE is counted by the same rule as any one pattern
+//     (./patterns.ts PATTERN_RULE). Each part is usual over the videos it
+//     was counted in, and those differ from part to part (a typeface's name
+//     is read in fewer videos than its kind; one video tells the colour grade
+//     and not the strength of colour). Left at that, a value could hold
+//     "sans serif" beside the name of a serif face that no video has, and a
+//     look called consistent could be one that two videos in ten have. So
+//     for a set of parts: M is the videos that tell EVERY part of it, N the
+//     videos that agree on every part of it, and the set stands only with M
+//     at least PATTERN_RULE.minVideos and N at least PATTERN_RULE.usualShare
+//     of M. Its confidence word is PATTERN_RULE's, from that N and M.
+//   - Which parts: first the parts that belong to nothing, then the colours
+//     that belong to something (an outline's, a background's, a
+//     highlight's), each group with the part most videos agree on first and
+//     ties in the parts' own order. A part is added when the set with it
+//     still stands and has not gone from "five videos or more" to fewer (a
+//     part told in three videos is not allowed to turn a look counted over
+//     eight into one counted over three). A part not added is left out and
+//     says why. This order is simple, not best: another choice can keep more
+//     parts over as many videos, and nothing here looks for it.
+//   - This is about which videos agree, not about what the words mean: where
+//     a model says two things of one video that sit oddly together, both are
+//     what it said of that video, and they are kept.
 //   - A colour counted as a group of colours close to one another (the
 //     counting's own rule) is said as "close to" that colour wherever it is
 //     stated, never as that colour in every one of those videos. The value
@@ -50,10 +59,9 @@
 //   - The finding can be answered when at least one part is kept. Its value
 //     holds the kept parts, in the look's own words, and is checked against
 //     the style schema here: a value the schema would refuse is no value.
-//   - `count`, the number kept with an answer as how many videos stood
-//     behind it, is the FEWEST videos any kept part was counted in, so it
-//     never overstates. The confidence word is the weakest of the kept
-//     parts'.
+//   - `count` and `together` are that M and N for the kept parts. `count` is
+//     what an answer keeps as how many videos stood behind it, as a measured
+//     pattern's M is.
 // The answer is all the kept parts or none: there is no form yet for keeping
 // some and changing others (workstream C, item C4).
 //
@@ -64,7 +72,7 @@
 // the editing model (lib/editingKnowledge/contextBlock.ts cannotText).
 
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
-import { PATTERN_RULE, type PatternConfidence } from "./patterns";
+import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";
 import { ROLE_WORDS, TEXT_PROPERTIES, valueWords, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, KIND_WORDS, SEEN, TECHNIQUES_PROPERTIES, visualValueWords, type VisualPattern, type VisualPatterns } from "./visualPatterns";
 import { SEEN_NOTHING_KEPT } from "./words";
@@ -131,13 +139,13 @@ export type SeenFinding = {
   /** The preference a yes would save: the kept parts, in the look's own words. Null when no part is kept. */
   value: StyleSpec | null;
   parts: SeenPart[];
-  /** The fewest videos any kept part was counted in; 0 when none is kept. */
+  /** M of the whole: the videos that tell every kept part; 0 when none is kept. */
   count: number;
-  /** How many videos agree with every kept part at once; 0 when none is kept. Never under SEEN_RULE.together for a finding that can be answered. */
+  /** N of the whole: the videos that agree on every kept part; 0 when none is kept. At least three in five of `count` for a finding that can be answered. */
   together: number;
-  /** The weakest confidence among the kept parts; "low" when none is kept. */
+  /** The confidence word of the whole, by PATTERN_RULE from `together` and `count`; "low" when none is kept. */
   confidence: PatternConfidence;
-  /** What that confidence word rests on, for the kept parts (SEEN_CONFIDENCE). */
+  /** What that confidence word rests on (SEEN_CONFIDENCE). */
   rule: string;
   /** The kept parts with their counts in one line, at most SEEN_SAYS_MAX characters; where nothing is kept, that is said. */
   says: string;
@@ -151,21 +159,19 @@ export type SeenFindings = {
   notes: string[];
 };
 
-const ORDER: readonly PatternConfidence[] = ["high", "medium", "low"];
-const weakest = (cs: PatternConfidence[]): PatternConfidence => (cs.length ? ORDER[Math.max(...cs.map((c) => ORDER.indexOf(c)))] : "low");
 
 type Words = { what: string; words?: Readonly<Record<string, string>> };
 
 /**
- * What a finding's confidence word rests on. A finding's word is the weakest of its kept parts', and a kept part has
- * a usual value, so: high, every kept part is high; medium, every kept part was counted in at least
- * PATTERN_RULE.medium.videos; low, at least one was counted in fewer. These are counts of what a model said it saw,
- * so none says "measured".
+ * What a finding's confidence word rests on. It is the word of the whole answer, by the rule every pattern has
+ * (./patterns.ts confidenceOf), from the videos that tell every kept part and those that agree on all of them. A
+ * finding that can be answered has at least three in five agreeing, so "low" is only ever "fewer than five videos".
+ * These are counts of what a model said it saw, so none says "measured".
  */
 export const SEEN_CONFIDENCE: Record<PatternConfidence, string> = {
-  high: `Every part in the answer was counted in at least ${PATTERN_RULE.high.videos} of the brand's own videos, with at least three in four of them agreeing.`,
-  medium: `Every part in the answer was counted in at least ${PATTERN_RULE.medium.videos} of the brand's own videos, with at least three in five of them agreeing.`,
-  low: `At least one part in the answer was counted in fewer than ${PATTERN_RULE.medium.videos} of the brand's own videos.`,
+  high: `At least ${PATTERN_RULE.high.videos} of the brand's own videos tell every part in the answer, and at least three in four of them agree on all of it.`,
+  medium: `At least ${PATTERN_RULE.medium.videos} of the brand's own videos tell every part in the answer, and at least three in five of them agree on all of it.`,
+  low: `Fewer than ${PATTERN_RULE.medium.videos} of the brand's own videos tell every part in the answer.`,
 };
 
 type Counted = Pick<TextPattern | VisualPattern, "property" | "usual" | "value" | "seen" | "of" | "confidence" | "says" | "agreeing" | "differing" | "recent" | "counts">;
@@ -176,14 +182,9 @@ const part = (p: Counted, label: string, words: string | null, kept: boolean, wh
   agreeing: p.agreeing, differing: p.differing, recent: p.recent, kept, why: kept ? null : why,
 });
 
-export const SEEN_RULE = {
-  /** The fewest videos that must agree with every kept part at once. One video's look is one observation, not a pattern. */
-  together: 2,
-} as const;
-
 /** Why a part with a usual value is not in the answer, as the row says it. */
 export const SEEN_WHY = {
-  notTogether: `Left out of the answer: fewer than ${SEEN_RULE.together} videos have it together with the parts that are in it.`,
+  notTogether: "Left out of the answer: too few videos have it together with the parts that are in it.",
   noOwner: (owner: string) => `Left out of the answer: it is the colour of ${owner}, which is not in the answer with a value that has a colour.`,
 } as const;
 
@@ -194,23 +195,36 @@ const NEEDS: Record<string, { parent: string; when: readonly string[]; owner: st
   highlightColor: { parent: "highlight", when: ["color", "background"], owner: "a highlight" },
 };
 
-type Candidate = { key: string; value: string; agreeing: readonly string[] };
+type Candidate = { key: string; value: string; agreeing: readonly string[]; told: readonly string[] };
+type Whole = { told: string[]; agree: string[] };
+/** The whole of a set with one more part: the videos that tell every part, and those that agree on every part. */
+const withPart = (w: Whole | null, c: Candidate): Whole => (w === null
+  ? { told: Array.from(new Set(c.told)), agree: Array.from(new Set(c.agreeing)) }
+  : { told: w.told.filter((id) => c.told.includes(id)), agree: w.agree.filter((id) => c.agreeing.includes(id)) });
+/** Whether a whole stands by the rule every pattern has: enough videos tell all of it, and enough of those agree on all of it. */
+const stands = (w: Whole): boolean => w.told.length >= PATTERN_RULE.minVideos && w.agree.length / w.told.length >= PATTERN_RULE.usualShare;
+/** The whole's confidence word, by the rule every pattern has. */
+export const wholeConfidence = (told: number, agree: number): PatternConfidence => (told > 0 ? confidenceOf(told, agree / told) : "low");
+
 /**
- * Which of the parts that have a usual value are kept, and the videos that agree with all of them (see the header).
- * Parts that belong to nothing first, most agreeing videos first; then the colours that belong to something, each
- * only where its owner was kept with a value that has a colour. Deterministic: ties keep the order given.
+ * Which of the parts that have a usual value are kept, and the whole they make (see the header). Parts that belong
+ * to nothing first, then the colours that belong to something (each only where its owner was kept with a value that
+ * has a colour); in each group the part most videos agree on first, ties in the order given. Deterministic.
  */
-function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, string>; together: string[] } {
+function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, string>; whole: Whole } {
   const kept = new Set<string>();
   const why = new Map<string, string>();
   const valueOf = new Map(cands.map((c) => [c.key, c.value]));
-  let together: string[] | null = null;
+  let whole: Whole | null = null;
   const order = (xs: Candidate[]) => xs.map((c, i) => ({ c, i })).sort((a, b) => b.c.agreeing.length - a.c.agreeing.length || a.i - b.i).map((x) => x.c);
   const take = (c: Candidate) => {
-    const both: string[] = together === null ? Array.from(new Set(c.agreeing)) : together.filter((id) => c.agreeing.includes(id));
-    if (both.length < SEEN_RULE.together) { why.set(c.key, SEEN_WHY.notTogether); return; }
+    const next = withPart(whole, c);
+    // With it the whole must still stand, and must not go from five videos or more to fewer: a part told in three
+    // videos does not turn a look counted over eight into one counted over three.
+    const thinner = whole !== null && whole.told.length >= PATTERN_RULE.medium.videos && next.told.length < PATTERN_RULE.medium.videos;
+    if (!stands(next) || thinner) { why.set(c.key, SEEN_WHY.notTogether); return; }
     kept.add(c.key);
-    together = both;
+    whole = next;
   };
   for (const c of order(cands.filter((x) => !NEEDS[x.key]))) take(c);
   for (const c of order(cands.filter((x) => NEEDS[x.key]))) {
@@ -218,15 +232,15 @@ function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, strin
     if (!kept.has(need.parent) || !need.when.includes(valueOf.get(need.parent) ?? "")) { why.set(c.key, SEEN_WHY.noOwner(need.owner)); continue; }
     take(c);
   }
-  return { kept, why, together: together ?? [] };
+  return { kept, why, whole: whole ?? { told: [], agree: [] } };
 }
 
-type Built = { parts: SeenPart[]; inner: Record<string, unknown>; together: number };
+type Built = { parts: SeenPart[]; inner: Record<string, unknown>; told: number; together: number };
 
 /** One kind of text: its parts, and the value of the kept ones as the schema's place holds it. */
 function textFinding(of: SeenOf, patterns: TextPattern[]): Built {
   const found = TEXT_PROPERTIES.flatMap((prop) => { const p = patterns.find((x) => x.property === prop.key); return p ? [{ prop, p }] : []; });
-  const chosen = choose(found.filter(({ p }) => p.usual && p.value != null).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing })));
+  const chosen = choose(found.filter(({ p }) => p.usual && p.value != null).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing, told: [...p.agreeing, ...p.differing] })));
   const parts: SeenPart[] = [];
   const inner: Record<string, unknown> = {};
   const font: Record<string, string> = {};
@@ -239,7 +253,7 @@ function textFinding(of: SeenOf, patterns: TextPattern[]): Built {
     else inner[prop.key] = p.value!;
   }
   if (Object.keys(font).length) inner.font = font;
-  return { parts, inner, together: chosen.together.length };
+  return { parts, inner, told: chosen.whole.told.length, together: chosen.whole.agree.length };
 }
 
 /** One of the three things a look says of the picture. */
@@ -247,7 +261,7 @@ function visualFinding(kind: "composition" | "techniques" | "color", patterns: V
   const props: readonly (Words & { key: string; sighting?: boolean })[] = kind === "composition" ? COMPOSITION_PROPERTIES : kind === "techniques" ? TECHNIQUES_PROPERTIES : COLOR_PROPERTIES;
   const found = props.flatMap((prop) => { const p = patterns.find((x) => x.property === prop.key); return p ? [{ prop, p }] : []; });
   // A graphic's usual value is "seen" or nothing (./visualPatterns.ts): it can be kept only where it was seen.
-  const chosen = choose(found.filter(({ prop, p }) => p.usual && p.value != null && (!prop.sighting || p.value === SEEN)).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing })));
+  const chosen = choose(found.filter(({ prop, p }) => p.usual && p.value != null && (!prop.sighting || p.value === SEEN)).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing, told: [...p.agreeing, ...p.differing] })));
   const parts: SeenPart[] = [];
   const inner: Record<string, unknown> = {};
   const graphics: string[] = [];
@@ -260,7 +274,7 @@ function visualFinding(kind: "composition" | "techniques" | "color", patterns: V
     else inner[prop.key] = p.value!;
   }
   if (graphics.length) inner.graphics = graphics;
-  return { parts, inner, together: chosen.together.length };
+  return { parts, inner, told: chosen.whole.told.length, together: chosen.whole.agree.length };
 }
 
 /** "the weight is bold (5 of 6 videos)"; a graphic: "a logo or watermark was seen (3 of 4 videos)". */
@@ -268,14 +282,14 @@ const partLine = (p: SeenPart): string => `${p.label} ${p.value === SEEN ? "was"
 
 /**
  * The kept parts in one line, never longer than SEEN_SAYS_MAX: parts are added whole while they fit, and where some
- * do not, how many were left out of the line is said (they are still in the value). With `together`, the line ends
- * with how many videos have every kept part at once.
+ * do not, how many were left out of the line is said (they are still in the value). With `whole`, and more than one
+ * part, the line ends with the whole's own count.
  */
-export function seenSays(name: string, kept: SeenPart[], together?: number): string {
+export function seenSays(name: string, kept: SeenPart[], whole?: { together: number; count: number }): string {
   if (!kept.length) return `${name}: ${SEEN_NOTHING_KEPT.charAt(0).toLowerCase()}${SEEN_NOTHING_KEPT.slice(1)}`;
   const lead = `${name}: `;
   const lines = kept.map(partLine);
-  const tail = together != null && kept.length > 1 ? ` ${together} videos agree on all of these.` : "";
+  const tail = whole && kept.length > 1 ? ` ${whole.together} of the ${whole.count} videos that tell all of these agree on all of them.` : "";
   let n = lines.length;
   const text = (k: number) => `${lead}${lines.slice(0, k).join("; ")}${k < lines.length ? `; and ${lines.length - k} more, counted the same way` : ""}.${tail}`;
   while (n > 1 && text(n).length > SEEN_SAYS_MAX) n--;
@@ -290,12 +304,13 @@ function finding(of: SeenOf, built: Built): SeenFinding | null {
   const parsed = Object.keys(built.inner).length ? styleSpec.safeParse({ [section]: { [leaf]: built.inner } }) : null;
   const value = parsed?.success ? parsed.data : null;
   const parts = value ? built.parts : built.parts.map((p) => ({ ...p, kept: false }));
-  const together = value ? built.together : 0;
+  const [count, together] = value ? [built.told, built.together] : [0, 0];
   const kept = parts.filter((p) => p.kept);
+  const confidence = kept.length ? wholeConfidence(count, together) : "low";
   return {
     path, of, what: SEEN_NAMES[of], status: "observed", usual: kept.length > 0, value, parts,
-    count: kept.length ? Math.min(...kept.map((p) => p.of)) : 0, together, confidence: weakest(kept.map((p) => p.confidence)), rule: SEEN_CONFIDENCE[weakest(kept.map((p) => p.confidence))],
-    says: seenSays(SEEN_NAMES[of], kept, together),
+    count, together, confidence, rule: SEEN_CONFIDENCE[confidence],
+    says: seenSays(SEEN_NAMES[of], kept, { together, count }),
   };
 }
 

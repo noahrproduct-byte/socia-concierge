@@ -251,7 +251,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: M
           {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
         </dl>
       ) : <p className="es-says">{SEEN_NOTHING_KEPT}</p>}
-      {kept.length > 1 && <p className="es-note">{count(f.together, "video")} agree on every part listed here.</p>}
+      {kept.length > 1 && <p className="es-note">{f.together} of the {count(f.count, "video")} that tell every part listed here agree on all of them.</p>}
       {f.usual && !stated && !f.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>}
       {f.usual && beside && <p className="es-note">{beside}</p>}
       {f.usual && (
