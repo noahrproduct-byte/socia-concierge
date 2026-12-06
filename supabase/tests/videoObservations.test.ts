@@ -154,6 +154,23 @@ describe("a try that fails or is abandoned", () => {
     for (const who of [{ role: "anon" as const }, { role: "authenticated" as const, uid: U.O }]) expect((await refused(db, who, `select public.socia_video_observation_close($1, 'typography', 1, 2, true, '{}'::jsonb, null, 'x', null, 0, now())`, [k])).refused).toBe(true);
   });
 
+  it("two requests taking over the same failed or abandoned try at the same moment: one gets it, the other is told it was taken", async () => {
+    // The consolidated review found no test holding this: without the check that nobody took the row since it was
+    // read, both would get a claim and both would pay.
+    for (const [short, wait] of [["TESTreel0030", OBSERVATION_LIMITS.retryAfterHours * 60 + 1], ["TESTreel0031", OBSERVATION_LIMITS.staleClaimMinutes + 1]] as [string, number][]) {
+      const k = igKey(short)!;
+      const first = await claimObservation(svc, k, "typography", 1, T0);
+      if (!first.claimed) throw new Error("not claimed");
+      // One failed and waited out its retry time; the other was abandoned and went stale.
+      if (short === "TESTreel0030") await failObservation(svc, k, "typography", 1, first, { error: "TEST", costMicros: 0 });
+      const both = await Promise.all([claimObservation(svc, k, "typography", 1, later(wait)), claimObservation(svc, k, "typography", 1, later(wait))]);
+      expect(both.filter((c) => c.claimed), short).toEqual([{ claimed: true, attempt: 2, priorCostMicros: 0 }]);
+      expect(both.find((c) => !c.claimed), short).toMatchObject({ claimed: false, why: "taken" });
+      const row = await readObservation(svc, k, "typography", 1);
+      expect(row.ok && [row.data!.status, row.data!.attempts], short).toEqual(["pending", 2]);
+    }
+  });
+
   it("out of tries is final", async () => {
     const k = igKey("TESTreel0003")!;
     let t = 0;

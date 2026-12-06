@@ -61,12 +61,15 @@ export async function readObservation(svc: Svc, key: string, kind: ObservationKi
  * itself, from the customer it is acting for and a file that customer holds (as lib/editingDna/textPatternsLoad.ts
  * does), and never pass on a key from a request.
  */
+export const READ_MANY_AT_ONCE = 40;
 export async function readObservations(svc: Svc, keys: string[], kind: ObservationKind, version: number): Promise<ObservationResult<Map<string, ObservationRow>>> {
   if (!isObservationKind(kind) || !Number.isInteger(version) || version < 1) return { ok: false, error: BAD_KEY };
   const wanted = Array.from(new Set(keys.filter(isVideoKey)));
   const out = new Map<string, ObservationRow>();
-  for (let i = 0; i < wanted.length; i += 200) {
-    const { data, error } = await svc.from("video_observations").select(COLS).in("video_key", wanted.slice(i, i + 200)).eq("kind", kind).eq("version", version).eq("status", "ok");
+  // 40 at a time: the keys travel in the address of the request, a file's key is about 106 characters, and an
+  // address of a few thousand characters is safe everywhere.
+  for (let i = 0; i < wanted.length; i += READ_MANY_AT_ONCE) {
+    const { data, error } = await svc.from("video_observations").select(COLS).in("video_key", wanted.slice(i, i + READ_MANY_AT_ONCE)).eq("kind", kind).eq("version", version).eq("status", "ok");
     if (error) return { ok: false, error: error.message };
     for (const r of data ?? []) { const row = toRow(r); if (row.observations) out.set(row.videoKey, row); }
   }

@@ -13,7 +13,7 @@ import { saveVideo, setVideoExcluded } from "@/lib/editingDna/store";
 import { brandTextPatterns } from "@/lib/editingDna/textPatternsLoad";
 import { TEXT_NOTES } from "@/lib/editingDna/textPatterns";
 import { fileKey, igKey } from "@/lib/videoObservations/keys";
-import { claimObservation, failObservation, finishObservation, readObservations } from "@/lib/videoObservations/store";
+import { READ_MANY_AT_ONCE, claimObservation, failObservation, finishObservation, readObservations } from "@/lib/videoObservations/store";
 import { typographyFrom, type Typography } from "@/lib/videoObservations/typography";
 
 let db: Db;
@@ -134,6 +134,8 @@ describe("reading what was seen in many videos at once", () => {
     expect(Array.from(r.data.keys()).sort()).toEqual([many[7], many[333]].sort());
     expect((r.data.get(many[333])!.observations as Typography).elements[0].weight).toBe("light");
     expect(await readObservations(svc, [], "typography", 1)).toEqual({ ok: true, data: new Map() });
+    // Few enough keys in one request that its address stays short.
+    expect(READ_MANY_AT_ONCE * 110).toBeLessThan(5_000);
     expect(await readObservations(svc, many, "vibes" as never, 1)).toMatchObject({ ok: false });
     expect(await readObservations(svc, many, "typography", 0)).toMatchObject({ ok: false });
   });
