@@ -30,6 +30,12 @@ const SYSTEM = "You describe the text that was added to a short video in the edi
 
 /** The call and the model it asks, together, as a look takes them: `lookAtTypography({ ...deps, ...REAL_LOOK }, ...)`. */
 export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames) => askAboutStills(prompt, frames), model: LOOK_MODEL };
+/**
+ * The same pair for a job: the call held to a time limit, and the model it asks. Handed over together
+ * (lib/editingDna/runDeps.ts spreads this into a study's look), so the model an estimate is priced at and the
+ * model that is asked cannot be two different ones.
+ */
+export const JOB_LOOK: { askWithin: (timeoutMs: number) => LookDeps["ask"]; model: string } = { askWithin: (timeoutMs) => askAboutStillsWithin(timeoutMs), model: LOOK_MODEL };
 
 /**
  * Sent exactly once, whatever comes back. Two things would otherwise send it again: the SDK's own retries (turned

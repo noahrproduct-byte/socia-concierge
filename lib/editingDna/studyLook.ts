@@ -26,9 +26,9 @@
 // counted against the customer's monthly allowance or credits ("Do not
 // introduce new customer credit charges").
 //
-// One cost is not known: a call that was sent and came back with no answer
-// (stopped at its time limit, or failed on the way) may still be billed, and
-// nothing says what for. For such a call the look's own ESTIMATE is added to
+// One cost is not known: a call that was begun and came back with no answer
+// (stopped at its time limit, failed on the way, or failed before it left)
+// may still be billed, and nothing says what for. For such a call the look's own ESTIMATE is added to
 // the day's total, so the ceiling errs on the side of stopping early; nothing
 // is written on the run or on the video's row for it, because those hold only
 // what was measured.

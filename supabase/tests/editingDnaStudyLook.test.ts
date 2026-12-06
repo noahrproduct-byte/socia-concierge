@@ -29,9 +29,9 @@ const realRead = vi.fn();
 vi.mock("@/lib/editingDna/readFile", async (orig) => ({ ...(await orig<typeof import("@/lib/editingDna/readFile")>()), readVideoFile: (...a: unknown[]) => realRead(...a) }));
 // The product's own pieces, as lib/editingDna/runDeps.ts hands them to a look: the day's ceiling, the day's total and
 // the model call with its time limit. Stand-ins, so the wiring itself can be held by a test.
-const product = { spent: vi.fn(async (_job: string) => false), add: vi.fn(async (_micros: number) => undefined), ask: vi.fn(), within: vi.fn() };
+const product = { spent: vi.fn(async (_job: string) => false), add: vi.fn(async (_micros: number) => undefined), ask: vi.fn(), within: vi.fn(), model: "claude-sonnet-5-5" };
 vi.mock("@/lib/jobBudget", async (orig) => ({ ...(await orig<typeof import("@/lib/jobBudget")>()), jobBudgetSpent: (job: string) => product.spent(job), addJobSpend: (micros: number) => product.add(micros) }));
-vi.mock("@/lib/videoObservations/askModel", () => ({ LOOK_MODEL: "claude-sonnet-5-5", askAboutStillsWithin: (ms: number) => { product.within(ms); return product.ask; } }));
+vi.mock("@/lib/videoObservations/askModel", () => ({ JOB_LOOK: { askWithin: (ms: number) => { product.within(ms); return product.ask; }, get model() { return product.model; } } }));
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }) } }, FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
 
 let db: Db;
@@ -124,7 +124,8 @@ describe("the setting", () => {
   it("the product's look is under the day's ceiling, adds what it cost to the day's total, gives the model a time limit, and asks the setting every time", async () => {
     const { runDeps } = await import("@/lib/editingDna/runDeps");
     vi.stubEnv("EDITING_DNA_LOOK", "1");
-    const look = runDeps(svc).look!({ leftMs: () => 100_000 })!;
+    // 40 seconds of the call left: enough for a look, and less than the look's own limit on the model's time.
+    const look = runDeps(svc).look!({ leftMs: () => 40_000 })!;
     const video = { userId: U.O } as never;
     const fingerprint = fingerprintOf(FILE("TEST-wired"));
     const reading: FileReading = { status: "completed", fingerprint, had: { footage: true, audio: true }, measurements: MEASURED, limitations: [], cost: {}, stills: { asked: PLAN.length, taken: PLAN.map(still) } };
@@ -141,7 +142,21 @@ describe("the setting", () => {
     product.add.mockResolvedValue(undefined);
     expect(await look.choose(video, { measurements: MEASURED, fingerprint })).toEqual(PLAN);
     expect(await look.see(video, reading)).toEqual({ status: "seen", costUsd: PAID / 1e6 });
-    expect([product.ask.mock.calls.length, product.within.mock.calls, product.add.mock.calls]).toEqual([1, [[STUDY_LOOK.askMs]], [[PAID]]]);
+    // The time the model is given comes from what the job says is left of its call.
+    expect([product.ask.mock.calls.length, product.within.mock.calls, product.add.mock.calls]).toEqual([1, [[40_000 - STUDY_LOOK.afterMs]], [[PAID]]]);
+    // With too little left of the job's call, the product's look does nothing.
+    const late = runDeps(svc).look!({ leftMs: () => STUDY_LOOK.minMs - 1 })!;
+    expect(await late.choose(video, { measurements: MEASURED, fingerprint: fingerprintOf(FILE("TEST-wired3")) })).toEqual([]);
+    expect(await late.see(video, { ...reading, fingerprint: fingerprintOf(FILE("TEST-wired3")) })).toEqual({ status: "no_time" });
+    // The model the estimate is priced at is the one that comes with the call: a video that is over the ceiling
+    // on the larger model and under it on the faster one is refused or taken by which of them the call asks.
+    const busy = { ...MEASURED, durationSec: 60, cutTimes: Array.from({ length: 59 }, (_, i) => i + 1), cuts: 59 };
+    const at16 = (model: string) => estimateLook({ frames: 16, model, promptTokens: LOOK.promptTokens, outputTokens: LOOK.maxOutputTokens }).usd;
+    expect([at16("claude-sonnet-5-5") <= STUDY_LOOK.maxUsdPerVideo, at16("claude-opus-5-5") <= STUDY_LOOK.maxUsdPerVideo]).toEqual([true, false]);
+    product.model = "claude-opus-5-5";
+    expect(await runDeps(svc).look!({ leftMs: () => 40_000 })!.choose(video, { measurements: busy, fingerprint: fingerprintOf(FILE("TEST-wired4")) })).toEqual([]);
+    product.model = "claude-sonnet-5-5";
+    expect(await runDeps(svc).look!({ leftMs: () => 40_000 })!.choose(video, { measurements: busy, fingerprint: fingerprintOf(FILE("TEST-wired4")) })).toHaveLength(16);
     // The setting is read at each use, not when the look was made.
     vi.stubEnv("EDITING_DNA_LOOK", "0");
     expect(await look.choose(video, { measurements: MEASURED, fingerprint: fingerprintOf(FILE("TEST-wired2")) })).toEqual([]);
@@ -370,6 +385,33 @@ describe("a look that goes wrong is that look's failure and nothing else's", () 
     expect(s.ok && s.data).toEqual({ ran: false, reason: "held" });
     expect([r.calls.map((c) => c.times), L.ask.mock.calls.length, L.addSpend.mock.calls.length]).toEqual([[PLAN], 0, 0]);
     expect(await rows(`file:${U.B}:${fingerprintOf(FILE("TEST-lost00"))}`)).toEqual([]);
+  });
+
+  it("what a look cost is on the run at once: a read that fails just after it does not lose it, and a write that fails does not end the pick-up", async () => {
+    const answersWithError: unknown = new Proxy(function () {}, { get: (_t, k) => (k === "then" ? (res: (v: unknown) => void) => res({ data: null, error: { message: "TEST the database is down" } }) : answersWithError), apply: () => answersWithError });
+    /** The brand's own client, failing what it is told to from the moment the look has been paid for. */
+    const failing = (fails: (table: string, nth: number) => boolean) => {
+      let after = false;
+      const seenTables: Record<string, number> = {};
+      const client = { ...svc, from: (table: string) => { if (after) { seenTables[table] = (seenTables[table] ?? 0) + 1; if (fails(table, seenTables[table])) return answersWithError; } return svc.from(table); }, rpc: (...a: unknown[]) => svc.rpc(...a) };
+      return { client, paid: () => { after = true; } };
+    };
+    const profileCost = async (ws: string) => ((await db.query<{ progress: { cost?: Record<string, number> } | null }>(`select progress from public.editing_dna_profiles where workspace_id = $1`, [ws])).rows[0].progress?.cost ?? {});
+
+    // The read of the rows that follows the look fails: the pick-up ends in an error, and the cost is on the run.
+    const a = await started(U.B, 1, "TEST-atonce");
+    const f1 = failing((table) => table === "editing_dna_videos");
+    const s1 = await runSlice({ ...a, client: f1.client }, { read: reader().read, fileFor: instagramFiles(media(1, "TEST-atonce")), now: () => at(1000), look: { choose: () => [1], see: async () => { f1.paid(); return { status: "seen", costUsd: 0.0123 }; } } });
+    expect(s1.ok).toBe(false);
+    expect(await profileCost(a.workspace!.id)).toEqual({ seconds: 1.5, bytes: 1000, vision: 0.0123 });
+
+    // The write of the cost itself fails once: the pick-up goes on, the log is told, and the heartbeat writes it.
+    const b = await started(U.B, 1, "TEST-atonce2");
+    const f2 = failing((table, nth) => table === "editing_dna_profiles" && nth === 1);
+    const s2 = await runSlice({ ...b, client: f2.client }, { read: reader().read, fileFor: instagramFiles(media(1, "TEST-atonce2")), now: () => at(1000), look: { choose: () => [1], see: async () => { f2.paid(); return { status: "seen", costUsd: 0.0123 }; } } });
+    expect(s2.ok && s2.data.ran && [s2.data.read, s2.data.ended, s2.data.status]).toEqual([1, true, "completed"]);
+    expect(s2.ok && s2.data.ran && s2.data.trouble?.map((t) => t.replace(/[0-9a-f-]{36}/, "ID"))).toEqual(["the cost of the look at ID is not on the run yet: SOCIA couldn't read or save the editing profile: TEST the database is down"]);
+    expect(await runCost(b)).toEqual({ seconds: 1.5, bytes: 1000, vision: 0.0123 });
   });
 
   it("the look checks its own estimate against the ceiling again, whatever chose its stills", async () => {

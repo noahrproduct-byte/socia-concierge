@@ -317,8 +317,10 @@ applied. The wider list of what the editor lacks, including Noah's ten, is in
 ## 22 and 23. Costs and credits
 
 No model is called by anything that runs in Phase 3's code, so the analysis has no AI cost. (Part 14 adds the
-code for one model call, to read the text on screen in a video's stills; nothing calls it. Its cost is worked
-out before any call: at most about $0.06 for one video at 12 frames on the faster model, at most about $4.25 for a
+code for one model call, to read the text on screen in a video's stills. One thing can call it: a study's look,
+and only on a server where `EDITING_DNA_LOOK` is 1, which none is; it has never been run. Its cost is worked
+out before any call: at most about $0.06 for one video at 12 frames on the faster model, about $0.07 at the
+ceiling of 16 frames, at most about $4.25 for a
 study of 60 videos at 16 frames each, double that on the larger model. No customer allowance or credit is counted for it.) Reading a file costs server time
 and the bytes fetched, which each video and each run record; no real figure exists because no real run has been
 made. A start and every pick-up also load the connected Instagram account through the existing sync, which

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 const retrying = vi.fn(async () => { throw new Error("TEST the client that asks again is never used for a look"); });
 const once = vi.fn();
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: retrying, stream: retrying } }, createOnce: (...a: unknown[]) => once(...a), FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
-const { answerFrom, LOOK_MODEL, askAboutStills, askAboutStillsWithin, REAL_LOOK } = await import("./askModel");
+const { answerFrom, LOOK_MODEL, askAboutStills, askAboutStillsWithin, REAL_LOOK, JOB_LOOK } = await import("./askModel");
 const { LOOK } = await import("./look");
 
 describe("a model's reply", () => {
@@ -51,10 +51,22 @@ describe("the call itself, with a stand-in for the client", () => {
     await askAboutStillsWithin(10)("TEST prompt", frames);
     const options = once.mock.calls.map((c) => c[1] as { timeout: number; maxRetries: number; signal: AbortSignal });
     expect(options.map((o) => [o.timeout, o.maxRetries, o.signal instanceof AbortSignal, o.signal.aborted])).toEqual([[42_000, 0, true, false], [1_000, 0, true, false]]);
-    // The signal ends the call when the time is up.
-    const fired = AbortSignal.timeout(5);
-    await new Promise((r) => setTimeout(r, 30));
-    expect(fired.aborted).toBe(true);
+    // The signal that was handed to the call is the one that ends it, at the time given and not before: a call
+    // that only ever ends when its signal fires is ended a second after it began (the shortest limit there is).
+    once.mockReset();
+    once.mockImplementation((_body: unknown, o: { signal: AbortSignal }) => new Promise((_res, rej) => o.signal.addEventListener("abort", () => rej(new Error("TEST ended by its signal")))));
+    const began = Date.now();
+    await expect(askAboutStillsWithin(1_000)("TEST prompt", frames)).rejects.toThrow("TEST ended by its signal");
+    const took = Date.now() - began;
+    expect(took).toBeGreaterThanOrEqual(900);
+    expect(took).toBeLessThan(3_000);
+    // The pair a job is handed: the model that is asked, and the call with the time limit it is given.
+    expect([JOB_LOOK.model, REAL_LOOK.model]).toEqual([LOOK_MODEL, LOOK_MODEL]);
+    once.mockReset();
+    once.mockResolvedValue({ ...cutOff, stop_reason: "end_turn", content: [{ type: "text", text: '{"hasText": false, "elements": []}' }] });
+    await JOB_LOOK.askWithin(33_000)("TEST prompt", frames);
+    const [body, given] = once.mock.calls[0] as [{ model: string }, { timeout: number; maxRetries: number; signal: AbortSignal }];
+    expect([body.model, given.timeout, given.maxRetries, given.signal instanceof AbortSignal]).toEqual([LOOK_MODEL, 33_000, 0, true]);
     // A call that is stopped throws, and the caller is told (a look writes that as a failed try).
     once.mockRejectedValue(new Error("TEST Request timed out."));
     await expect(askAboutStillsWithin(42_000)("TEST prompt", frames)).rejects.toThrow("TEST Request timed out.");

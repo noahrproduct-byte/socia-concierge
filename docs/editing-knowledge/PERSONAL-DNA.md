@@ -1378,7 +1378,7 @@ not be taken is left out. Stills live in memory until the model has been asked a
 (read 2026-12-05: one token for each 28 by 28 patch), at the app's own prices (`lib/aiSpend.ts`). A 720 by 1280
 still is 1,196 tokens. With the look's own settings (`LOOK` in `look.ts`: about 1,200 tokens of words sent, and an
 answer of at most 3,000 tokens, all of which the estimate counts), one video at 12 frames is at most about $0.06
-on the faster model, and a whole study of 60 videos at the ceiling of 16 frames is at most about $4.25; double
+on the faster model (about $0.07 at the ceiling of 16 frames, which is the most one video can come to), and a whole study of 60 videos at the ceiling of 16 frames is at most about $4.25; double
 that on the larger model. A real answer is likely shorter than its ceiling, so a real bill is likely lower. The size limits for larger
 images were read from a summary of that page, not its own words, and are marked so in the code; a still SOCIA
 sends is never larger than 720 by 1280, which is under them. (The second review found a video taller than 9:16
@@ -1464,11 +1464,13 @@ video against the 10 cent ceiling, with no time limit on its body.) **Not known:
 model's own thinking shares that 3,000 token ceiling, so how often a real answer is cut off has to be seen on a
 real video before the setting is turned on.
 
-What a look really cost is added to that day's job total and to the run's cost as money spent on vision (written
-with the run's next heartbeat, like the file's other costs; a pick-up that has lost the run by then does not
-write it there, and it is still on the video's own row and on the day's total). It is
-not counted against the customer's allowance or credits. **One cost is not known:** a call that was sent and
-came back with no answer (stopped at its time limit, or failed on the way) may still be billed. For such a call
+What a look really cost is added to that day's job total and to the run's cost as money spent on vision. It is
+written on the run at once, and again with the run's next heartbeat; a failed write there does not end the
+pick-up. It is not on the run only if the pick-up has lost the run by then or both writes fail, and it is on the
+video's own row and on the day's total either way. It is
+not counted against the customer's allowance or credits. **One cost is not known:** a call that was begun and
+came back with no answer (stopped at its time limit, failed on the way, or failed before it left) may still be
+billed. For such a call
 the look's estimate is added to the day's total, so the ceiling errs on the side of stopping early, and nothing
 is written on the run or the row, which hold only what was measured. A look that fails, throws or runs out of
 time does not stop the file being read, its reading being kept, or the run going on; it is written to the
@@ -1477,8 +1479,9 @@ server's log. A pick-up that has lost its run while a file was being read pays f
 **How far past the day's ceiling the looks can go.** The total is read before a look and added to after it, so
 a look that begins just under the ceiling goes over by what it costs (at most its estimate, under 10 cents).
 The job reads files one after another, so that is one look for each call of the job that is running at once.
-Two further things can leave the day's total too low, neither new here: the total is added to by reading it
-and writing it back, so two automatic jobs adding at the same moment can lose one of the two; and a call of the
+Three further things can leave the day's total too low, none new here: the total is added to by reading it
+and writing it back, so two automatic jobs adding at the same moment can lose one of the two; an add that fails
+is passed over and not tried again (`lib/jobBudget.ts`); and a call of the
 job that the server stops outright loses whatever it had not yet written. A
 video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
 later study does not read its file again, so **such a video stays unlooked at until its file is read again.**

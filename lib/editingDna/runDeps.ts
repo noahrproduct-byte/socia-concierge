@@ -6,7 +6,7 @@ import { editingKnowledgeFor } from "@/lib/editingKnowledge/flag";
 import { getIgSnapshot } from "@/lib/instagramSync";
 import { workspacesByIds } from "@/lib/workspaces";
 import { addJobSpend, jobBudgetSpent } from "@/lib/jobBudget";
-import { LOOK_MODEL, askAboutStillsWithin } from "@/lib/videoObservations/askModel";
+import { JOB_LOOK } from "@/lib/videoObservations/askModel";
 import { readVideoFile } from "./readFile";
 import type { JobDeps } from "./runJob";
 import { studyLook, studyLookOn } from "./studyLook";
@@ -49,7 +49,7 @@ export function runDeps(svc: Supa): JobDeps {
     // setting off nothing is made here, so the reader is asked for no still and no model is reachable from a run.
     // On, every look is under the automatic jobs' daily AI ceiling (lib/jobBudget.ts) and adds what it cost to it.
     look: ({ leftMs }) => (studyLookOn()
-      ? studyLook({ svc, on: studyLookOn, askWithin: askAboutStillsWithin, model: LOOK_MODEL, spent: () => jobBudgetSpent("editing-dna-look"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date() })
+      ? studyLook({ svc, on: studyLookOn, ...JOB_LOOK, spent: () => jobBudgetSpent("editing-dna-look"), addSpend: (micros) => addJobSpend(micros), leftMs, now: () => new Date() })
       : undefined),
   };
 }

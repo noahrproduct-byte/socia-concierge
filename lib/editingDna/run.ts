@@ -478,14 +478,20 @@ export async function runSlice(ctx: BrandCtx, deps: RunDeps): Promise<StoreResul
           read++;
           // The look, only for a reading that was kept, only with stills in hand, and only while this pick-up still
           // holds the run (`costed.data`: a pick-up that has lost the run pays for nothing more). What it really
-          // cost is added to the run's cost as money spent on vision and is written with the heartbeat below, like
-          // every other cost of this file; no write of its own, so nothing about a look can end a pick-up. If this
-          // pick-up loses the run before that heartbeat, the cost is not on the run: it is still on the video's
-          // own row of what was seen and on the day's total (./studyLook.ts).
+          // cost is added to the run's cost as money spent on vision and written on the run at once, so that it is
+          // there whatever the next steps do; the heartbeat below writes it again with the count. Nothing about
+          // that first write can end a pick-up: if it fails, the server's log is told and the heartbeat is its
+          // second chance. The cost is not on the run only if this pick-up has lost the run, or if both writes
+          // fail; it is on the video's own row of what was seen and on the day's total either way (./studyLook.ts).
           if (look && costed.data && r.data.stills?.taken.length) {
             let seen: LookOutcome;
             try { seen = await look.see(video, r.data); } catch (e) { seen = { status: "error", note: (e as Error)?.message ?? String(e) }; }
-            if (seen.costUsd && seen.costUsd > 0) cost = addCost(cost, { vision: Math.round(seen.costUsd * 1e6) / 1e6 });
+            if (seen.costUsd && seen.costUsd > 0) {
+              cost = addCost(cost, { vision: Math.round(seen.costUsd * 1e6) / 1e6 });
+              progress = { ...progress, updatedAt: iso(clock()), cost };
+              const noted = await run.write({ progress }).catch((e: unknown) => ({ ok: false as const, error: (e as Error)?.message ?? String(e) }));
+              if (!noted.ok) trouble.push(`the cost of the look at ${video.id} is not on the run yet: ${noted.error}`);
+            }
             if (seen.status === "failed" || seen.status === "error") trouble.push(`look at ${video.id} ${seen.status}${seen.note ? `: ${seen.note}` : ""}`);
           }
         } else if (!notWanted(kept)) {
