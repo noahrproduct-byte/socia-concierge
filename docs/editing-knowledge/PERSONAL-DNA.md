@@ -1193,9 +1193,8 @@ joins pieces of one continuous take into one shot, and can run a shot on or add 
 So a cut can come out outside these numbers."; for length, what is done with a confirmed range and when it is
 not: "SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made
 from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a
-voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later
-steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a
-cut can end outside these numbers. The cut says how long it runs." `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and the added footage does not always reach the
+range, so a cut can end outside these numbers. The cut says how long it runs." `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
 holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
 the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:

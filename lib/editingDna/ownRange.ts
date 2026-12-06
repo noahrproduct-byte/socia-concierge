@@ -160,7 +160,7 @@ export const EDITOR_ACTS = {
   shots: "Whatever the numbers are, the editor then shapes the cut by rules of its own: it shortens shots that drag, joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut. So a cut can come out outside these numbers.",
   // The length is the one thing here the editor aims at (lib/editingKnowledge/lengthAim.ts, lib/studioClips/server.ts):
   // each thing named is what the cut-making code does with a confirmed range, and each exception is one it makes.
-  length: "SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.",
+  length: "SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.",
 } as const;
 
 /**

@@ -188,7 +188,7 @@ describe("each thing a person is told the editor does, shown happening", () => {
     // The length names the things shown above: trimmed to the top, footage added to a short brief cut (which does not
     // always reach the range), and a later step letting a sentence finish; when it is not done; and that the cut says
     // what it runs.
-    expect(EDITOR_ACTS.length).toBe("SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
+    expect(EDITOR_ACTS.length).toBe("SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
     expect(EDITOR_ACTS.shots).toMatch(/So a cut can come out outside these numbers\.$/);
     expect(EDITOR_ACTS.length).toMatch(/the added footage does not always reach the range, so a cut can end outside these numbers\. The cut says how long it runs\.$/);
     for (const said of Object.values(EDITOR_ACTS)) {
