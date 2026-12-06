@@ -273,7 +273,10 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     // instead of being skipped over.
     const scanBegan = now();
     const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-map", picture, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
-    const scanTook = now() - scanBegan;
+    // What the scan took, by this read's clock. A clock that stepped back, or is not a number, says nothing: then
+    // the scan is taken to have used all its time, so the pass after it is never given more than the scan had.
+    const took = now() - scanBegan;
+    const scanTook = Number.isFinite(took) && took >= 0 ? took : L.scanMs;
     // The picture could not be decoded to the end: nothing is said about a picture SOCIA did not see whole.
     if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
 

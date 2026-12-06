@@ -419,26 +419,34 @@ dissolves do.
 the picture after it, with more of the second in each frame. So for each moment, with A the frame 0.27 seconds
 before and B the frame 0.27 seconds after:
 
-- A and B are different pictures: far apart, and not the same picture made brighter or darker;
+- A and B are different pictures: far apart, different all over the frame (at least three in five of the small
+  squares it is cut into), and not the same picture made brighter or darker;
 - every frame between them is close to a mix of the two (the share of B that best explains it is found, and no
   more than 30% of the frame's change is left unexplained);
 - the share rises from frame to frame, over several frames, not in one (one frame is a cut);
-- the moments that pass, taken together as one change, still pass as a whole; the change lasts no longer than
-  1.6 seconds; and before it and after it the picture changes from frame to frame much less than inside it.
+- the moments that pass, taken together as one change, still pass as a whole; one such mix (a dissolve, or one
+  fade of a dip) lasts no longer than 1.6 seconds; and before it and after it the picture changes from frame to
+  frame much less than inside it.
 
 A camera that moves, a zoom, something crossing the picture: the frames between are not a mix of the two ends.
-A dip through black or white between two pictures is found as one change. A fade in from black at the start, or
-out to black at the end, is not a change of shot and is not counted.
+A dip through black or white between two pictures is found as one change, however long the dark lasts, as long
+as only the flat colour is shown between its two fades; its length is the whole of it. A fade in from black at
+the start, or out to black at the end, is not a change of shot and is not counted. A title or a graphic fading in
+over the picture leaves most of the picture as it was, and is not counted either.
 
 **What the reader does.** After the scan for cuts, in what is left of the scan's own time (so a read can take no
-longer than before), the picture is decoded once more as small grey frames (32 by 56, at the picture's own rate
-up to 30 a second) and looked through. Each dissolve becomes a change of shot at its middle: it is in
+longer than before; a clock that steps back cannot give it more), the picture is decoded once more as small grey
+frames (32 by 56, at the picture's own rate held between 8 and 30 a second, 30 when the rate is not known) and
+looked through. Each dissolve becomes a change of shot at its middle: it is in
 `cutTimes` with the cuts, so the number of shots, the shot lengths and every measure of pace count it, and it is
-named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one: the
-shot after a dissolve is looked at once its own picture has arrived. The reader's version is 3; a row read by an
+named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one where
+the video has a moment outside it to take instead: the shot after a dissolve is looked at once its own picture
+has arrived, and a moment that falls inside one is moved to just after it. The video's first and last moments
+are taken whatever is there. The reader's version is 3; a row read by an
 older one shows as outdated for its technical measurements (`capabilities.ts`).
 
-`blendTimes` is present, even when empty, only when dissolves were looked for. It is left out, with the reason
+`blendTimes` is present, even when empty, only when dissolves were looked for and the changes of shot are kept
+one by one. It is left out, with the reason
 among the reading's limitations, for a video longer than 180 seconds, when the scan left less than 3 seconds, or
 when the pass did not finish or did not reach the end of the picture. Then the cuts are kept as before.
 
@@ -451,10 +459,16 @@ short of the edit.
 
 - A dissolve between two shots that both move a lot: the movement is the part a mix does not explain.
 - A wipe, a slide, a push, a whip pan, a zoom transition: none is a mix of two pictures.
-- A change that takes longer than about a second and a half.
+- A dissolve that takes longer than about a second and a half.
+- A dissolve between two dark pictures, or two with little contrast: the two must differ by enough to tell a
+  mix from noise.
+- A dissolve between two pictures that are alike over most of the frame (the rule that keeps a title fading in
+  from being counted).
 - Dissolves that run straight into one another with no moment of rest between: a picture that never settles is
   taken for movement.
-- What kind of transition it is. A time and a rough length are all that is kept.
+- What kind of transition it is. A time and a rough length are all that is kept, and the length can come out
+  short when the pictures move. A cut with two or three frames blended by the camera or the encoder is kept as a
+  very short blend: it is still one change of shot.
 
 The thresholds are SOCIA's own. They were set on that one real reel and on clips made for the purpose (dissolves
 of three lengths, a cut, a pan, a zoom, a push-in, a wipe, a slide, a change of brightness, fades, dips). They

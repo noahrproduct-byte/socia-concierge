@@ -100,8 +100,8 @@ export const measurements = z.object({
   cutTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
   /**
    * The ones among `cutTimes` that are blends (dissolves, dips through black), at their middle, with about how long
-   * each takes, in the same order (./blends.ts). Present, even when empty, only when blends were looked for: absent
-   * means SOCIA did not look, not that there are none.
+   * each takes, in the same order (./blends.ts). Present, even when empty, only when blends were looked for and the
+   * changes of shot are kept one by one: absent never means that there are none.
    */
   blendTimes: z.array(z.number().min(0).max(36_000)).max(2000).optional(),
   blendSec: z.array(z.number().min(0).max(10)).max(2000).optional(),
@@ -136,7 +136,7 @@ export const measurements = z.object({
   if (m.cutTimes && m.cuts != null && m.cuts !== m.cutTimes.length) ctx.addIssue({ code: "custom", path: ["cuts"], message: "The number of cuts is the number of cut times." });
   if ((m.blendTimes == null) !== (m.blendSec == null) || (m.blendTimes && m.blendSec && m.blendTimes.length !== m.blendSec.length)) ctx.addIssue({ code: "custom", path: ["blendSec"], message: "Each blend has a time and a length." });
   if (m.blendTimes && m.blendTimes.some((t, i) => i > 0 && t <= m.blendTimes![i - 1])) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "Blend times are in order, each once." });
-  if (m.blendTimes?.length && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
+  if (m.blendTimes && (!m.cutTimes || m.blendTimes.some((t) => !m.cutTimes!.includes(t)))) ctx.addIssue({ code: "custom", path: ["blendTimes"], message: "A blend is one of the changes of shot." });
   const look = [m.brightness, m.contrast, m.saturation, m.warmth, m.lookFrames].filter((v) => v != null).length;
   if (look !== 0 && look !== 5) ctx.addIssue({ code: "custom", path: ["lookFrames"], message: "The picture's look is measured whole or not at all." });
   if (m.truePeakDb != null && m.loudnessLufs == null) ctx.addIssue({ code: "custom", path: ["loudnessLufs"], message: "A peak comes with a loudness." });

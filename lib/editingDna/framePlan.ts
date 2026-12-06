@@ -118,6 +118,9 @@ type Chosen = { atSec: number; why: FrameWhy };
  * `m`: the video's measurements as the reader stored them (./measure.ts). `textChanges`: seconds where on-screen
  * text was measured to change, when a caller has them; null when that was not measured.
  */
+/** How far past the end of a blend (or before its start) a moment moved out of it is put, in seconds. */
+const BLEND_EDGE_SEC = 0.05;
+
 /** What a frame plan is made from: the video's length and changes of shot, and which of them are blends where that is known. */
 export type Planned = Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec"> & Partial<Pick<Measurements, "blendTimes" | "blendSec">>;
 
@@ -151,8 +154,21 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
   if (!m.cutTimes) notes.push(FRAME_NOTES.noCuts);
   else if (scanned < length) notes.push(FRAME_NOTES.partCuts(r2(scanned)));
 
+  // No still is taken inside a blend, where there is a moment outside it to take instead: a moment that falls in
+  // one is moved to just past its end (what the moment was chosen for, a new shot or a change of text, is there to
+  // see once the blend is over), or to just before its start when there is no room after. (A video that is one
+  // blend after another has nowhere else to look.)
+  const spans = Array.from(half, ([t, h]) => ({ start: t - h, end: t + h })).sort((x, y) => x.start - y.start);
+  const within = (t: number) => spans.find((s) => t > s.start && t < s.end);
+  const clear = (t: number): number => {
+    const s = within(t);
+    if (!s) return t;
+    const [after, before] = [Math.ceil((s.end + BLEND_EDGE_SEC) * 100) / 100, Math.floor((s.start - BLEND_EDGE_SEC) * 100) / 100];
+    const free = [after, before].filter((x) => x >= first && x <= last && !within(x));
+    return free.length ? free[0] : t;
+  };
   const chosen: Chosen[] = [];
-  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(inside(atSec)), why });
+  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(clear(inside(atSec))), why });
   // A moment inside a shot, a little after it starts; the middle of a shot too short for that.
   const settled = (s: { start: number; end: number }) => (s.end - s.start > L.settleSec * 2 ? s.start + L.settleSec : (s.start + s.end) / 2);
 
@@ -258,7 +274,11 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     let at = -1, gap = L.minGapSec * 2;
     for (let i = 0; i + 1 < kept.length; i++) if (kept[i + 1].atSec - kept[i].atSec > gap) { gap = kept[i + 1].atSec - kept[i].atSec; at = i; }
     if (at < 0) break;
-    kept.splice(at + 1, 0, { atSec: r2((kept[at].atSec + kept[at + 1].atSec) / 2), why: new Set<FrameWhy>(["long_shot"]) });
+    // The middle of the gap, moved out of a blend if it falls in one; a moment that then sits on a frame already
+    // there adds nothing, and the plan stays short of the fewest instead of looking inside the blend.
+    const mid = r2(clear((kept[at].atSec + kept[at + 1].atSec) / 2));
+    if (mid - kept[at].atSec < L.minGapSec || kept[at + 1].atSec - mid < L.minGapSec) break;
+    kept.splice(at + 1, 0, { atSec: mid, why: new Set<FrameWhy>(["long_shot"]) });
   }
 
   const shotOf = (t: number): number | null => { if (!shots.length || t >= scanned) return null; let n = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].start) n = i; return n; };

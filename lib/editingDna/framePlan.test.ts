@@ -212,10 +212,49 @@ describe("a dissolve between two shots", () => {
     expect(plan.shots).toEqual(plain.shots);
   });
 
-  it("a shot with a dissolve at both ends, shorter than the two halves, is looked at in its middle", () => {
-    const plan = planFrames({ durationSec: 10, cutTimes: [4, 4.6], blendTimes: [4, 4.6], blendSec: [1, 1] });
-    expect(plan.frames.map((f) => f.atSec)).toContain(4.3);
+  const insideAny = (t: number, m: { blendTimes: number[]; blendSec: number[] }) => m.blendTimes.some((b, i) => t > b - m.blendSec[i] / 2 && t < b + m.blendSec[i] / 2);
+  it("a shot with a dissolve at both ends and no moment of its own gets no frame of its own: none is taken inside either dissolve", () => {
+    const m = { durationSec: 10, cutTimes: [3, 3.6], blendTimes: [3, 3.6], blendSec: [1, 0.2] };
+    const plan = planFrames(m);
+    expect(plan.frames.filter((f) => insideAny(f.atSec, m))).toEqual([]);
     expect(plan.frames.every((f) => f.atSec > 0 && f.atSec < 10)).toBe(true);
+  });
+
+  it("a short video that is mostly one dissolve: the frames added to reach the fewest are not put inside it either", () => {
+    const m = { durationSec: 3, cutTimes: [1.5], blendTimes: [1.5], blendSec: [1.4] };
+    const plan = planFrames(m);
+    expect(plan.frames.filter((f) => insideAny(f.atSec, m))).toEqual([]);
+    // Without knowing of the blend, one of the three frames is in the middle of it.
+    expect(planFrames({ durationSec: 3, cutTimes: [1.5] }).frames.some((f) => insideAny(f.atSec, m))).toBe(true);
+  });
+
+  it("a moment where the text changes inside a dissolve is looked at just after it", () => {
+    const m = { durationSec: 12, cutTimes: [4, 8], blendTimes: [4], blendSec: [1] };
+    const plan = planFrames(m, { textChanges: [3.6] });
+    expect(plan.frames.filter((f) => insideAny(f.atSec, m))).toEqual([]);
+    expect(plan.frames.find((f) => f.why.includes("text_change"))!.atSec).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("whatever the blends: in order, inside the video, never two of the same moment, never over the ceiling, and inside a blend only when nowhere else is left", () => {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let n = 0; n < 300; n++) {
+      const durationSec = Math.round((1 + rnd() * 40) * 100) / 100;
+      const cutTimes = Array.from(new Set(Array.from({ length: Math.floor(rnd() * 12) }, () => Math.round(rnd() * durationSec * 100) / 100))).filter((t) => t > 0 && t < durationSec).sort((a, b) => a - b);
+      // Blends as the reader gives them: apart from one another, with a moment of the shot's own picture between.
+      const room = (t: number, i: number) => Math.min(t - (cutTimes[i - 1] ?? 0), (cutTimes[i + 1] ?? durationSec) - t) / 2 - 0.15;
+      const blends = cutTimes.map((t, i) => ({ t, len: Math.floor(Math.min(0.1 + rnd() * 1.5, room(t, i) * 2) * 100) / 100 })).filter((b) => b.len >= 0.1 && rnd() < 0.6);
+      const [blendTimes, blendSec] = [blends.map((b) => b.t), blends.map((b) => b.len)];
+      const m = { durationSec, cutTimes, blendTimes, blendSec };
+      const plan = planFrames(m);
+      const at = plan.frames.map((f) => f.atSec);
+      expect(at, JSON.stringify(m)).toEqual([...at].sort((a, b) => a - b));
+      expect(new Set(at).size, JSON.stringify(m)).toBe(at.length);
+      expect(at.every((t) => t >= 0 && t <= durationSec) && at.length <= FRAME_LIMITS.maxFrames, JSON.stringify(m)).toBe(true);
+      // A frame inside a blend is allowed only for the video's first and last moments (which are taken whatever is there).
+      const edge = Math.min(FRAME_LIMITS.edgeSec, durationSec / 4);
+      for (const f of plan.frames) if (insideAny(f.atSec, m)) expect(f.atSec <= edge + 0.011 || f.atSec >= durationSec - edge - 0.011, `${f.atSec} ${JSON.stringify(m)}`).toBe(true);
+    }
   });
 
   it("blends that say nothing usable change nothing", () => {

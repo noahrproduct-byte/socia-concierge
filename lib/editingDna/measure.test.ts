@@ -322,7 +322,7 @@ describe("dissolves among the changes of shot", () => {
   it("what the store accepts: a blend has a time and a length, in order, and is one of the changes of shot", () => {
     const ok = { durationSec: 10, cutTimes: [2, 5], cuts: 2, blendTimes: [5], blendSec: [0.4] };
     expect(measurements.safeParse(ok).success).toBe(true);
-    for (const bad of [{ blendSec: undefined }, { blendSec: [0.4, 0.5] }, { blendTimes: [7] }, { blendTimes: [5, 2], blendSec: [0.4, 0.4] }, { blendTimes: [5, 5], blendSec: [0.4, 0.4] }, { blendSec: [-1] }, { blendSec: [11] }, { cutTimes: undefined, cuts: undefined }]) {
+    for (const bad of [{ blendSec: undefined }, { blendSec: [0.4, 0.5] }, { blendTimes: [7] }, { blendTimes: [5, 2], blendSec: [0.4, 0.4] }, { blendTimes: [5, 5], blendSec: [0.4, 0.4] }, { blendSec: [-1] }, { blendSec: [11] }, { cutTimes: undefined, cuts: undefined }, { blendTimes: [], blendSec: [], cutTimes: undefined, cuts: undefined }]) {
       expect(measurements.safeParse({ ...ok, ...bad }).success, JSON.stringify(bad)).toBe(false);
     }
     // Every sentence a reading can carry fits what a row keeps.

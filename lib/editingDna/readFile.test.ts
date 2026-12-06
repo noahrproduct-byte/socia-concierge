@@ -856,6 +856,24 @@ describe("reading a video's file", () => {
         expect(tight.blendRuns().map((x) => x.timeout)).toEqual([15_000]);
       });
 
+      it("a clock that steps back during the scan, or is not a number, never gives the pass more than the scan's own time, and never fails the read", async () => {
+        for (const jump of [-3_600_000, Number.NaN, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]) {
+          let clock = 0;
+          const runs: number[] = [];
+          const inner = tool({});
+          const exec: Exec = async (b, args, timeout, max) => {
+            if (args.includes("rawvideo")) runs.push(timeout);
+            if (args.some((x) => x.includes("showinfo"))) clock += jump;
+            return inner(b, args, timeout, max);
+          };
+          const r = await readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now: () => clock, limits: { listenMaxSec: 20 } });
+          expect([String(jump), r.ok, r.ok && r.data.measurements.cutTimes], String(jump)).toEqual([String(jump), true, [2.5, 6]]);
+          // Not begun, and said so: the scan is taken to have used its time.
+          expect(runs, String(jump)).toEqual([]);
+          if (r.ok) expect(r.data.limitations, String(jump)).toContain(READ_NOTES.blendsNoTime);
+        }
+      });
+
       it("a scan that was stopped, or a picture whose end could not be read, is not looked through at all", async () => {
         for (const o of [{ scan: { stopped: true, code: null } as Step }, { extent: { code: 1 } as Step }]) {
           const q = timed(o);

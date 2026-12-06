@@ -93,6 +93,26 @@ describe("what is not a dissolve is not found", () => {
     expect(find([...hold(A, 30), ...dissolve(A, B, n), ...hold(B, 20), ...dissolve(B, C, n), ...hold(C, 20), ...dissolve(C, A, n), ...hold(A, 30)])).toHaveLength(3);
   });
 
+  it("a title or a graphic fading in over the picture: most of the picture stays as it was", () => {
+    // A white box over about a third of the frame, faded in over 0.4 seconds.
+    const boxed = A.slice();
+    for (let y = 16; y < 40; y++) for (let c = 2; c < 30; c++) boxed[y * W + c] = 235;
+    expect(find([...hold(A, 60), ...dissolve(A, boxed, 12), ...hold(boxed, 60)])).toEqual([]);
+    // The same box fading out again.
+    expect(find([...hold(boxed, 60), ...dissolve(boxed, A, 12), ...hold(A, 60)])).toEqual([]);
+    // A second picture that differs all over is still found with the box on both.
+    const boxedB = B.slice();
+    for (let y = 16; y < 40; y++) for (let c = 2; c < 30; c++) boxedB[y * W + c] = 235;
+    expect(find([...hold(boxed, 60), ...dissolve(boxed, boxedB, 12), ...hold(boxedB, 60)])).toHaveLength(1);
+  });
+
+  it("two dark pictures, or two with little contrast: too close to tell a mix from noise, so none is claimed", () => {
+    const dim = (P: Uint8Array) => P.map((v) => Math.round(5 + (v / 255) * 30));
+    const grey = (P: Uint8Array) => P.map((v) => Math.round(110 + (v / 255) * 30));
+    expect(find([...hold(dim(A), 60), ...dissolve(dim(A), dim(B), 12), ...hold(dim(B), 60)])).toEqual([]);
+    expect(find([...hold(grey(A), 60), ...dissolve(grey(A), grey(B), 12), ...hold(grey(B), 60)])).toEqual([]);
+  });
+
   it("a picture that goes on changing for longer than a blend lasts", () => {
     expect(find([...hold(A, 30), ...dissolve(A, B, Math.round((BLEND.longestSec + 0.8) * 30)), ...hold(B, 30)])).toEqual([]);
   });
@@ -127,9 +147,20 @@ describe("a dip through black or white between two pictures", () => {
     expect(Math.abs(got[0].lengthSec - 29 / 30)).toBeLessThanOrEqual(0.14);
   });
 
-  it("a fade out and a fade in far apart are not one change", () => {
+  it("however long the dark lasts it is one change, at its middle, with its whole length", () => {
     const black = flat(16);
-    expect(find([...hold(A, 60), ...dissolve(A, black, 12), ...hold(black, Math.round((BLEND.dipSec + 0.5) * 30)), ...dissolve(black, B, 12), ...hold(B, 60)])).toEqual([]);
+    for (const dark of [20, 45, 120]) {
+      const got = find([...hold(A, 60), ...dissolve(A, black, 12), ...hold(black, dark), ...dissolve(black, B, 12), ...hold(B, 60)]);
+      expect(got, String(dark)).toHaveLength(1);
+      expect(Math.abs(got[0].atSec - (60 + (24 + dark - 1) / 2) / 30), String(dark)).toBeLessThanOrEqual(0.07);
+      expect(Math.abs(got[0].lengthSec - (24 + dark) / 30), String(dark)).toBeLessThanOrEqual(0.14);
+    }
+  });
+
+  it("a fade out, another picture shown for a moment, and a fade in are not one dip", () => {
+    const black = flat(16);
+    // The picture in the middle arrives and leaves by cuts, which are the scene score's to find; nothing is joined across it.
+    expect(find([...hold(A, 60), ...dissolve(A, black, 12), ...hold(black, 10), ...hold(C, 20), ...hold(black, 10), ...dissolve(black, B, 12), ...hold(B, 60)])).toEqual([]);
   });
 });
 

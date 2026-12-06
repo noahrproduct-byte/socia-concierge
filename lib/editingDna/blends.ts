@@ -20,7 +20,9 @@
 //     `a` (the share that best explains it is found by least squares, and the
 //     part of the frame it does not explain is small);
 //   - the share rises from frame to frame and does not fall;
-//   - it rises over several frames, not in one (one frame is a cut).
+//   - it rises over several frames, not in one (one frame is a cut; a cut
+//     with two or three frames blended by the camera or the encoder passes as
+//     a very short blend, which is still one change of shot).
 // The moments that pass, next to one another, are one change, and it is
 // measured again as a whole: from the frame before it to the frame after it
 // every frame is still a mix of those two; it lasts no longer than a blend
@@ -36,12 +38,21 @@
 //     unexplained part; on the same reel two dissolves inside a shot of a
 //     moving hand are missed);
 //   - a wipe, a slide, a push, a whip pan, a zoom transition: none is a mix;
-//   - a transition longer than about a second and a half;
+//   - a dissolve that takes longer than about a second and a half (a dip
+//     through black can be longer: each of its two fades is held to that
+//     length, and the dark between them can last any time);
+//   - a dissolve between two dark pictures, or two with little contrast: the
+//     two must differ by enough to tell a mix from noise;
+//   - a change that leaves most of the picture as it was. That is on purpose:
+//     a title or a graphic fading in over the picture is not a change of shot.
+//     It also means a dissolve between two pictures that are alike over most
+//     of the frame is not found;
 //   - dissolves that run straight into one another with no moment of rest
 //     between (a picture that never settles is taken for movement);
 //   - a fade in from black at the start or out to black at the end, which is
 //     not a change of shot. A dip to black (or white) BETWEEN two pictures is
-//     found, as one change;
+//     found, as one change, however long the dark lasts, as long as nothing
+//     but the one flat colour is shown between the two fades;
 //   - what kind of transition it is. A time and a rough length are all that
 //     is kept.
 // The thresholds are SOCIA's own, set on that one real reel and on pictures
@@ -70,10 +81,15 @@ export const BLEND = {
   flat: 6,
   /** ... or, at the end of a change, with no more than this share of the detail (spread) of the picture at the other end. */
   faded: 0.25,
-  /** A fade to a flat picture and a fade from one, with no more than this between them, are one change (a dip). */
-  dipSec: 1,
-  /** A change that takes longer than this is not kept as a blend. */
+  /** One mix of two pictures (a dissolve, or one fade of a dip) that takes longer than this is not kept. */
   longestSec: 1.6,
+  /**
+   * A change of shot changes the picture all over. The frame is cut into squares of this many pixels a side, and at
+   * least this share of them must differ between the two ends (each by half of `minApart` or more). A title or a
+   * graphic fading in over a picture changes only where it sits.
+   */
+  square: 4,
+  allOver: 0.6,
   /** The picture holds before and after a blend: its usual change from frame to frame there is no more than this share of the change inside the blend. */
   holds: 0.75,
   /** Two blends this close together are one. */
@@ -187,6 +203,17 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     const faded = (i: number, other: number) => flat(i) || spread[i] < BLEND.faded * spread[other];
     const [fa, fb] = [faded(ia, ib), faded(ib, ia)];
     if (!fa && !fb) {
+      // Different all over, not only where something was laid on the picture.
+      const [w, h, q] = [Math.floor(a.width), Math.floor(a.height), BLEND.square];
+      let squares = 0;
+      let changed = 0;
+      for (let y = 0; y + q <= h; y += q) for (let x = 0; x + q <= w; x += q) {
+        let d = 0;
+        for (let yy = y; yy < y + q; yy++) for (let xx = x; xx < x + q; xx++) d += Math.abs(B[yy * w + xx] - A[yy * w + xx]);
+        squares++;
+        if (d / (q * q) >= BLEND.minApart / 2) changed++;
+      }
+      if (squares && changed / squares < BLEND.allOver) return null;
       let cov = 0;
       for (let p = 0; p < n; p++) cov += (A[p] - mean[ia]) * (B[p] - mean[ib]);
       if (cov / (n * spread[ia] * spread[ib]) >= BLEND.maxAlike) return null;
@@ -223,15 +250,16 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     if (!ok && first >= 0) { const f = whole(first, t - 1); if (f) found.push(f); first = -1; }
   }
 
-  // A fade to a flat picture followed closely by a fade from one is one change, from the start of the first to the
-  // end of the second. A fade with no partner (in from black at the start, out to black at the end) is not a
-  // change of shot.
+  // A fade to a flat picture and the next fade from one are one change, from the start of the first to the end of
+  // the second, however long the flat picture is held, as long as nothing else is shown between them. A fade with
+  // no partner (in from black at the start, out to black at the end) is not a change of shot.
+  const flatBetween = (from: number, to: number) => { for (let i = Math.max(0, Math.ceil(from)); i <= Math.min(count - 1, Math.floor(to)); i++) if (!flat(i)) return false; return true; };
   const out: Blend[] = [];
   for (let i = 0; i < found.length; i++) {
     const f = found[i];
     if (f.from === "picture" && f.into === "picture") { out.push({ atSec: (f.start + f.end) / 2 / fps, lengthSec: (f.end - f.start) / fps }); continue; }
     const next = found[i + 1];
-    if (f.from === "picture" && f.into === "flat" && next && next.from === "flat" && next.into === "picture" && (next.start - f.end) / fps <= BLEND.dipSec) {
+    if (f.from === "picture" && f.into === "flat" && next && next.from === "flat" && next.into === "picture" && flatBetween(f.end + 1, next.start - 1)) {
       out.push({ atSec: (f.start + next.end) / 2 / fps, lengthSec: (next.end - f.start) / fps });
       i++;
     }
