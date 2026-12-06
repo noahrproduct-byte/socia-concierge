@@ -154,7 +154,7 @@ describe("every path the profile can hold, at its level, against what a cut does
     expect(pathLevel("typography.outline", "stated").says).toBe(SAYS.with("text background"));
     // The video's length, word for word, built from what its rule sets (LENGTH_ONLY).
     expect(pathLevel(LENGTH_PATH, "stated").says).toBe(SAYS.partly(LENGTH_ONLY));
-    expect(pathLevel(LENGTH_PATH, "stated").says).toBe("SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a new cut (a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter can have more of your footage added toward it; not on a video you ask a length for or give a reference or a voiceover for, not on a cut made again from an earlier one, and not for a range that ends under three seconds). The rest is given to the editing model as guidance and sets nothing.");
+    expect(pathLevel(LENGTH_PATH, "stated").says).toBe("SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a new cut for a video you have not described in your own words (a cut longer than your range is trimmed toward it, and a shorter one can have more of your footage added; not when you write what you want, choose settings, or give a reference or a voiceover for the video, not on a cut made again from an earlier one, and not for a range that ends under three seconds). The rest is given to the editing model as guidance and sets nothing.");
     // No two colons in a row: what the rule sets is in parentheses.
     expect(pathLevel(LENGTH_PATH, "stated").says).not.toMatch(/: [^.;()]*: /);
     expect(findingLevel(LENGTH_PATH).onConfirm).toEqual({

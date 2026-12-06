@@ -1191,10 +1191,14 @@ What a person is told now (`EDITOR_ACTS` in `ownRange.ts`) is what the editor do
 for the measures of pace, "the editor then shapes the cut by rules of its own: it shortens shots that drag,
 joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut.
 So a cut can come out outside these numbers."; for length, what is done with a confirmed range and when it is
-not: "SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made
-from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a
-voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and the added footage does not always reach the
-range, so a cut can end outside these numbers. The cut says how long it runs." `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+not: "For a video you have not described in your own words, SOCIA trims a cut that runs longer toward the top of
+the range, keeping its opening shot whole, and can add more of your footage to one that runs shorter. When you
+write what you want for a video, choose settings for it, or give a reference or a voiceover, what you ask for that
+video comes first, and nothing is trimmed or added to meet the range. It is not done for a cut made again from an
+earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length,
+and added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long
+it runs." The first words of the length's own sentence are "... is guidance for the editing model when SOCIA makes
+a new cut ..., and on some cuts SOCIA's editor holds the cut to it" (`EFFECT.length`). `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
 holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
 the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
@@ -1382,6 +1386,18 @@ Phase 3, workstream D, item D1 (`lib/editingKnowledge/lengthAim.ts`, wired in `l
 customer's confirmed range for how long their videos run (`pacing.durationSec`, set or confirmed on My editing
 style) is the first thing about pace that changes a cut and is not only read by the editing model.
 
+Where it applies: only to a cut for a video the person has not described in their own words. That is a post
+SOCIA suggests from the footage (`buildOpportunity`), and a cut made from a brief where nothing was typed and no
+setting chosen, only SOCIA's own text (its fuller version or its guidance: a brief handed over from another
+screen, or the helper's text left as it was). In `buildFromBrief` that is `settingsOf(parts)` being empty: the
+person's words and the settings they chose, a chosen style's lines included. With any of those, or a reference or
+a voiceover, the cut is made exactly as with no range, and the range is what it was before this part: guidance in
+the knowledge the editing model reads. Why not read the words for a length: what a person asks for a video comes
+first (tracker 21), and whether their words speak of its length cannot be told without guessing at them. The first
+version read digits of seconds (`askedSeconds`, 5 to 600) and held the range otherwise; a review showed "a one
+minute video", "a 4 second video" and "make it short" each overridden by the stored range on the real brief path.
+No keyword detector is added, so nothing in the words is read.
+
 What is done. The range reaches a cut as a decision of its knowledge package, like every confirmed preference,
 and only once the profile is confirmed (the staging above). `lengthAimOf` takes it only when it was decided by a
 confirmed preference or this project's instruction, not by a rejection, and only when it is a range a cut can be
@@ -1389,9 +1405,15 @@ held to: two numbers in order, the bottom not below 0, the top from 3 seconds to
 set on My editing style, so no range they can make is left out for being long). Then:
 
 - the cut's target is the range, in place of the model's own and of the usual length for its kind of video
-  (`shaped`): a cut that runs longer than the top is trimmed to it from the end, never the opening shot and no
-  shot below the shortest a shot may be (`edl.ts` `trimToMax`), and the house style does not trim it again to its
-  kind's usual length; the validator's own line calling its target "recommended" is not put on the cut;
+  (`shaped`): a cut that runs longer than the top is trimmed toward it from the end, keeping the opening shot
+  whole and no other shot below the shortest a shot may be (`edl.ts` `trimToMax`), so a range shorter than the
+  opening shot and those shortest shots is not reached; the house style does not trim it again to its kind's
+  usual length; the validator's own line calling its target "recommended" is not put on the cut;
+- the model is asked again exactly when it would be with no range (`edlWithFloor`): whether the first cut is far
+  too short is read from the cut as shaped without the range, and the message gives that length. A first version
+  read the cut after the trim, so a short range asked the model a second time where nothing else would (ranges of
+  4 to 6, 5 to 6, 3 to 3 and 0 to 3 on 14 seconds of footage: two calls against one). Where a second cut is asked
+  for, it is kept if it runs longer than the first as held to the range;
 - on a cut made from a brief, a cut shorter than the bottom has more of the person's footage added toward it
   (`reference.ts` `fillCut`, with the bottom of the range as its floor in place of the brief's usual one, so the
   fill never aims past the range's top): a clip that was left out is added, and shots run on into their clips,
@@ -1405,14 +1427,16 @@ cut runs is said on it in one note, written last on both build paths, after the 
 new cut is cleaned up (`asNewCut`), so its number is what the saved cut runs (`lengthNote`). It says the range and
 that number and nothing else: "Your editing style says your videos run 20 to 30 seconds. This cut runs 24
 seconds.", with ", which is longer." or ", which is shorter." when the cut ends outside the range. It gives no
-reason, because none holds for every cut.
+reason, because none holds for every cut. It is of the cut as it was made: a save after an edit drops it
+(`edl.ts` `revalidateEdl`, `STYLE_LENGTH_NOTE`), as it already dropped the validator's own line about length.
 
-When it is not done, and the cut is made exactly as before: the person asked a length for this video, in their
-words or the settings they chose (`askedSeconds`); they gave a reference video or a voiceover (the length is
-theirs); editing knowledge is off for the account; the profile is not confirmed; the range is not confirmed, was
+When it is not done, and the cut is made exactly as before: the person wrote anything for this video or chose
+any setting for it (see above); they gave a reference video or a voiceover (the length is theirs); editing knowledge is off for the account; the profile is not confirmed; the range is not confirmed, was
 observed, or was rejected; the range is not one a cut can be held to (its top under three seconds, or its
 numbers out of order); the cut is made again from an earlier one
-(`regenerateBuild`, which reads no knowledge). It is done for a look the person chose: a look is not a length.
+(`regenerateBuild`, which reads no knowledge). A ready-made style the person picked, and the style sheet the owner
+approved, travel with the settings they chose (the brief route puts their lines in `chosen`), so a brief cut made
+with either is not held to the range.
 
 The marks follow (`support.ts`): the video's length is set by rule in part (`RULE_SETS_ONLY`, `LENGTH_ONLY`), so a
 stated length is at `partly` ("Partially supported"), where it was at `guidance`. `personalizeEdl`, which sets
@@ -1438,7 +1462,9 @@ Three cases the first tests found, and what holds now (each held on the real bui
 
 Held by tests: `lengthAim.test.ts` (which decisions and ranges give a length, when none is used, every note),
 `lib/studioClips/shapedLength.test.ts` (`shaped` with and without one), the build tests in
-`cutKnowledge.wiring.test.ts` (both build paths with the switch on, and the wiring read from the source),
+`cutKnowledge.wiring.test.ts` (both build paths with the switch on: the review's requests, each giving the cut and
+the model text made with no range; the model asked as often as with no range for eight ranges, and again where it
+would be without one; the note dropped on a save; and the wiring read from the source),
 `editorLimits.test.ts` (each thing the customer is told, shown by the editor's own functions), and the support
 and level tests. Not done: nothing was rendered, no cut was made on a real account, and the editor's own screens
 do not show the range.

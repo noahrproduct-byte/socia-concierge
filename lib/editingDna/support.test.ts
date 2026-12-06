@@ -304,10 +304,12 @@ describe("the marks against a real cut", () => {
   });
 
   it("a rule that leaves part of a value out is marked as setting part, with what it sets and leaves out; on a real cut it does leave it out", async () => {
+    expect(LENGTH_HELD_ELSEWHERE).toBe("Where it applies to a cut, its length is held to this where the cut is shaped, before its joins (lengthAim.ts); nothing is set here.");
+    expect(LENGTH_ONLY).toBe("the length of a new cut for a video you have not described in your own words (a cut longer than your range is trimmed toward it, and a shorter one can have more of your footage added; not when you write what you want, choose settings, or give a reference or a voiceover for the video, not on a cut made again from an earlier one, and not for a range that ends under three seconds)");
     expect(RULE_SETS_ONLY).toEqual({
       "captions.background": "the caption box on or off; its colour, opacity and shape are not set",
       "captions.placement": "the slot (top, middle or bottom); an exact position is not set",
-      "pacing.durationSec": "the length of a new cut (a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter can have more of your footage added toward it; not on a video you ask a length for or give a reference or a voiceover for, not on a cut made again from an earlier one, and not for a range that ends under three seconds)",
+      "pacing.durationSec": "the length of a new cut for a video you have not described in your own words (a cut longer than your range is trimmed toward it, and a shorter one can have more of your footage added; not when you write what you want, choose settings, or give a reference or a voiceover for the video, not on a cut made again from an earlier one, and not for a range that ends under three seconds)",
     });
     for (const [path, part] of Object.entries(RULE_SETS_ONLY)) {
       expect(supportOfPath(path)).toMatchObject({ level: "set_by_rule", rule: { kind: "part", part }, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.` });

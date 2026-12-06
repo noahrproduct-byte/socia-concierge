@@ -18,7 +18,7 @@ import { PACING, applyPacing } from "@/lib/studioClips/pacing";
 import { EDIT_STYLE_IDS } from "@/lib/studioClips/profiles";
 import { FILL_SEC, briefFloorSec, fillCut } from "@/lib/studioClips/reference";
 import { repairCut } from "@/lib/studioClips/cutCheck";
-import { edlDurationSec, validateEdl } from "@/lib/studioClips/edl";
+import { EDL_DEFAULTS, edlDurationSec, validateEdl } from "@/lib/studioClips/edl";
 import { joinContinuous } from "@/lib/studioClips/teach";
 import type { Edl, EdlSegment } from "@/lib/studioClips/types";
 
@@ -129,6 +129,19 @@ describe("each thing a person is told the editor does, shown happening", () => {
     expect(total(applyHouseStyle({ ...held, genre: "food_reel" } as Edl, clips, { briefed: true }).edl.segments)).toBe(total(held.segments));
   });
 
+  it("length: the trim keeps the opening shot whole, so a range shorter than the opening shot and the shortest the others may be is not reached", () => {
+    // The same twelve shots held to 3 to 5 s: the opening shot alone is 4.5 s, and each of the other eleven can be no
+    // shorter than EDL_DEFAULTS.minSegmentSec. The trim goes toward the top and stops there.
+    const clips = Array.from({ length: 12 }, (_, i) => clip(`c${i}`, i, false, 8));
+    const raw = { targetSec: { min: 15, max: 60 }, segments: clips.map((c) => ({ clipId: c.id, in: 0, out: 4.5 })), text: [], enhance: [], cta: null, music: null, caption: "", notes: [] };
+    const { edl: held } = validateEdl(raw, clips, { fresh: true, targetSec: { min: 3, max: 5 } });
+    expect([held.segments[0].in, held.segments[0].out]).toEqual([0, 4.5]);
+    expect(held.segments).toHaveLength(12);
+    for (const s of held.segments.slice(1)) expect(Math.round((s.out - s.in) * 100) / 100).toBe(EDL_DEFAULTS.minSegmentSec);
+    expect(total(held.segments)).toBe(Math.round((4.5 + 11 * EDL_DEFAULTS.minSegmentSec) * 100) / 100);
+    expect(total(held.segments)).toBeGreaterThan(5);
+  });
+
   it("length: more of the footage can be added to a cut made from a brief that runs shorter, and the added footage does not always reach the range", () => {
     // A 9 s cut of three 3 s shots, from three clips of 10 s. With a range the fill's floor is the range's bottom
     // (lib/studioClips/server.ts buildFromBrief), in place of the brief's usual one.
@@ -188,9 +201,13 @@ describe("each thing a person is told the editor does, shown happening", () => {
     // The length names the things shown above: trimmed to the top, footage added to a short brief cut (which does not
     // always reach the range), and a later step letting a sentence finish; when it is not done; and that the cut says
     // what it runs.
-    expect(EDITOR_ACTS.length).toBe("SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
+    expect(EDITOR_ACTS.length).toBe("For a video you have not described in your own words, SOCIA trims a cut that runs longer toward the top of the range, keeping its opening shot whole, and can add more of your footage to one that runs shorter. When you write what you want for a video, choose settings for it, or give a reference or a voiceover, what you ask for that video comes first, and nothing is trimmed or added to meet the range. It is not done for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps in making the cut can change its length, and added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
     expect(EDITOR_ACTS.shots).toMatch(/So a cut can come out outside these numbers\.$/);
-    expect(EDITOR_ACTS.length).toMatch(/the added footage does not always reach the range, so a cut can end outside these numbers\. The cut says how long it runs\.$/);
+    expect(EDITOR_ACTS.length).toMatch(/added footage does not always reach the range, so a cut can end outside these numbers\. The cut says how long it runs\.$/);
+    // What the person asks for a video comes first, and the trim keeps the opening shot whole: both said.
+    expect(EDITOR_ACTS.length).toMatch(/^For a video you have not described in your own words, /);
+    expect(EDITOR_ACTS.length).toContain("keeping its opening shot whole");
+    expect(EDITOR_ACTS.length).toContain("When you write what you want for a video, choose settings for it, or give a reference or a voiceover, what you ask for that video comes first, and nothing is trimmed or added to meet the range.");
     for (const said of Object.values(EDITOR_ACTS)) {
       // No number, no "at most", no "always" or "never", nothing about the editing style, no promise. The one "always"
       // there is the length's denial of one ("does not always reach the range"): it is taken out, and only it, before

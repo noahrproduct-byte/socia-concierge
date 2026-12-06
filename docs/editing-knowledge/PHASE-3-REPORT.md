@@ -275,10 +275,11 @@ Everything Phase 3 can find so far (length and pace, and with part 12b how the p
 the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
 the customer types by hand for any of the thirteen things, with one exception since workstream D's item D1: a
-confirmed range for the video's length also holds a new cut's length (a longer cut is trimmed to its top, a cut
-made from a brief that is shorter can have more footage added toward its bottom, which does not always reach it;
-not when the person asked a length or gave a reference or a voiceover, or for a range that ends under three
-seconds; `PERSONAL-DNA.md`, "A confirmed length holds a cut's length"). For pace there is one
+confirmed range for the video's length also holds the length of a new cut for a video the person has not described
+in their own words (a post SOCIA suggests, or a brief with nothing typed or chosen): a longer cut is trimmed toward
+its top, keeping the opening shot whole, and a shorter brief cut can have more footage added toward its bottom,
+which does not always reach it. Not when the person wrote anything, chose settings, or gave a reference or a
+voiceover, and not for a range that ends under three seconds; it never adds a model call; `PERSONAL-DNA.md`, "A confirmed length holds a cut's length"). For pace there is one
 thing more, and the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of
 its own, whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out
 a short cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can

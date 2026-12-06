@@ -87,17 +87,15 @@ describe("lengthAimOf: the confirmed length in a cut's knowledge", () => {
 });
 
 describe("lengthAimFor: the length a cut is held to, or none", () => {
-  it("none when the person asked a length, gave a reference or a voiceover, or there is no knowledge; the range otherwise", async () => {
+  it("only where the person said nothing of their own and gave no reference or voiceover: every combination of the three", async () => {
     const knowledge = { pkg: await pkgOf([LEN()]) };
-    const plain = { askedSec: null, reference: false, voiceover: false };
-    expect(lengthAimFor(knowledge, plain)).toEqual(lengthAimOf(knowledge.pkg));
-    expect(lengthAimFor(knowledge, plain)).toMatchObject(RANGE);
-    expect(lengthAimFor(knowledge, { ...plain, askedSec: 15 })).toBeNull();
-    // Any length asked, however short, is the person's: it is not compared with the range.
-    expect(lengthAimFor(knowledge, { ...plain, askedSec: 0 })).toBeNull();
-    expect(lengthAimFor(knowledge, { ...plain, askedSec: 25 })).toBeNull();
-    expect(lengthAimFor(knowledge, { ...plain, reference: true })).toBeNull();
-    expect(lengthAimFor(knowledge, { ...plain, voiceover: true })).toBeNull();
+    const range = lengthAimOf(knowledge.pkg);
+    expect(range).toMatchObject(RANGE);
+    for (const ownWords of [false, true]) for (const reference of [false, true]) for (const voiceover of [false, true]) {
+      const cut = { ownWords, reference, voiceover };
+      expect([cut, lengthAimFor(knowledge, cut)]).toEqual([cut, ownWords || reference || voiceover ? null : range]);
+    }
+    const plain = { ownWords: false, reference: false, voiceover: false };
     expect(lengthAimFor(null, plain)).toBeNull();
     expect(lengthAimFor(undefined, plain)).toBeNull();
     // Knowledge without a confirmed length.
