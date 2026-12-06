@@ -1487,8 +1487,34 @@ video whose look was held back is not looked at later by the same run (its still
 later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
 Nothing reads what was seen yet: no pattern, no screen.
 
-**Still to build before any of this is used:** the text-change pass; patterns across a
-brand's videos and their answers on the screen (part 14e); a way to look at a video that was read without a
+**What the text in a brand's videos has in common** (`textPatterns.ts`, `textPatternsLoad.ts`; part 14e, first
+half). **Built and read by nothing: no route, no screen, no cut.** Across the brand's own videos that count (each
+file once, read, not taken out) and were looked at, it counts for each kind of text (captions, headlines,
+supporting text, labels, calls to action, end cards) the videos it was seen in, and for each property of it
+(kind and width of typeface, typeface where it is one of the editor's, weight, size, case, colour, alignment,
+position, line spacing, shadow, outline and its colour, background and its colour, how key words stand out and
+in what colour, and for captions how many words are on screen together) how many videos agree. The rule is the
+measured patterns' own (`patterns.ts` `PATTERN_RULE`): fewer than 3 videos with a value state no pattern;
+"N of M" is the videos that have the most common value out of those that have any; it is the usual value when
+at least three in five have it, and otherwise the counts are given as they are; the confidence word comes from
+the same counts by the same function. What counts as a video's value:
+
+- "cannot tell" is not a value, and a reading the model marked as low confidence is not counted for any
+  property (the kind of text is still counted as seen);
+- a video with more than one treatment of a kind of text is counted by the one seen in the most frames; where
+  two are level and differ, the video has "more than one", which agrees with nothing;
+- a colour is counted only where the thing it colours is there, and two colours agree when each of red, green
+  and blue is within 32 (of 255) of the usual one.
+
+What it does not say: how text moves or when it appears (nothing of that is kept from a look); anything about a
+video that was not looked at; that a kind of text is absent from a video (the frames are a sample: the count
+says "seen in"). **No pattern here suggests a preference or reaches a cut**, and none is shown anywhere. The
+loader reads what was seen only under this customer's own file keys, so another customer's look at the same
+file, and a public post's row, are never read for a brand. The thresholds are SOCIA's own, were not tuned on a
+real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
+
+**Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
+answers to them (the rest of part 14e); a way to look at a video that was read without a
 look; one paid look at one real video, on Noah's word, to
 see what a real answer is like before anything is built on it.
 

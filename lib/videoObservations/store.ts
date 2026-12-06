@@ -52,6 +52,23 @@ export async function readObservation(svc: Svc, key: string, kind: ObservationKi
   return { ok: true, data: data ? toRow(data) : null };
 }
 
+/**
+ * What was seen in several videos at once: the finished observations among `keys`, by key. A key that is not one, a
+ * video nobody has looked at, and a try that failed or is still under way are simply not in the answer. Asked in
+ * parts, so a brand with many videos is not one long query.
+ */
+export async function readObservations(svc: Svc, keys: string[], kind: ObservationKind, version: number): Promise<ObservationResult<Map<string, ObservationRow>>> {
+  if (!isObservationKind(kind) || !Number.isInteger(version) || version < 1) return { ok: false, error: BAD_KEY };
+  const wanted = Array.from(new Set(keys.filter(isVideoKey)));
+  const out = new Map<string, ObservationRow>();
+  for (let i = 0; i < wanted.length; i += 200) {
+    const { data, error } = await svc.from("video_observations").select(COLS).in("video_key", wanted.slice(i, i + 200)).eq("kind", kind).eq("version", version).eq("status", "ok");
+    if (error) return { ok: false, error: error.message };
+    for (const r of data ?? []) { const row = toRow(r); if (row.observations) out.set(row.videoKey, row); }
+  }
+  return { ok: true, data: out };
+}
+
 export type Claim =
   /** This request may make the paid call: `attempt` is the try it holds, `priorCostMicros` what earlier tries cost. */
   | { claimed: true; attempt: number; priorCostMicros: number }
