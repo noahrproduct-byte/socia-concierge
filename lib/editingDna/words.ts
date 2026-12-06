@@ -85,8 +85,10 @@ const LEAF_WORDS: Record<string, string> = {
   "captions.style": "caption style", "captions.placement": "caption position", "captions.highlight": "key word highlight", "captions.background": "caption background",
   "pacing.rhythm": "rhythm", "audio.musicVolume": "music level", "transitions.preferred": "transitions used", "transitions.frequency": "how often transitions are used",
   // What a look at the brand's own videos saw (lib/editingKnowledge/style.ts SEEN_LEAVES).
-  "captions.seen": "captions as seen", "typography.headlineSeen": "headlines as seen", "typography.supportingSeen": "supporting text as seen", "typography.labelSeen": "labels as seen",
-  "typography.callToActionSeen": "calls to action as seen", "typography.endCardSeen": "end cards as seen", "composition.seen": "framing as seen", "composition.treatmentSeen": "editing techniques as seen", "color.seen": "colour as seen",
+  // Each reads after its section's name on a preference's row: "Captions: as seen in this brand's videos".
+  "captions.seen": "as seen in this brand's videos", "typography.headlineSeen": "headlines, as seen in this brand's videos", "typography.supportingSeen": "supporting text, as seen in this brand's videos",
+  "typography.labelSeen": "labels, as seen in this brand's videos", "typography.callToActionSeen": "calls to action, as seen in this brand's videos", "typography.endCardSeen": "end cards, as seen in this brand's videos",
+  "composition.seen": "as seen in this brand's videos", "composition.treatmentSeen": "editing techniques, as seen in this brand's videos", "color.seen": "as seen in this brand's videos",
 };
 /**
  * How each part of what was seen is named when a kept value is said in words: "weight bold, colour #FFFFFF,
@@ -100,7 +102,9 @@ const SEEN_PART_WORDS: Record<string, string> = {
   graphics: "graphics seen", temperature: "colour temperature", saturation: "strength of colour", contrast: "contrast", brightness: "brightness", grade: "colour grade", mainColor: "main colour",
 };
 const SEEN_PATHS: ReadonlySet<string> = new Set(["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
-const seenValue = (v: unknown): string => (typeof v === "string" ? (/^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : v === "center" ? "centre" : split(v)) : Array.isArray(v) ? v.map(seenValue).join(" and ") : String(v));
+/** The look's words that are spelt another way in the rest of the page. */
+const SEEN_VALUE_WORDS: Record<string, string> = { center: "centre", color: "a colour", solid_color: "a solid colour" };
+const seenValue = (v: unknown): string => (typeof v === "string" ? (/^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : SEEN_VALUE_WORDS[v] ?? split(v)) : Array.isArray(v) ? v.map(seenValue).join(" and ") : String(v));
 /** A kept value of what was seen, part by part. A part inside the typeface (its kind, width, name) is said like any other. */
 function seenWords(v: Record<string, unknown>): string {
   return Object.entries(v).flatMap(([k, x]) => (isObj(x) ? Object.entries(x) : [[k, x] as const])).filter(([, x]) => x !== undefined).map(([k, x]) => `${SEEN_PART_WORDS[k] ?? split(k)} ${seenValue(x)}`).join(", ");
@@ -279,7 +283,11 @@ const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere 
  * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
  * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
  */
-export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces">): string {
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { level?: { level: string; mixed: boolean } | null }): string {
+  // One made on this page that SOCIA's editor cannot use in any part is not waiting for a confirmation to be used:
+  // confirming changes nothing for it, and its level's own sentence says it does not change a video today. Saying
+  // "not used until you confirm" above that would promise a use that does not come.
+  if (p.stage === "held" && !p.replaces && p.level?.level === "saved" && !p.level.mixed) return "";
   const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
   const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
   if (p.stage === "leaving") {
