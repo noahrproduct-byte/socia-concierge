@@ -24,16 +24,18 @@
 //   - If the model marked that treatment as low confidence, the video is not
 //     counted for any property of that kind of text (it is still counted as a
 //     video the kind of text was seen in). A surer treatment seen in fewer
-//     frames does not stand in for it.
+//     frames does not stand in for it. Where two or more treatments are level
+//     for the most frames and any one of them is marked low confidence, the
+//     video is not counted for that kind of text either.
 //   - "Cannot tell" is not a value. A colour is a value only where the thing
 //     it colours has one: an outline's colour with an outline, a background's
 //     with a background, a highlight's only where key words stand out by a
 //     colour or a background.
 //   - Two or more treatments level for the most frames: the video has a value
-//     for a property only if every one of them tells it. If they tell the same
-//     (for a colour: all within TEXT_RULE.colorNear of each other), that is
-//     the value; if they differ, the video has "more than one treatment",
-//     which is no single value.
+//     for a property only if every one of them tells it. If they tell the
+//     same, that is the value; if they differ at all (two colours that are
+//     not the same colour, however close), the video has "more than one
+//     treatment", which is no single value. Nothing is picked between them.
 //
 // The count, for one property of one kind of text:
 //   - M is the videos that have a value or "more than one treatment". Fewer
@@ -47,12 +49,15 @@
 //     videos whose colours are all that close to one another, and the colour
 //     named is the most common colour in that group. Colours are never
 //     chained: A near B and B near C does not put A with C. The counts are
-//     always given colour by colour, as they were read.
+//     always given colour by colour, as each video's colour was read.
 //   - A tie for the most common value is settled by the values' own order
-//     (alphabetical; for a colour group, the darkest corner first). A tie can
-//     never be a usual value, because two different values cannot both be had
-//     by three in five; for colour groups that overlap it can, and then the
-//     group named is the first in that order.
+//     (alphabetical). Between colour groups of the same size it is the group
+//     with the least red at its lowest, then the least green, then the least
+//     blue; that order means nothing about the colours, it only makes the
+//     answer the same every time. A tie between different values can never be
+//     a usual value, because two values cannot both be had by three in five;
+//     colour groups that overlap can tie at three in five, and then the group
+//     named is the first in that order.
 //   - When at least PATTERN_RULE.usualShare of the M videos are in N, that is
 //     the usual value. Below it there is no usual value, and the counts are
 //     given as they are.
@@ -66,7 +71,9 @@
 // answer from a model has been seen yet.
 
 import { z } from "zod";
-import { TEXT_ROLES, textElement, type SeenElement, type TextRole, type Typography } from "@/lib/videoObservations/typography";
+import { matchFont } from "@/lib/studioClips/fontMatch";
+import { MAX_TEXT_ELEMENTS, TEXT_ROLES, textElement, type SeenElement, type TextRole, type Typography } from "@/lib/videoObservations/typography";
+import { wasRead } from "./evidence";
 import { PATTERN_RULE, confidenceOf, measuredVideos, type PatternConfidence } from "./patterns";
 import { OWN_ORIGINS, type DnaVideo } from "./types";
 
@@ -93,7 +100,7 @@ type Property = {
 };
 
 export const TEXT_PROPERTIES: readonly Property[] = [
-  { key: "font.category", what: "the kind of typeface", of: (e) => e.font.category, words: { sans: "sans serif" } },
+  { key: "font.category", what: "the kind of typeface", of: (e) => e.font.category, words: { sans: "sans serif", slab: "slab serif", mono: "monospaced", script: "a script", display: "a display face" } },
   { key: "font.width", what: "the width of the typeface", of: (e) => e.font.width },
   // A name is one of the editor's own fonts or nothing (typography.ts): no name is not a value.
   { key: "font.name", what: "the typeface", of: (e) => e.font.name },
@@ -116,6 +123,9 @@ export const TEXT_PROPERTIES: readonly Property[] = [
 ];
 
 export const ROLE_WORDS: Record<TextRole, string> = { caption: "Captions", headline: "Headlines", supporting: "Supporting text", label: "Labels", call_to_action: "Calls to action", end_card: "End cards" };
+/** "Captions were seen", "Supporting text was seen"; "for them", "for it". */
+const were = (role: TextRole) => (role === "supporting" ? "was" : "were");
+const them = (role: TextRole) => (role === "supporting" ? "it" : "them");
 
 const isHex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
 /** A value as it is said: "lower middle", "two or three words", "#FFFFFF", "more than one treatment". */
@@ -126,11 +136,11 @@ export function valueWords(v: string, p?: Pick<Property, "words">): string {
 }
 
 export const TEXT_NOTES = {
-  noneLooked: "None of the brand's own videos has been looked at, so nothing is known about the text on screen in them.",
-  allTakenOut: "Every video of the brand that was looked at has been taken out of the profile, so there is nothing to count.",
+  noneLooked: "None of the brand's own videos that count here has been looked at, so nothing is known about the text on screen in them.",
+  allTakenOut: "The brand's own videos that were read and looked at have all been taken out of the profile, so there is nothing to count.",
   noText: (n: number) => `No text made in the edit was seen in the frames of the ${n === 1 ? "1 video" : `${n} videos`} looked at.`,
-  roleTooFew: (role: TextRole, n: number) => `${ROLE_WORDS[role]} were seen in ${n === 1 ? "only 1 video" : `only ${n} videos`}, so no pattern is stated for them.`,
-  roleUnsure: (role: TextRole, seen: number, sure: number) => `${ROLE_WORDS[role]} were seen in ${seen} videos, and the reading of them counts in ${sure === 0 ? "none" : sure === 1 ? "only 1" : `only ${sure}`} (the model marked the rest as unsure), so no pattern is stated for them.`,
+  roleTooFew: (role: TextRole, n: number) => `${ROLE_WORDS[role]} ${were(role)} seen in ${n === 1 ? "only 1 video" : `only ${n} videos`}, so no pattern is stated for ${them(role)}.`,
+  roleUnsure: (role: TextRole, seen: number, sure: number) => `${ROLE_WORDS[role]} ${were(role)} seen in ${seen} videos, and the reading of ${them(role)} counts in ${sure === 0 ? "none" : sure === 1 ? "only 1" : `only ${sure}`} (the model marked the rest as unsure), so no pattern is stated for ${them(role)}.`,
   tooFew: (role: TextRole, what: string, n: number, of: number) => `${ROLE_WORDS[role]}: ${what} has a value in ${n === 0 ? "none" : n === 1 ? "only 1" : `only ${n}`} of the ${of} videos counted, so no pattern is stated for it.`,
   unsure: (n: number) => `${n} ${n === 1 ? "time" : "times"} the model marked as unsure what it saw of a kind of text in a video, and that video was not counted for it.`,
   basis: `These counts come from what a model said it saw in still frames of each video. A video is counted by the treatment seen in the most frames. Colours within ${TEXT_RULE.colorNear} of each other on red, green and blue are counted together. A kind of text not seen in a video's frames may still be in the video. Nothing here says how text moves or when it appears, and nothing here suggests a preference or changes a cut.`,
@@ -195,15 +205,28 @@ export function lookedVideos<T extends Row>(rows: T[], seen: ReadonlyMap<string,
   });
 }
 
-/** One thing as a look keeps it (typography.ts typographyFrom). Anything on a row that is not in this shape is passed over. */
+/**
+ * One thing as a look keeps it (typography.ts typographyFrom). Anything on a row that is not in this shape is
+ * passed over: an element that is not in the shape, one whose count of frames is not the number of frames it
+ * names, and a whole observation with more elements than a look can keep. A typeface name that is not one of the
+ * editor's own fonts as the editor writes it is not a name (a look keeps no other).
+ */
 const keptElement = textElement.extend({ seen: z.object({ firstSec: z.number(), lastSec: z.number(), frames: z.number().int().min(1) }) });
 function elementsOf(v: LookedVideo): SeenElement[] {
   const all: unknown = (v as { typography?: { elements?: unknown } } | null)?.typography?.elements;
-  return Array.isArray(all) ? all.flatMap((e) => { const p = keptElement.safeParse(e); return p.success ? [p.data as SeenElement] : []; }) : [];
+  if (!Array.isArray(all) || all.length > MAX_TEXT_ELEMENTS) return [];
+  return all.flatMap((e) => {
+    const p = keptElement.safeParse(e);
+    if (!p.success || p.data.seen.frames !== new Set(p.data.frames).size) return [];
+    const el = p.data as SeenElement;
+    const name = el.font.name;
+    if (name === null) return [el];
+    const m = matchFont({ name }, { allowScript: true });
+    return [m.face === "exact" && m.label === name ? el : { ...el, font: { ...el.font, name: null } }];
+  });
 }
 
 const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-const allNear = (colors: string[]): boolean => [0, 1, 2].every((c) => { const xs = colors.map((h) => rgb(h)[c]); return Math.max(...xs) - Math.min(...xs) <= TEXT_RULE.colorNear; });
 
 /**
  * The one value a video has for a property, from the treatment(s) it is counted by: null when it has none (not
@@ -216,10 +239,9 @@ function videoValue(lead: SeenElement[], p: Property): string | null {
     if (v == null || v === NO || (p.color && !isHex(v))) return null;
     told.push(p.color ? v.toLowerCase() : v);
   }
-  const distinct = Array.from(new Set(told)).sort();
-  if (distinct.length === 1) return distinct[0];
-  // Level treatments that differ. Colours all near each other are one colour: the first of them in order.
-  return p.color && allNear(distinct) ? distinct[0] : MORE_THAN_ONE;
+  // Level treatments that tell the same have that value. Any difference, two close colours included, is more than
+  // one treatment: nothing is picked between them.
+  return new Set(told).size === 1 ? told[0] : MORE_THAN_ONE;
 }
 
 type Had = { id: string; publishedAt: string | null; value: string };
@@ -235,9 +257,11 @@ function mostCommon(had: Had[]): { ids: Set<string>; value: string } | null {
 
 /**
  * The largest group of videos whose colours are all within TEXT_RULE.colorNear of each other on every channel, and
- * the most common colour in it. Found by trying every box of that size whose darkest corner is made of channel
- * values that were read; the first of equal groups in that order. A study looks at 60 videos at most, so the
- * values to try are few.
+ * the most common colour in it. Every box of that size whose lowest corner is made of channel values that were
+ * read is tried, in order of its lowest red, then green, then blue, and the first of the largest is kept (that
+ * order only makes the answer the same every time). A channel has at most 256 values whatever the number of
+ * videos, and each video is passed over once for each lowest red, so the work grows in step with the videos and
+ * not with their cube.
  */
 function largestColorGroup(had: Had[]): { ids: Set<string>; value: string } | null {
   const colored = had.filter((x) => x.value !== MORE_THAN_ONE).map((x) => ({ id: x.id, value: x.value, c: rgb(x.value) }));
@@ -245,13 +269,31 @@ function largestColorGroup(had: Had[]): { ids: Set<string>; value: string } | nu
   const axis = (i: number) => Array.from(new Set(colored.map((x) => x.c[i]))).sort((a, b) => a - b);
   const [rs, gs, bs] = [axis(0), axis(1), axis(2)];
   const n = TEXT_RULE.colorNear;
-  let best: typeof colored = [];
-  for (const r of rs) for (const g of gs) for (const b of bs) {
-    const inside = colored.filter((x) => x.c[0] >= r && x.c[0] <= r + n && x.c[1] >= g && x.c[1] <= g + n && x.c[2] >= b && x.c[2] <= b + n);
-    if (inside.length > best.length) best = inside;
+  let best = { count: 0, r: 0, g: 0, b: 0 };
+  const blues = new Int32Array(257);
+  for (const r of rs) {
+    // The videos whose red is in reach of this lowest red, by their green.
+    const slab = colored.filter((x) => x.c[0] >= r && x.c[0] <= r + n).sort((p, q) => p.c[1] - q.c[1]);
+    if (slab.length <= best.count) continue;
+    blues.fill(0);
+    let [from, to] = [0, 0];
+    for (const g of gs) {
+      // Slide the reach in green: take in what has come into it, let go of what has left it.
+      while (to < slab.length && slab[to].c[1] <= g + n) blues[slab[to++].c[2] + 1]++;
+      while (from < to && slab[from].c[1] < g) blues[slab[from++].c[2] + 1]--;
+      if (to - from <= best.count) continue;
+      // How many of those have a blue at or below each value, then the count in each reach of blue.
+      const upTo = new Int32Array(257);
+      for (let v = 0; v < 256; v++) upTo[v + 1] = upTo[v] + blues[v + 1];
+      for (const b of bs) {
+        const count = upTo[Math.min(255, b + n) + 1] - upTo[b];
+        if (count > best.count) best = { count, r, g, b };
+      }
+    }
   }
-  const named = mostCommon(best.map((x) => ({ id: x.id, publishedAt: null, value: x.value })))!;
-  return { ids: new Set(best.map((x) => x.id)), value: named.value };
+  const inside = colored.filter((x) => x.c[0] >= best.r && x.c[0] <= best.r + n && x.c[1] >= best.g && x.c[1] <= best.g + n && x.c[2] >= best.b && x.c[2] <= best.b + n);
+  const named = mostCommon(inside.map((x) => ({ id: x.id, publishedAt: null, value: x.value })))!;
+  return { ids: new Set(inside.map((x) => x.id)), value: named.value };
 }
 
 /** The patterns in the text on screen across a set of videos already chosen as evidence (lookedVideos). Pure; never throws. */
@@ -277,7 +319,7 @@ export function textPatternsFrom(videos: LookedVideo[]): TextPatterns {
       return [{ id: v.id, publishedAt: v.publishedAt, lead, sure: lead.every((e) => e.confidence !== "low") }];
     });
     if (!withRole.length) continue;
-    roles.push({ role, seen: withRole.length, of: looked, videos: withRole.map((x) => x.id), says: `${ROLE_WORDS[role]} were seen in ${withRole.length} of ${looked} ${looked === 1 ? "video" : "videos"} looked at.` });
+    roles.push({ role, seen: withRole.length, of: looked, videos: withRole.map((x) => x.id), says: `${ROLE_WORDS[role]} ${were(role)} seen in ${withRole.length} of ${looked} ${looked === 1 ? "video" : "videos"} looked at.` });
     const counted = withRole.filter((x) => x.sure);
     unsure += withRole.length - counted.length;
     if (withRole.length < PATTERN_RULE.minVideos) { notes.push(TEXT_NOTES.roleTooFew(role, withRole.length)); continue; }
@@ -322,7 +364,11 @@ export function textPatternsFrom(videos: LookedVideo[]): TextPatterns {
 /** The patterns in the text on screen in a brand's own videos, from the rows as they stand and what was seen in each file. Pure; never throws. */
 export function textPatternsOf(rows: Row[], seen: ReadonlyMap<string, Typography>): TextPatterns {
   const videos = lookedVideos(rows, seen);
-  // With nothing to count, say which it is: nothing was looked at, or what was looked at has been taken out.
-  if (!videos.length && rows.some((r) => OWN_ORIGINS.includes(r.origin) && r.fingerprint != null && seen.has(r.fingerprint))) return { looked: 0, withText: 0, roles: [], patterns: [], notes: [TEXT_NOTES.allTakenOut] };
+  // With nothing to count, say which it is. "Taken out" only where that is what happened: one of the brand's own
+  // rows was read and its file was looked at, and yet nothing is counted, which can only be because the customer
+  // took it out (that row, or the same file under another post: ./evidence.ts). A file that was looked at for the
+  // same customer under another brand, on a row here that was never read, was not taken out of anything.
+  const takenOut = (r: Row) => OWN_ORIGINS.includes(r.origin) && wasRead(r) && r.fingerprint != null && seen.has(r.fingerprint);
+  if (!videos.length && rows.some(takenOut)) return { looked: 0, withText: 0, roles: [], patterns: [], notes: [TEXT_NOTES.allTakenOut] };
   return textPatternsFrom(videos);
 }

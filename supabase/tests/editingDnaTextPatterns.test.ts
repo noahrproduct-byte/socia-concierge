@@ -106,6 +106,17 @@ describe("a brand's text patterns come from its own videos and what was seen in 
     expect(weight(await patterns(O1()))).toMatchObject({ seen: 2, of: 3 });
   });
 
+  it("a video the customer uploaded is the brand's own, and a brand with many videos is asked about all of them", async () => {
+    const N = brand(U.N, "99999999-6666-4000-8000-000000000001");
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST many', false)`, [N.workspace!.id, U.N]);
+    // 130 videos; the six that were looked at are the first, the middle and the last ones listed, in whichever
+    // order the rows come back, and one of them is an upload.
+    for (let n = 1; n <= 130; n++) await video(N, `TEST-many-${n}`, 20 + n, { publishedAt: "2026-10-01T12:00:00.000Z", ...(n === 65 ? { origin: "own_upload" } : {}) });
+    for (const n of [1, 2, 65, 66, 129, 130]) await looked(fileKey(U.N, fp(20 + n))!, seenAs({ weight: "heavy" }));
+    const p = await patterns(N);
+    expect([p.looked, weight(p)?.value, weight(p)?.seen, weight(p)?.of]).toEqual([6, "heavy", 6, 6]);
+  }, 120_000);
+
   it("a store of what was seen that cannot be read is an error, never \"nothing was looked at\"", async () => {
     const answersWithError: unknown = new Proxy(function () {}, { get: (_t, k) => (k === "then" ? (res: (v: unknown) => void) => res({ data: null, error: { message: "TEST the store is down" } }) : answersWithError), apply: () => answersWithError });
     const r = await brandTextPatterns(O1(), { from: () => answersWithError } as never);

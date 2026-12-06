@@ -1503,12 +1503,15 @@ What one video says about one kind of text:
   it has;
 - if the model marked that treatment as low confidence, the video is not counted for any property of that kind
   of text (it is still counted as a video the kind of text was seen in), and a surer treatment seen in fewer
-  frames does not stand in for it;
+  frames does not stand in for it. The same where treatments are level for the most frames and any one of them
+  is marked low confidence;
 - "cannot tell" is not a value. A colour is a value only where the thing it colours has one: an outline's with
   an outline, a background's with a background, a highlight's only where key words stand out by a colour or a
   background;
 - two or more treatments level for the most frames: the video has a value only if every one of them tells it;
-  the same is that value, different is "more than one treatment", which is no single value.
+  the same is that value, and any difference (two close colours included) is "more than one treatment", which
+  is no single value. Nothing is picked between them. (Before the second review close colours of level
+  treatments were counted as the first of them in order, and that pick could change the count.)
 
 The count, for one property, follows the measured patterns' rule (`patterns.ts` `PATTERN_RULE`, and the same
 function for the confidence word):
@@ -1519,10 +1522,12 @@ function for the confidence word):
 - for a colour, sharing means being within 32 (of 255) of **each other** on each of red, green and blue: N is
   the largest group of videos whose colours are all that close to one another, and the colour named is the most
   common in that group. Colours are never chained (A near B and B near C does not put A with C), and the counts
-  are always given colour by colour as they were read. (The first review found a chain folded into one colour:
+  are always given colour by colour, as each video's colour was read. (The first review found a chain folded into one colour:
   two videos at one grey, one at a middle grey and two at a third were stated as the middle grey "in 5 of 5".)
-- a tie for the most common value is settled by the values' own order (alphabetical; for colour groups the
-  darkest first). Two different values cannot both be had by three in five, so a tie is never a usual value;
+- a tie for the most common value is settled by the values' own order (alphabetical). Between colour groups of
+  the same size it is the group with the least red at its lowest, then the least green, then the least blue:
+  an order that says nothing about the colours and only makes the answer the same every time. Two different
+  values cannot both be had by three in five, so a tie is never a usual value;
   overlapping colour groups can tie, and then the first in that order is named;
 - it is the usual value when at least three in five of M are in N; otherwise there is no usual value and the
   counts are given as they are.
@@ -1532,7 +1537,10 @@ video that was not looked at; that a kind of text is absent from a video (the fr
 says "seen in"). **No pattern here suggests a preference or reaches a cut**, and none is shown anywhere. The
 loader builds every key it asks for from the brand's owner and a file one of the brand's own rows holds, so
 another customer's look at the same file, and a public post's row, are never read for a brand. Anything on a
-row that is not in the shape a look keeps is passed over. The thresholds are SOCIA's own, were not tuned on a
+row that is not in the shape a look keeps is passed over. When nothing is counted, the note says which it is:
+nothing that counts was looked at, or what was read and looked at was all taken out of the profile (only where
+a row that was read was in fact taken out). The largest colour group is found in time that grows in step with
+the number of videos (a channel has 256 values at most), which a test holds at 2,000 videos. The thresholds are SOCIA's own, were not tuned on a
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
 **Still to build before any of this is used:** the text-change pass; the screen for these patterns and the

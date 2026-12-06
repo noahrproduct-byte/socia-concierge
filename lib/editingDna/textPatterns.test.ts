@@ -146,14 +146,29 @@ describe("a video is counted by one treatment of a kind of text: the one seen in
       level(3, { weight: "bold" }, { weight: "light" }),
       level(4, { weight: "bold" }, { weight: "bold", size: "small" }),
       level(5, { weight: "bold" }, { weight: "cannot_tell" }),
-      // Level colours near each other are one colour (the first of them in order); far apart they are more than one.
+      // Level treatments in two colours, however close, are more than one: nothing is picked between them.
       level(6, { color: "#ffffff" }, { color: "#f0f0f0" }),
       level(7, { color: "#ffffff" }, { color: "#000000" }),
+      level(8, { color: "#FFFFFF" }, { color: "#ffffff" }),
     ]);
-    expect(find(p, "weight")).toMatchObject({ value: "bold", seen: 6, of: 7, differing: ["v03"], counts: [{ value: "bold", videos: 6 }, { value: MORE_THAN_ONE, videos: 1 }] });
-    expect(find(p, "size")).toMatchObject({ value: "large", seen: 7, of: 8, differing: ["v04"] });
-    expect(find(p, "color")?.counts).toEqual([{ value: "#ffffff", videos: 6 }, { value: "#f0f0f0", videos: 1 }, { value: MORE_THAN_ONE, videos: 1 }]);
+    expect(find(p, "weight")).toMatchObject({ value: "bold", seen: 7, of: 8, differing: ["v03"], counts: [{ value: "bold", videos: 7 }, { value: MORE_THAN_ONE, videos: 1 }] });
+    expect(find(p, "size")).toMatchObject({ value: "large", seen: 8, of: 9, differing: ["v04"] });
+    expect(find(p, "color")?.counts).toEqual([{ value: "#ffffff", videos: 7 }, { value: MORE_THAN_ONE, videos: 2 }]);
     expect(valueWords(MORE_THAN_ONE)).toBe("more than one treatment");
+    // The second review's case: three videos with level treatments in two close colours, and two videos in a
+    // third. The level videos were counted as the first of their colours in order, which made "3 of 5" where the
+    // other colour would have made "5 of 5". They are more than one treatment now, and no colour of theirs is counted.
+    const picked = textPatternsFrom([level(0, { color: "#000000" }, { color: "#202020" }), level(1, { color: "#000000" }, { color: "#202020" }), level(2, { color: "#000000" }, { color: "#202020" }), video(3, seen(el({ color: "#3f3f3f" }))), video(4, seen(el({ color: "#3f3f3f" })))]);
+    expect(find(picked, "color")).toMatchObject({ usual: false, value: null, seen: 2, of: 5, counts: [{ value: MORE_THAN_ONE, videos: 3 }, { value: "#3f3f3f", videos: 2 }] });
+  });
+
+  it("level treatments of which one is marked unsure: the video is not counted for that kind of text", () => {
+    const p = textPatternsFrom([
+      ...captions(["bold", "bold", "bold"]),
+      video(3, seen(el({ weight: "thin", frames: [0, 1] }), el({ weight: "thin", frames: [2, 3], confidence: "low" }))),
+    ]);
+    expect([p.roles[0].seen, find(p, "weight")?.of, find(p, "size")?.of]).toEqual([4, 3, 3]);
+    expect(p.notes).toContain(TEXT_NOTES.unsure(1));
   });
 
   it("\"more than one treatment\" is counted among the videos and never among those that agree, however many have it", () => {
@@ -197,7 +212,23 @@ describe("colours are counted together only when they are all close to each othe
     expect(find(colours(["#ffffff", "#FFFFFF", "#ffffff"]), "color")).toMatchObject({ value: "#ffffff", seen: 3, of: 3, counts: [{ value: "#ffffff", videos: 3 }], says: "Captions: the colour is #FFFFFF in 3 of 3 videos." });
     const edge = (last: string) => find(colours(["#808080", "#808080", last]), "color")!;
     expect([edge("#a08080").seen, edge("#a18080").seen, edge("#a18080").differing]).toEqual([3, 2, ["v02"]]);
-    // Whatever is counted together is within 32 of each other on every channel, over many made-up sets.
+    // Between groups of the same size, the one with the least red at its lowest is named. That order says nothing
+    // about the colours (the second review: it is not "the darkest"); it makes the answer the same every time.
+    const tie = find(colours(["#00c8c8", "#00c8c8", "#640000", "#640000"]), "color")!;
+    expect([tie.usual, tie.seen, tie.agreeing]).toEqual([false, 2, ["v00", "v01"]]);
+    // Then the least green, then the least blue, whichever came first in the list.
+    for (const list of [["#006400", "#006400", "#000000", "#000000"], ["#000064", "#000064", "#000000", "#000000"]]) {
+      expect(find(colours(list), "color")!.agreeing).toEqual(["v02", "v03"]);
+      expect(find(colours([...list].reverse()), "color")!.agreeing).toEqual(["v00", "v01"]);
+    }
+    // Whatever is counted together is within 32 of each other on every channel, and no larger such group exists
+    // (every box whose lowest corner is made of channel values that were read is tried here the slow way).
+    const largest = (list: string[]) => {
+      const pts = list.map(channels);
+      let most = 0;
+      for (const r of pts) for (const g of pts) for (const b of pts) most = Math.max(most, pts.filter((x) => x[0] >= r[0] && x[0] <= r[0] + 32 && x[1] >= g[1] && x[1] <= g[1] + 32 && x[2] >= b[2] && x[2] <= b[2] + 32).length);
+      return most;
+    };
     let seed = 5;
     const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
     const hex = () => `#${[0, 1, 2].map(() => (96 + Math.floor(rnd() * 5) * 20).toString(16).padStart(2, "0")).join("")}`;
@@ -208,8 +239,30 @@ describe("colours are counted together only when they are all close to each othe
       for (const ch of [0, 1, 2]) expect(Math.max(...group.map((g) => g[ch])) - Math.min(...group.map((g) => g[ch]))).toBeLessThanOrEqual(32);
       expect(c.counts.reduce((t, x) => t + x.videos, 0)).toBe(c.of);
       expect(c.seen).toBeGreaterThanOrEqual(c.counts[0].videos);
+      expect(c.seen).toBe(largest(list));
+    }
+    // The same over colours that vary freely on each channel.
+    const free = () => `#${[0, 1, 2].map(() => Math.floor(rnd() * 256).toString(16).padStart(2, "0")).join("")}`;
+    const tight = () => `#${[0, 1, 2].map(() => (100 + Math.floor(rnd() * 70)).toString(16).padStart(2, "0")).join("")}`;
+    for (let n = 0; n < 200; n++) {
+      const list = Array.from({ length: 3 + Math.floor(rnd() * 12) }, n % 2 ? free : tight);
+      expect(find(colours(list), "color")!.seen).toBe(largest(list));
     }
   });
+
+  it("the grouping is quick however many videos have been looked at", () => {
+    // The second review timed the first version: 240 videos in distinct colours took 23 seconds for one kind of text.
+    let seed = 11;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const hex = () => `#${[0, 1, 2].map(() => Math.floor(rnd() * 256).toString(16).padStart(2, "0")).join("")}`;
+    for (const [videos, withinMs] of [[240, 3_000], [2_000, 8_000]] as [number, number][]) {
+      const made = Array.from({ length: videos }, (_, i) => video(i, seen(el({ color: hex(), outlineColor: hex(), background: "box", backgroundColor: hex(), highlightColor: hex() }))));
+      const began = Date.now();
+      const p = textPatternsFrom(made);
+      const took = Date.now() - began;
+      expect([videos, took < withinMs, find(p, "color")?.of, find(p, "backgroundColor")?.of]).toEqual([videos, true, videos, videos]);
+    }
+  }, 60_000);
 
   it("a colour is counted only where the thing it colours has one", () => {
     const three = (more: Record<string, unknown>) => textPatternsFrom([0, 1, 2].map((n) => video(n, seen(el(more)))));
@@ -219,6 +272,8 @@ describe("colours are counted together only when they are all close to each othe
     // A background's colour with a background, and not without.
     expect(find(three({ background: "box", backgroundColor: "#101010" }), "backgroundColor")).toMatchObject({ value: "#101010", seen: 3, of: 3 });
     expect(find(three({ background: "none", backgroundColor: "#101010" }), "backgroundColor")).toBeUndefined();
+    expect(find(three({ background: "cannot_tell", backgroundColor: "#101010" }), "backgroundColor")).toBeUndefined();
+    expect(find(three({ outline: "cannot_tell", outlineColor: "#101010" }), "outlineColor")).toBeUndefined();
     // A highlight's colour where key words stand out by a colour or a background, and not by weight or size or not at all
     // (the first review found "the highlight's colour is #00FF00 in 3 of 3" for a highlight of weight).
     for (const [highlight, counted] of [["color", true], ["background", true], ["weight", false], ["size", false], ["none", false], ["cannot_tell", false]] as [string, boolean][]) {
@@ -248,6 +303,16 @@ describe("other properties", () => {
     const highlight = TEXT_PROPERTIES.find((x) => x.key === "highlight")!;
     expect(["none", "color", "background", "weight", "size"].map((v) => valueWords(v, highlight))).toEqual(["nothing", "a colour", "a background", "a heavier weight", "a larger size"]);
     expect([valueWords("center", TEXT_PROPERTIES.find((x) => x.key === "align")), valueWords("lower_middle"), valueWords("#ffd400")]).toEqual(["centre", "lower middle", "#FFD400"]);
+    const kind = TEXT_PROPERTIES.find((x) => x.key === "font.category")!;
+    expect(["sans", "serif", "slab", "script", "mono", "display", "condensed", "rounded"].map((v) => valueWords(v, kind))).toEqual(["sans serif", "serif", "slab serif", "a script", "monospaced", "a display face", "condensed", "rounded"]);
+  });
+
+  it("a kind of text whose name is not a plural is said as one thing", () => {
+    const p = textPatternsFrom([0, 1, 2].map((n) => video(n, seen(el({ role: "supporting" })))));
+    expect(p.roles[0].says).toBe("Supporting text was seen in 3 of 3 videos looked at.");
+    expect(TEXT_NOTES.roleTooFew("supporting", 2)).toBe("Supporting text was seen in only 2 videos, so no pattern is stated for it.");
+    expect(TEXT_NOTES.roleUnsure("supporting", 4, 1)).toBe("Supporting text was seen in 4 videos, and the reading of it counts in only 1 (the model marked the rest as unsure), so no pattern is stated for it.");
+    expect(TEXT_NOTES.roleTooFew("caption", 1)).toBe("Captions were seen in only 1 video, so no pattern is stated for them.");
   });
 });
 
@@ -312,11 +377,21 @@ describe("which videos are counted", () => {
     expect(got.find((v) => v.id === "b1")?.publishedAt).toBe("2026-10-05T00:00:00.000Z");
   });
 
-  it("looked at and then all taken out of the profile is said as that, not as \"not looked at\"", () => {
+  it("looked at and then all taken out of the profile is said as that, and only when that is what happened", () => {
     const rows = [row("c1"), row("c2"), row("c3")].map((r) => ({ ...r, excludedAt: "2026-12-01T00:00:00.000Z" }));
     expect(textPatternsOf(rows as never, everything)).toEqual({ looked: 0, withText: 0, roles: [], patterns: [], notes: [TEXT_NOTES.allTakenOut] });
     // A reference that was looked at is not the brand's own video and changes nothing.
     expect(textPatternsOf([row("c4", { origin: "reference" })] as never, everything).notes).toEqual([TEXT_NOTES.noneLooked]);
+    // The second review's case: rows here that were never read, whose files were looked at for the same customer
+    // under another brand. Nothing was taken out of anything, and it is not said that something was.
+    for (const analysisStatus of ["pending", "failed", "unavailable"]) expect(textPatternsOf([row("c5", { analysisStatus }), row("c6", { analysisStatus })] as never, everything).notes, analysisStatus).toEqual([TEXT_NOTES.noneLooked]);
+    // An unread row the customer took out: it was never read, so nothing that was read and looked at was taken out.
+    expect(textPatternsOf([row("c7", { analysisStatus: "pending", excludedAt: "2026-12-01T00:00:00.000Z" })] as never, everything).notes).toEqual([TEXT_NOTES.noneLooked]);
+    // A file that was read and looked at under one post and taken out under another post of it: taken out.
+    expect(textPatternsOf([row("c8"), row("c9", { fingerprint: fp("8"), analysisStatus: "pending", excludedAt: "2026-12-01T00:00:00.000Z" })] as never, new Map([[fp("8"), T]])).notes).toEqual([TEXT_NOTES.allTakenOut]);
+    // Videos that count and were not looked at, beside one that was looked at and taken out: something was taken out.
+    expect(textPatternsOf([row("c1"), row("c2", { excludedAt: "2026-12-01T00:00:00.000Z" })] as never, new Map([[fp("2"), T]])).notes).toEqual([TEXT_NOTES.allTakenOut]);
+    expect(TEXT_NOTES.noneLooked).toBe("None of the brand's own videos that count here has been looked at, so nothing is known about the text on screen in them.");
   });
 });
 
@@ -353,6 +428,15 @@ describe("what a pattern never is", () => {
     expect(() => textPatternsFrom(odd.map((t, i) => video(i, t)))).not.toThrow();
     expect(textPatternsFrom(odd.map((t, i) => video(i, t)))).toMatchObject({ looked: odd.length, withText: 0, patterns: [] });
     expect(() => textPatternsFrom([null, undefined, 5, "x"] as never)).not.toThrow();
+    // Things a look could not have kept, though each element is in the shape: a count of frames that is not the
+    // frames named (it would make the treatment lead), more elements than a look keeps, and a name that is not
+    // one of the editor's fonts as the editor writes it.
+    const lead = textPatternsFrom([0, 1, 2].map((n) => video(n, { ...seen(el()), elements: [{ ...good, weight: "thin", seen: { ...good.seen, frames: 1_000_000_000 } }, good] } as Typography)));
+    expect(find(lead, "weight")).toMatchObject({ value: "bold", seen: 3, of: 3 });
+    const many = textPatternsFrom([0, 1, 2].map((n) => video(n, { ...seen(el()), elements: Array.from({ length: 13 }, () => good) } as Typography)));
+    expect([many.withText, many.patterns]).toEqual([0, []]);
+    const named = textPatternsFrom([0, 1, 2].map((n) => video(n, { ...seen(el()), elements: [{ ...good, font: { ...good.font, name: n === 0 ? "Anton" : "TEST Sale now on" } }] } as Typography)));
+    expect([find(named, "font.name"), JSON.stringify(named).includes("Sale"), find(named, "weight")?.of]).toEqual([undefined, false, 3]);
   });
 
   it("over many made-up brands: the counts add up, a usual value is exactly three in five or more, and every sentence carries its own counts in plain words", () => {

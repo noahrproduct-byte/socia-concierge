@@ -95,10 +95,13 @@ export const textElement = z.object({
 }).strict();
 export type TextElement = z.infer<typeof textElement>;
 
+/** The most things one look keeps of a video. */
+export const MAX_TEXT_ELEMENTS = 12;
+
 export const typographyAnswer = z.object({
   /** Whether any text made in the edit is on screen in any frame (not text that is part of the scene: a shop sign, a label on a bottle). */
   hasText: z.boolean(),
-  elements: z.array(textElement).max(12),
+  elements: z.array(textElement).max(MAX_TEXT_ELEMENTS),
   /** The roles from the most prominent on screen to the least, where more than one was seen. */
   hierarchy: z.array(z.enum(TEXT_ROLES)).max(TEXT_ROLES.length).optional(),
 }).strict();
