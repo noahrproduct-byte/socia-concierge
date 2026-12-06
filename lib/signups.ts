@@ -7,8 +7,8 @@
 // out at /auth/callback and before the app or onboarding (closedOut in lib/signupsServer.ts). Accounts
 // from before the close log in as always, and a real team invite still lets a
 // new person in (accepting it makes them a member). An account made in the
-// minutes between SIGNUPS_CLOSED_AT and the deploy that has already finished
-// onboarding or started a subscription is let in too.
+// minutes between SIGNUPS_CLOSED_AT and the deploy that already pays is let
+// in too (only Stripe can set that; an account's own niche never counts).
 // To reopen sign-ups, set SIGNUPS_OPEN to true.
 export const SIGNUPS_OPEN = false;
 export const SIGNUPS_CLOSED_AT = "2026-12-06T03:30:42Z";

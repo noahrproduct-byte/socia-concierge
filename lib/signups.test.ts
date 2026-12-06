@@ -52,8 +52,8 @@ describe("closed sign-ups", () => {
     expect(await closedOut({ id: "u3", created_at: after }, db([{ workspace_id: "w1" }]))).toBe(false);
   });
 
-  it("lets in an account from the minutes before the deploy that already onboarded or pays", async () => {
-    expect(await closedOut({ id: "u5", created_at: after }, db([], null, { niche: "Cafe" }))).toBe(false);
+  it("lets in a new account that pays, but not one that only set its own niche", async () => {
+    expect(await closedOut({ id: "u5", created_at: after }, db([], null, { niche: "Cafe" }))).toBe(true);
     expect(await closedOut({ id: "u6", created_at: after }, db([], null, { niche: null, subscription_status: "active" }))).toBe(false);
     expect(await closedOut({ id: "u7", created_at: after }, db([], null, { niche: null, subscription_status: "canceled" }))).toBe(true);
   });

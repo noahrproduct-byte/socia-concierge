@@ -19,10 +19,12 @@ export async function closedOut(user: Pick<User, "id" | "created_at">, client?: 
   if (!db) return true;
   const [members, profile] = await Promise.all([
     db.from("workspace_members").select("workspace_id").eq("user_id", user.id).limit(1),
-    db.from("profiles").select("niche, subscription_status").eq("user_id", user.id).maybeSingle(),
+    db.from("profiles").select("subscription_status").eq("user_id", user.id).maybeSingle(),
   ]);
   if (!members.error && (members.data ?? []).length > 0) return false;
-  const p = profile.error ? null : (profile.data as { niche?: string | null; subscription_status?: string | null } | null);
-  if (p?.niche || LIVE_SUBSCRIPTION.includes(p?.subscription_status ?? "")) return false;
+  // Only Stripe can set subscription_status (socia_protect_plan_columns), so
+  // a paying account is let in. Nothing the account can write itself counts.
+  const p = profile.error ? null : (profile.data as { subscription_status?: string | null } | null);
+  if (LIVE_SUBSCRIPTION.includes(p?.subscription_status ?? "")) return false;
   return true;
 }
