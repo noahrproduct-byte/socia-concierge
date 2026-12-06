@@ -220,6 +220,31 @@ describe("the words", () => {
     expect(row.level).toMatchObject({ level: "saved", mixed: false });
   });
 
+  it("seenAwaitsAnswer, as a function: an agreeing preference of the customer's own is not waiting, whatever it blocks", () => {
+    const f = { usual: true, answer: null };
+    expect(seenAwaitsAnswer({ ...f, own: null })).toBe(true);
+    expect(seenAwaitsAnswer({ ...f, own: { blocksYes: false, blocksNo: false, agrees: true } })).toBe(false);
+    expect(seenAwaitsAnswer({ ...f, own: { blocksYes: true, blocksNo: false, agrees: false } })).toBe(true);
+    expect(seenAwaitsAnswer({ ...f, own: { blocksYes: false, blocksNo: true } })).toBe(true);
+    expect(seenAwaitsAnswer({ ...f, own: { blocksYes: true, blocksNo: true } })).toBe(false);
+    expect(seenAwaitsAnswer({ usual: false, answer: null, own: null })).toBe(false);
+    expect(seenAwaitsAnswer({ ...f, answer: { matches: true }, own: null })).toBe(false);
+    expect(seenAwaitsAnswer({ ...f, answer: { matches: false }, own: null })).toBe(true);
+  });
+
+  // The stage line, for a rejection made on this page at a place the editor cannot do that is NOT a seen place.
+  const headlineNo = () => own({ source: DECISION_SOURCE.rejected, kind: "rejected", name: "TEST no italic headlines", value: { typography: { headline: { italic: true } } } as StyleSpec });
+  it("a held rejection at a saved place that is not seen: its row is at saved, and once read (after confirming) it IS an Avoid line for the editing model", async () => {
+    const no = headlineNo();
+    expect(preferenceView(no).level).toMatchObject({ level: "saved", mixed: false });
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [no] }));
+    expect(pkg.constraints.filter((c) => c.kind === "avoid").map((c) => c.text)).toEqual(['The customer rejected: TEST no italic headlines (typography.headline {"italic":true})']);
+  });
+  it.fails("FAULT: stageWords drops \"Not used until you confirm your editing style.\" for that rejection, though confirming is what hands it to the model (words.ts stageWords, the saved branch)", () => {
+    const no = headlineNo();
+    expect(stageWords({ name: no.name, stage: "held", setAside: null, replaces: null, level: preferenceView(no).level })).toBe("Not used until you confirm your editing style.");
+  });
+
   it("a rejection at a seen place made here is not told to the editing model, so \"\" is true for it too", async () => {
     const no = own({ source: DECISION_SOURCE.rejected, kind: "rejected", value: CAPTIONS_VALUE });
     const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [no] }));
