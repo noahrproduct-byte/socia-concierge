@@ -874,6 +874,16 @@ describe("reading a video's file", () => {
         }
       });
 
+      it("with no clock handed in, the pass is given a whole number of milliseconds, never more than the scan's time (a time limit that is not a whole number is refused by the system)", async () => {
+        const limits: number[] = [];
+        const inner = tool({});
+        const exec: Exec = async (b, args, timeout, max) => { if (args.includes("rawvideo")) limits.push(timeout); return inner(b, args, timeout, max); };
+        const r = await readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, limits: { listenMaxSec: 20 } });
+        expect(r.ok).toBe(true);
+        expect(limits).toHaveLength(1);
+        expect([Number.isInteger(limits[0]), limits[0] > 0 && limits[0] <= READ_LIMITS.scanMs]).toEqual([true, true]);
+      });
+
       it("a scan that was stopped, or a picture whose end could not be read, is not looked through at all", async () => {
         for (const o of [{ scan: { stopped: true, code: null } as Step }, { extent: { code: 1 } as Step }]) {
           const q = timed(o);

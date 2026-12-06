@@ -224,6 +224,16 @@ describe("a dissolve between two shots", () => {
     const m = { durationSec: 3, cutTimes: [1.5], blendTimes: [1.5], blendSec: [1.4] };
     const plan = planFrames(m);
     expect(plan.frames.filter((f) => insideAny(f.atSec, m))).toEqual([]);
+    // The frame that would be added falls in the dissolve; moved out, it sits on a frame already there, so it is not
+    // added twice and the plan stays in order with one frame a moment.
+    expect(plan.frames.map((f) => f.atSec)).toEqual([0.2, 2.25, 2.8]);
+    // Where the only moment outside the dissolve crowds a frame already there, none is added: the plan stays short
+    // of the fewest instead of taking two stills of the same moment or one inside the dissolve.
+    const crowded = { durationSec: 2.4, cutTimes: [1.2], blendTimes: [1.2], blendSec: [1.6] };
+    expect(planFrames(crowded).frames.map((f) => f.atSec)).toEqual([0.2, 2.19]);
+    // A moment that rounding alone would carry over the edge of a dissolve is moved out too.
+    const edge = { durationSec: 6, cutTimes: [1.85], blendTimes: [1.85], blendSec: [0.85] };
+    expect(planFrames(edge, { textChanges: [1.125] }).frames.filter((f) => insideAny(f.atSec, edge))).toEqual([]);
     // Without knowing of the blend, one of the three frames is in the middle of it.
     expect(planFrames({ durationSec: 3, cutTimes: [1.5] }).frames.some((f) => insideAny(f.atSec, m))).toBe(true);
   });

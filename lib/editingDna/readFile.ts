@@ -271,12 +271,16 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
 
     // The cuts: the scene filter logs each one. -xerror makes any error in decoding end the pass with a failure
     // instead of being skipped over.
-    const scanBegan = now();
+    // Timed with a clock that only goes forward, so a correction of the wall clock during the scan cannot make the
+    // scan look shorter than it was (a caller's own clock, where one is handed in, is used as it is).
+    const elapsed = deps.now ?? (() => performance.now());
+    const scanBegan = elapsed();
     const scan = await exec(bin, ["-hide_banner", "-nostdin", "-xerror", "-i", file, "-map", picture, "-an", "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"], L.scanMs, 30_000_000);
     // What the scan took, by this read's clock. A clock that stepped back, or is not a number, says nothing: then
     // the scan is taken to have used all its time, so the pass after it is never given more than the scan had.
-    const took = now() - scanBegan;
-    const scanTook = Number.isFinite(took) && took >= 0 ? took : L.scanMs;
+    const took = elapsed() - scanBegan;
+    // In whole milliseconds, rounded up: what is left for the pass after it is then a whole number, as a time limit must be.
+    const scanTook = Number.isFinite(took) && took >= 0 ? Math.ceil(took) : L.scanMs;
     // The picture could not be decoded to the end: nothing is said about a picture SOCIA did not see whole.
     if (!scan.stopped && scan.code !== 0) return fail("undecodable", "The file's picture could not be decoded to the end, so it was not measured.");
 

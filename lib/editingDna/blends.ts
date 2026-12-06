@@ -44,15 +44,17 @@
 //   - a dissolve between two dark pictures, or two with little contrast: the
 //     two must differ by enough to tell a mix from noise;
 //   - a change that leaves most of the picture as it was. That is on purpose:
-//     a title or a graphic fading in over the picture is not a change of shot.
-//     It also means a dissolve between two pictures that are alike over most
-//     of the frame is not found;
+//     a title or a graphic fading in over less than about three fifths of
+//     the picture is not a change of shot. (One that covers more than that is
+//     counted: the picture has all but been replaced.) It also means a
+//     dissolve between two pictures that are alike over two fifths of the
+//     frame or more is not found;
 //   - dissolves that run straight into one another with no moment of rest
 //     between (a picture that never settles is taken for movement);
 //   - a fade in from black at the start or out to black at the end, which is
 //     not a change of shot. A dip to black (or white) BETWEEN two pictures is
-//     found, as one change, however long the dark lasts, as long as nothing
-//     but the one flat colour is shown between the two fades;
+//     found, as one change, however long the dark lasts, as long as every
+//     frame between the two fades is flat (one colour: no picture);
 //   - what kind of transition it is. A time and a rough length are all that
 //     is kept.
 // The thresholds are SOCIA's own, set on that one real reel and on pictures

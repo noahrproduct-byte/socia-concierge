@@ -416,8 +416,9 @@ dissolve from movement either: on that reel the camera's movement in the first s
 dissolves do.
 
 **How it is told.** A dissolve is what it is: for its length, every frame is a mix of the picture before it and
-the picture after it, with more of the second in each frame. So for each moment, with A the frame 0.27 seconds
-before and B the frame 0.27 seconds after:
+the picture after it, with more of the second in each frame. So for each moment, with A the frame about 0.27
+seconds before and B the frame about 0.27 seconds after (three frames each way at the slowest rates, which is a
+little more):
 
 - A and B are different pictures: far apart, different all over the frame (at least three in five of the small
   squares it is cut into), and not the same picture made brighter or darker;
@@ -430,19 +431,22 @@ before and B the frame 0.27 seconds after:
 
 A camera that moves, a zoom, something crossing the picture: the frames between are not a mix of the two ends.
 A dip through black or white between two pictures is found as one change, however long the dark lasts, as long
-as only the flat colour is shown between its two fades; its length is the whole of it. A fade in from black at
-the start, or out to black at the end, is not a change of shot and is not counted. A title or a graphic fading in
-over the picture leaves most of the picture as it was, and is not counted either.
+as every frame between its two fades is flat (one colour, no picture); its length is the whole of it, kept up to
+10 seconds. A fade in from black at the start, or out to black at the end, is not a change of shot and is not
+counted. A title or a graphic fading in over less than about three fifths of the frame leaves the rest of the
+picture as it was, and is not counted either; one that covers more than that is counted, because the picture has
+all but been replaced.
 
 **What the reader does.** After the scan for cuts, in what is left of the scan's own time (so a read can take no
-longer than before; a clock that steps back cannot give it more), the picture is decoded once more as small grey
+longer than before; the scan is timed with a clock that only goes forward), the picture is decoded once more as small grey
 frames (32 by 56, at the picture's own rate held between 8 and 30 a second, 30 when the rate is not known) and
 looked through. Each dissolve becomes a change of shot at its middle: it is in
 `cutTimes` with the cuts, so the number of shots, the shot lengths and every measure of pace count it, and it is
 named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one where
-the video has a moment outside it to take instead: the shot after a dissolve is looked at once its own picture
-has arrived, and a moment that falls inside one is moved to just after it. The video's first and last moments
-are taken whatever is there. The reader's version is 3; a row read by an
+there is a moment just outside it to take instead (dissolves as the reader gives them are apart from one another,
+so there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
+inside one, the video's first moment included, is moved to just after it. The video's last moment is taken
+whatever is there. The reader's version is 3; a row read by an
 older one shows as outdated for its technical measurements (`capabilities.ts`).
 
 `blendTimes` is present, even when empty, only when dissolves were looked for and the changes of shot are kept
@@ -462,8 +466,8 @@ short of the edit.
 - A dissolve that takes longer than about a second and a half.
 - A dissolve between two dark pictures, or two with little contrast: the two must differ by enough to tell a
   mix from noise.
-- A dissolve between two pictures that are alike over most of the frame (the rule that keeps a title fading in
-  from being counted).
+- A dissolve between two pictures that are alike over two fifths of the frame or more (the rule that keeps a
+  title fading in from being counted).
 - Dissolves that run straight into one another with no moment of rest between: a picture that never settles is
   taken for movement.
 - What kind of transition it is. A time and a rough length are all that is kept, and the length can come out

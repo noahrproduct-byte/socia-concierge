@@ -168,7 +168,8 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     return free.length ? free[0] : t;
   };
   const chosen: Chosen[] = [];
-  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(clear(inside(atSec))), why });
+  // Rounded first, then moved: a moment that only rounding would carry over a blend's edge is moved out as well.
+  const add = (atSec: number, why: FrameWhy) => chosen.push({ atSec: r2(clear(r2(inside(atSec)))), why });
   // A moment inside a shot, a little after it starts; the middle of a shot too short for that.
   const settled = (s: { start: number; end: number }) => (s.end - s.start > L.settleSec * 2 ? s.start + L.settleSec : (s.start + s.end) / 2);
 
@@ -276,7 +277,7 @@ export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; te
     if (at < 0) break;
     // The middle of the gap, moved out of a blend if it falls in one; a moment that then sits on a frame already
     // there adds nothing, and the plan stays short of the fewest instead of looking inside the blend.
-    const mid = r2(clear((kept[at].atSec + kept[at + 1].atSec) / 2));
+    const mid = r2(clear(r2((kept[at].atSec + kept[at + 1].atSec) / 2)));
     if (mid - kept[at].atSec < L.minGapSec || kept[at + 1].atSec - mid < L.minGapSec) break;
     kept.splice(at + 1, 0, { atSec: mid, why: new Set<FrameWhy>(["long_shot"]) });
   }
