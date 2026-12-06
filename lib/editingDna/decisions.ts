@@ -192,7 +192,10 @@ async function settle(ctx: BrandCtx, path: string, category: StyleCategory, writ
     // An earlier answer may itself stand in the place of a preference a cut reads (the customer chose "Use
     // discovered style" once before). That original stays set aside behind the answer that is kept: without this
     // its mark would name a removed preference, hold nothing, and the original would come back beside the new answer.
-    await repointReplaced(ctx, p.id, keep.id);
+    // If the mark cannot be moved, the earlier answer is left where it is (so the mark still holds) and the two
+    // answers are settled at the next answer, as two that arrived together are.
+    const moved = await repointReplaced(ctx, p.id, keep.id);
+    if (!moved.ok) continue;
     await removePreference(ctx, p.id, SETTLED);
   }
   return { ok: true, data: keep };

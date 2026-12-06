@@ -135,7 +135,7 @@ describe("reading what was seen in many videos at once", () => {
     expect((r.data.get(many[333])!.observations as Typography).elements[0].weight).toBe("light");
     expect(await readObservations(svc, [], "typography", 1)).toEqual({ ok: true, data: new Map() });
     // Few enough keys in one request that its address stays short.
-    expect(READ_MANY_AT_ONCE * 110).toBeLessThan(5_000);
+    expect(READ_MANY_AT_ONCE * 180).toBeLessThan(5_000);
     expect(await readObservations(svc, many, "vibes" as never, 1)).toMatchObject({ ok: false });
     expect(await readObservations(svc, many, "typography", 0)).toMatchObject({ ok: false });
   });

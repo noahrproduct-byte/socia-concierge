@@ -492,6 +492,32 @@ describe("the consolidated review's two findings", () => {
     expect(decided((await cut(W.BACK)).k)["pacing.durationSec"]).toEqual([{ min: 15, max: 25 }, 0]);
   });
 
+  it("if the mark cannot be moved, the earlier answer is not removed: the original stays set aside either way", async () => {
+    const W9 = "dddddddd-1111-4000-8000-0000000000b9";
+    await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST conflicts 9', false)`, [W9, O]);
+    const b = brand(W9);
+    for (const secs of [20, 21, 19, 20, 22]) await read(b, secs, 2);
+    await ensureProfile(b);
+    const theirs = await made(await fromEditor(b, "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
+    const first = await made(await adoptDiscovered(b, "pacing.durationSec", theirs.id, NOW));
+    await made(await decidePattern(b, "pacing.durationSec", "reject", NOW));
+    const own = await made(await addRange(b, { path: "pacing.durationSec", min: 30, max: 40 }, NOW));
+    // The database refuses the second change to a mark from here on. (The first is the step that puts the new
+    // answer in the place of the customer's numbers; the second is the move of the original's mark to it.)
+    let updates = 0;
+    const answersWithError: unknown = new Proxy(function () {}, { get: (_t, k) => (k === "then" ? (res: (v: unknown) => void) => res({ data: null, error: { message: "TEST the database is down" } }) : answersWithError), apply: () => answersWithError });
+    const broken: BrandCtx = { ...b, client: { rpc: svc.rpc.bind(svc), from: (t: string) => { const q = svc.from(t); return t === "editing_dna_set_aside" ? new Proxy(q, { get: (o, k) => (k === "update" ? (patch: unknown) => (++updates === 2 ? answersWithError : (o as { update: (p: unknown) => unknown }).update(patch)) : (o as never)[k]) }) : q; } } as never };
+    const second = await made(await adoptDiscovered(broken, "pacing.durationSec", own.id, NOW));
+    expect(updates).toBe(2);
+    // The earlier answer is still there, so the mark that names it still holds and the original is not read by a cut.
+    const active = (await made(await listPreferences(b))).filter((p) => p.category === "pacing" && p.status === "active").map((p) => p.id);
+    expect(active.sort()).toEqual([theirs.id, first.id, second.id].sort());
+    expect((await made(await listSetAside(b))).filter((m) => m.preferenceId === theirs.id)).toMatchObject([{ reason: "replaced", replacedBy: first.id }]);
+    await made(await confirmProfile(b, NOW));
+    const read1 = decided((await cut(W9)).k)["pacing.durationSec"];
+    expect(JSON.stringify(read1)).not.toContain("50");
+  });
+
   it("a choice is for what was on screen: it is refused when what SOCIA found, or the preference in the way, has changed since", async () => {
     const b = brand(W.SHOWN);
     const mine = await made(await addRange(b, { path: "pacing.durationSec", min: 50, max: 70 }, NOW));

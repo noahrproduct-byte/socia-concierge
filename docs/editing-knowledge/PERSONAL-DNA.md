@@ -1536,7 +1536,8 @@ finding counts as waiting for the customer until they have chosen (`awaitsAnswer
   history kept and the reason written there. The request names the preference by its id and says what was on screen when the customer chose: the
   version of that preference and the two numbers SOCIA had found. It is refused if that preference is no longer
   the one in the way or has changed since ("Your preferences have changed since this was shown"), or if what
-  SOCIA found is no longer those numbers ("What SOCIA found here has changed since this was shown"): the
+  SOCIA found is no longer those numbers ("What SOCIA found here has changed since this was shown"; every
+  finding today is a range of two numbers, and for one that is not, only that it still is not is checked): the
   approval is for what the customer was shown, not for whatever stands there now. (The consolidated review found
   the id alone checked: more videos read between the screen and the click, and "Use discovered style" saved
   numbers the customer had never seen.) The same goes for the other two choices.
@@ -1574,7 +1575,11 @@ written, nothing is changed.
   The screen is told there is another (`own.also`) and says what clears it. Beside another stated value it
   offers only "Keep my preference"; beside a rejection of what SOCIA found it offers "Customize" too.
 - An answer to a finding that gives way to a later answer (one answer to one finding) may itself stand in the
-  place of a preference a cut reads. That original stays set aside behind the answer that is kept. (The
+  place of a preference a cut reads. That original stays set aside behind the answer that is kept; if its mark
+  cannot be moved (a database error), the earlier answer is left in place so the mark still holds, and the two
+  answers are settled at the next answer. Where the customer later says "not my style" to a finding they had
+  adopted over a preference of theirs, the answer becomes a "no" in place and the original stays set aside with
+  nothing stated in its place; "keep" on the original brings it back, and nothing does so by itself. (The
   consolidated review found its mark left naming the removed answer, so the original came back into use beside
   the new one after the customer had approved replacing it.)
 - A preference limited to some kinds of video or platforms says so beside its value, and the question says that
