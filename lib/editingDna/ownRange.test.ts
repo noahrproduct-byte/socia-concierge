@@ -195,7 +195,7 @@ describe("what a person is told the editor does with a range, before they set on
     const things = rangeThings();
     expect(things).toHaveLength(MEASURES.length);
     // The one exception, by name: a confirmed length is held on a cut (lib/editingKnowledge/lengthAim.ts).
-    expect(things.find((t) => t.path === "pacing.durationSec")!.effect).toBe("A range set here is used when SOCIA makes a new cut under your confirmed editing style, and it is also guidance for the editing model. SOCIA trims a cut that runs longer to the top of the range, and fills a cut made from your brief that runs shorter with more of your footage, as far as the footage allows. This is not done for a video you ask a length for or give a reference or a voiceover for, or for a cut made again from an earlier one. Later steps can let a sentence finish or close a pause, so a cut can end a little outside these numbers. The cut says how long it runs.");
+    expect(things.find((t) => t.path === "pacing.durationSec")!.effect).toBe("A range set here is used when SOCIA makes a new cut under your confirmed editing style, and it is also guidance for the editing model. SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
     for (const t of things) {
       expect(t.effect, t.path).toBe(rangeEffect(t.path, "form"));
       // Nothing promises a setting that is not planned, and nothing says the editor applies, sets or follows it.
@@ -248,7 +248,7 @@ describe("what a person is told the editor does with a range, before they set on
     // Every measure of pace has such a sentence: none is left with the bare one. The length says what is done with
     // the range, and that a cut can still end a little outside it.
     for (const m of MEASURES.filter((x) => x.path.startsWith("pacing.") && x.path !== "pacing.durationSec")) expect(rangeEffect(m.path, "form"), m.path).toMatch(/Whatever the numbers are, .* So a cut can come out outside these numbers\.$/);
-    expect(rangeEffect("pacing.durationSec", "form")).toMatch(/ so a cut can end a little outside these numbers\. The cut says how long it runs\.$/);
+    expect(rangeEffect("pacing.durationSec", "form")).toMatch(/ so a cut can end outside these numbers\. The cut says how long it runs\.$/);
     // The case the consolidated review found: 8 to 10 seconds for the first shot is kept, and the person is told
     // before they set it that a cut can come out outside it. No number is promised in its place.
     expect(rangeValue("pacing.openingShotSec", 8, 10).ok).toBe(true);

@@ -16,7 +16,7 @@ import type { ClipForEdl } from "@/lib/studioClips/edl";
 import { HOUSE_GENRE_IDS, HOUSE_PACING, applyHouseStyle, type HouseGenre } from "@/lib/studioClips/houseStyle";
 import { PACING, applyPacing } from "@/lib/studioClips/pacing";
 import { EDIT_STYLE_IDS } from "@/lib/studioClips/profiles";
-import { briefFloorSec, fillCut } from "@/lib/studioClips/reference";
+import { FILL_SEC, briefFloorSec, fillCut } from "@/lib/studioClips/reference";
 import { repairCut } from "@/lib/studioClips/cutCheck";
 import { edlDurationSec, validateEdl } from "@/lib/studioClips/edl";
 import { joinContinuous } from "@/lib/studioClips/teach";
@@ -129,23 +129,32 @@ describe("each thing a person is told the editor does, shown happening", () => {
     expect(total(applyHouseStyle({ ...held, genre: "food_reel" } as Edl, clips, { briefed: true }).edl.segments)).toBe(total(held.segments));
   });
 
-  it("length: a cut made from a brief that runs shorter is filled toward the bottom of the range with more of the footage, as far as the footage allows", () => {
-    // A 9 s cut from 30 s of footage (three clips of 10 s), held to 20 to 30 s: the fill floor is the range's bottom.
+  it("length: more of the footage can be added to a cut made from a brief that runs shorter, and the added footage does not always reach the range", () => {
+    // A 9 s cut of three 3 s shots, from three clips of 10 s. With a range the fill's floor is the range's bottom
+    // (lib/studioClips/server.ts buildFromBrief), in place of the brief's usual one.
     const clips = ["a", "b", "c"].map((id, i) => ({ id, position: i, durationSec: 10, moments: [] }));
     const short = [{ ...seg("s1", "a", 3), role: "opener" as const }, seg("s2", "b", 3), seg("s3", "c", 3)];
-    const floor = Math.max(briefFloorSec(30), 20);
-    expect([briefFloorSec(30), floor]).toEqual([10, 20]);
-    const filled = fillCut(short, clips, floor, { maxSec: 30 });
-    expect(total(filled.segments)).toBeGreaterThan(total(short));
-    expect(total(filled.segments)).toBeGreaterThan(briefFloorSec(30));
-    // As far as the footage allows: with 5 s clips there is less to run on into, and the cut stays short of the floor.
+    expect(total(short)).toBe(9);
+    // Reaches it: held to 12 to 20 s, the shots run on into their clips until the cut is 12 s.
+    const reached = fillCut(short, clips, 12, { maxSec: 20 });
+    expect(total(reached.segments)).toBe(12);
+    // Does not reach it: held to 20 to 30 s, each shot runs on by at most FILL_SEC.max (2.5 s), so the cut stops at
+    // 16.5 s although the clips hold 30 s.
+    expect(FILL_SEC.max).toBe(2.5);
+    const shortOf = fillCut(short, clips, 20, { maxSec: 30 });
+    expect(total(shortOf.segments)).toBe(16.5);
+    expect(total(shortOf.segments)).toBeLessThan(20);
+    // Nor with less footage: clips of 5 s leave less to run on into.
     const little = ["a", "b", "c"].map((id, i) => ({ id, position: i, durationSec: 5, moments: [] }));
-    const fromLittle = fillCut(short, little, floor, { maxSec: 30 });
-    expect(total(fromLittle.segments)).toBeLessThan(floor);
+    const fromLittle = fillCut(short, little, 20, { maxSec: 30 });
+    expect(total(fromLittle.segments)).toBe(15);
     expect(fromLittle.segments.every((s) => s.out <= 5)).toBe(true);
+    // The floor is the range's bottom, not the brief's usual one (10 s for this footage): held to 4 to 6 s, nothing is added.
+    expect(briefFloorSec(30)).toBe(10);
+    expect(total(fillCut(short, clips, 4, { maxSec: 6 }).segments)).toBe(9);
   });
 
-  it("length: a later step can let a sentence finish, so a cut can end a little outside the range", () => {
+  it("length: a later step can let a sentence finish, so a cut can end outside the range", () => {
     // A talking clip whose sentence ends at 31.4 s, in a cut trimmed to end at 30 s (the top of a 20 to 30 s range): the
     // check that runs after shaping lets the sentence finish, and the cut ends past the range.
     const words = Array.from({ length: 64 }, (_, i) => ({ text: i === 62 ? "done." : "word", startMs: i * 500, endMs: i * 500 + 500, confidence: 1 }));
@@ -176,14 +185,19 @@ describe("each thing a person is told the editor does, shown happening", () => {
 
   it("the sentences name those things, promise no number, and say what follows for the person", () => {
     expect(EDITOR_ACTS.shots).toBe("Whatever the numbers are, the editor then shapes the cut by rules of its own: it shortens shots that drag, joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut. So a cut can come out outside these numbers.");
-    // The length names the three things shown above: trimmed to the top, filled toward the bottom on a brief cut, and a
-    // later step letting a sentence finish; and when it is not done, and that the cut says what it runs.
-    expect(EDITOR_ACTS.length).toBe("SOCIA trims a cut that runs longer to the top of the range, and fills a cut made from your brief that runs shorter with more of your footage, as far as the footage allows. This is not done for a video you ask a length for or give a reference or a voiceover for, or for a cut made again from an earlier one. Later steps can let a sentence finish or close a pause, so a cut can end a little outside these numbers. The cut says how long it runs.");
+    // The length names the things shown above: trimmed to the top, footage added to a short brief cut (which does not
+    // always reach the range), and a later step letting a sentence finish; when it is not done; and that the cut says
+    // what it runs.
+    expect(EDITOR_ACTS.length).toBe("SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a cut can end outside these numbers. The cut says how long it runs.");
     expect(EDITOR_ACTS.shots).toMatch(/So a cut can come out outside these numbers\.$/);
-    expect(EDITOR_ACTS.length).toMatch(/so a cut can end a little outside these numbers\. The cut says how long it runs\.$/);
+    expect(EDITOR_ACTS.length).toMatch(/the added footage does not always reach the range, so a cut can end outside these numbers\. The cut says how long it runs\.$/);
     for (const said of Object.values(EDITOR_ACTS)) {
-      // No number, no "at most", no "always" or "never", nothing about the editing style, no promise.
-      expect(said).not.toMatch(/\d|at most|at least|always|never|editing style|\byet\b|\bwill\b|—|–|undefined|NaN/);
+      // No number, no "at most", no "always" or "never", nothing about the editing style, no promise. The one "always"
+      // there is the length's denial of one ("does not always reach the range"): it is taken out, and only it, before
+      // the check, and it is held to be the only one.
+      expect(said.match(/always/g)?.length ?? 0).toBe((said.match(/does not always reach the range/g) ?? []).length);
+      expect(said.replace("does not always reach the range", "")).not.toMatch(/\d|at most|at least|always|never|editing style|\byet\b|\bwill\b|—|–|undefined|NaN/);
     }
+    expect(EDITOR_ACTS.length.match(/does not always reach the range/g)).toHaveLength(1);
   });
 });

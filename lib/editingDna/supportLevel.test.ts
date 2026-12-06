@@ -154,7 +154,9 @@ describe("every path the profile can hold, at its level, against what a cut does
     expect(pathLevel("typography.outline", "stated").says).toBe(SAYS.with("text background"));
     // The video's length, word for word, built from what its rule sets (LENGTH_ONLY).
     expect(pathLevel(LENGTH_PATH, "stated").says).toBe(SAYS.partly(LENGTH_ONLY));
-    expect(pathLevel(LENGTH_PATH, "stated").says).toBe("SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a new cut: a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter is filled toward it as far as your footage allows; not on a video you ask a length for or give a reference or a voiceover for, and not on a cut made again from an earlier one. The rest is given to the editing model as guidance and sets nothing.");
+    expect(pathLevel(LENGTH_PATH, "stated").says).toBe("SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part: the length of a new cut (a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter can have more of your footage added toward it; not on a video you ask a length for or give a reference or a voiceover for, not on a cut made again from an earlier one, and not for a range that ends under three seconds). The rest is given to the editing model as guidance and sets nothing.");
+    // No two colons in a row: what the rule sets is in parentheses.
+    expect(pathLevel(LENGTH_PATH, "stated").says).not.toMatch(/: [^.;()]*: /);
     expect(findingLevel(LENGTH_PATH).onConfirm).toEqual({
       confirmed: "Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",
       notConfirmed: "Saved as your style. It is in your preferences now. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is guidance for the editing model.",

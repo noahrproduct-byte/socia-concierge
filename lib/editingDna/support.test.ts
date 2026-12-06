@@ -307,7 +307,7 @@ describe("the marks against a real cut", () => {
     expect(RULE_SETS_ONLY).toEqual({
       "captions.background": "the caption box on or off; its colour, opacity and shape are not set",
       "captions.placement": "the slot (top, middle or bottom); an exact position is not set",
-      "pacing.durationSec": "the length of a new cut: a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter is filled toward it as far as your footage allows; not on a video you ask a length for or give a reference or a voiceover for, and not on a cut made again from an earlier one",
+      "pacing.durationSec": "the length of a new cut (a cut longer than your range is trimmed to it, and a cut made from your brief that is shorter can have more of your footage added toward it; not on a video you ask a length for or give a reference or a voiceover for, not on a cut made again from an earlier one, and not for a range that ends under three seconds)",
     });
     for (const [path, part] of Object.entries(RULE_SETS_ONLY)) {
       expect(supportOfPath(path)).toMatchObject({ level: "set_by_rule", rule: { kind: "part", part }, says: `A rule sets part of this on a cut from a confirmed preference: ${part}.` });

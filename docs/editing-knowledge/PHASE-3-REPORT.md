@@ -276,12 +276,13 @@ the sound is) is **not** among the eight: a confirmed pace, or a confirmed measu
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
 the customer types by hand for any of the thirteen things, with one exception since workstream D's item D1: a
 confirmed range for the video's length also holds a new cut's length (a longer cut is trimmed to its top, a cut
-made from a brief that is shorter is filled toward its bottom; not when the person asked a length or gave a
-reference or a voiceover; `PERSONAL-DNA.md`, "A confirmed length holds a cut's length"). For pace there is one
+made from a brief that is shorter can have more footage added toward its bottom, which does not always reach it;
+not when the person asked a length or gave a reference or a voiceover, or for a range that ends under three
+seconds; `PERSONAL-DNA.md`, "A confirmed length holds a cut's length"). For pace there is one
 thing more, and the screen says it in the open: after the model proposes a cut the editor reshapes it by rules of
 its own, whatever a preference says (it shortens shots that drag, joins pieces of one continuous take, fills out
 a short cut, and trims a long one made without the person's own brief to its kind's usual length), so a cut can
-come out outside the range; a confirmed length can also end a little outside its range, and the cut says what it
+come out outside the range; a confirmed length can also end outside its range, and the cut says what it
 runs. No number is promised. Two earlier versions of that sentence did name the editor's limits and
 both were found false in review: the first read the wrong table, the second was true of the pacing pass and not
 of the finished cut. A test now shows the editor doing each thing the sentence names by running its own

@@ -63,7 +63,9 @@ describe("lengthAimOf: the confirmed length in a cut's knowledge", () => {
   });
 
   it("only a range a cut can be held to: two numbers in order, the bottom not below 0, the top from LENGTH_AIM.minTopSec to maxTopSec", async () => {
-    expect(LENGTH_AIM).toEqual({ minTopSec: 3, maxTopSec: 600 });
+    // The top is the longest a customer can set on My editing style (lib/editingDna/ownRange.ts), so no range they can
+    // make is refused for being long.
+    expect(LENGTH_AIM).toEqual({ minTopSec: 3, maxTopSec: 3600 });
     // The resolver passes the stored value through as it is; the store's own checks are not what is tested here.
     const at = async (v: unknown) => lengthAimOf(await pkgOf([LEN(v)]));
     const held: [unknown, { min: number; max: number }][] = [
@@ -71,12 +73,14 @@ describe("lengthAimOf: the confirmed length in a cut's knowledge", () => {
       [{ min: 3, max: 3 }, { min: 3, max: 3 }],
       [{ min: 15, max: 15 }, { min: 15, max: 15 }],
       [{ min: 590, max: 600 }, { min: 590, max: 600 }],
+      [{ min: 10, max: 900 }, { min: 10, max: 900 }],
+      [{ min: 3500, max: 3600 }, { min: 3500, max: 3600 }],
       [{ min: 2.5, max: 7.25 }, { min: 2.5, max: 7.25 }],
     ];
     for (const [v, want] of held) expect([v, await at(v)], JSON.stringify(v)).toEqual([v, expect.objectContaining(want)]);
     const refused: unknown[] = [
       { min: 31, max: 30 }, { min: -1, max: 30 }, { min: "20", max: "30" }, { min: 20 }, { max: 30 }, { min: NaN, max: 30 }, { min: 20, max: NaN },
-      { min: 20, max: Infinity }, { min: 0, max: 2.99 }, { min: 0, max: 600.01 }, { min: 0, max: 601 }, null, [20, 30], 25, "20 to 30",
+      { min: 20, max: Infinity }, { min: 0, max: 2.99 }, { min: 0, max: 3600.01 }, { min: 0, max: 3601 }, null, [20, 30], 25, "20 to 30",
     ];
     for (const v of refused) expect([v, await at(v)], String(JSON.stringify(v))).toEqual([v, null]);
   });
@@ -103,26 +107,28 @@ describe("lengthAimFor: the length a cut is held to, or none", () => {
 
 describe("lengthNote: the one note a cut carries about its length", () => {
   const A = { min: 20, max: 30 };
-  it("says the range and what the cut runs: inside, above, below with and without footage added, and a range of one number", () => {
-    expect(lengthNote(A, 25, { filled: true })).toBe("Your editing style says your videos run 20 to 30 seconds. SOCIA held this cut to that: it runs 25 seconds.");
-    expect(lengthNote(A, 25, { filled: false })).toBe(lengthNote(A, 25, { filled: true }));
+  it("says the range and what the finished cut runs, and no reason: inside, longer, shorter, and a range of one number", () => {
+    expect(lengthNote(A, 25)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 25 seconds.");
     // The bounds are inside, to a tenth of a second.
-    expect(lengthNote(A, 30, { filled: false })).toBe("Your editing style says your videos run 20 to 30 seconds. SOCIA held this cut to that: it runs 30 seconds.");
-    expect(lengthNote(A, 30.04, { filled: false })).toBe("Your editing style says your videos run 20 to 30 seconds. SOCIA held this cut to that: it runs 30 seconds.");
-    expect(lengthNote(A, 19.96, { filled: false })).toBe("Your editing style says your videos run 20 to 30 seconds. SOCIA held this cut to that: it runs 20 seconds.");
-    expect(lengthNote(A, 31.26, { filled: true })).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 31.3 seconds: SOCIA trimmed it as far as its shots and their sentences allow.");
-    expect(lengthNote(A, 30.06, { filled: false })).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 30.1 seconds: SOCIA trimmed it as far as its shots and their sentences allow.");
-    expect(lengthNote(A, 12.34, { filled: true })).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 12.3 seconds: that is as long as SOCIA could make it from this footage.");
-    expect(lengthNote(A, 12.34, { filled: false })).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 12.3 seconds, which is shorter: SOCIA trims a cut to your length, and does not add footage to a cut it suggested itself.");
-    expect(lengthNote({ min: 15, max: 15 }, 15, { filled: true })).toBe("Your editing style says your videos run 15 seconds. SOCIA held this cut to that: it runs 15 seconds.");
-    expect(lengthNote({ min: 15, max: 15 }, 16, { filled: true })).toBe("Your editing style says your videos run 15 seconds. This cut runs 16 seconds: SOCIA trimmed it as far as its shots and their sentences allow.");
-    expect(lengthNote({ min: 7.25, max: 9.75 }, 8, { filled: true })).toBe("Your editing style says your videos run 7.3 to 9.8 seconds. SOCIA held this cut to that: it runs 8 seconds.");
+    expect(lengthNote(A, 30)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 30 seconds.");
+    expect(lengthNote(A, 30.04)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 30 seconds.");
+    expect(lengthNote(A, 19.96)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 20 seconds.");
+    expect(lengthNote(A, 20)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 20 seconds.");
+    expect(lengthNote(A, 31.26)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 31.3 seconds, which is longer.");
+    expect(lengthNote(A, 30.06)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 30.1 seconds, which is longer.");
+    expect(lengthNote(A, 12.34)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 12.3 seconds, which is shorter.");
+    expect(lengthNote(A, 19.94)).toBe("Your editing style says your videos run 20 to 30 seconds. This cut runs 19.9 seconds, which is shorter.");
+    expect(lengthNote({ min: 15, max: 15 }, 15)).toBe("Your editing style says your videos run 15 seconds. This cut runs 15 seconds.");
+    expect(lengthNote({ min: 15, max: 15 }, 16)).toBe("Your editing style says your videos run 15 seconds. This cut runs 16 seconds, which is longer.");
+    expect(lengthNote({ min: 15, max: 15 }, 9)).toBe("Your editing style says your videos run 15 seconds. This cut runs 9 seconds, which is shorter.");
+    expect(lengthNote({ min: 7.25, max: 9.75 }, 8)).toBe("Your editing style says your videos run 7.3 to 9.8 seconds. This cut runs 8 seconds.");
+    // No reason is given for a difference: none holds for every cut.
+    for (const sec of [5, 25, 40]) expect(lengthNote(A, sec)).not.toMatch(/SOCIA|because|trim|footage|as long as|:/);
   });
 
   it("every sentence is in sentence case with no em dash, and isLengthNote knows each one and no other note", () => {
-    const all = [[A, 25], [A, 31.26], [A, 12.34], [{ min: 15, max: 15 }, 15], [{ min: 15, max: 15 }, 9]].flatMap(([a, sec]) => [true, false].map((filled) => lengthNote(a as typeof A, sec as number, { filled })));
-    // Inside and above say the same filled or not: seven sentences in all.
-    expect(new Set(all).size).toBe(7);
+    const all = [[A, 25], [A, 31.26], [A, 12.34], [{ min: 15, max: 15 }, 15], [{ min: 15, max: 15 }, 9], [{ min: 15, max: 15 }, 16]].map(([a, sec]) => lengthNote(a as typeof A, sec as number));
+    expect(new Set(all).size).toBe(6);
     for (const s of all) {
       expect(s, s).toMatch(/^[A-Z].*\.$/);
       expect(s, s).not.toMatch(/—|–|undefined|NaN|\s{2,}/);

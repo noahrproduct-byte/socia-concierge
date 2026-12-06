@@ -1191,11 +1191,11 @@ What a person is told now (`EDITOR_ACTS` in `ownRange.ts`) is what the editor do
 for the measures of pace, "the editor then shapes the cut by rules of its own: it shortens shots that drag,
 joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut.
 So a cut can come out outside these numbers."; for length, what is done with a confirmed range and when it is
-not: "SOCIA trims a cut that runs longer to the top of the range, and fills a cut made from your brief that runs
-shorter with more of your footage, as far as the footage allows. This is not done for a video you ask a length
-for or give a reference or a voiceover for, or for a cut made again from an earlier one. Later steps can let a
-sentence finish or close a pause, so a cut can end a little outside these numbers. The cut says how long it
-runs." `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
+not: "SOCIA trims a cut that runs longer to the top of the range, and can add more of your footage to a cut made
+from your brief that runs shorter. This is not done for a video you ask a length for or give a reference or a
+voiceover for, for a cut made again from an earlier one, or for a range that ends under three seconds. Later
+steps can let a sentence finish or close a pause, and the added footage does not always reach the range, so a
+cut can end outside these numbers. The cut says how long it runs." `editorLimits.test.ts` shows the editor doing each of those things by running its own functions, and
 holds the pacing pass's limits (as this section states them) to the pass. Not shown by a test, because it needs
 the model: that a very short cut is asked for again. The sentence is shown in the open: under the form's numbers before a range is added, on the row of every preference that holds a range,
 and under "In the editor today" for a finding. Its first words fit where it is said, because the three differ:
@@ -1386,29 +1386,33 @@ style) is the first thing about pace that changes a cut and is not only read by 
 What is done. The range reaches a cut as a decision of its knowledge package, like every confirmed preference,
 and only once the profile is confirmed (the staging above). `lengthAimOf` takes it only when it was decided by a
 confirmed preference or this project's instruction, not by a rejection, and only when it is a range a cut can be
-held to: two numbers in order, the bottom not below 0, the top from 3 to 600 seconds. Then:
+held to: two numbers in order, the bottom not below 0, the top from 3 seconds to 3600 (the longest a customer can
+set on My editing style, so no range they can make is left out for being long). Then:
 
 - the cut's target is the range, in place of the model's own and of the usual length for its kind of video
   (`shaped`): a cut that runs longer than the top is trimmed to it from the end, never the opening shot and no
   shot below the shortest a shot may be (`edl.ts` `trimToMax`), and the house style does not trim it again to its
   kind's usual length; the validator's own line calling its target "recommended" is not put on the cut;
-- on a cut made from a brief, a cut shorter than the bottom is filled toward it with more of the person's footage
-  (`reference.ts` `fillCut`, with the bottom of the range as its floor where that is higher than the brief's own
-  floor): a clip that was left out is added, and shots run on into their clips, each by at most 2.5 seconds. A cut
-  made from one of SOCIA's suggestions is trimmed and not filled.
+- on a cut made from a brief, a cut shorter than the bottom has more of the person's footage added toward it
+  (`reference.ts` `fillCut`, with the bottom of the range as its floor in place of the brief's usual one, so the
+  fill never aims past the range's top): a clip that was left out is added, and shots run on into their clips,
+  each by at most 2.5 seconds. The added footage does not always reach the range: the run-on is capped, and the
+  check that follows can take a repeated moment out again. A cut made from one of SOCIA's suggestions is trimmed
+  and not filled.
 
-The steps after that still run (the joins, the speech, the check of the cut). They can let a sentence finish or
-close a pause, so a cut can end a little outside the range. What the cut runs is said on it in one note, written
-after the last step that changes its length (`lengthNote`): "Your editing style says your videos run 20 to 30
-seconds." and then one of "SOCIA held this cut to that: it runs 24 seconds.", "This cut runs 31.2 seconds: SOCIA
-trimmed it as far as its shots and their sentences allow.", "This cut runs 12.3 seconds: that is as long as SOCIA
-could make it from this footage." (a brief cut), or "This cut runs 12.3 seconds, which is shorter: SOCIA trims a
-cut to your length, and does not add footage to a cut it suggested itself." (a suggestion).
+The steps after that still run (the pacing pass, the joins, the speech, the check of the cut). They can let a
+sentence finish, close a pause or let a very short shot run longer, so a cut can end outside the range. What the
+cut runs is said on it in one note, written last on both build paths, after the cut's look is applied and the
+new cut is cleaned up (`asNewCut`), so its number is what the saved cut runs (`lengthNote`). It says the range and
+that number and nothing else: "Your editing style says your videos run 20 to 30 seconds. This cut runs 24
+seconds.", with ", which is longer." or ", which is shorter." when the cut ends outside the range. It gives no
+reason, because none holds for every cut.
 
 When it is not done, and the cut is made exactly as before: the person asked a length for this video, in their
 words or the settings they chose (`askedSeconds`); they gave a reference video or a voiceover (the length is
 theirs); editing knowledge is off for the account; the profile is not confirmed; the range is not confirmed, was
-observed, or was rejected; the range is not one a cut can be held to; the cut is made again from an earlier one
+observed, or was rejected; the range is not one a cut can be held to (its top under three seconds, or its
+numbers out of order); the cut is made again from an earlier one
 (`regenerateBuild`, which reads no knowledge). It is done for a look the person chose: a look is not a length.
 
 The marks follow (`support.ts`): the video's length is set by rule in part (`RULE_SETS_ONLY`, `LENGTH_ONLY`), so a
@@ -1417,14 +1421,21 @@ the look and runs last, leaves it alone and says where it is held (`LENGTH_HELD_
 length, the first shot's length, cuts a minute, the pace of each third and the spread of shot lengths are still
 guidance only: no step after the pacing pass holds an average or a spread, so none is aimed at.
 
-Known gaps, found while writing the tests and not changed here: the brief's own fill floor (10 seconds, or less
-for less footage) is used where it is higher than the range, so a brief cut held to a range whose top is under it
-is filled past the top and its note says it was trimmed as far as possible (fixture footage of 14 seconds, a range
-of 4 to 6: the cut runs 7.2 seconds); a shot run on into a moment a later shot shows is cut back by the check that
-follows, so a brief cut can stay short of the range when the footage has more, and its note then says it is as
-long as the footage allows (the same footage gives 10.9 seconds for a range of 12 to 20 and 12.6 for one of 20 to
-30); and the note's number is measured before the cut's look is applied, which can take a dissolve out, so the
-saved cut can run a little longer than its note says (10.9 seconds against a note of 10.6).
+Three cases the first tests found, and what holds now (each held on the real build path in
+`cutKnowledge.wiring.test.ts`, on fixture footage of 14 seconds):
+
+- **Filled past the top: fixed.** The fill's floor was the higher of the brief's usual floor and the range's
+  bottom, so a range of 4 to 6 seconds was filled toward 8.4 and the cut ran 7.2. The floor is now the range's
+  bottom alone: that cut has nothing added and is the suggestion's cut shot for shot. It still runs 6.4 seconds,
+  because the pacing pass lets its last shot run from 0.8 to 1.5 seconds after the trim, and its note says
+  "which is longer".
+- **The note gave reasons it could not know: no longer claimed.** It said a short brief cut was "as long as SOCIA
+  could make it from this footage", but with a range of 12 to 20 the shot run on is cut back by the check and the
+  cut stays at 10.9 seconds while the same footage reaches 12.6 with a range of 20 to 30. The note now says only
+  "which is shorter", and the customer's sentences say the added footage does not always reach the range.
+- **The note's number was not the saved cut's: fixed.** It was measured before the look was applied, which took a
+  dissolve out (a note of 10.6 seconds for a cut of 10.9). It is now written after `asNewCut`, and on both paths
+  it equals what the saved cut runs.
 
 Held by tests: `lengthAim.test.ts` (which decisions and ranges give a length, when none is used, every note),
 `lib/studioClips/shapedLength.test.ts` (`shaped` with and without one), the build tests in
