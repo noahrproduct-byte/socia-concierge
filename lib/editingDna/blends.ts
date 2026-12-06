@@ -272,7 +272,9 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
 
   // Close ones are one: two whose middles are close, and two whose stretches touch, overlap or have less than a
   // moment of rest between them (one change that the steps above saw in two parts). So the blends handed back are
-  // always apart from one another by more than BLEND.restSec. None is kept beside a cut the reader found.
+  // always apart from one another: by BLEND.restSec or a hair under it once the times are rounded to hundredths,
+  // and never by less than the frame plan needs to put a moment just outside one. None is kept beside a cut the
+  // reader found.
   const cuts = (a.cuts ?? []).filter((c) => Number.isFinite(c));
   const joined: Blend[] = [];
   for (const b of out) {

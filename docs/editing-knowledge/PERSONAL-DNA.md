@@ -444,7 +444,7 @@ looked through. Each dissolve becomes a change of shot at its middle: it is in
 `cutTimes` with the cuts, so the number of shots, the shot lengths and every measure of pace count it, and it is
 named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one where
 there is a moment just outside it to take instead (the dissolves the reader gives are always apart from one
-another, because two that touch or have less than a tenth of a second between them are kept as one change; so
+another, because two that touch or have a tenth of a second or less between them are kept as one change; so
 there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
 inside one, the video's first moment included, is moved to just after it. The video's last moment is taken
 whatever is there. The reader's version is 3; a row read by an
