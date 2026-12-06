@@ -401,6 +401,9 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   const beside = Object.fromEntries(Object.keys(MEASURED_LEAVES).map((path) => [path, besideMeasured(path, standing).map((x) => x.name)] as const).filter(([, names]) => names.length));
   // What a look saw is shown only where a video that counts has been looked at; with none, nothing is said about it.
   const looked = seen && (seen.looked.text > 0 || seen.looked.visual > 0) ? seen : null;
+  // Once something a look saw is shown, the note that says typography and captions have no pattern is no longer so,
+  // wherever on the page it stands (the brand's notes and each kind's).
+  const noted = (notes: string[]) => notes.map((n) => (looked?.findings.length && n === PATTERN_NOTES.onlyPace ? MEASURED_ONLY : n));
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
@@ -418,8 +421,8 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
     patterns: {
       all: found.all.patterns.map((p) => withSupport(p, standing, kept, confirmed)),
       // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
-      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: k.notes })),
-      notes: [...found.all.notes, ...found.notes].map((n) => (looked?.findings.length && n === PATTERN_NOTES.onlyPace ? MEASURED_ONLY : n)),
+      kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: noted(k.notes) })),
+      notes: noted([...found.all.notes, ...found.notes]),
     },
     seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed)), notes: looked.notes, looked: looked.looked } : null,
     preferences: active.map(shown),

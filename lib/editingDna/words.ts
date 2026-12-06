@@ -181,6 +181,14 @@ export const awaitsAnswer = (p: { usual: boolean; answer: { matches: boolean } |
   p.usual && !p.answer?.matches && !(p.own?.blocksYes && p.kept) && !(p.own && ownAgrees(p.own));
 
 /**
+ * The same for a finding from what a look saw: it has something to answer, no answer about the value it has now,
+ * and at least one of the two answers is offered. There is no three-way choice for these (./decisions.ts), so one
+ * that a preference of the customer's own blocks both answers of is not waiting on them.
+ */
+export const seenAwaitsAnswer = (f: { usual: boolean; answer: { matches: boolean } | null; own: { blocksYes: boolean; blocksNo: boolean; agrees?: boolean } | null }): boolean =>
+  f.usual && !f.answer?.matches && !(f.own?.blocksYes && f.own.blocksNo) && !(f.own && ownAgrees(f.own));
+
+/**
  * The customer's own stated preference already says what SOCIA found. That is agreement, not a conflict: there is
  * nothing to choose between. Asked of that very preference (the view's `agrees`), never worked out from which
  * answers the brand as a whole would refuse: with two preferences in the way, one can refuse a "yes" and another a

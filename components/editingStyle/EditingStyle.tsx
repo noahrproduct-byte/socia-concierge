@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenLead, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -65,7 +65,7 @@ function nextLine(v: ProfileView, day: (iso: string | null | undefined) => strin
   if (r.problem && !r.ready) return `The last study did not finish. ${r.problem}`;
   // Waiting: what the videos agree on now and the customer has not answered as it stands now.
   // A finding with no answer left to give, because a preference of the customer's own stands in the way of both, is not waiting on them.
-  const open = v.patterns.all.filter(awaitsAnswer).length;
+  const open = v.patterns.all.filter(awaitsAnswer).length + (v.seen?.findings.filter(seenAwaitsAnswer).length ?? 0);
   const counted = `${count(v.counts.counted, "video")} counted`;
   if (v.confirmedAt) return `You confirmed this editing style on ${day(v.confirmedAt)}. ${counted}.`;
   return open ? `${counted}. ${open === 1 ? "1 thing they have in common is" : `${open} things they have in common are`} waiting for your answer.` : `${counted}. Nothing is waiting for your answer.`;
@@ -258,7 +258,8 @@ function SeenRow({ f, videos, rules, busy, notice, onAnswer }: { f: SeenView; vi
           {stated && <span className="es-answered">You said this is your style.</span>}
           {rejected && <span className="es-answered">You said this is not your style.</span>}
           {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when what was seen was different. That answer is in your preferences; answering now replaces it.</span>}
-          {f.own && ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
+          {f.own && ownAgrees(f.own) && <span className="es-answered">{ownAgreesWords(f.own)}</span>}
+          {f.own && !ownAgrees(f.own) && ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
           {!stated && !f.own?.blocksYes && <Button size="sm" busy={busy === `confirm:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
           {!rejected && !f.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
         </div>
