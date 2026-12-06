@@ -55,6 +55,10 @@
 .es-stands { color: var(--ink-2); }
 /* What the editor does with a range: one plain line, kept to a readable width. */
 .es-effect { max-width: 68ch; }
+/* How far SOCIA's editor carries a thing out (lib/editingDna/supportLevel.ts): a plain text label in front of its
+   sentence, set apart by weight only. No pill, colour or icon: it is a fact about the editor, not a score. */
+.es-level-line { max-width: 68ch; }
+.es-level { color: var(--ink-2); font-weight: var(--fw-medium); }
 .es-answered { color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); margin-right: var(--sp-1); }
 .es-answered--earlier { flex: 1 1 100%; max-width: 68ch; margin-right: 0; }
 

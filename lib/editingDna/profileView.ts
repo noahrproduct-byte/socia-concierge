@@ -35,6 +35,7 @@ import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
 import type { KeptChoice, SetAsideMark } from "./store";
 import { supportFor, supportOf, type SupportMark } from "./support";
+import { findingLevel, overallLevel, pathLevel, type FindingLevel, type OverallLevel, type PathLevel } from "./supportLevel";
 import { scopeOnly, styleWords } from "./words";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
 
@@ -142,6 +143,11 @@ export type PatternView = ObservedPattern & {
   beside: string[];
   /** What SOCIA's editor does today with a range for this (./ownRange.ts rangeEffect): the truth a person is told before they make it their style. */
   effect: string;
+  /**
+   * How far SOCIA's editor would carry it out if the customer said it is their style (./supportLevel.ts): one of
+   * four levels, its label, an "if" sentence, and what is said once the answer is saved.
+   */
+  level: FindingLevel;
 };
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
 
@@ -167,6 +173,14 @@ export type PreferenceView = {
   updatedAt: string;
   /** What the editor does with each part of it today. */
   support: SupportMark[];
+  /**
+   * How far SOCIA's editor carries out each part of it, at one of four levels (./supportLevel.ts), one for each mark
+   * in `support`, in the same order; and the whole value's level, the weakest of its parts (null where it speaks to
+   * no path). What a cut does before the profile is confirmed is said by `stage` and the screen's staging line, never
+   * here.
+   */
+  levels: PathLevel[];
+  level: OverallLevel | null;
   /**
    * The range it holds, when its two numbers can be changed on the screen (./decisions.ts changeRange): it is the
    * customer's own (stated or rejected), was made in My Editing Style, and holds exactly one range at one
@@ -273,7 +287,7 @@ const withSupport = (p: ObservedPattern, preferences: Preference[] | null, kept:
   return { ...base(p, preferences, own), found: held ? { min: held.min, max: held.max } : null, kept: keptAt(p, own, kept) };
 };
 const base = (p: ObservedPattern, preferences: Preference[] | null, own: PatternView["own"]): Omit<PatternView, "found" | "kept"> => ({
-  ...p, support: supportFor(p.path, "pattern"), answer: preferences ? answerTo(p, preferences) : null, own,
+  ...p, support: supportFor(p.path, "pattern"), level: findingLevel(p.path), answer: preferences ? answerTo(p, preferences) : null, own,
   beside: preferences ? besideMeasured(p.path, preferences).map((x) => x.name) : [],
   effect: rangeEffect(p.path, preferences && answerTo(p, preferences)?.matches && answerTo(p, preferences)?.standing === "stated" ? "answered" : preferences && ownAt(p, preferences)?.blocksYes ? "blocked" : "finding"),
 });
@@ -288,11 +302,14 @@ const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.form
 
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference): PreferenceView {
+  const scoped = Boolean(p.formats?.length || p.platforms?.length);
+  const levels = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]).map((m) => pathLevel(m.path, STANDING[p.kind], scoped)) : [];
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
     support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+    levels, level: overallLevel(levels),
     range: p.status === "active" ? changeableRange(p) : null,
     stage: null, setAside: null, replaces: null,
     effect: rangeIn(p.value) && effectHolds(p) ? rangeEffect(rangeIn(p.value)!.path, "row") || null : null, beside: [],
