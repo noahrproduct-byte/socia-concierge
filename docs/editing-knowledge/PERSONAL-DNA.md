@@ -655,6 +655,84 @@ no cut was rendered to show it. The entry also adds one row to the capability ta
 Not done here: no mark is shown to anyone yet (there is no screen), nothing new is set on a cut, and the
 capability map's other entries were not read again against today's editor (`ACCEPTANCE-TRACKER.md`, Phase 2).
 
+### The four levels a customer is told (`lib/editingDna/supportLevel.ts`)
+
+Noah, 2026-12-05: "SOCIA's knowledge system must not be limited by the current capabilities of its video editor.
+Allow customers to confirm discovered preferences even when the current editing engine cannot execute them.
+Clearly distinguish: Supported and directly applied. Partially supported. Used as creative guidance. Learned and
+saved, but not yet supported by the editor."
+
+The marks above are technical. What the customer is told is one of four levels, worked out from the mark of each
+path a value speaks to (`levelOfMark`), for who holds the value (`supportFor`):
+
+| Level | Label | Worked out from | What a cut is given (held on a real cut) |
+| --- | --- | --- | --- |
+| `applied` | Supported and directly applied | Set by rule, the rule using the whole path | The preference wins its path's decision and a rule sets the editor's field from it, as far as the value is one of the editor's own choices and the person did not choose a look for the cut |
+| `partly` | Partially supported | Set by rule, the rule setting only part of the path (`RULE_SETS_ONLY`, `INSIDE_SUPPORTED_PART`), or reading it only with another path (the text outline) | A rule sets the part named in the sentence; the whole value is also a line of the knowledge the editing model is given |
+| `guidance` | Used as creative guidance | Editor only or not recorded | The preference wins its path's decision and is a line of the knowledge the editing model is given; no rule sets anything from it (`personalize.ts` skips it) |
+| `saved` | Learned and saved, but not yet supported by the editor | Unsupported (`blockedPath`) | Nothing wins the path (the winner is the editor's capability, with no value), no rule sets it, and the preference's own line in the knowledge block names the path as one the editor cannot do without giving its value |
+
+At the schema's 84 paths, a preference the customer stated is at `applied` at 4 (the font, text background and
+shadow of all text; caption style), at `partly` at 4 (the text outline; caption placement, key words and
+background), at `saved` at 7 (free text position and the six looks for each kind of text) and at `guidance` at
+the other 69. `supportLevel.test.ts` puts a stated preference at every one of the 84 paths through a real cut's
+knowledge and rules and holds each level to what happened.
+
+What a cut is given at `saved`. The package's constraint saying the path cannot be set is of low priority in the
+knowledge block (`contextBlock.ts`) and is left out when the block is full; with the preferences of one brand it
+was (six preferences, `supabase/tests/editingDnaSupportLevels.test.ts`). A confirmed preference's own line is of
+the first priority, and a value in it reads as something to follow. So the line itself carries the fact
+(`contextBlock.ts` `cannotText`): a part the editor has no means for is named after "kept, not for this edit
+(SOCIA's editor cannot do it)" and its value is not written in that line or in any line that asks for it. A
+preference with one part the editor can set and one it cannot gives the first as a value and only names the
+second. The value stays whole in the profile and in the package's record of what was weighed. So the sentence
+holds on every cut: the editor cannot do it, it does not change a video today, and it is kept for when the editor
+can. A rejection at such a path is another line ("Avoid: ..."), which does name the value: the model is told to
+stay away from something the editor cannot do anyway, and the rejection's own sentence says only that saying no
+to it does not change a video today.
+
+Who holds it. A rule sets a cut only from what the customer stated or confirmed, so a rejection and something
+SOCIA observed or inferred are at `guidance` (a rejection: the model is told to avoid it; SOCIA's note: it can be
+given to the model as a hint), or at `saved` where the editor cannot do the thing at all. One project's
+instruction keeps the path's level and says it is that project's only. A preference for some kinds of video or
+some platforms is at `saved` whatever its path, because no cut names a kind of video or a platform, so retrieval
+leaves it out; a rejection is the exception, because retrieval still tells the model to avoid it, and its row now
+says so (`words.ts` `scopeWords`, which said "no cut reads this today" of a rejection too).
+
+A value at several paths. Each path has its own level (`PreferenceView.levels`, one for each support mark). The
+whole value's level (`PreferenceView.level`) is the weakest of them, in the order applied, partly, guidance,
+saved: a label true of one part and not another would claim more than is true of the whole. Where the parts
+differ, its sentence says so and each part's own level is shown under "What the editor does with each part today".
+
+A finding is given the level a stated answer would have (`findingLevel`), said as an "if": "once your editing
+style is confirmed" on a profile that is not confirmed, and without those words on one that is, where the answer
+is used from the next new cut. Every finding SOCIA makes today is about a measure no rule sets, so every finding is at
+`guidance`. The form that adds a range says the same level (`rangeThings`).
+
+Staging is never contradicted. Nothing made on My Editing Style reaches a cut before the profile is confirmed,
+whatever its level (held on a real cut in the database test). A row's level sentence is said behind the staging
+lead (`words.ts` `levelSays`, `NOT_USED_YET`), except at `saved`, whose sentence is true either way. What is said
+once an answer or a range is saved names the level and when it takes effect (`savedLevelWords`): "Once you confirm
+your editing style, ..." or "From the next new cut on, ...", and at `saved`, that it does not change a video today.
+
+Confirming is never refused for the level. Nothing in `decisions.ts` or `answers.ts` reads the capability map,
+the support marks or `blockedPath`: a decision is refused only for a missing person, a finding with no usual
+value, a preference of the customer's own that it would contradict or repeat (`collidesWith`), staging, the
+decision lock, or a range outside the schema. The database test adds and confirms a preference at each level on
+My Editing Style, with its history, and removes and adds one at `saved` again. The add-a-preference route
+(`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes; the screen offers it only for
+ranges of the measured things, which are all at `guidance`. A finding or a range at `applied`, `partly` or `saved`
+cannot be made from the screen today, because no finding and no measured range sits at such a path.
+
+On the screen (`components/editingStyle/EditingStyle.tsx`) the level is a plain text label in front of one
+sentence: on each finding whose answer is still open (in the open, beside the answer, and not once the customer
+has said yes or where a preference of their own stands in the way; the fuller account of what the editor does
+stays under "Why SOCIA says this", with no label, because a finding is in use nowhere and a pattern of one kind
+of video cannot be answered at all), on each preference's row, and before a range is added. No pill, colour or
+icon: it is a fact about the editor, not a score. A preference that holds only words and no style value shows no
+level yet. Looked at in a browser on made-up data, at desktop
+and phone width, with a preference at each of the four levels.
+
 ## Patterns in a brand's own videos
 
 What a brand's videos have in common, with the evidence for it (`lib/editingDna/patterns.ts`, `pace.ts`; brief
@@ -1171,7 +1249,8 @@ What is on it, all of it the profile view as the server gave it (`profileView.ts
   measured, the videos that agree and differ (linked), and what the editor does with it today. Patterns by kind of
   video are shown and cannot be answered. What SOCIA does not measure yet is said in the view's own notes.
 - **Your preferences:** grouped by standing (what you said, what you do not want, what SOCIA noticed, for one
-  project), each value in words, where it came from, what the editor does with it, and Remove behind a dialog
+  project), each value in words, where it came from, what the editor does with it (since the four levels: a
+  level's label and its sentence, `supportLevel.ts`, in place of the sentence below), and Remove behind a dialog
   that states the consequence. A preference made on this page before the profile is confirmed says "Not used
   until you confirm your editing style", on the row and in front of what the editor will do with it (the view's
   `madeHere`; see "One style system for a cut"). A preference from anywhere else that is simply in use has no
@@ -1858,14 +1937,114 @@ the number of videos (a channel has 256 values at most), which a test holds at 2
 real account, and no real answer from a model has been seen: what a real brand's counts look like is not known.
 
 **Still to build before any of this is used:** the text-change pass; the screen for these patterns and the
-answers to them (the rest of part 14e); a way to look at a video that was read without a
-look; one paid look at one real video, on Noah's word, to
-see what a real answer is like before anything is built on it.
+answers to them (the rest of part 14e); the same counting for composition, techniques and colour; one paid look
+at one real video, which Noah has authorized and which was refused for want of credit (below), to see what a real
+answer is like before anything is built on it.
+
+## Each kind of analysis by itself, and a look at videos already read (built and not switched on)
+
+Noah, 2026-12-05: "Build a way to visually analyze videos that have already completed technical analysis. Do not
+require the entire study to restart. Track analysis capabilities independently, including: Technical
+measurements. Typography and captions. Visual composition. Editing techniques. Color and aesthetics. Audio.
+Storytelling. A video that has completed one analysis should remain eligible for another analysis capability when
+needed. Reuse existing measurements, fingerprints, cached observations and authorized media where available. Only
+execute missing, outdated or explicitly requested analysis. Prevent duplicate paid calls and respect configurable
+cost limits."
+
+**State.** Everything here is tested with made-up stills and made-up answers (and, for the stills, the real
+ffmpeg on small files the tests make). **No model has been called.** The one paid look Noah authorized was tried
+once on 2026-12-05 and refused before any work, because the account behind the key had no credit; nothing was
+billed and it was not tried again. So what a real answer looks like is still not known. All of it sits behind
+`EDITING_DNA_LOOK`, which no server sets.
+
+**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `OBSERVATION_KINDS`). Beside
+the text on screen, a look can now keep, each as its own row of the store with its own version:
+
+- `composition`, frame by frame: how the subject is framed, what the subject is, the camera's angle, where the
+  subject sits, and how many people are in the picture;
+- `techniques`, frame by frame: the layout (full frame, split screen, picture in picture and so on), the graphics
+  on the picture, what was done to the background, and an effect on the picture;
+- `color`, for the video as a whole: up to five main colours, temperature, strength of colour, contrast,
+  brightness, the grade, and whether the frames agree with one another.
+
+Every value is one of a fixed list, a colour or a number; "cannot tell" is in every list. A description of a
+frame that was not sent is left out, and the row notes that it was; a frame is kept once (its first
+description); and an answer that is not in the shape asked for, or that describes none of the frames that were
+sent, keeps nothing and is a failed try to be asked again, not a finished look. Nothing here says how the picture
+moves: stills cannot show it.
+
+**One call for every kind a video still needs** (`lib/videoObservations/look.ts` `lookAtVideo`). The frames are
+the dear part of a look, so they are sent once and the model is asked about every open kind together. Each kind
+is claimed before the call and written by itself afterwards, so one kind's answer failing its shape does not lose
+the others, and the call's cost is split between the kinds in fixed shares that add up to exactly what was paid.
+The estimate before the call uses each kind's share of the prompt and of the answer (`lookBudget`). On the
+faster model, at the answer's ceiling:
+
+| Frames | Text on screen only | All four kinds |
+| --- | --- | --- |
+| 6 | $0.047 | $0.073 |
+| 12 | $0.061 | $0.087 |
+| 16 (the most) | $0.071 | $0.097 |
+
+These are ceilings worked out from token counts, not measured costs. The most one video may cost stays 10 cents
+(`studyLook.ts` `STUDY_LOOK.maxUsdPerVideo`). A server can lower it with `EDITING_DNA_LOOK_MAX_USD`
+(`lookMaxUsd`); the setting cannot raise it. Where all the open kinds together would go over the ceiling, the
+kinds are taken in their own order (text on screen first) for as long as they fit, and the rest are left for
+another time (`openKinds`). On the larger model at 16 frames not even the text alone fits, so nothing is asked.
+
+**Where each kind of analysis stands for one video** (`lib/editingDna/capabilities.ts`). No new table: a
+capability's state is worked out, when asked, from the video's own row (technical measurements) and the store's
+rows for the video (the four looked kinds). The states: current, missing, outdated (done at an older version of
+the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
+not built. Audio (speech and music) and storytelling have no analyser yet and say "not built", so nothing reads
+their absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
+Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer
+yet.
+
+**A look at a video that was read without one** (`lib/editingDna/lookAgain.ts`, `readFile.ts` `stillsOfFile`,
+`runJob.ts` `pickUpLooks`). A study reads each file once, and stills exist only while the file is held. So a
+video read before the look was switched on, or whose look failed or was held back, had nothing a look could be
+made from. The pass, after the job's runs:
+
+1. goes through the brands whose study has ended, newest first, a page of 50 at a time and at most 10 pages a
+   call, skipping a brand whose account is switched off;
+2. takes the brand's videos that count for its patterns (each file once, read, not taken out) and, for each,
+   the kinds it still needs;
+3. loads the brand's media only if a video needs its file, fetches that file under the reader's own rules (the
+   same addresses, no redirect, the same size limit), and takes nothing from it unless it is the very file that
+   was read: its fingerprint must be the one on record;
+4. takes only the stills the frame plan chooses from the measurements already on record. Nothing is measured
+   again, and the study and its readings are not touched;
+5. looks once, for every kind still needed, under every guard of the study's look: the setting, the day's
+   ceiling for automatic jobs, the time left in the call, and the most one video may cost.
+
+It looks at 3 videos of a brand in one call, so a brand of 20 videos takes about 7 calls. The file is on the
+server only for the length of the step and its folder is removed whatever happens. What a look cost is added to
+the day's total for automatic jobs; nothing is counted against a customer.
+
+What is written when a file cannot be had: a failed try, at no cost, on each kind that was about to be asked,
+so the file is not fetched again at every call. It waits like any failed try (six hours) and is given up on after
+three. That is for a post the brand's media no longer lists, a file that could not be fetched, one that is no
+longer the file that was read, and one that gave no still. Three things are not the file's and write nothing:
+media that could not be loaded and an Instagram account that is not connected (the brand is left for another
+call), and a fault of this server, such as no tool to read video or a fetch so slow that no still could be tried
+(the pass stops for every brand).
+
+Limits of this pass, as built:
+
+- SOCIA holds an account's newest 50 posts. A video that was read and has since dropped out of them cannot be
+  fetched again, so after three tries it is given up on, though the post still exists. For a brand that posts
+  often, that will be most of its older videos, until SOCIA can fetch a post's file by the post itself;
+- a kind that was given up on is not tried again, even for a video a person names (`only`): nothing resets the
+  count of tries yet;
+- nothing in the product calls it for a person yet; only the job does;
+- only Instagram videos have a file that can be fetched again (the same as the study);
+- past 500 studied brands a call stops looking for work, newest first.
 
 ## Not built yet
 
-Anything a model describes or interprets other than the text on screen (part 14, above: built, behind a setting that is off, never run on a real video); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; soft transitions (the reader finds only sharp cuts); patterns a customer can see in anything but length, pace, how the picture measures and
+how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere; composition, techniques and colour are kept and not yet counted); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any

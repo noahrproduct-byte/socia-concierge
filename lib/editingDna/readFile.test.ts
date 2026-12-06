@@ -2,7 +2,7 @@
 // made here from test patterns: nothing is fetched from anywhere. Where the
 // binary is not installed, the tests that need it are skipped and say so.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { fingerprintBytes } from "./fingerprint";
 import { MEASURE_LIMITS } from "./measure";
 import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
 import { planFrames } from "./framePlan";
-import { READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_NOTES, readVideoFile, readingInput } from "./readFile";
+import { READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, readVideoFile, readingInput, stillsOfFile } from "./readFile";
 import { STILL_LIMITS, wholeJpeg } from "@/lib/videoObservations/stills";
 import { dnaVideoInput } from "./types";
 import { measurements } from "./types";
@@ -21,6 +21,11 @@ const bin = (ffmpegPath as unknown as string | null) || null;
 const withFfmpeg = it.skipIf(!bin);
 const URL_OK = "https://scontent.cdninstagram.com/v/TEST.mp4";
 let dir = "";
+// The reader makes its folders in the system's temp folder. These tests count them, so this run gets a temp
+// folder of its own: another run of the same tests at the same time (another copy of the repo) is not counted.
+const TEMP_BEFORE = process.env.TMPDIR;
+const OWN_TEMP = mkdtempSync(join(tmpdir(), "dna-own-temp-"));
+process.env.TMPDIR = OWN_TEMP;
 const made: Record<string, Uint8Array> = {};
 
 const serve = (body: Uint8Array | null, init: { status?: number; headers?: Record<string, string> } = {}) =>
@@ -81,7 +86,11 @@ beforeAll(() => {
   blank.fill(0, at + 8);
   made["blank.mp4"] = blank;
 }, 60_000);
-afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (TEMP_BEFORE === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TEMP_BEFORE;
+  rmSync(OWN_TEMP, { recursive: true, force: true });
+});
 
 describe("reading a video's file", () => {
   withFfmpeg("measures a real file: its length, frame, rate, cut, silence and fingerprint", async () => {
@@ -913,5 +922,124 @@ describe("reading a video's file", () => {
     expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(10)), bin: null })).toMatchObject({ ok: false, reason: "no_ffmpeg" });
     // A tool that cannot be run is said to be that.
     expect(await readVideoFile(URL_OK, { fetchImpl: serve(new Uint8Array(10)), bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "read_failed", detail: "The tool that reads video files could not be run." });
+  });
+});
+
+describe("stills from a file that was already read (stillsOfFile)", () => {
+  type Exec = NonNullable<NonNullable<Parameters<typeof stillsOfFile>[2]>["exec"]>;
+  const print = (name: string) => fingerprintBytes(made[name]);
+  /** The real tool, run as the reader runs it. */
+  const real: Exec = (b, args, timeout, maxBuffer) => new Promise((resolve) => {
+    execFile(b, args, { encoding: "buffer", timeout, maxBuffer }, (error, stdout, stderr) => {
+      const e = error as (Error & { killed?: boolean; code?: unknown }) | null;
+      resolve({ out: stdout as Buffer, err: String(stderr ?? ""), code: e ? (typeof e.code === "number" ? e.code : null) : 0, stopped: Boolean(e && e.killed) });
+    });
+  });
+  /** A tool that must never be run. */
+  const never = (): { exec: Exec; runs: () => number } => { let n = 0; return { exec: async () => { n++; throw new Error("TEST the tool should not be run"); }, runs: () => n }; };
+
+  withFfmpeg("are the stills a read of the same file takes at the same moments, with nothing measured, and the file is gone afterwards", async () => {
+    const before = tempFolders();
+    const read = await readVideoFile(URL_OK, { fetchImpl: serve(made["cut.mp4"]), bin, stills: () => [0.5, 3] });
+    if (!read.ok) throw new Error(read.detail);
+    const runs: string[][] = [];
+    const again = await stillsOfFile(URL_OK, { fingerprint: read.data.fingerprint, times: [0.5, 3] }, { fetchImpl: serve(made["cut.mp4"]), bin, exec: (b, args, timeout, max) => { runs.push(args); return real(b, args, timeout, max); } });
+    if (!again.ok) throw new Error(again.detail);
+    expect([again.asked, again.taken.map((t) => t.atSec)]).toEqual([2, [0.5, 3]]);
+    expect(again.taken).toEqual(read.data.stills!.taken);
+    expect(again.cost.bytes).toBe(made["cut.mp4"].byteLength);
+    // The file is opened once to find its picture, then one run for each still: no pass that measures.
+    expect(runs.length).toBe(3);
+    expect(runs.slice(1).every((a) => a.includes("image2pipe"))).toBe(true);
+    expect(runs.flat().some((a) => /scdet|select=|ebur128|silencedetect|framecrc|f32le/.test(a))).toBe(false);
+    expect(tempFolders()).toBe(before);
+  }, 60_000);
+
+  withFfmpeg("are of the picture a read measures, not of another picture in the file; a file with no picture gives none", async () => {
+    const r = await stillsOfFile(URL_OK, { fingerprint: print("twopics.mp4"), times: [0.5, 3] }, { fetchImpl: serve(made["twopics.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    const pics = r.taken.map((t) => Buffer.from(t.data, "base64"));
+    expect(pics).toHaveLength(2);
+    // The wide grey picture, the same at both moments; the tall red-then-blue one would differ.
+    expect(pics[0].equals(pics[1])).toBe(true);
+    const before = tempFolders();
+    expect(await stillsOfFile(URL_OK, { fingerprint: print("tone.m4a"), times: [0.5] }, { fetchImpl: serve(made["tone.m4a"]), bin })).toMatchObject({ ok: false, reason: "not_a_video" });
+    expect(tempFolders()).toBe(before);
+  }, 60_000);
+
+  withFfmpeg("a file that is not the one that was read gives no still: it is never opened, and nothing of it is kept", async () => {
+    const before = tempFolders();
+    const t = never();
+    // The address now serves another video (or the same one changed by a single byte).
+    const edited = new Uint8Array(made["cut.mp4"]); edited[edited.byteLength - 1] ^= 1;
+    for (const body of [made["silent.mp4"], edited]) {
+      const r = await stillsOfFile(URL_OK, { fingerprint: print("cut.mp4"), times: [0.5, 3] }, { fetchImpl: serve(body), bin, exec: t.exec });
+      expect(r).toMatchObject({ ok: false, reason: "changed", detail: "The file at this address is not the file that was read, so no still was taken from it." });
+      if (!r.ok) expect(r.cost.bytes).toBe(body.byteLength);
+    }
+    expect([t.runs(), tempFolders()]).toEqual([0, before]);
+  });
+
+  it("is fetched under the reader's rules: only an address it may read, no redirect, the same size limit", async () => {
+    let calls = 0;
+    const counting = (async () => { calls++; return new Response(new Uint8Array(10)); }) as unknown as typeof fetch;
+    for (const url of ["https://example.com/TEST.mp4", "http://scontent.cdninstagram.com/TEST.mp4", "file:///etc/passwd", "https://cdninstagram.com.example.com/TEST.mp4", "not a url", ""]) {
+      expect(await stillsOfFile(url, { fingerprint: "TEST", times: [1] }, { fetchImpl: counting, bin: "/TEST/none" }), url).toMatchObject({ ok: false, reason: "not_allowed" });
+    }
+    expect(calls).toBe(0);
+    let seen: RequestInit | undefined;
+    const spy = (async (_u: unknown, init?: RequestInit) => { seen = init; return new Response(null, { status: 404 }); }) as unknown as typeof fetch;
+    expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times: [1] }, { fetchImpl: spy, bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "fetch_failed", detail: "The file could not be fetched (status 404)." });
+    expect(seen?.redirect).toBe("error");
+    expect(seen?.signal).toBeInstanceOf(AbortSignal);
+    const big = serve(new Uint8Array(10), { headers: { "content-length": String(READ_LIMITS.maxBytes + 1) } });
+    expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times: [1] }, { fetchImpl: big, bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "too_large" });
+  });
+
+  it("never throws, and asks for nothing when no moment is asked for", async () => {
+    let calls = 0;
+    const counting = (async () => { calls++; return new Response(new Uint8Array(10)); }) as unknown as typeof fetch;
+    for (const times of [[], [Number.NaN, -1, Number.POSITIVE_INFINITY, "2", null] as unknown as number[]]) {
+      expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times }, { fetchImpl: counting, bin: "/TEST/none" })).toMatchObject({ ok: true, taken: [], asked: 0 });
+    }
+    expect(calls).toBe(0);
+    const boom = (async () => { throw new Error("TEST network down"); }) as unknown as typeof fetch;
+    expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times: [1] }, { fetchImpl: boom, bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "fetch_failed" });
+    expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times: [1] }, { fetchImpl: serve(new Uint8Array(0)), bin: "/TEST/none" })).toMatchObject({ ok: false, reason: "fetch_failed", detail: "The file came back empty." });
+    expect(await stillsOfFile(URL_OK, { fingerprint: "TEST", times: [1] }, { fetchImpl: counting, bin: null })).toMatchObject({ ok: false, reason: "no_ffmpeg" });
+    // The right file and a tool that breaks: a plain refusal, and the folder it was written to is gone.
+    const before = tempFolders();
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    expect(await stillsOfFile(URL_OK, { fingerprint: fingerprintBytes(bytes), times: [1] }, { fetchImpl: serve(bytes), bin: "/TEST/fake", exec: async () => { throw new Error("TEST broke"); } })).toMatchObject({ ok: false, reason: "read_failed" });
+    expect(await stillsOfFile(URL_OK, { fingerprint: fingerprintBytes(bytes), times: [1] }, { fetchImpl: serve(bytes), bin: "/TEST/fake", exec: async () => ({ out: Buffer.alloc(0), err: "", code: null, stopped: true }) })).toMatchObject({ ok: false, reason: "read_failed", detail: "The file could not be opened in time." });
+    expect(tempFolders()).toBe(before);
+  });
+
+  it("is held to its own time: stills get only what is left after the fetch and the opening, and none once that is used up", async () => {
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+    const opening = "Input #0, mov, from 'video':\n  Duration: 00:00:10.00, start: 0.000000, bitrate: 100 kb/s\n  Stream #0:0(und): Video: h264 (High), yuv420p, 180x320, 30 fps\n";
+    const rig = (openMs: number) => {
+      let clock = 0;
+      const limits: number[] = [];
+      const exec: Exec = async (_b, args, timeout) => {
+        if (args.includes("image2pipe")) { limits.push(timeout); clock += 1_000; return { out: jpeg, err: "", code: 0, stopped: false }; }
+        clock += openMs;
+        return { out: Buffer.alloc(0), err: opening, code: 1, stopped: false };
+      };
+      return { limits, go: () => stillsOfFile(URL_OK, { fingerprint: fingerprintBytes(bytes), times: [1, 2, 3] }, { fetchImpl: serve(bytes), bin: "/TEST/fake", exec, now: () => clock }) };
+    };
+    const quick = rig(1_000);
+    expect(await quick.go()).toMatchObject({ ok: true, asked: 3, taken: [{ atSec: 1 }, { atSec: 2 }, { atSec: 3 }] });
+    expect(quick.limits.every((ms) => ms > 0 && ms <= STILL_LIMITS.eachMs)).toBe(true);
+    const slow = rig(STILLS_AGAIN_MAX_MS);
+    // Used up before a still could be tried: said as a lack of time, which is not the file's fault.
+    expect(await slow.go()).toMatchObject({ ok: false, reason: "no_time" });
+    expect(slow.limits).toEqual([]);
+    // Nearly used up: the stills that fit are taken and the rest are left.
+    const tight = rig(STILLS_AGAIN_MAX_MS - 1_500);
+    const r = await tight.go();
+    expect(r.ok && [r.asked, r.taken.length < 3]).toEqual([3, true]);
+    expect(STILLS_AGAIN_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs + STILL_LIMITS.allMs);
   });
 });

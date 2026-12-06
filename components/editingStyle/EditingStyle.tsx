@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -187,6 +187,12 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
         </span>
       </div>
       <p className="es-says">{p.says}</p>
+      {/* How far SOCIA's editor would carry it out if it were their style (lib/editingDna/supportLevel.ts): a plain label
+          and one short sentence, in the open beside the answer it is about, and only while that answer is open: not
+          once they have said yes (the preference's own row says its level) and not where a preference of their own
+          stands in the way. The fuller account stays under the fold, without a label: a finding is in use nowhere, so
+          nothing there may read as if it were. */}
+      {onAnswer && p.usual && !stated && !p.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{p.level.label}.</span> {p.level.says}</p>}
       {onAnswer && p.usual && besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes)) && <p className="es-note">{besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes))}</p>}
       {onAnswer && conflict && inConflict(p) && p.own && <Conflict p={p} own={p.own} rejected={rejected} busy={busy} actions={conflict} />}
       {onAnswer && p.usual && !(conflict && inConflict(p)) && (
@@ -297,7 +303,7 @@ function AddRange({ things, beside, busy, notice, onAdd }: { things: RangeThing[
         </RangeFields>
       </form>
       {/* What the editor does with a range for the thing picked, said before it is added: keeping it is not acting on it. */}
-      <p className="es-note es-effect">{thing.effect}</p>
+      <p className="es-note es-effect es-level-line"><span className="es-level">{thing.level.label}.</span> {thing.effect}</p>
       {besideWords(beside[thing.path] ?? [], false, "add") && <p className="es-note">{besideWords(beside[thing.path] ?? [], false, "add")}</p>}
       <Note notice={notice} at="add-range" />
     </section>
@@ -367,15 +373,16 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveN
       <Note notice={notice} at={`pref:${p.id}`} />
       {scope && <p className="es-note">{scope}</p>}
       {stands && <p className="es-note es-stands">{stands}</p>}
-      {/* For a range: what the editor does with it, in the open on the row, not behind a fold. */}
-      {p.effect && can.editorToday && <p className="es-note es-effect">{p.effect}</p>}
+      {/* How far SOCIA's editor carries it out (lib/editingDna/supportLevel.ts), in the open on the row: a plain label and
+          one sentence. For a range the sentence is the fuller one about what the editor does with it. */}
+      {p.level && can.editorToday && <p className="es-note es-effect es-level-line"><span className="es-level">{p.level.label}.</span> {levelSays(p.level, { notUsedYet, effect: p.effect })}</p>}
       {besideWords(p.beside, false, "kept") && <p className="es-note">{besideWords(p.beside, false, "kept")}</p>}
       <p className="es-note">From: {p.source}. Last changed {day(p.updatedAt)}.</p>
-      {p.support.length > 0 && !p.effect && can.editorToday && (
+      {p.levels.length > 1 && can.editorToday && (
         <details className="es-why">
-          <summary>What the editor does with this today</summary>
+          <summary>What the editor does with each part today</summary>
           <dl className="es-facts">
-            {p.support.map((m) => { const line = lines.find((l) => l.path === m.path); return (<div key={m.path}><dt>{line ? line.label : m.path}</dt><dd>{supportWords(m, p.standing, { notUsedYet })}</dd></div>); })}
+            {p.levels.map((m) => { const line = lines.find((l) => l.path === m.path); return (<div key={m.path}><dt>{line ? line.label : m.path}</dt><dd><span className="es-level">{m.label}.</span> {levelSays(m, { notUsedYet })}</dd></div>); })}
           </dl>
         </details>
       )}
@@ -586,7 +593,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
               <h2 className="s-sr">Found across this brand&apos;s videos</h2>
               <ul className="es-list">
-                {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? "Saved as your style. It is in your preferences now." : "Saved as not your style. It is in your preferences now.")}
+                {view.patterns.all.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? (view.patterns.all.find((x) => x.path === path)?.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] ?? "Saved as your style. It is in your preferences now.") : "Saved as not your style. It is in your preferences now.")}
                   conflict={{
                     things,
                     onKeep: (f) => { if (f.own) void change(`keep:${f.path}`, `pattern:${f.path}`, () => call("/api/editing-dna/preferences", "POST", keepMineBody(f.path, f.own!.id, shownOf({ found: f.found, own: f.own! }))), conflictSaved("keep", f.own, confirmed)); },
@@ -623,7 +630,7 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
         <TabPanel value="preferences" className="es-panel">
           <Note notice={notice} at="preferences" />
           <AddRange things={things} beside={view.beside} busy={busy} notice={notice}
-            onAdd={(path, min, max) => change("add-range", "add-range", () => call("/api/editing-dna/preferences", "POST", addRangeBody(path, min, max)), "Added. It is in your preferences below.")} />
+            onAdd={(path, min, max) => change("add-range", "add-range", () => call("/api/editing-dna/preferences", "POST", addRangeBody(path, min, max)), things.find((t) => t.path === path)?.level.added[confirmed ? "confirmed" : "notConfirmed"] ?? "Added. It is in your preferences below.")} />
           {shownPrefs.length === 0 ? (
             <Empty>This brand has no editing preferences yet. What you add above, and your answers to what SOCIA found, are kept here.</Empty>
           ) : shownPrefs.map((g) => (

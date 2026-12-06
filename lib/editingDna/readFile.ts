@@ -60,7 +60,7 @@ import { mp4Layout, packetsEnd, probeFrom } from "./probe";
 import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
 import type { TakenFrame } from "@/lib/videoObservations/look";
-import { takeStills } from "@/lib/videoObservations/stills";
+import { STILL_LIMITS, takeStills } from "@/lib/videoObservations/stills";
 
 export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: 16_000 } as const;
 
@@ -386,6 +386,74 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
     return fail("read_failed", "The file could not be read.");
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** The longest the timed steps of taking stills from a file again can take: the fetch, opening the file, the stills. */
+export const STILLS_AGAIN_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + STILL_LIMITS.allMs;
+
+export type StillsAgain =
+  | { ok: true; taken: TakenFrame[]; asked: number; cost: Cost }
+  /**
+   * `changed`: the file at the address is not the file that was read (another fingerprint), so no still was taken.
+   * `no_time`: the fetch and the opening used up the time this has, so no still was tried: that says something
+   * about this server or the network at that moment, and nothing about the file.
+   */
+  | { ok: false; reason: ReadFailure["reason"] | "changed" | "no_time"; detail: string; cost: Cost };
+
+/**
+ * Stills from a file that was already read, without measuring it again (Phase 3, workstream A: a look at a video
+ * that has completed technical analysis). The file is fetched under the same rules as a read (the same addresses,
+ * no redirect, the same size limit), and nothing is taken from it unless it is the very file that was read: its
+ * fingerprint must be the one on record. Then the stills are taken from the picture a read measures (the first
+ * the file lists). The file is on this server only for the length of this call. Never throws.
+ */
+export async function stillsOfFile(url: string, a: { fingerprint: string; times: number[] }, deps: Pick<ReadDeps, "allowed" | "fetchImpl" | "bin" | "now" | "exec"> = {}): Promise<StillsAgain> {
+  const now = deps.now ?? Date.now;
+  const exec = deps.exec ?? run;
+  const started = now();
+  let fetched = 0;
+  const cost = (): Cost => ({ seconds: Math.max(0, Math.round((now() - started) / 10) / 100), ...(fetched > 0 ? { bytes: fetched } : {}) });
+  const fail = (reason: Extract<StillsAgain, { ok: false }>["reason"], detail: string): StillsAgain => ({ ok: false, reason, detail, cost: cost() });
+  const times = a.times.filter((t) => typeof t === "number" && Number.isFinite(t) && t >= 0);
+  if (!times.length) return { ok: true, taken: [], asked: 0, cost: cost() };
+
+  const target = (deps.allowed ?? readableVideo)(url);
+  if (!target) return fail("not_allowed", "SOCIA may not fetch a file from this address.");
+  const bin = deps.bin === undefined ? await ffmpeg() : deps.bin;
+  if (!bin) return fail("no_ffmpeg", "The tool that reads video files is not available here.");
+  let bytes: Uint8Array | null;
+  try {
+    const res = await (deps.fetchImpl ?? fetch)(target, { signal: AbortSignal.timeout(READ_LIMITS.fetchMs), redirect: "error" });
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return fail("fetch_failed", `The file could not be fetched (status ${res.status}).`); }
+    const body = await bodyUpTo(res, READ_LIMITS.maxBytes);
+    fetched = body.fetched;
+    bytes = body.bytes;
+  } catch {
+    return fail("fetch_failed", "The file could not be fetched.");
+  }
+  if (!bytes) return fail("too_large", `The file is larger than ${Math.round(READ_LIMITS.maxBytes / 1_000_000)} MB, which is the most SOCIA reads.`);
+  if (!bytes.byteLength) return fail("fetch_failed", "The file came back empty.");
+  // The stills are evidence for the video that was read, so they are taken only from that very file.
+  if (fingerprintBytes(bytes) !== a.fingerprint) return fail("changed", "The file at this address is not the file that was read, so no still was taken from it.");
+
+  let dir: string | null = null;
+  try {
+    dir = await mkdtemp(join(tmpdir(), "dna-read-"));
+    const file = join(dir, "video");
+    await writeFile(file, bytes);
+    const opened = await exec(bin, ["-hide_banner", "-nostdin", "-i", file], READ_LIMITS.extentMs, 5_000_000);
+    if (opened.stopped || opened.code === null) return fail("read_failed", "The file could not be opened in time.");
+    const probe = probeFrom(opened.err);
+    if (!probe.hasVideo || probe.videoIndex == null) return fail("not_a_video", "The file holds no picture SOCIA can read.");
+    const left = STILLS_AGAIN_MAX_MS - (now() - started);
+    if (left <= 0) return fail("no_time", "Fetching and opening the file used up the time there was, so no still was tried.");
+    const taken = await takeStills(bin, file, times, exec, { now, picture: `0:${probe.videoIndex}`, limits: { allMs: left } });
+    return { ok: true, taken, asked: times.length, cost: cost() };
+  } catch {
+    return fail("read_failed", "The file could not be read.");
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

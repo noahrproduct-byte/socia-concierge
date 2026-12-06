@@ -192,14 +192,24 @@ export function closestEditorFont(e: Pick<TextElement, "font" | "weight">): Font
   return m;
 }
 
+/** The shape of the answer about text, and the rules that go with it: used alone (typographyPrompt) and as one part of a look at several things at once (./look.ts). */
+export const TYPOGRAPHY_ASK = {
+  what: "Describe the TEXT THAT WAS ADDED IN THE EDIT: captions of what is said, headlines, supporting lines, labels, calls to action, an end card. Ignore text that is part of the scene itself (a shop sign, packaging, a screen in the shot).",
+  shape: `{"hasText": boolean, "elements": [{"role": one of ${JSON.stringify(TEXT_ROLES)}, "frames": [the numbers of the frames it is visible in], "font": {"category": one of ${JSON.stringify(FONT_CATEGORIES)}, "width": "condensed" | "normal" | "wide", "name": a typeface name or null}, "weight": "thin" | "light" | "regular" | "medium" | "bold" | "heavy", "size": "small" | "medium" | "large" | "very_large", "letterCase": "upper" | "lower" | "mixed", "color": "#rrggbb", "align": "left" | "center" | "right", "position": "top" | "upper_middle" | "middle" | "lower_middle" | "bottom", "lineSpacing": "tight" | "normal" | "loose", "shadow": "none" | "soft" | "hard", "outline": "none" | "thin" | "thick", "outlineColor": "#rrggbb", "background": "none" | "box" | "pill" | "band" | "per_line", "backgroundColor": "#rrggbb", "highlight": "none" | "color" | "background" | "weight" | "size", "highlightColor": "#rrggbb", "grouping": "one_word" | "two_or_three_words" | "one_line" | "two_lines" | "more", "animation": "none" | "pop" | "fade" | "slide" | "typewriter" | "word_by_word" | "other", "confidence": "low" | "medium" | "high"}], "hierarchy": [roles, most prominent first]}`,
+  rules: 'One element for each distinct treatment of text: the same look in several frames is one element with all those frames. For ANY property you cannot tell from these frames, answer "cannot_tell" instead of guessing; that is a good answer. Give a typeface name ONLY if you are sure of it; otherwise null. For how text comes on screen ("animation") answer "cannot_tell": single stills do not show movement. Do not describe the video, the people or the brand, and do not say whether anything is good.',
+} as const;
+
+/** How the frames are introduced, whatever is asked about them. */
+export const framesLine = (frames: { atSec: number }[]): string =>
+  `You are shown ${frames.length} still ${frames.length === 1 ? "frame" : "frames"} from one short video, in order (${frames.map((f, i) => `frame ${i}: ${f.atSec.toFixed(1)} s`).join("; ")}).`;
+
 /** The words sent with the frames. `frames`: the time each frame was taken at, in the order they are sent. */
 export function typographyPrompt(frames: { atSec: number }[]): string {
-  const list = frames.map((f, i) => `frame ${i}: ${f.atSec.toFixed(1)} s`).join("; ");
   return [
-    `You are shown ${frames.length} still ${frames.length === 1 ? "frame" : "frames"} from one short video, in order (${list}).`,
-    "Describe the TEXT THAT WAS ADDED IN THE EDIT: captions of what is said, headlines, supporting lines, labels, calls to action, an end card. Ignore text that is part of the scene itself (a shop sign, packaging, a screen in the shot).",
+    framesLine(frames),
+    TYPOGRAPHY_ASK.what,
     "Answer with one JSON object and nothing else, in exactly this shape:",
-    `{"hasText": boolean, "elements": [{"role": one of ${JSON.stringify(TEXT_ROLES)}, "frames": [the numbers of the frames it is visible in], "font": {"category": one of ${JSON.stringify(FONT_CATEGORIES)}, "width": "condensed" | "normal" | "wide", "name": a typeface name or null}, "weight": "thin" | "light" | "regular" | "medium" | "bold" | "heavy", "size": "small" | "medium" | "large" | "very_large", "letterCase": "upper" | "lower" | "mixed", "color": "#rrggbb", "align": "left" | "center" | "right", "position": "top" | "upper_middle" | "middle" | "lower_middle" | "bottom", "lineSpacing": "tight" | "normal" | "loose", "shadow": "none" | "soft" | "hard", "outline": "none" | "thin" | "thick", "outlineColor": "#rrggbb", "background": "none" | "box" | "pill" | "band" | "per_line", "backgroundColor": "#rrggbb", "highlight": "none" | "color" | "background" | "weight" | "size", "highlightColor": "#rrggbb", "grouping": "one_word" | "two_or_three_words" | "one_line" | "two_lines" | "more", "animation": "none" | "pop" | "fade" | "slide" | "typewriter" | "word_by_word" | "other", "confidence": "low" | "medium" | "high"}], "hierarchy": [roles, most prominent first]}`,
-    'Rules. One element for each distinct treatment of text: the same look in several frames is one element with all those frames. For ANY property you cannot tell from these frames, answer "cannot_tell" instead of guessing; that is a good answer. Give a typeface name ONLY if you are sure of it; otherwise null. For how text comes on screen ("animation") answer "cannot_tell": single stills do not show movement. Do not describe the video, the people or the brand, and do not say whether anything is good.',
+    TYPOGRAPHY_ASK.shape,
+    `Rules. ${TYPOGRAPHY_ASK.rules}`,
   ].join("\n");
 }

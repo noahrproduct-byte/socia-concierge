@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { isCronRequest } from "@/lib/cronAuth";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { runDeps } from "@/lib/editingDna/runDeps";
-import { pickUpRuns } from "@/lib/editingDna/runJob";
+import { pickUpLooks, pickUpRuns } from "@/lib/editingDna/runJob";
 
 export const runtime = "nodejs";
 // The pick-ups run after the response is sent (next/server after()), up to this limit. It is the limit the job plans
@@ -28,10 +28,20 @@ async function run(req: Request) {
   if (!editingKnowledgeMasterOn()) return NextResponse.json({ off: true });
   after(async () => {
     try {
-      const picked = await pickUpRuns(runDeps(svc));
+      const began = Date.now();
+      const deps = runDeps(svc);
+      const picked = await pickUpRuns(deps);
       for (const p of picked) {
         if (p.outcome === "error" || p.outcome === "no_media" || p.error) console.error("[editing-dna job]", p.brand.wsId, p.outcome, p.error);
         if (p.slice?.ran) for (const t of p.slice.trouble ?? []) console.error("[editing-dna job]", p.brand.wsId, t);
+      }
+      // Then, in what is left of the call: videos that were read and still need a look. Nothing happens here
+      // unless EDITING_DNA_LOOK is 1 on this server (lib/editingDna/runDeps.ts gives no such pass otherwise).
+      for (const l of await pickUpLooks(deps, { began })) {
+        if (l.outcome === "error" || l.outcome === "no_media") console.error("[editing-dna job] look", l.brand.wsId, l.outcome, l.error);
+        // A fault of this server stops the pass for every brand: said once, with what the reader said.
+        if (l.stopped === "server") console.error("[editing-dna job] look stopped", l.brand.wsId, l.looked?.at(-1)?.note);
+        for (const v of l.looked ?? []) if (v.status !== "seen" && v.status !== "already") console.error("[editing-dna job] look", l.brand.wsId, v.video, v.status, v.note ?? "");
       }
     } catch (e) {
       console.error("[editing-dna job]", (e as Error)?.message ?? e);

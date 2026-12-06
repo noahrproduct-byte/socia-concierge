@@ -26,10 +26,12 @@ import { LOOK, type LookDeps } from "./look";
 /** The model a look is asked of, and priced at when its cost is estimated. Override with ANTHROPIC_MODEL_DNA_LOOK. */
 export const LOOK_MODEL = process.env.ANTHROPIC_MODEL_DNA_LOOK || FAST_MODEL;
 
-const SYSTEM = "You describe the text that was added to a short video in the edit, from still frames. You answer with one JSON object and nothing else. You never guess: where the frames do not show something, you say you cannot tell.";
+const SYSTEM = "You describe what still frames of a short video show: the text added in the edit and, when asked, how the frames are composed, what was laid over the picture, and its colours. You answer with one JSON object and nothing else. You never guess: where the frames do not show something, you say you cannot tell.";
 
 /** The call and the model it asks, together, as a look takes them: `lookAtTypography({ ...deps, ...REAL_LOOK }, ...)`. */
-export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames) => askAboutStills(prompt, frames), model: LOOK_MODEL };
+export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames, opts) => askAboutStills(prompt, frames, opts), model: LOOK_MODEL };
+/** The most any one answer may run to, whatever a caller asks for: every kind a look knows, together, is under it. */
+export const MAX_ANSWER_TOKENS = 6000;
 /**
  * The same pair for a job: the call held to a time limit, and the model it asks. Handed over together
  * (lib/editingDna/runDeps.ts spreads this into a study's look), so the model an estimate is priced at and the
@@ -44,22 +46,25 @@ export const JOB_LOOK: { askWithin: (timeoutMs: number) => LookDeps["ask"]; mode
  * one call with an answer of at most LOOK.maxOutputTokens, so one call is all that may be made. An answer that is
  * cut off is handed back as no answer (answerFrom), and the try is a failed one, paid for.
  */
-export const askAboutStills: LookDeps["ask"] = (prompt, frames) => askOnce(prompt, frames, { maxRetries: 0 });
+export const askAboutStills: LookDeps["ask"] = (prompt, frames, opts) => askOnce(prompt, frames, { maxRetries: 0 }, opts);
 
 /**
  * The same call for a job that has only so long: stopped after `timeoutMs`, headers and body both (the SDK's own
  * timer stops at the response's headers, so the call is also given a signal that ends it). A call that is stopped
  * throws, which a look writes as a failed try. What such a call cost is not known: it may still be billed.
  */
-export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames) => {
+export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames, opts) => {
   const ms = Math.max(1_000, Math.round(timeoutMs));
-  return askOnce(prompt, frames, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) });
+  return askOnce(prompt, frames, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) }, opts);
 };
 
-async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], options: { timeout?: number; maxRetries: 0; signal?: AbortSignal }): ReturnType<LookDeps["ask"]> {
+/** The most this answer may run to: what the look counted for what it asks (./look.ts lookBudget), never over the ceiling here. */
+const answerTokens = (asked: number | undefined): number => (typeof asked === "number" && Number.isFinite(asked) && asked >= 1 ? Math.min(MAX_ANSWER_TOKENS, Math.floor(asked)) : LOOK.maxOutputTokens);
+
+async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], options: { timeout?: number; maxRetries: 0; signal?: AbortSignal }, opts?: { maxOutputTokens?: number }): ReturnType<LookDeps["ask"]> {
   const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
   const body = {
-    model: LOOK_MODEL, max_tokens: LOOK.maxOutputTokens, system: SYSTEM,
+    model: LOOK_MODEL, max_tokens: answerTokens(opts?.maxOutputTokens), system: SYSTEM,
     ...(Object.keys(effortFor(LOOK_MODEL, "low")).length ? { output_config: effortFor(LOOK_MODEL, "low") } : {}),
     messages: [{ role: "user", content: [...images, { type: "text", text: prompt }] }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
