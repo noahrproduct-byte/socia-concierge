@@ -438,13 +438,14 @@ picture as it was, and is not counted either; one that covers more than that is 
 all but been replaced.
 
 **What the reader does.** After the scan for cuts, in what is left of the scan's own time (so a read can take no
-longer than before; the scan is timed with a clock that only goes forward), the picture is decoded once more as small grey
+longer than before; the reader times the scan with a clock that only goes forward), the picture is decoded once more as small grey
 frames (32 by 56, at the picture's own rate held between 8 and 30 a second, 30 when the rate is not known) and
 looked through. Each dissolve becomes a change of shot at its middle: it is in
 `cutTimes` with the cuts, so the number of shots, the shot lengths and every measure of pace count it, and it is
 named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one where
-there is a moment just outside it to take instead (dissolves as the reader gives them are apart from one another,
-so there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
+there is a moment just outside it to take instead (the dissolves the reader gives are always apart from one
+another, because two that touch or have less than a tenth of a second between them are kept as one change; so
+there is): the shot after a dissolve is looked at once its own picture has arrived, and a moment that falls
 inside one, the video's first moment included, is moved to just after it. The video's last moment is taken
 whatever is there. The reader's version is 3; a row read by an
 older one shows as outdated for its technical measurements (`capabilities.ts`).
@@ -468,8 +469,8 @@ short of the edit.
   mix from noise.
 - A dissolve between two pictures that are alike over two fifths of the frame or more (the rule that keeps a
   title fading in from being counted).
-- Dissolves that run straight into one another with no moment of rest between: a picture that never settles is
-  taken for movement.
+- Slow changes that run straight into one another with no moment of rest between: a picture that never settles
+  is taken for movement. (Two short ones that are found with no rest between them are kept as one change.)
 - What kind of transition it is. A time and a rough length are all that is kept, and the length can come out
   short when the pictures move. A cut with two or three frames blended by the camera or the encoder is kept as a
   very short blend: it is still one change of shot.

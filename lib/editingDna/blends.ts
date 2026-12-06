@@ -49,8 +49,9 @@
 //     counted: the picture has all but been replaced.) It also means a
 //     dissolve between two pictures that are alike over two fifths of the
 //     frame or more is not found;
-//   - dissolves that run straight into one another with no moment of rest
-//     between (a picture that never settles is taken for movement);
+//   - slow changes that run straight into one another with no moment of rest
+//     between: a picture that never settles is taken for movement. (Two
+//     short ones that do pass, with no rest between them, are kept as one.)
 //   - a fade in from black at the start or out to black at the end, which is
 //     not a change of shot. A dip to black (or white) BETWEEN two pictures is
 //     found, as one change, however long the dark lasts, as long as every
@@ -96,6 +97,8 @@ export const BLEND = {
   holds: 0.75,
   /** Two blends this close together are one. */
   joinSec: 0.4,
+  /** ... and so are two with no more than this between the end of one and the start of the next. */
+  restSec: 0.1,
   /** A blend is not kept this close to a cut the reader already found. */
   cutSec: 0.35,
 } as const;
@@ -267,12 +270,14 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     }
   }
 
-  // Close ones are one; none is kept beside a cut the reader found.
+  // Close ones are one: two whose middles are close, and two whose stretches touch, overlap or have less than a
+  // moment of rest between them (one change that the steps above saw in two parts). So the blends handed back are
+  // always apart from one another by more than BLEND.restSec. None is kept beside a cut the reader found.
   const cuts = (a.cuts ?? []).filter((c) => Number.isFinite(c));
   const joined: Blend[] = [];
   for (const b of out) {
     const last = joined[joined.length - 1];
-    if (last && b.atSec - last.atSec <= BLEND.joinSec) {
+    if (last && (b.atSec - last.atSec <= BLEND.joinSec || b.atSec - b.lengthSec / 2 - (last.atSec + last.lengthSec / 2) <= BLEND.restSec)) {
       const [start, end] = [Math.min(last.atSec - last.lengthSec / 2, b.atSec - b.lengthSec / 2), Math.max(last.atSec + last.lengthSec / 2, b.atSec + b.lengthSec / 2)];
       last.atSec = (start + end) / 2;
       last.lengthSec = end - start;
@@ -280,5 +285,6 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
   }
   return joined
     .filter((b) => !cuts.some((c) => Math.abs(c - b.atSec) <= BLEND.cutSec + b.lengthSec / 2))
-    .map((b) => ({ atSec: r2(b.atSec), lengthSec: Math.max(r2(2 / fps), r2(b.lengthSec)) }));
+    // The length is rounded down, so that rounding never makes two stretches meet that were apart.
+    .map((b) => ({ atSec: r2(b.atSec), lengthSec: Math.max(r2(2 / fps), Math.floor(b.lengthSec * 100) / 100) }));
 }

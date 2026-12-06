@@ -113,6 +113,34 @@ describe("what is not a dissolve is not found", () => {
     expect(find([...hold(grey(A), 60), ...dissolve(grey(A), grey(B), 12), ...hold(grey(B), 60)])).toEqual([]);
   });
 
+  it("the blends handed back are always apart from one another: two that touch, or have no moment of rest between, are one change", () => {
+    const black = flat(16);
+    const apart = (got: { atSec: number; lengthSec: number }[]) => got.every((b, i) => i === 0 || b.atSec - b.lengthSec / 2 - (got[i - 1].atSec + got[i - 1].lengthSec / 2) > BLEND.restSec - 0.011);
+    // A short dissolve straight into a dip, and a dip straight into a short dissolve, at two frame rates.
+    for (const fps of [24, 30]) {
+      const one = find([...hold(A, fps * 2), ...dissolve(A, B, 2), ...dissolve(B, black, 6), black, ...dissolve(black, C, 6), ...hold(C, fps * 2)], fps);
+      const two = find([...hold(A, fps * 2), ...dissolve(A, black, 6), black, ...dissolve(black, B, 6), ...dissolve(B, C, 3), ...hold(C, fps * 2)], fps);
+      for (const got of [one, two]) { expect(got.length, String(fps)).toBeLessThanOrEqual(1); expect(apart(got), JSON.stringify(got)).toBe(true); }
+    }
+    // The same, over many lengths of the short dissolve, the two fades and the dark between: never two that touch.
+    for (const fps of [24, 30]) for (const short of [2, 3]) for (const out of [6, 9, 12, 14]) for (const dark of [0, 1]) for (const back of [6, 9, 12, 14]) {
+      const dip = [...dissolve(B, black, out), ...hold(black, dark + 1), ...dissolve(black, C, back)];
+      const before = find([...hold(A, fps * 2), ...dissolve(A, B, short), ...dip, ...hold(C, fps * 2)], fps);
+      const after = find([...hold(B, fps * 2), ...dip, ...dissolve(C, A, short), ...hold(A, fps * 2)], fps);
+      for (const got of [before, after]) expect(apart(got), `${fps} ${short} ${out} ${dark} ${back} ${JSON.stringify(got)}`).toBe(true);
+    }
+    // Many neighbours with little or no rest between them: whatever is found is apart.
+    let seed = 11;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let n = 0; n < 150; n++) {
+      const [first, rest, second] = [2 + Math.floor(rnd() * 14), Math.floor(rnd() * 6), 2 + Math.floor(rnd() * 14)];
+      const got = find([...hold(A, 45), ...dissolve(A, B, first), ...hold(B, rest), ...dissolve(B, C, second), ...hold(C, 45)]);
+      expect(apart(got), `${first} ${rest} ${second} ${JSON.stringify(got)}`).toBe(true);
+    }
+    // Two with a real rest between them stay two.
+    expect(find([...hold(A, 45), ...dissolve(A, B, 9), ...hold(B, 20), ...dissolve(B, C, 9), ...hold(C, 45)])).toHaveLength(2);
+  });
+
   it("a picture that goes on changing for longer than a blend lasts", () => {
     expect(find([...hold(A, 30), ...dissolve(A, B, Math.round((BLEND.longestSec + 0.8) * 30)), ...hold(B, 30)])).toEqual([]);
   });
