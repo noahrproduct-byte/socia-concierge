@@ -1,8 +1,10 @@
 // The one place that asks a model about a video's stills (Phase 3, part 14d).
-// Server only. Nothing calls it yet: it is handed to lookAtTypography as its
+// Server only. It has never been run. It is handed to lookAtTypography as its
 // `ask` when a look is run for real, and no look is run for real without
 // Noah's word (his decision 8 of 2026-12-05: "Do not ... run paid live
-// evaluations ... without approval").
+// evaluations ... without approval"). The one caller is the study's look
+// (lib/editingDna/studyLook.ts), which is off unless a server setting turns
+// it on.
 //
 // What it does not do, on purpose:
 //   - it does not count the call against the customer's monthly AI allowance
@@ -29,17 +31,27 @@ const SYSTEM = "You describe the text that was added to a short video in the edi
 /** The call and the model it asks, together, as a look takes them: `lookAtTypography({ ...deps, ...REAL_LOOK }, ...)`. */
 export const REAL_LOOK: Pick<LookDeps, "ask" | "model"> = { ask: (prompt, frames) => askAboutStills(prompt, frames), model: LOOK_MODEL };
 
-export const askAboutStills: LookDeps["ask"] = async (prompt, frames) => {
+export const askAboutStills: LookDeps["ask"] = (prompt, frames) => askOnce(prompt, frames);
+
+/**
+ * The same call for a job that has only so long: stopped after `timeoutMs`, and sent once (the client's own second
+ * and third tries would each take as long again). A call that is stopped throws, which a look writes as a failed
+ * try at no known cost.
+ */
+export const askAboutStillsWithin = (timeoutMs: number): LookDeps["ask"] => (prompt, frames) => askOnce(prompt, frames, { timeout: Math.max(1_000, Math.round(timeoutMs)), maxRetries: 0 });
+
+async function askOnce(prompt: string, frames: Parameters<LookDeps["ask"]>[1], options?: { timeout: number; maxRetries: number }): ReturnType<LookDeps["ask"]> {
   const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
-  const res = await anthropic.messages.create({
+  const body = {
     model: LOOK_MODEL, max_tokens: LOOK.maxOutputTokens, system: SYSTEM,
     ...(Object.keys(effortFor(LOOK_MODEL, "low")).length ? { output_config: effortFor(LOOK_MODEL, "low") } : {}),
     messages: [{ role: "user", content: [...images, { type: "text", text: prompt }] }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any);
+  } as any;
+  const res = options ? await anthropic.messages.create(body, options) : await anthropic.messages.create(body);
   const m = res as { model?: string; usage?: { input_tokens?: number; output_tokens?: number } | null; stop_reason?: string; content: { type: string; text?: string }[] };
   return { answer: answerFrom(m.stop_reason, m.content.find((b) => b.type === "text")?.text), model: m.model ?? LOOK_MODEL, usage: m.usage ?? null };
-};
+}
 
 /**
  * What the model said, as JSON, or null: an answer that was cut off, or that is not one JSON object, is no answer

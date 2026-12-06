@@ -1313,8 +1313,9 @@ cost of model-based analysis before paid execution"; "Do not claim to recognize 
 when the available evidence does not support that conclusion."
 
 **State.** Every piece below is written and tested with made-up frames and made-up model answers (and, for
-taking stills, the real ffmpeg on a small file made by the test). **No model has been called, nothing has been
-paid for, and nothing calls these pieces: no route, no job, no study.** The SQL file has not been run anywhere.
+taking stills, the real ffmpeg on a small file made by the test). **No model has been called and nothing has been
+paid for.** One thing can call these pieces: a study, and only on a server where `EDITING_DNA_LOOK` is set to 1,
+which it is on none (see "A study that looks" below). The SQL file has not been run anywhere.
 What a real answer looks like on a real video is not known.
 
 **One store of what was seen** (`supabase/video-observations.sql`, `lib/videoObservations/store.ts`, `keys.ts`).
@@ -1422,12 +1423,45 @@ the caller's limit; claim
 the video (already seen: give that back, nobody pays; someone else has it: stop); take the stills; ask; keep
 what was seen with the frames it rests on, the model and the real cost. The model call itself is
 `askModel.ts`: written, never run. It does not count against the customer's monthly allowance or credits
-("Do not introduce new customer credit charges"); whoever wires a look into a job must put it under that job's
-own spending guard first.
+("Do not introduce new customer credit charges"); the one caller, a study's look, is under the automatic jobs'
+spending guard (below).
 
-**Still to build before any of this is used:** wiring a look into a study (the reader holds a video's file only
-while it reads it, so the stills have to be taken in that pass); the text-change pass; patterns across a
-brand's videos and their answers on the screen (part 14e); one paid look at one real video, on Noah's word, to
+**The reader takes the stills** (`readFile.ts`, `ReadDeps.stills`). SOCIA holds a video's file only while it
+reads it, so that pass is the one moment a still can be taken. A caller may hand the reader a function that,
+given what was just measured and the file's fingerprint, answers with the moments to take stills at; the reader
+takes them last, from the picture it measured, and hands them back on the reading (in memory only: what the
+store keeps of a reading has no place for them). **A read with stills can take no longer than a read without:**
+stills get only what is left of the read's own time limit (`READ_MAX_MS`, 195 seconds, unchanged, and less for a
+caller with tighter limits), the choice of moments is waited for 3 seconds at most, and a read that used its
+time takes none. Not asked, the reader does what it did before.
+
+**A study that looks** (`studyLook.ts`, through `run.ts` and `runJob.ts`). **Off:** it exists only on a server
+where `EDITING_DNA_LOOK` is exactly `1`, and no server has that setting. With it off the product's own run asks
+the reader for no still and has no path to the model call. With it on, and only inside a study (which runs only
+for an account on the editing knowledge list), each video is looked at once, right after its reading is kept,
+with the stills the reader took. What holds a look back, each checked before anything is paid:
+
+- the setting, asked again for every video;
+- the video has no key (no customer or no fingerprint). A video in a study is keyed as that customer's file,
+  so what was seen is shared by that customer's brands and by nobody else;
+- the video was already looked at, is being looked at, or is waiting out a failed try: then no still is even
+  taken. A store that cannot be read is not taken for "never seen";
+- today's ceiling on what automatic jobs may spend on AI is reached, or cannot be read (`lib/jobBudget.ts`,
+  $15 a day across every automatic job unless `JOB_AI_DAILY_CAP_USD` says otherwise);
+- less than 25 seconds of the job's call is left. The model is waited for 60 seconds at most, or what is left
+  of the call less 5 seconds for the writes after it, and is sent once;
+- the look's own estimate is over the most one video may cost (10 cents).
+
+What a look really cost is added to that day's job total and written on the run as money spent on vision. It is
+not counted against the customer's allowance or credits. A look that fails, throws or runs out of time does not
+stop the file being read, its reading being kept, or the run going on; it is written to the server's log. A
+video whose look was held back is not looked at later by the same run (its stills are gone with the read), and a
+later study does not read its file again, so **such a video stays unlooked at until its file is read again.**
+Nothing reads what was seen yet: no pattern, no screen.
+
+**Still to build before any of this is used:** the text-change pass; patterns across a
+brand's videos and their answers on the screen (part 14e); a way to look at a video that was read without a
+look; one paid look at one real video, on Noah's word, to
 see what a real answer is like before anything is built on it.
 
 ## Not built yet

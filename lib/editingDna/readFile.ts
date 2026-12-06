@@ -59,6 +59,8 @@ import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measu
 import { mp4Layout, packetsEnd, probeFrom } from "./probe";
 import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
+import type { TakenFrame } from "@/lib/videoObservations/look";
+import { takeStills } from "@/lib/videoObservations/stills";
 
 export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: 16_000 } as const;
 
@@ -67,7 +69,22 @@ export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_0
  * the list of its packets, the look, the listen and the loudness. What runs between them (writing the file, the fingerprint, the arithmetic
  * on the sound) is not timed and is short.
  */
-export const READ_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIMITS.scanMs + READ_LIMITS.extentMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs;
+const timedMs = (l: Record<"fetchMs" | "extentMs" | "scanMs" | "lookMs" | "listenMs" | "loudMs", number>) => l.fetchMs + l.extentMs + l.scanMs + l.extentMs + l.lookMs + l.listenMs + l.loudMs;
+export const READ_MAX_MS = timedMs(READ_LIMITS);
+
+/**
+ * Stills, where a caller asks for some (ReadDeps.stills): taken last, in whatever is left of the read's own time
+ * (READ_MAX_MS, or less for a caller with tighter limits), so a read with stills can take no longer than a read
+ * without. A read that used its time gets none.
+ */
+export const READ_STILLS = {
+  /** The longest the caller's choice of moments is waited for. */
+  askMs: 3_000,
+} as const;
+export const STILLS_NOTES = {
+  noTime: "The read used all of its time, so no still was taken.",
+  notChosen: "The moments to take stills at could not be chosen in time, so none was taken.",
+} as const;
 
 export const READ_NOTES = {
   noSound: "The file has no sound track.",
@@ -103,6 +120,11 @@ export type FileReading = {
   had: { footage: boolean; audio: boolean };
   /** Measured, never estimated: wall-clock seconds of work and bytes fetched. */
   cost: Cost;
+  /**
+   * Only when the caller asked for stills: how many moments it chose, the stills that could be taken (in memory
+   * only: readingInput leaves them out, and nothing stores them), and why none was tried where none was.
+   */
+  stills?: { asked: number; taken: TakenFrame[]; note?: string };
 };
 
 /** A file that was not read, why, and what the try cost (seconds of work, bytes fetched before it stopped). */
@@ -123,7 +145,23 @@ export type ReadDeps = {
   exec?: (bin: string, args: string[], timeout: number, maxBuffer: number) => Promise<Ran>;
   /** Tighter limits than READ_LIMITS, for a caller with less time or room. */
   limits?: Partial<Record<Exclude<keyof typeof READ_LIMITS, "rate">, number>>;
+  /**
+   * The moments to take a still at, in seconds from the start, chosen from what was just measured (Phase 3, part
+   * 14: lib/editingDna/framePlan.ts chooses them, lib/videoObservations/stills.ts takes them). The file is on this
+   * server only for the length of a read, so this pass is the one moment a still can be taken. Not passed, or an
+   * empty list: no still is taken and the read is what it was. The fingerprint is given so a caller can first see
+   * whether the video was already looked at, and ask for nothing.
+   */
+  stills?: (a: { measurements: Measurements; fingerprint: string }) => number[] | Promise<number[]>;
 };
+
+/** What `p` gives, or null when it throws or takes longer than `ms`. */
+const within = <T>(p: () => T | Promise<T>, ms: number): Promise<T | null> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    const end = (v: T | null) => { clearTimeout(timer); resolve(v); };
+    try { Promise.resolve(p()).then(end, () => end(null)); } catch { end(null); }
+  });
 
 const run = (bin: string, args: string[], timeout: number, maxBuffer: number) =>
   new Promise<Ran>((resolve) => {
@@ -307,15 +345,33 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
 
     const measured = measurementsFrom(raw);
     limitations.push(...measured.limitations, READ_NOTES.noSpeechOrMusic);
+    const fingerprint = fingerprintBytes(bytes);
+
+    // Stills, last, and only for a caller that asks: from the picture that was measured, in what is left of the
+    // read's own time. Nothing about them goes into the measurements or the limitations: a still is not a measurement.
+    let stills: FileReading["stills"];
+    const choose = deps.stills;
+    if (choose) {
+      const left = () => timedMs(L) - (now() - started);
+      const times = left() > 0 ? await within(() => choose({ measurements: measured.measurements, fingerprint }), Math.min(READ_STILLS.askMs, left())) : null;
+      if (!Array.isArray(times)) stills = { asked: 0, taken: [], note: left() > 0 ? STILLS_NOTES.notChosen : STILLS_NOTES.noTime };
+      else {
+        const asked = times.filter((t) => typeof t === "number" && Number.isFinite(t) && t >= 0);
+        if (!asked.length) stills = { asked: 0, taken: [] };
+        else if (left() <= 0) stills = { asked: asked.length, taken: [], note: STILLS_NOTES.noTime };
+        else stills = { asked: asked.length, taken: await takeStills(bin, file, asked, exec, { now, picture, limits: { allMs: left() } }) };
+      }
+    }
     return {
       ok: true,
       data: {
         status: wholeReading(measured.measurements) ? "completed" : "partial",
-        fingerprint: fingerprintBytes(bytes),
+        fingerprint,
         measurements: measured.measurements,
         limitations: Array.from(new Set(limitations)),
         had: { footage: true, audio: heard },
         cost: cost(),
+        ...(stills ? { stills } : {}),
       },
     };
   } catch {

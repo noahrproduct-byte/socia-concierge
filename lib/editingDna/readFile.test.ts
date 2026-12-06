@@ -11,7 +11,9 @@ import ffmpegPath from "ffmpeg-static";
 import { fingerprintBytes } from "./fingerprint";
 import { MEASURE_LIMITS } from "./measure";
 import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
-import { READER_VERSION, READ_LIMITS, READ_NOTES, readVideoFile, readingInput } from "./readFile";
+import { planFrames } from "./framePlan";
+import { READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_NOTES, readVideoFile, readingInput } from "./readFile";
+import { STILL_LIMITS, wholeJpeg } from "@/lib/videoObservations/stills";
 import { dnaVideoInput } from "./types";
 import { measurements } from "./types";
 
@@ -243,6 +245,52 @@ describe("reading a video's file", () => {
       if (!r.ok) expect(r.reason).toBe("not_a_video");
     }
     expect(tempFolders()).toBe(before);
+  }, 60_000);
+
+  /** A JPEG's width and height, read from its frame header. */
+  const jpegSize = (b: Buffer): [number, number] | null => { for (let i = 2; i + 9 < b.length; ) { if (b[i] !== 0xff) return null; const m = b[i + 1]; const len = b.readUInt16BE(i + 2); if (m >= 0xc0 && m <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; i += 2 + len; } return null; };
+
+  withFfmpeg("takes the stills chosen from a real file's own measurements in the same pass, and the file is gone all the same", async () => {
+    const before = tempFolders();
+    let chosen: number[] = [];
+    let told: { fingerprint: string; cutTimes: unknown } | null = null;
+    const r = await readVideoFile(URL_OK, {
+      fetchImpl: serve(made["cut.mp4"]), bin,
+      stills: ({ measurements, fingerprint }) => { told = { fingerprint, cutTimes: measurements.cutTimes }; chosen = planFrames(measurements).frames.map((f) => f.atSec); return chosen; },
+    });
+    if (!r.ok) throw new Error(r.detail);
+    // The choice was made from this file's own cut and fingerprint, and gave moments on both sides of the cut.
+    expect(told).toEqual({ fingerprint: fingerprintBytes(made["cut.mp4"]), cutTimes: [2] });
+    expect(chosen.some((t) => t < 2) && chosen.some((t) => t > 2)).toBe(true);
+    const stills = r.data.stills!;
+    expect(stills.asked).toBe(chosen.length);
+    expect(stills.note).toBeUndefined();
+    expect(stills.taken.map((t) => t.atSec)).toEqual(chosen);
+    const pics = stills.taken.map((t) => ({ atSec: t.atSec, pic: Buffer.from(t.data, "base64") }));
+    for (const { pic } of pics) { expect(wholeJpeg(pic)).toBe(true); expect(jpegSize(pic)).toEqual([720, 1280]); expect(pic.byteLength).toBeLessThan(STILL_LIMITS.maxBytes); }
+    // Red until the cut and blue after it: every still from one side is the same picture, and the two sides differ.
+    const [red, blue] = [pics.filter((x) => x.atSec < 2), pics.filter((x) => x.atSec > 2)];
+    for (const x of red) expect(x.pic.equals(red[0].pic)).toBe(true);
+    for (const x of blue) expect(x.pic.equals(blue[0].pic)).toBe(true);
+    expect(red[0].pic.equals(blue[0].pic)).toBe(false);
+    // The reading itself is the one a read without stills gives, and the stills are not part of what is stored.
+    const plain = await readVideoFile(URL_OK, { fetchImpl: serve(made["cut.mp4"]), bin });
+    if (!plain.ok) throw new Error(plain.detail);
+    expect("stills" in plain.data).toBe(false);
+    expect({ ...r.data, cost: null, stills: null }).toEqual({ ...plain.data, cost: null, stills: null });
+    expect(JSON.stringify(readingInput(r.data, "2026-12-05T10:00:00.000Z"))).not.toContain(stills.taken[0].data.slice(0, 40));
+    expect(tempFolders()).toBe(before);
+  }, 60_000);
+
+  withFfmpeg("stills are of the picture that was measured, not of another picture in the file", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["twopics.mp4"]), bin, stills: () => [0.5, 3] });
+    if (!r.ok) throw new Error(r.detail);
+    // The wide grey picture is the one measured (the file lists it first); the tall red and blue one is not.
+    expect([r.data.measurements.width, r.data.measurements.height]).toEqual([320, 180]);
+    const pics = r.data.stills!.taken.map((t) => Buffer.from(t.data, "base64"));
+    expect(pics).toHaveLength(2);
+    for (const p of pics) { const [w, h] = jpegSize(p)!; expect(w).toBe(720); expect(Math.abs(h - 405)).toBeLessThanOrEqual(1); }
+    expect(pics[0].equals(pics[1])).toBe(true);
   }, 60_000);
 
   it("fetches only from an address it may read, and never follows a redirect", async () => {
@@ -637,6 +685,163 @@ describe("reading a video's file", () => {
         const silent = header("00:00:10.00").split("\n").filter((l) => !/Audio:/.test(l)).join("\n");
         const r = await ok({ open: { err: silent, code: 1 } });
         expect([has(r.measurements, loudKeys), seen.some((a) => a.includes("-af") || a.includes("f32le")), r.limitations.includes(READ_NOTES.noSound), r.measurements.brightness]).toEqual([0, false, true, 0.5]);
+      });
+    });
+    describe("stills, for a caller that asks (Phase 3, part 14)", () => {
+      /** A small whole JPEG: it starts and ends as one does. */
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+      type Choose = NonNullable<NonNullable<Parameters<typeof readVideoFile>[1]>["stills"]>;
+      /**
+       * The stand-in tool with a still for every moment asked (unless told otherwise), a record of every run with
+       * its time limit, and a clock: `after` is where the clock stands once everything is measured, and each still
+       * moves it on by `eachMs`.
+       */
+      const rig = (o: { tool?: Parameters<typeof tool>[0]; still?: (atSec: number) => Step; after?: number; eachMs?: number } = {}) => {
+        const runs: { args: string[]; timeout: number }[] = [];
+        let clock = 0;
+        const inner = tool(o.tool ?? {});
+        const exec: Exec = async (b, args, timeout, max) => {
+          runs.push({ args, timeout });
+          if (args.includes("image2pipe")) {
+            clock += o.eachMs ?? 0;
+            return { out: jpeg, err: "", code: 0, stopped: false, ...(o.still?.(Number(args[args.indexOf("-ss") + 1])) ?? {}) };
+          }
+          const r = await inner(b, args, timeout, max);
+          // The loudness is the last thing measured.
+          if (args.includes("-af") && o.after != null) clock = o.after;
+          return r;
+        };
+        const stillRuns = () => runs.filter((r) => r.args.includes("image2pipe"));
+        return {
+          runs, stillRuns,
+          /** Moves the clock on, as work that takes time would. */
+          pass: (ms: number) => { clock += ms; },
+          read: (stills?: Choose, limits: NonNullable<Parameters<typeof readVideoFile>[1]>["limits"] = {}) =>
+            readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now: () => clock, limits: { listenMaxSec: 20, ...limits }, ...(stills ? { stills } : {}) }),
+        };
+      };
+      const data = async (r: ReturnType<ReturnType<typeof rig>["read"]>) => { const x = await r; if (!x.ok) throw new Error(`${x.reason}: ${x.detail}`); return x.data; };
+
+      it("not asked for: no still is taken and the reading has no place for one", async () => {
+        const q = rig();
+        const r = await data(q.read());
+        expect(q.stillRuns()).toEqual([]);
+        expect("stills" in r).toBe(false);
+        // And asking changes nothing else about the reading.
+        const asked = await data(rig().read(() => [1]));
+        expect({ ...asked, stills: null }).toEqual({ ...r, stills: null });
+      });
+
+      it("the moments are chosen from what was just measured, and the stills are taken last, of the picture measured", async () => {
+        const q = rig();
+        const told: Parameters<Choose>[0][] = [];
+        const r = await data(q.read((a) => { told.push(a); return [0.3, 2.8, 6.3]; }));
+        expect(told).toEqual([{ measurements: r.measurements, fingerprint: fingerprintBytes(mp4) }]);
+        expect(q.stillRuns().map((x) => [x.args[x.args.indexOf("-ss") + 1], x.args[x.args.indexOf("-map") + 1]])).toEqual([["0.30", "0:0"], ["2.80", "0:0"], ["6.30", "0:0"]]);
+        // Every measuring pass has run before the first still.
+        const first = q.runs.findIndex((x) => x.args.includes("image2pipe"));
+        expect(q.runs.slice(first).every((x) => x.args.includes("image2pipe"))).toBe(true);
+        expect(q.runs.slice(0, first).filter((x) => x.args.includes("-af") || x.args.includes("f32le") || x.args.includes("framecrc")).length).toBe(3);
+        expect(r.stills).toEqual({ asked: 3, taken: [0.3, 2.8, 6.3].map((atSec) => ({ atSec, media_type: "image/jpeg", data: jpeg.toString("base64") })) });
+        // Nothing of a still is in what the store keeps, and nothing about stills is said among the limitations.
+        const kept = readingInput(r, "2026-12-05T10:00:00.000Z");
+        expect("stills" in kept).toBe(false);
+        expect(JSON.stringify(kept)).not.toContain(jpeg.toString("base64").slice(0, 40));
+        expect(r.status).toBe("completed");
+      });
+
+      it("a picture that is not the file's first stream: the stills are of that picture", async () => {
+        const q = rig({ tool: { open: { err: header("00:00:10.00").replace("Stream #0:0: Video", "Stream #0:2: Video"), code: 1 } } });
+        await data(q.read(() => [1]));
+        expect(q.stillRuns().map((x) => x.args[x.args.indexOf("-map") + 1])).toEqual(["0:2"]);
+      });
+
+      it("no moment chosen takes none, and what is not a moment is not asked for", async () => {
+        const none = rig();
+        expect((await data(none.read(() => []))).stills).toEqual({ asked: 0, taken: [] });
+        expect(none.stillRuns()).toEqual([]);
+        const junk = rig();
+        expect((await data(junk.read(() => [Number.NaN, -1, Number.POSITIVE_INFINITY, "2", null] as unknown as number[]))).stills).toEqual({ asked: 0, taken: [] });
+        expect(junk.stillRuns()).toEqual([]);
+        const some = rig();
+        const r = await data(some.read(() => [Number.NaN, 1.5, -3] as number[]));
+        expect([r.stills?.asked, r.stills?.taken.map((t) => t.atSec)]).toEqual([1, [1.5]]);
+      });
+
+      it("a choice that throws, fails, is not a list or never comes: no still, said so, and the reading stands", async () => {
+        const never = new Promise<number[]>(() => undefined);
+        const ways: [string, Choose, number | undefined][] = [
+          ["throws", () => { throw new Error("TEST"); }, undefined],
+          ["rejects", async () => { throw new Error("TEST"); }, undefined],
+          ["not a list", (() => ({ times: [1] })) as unknown as Choose, undefined],
+          // Never answers: waited for no longer than what is left of the read's time (30 ms here).
+          ["never answers", () => never, READ_MAX_MS - 30],
+        ];
+        for (const [name, choose, after] of ways) {
+          const q = rig({ after });
+          const began = Date.now();
+          const r = await data(q.read(choose));
+          expect([name, r.stills, r.status], name).toEqual([name, { asked: 0, taken: [], note: STILLS_NOTES.notChosen }, "completed"]);
+          expect(q.stillRuns(), name).toEqual([]);
+          // The wait for a choice that never comes is what was left of the read's time, not the full wait.
+          expect(Date.now() - began, name).toBeLessThan(1_500);
+        }
+        expect(READ_STILLS.askMs).toBe(3_000);
+      });
+
+      it("a choice that itself used up what was left: none is taken, and that is what is said", async () => {
+        const q = rig({ after: READ_MAX_MS - 2_000 });
+        const r = await data(q.read(() => { q.pass(2_000); return [1, 2]; }));
+        expect(r.stills).toEqual({ asked: 2, taken: [], note: STILLS_NOTES.noTime });
+        expect(q.stillRuns()).toEqual([]);
+        // The same when the choice failed as the time ran out: it is the time that is named.
+        const late = rig({ after: READ_MAX_MS - 2_000 });
+        expect((await data(late.read(() => { late.pass(2_000); throw new Error("TEST"); }))).stills).toEqual({ asked: 0, taken: [], note: STILLS_NOTES.noTime });
+      });
+
+      it("a read with stills takes no longer than a read without: stills get only what is left of the read's time", async () => {
+        expect(READ_MAX_MS).toBe(195_000);
+        // Nothing left: the caller is not even asked.
+        for (const after of [READ_MAX_MS, READ_MAX_MS + 5_000]) {
+          const q = rig({ after });
+          let askedFor = 0;
+          const r = await data(q.read(() => { askedFor++; return [1, 2]; }));
+          expect([after, askedFor, r.stills, q.stillRuns().length]).toEqual([after, 0, { asked: 0, taken: [], note: STILLS_NOTES.noTime }, 0]);
+        }
+        // Nine seconds left and four seconds a still: two whole runs, one cut to the second that remains, then none.
+        const tight = rig({ after: READ_MAX_MS - 9_000, eachMs: 4_000 });
+        const r = await data(tight.read(() => [1, 2, 3, 4, 5]));
+        expect(tight.stillRuns().map((x) => x.timeout)).toEqual([4_000, 4_000, 1_000]);
+        expect([r.stills?.asked, r.stills?.taken.length, r.stills?.note]).toEqual([5, 3, undefined]);
+        expect(READ_MAX_MS - 9_000 + tight.stillRuns().reduce((t, x) => t + x.timeout, 0)).toBeLessThanOrEqual(READ_MAX_MS);
+        // All the time in the world: the stills' own limit for all of them together still holds.
+        const roomy = rig({ eachMs: 4_000 });
+        await data(roomy.read(() => Array.from({ length: 12 }, (_, i) => i * 0.7)));
+        expect(roomy.stillRuns().reduce((t, x) => t + x.timeout, 0)).toBe(STILL_LIMITS.allMs);
+        expect(roomy.stillRuns().every((x) => x.timeout <= STILL_LIMITS.eachMs)).toBe(true);
+      });
+
+      it("a caller with tighter limits has that much less time for stills too", async () => {
+        const limits = { scanMs: 10_000, lookMs: 5_000 };
+        const all = READ_MAX_MS - (READ_LIMITS.scanMs - 10_000) - (READ_LIMITS.lookMs - 5_000);
+        const out = rig({ after: all });
+        expect((await data(out.read(() => [1], limits))).stills).toEqual({ asked: 0, taken: [], note: STILLS_NOTES.noTime });
+        const justIn = rig({ after: all - 700 });
+        await data(justIn.read(() => [1], limits));
+        expect(justIn.stillRuns().map((x) => x.timeout)).toEqual([700]);
+      });
+
+      it("a still that could not be taken is left out, and the reading stands", async () => {
+        const q = rig({ still: (at) => (at === 2.8 ? { code: 1, out: Buffer.alloc(0) } : at === 6.3 ? { stopped: true, code: null } : {}) });
+        const r = await data(q.read(() => [0.3, 2.8, 6.3, 9]));
+        expect([r.stills?.asked, r.stills?.taken.map((t) => t.atSec), r.status]).toEqual([4, [0.3, 9], "completed"]);
+      });
+
+      it("a file that was not read is not asked about stills", async () => {
+        const q = rig({ tool: { scan: { code: 1 } } });
+        let askedFor = 0;
+        const r = await q.read(() => { askedFor++; return [1]; });
+        expect([r.ok, askedFor, q.stillRuns().length]).toEqual([false, 0, 0]);
       });
     });
   });

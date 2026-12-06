@@ -34,6 +34,11 @@ export type JobDeps = {
   instagram: (brand: Brand) => Promise<{ media: IgMediaItem[]; collectedAt: string | null } | null>;
   /** Reads one file (./readFile.ts readVideoFile). */
   read: RunDeps["read"];
+  /**
+   * The look at each video's frames (./studyLook.ts), made for one call of the job: `leftMs` is what is left of the
+   * call before its margin. Not passed, or giving nothing: no look, and the job is what it was.
+   */
+  look?: (a: { leftMs: () => number }) => RunDeps["look"] | undefined;
   now?: () => Date;
 };
 
@@ -109,6 +114,8 @@ export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; startWith
   const began = clock().getTime();
   const within = Math.min(JOB.startWithinMs, opts.startWithinMs ?? JOB.startWithinMs);
   const left = () => within - (clock().getTime() - began);
+  // A look is begun only with time left in the whole call (not in the part of it in which files may be begun).
+  const look = deps.look?.({ leftMs: () => JOB.limitMs - JOB.marginMs - (clock().getTime() - began) });
   const out: PickedUp[] = [];
   for (const brand of await waitingRuns(deps.svc, clock(), opts.runs ?? JOB.runs)) {
     if (left() <= 0) break;
@@ -128,7 +135,7 @@ export async function pickUpRuns(deps: JobDeps, opts: { runs?: number; startWith
       // What the switch and the media took is counted: what is left is worked out only now.
       const budgetMs = left();
       if (budgetMs <= 0) { out.push({ brand, outcome: "no_time" }); break; }
-      const slice = await runSlice(ctx, { read: deps.read, fileFor: files, now: clock, budgetMs });
+      const slice = await runSlice(ctx, { read: deps.read, fileFor: files, now: clock, budgetMs, ...(look ? { look } : {}) });
       out.push(!slice.ok ? { brand, outcome: "error", error: slice.error }
         : trouble != null && slice.data.ran ? { brand, outcome: "no_media", slice: slice.data, error: trouble }
         : { brand, outcome: "slice", slice: slice.data, ...(trouble != null ? { error: trouble } : {}) });
