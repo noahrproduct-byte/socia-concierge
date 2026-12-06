@@ -1,5 +1,6 @@
 // A brand's text patterns from the rows as they stand (Phase 3, part 14e).
-// Server only. Nothing calls this yet: no route, no screen.
+// Server only. Read by ./seenFindingsLoad.ts, for the My editing style screen
+// and for an answer to what was seen.
 //
 // The brand's videos are read as that brand's (lib/editingDna/store.ts). What
 // was seen in each is read from the store of what was seen

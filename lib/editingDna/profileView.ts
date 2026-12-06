@@ -26,11 +26,12 @@
 
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
-import { DECISION_SOURCE, answerTo, answers, besideMeasured, collidesWith, type PatternAnswer } from "./answers";
+import { DECISION_SOURCE, answerTo, answers, besideMeasured, besideSeen, collidesWith, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
 import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
 import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
-import type { ObservedPattern } from "./patterns";
+import { PATTERN_NOTES, type ObservedPattern } from "./patterns";
+import type { SeenFinding, SeenFindings } from "./seenFindings";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
 import type { KeptChoice, SetAsideMark } from "./store";
@@ -149,6 +150,24 @@ export type PatternView = ObservedPattern & {
    */
   level: FindingLevel;
 };
+/**
+ * One finding from what a look at the brand's own videos saw (./seenFindings.ts), as a person is shown it: its
+ * parts with their own counts, the customer's answer to it, and what stands in the way of one.
+ */
+export type SeenView = SeenFinding & {
+  /** The customer's answer for the whole brand, and whether it is about the value the finding has now (./answers.ts). */
+  answer: PatternAnswer | null;
+  /**
+   * A preference of the customer's own at the same place that is not an answer to this finding, where a yes or a no
+   * would be refused for it (./decisions.ts, by the same test). The screen says so and does not offer that answer.
+   * There is no three-way choice here: that choice is about two numbers.
+   */
+  own: { name: string; blocksYes: boolean; blocksNo: boolean; standing: "stated" | "rejected"; agrees: boolean } | null;
+  /** The names of the brand's stored preferences that speak about the same thing in the editor's own terms (./answers.ts besideSeen). */
+  beside: string[];
+  /** How far SOCIA's editor would carry it out if the customer said it is their style (./supportLevel.ts). */
+  level: FindingLevel;
+};
 export type KindView = { kind: string; videos: number; byCustomer: number; bySocia: number; differs: string[]; patterns: PatternView[]; notes: string[] };
 
 export type PreferenceView = {
@@ -222,6 +241,11 @@ export type ProfileView = {
    */
   counts: { own: number; references: number; read: number; excluded: number; counted: number };
   patterns: { all: PatternView[]; kinds: KindView[]; notes: string[] };
+  /**
+   * What a look at the brand's own videos saw (./seenFindings.ts). Null when no video that counts has been looked
+   * at: then there is nothing to show, and nothing is shown.
+   */
+  seen: { findings: SeenView[]; notes: string[]; looked: { text: number; visual: number } } | null;
   preferences: PreferenceView[];
   /**
    * For each measured thing (how the picture measures, how loud the sound is): the names of the brand's standing
@@ -233,6 +257,26 @@ export type ProfileView = {
 
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
+
+/** A seen finding as a person is shown it. `preferences`: the brand's standing ones. */
+function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean): SeenView {
+  let own: SeenView["own"] = null;
+  if (f.usual && f.value) {
+    const others = preferences.filter((x) => !answers(x, f.path));
+    const inWay = others.filter((x) => collidesWith({ kind: "explicit", value: f.value! }, [x]));
+    const agreeing = (x: Preference) => x.kind === "explicit" && Boolean(collidesWith({ kind: "rejected", value: f.value! }, [x]));
+    const no = collidesWith({ kind: "rejected", value: f.value }, others);
+    const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
+    if (theirs) own = { name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no), standing: theirs.kind === "rejected" ? "rejected" : "stated", agrees: agreeing(theirs) };
+  }
+  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed) };
+}
+
+/**
+ * Said among "what SOCIA does not know yet" in place of ./patterns.ts PATTERN_NOTES.onlyPace once something a look
+ * saw is shown: that note says typography and captions have no pattern, which is then no longer so.
+ */
+export const MEASURED_ONLY = "Patterns measured from each file are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Transitions, music, hooks and structure have none yet.";
 
 /** What of the customer's own would refuse an answer to this pattern, by decidePattern's own test. */
 function ownAt(p: ObservedPattern, preferences: Preference[]): PatternView["own"] {
@@ -332,7 +376,7 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = []): ProfileView {
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null): ProfileView {
   const found = patternsByKind(videos);
   const confirmed = Boolean(profile?.confirmedAt);
   const active = preferences.filter((p) => p.status === "active");
@@ -355,6 +399,8 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
     };
   };
   const beside = Object.fromEntries(Object.keys(MEASURED_LEAVES).map((path) => [path, besideMeasured(path, standing).map((x) => x.name)] as const).filter(([, names]) => names.length));
+  // What a look saw is shown only where a video that counts has been looked at; with none, nothing is said about it.
+  const looked = seen && (seen.looked.text > 0 || seen.looked.visual > 0) ? seen : null;
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
@@ -373,8 +419,9 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       all: found.all.patterns.map((p) => withSupport(p, standing, kept, confirmed)),
       // A kind's own pattern cannot be answered yet (./decisions.ts), so it carries no answer.
       kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: k.notes })),
-      notes: [...found.all.notes, ...found.notes],
+      notes: [...found.all.notes, ...found.notes].map((n) => (looked?.findings.length && n === PATTERN_NOTES.onlyPace ? MEASURED_ONLY : n)),
     },
+    seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed)), notes: looked.notes, looked: looked.looked } : null,
     preferences: active.map(shown),
     beside,
   };

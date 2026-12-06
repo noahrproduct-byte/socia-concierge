@@ -1,7 +1,6 @@
 // What the composition, editing techniques and colour of a brand's own videos
 // have in common, with the evidence for it (Phase 3, workstream B, item B1).
-// Pure: nothing is read or stored here, no model is called, and nothing calls
-// this yet.
+// Pure: nothing is read or stored here and no model is called.
 //
 // The evidence is what a model said it saw in still frames of each video
 // (lib/videoObservations/visual.ts): for composition and editing techniques,
@@ -53,9 +52,10 @@
 // What this cannot say: anything about cuts, transitions, speed or movement
 // (stills show none of them, and no look keeps them); anything about a video
 // that was not looked at; that something is absent from a video (the frames are
-// a sample). No pattern here suggests a preference or reaches a cut. The
-// thresholds are SOCIA's own and are stated; none was tuned on a real account,
-// and no real answer from a model has been seen yet.
+// a sample). No pattern here reaches a cut; what a customer can answer is made
+// from these patterns in ./seenFindings.ts. The thresholds are SOCIA's own and
+// are stated; none was tuned on a real account, and no real answer from a
+// model has been seen yet.
 
 import { z } from "zod";
 import {
@@ -163,7 +163,7 @@ export const VISUAL_NOTES = {
   framesUnsure: (k: VisualKind, n: number) => `${nVideos(n)} had fewer than ${min} frames whose ${kindWord(k)} the model did not mark as unsure, so ${n === 1 ? "it was" : "they were"} not counted for ${them(k)}.`,
   colorUnsure: (n: number) => `The model marked as unsure what it saw of the colour of ${nVideos(n)}, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
   colorChanges: (n: number) => `By the model's reading the colour of ${nVideos(n)} changes from part to part, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
-  basis: `These counts come from what a model said it saw in still frames of each video. For composition, and for the layout, background and effect among the editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here suggests a preference or changes a cut. A graphic is counted as seen in a video when any of those frames shows it; where none does, it was not seen in the frames looked at, which is not the same as not being in the video.`,
+  basis: `These counts come from what a model said it saw in still frames of each video. For composition, and for the layout, background and effect among the editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here changes a cut. A graphic is counted as seen in a video when any of those frames shows it; where none does, it was not seen in the frames looked at, which is not the same as not being in the video.`,
 } as const;
 
 export type VisualPattern = {
@@ -175,7 +175,7 @@ export type VisualPattern = {
   property: string;
   /** In words: "Composition: the framing". */
   what: string;
-  /** Observed, and not confirmed by anyone: it reaches no cut and suggests no preference. */
+  /** Observed, and not confirmed by anyone: it reaches no cut. */
   status: "observed";
   /** At least three in five of the videos counted share it. */
   usual: boolean;

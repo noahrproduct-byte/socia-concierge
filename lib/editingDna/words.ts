@@ -84,7 +84,53 @@ const LEAF_WORDS: Record<string, string> = {
   "typography.font": "font", "typography.background": "text background", "typography.outline": "text outline", "typography.shadow": "text shadow",
   "captions.style": "caption style", "captions.placement": "caption position", "captions.highlight": "key word highlight", "captions.background": "caption background",
   "pacing.rhythm": "rhythm", "audio.musicVolume": "music level", "transitions.preferred": "transitions used", "transitions.frequency": "how often transitions are used",
+  // What a look at the brand's own videos saw (lib/editingKnowledge/style.ts SEEN_LEAVES).
+  "captions.seen": "captions as seen", "typography.headlineSeen": "headlines as seen", "typography.supportingSeen": "supporting text as seen", "typography.labelSeen": "labels as seen",
+  "typography.callToActionSeen": "calls to action as seen", "typography.endCardSeen": "end cards as seen", "composition.seen": "framing as seen", "composition.treatmentSeen": "editing techniques as seen", "color.seen": "colour as seen",
 };
+/**
+ * How each part of what was seen is named when a kept value is said in words: "weight bold, colour #FFFFFF,
+ * position lower middle". The look's own words are kept; only the part's name is put in plain words.
+ */
+const SEEN_PART_WORDS: Record<string, string> = {
+  category: "kind of typeface", width: "width", name: "typeface", weight: "weight", size: "size", letterCase: "letter case", color: "colour", align: "alignment",
+  position: "position", lineSpacing: "line spacing", shadow: "shadow", outline: "outline", outlineColor: "outline colour", background: "background",
+  backgroundColor: "background colour", highlight: "key words stand out by", highlightColor: "highlight colour", grouping: "text on screen at once",
+  framing: "framing", subject: "mainly of", angle: "camera angle", subjectPlace: "subject sits", people: "people in frame", layout: "layout", effect: "effect over the picture",
+  graphics: "graphics seen", temperature: "colour temperature", saturation: "strength of colour", contrast: "contrast", brightness: "brightness", grade: "colour grade", mainColor: "main colour",
+};
+const SEEN_PATHS: ReadonlySet<string> = new Set(["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
+const seenValue = (v: unknown): string => (typeof v === "string" ? (/^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : v === "center" ? "centre" : split(v)) : Array.isArray(v) ? v.map(seenValue).join(" and ") : String(v));
+/** A kept value of what was seen, part by part. A part inside the typeface (its kind, width, name) is said like any other. */
+function seenWords(v: Record<string, unknown>): string {
+  return Object.entries(v).flatMap(([k, x]) => (isObj(x) ? Object.entries(x) : [[k, x] as const])).filter(([, x]) => x !== undefined).map(([k, x]) => `${SEEN_PART_WORDS[k] ?? split(k)} ${seenValue(x)}`).join(", ");
+}
+
+/**
+ * What stands above the findings from a look: how many videos were looked at, what a part's count means, and that
+ * an answer changes no video today. `looked`: the brand's own counted videos that were looked at, for the text on
+ * screen and for the picture (the two can differ: a look may have kept one and not the other).
+ */
+export function seenLead(looked: { text: number; visual: number }): string {
+  const n = (k: number) => `${k} ${k === 1 ? "video" : "videos"}`;
+  const of = looked.text === looked.visual ? `still frames of ${n(looked.text)} of this brand's own`
+    : `still frames of this brand's own videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
+  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it have it, and a part is in your answer only where at least three in five do. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.`;
+}
+
+/**
+ * Said under a finding about what was seen, and on the row of an answer to one, when the brand also holds a
+ * preference about the same thing in the editor's own terms (lib/editingKnowledge/style.ts SEEN_LEAVES). SOCIA does
+ * not compare the two. `answered`: the person has already said the finding is their style.
+ */
+export function besideSeenWords(names: string[], answered = false, blockedYes = false): string {
+  if (!names.length || (blockedYes && !answered)) return "";
+  const quoted = names.map((n) => `"${n}"`);
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+  const one = names.length === 1;
+  const said = `This brand also has ${one ? "a preference" : "preferences"} about this in the editor's own settings: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
+  return answered ? `${said} ${one ? "Both" : "All"} are kept as they are.` : `${said} If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
+}
 /** A style path's short name in words, lower case: "text background" for "typography.background". */
 export const leafName = (path: string): string => LEAF_WORDS[path] ?? split(path.split(".")[1] ?? path);
 /** "avgShotSec" → "avg shot sec": the field's own name, split into words. */
@@ -331,6 +377,7 @@ const NESTED_NAMES: Record<string, string> = { avgShotSec: "average shot length"
 
 /** The values with a name of their own in the editor are said by that name. */
 function known(path: string, v: unknown): string | null {
+  if (SEEN_PATHS.has(path) && isObj(v)) return seenWords(v);
   if (path === "typography.font" && isObj(v)) {
     const label = fontLabel(v.supportedFontId);
     const family = typeof v.family === "string" ? v.family : null;

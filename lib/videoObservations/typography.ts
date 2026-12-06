@@ -47,11 +47,12 @@
 
 import { z } from "zod";
 import { matchFont, type FontCategory, type FontMatch, type LearnedFace } from "@/lib/studioClips/fontMatch";
+import { ALIGNS, FONT_CATEGORIES as CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, TEXT_ROLES, WEIGHTS, type TextRole } from "./vocab";
 
 export const TYPOGRAPHY_VERSION = 1;
-export const TEXT_ROLES = ["caption", "headline", "supporting", "label", "call_to_action", "end_card"] as const;
-export type TextRole = (typeof TEXT_ROLES)[number];
-export const FONT_CATEGORIES = ["sans", "serif", "slab", "script", "mono", "display", "condensed", "rounded"] as const satisfies readonly FontCategory[];
+// The words themselves live in ./vocab.ts, so the style schema can hold what was seen in the same words.
+export { TEXT_ROLES, type TextRole };
+export const FONT_CATEGORIES = CATEGORIES satisfies readonly FontCategory[];
 
 const NO = "cannot_tell";
 const tell = <T extends z.ZodTypeAny>(t: T) => z.union([t, z.literal(NO)]);
@@ -63,7 +64,7 @@ export const textElement = z.object({
   frames: z.array(z.number().int().min(0).max(999)).min(1).max(60),
   font: z.object({
     category: tell(z.enum(FONT_CATEGORIES)),
-    width: tell(z.enum(["condensed", "normal", "wide"])),
+    width: tell(z.enum(FONT_WIDTHS)),
     /**
      * A typeface's name, only where the model is sure of it; null otherwise. Kept only from an element the model
      * marked as high confidence, and only when it names one of the editor's fonts, in the editor's own spelling
@@ -71,24 +72,24 @@ export const textElement = z.object({
      */
     name: z.string().trim().min(2).max(60).nullable(),
   }).strict(),
-  weight: tell(z.enum(["thin", "light", "regular", "medium", "bold", "heavy"])),
+  weight: tell(z.enum(WEIGHTS)),
   /** Against the frame: small is fine print, very_large fills much of the width. */
-  size: tell(z.enum(["small", "medium", "large", "very_large"])),
-  letterCase: tell(z.enum(["upper", "lower", "mixed"])),
+  size: tell(z.enum(SIZES)),
+  letterCase: tell(z.enum(LETTER_CASES)),
   color: tell(hex),
-  align: tell(z.enum(["left", "center", "right"])),
-  position: tell(z.enum(["top", "upper_middle", "middle", "lower_middle", "bottom"])),
-  lineSpacing: tell(z.enum(["tight", "normal", "loose"])),
-  shadow: tell(z.enum(["none", "soft", "hard"])),
-  outline: tell(z.enum(["none", "thin", "thick"])),
+  align: tell(z.enum(ALIGNS)),
+  position: tell(z.enum(POSITIONS)),
+  lineSpacing: tell(z.enum(LINE_SPACINGS)),
+  shadow: tell(z.enum(SHADOWS)),
+  outline: tell(z.enum(OUTLINES)),
   outlineColor: tell(hex),
-  background: tell(z.enum(["none", "box", "pill", "band", "per_line"])),
+  background: tell(z.enum(TEXT_BACKGROUNDS)),
   backgroundColor: tell(hex),
   /** How some words are made to stand out from the rest of the same line. */
-  highlight: tell(z.enum(["none", "color", "background", "weight", "size"])),
+  highlight: tell(z.enum(HIGHLIGHTS)),
   highlightColor: tell(hex),
   /** For captions: how many words are on screen together. */
-  grouping: tell(z.enum(["one_word", "two_or_three_words", "one_line", "two_lines", "more"])),
+  grouping: tell(z.enum(GROUPINGS)),
   /** How it comes on. Asked for the shape's sake and never kept in this version: always "cannot_tell" (`typographyFrom`). */
   animation: tell(z.enum(["none", "pop", "fade", "slide", "typewriter", "word_by_word", "other"])),
   confidence: z.enum(["low", "medium", "high"]),

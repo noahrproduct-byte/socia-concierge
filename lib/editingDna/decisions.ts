@@ -31,7 +31,10 @@ import type { StyleCategory, StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
-import { patternsOf, type ObservedPattern } from "./patterns";
+import { patternsOf } from "./patterns";
+import { isSeenPath } from "./seenFindings";
+import { brandSeenFindings } from "./seenFindingsLoad";
+import type { createServiceClient } from "@/lib/supabase/service";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { marksInForce } from "./staging";
 import { clearKept, clearKeptFor, listSetAside, listVideos, markReplaced, putBackPreference, recordKept, releaseDecisionLock, repointReplaced, setAsidePreference, takeDecisionLock, type SetAsideMark } from "./store";
@@ -42,6 +45,8 @@ export const DECISION_NOTES = {
   noPattern: "There is no pattern for that in this brand's videos right now.",
   noUsual: "This brand's videos do not agree on that, so there is nothing to confirm or reject.",
   oneProject: "This preference belongs to one project and is changed there.",
+  /** What was seen in the brand's videos is kept where no browser session can read it; without the server's own reader there is nothing to answer from. */
+  seenNotRead: "SOCIA couldn't read what was seen in this brand's videos just now, so nothing was changed.",
   nothingToChange: "Say what to change: the name, the value, or both.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
@@ -85,10 +90,22 @@ export const CONFLICT_NOTES = {
   none: "Nothing of your own stands in the way of this any more. Load the page again.",
   moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
   foundMoved: "What SOCIA found here has changed since this was shown. Load the page again and choose again.",
+  /** The three-way choice is about two numbers a person was shown. What was seen has none, so it is answered with yes or no only. */
+  seenNoChoice: "This is answered with yes or no. Remove your own preference about it first if you want to answer it.",
 } as const;
 export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
 export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Style";
 const EVIDENCE_SOURCE = "Personal Editing DNA: the brand's own videos";
+/** Where an answer about what was SEEN says its evidence came from: a model's reading of still frames, which is not a measurement. */
+export const SEEN_EVIDENCE_SOURCE = "Personal Editing DNA: a look at still frames of the brand's own videos";
+
+type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
+/**
+ * What a decision needs of a finding, whichever kind it is: one SOCIA measured from the files (./patterns.ts) or one
+ * from what a look saw (./seenFindings.ts). `count`: how many videos stood behind it. `basis`: what kind of evidence
+ * it is, kept with the answer.
+ */
+type Finding = { path: string; what: string; says: string; value: StyleSpec; count: number; basis: "measured" | "seen" };
 export const SETTLED = "Replaced by a newer answer in My Editing Style";
 
 const fail = <T>(code: "invalid" | "not_found", error: string): StoreResult<T> => ({ ok: false, code, error });
@@ -130,33 +147,48 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  * touched: where the new answer would contradict or repeat one, it is refused
  * and the customer is told which.
  */
-/** What SOCIA finds for one style path right now, worked out from the rows as they stand, where it can be answered. */
-async function findingAt(ctx: BrandCtx, path: string): Promise<StoreResult<ObservedPattern & { value: StyleSpec }>> {
+/**
+ * What SOCIA finds for one style path right now, worked out from the rows as they stand, where it can be answered.
+ * A place that holds what was seen (lib/editingKnowledge/style.ts SEEN_LEAVES) is answered from the looks on record,
+ * read with the server's own reader (`svc`); every other path from what the files measure.
+ */
+async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null): Promise<StoreResult<Finding>> {
+  if (isSeenPath(path)) {
+    if (!svc) return { ok: false, code: "db", error: DECISION_NOTES.seenNotRead };
+    const seen = await brandSeenFindings(ctx, svc);
+    if (!seen.ok) return seen;
+    const f = seen.data.findings.find((x) => x.path === path);
+    if (!f) return fail("not_found", DECISION_NOTES.noPattern);
+    if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.noUsual);
+    return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen" } };
+  }
   const rows = await listVideos(ctx);
   if (!rows.ok) return rows;
   const pattern = patternsOf(rows.data).patterns.find((p) => p.path === path);
   if (!pattern) return fail("not_found", DECISION_NOTES.noPattern);
   if (!pattern.usual || !pattern.value) return fail("invalid", DECISION_NOTES.noUsual);
-  return { ok: true, data: { ...pattern, value: pattern.value } };
+  return { ok: true, data: { path, what: pattern.what, says: pattern.says, value: pattern.value, count: pattern.of, basis: "measured" } };
 }
 /** The preference an answer to a finding makes: its value and count are the finding's own, never the request's. */
-function answerOf(pattern: ObservedPattern & { value: StyleSpec }, answer: "confirm" | "reject", now: Date) {
+function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
   const at = now.toISOString();
+  const seen = pattern.basis === "seen";
   return {
     name: sentence(pattern.what).slice(0, 120),
     value: pattern.value,
     kind: answer === "confirm" ? ("explicit" as const) : ("rejected" as const),
     confidence: "confirmed" as const,
     source: answer === "confirm" ? DECISION_SOURCE.confirmed : DECISION_SOURCE.rejected,
-    evidence: [{ kind: "measured" as const, source: EVIDENCE_SOURCE, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at }],
-    observations: pattern.of,
+    // What a look saw is a model's reading of stills, so it is never kept as a measurement.
+    evidence: [{ kind: seen ? ("inferred" as const) : ("measured" as const), source: seen ? SEEN_EVIDENCE_SOURCE : EVIDENCE_SOURCE, note: `${pattern.says} That was the count when this was ${answer === "confirm" ? "confirmed" : "rejected"}.`.slice(0, 500), observedAt: at }],
+    observations: pattern.count,
     confirmedAt: at,
   };
 }
 
-async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> {
+async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
-  const found = await findingAt(ctx, path);
+  const found = await findingAt(ctx, path, svc);
   if (!found.ok) return found;
   const pattern = found.data;
   const category = path.split(".")[0] as StyleCategory;
@@ -501,6 +533,9 @@ export type Shown = { found: { min: number; max: number } | null; version: numbe
  * (A caller that passes no `shown` is not passing on anybody's approval of something shown; the route always does.)
  */
 async function conflictAt(ctx: BrandCtx, path: string, preferenceId: string, shown?: Shown) {
+  // The choice is an approval of two numbers that were shown (`shown.found`). What was seen has no numbers to hold an
+  // approval to, so none of the three choices is taken for it.
+  if (isSeenPath(path)) return fail<never>("invalid", CONFLICT_NOTES.seenNoChoice);
   const found = await findingAt(ctx, path);
   if (!found.ok) return found;
   const stand = await standingPreferences(ctx);
@@ -599,7 +634,8 @@ async function oneAtATime<T>(ctx: BrandCtx, decide: () => Promise<StoreResult<T>
 }
 
 /** The customer confirms or rejects what SOCIA found for one style path (decidePatternHeld). */
-export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now));
+/** `svc`: the server's own reader, needed only to answer what was seen in the brand's videos (./seenFindingsLoad.ts). */
+export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now, svc));
 /** The customer adds a preference of their own for the whole brand (addPreferenceHeld). */
 export const addPreference = (ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => addPreferenceHeld(ctx, input, now));
 /** The customer changes a preference's name or value (changePreferenceHeld). */

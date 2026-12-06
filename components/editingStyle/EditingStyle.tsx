@@ -14,9 +14,9 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { ExternalLink, Star } from "lucide-react";
 import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
-import type { KindView, PatternView, PreferenceView, ProfileView, VideoView } from "@/lib/editingDna/profileView";
+import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideWords, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenLead, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -222,6 +222,59 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
           <dd><VideoLinks ids={p.differing} videos={videos} /></dd>
           <dt>In the editor today</dt>
           <dd>{p.effect || supportWords(p.support, "pattern")}</dd>
+        </dl>
+      </details>
+    </li>
+  );
+}
+
+/**
+ * One thing a look at the brand's own videos saw (lib/editingDna/seenFindings.ts): its parts, each with its own
+ * count, and one answer for the parts that have a usual value. Every number and sentence is the view's own.
+ */
+function SeenRow({ f, videos, rules, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice: Notice; onAnswer: (path: string, answer: "confirm" | "reject") => void }) {
+  const stated = Boolean(f.answer?.matches) && f.answer?.standing === "stated";
+  const rejected = Boolean(f.answer?.matches) && f.answer?.standing === "rejected";
+  const earlier = f.answer && !f.answer.matches ? f.answer.standing : null;
+  const kept = f.parts.filter((p) => p.kept);
+  const rest = f.parts.filter((p) => !p.kept);
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const beside = besideSeenWords(f.beside, stated, Boolean(f.own?.blocksYes));
+  return (
+    <li className="es-item">
+      <div className="es-item-head">
+        <h3>{f.what}</h3>
+        {f.usual && <span className="es-item-meta"><StatusPill tone={f.confidence === "high" ? "positive" : f.confidence === "medium" ? "neutral" : "outline"}>{CONFIDENCE_WORDS[f.confidence]}</StatusPill></span>}
+      </div>
+      {kept.length > 0 ? (
+        <dl className="es-facts es-facts--open">
+          {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
+        </dl>
+      ) : <p className="es-says">{f.says}</p>}
+      {f.usual && !stated && !f.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>}
+      {f.usual && beside && <p className="es-note">{beside}</p>}
+      {f.usual && (
+        <div className="es-answer">
+          {stated && <span className="es-answered">You said this is your style.</span>}
+          {rejected && <span className="es-answered">You said this is not your style.</span>}
+          {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when what was seen was different. That answer is in your preferences; answering now replaces it.</span>}
+          {f.own && ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
+          {!stated && !f.own?.blocksYes && <Button size="sm" busy={busy === `confirm:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
+          {!rejected && !f.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
+        </div>
+      )}
+      <Note notice={notice} at={`pattern:${f.path}`} />
+      <details className="es-why">
+        <summary>Why SOCIA says this</summary>
+        <dl className="es-facts">
+          {f.usual && (<><dt>How consistent</dt><dd>{rules[f.confidence]} Where the parts differ, this is the least consistent of them.</dd></>)}
+          {kept.map((p) => (
+            <div key={p.property}>
+              <dt>{cap(p.label)}</dt>
+              <dd>{p.says}{p.recent ? ` ${p.recent.seen} of the newest ${p.recent.of} agree.` : ""} Videos that agree: <VideoLinks ids={p.agreeing} videos={videos} /> Videos that differ: <VideoLinks ids={p.differing} videos={videos} /></dd>
+            </div>
+          ))}
+          {rest.length > 0 && (<><dt>Not part of your answer</dt><dd>{rest.map((p) => p.says).join(" ")}</dd></>)}
         </dl>
       </details>
     </li>
@@ -580,14 +633,14 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
 
       <Tabs defaultValue="found">
         <TabList>
-          <Tab value="found" count={view.patterns.all.filter((p) => p.usual).length}>What SOCIA found</Tab>
+          <Tab value="found" count={view.patterns.all.filter((p) => p.usual).length + (view.seen?.findings.filter((f) => f.usual).length ?? 0)}>What SOCIA found</Tab>
           <Tab value="preferences" count={view.preferences.length}>Your preferences</Tab>
           <Tab value="videos" count={view.videos.length}>Videos</Tab>
         </TabList>
 
         <TabPanel value="found" className="es-panel">
           {view.patterns.all.length === 0 ? (
-            <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
+            !view.seen?.findings.length && <Empty>{view.patterns.notes[0] ?? "Nothing has been found yet."}</Empty>
           ) : (
             <>
               <p className="es-lead">Measured in {count(view.counts.counted, "video")} of this brand&apos;s own. A usual value is stated only where at least three in five of the measured videos agree. Nothing here is used until you say it is your style and your editing style is confirmed. Each one says what the editor does with it today under &quot;Why SOCIA says this&quot;.</p>
@@ -611,6 +664,23 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
                 />)}
               </ul>
             </>
+          )}
+          {view.seen && (
+            <section className="es-section">
+              <h2 className="es-h2">Seen in this brand&apos;s videos</h2>
+              <p className="es-lead">{seenLead(view.seen.looked)}</p>
+              {view.seen.findings.length > 0 && (
+                <ul className="es-list">
+                  {view.seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} rules={rules} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
+                </ul>
+              )}
+              {view.seen.notes.length > 0 && (
+                <details className="es-why">
+                  <summary>What these counts rest on, and what could not be counted</summary>
+                  <ul className="es-notes">{view.seen.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+                </details>
+              )}
+            </section>
           )}
           {view.patterns.kinds.length > 0 && (
             <section className="es-section">

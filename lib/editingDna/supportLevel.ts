@@ -127,7 +127,9 @@ export function findingLevel(path: string, confirmed = false): FindingLevel {
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
   // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
-  return { ...stated, says: `${confirmed ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
+  // At level "saved" nothing changes on a cut before or after the editing style is confirmed, so the "if" does not
+  // wait for a confirmation either.
+  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
 }
 
 /**

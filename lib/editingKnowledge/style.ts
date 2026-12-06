@@ -33,6 +33,18 @@
 //     typography.slot and the call to action's is cta.placement, and there is
 //     no second place for either. Captions keep their own section.
 //   - Pacing by part of the video (above), beside the whole-video values.
+//   - What was SEEN in the brand's own videos, kept in the words it was seen
+//     in (Phase 3, workstreams B and C). A look at a video's frames says
+//     "bold", "large", "lower middle", "close up", "a warm film look": words,
+//     not the editor's numbers and settings. Nine places hold what a customer
+//     confirms of that, one for each kind of text and one each for framing,
+//     treatment and colour (SEEN_LEAVES below). Noah, 2026-12-05: "SOCIA's
+//     knowledge system must not be limited by the current capabilities of its
+//     video editor... Preserve these preferences so future editing engine
+//     improvements can use them without requiring customers to rebuild their
+//     profiles." No rule sets a cut from one of them and none is given to the
+//     editing model as a value yet: the capability map says so
+//     (look_as_seen), and a customer is told "saved, not yet used".
 // A video's structure stays the sentence in storytelling.structure. An ordered
 // list of beats would be a second place for the same fact, and nothing decides
 // between two places that hold one fact.
@@ -40,6 +52,8 @@
 import { z } from "zod";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 import { TRANSITIONS } from "@/lib/studioClips/types";
+import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
+import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, GRAPHICS, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import type { HookStyle } from "@/lib/studio";
 
 export const FORMATS = ["talking_head", "cinematic", "educational", "product_demo", "restaurant", "behind_the_scenes", "pov", "ugc", "documentary", "promotional"] as const;
@@ -127,6 +141,60 @@ export type TextPurpose = (typeof TEXT_PURPOSES)[number];
 export const textLook = z.object(lookShape).strict().refine(says, "A look says at least one thing.");
 export type TextLook = z.infer<typeof textLook>;
 
+/**
+ * One kind of text as a look at the brand's own videos saw it, in the look's own words
+ * (lib/videoObservations/vocab.ts). Every part is optional and it says at least one thing. A colour that belongs to
+ * something (an outline's, a background's, a highlight's) is a part of its own, as the look gives it. A typeface's
+ * name is a name and nothing more: what the editor can do with it is worked out where it is used, never here.
+ */
+const seenTextShape = {
+  font: z.object({ category: z.enum(FONT_CATEGORIES).optional(), width: z.enum(FONT_WIDTHS).optional(), name: z.string().trim().min(2).max(60).optional() }).strict().refine(says, "A typeface says at least one thing.").optional(),
+  weight: z.enum(WEIGHTS).optional(),
+  size: z.enum(SIZES).optional(),
+  letterCase: z.enum(LETTER_CASES).optional(),
+  color: hex.optional(),
+  align: z.enum(ALIGNS).optional(),
+  position: z.enum(POSITIONS).optional(),
+  lineSpacing: z.enum(LINE_SPACINGS).optional(),
+  shadow: z.enum(SHADOWS).optional(),
+  outline: z.enum(OUTLINES).optional(),
+  outlineColor: hex.optional(),
+  background: z.enum(TEXT_BACKGROUNDS).optional(),
+  backgroundColor: hex.optional(),
+  highlight: z.enum(HIGHLIGHTS).optional(),
+  highlightColor: hex.optional(),
+};
+const AS_SEEN = "What was seen says at least one thing.";
+export const textAsSeen = z.object(seenTextShape).strict().refine(says, AS_SEEN);
+/** Captions also say how many words are on screen together. */
+export const captionsAsSeen = z.object({ ...seenTextShape, grouping: z.enum(GROUPINGS).optional() }).strict().refine(says, AS_SEEN);
+export type TextAsSeen = z.infer<typeof captionsAsSeen>;
+
+/** How the picture is framed, as a look saw it (lib/videoObservations/visual.ts composition). */
+export const framingAsSeen = z.object({
+  framing: z.enum(FRAMINGS).optional(),
+  subject: z.enum(SUBJECTS).optional(),
+  angle: z.enum(ANGLES).optional(),
+  subjectPlace: z.enum(PLACES).optional(),
+  people: z.enum(PEOPLE).optional(),
+}).strict().refine(says, AS_SEEN);
+/** What was done to the picture in the edit, as a look saw it (visual.ts techniques). `graphics`: the ones seen; a graphic that was not seen is not listed, which is not a wish to leave it out. */
+export const treatmentAsSeen = z.object({
+  layout: z.enum(LAYOUTS).optional(),
+  background: z.enum(BACKGROUNDS).optional(),
+  effect: z.enum(EFFECTS).optional(),
+  graphics: z.array(z.enum(GRAPHICS)).min(1).max(GRAPHICS.length).refine((g) => new Set(g).size === g.length, "Each graphic once.").optional(),
+}).strict().refine(says, AS_SEEN);
+/** The picture's colour in words, as a look saw it (visual.ts colour). The measured ranges (pictureBrightness and the rest) are numbers from the file; these are a model's words about frames. */
+export const colorAsSeen = z.object({
+  temperature: z.enum(TEMPERATURES).optional(),
+  saturation: z.enum(STRENGTHS).optional(),
+  contrast: z.enum(CONTRASTS).optional(),
+  brightness: z.enum(LIGHTS).optional(),
+  grade: z.enum(GRADES).optional(),
+  mainColor: hex.optional(),
+}).strict().refine(says, AS_SEEN);
+
 // The look of all text, with where it sits. The fields are in the order they have always been in, so a value
 // parses to the same thing, key for key, as before the looks by kind were added.
 const { font: lookFont, sizeFrac: lookSize, color: lookColor, align: lookAlign, ...lookRest } = lookShape;
@@ -144,6 +212,12 @@ export const typography = z.object({
   callToAction: textLook.optional(),
   endCard: textLook.optional(),
   animated: textLook.optional(),
+  /** Each kind of text as a look at the brand's own videos saw it (SEEN_LEAVES). Captions' is captions.seen. */
+  headlineSeen: textAsSeen.optional(),
+  supportingSeen: textAsSeen.optional(),
+  labelSeen: textAsSeen.optional(),
+  callToActionSeen: textAsSeen.optional(),
+  endCardSeen: textAsSeen.optional(),
 }).strict();
 
 export const captions = z.object({
@@ -158,6 +232,8 @@ export const captions = z.object({
   animation: z.enum(ids(CAPTION_ANIMATIONS)).optional(),
   background: textBackground.optional(),
   case: z.enum(["as_spoken", "upper", "lower", "sentence"]).optional(),
+  /** Captions as a look at the brand's own videos saw them, in the look's own words (SEEN_LEAVES). */
+  seen: captionsAsSeen.optional(),
 }).strict();
 
 const cutsPerMinRange = rangeOf(z.number().min(0).max(600));
@@ -204,6 +280,9 @@ export const composition = z.object({
   safeMarginFrac: z.number().min(0).max(0.3).optional(),
   logo: z.object({ use: z.boolean(), slot: slot.optional(), position: point.optional() }).strict().optional(),
   consistency: short.optional(),
+  /** The framing, and what was done to the picture in the edit, as a look at the brand's own videos saw them (SEEN_LEAVES). */
+  seen: framingAsSeen.optional(),
+  treatmentSeen: treatmentAsSeen.optional(),
 }).strict();
 
 const transitionId = z.enum(ids(TRANSITIONS));
@@ -251,6 +330,8 @@ export const color = z.object({
   pictureContrast: rangeOf(z.number().min(0).max(100)).optional(),
   pictureSaturation: rangeOf(z.number().min(0).max(100)).optional(),
   pictureWarmth: rangeOf(z.number().min(-100).max(100)).optional(),
+  /** The picture's colour in words, as a look at the brand's own videos saw it (SEEN_LEAVES). */
+  seen: colorAsSeen.optional(),
 }).strict();
 
 /**
@@ -279,6 +360,28 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
   "color.pictureSaturation": { gloss: `0 grey, pure red about 72; ${UNCHECKED}`, beside: ["color.saturation", "color.grade"] },
   "color.pictureWarmth": { gloss: `below 0 is cooler; ${UNCHECKED}`, beside: ["color.grade"] },
   "audio.loudnessLufs": { gloss: `in LUFS, nearer 0 louder; ${ON_A_CUT}`, beside: [] },
+};
+
+/**
+ * The places that hold what a look at the brand's own videos saw, in the look's own words. Each has:
+ *   of      what it is about: one kind of text (a look's role), or one of the three things a look says of the
+ *           picture;
+ *   beside  the places that can say the same thing in the editor's terms (a hex colour, a slot, a font, a grade).
+ *           One fact can so be held twice, once as seen and once as set. Nothing compares the two: a look says
+ *           "lower middle" and the editor has three slots, and no rule maps one onto the other yet. The person is
+ *           told when they hold both (lib/editingDna/answers.ts besideSeen). Today only the editor's own places
+ *           reach a cut; a place here reaches none (STYLE_CAPABILITY: look_as_seen).
+ */
+export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; beside: readonly string[] }> = {
+  "captions.seen": { of: "caption", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },
+  "typography.headlineSeen": { of: "headline", beside: ["typography.headline"] },
+  "typography.supportingSeen": { of: "supporting", beside: ["typography.supporting"] },
+  "typography.labelSeen": { of: "label", beside: ["typography.label"] },
+  "typography.callToActionSeen": { of: "call_to_action", beside: ["typography.callToAction", "cta.placement"] },
+  "typography.endCardSeen": { of: "end_card", beside: ["typography.endCard"] },
+  "composition.seen": { of: "composition", beside: ["shots.framing", "composition.subject"] },
+  "composition.treatmentSeen": { of: "techniques", beside: ["composition.logo", "animation.effects", "animation.avoidEffects"] },
+  "color.seen": { of: "color", beside: ["color.grade", "color.brightness", "color.contrast", "color.saturation", "color.brandColors", "color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth"] },
 };
 
 export const animation = z.object({
@@ -367,4 +470,6 @@ export const STYLE_CAPABILITY: Record<string, string> = {
   "color.brightness": "color_grade",
   "color.contrast": "color_grade",
   "color.saturation": "color_grade",
+  // What was seen in the brand's own videos, in a look's words: the editor has no operation that takes it.
+  ...Object.fromEntries(Object.keys(SEEN_LEAVES).map((path) => [path, "look_as_seen"])),
 };

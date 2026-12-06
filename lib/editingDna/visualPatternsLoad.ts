@@ -1,6 +1,7 @@
 // A brand's composition, editing technique and colour patterns from the rows as
-// they stand (Phase 3, workstream B, item B1). Server only. Nothing calls this
-// yet: no route, no screen.
+// they stand (Phase 3, workstream B, item B1). Server only. Read by
+// ./seenFindingsLoad.ts, for the My editing style screen and for an answer to
+// what was seen.
 //
 // The same reading as the text on screen (./textPatternsLoad.ts): the brand's
 // videos are read as that brand's (lib/editingDna/store.ts), and what was seen
