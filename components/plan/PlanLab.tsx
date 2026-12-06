@@ -103,10 +103,20 @@ const research = {
 
 const labPlan = {
   title: "Day 1 of 30 to $10,000 MRR", objective: "Start a daily series", audience: "Founders building in public", seconds: 35, platform: "Instagram", format: "Reel", direction: "Daily number check in",
-  hook: { visual: "Today's revenue dashboard", say: "", text: "Day 1 of 30", sound: "" },
-  script: "Day one. Here is today's number.",
-  shots: [{ from: 0, to: 3, film: "Phone screen showing today's revenue", angle: "straight on", move: "static", say: "", text: "Day 1 of 30", edit: "hard cut" }, { from: 3, to: 35, film: "You talking to camera", angle: "eye level", move: "static", say: "Day one. Here is today's number.", text: "", edit: "trims" }],
-  editing: "Basic trims", music: "", voiceover: "", caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
+  hook: { visual: "Today's revenue dashboard, close on the number", say: "", text: "Day 1 of 30", sound: "" },
+  script: "Day one. Goal: ten thousand a month in thirty days. Here's today's number. Zero. Here's what I shipped. Follow for day two.",
+  shots: [
+    { from: 0, to: 3, film: "Phone screen showing today's revenue", angle: "straight on, close", move: "static", say: "", text: "Day 1 of 30", edit: "hard cut in", ops: ["cut", "text"] },
+    { from: 3, to: 12, film: "You at your desk talking to camera", angle: "eye level, chest up", move: "static", say: "Day one. Goal: ten thousand a month in thirty days.", text: "", edit: "trim the pauses, punch in on the goal, a touch slower on the last line", ops: ["cut", "punch_in", "captions", "speed"] },
+    { from: 12, to: 24, film: "Laptop screen recording of today's feature", angle: "screen recording", move: "slow scroll", say: "Here's what I shipped.", text: "", edit: "speed ramp through the scroll", ops: ["speed_ramp", "captions"] },
+    { from: 24, to: 31, film: "Revenue dashboard showing $0", angle: "straight on, close", move: "static", say: "Here's today's number. Zero.", text: "MRR: $0", edit: "quick flashes between the old and new number", ops: ["quick_cuts", "text"] },
+    { from: 31, to: 35, film: "Back to you at the desk", angle: "eye level, chest up", move: "static", say: "Follow for day two.", text: "", edit: "end on the ask", ops: ["cut", "captions"] },
+  ],
+  editing: "Basic trims, one punch in, no music under the talking.", music: "", voiceover: "",
+  recording: "Prop your phone at eye level on a stack of books, window light in front of you, and film the talking in one take; record the screen with your laptop's own recorder.",
+  captions: "Word by word, bottom of the screen, your brand colour on the key number.", graphics: "Your logo in the corner for the last two seconds.",
+  wholeOps: ["captions", "color"],
+  caption: "Day 1 of 30.", hashtags: ["buildinpublic"], cta: "Follow for day 2", postTime: "",
 };
 
 export default function PlanLab() {
