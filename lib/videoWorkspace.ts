@@ -350,18 +350,35 @@ export function planHand(p: Pick<WsPlan, "shots" | "wholeOps" | "graphics">, whi
   const whole = [...(p.wholeOps ?? []), ...(p.graphics ? (["other"] as EditOp[]) : [])];
   const items = handList([{ ops: whole }, ...p.shots.map((s) => ({ ops: s.ops ?? [] }))], which);
   // handList counts from 1; the whole video is entry 1 here, so every shot moves down one and the whole video is 0.
-  return items.map((h) => ({ ...h, shots: h.shots.map((n) => n - 1) }));
+  return items.flatMap((h) => {
+    const shots = h.shots.map((n) => n - 1);
+    if (h.op !== "other") return [{ ...h, shots }];
+    // An edit off the list is described only by its words (the graphics, or the shot's edit): without words there is
+    // nothing to name, so it isn't listed.
+    const said = shots.filter((n) => (n === 0 ? p.graphics.trim() : p.shots[n - 1]?.edit.trim()));
+    return said.length ? [{ ...h, shots: said }] : [];
+  });
 }
 
 /** How long the plan runs: where its last shot ends, else the length it states. Pure. */
 export const planSeconds = (p: Pick<WsPlan, "shots" | "seconds">) => p.shots[p.shots.length - 1]?.to || p.seconds;
 
-/** A checklist tick's key for a shot: its words, so a tick stays on the same shot when a change rewrites others. */
-export const shotCheckKey = (s: Pick<WsShot, "film">) => `shot:${s.film}`;
+/**
+ * A checklist tick's key for each shot: its words, so a tick stays on the same shot when a change rewrites others, and
+ * which time those words appear, so two shots with the same words ("You talking to camera") keep their own ticks.
+ */
+export function shotCheckKeys(shots: Pick<WsShot, "film">[]): string[] {
+  const seen = new Map<string, number>();
+  return shots.map((s) => {
+    const n = (seen.get(s.film) ?? 0) + 1;
+    seen.set(s.film, n);
+    return `shot:${s.film}#${n}`;
+  });
+}
 
 /** The ticks that still name something in the plan; the rest belong to shots a change rewrote. Pure. */
 export function keptChecks(checks: string[], p: Pick<WsPlan, "shots" | "recording" | "voiceover">): string[] {
-  const live = new Set([...p.shots.map(shotCheckKey), ...(p.recording ? ["setup"] : []), ...(p.voiceover ? ["voice"] : [])]);
+  const live = new Set([...shotCheckKeys(p.shots), ...(p.recording ? ["setup"] : []), ...(p.voiceover ? ["voice"] : [])]);
   return checks.filter((k) => live.has(k));
 }
 

@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Camera, Check, Clapperboard, Hand, Lightbulb, Mic, Move, Music, Palette, Scissors, Send, Subtitles, Type, Video, Zap } from "lucide-react";
 import { Button, SegmentedControl } from "@/components/system";
 import { EDIT_OPS, opNote, opSupport, type EditOp } from "@/lib/videoEditOps";
-import { planHand, planSeconds, shotCheckKey, type WsPlan, type WsShot } from "@/lib/videoWorkspace";
+import { planHand, planSeconds, shotCheckKeys, type WsPlan, type WsShot } from "@/lib/videoWorkspace";
 import "./shot-plan.css";
 import "./plan-view.css";
 
@@ -30,7 +30,7 @@ const nameOf = (s: WsShot) => s.film.split(/[.,;:]/)[0].trim().slice(0, 48);
 export function checklistOf(p: WsPlan): { key: string; label: string; detail?: string }[] {
   return [
     ...(p.recording ? [{ key: "setup", label: "Set up to record", detail: p.recording }] : []),
-    ...p.shots.map((s, k) => ({ key: shotCheckKey(s), label: `Film shot ${k + 1}: ${nameOf(s)}`, detail: [s.angle, s.move].filter(Boolean).join(", ") || undefined })),
+    ...p.shots.map((s, k) => ({ key: shotCheckKeys(p.shots)[k], label: `Film shot ${k + 1}: ${nameOf(s)}`, detail: [s.angle, s.move].filter(Boolean).join(", ") || undefined })),
     ...(p.voiceover ? [{ key: "voice", label: "Record or approve the voiceover", detail: p.voiceover }] : []),
   ];
 }
@@ -76,6 +76,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
   const at = Math.min(sel, plan.shots.length - 1);
   const s = plan.shots[at];
   const end = planSeconds(plan);
+  const keys = shotCheckKeys(plan.shots);
   const hand = planHand(plan, "hand");
   const part = planHand(plan, "part");
   // The whole video's ops not already shown by its own part (captions has its own; graphics is "other").
@@ -138,7 +139,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
                     <button type="button" className={k === at ? "on" : undefined} aria-current={k === at ? "true" : undefined} onClick={() => setSel(k)}>
                       <span className="sp-n">{num(k)}</span>
                       <span className="sp-side-text"><b>{nameOf(x)}</b><small>{span(x)}</small></span>
-                      {checks.includes(shotCheckKey(x)) && <Check size={14} className="sp-done" aria-label="Filmed" />}
+                      {checks.includes(keys[k]) && <Check size={14} className="sp-done" aria-label="Filmed" />}
                     </button>
                   </li>
                 ))}
@@ -148,7 +149,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
                   <h4 aria-live="polite">Shot {at + 1}: {nameOf(s)}</h4>
                   <span className="sp-badge">{span(s)}</span>
                   <label className="sp-filmed" htmlFor={`pv-filmed-${at}`}>
-                    <input id={`pv-filmed-${at}`} type="checkbox" checked={checks.includes(shotCheckKey(s))} onChange={(e) => onCheck(shotCheckKey(s), e.target.checked)} />
+                    <input id={`pv-filmed-${at}`} type="checkbox" checked={checks.includes(keys[at])} disabled={busy} onChange={(e) => onCheck(keys[at], e.target.checked)} />
                     <span>Mark as filmed</span>
                   </label>
                 </div>
@@ -203,7 +204,7 @@ export default function PlanView({ plan, busy, onEdit, checks, onCheck }: {
               {list.map((c) => (
                 <li key={c.key}>
                   <label>
-                    <input type="checkbox" checked={checks.includes(c.key)} onChange={(e) => onCheck(c.key, e.target.checked)} />
+                    <input type="checkbox" checked={checks.includes(c.key)} disabled={busy} onChange={(e) => onCheck(c.key, e.target.checked)} />
                     <span><b>{c.label}</b>{c.detail && <small>{c.detail}</small>}</span>
                   </label>
                 </li>

@@ -427,9 +427,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let data: BuildPlayerData | null = null;
       if (!buildId.current) {
         base.current = null;
-        // A production plan handed over (Help me make a video) is followed only by a cut made from the clips, so one clip
-        // with a plan is cut that way too (where the account has it).
-        if (ids.length > 1 || choice.ref || choice.voice || (choice.plan && canPicture !== false)) {
+        // A production plan handed over (Help me make a video) is followed by a cut made from the clips; one talking clip
+        // stays its own free cut without it (Noah, 2026-12-05: "Free, plan not used"), and the notice says so.
+        if (ids.length > 1 || choice.ref || choice.voice) {
           // Several clips, a reference or a voiceover: the cut is made from what is in them. Their words are heard as part of understanding them.
           if (canPicture === false) throw new Error(ids.length > 1 ? MANY_LOCKED : "A video made like a reference or with a voiceover is included from Starter. Remove them to cut this clip on your plan.");
           buildId.current = await fromPicture();
@@ -933,8 +933,8 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             {planGuide && (
               <div className="qe-row">
                 <small>{canPicture === false
-                  ? "SOCIA's production plan guides a cut made from your clips, which is included from Starter. On your plan the clip plays as its own cut, without the plan."
-                  : "SOCIA's production plan goes with your words as guidance: the shots in order, the script and the editing. Your words come first."}</small>
+                  ? "SOCIA's production plan guides a video SOCIA cuts from your clips, which is included from Starter."
+                  : "SOCIA's production plan goes with your words as guidance when SOCIA cuts from your clips: with several clips, a reference or a voiceover. One talking clip is cut free on its own, without the plan. Your words come first."}</small>
                 <button type="button" className="qe-btn is-small is-quiet" onClick={() => { setPlanGuide(null); onPlanLeft?.(); }}>Leave the plan out</button>
               </div>
             )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKey, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
+import { editorHandoffOf, fitPlanGuide, keptChecks, planHand, shotCheckKeys, planItemOf, PLAN_GUIDE_MAX, sanitizeDirection, sanitizeLesson, sanitizeRef, sanitizeSegments, sanitizeSources, SEGMENTS_MAX, sanitizePlan, isPlanChange, forKeeping, keptResearch, provenRef, refNumbers, researchFolder, researchKey, researchToPrune, withViewerTokens, workspaceStoreKey, RESEARCH_KEEP, RESEARCH_TTL_MS, type WsResearch } from "./videoWorkspace";
 
 const raw = {
   title: "Dough to first slice", objective: "Show the signature pizza", audience: "Local diners", seconds: 28, platform: "Instagram", format: "Reel", direction: "Fast-paced food Reel",
@@ -211,10 +211,18 @@ describe("timelines, lessons and sources (P27 redesign, 2026-12-02)", () => {
     expect(out.guide.endsWith(tail)).toBe(true);
     expect(fitPlanGuide("short plan", build, 2000).guide).toBe(`short plan\n\n${tail}`);
   });
-  it("keeps checklist ticks on the shots a change kept", () => {
+  it("keeps checklist ticks on the shots a change kept, one tick for each shot even with the same words", () => {
     const p = sanitizePlan({ ...raw, recording: "Phone on a tripod" })!;
-    const ticks = [shotCheckKey(p.shots[0]), shotCheckKey(p.shots[1]), "setup", "voice"];
+    const keys = shotCheckKeys(p.shots);
+    const ticks = [...keys, "setup", "voice"];
     const rewritten = sanitizePlan({ ...raw, recording: "Phone on a tripod", shots: [raw.shots[0], { ...raw.shots[1], film: "Hands fold the box" }] })!;
-    expect(keptChecks(ticks, rewritten)).toEqual([shotCheckKey(p.shots[0]), "setup"]);
+    expect(keptChecks(ticks, rewritten)).toEqual([keys[0], "setup"]);
+    const twins = shotCheckKeys([{ film: "You talking to camera" }, { film: "B-roll" }, { film: "You talking to camera" }]);
+    expect(new Set(twins).size).toBe(3);
+  });
+  it("never names an edit off the list that has no words", () => {
+    const p = sanitizePlan({ ...raw, graphics: "", wholeOps: ["other"], shots: [{ ...raw.shots[0], edit: "", ops: ["other"] }, raw.shots[1]] })!;
+    expect(planHand(p, "hand")).toEqual([]);
+    expect(editorHandoffOf(p, "idea").guide).not.toMatch(/Not done in this editor/);
   });
 });
