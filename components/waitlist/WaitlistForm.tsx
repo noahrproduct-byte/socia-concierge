@@ -31,10 +31,18 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; badEmail: boolean } | null>(null);
   const [joined, setJoined] = useState<Joined | null>(null);
+  // Sent here after trying to create an account (sign-ups are closed): say so.
+  const [closedNote, setClosedNote] = useState(false);
   const done = useRef<HTMLParagraphElement>(null);
   const local = tried ? emailProblem(email) : null;
   const shown = error?.text ?? local;
   const invalid = Boolean(local || error?.badEmail);
+
+  useEffect(() => {
+    try {
+      if (place === "hero" && new URLSearchParams(window.location.search).get("closed") === "1") setClosedNote(true);
+    } catch { /* no URL: no note */ }
+  }, [place]);
 
   useEffect(() => {
     const on = (e: Event) => setJoined((e as CustomEvent<Joined>).detail);
@@ -120,7 +128,7 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
         </button>
       </div>
       <p id={`${id}-msg`} className={shown ? "wl-msg is-error" : "wl-msg"} aria-live="polite">
-        {shown ?? "Just your email. No account, no card."}
+        {shown ?? (closedNote ? "New accounts are closed for now. Leave your email to be first in line." : "Just your email. No account, no card.")}
       </p>
     </form>
   );
