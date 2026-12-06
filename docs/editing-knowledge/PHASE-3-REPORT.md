@@ -314,10 +314,11 @@ measure held on a cut, with the rest of pace still guidance only, is not yet per
 (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for seven of the profile's 84 paths: placing text freely (the editor has three slots),
-and setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
-action, end card, animated text). A preference for any of them is stored and reported as unsupported, never
-applied. The wider list of what the editor lacks, including Noah's ten, is in
+**Class: Editor cannot**, for sixteen of the profile's 93 paths: placing text freely (the editor has three slots),
+setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
+action, end card, animated text), and acting on a description of how the brand's own videos look in the words a
+look at their frames uses (nine places, added with the findings from what a look saw). A preference for any of
+them is stored and reported as unsupported, never applied. The wider list of what the editor lacks, including Noah's ten, is in
 `EDITOR-CAPABILITY-BACKLOG.md`.
 
 ## 16 to 21. Live results
