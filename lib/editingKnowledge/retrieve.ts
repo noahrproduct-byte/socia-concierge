@@ -103,7 +103,7 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, rejectedWords, resolveConflicts, withoutSeen, type Candidate, type Rejection } from "./conflicts";
+import { hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
@@ -520,12 +520,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       drop({ inventory, stage: "filter", library: lib, kind, entryId: p.id, name: p.name, rank: prefRecordRank(p),
         reason: asked ? `it applies to ${nice(scope)} only and this request is for ${nice([asked])}` : `it applies to ${nice(scope)} only and the request named no ${dim}` });
       if (!asked) {
-        const what = p.kind === "rejected" ? rejectedWords(p.value) : null;
-        // A rejection that speaks only to what was seen in the brand's videos is handed to no cut (conflicts.ts
-        // rejectedWords), so it is not counted among the rejections that "still stand as an avoid constraint": it
-        // does not. It is in filtered.items like any other that was left out.
-        if (p.kind !== "rejected" || what !== null) scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
-        if (p.kind === "rejected" && what !== null) {
+        scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
+        if (p.kind === "rejected") {
+          // What a rejection says of what was seen in the brand's videos never comes this far: it was taken out
+          // before the preferences were listed (withoutSeen, above), and one that said only that is not here at all.
+          const what = Array.from(leaves(p.value), ([path, v]) => `${path} ${JSON.stringify(v)}`).join(", ");
           constraints.push({ kind: "avoid", text: `The customer rejected, for ${nice(scope)} only: ${p.name}${what ? ` (${what})` : ""}. The request named no ${dim}, so this decided no style path; it applies if the video is for ${nice(scope)}.`, provenance: { library: lib, entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
         }
       }
@@ -731,8 +730,14 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   if (chosen) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quoteWhole(chosen)}`), 1);
   if (input.projectOverrides && Object.keys(input.projectOverrides).length) {
     const parsed = styleSpec.safeParse(input.projectOverrides);
-    if (parsed.success) {
-      const overrides = parsed.data;
+    // What a project's settings say of what was SEEN in a brand's videos is not an instruction the editor has any use
+    // for, and is given to no cut, like a preference's (withoutSeen). Counted (D64); the rest is used as before.
+    const rest = parsed.success ? withoutSeen(parsed.data) : null;
+    if (rest?.seen) tally({ inventory: "D64", stage: "filter", library: "request", what: "what this project's settings say was seen in the brand's videos", reason: "SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: rest.seen });
+    if (parsed.success && rest && !rest.style) {
+      // Nothing else was said: there is no instruction to carry.
+    } else if (parsed.success) {
+      const overrides = rest?.style ?? parsed.data;
       mandatoryUnit(
         item("customer_instructions", "customer_instruction", requestProv("explicit instruction for this project, structured by the caller", "confirmed_preference", "confirmed"), `For this project only: ${pathsText(overrides)}`, { style: overrides, why: "explicit instruction for this project" }),
         2, { rank: "project_instruction", label: "This project's instruction" },

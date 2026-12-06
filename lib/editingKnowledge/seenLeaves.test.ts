@@ -261,6 +261,19 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: 1 }]);
   });
 
+  it("a project's own settings in a request are treated the same way: what they say was seen is given to no cut, the rest is used", async () => {
+    const req = (projectOverrides: unknown) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" }, projectOverrides } as never, deps({ prefs: own }));
+    const [none, seenOnly, mixed, plain] = [await req(undefined), await req({ color: { seen: { grade: "pastel", mainColor: "#abcdef" } } }), await req({ captions: { style: "subtitle", seen: { weight: "bold" } } }), await req({ captions: { style: "subtitle" } })];
+    expect(contextBlock(seenOnly).text).toBe(contextBlock(none).text);
+    expect([JSON.stringify(seenOnly.parts) === JSON.stringify(none.parts), JSON.stringify(seenOnly.decisions) === JSON.stringify(none.decisions), JSON.stringify(seenOnly.constraints) === JSON.stringify(none.constraints)]).toEqual([true, true, true]);
+    expect(JSON.stringify(seenOnly)).not.toMatch(/#abcdef|pastel|color\.seen/);
+    expect(contextBlock(mixed).text).toBe(contextBlock(plain).text);
+    expect(JSON.stringify(mixed.decisions)).toBe(JSON.stringify(plain.decisions));
+    expect(JSON.stringify(mixed)).not.toMatch(/captions\.seen|"bold"/);
+    expect(mixed.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.library, c.count])).toEqual([["request", 1]]);
+    expect(plain.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([]);
+  });
+
   it("withoutSeen: the nine places and nothing else are taken out; a style with none of them is handed back as it is", () => {
     const plain = { captions: { style: "subtitle" }, pacing: { durationSec: { min: 20, max: 30 } } } as StyleSpec;
     expect(withoutSeen(plain)).toEqual({ style: plain, seen: 0 });

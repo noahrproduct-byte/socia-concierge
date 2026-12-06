@@ -129,11 +129,16 @@ const SEEN_VALUE_WORDS: Record<string, Record<string, string>> = {
 };
 const SEEN_TEXT_PATHS: readonly string[] = ["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen"];
 const SEEN_PATHS: ReadonlySet<string> = new Set([...SEEN_TEXT_PATHS, "composition.seen", "composition.treatmentSeen", "color.seen"]);
-/** One value of one part: a colour in capitals, a typeface's name as it is written, a listed word in its plain words. */
+/**
+ * One value of one part: a typeface's name as it is written, a listed word in its plain words, and a colour in
+ * capitals with "or close to it". A kept colour can stand for a group of colours close to one another (the
+ * counting's rule), and the value does not say which it was, so the row never states it as the one colour that was
+ * seen: "or close to it" is true of both.
+ */
 const seenValue = (part: string, v: unknown): string =>
   Array.isArray(v) ? v.map((x) => seenValue(part, x)).join(" and ")
   : typeof v !== "string" ? String(v)
-  : /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase()
+  : /^#[0-9a-fA-F]{6}$/.test(v) ? `${v.toUpperCase()} or close to it`
   : part === "name" ? v
   : SEEN_VALUE_WORDS[part]?.[v] ?? split(v);
 /** A kept value of what was seen, part by part. A part inside the typeface (its kind, width, name) is said like any other. */

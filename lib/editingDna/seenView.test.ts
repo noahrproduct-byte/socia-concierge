@@ -154,7 +154,7 @@ describe("the words", () => {
     const [line] = styleWords(all as never);
     expect(line).toMatchObject({ path: "captions.seen", section: "Captions", label: "As seen in this brand's videos" });
     expect(line.words).not.toMatch(/[a-z][A-Z]|_|—|–|#[0-9a-f]*[a-f][0-9a-f]*\b/);
-    for (const hex of ["#ABCDEF", "#FFD400", "#000000", "#112233"]) expect(line.words).toContain(hex);
+    for (const hex of ["#ABCDEF", "#FFD400", "#000000", "#112233"]) expect(line.words).toContain(`${hex} or close to it`);
     expect(line.words).toContain("alignment: centre");
     expect(line.words).toContain("what makes key words stand out: a colour");
     expect(line.words).toContain("amount of text on screen at once: two or three words");
@@ -165,7 +165,7 @@ describe("the words", () => {
     for (const l of t) expect(l.words, l.path).not.toMatch(/[a-z][A-Z]|_|\bcolor\b|\bcenter\b/);
     expect(t[0].words).toContain("what is behind the subject: a solid colour");
     expect(t[0].words).toContain("graphics seen: a progress bar and a logo or watermark");
-    expect(t[2].words).toContain("main colour: #C0FFEE");
+    expect(t[2].words).toContain("main colour: #C0FFEE or close to it");
     // A place that is not one of the nine is said the old way, even with an object value.
     expect(styleWords({ captions: { placement: { slot: "top" } } } as never)[0].words).not.toContain("position");
   });
@@ -183,7 +183,8 @@ describe("the words", () => {
       expect(values, p.key).toBeTruthy();
       for (const v of values) {
         const inner = p.key.startsWith("font.") ? { font: { [p.key.slice(5)]: v } } : { [p.key]: v };
-        const want = p.key === "font.name" ? v : valueWords(v, p);
+        // A colour on a saved row is never stated as the one colour seen: it can stand for a group of near colours.
+        const want = p.key === "font.name" ? v : p.color ? `${valueWords(v, p)} or close to it` : valueWords(v, p);
         for (const path of p.roles ? ["captions.seen"] : ["captions.seen", "typography.headlineSeen", "typography.endCardSeen"]) { expect(said(path, inner), `${path} ${p.key} ${v}`).toBe(`${name(p.what)}: ${want}`); checked++; }
       }
     }
@@ -200,7 +201,7 @@ describe("the words", () => {
         continue;
       }
       const key = p.key === "palette.main" ? "mainColor" : p.key;
-      for (const v of p.color ? ["#a1b2c3"] : values[p.key]) { expect(said(path, { [key]: v }), `${path} ${p.key} ${v}`).toBe(`${name(p.what)}: ${visualValueWords(v, p)}`); checked++; }
+      for (const v of p.color ? ["#a1b2c3"] : values[p.key]) { expect(said(path, { [key]: v }), `${path} ${p.key} ${v}`).toBe(`${name(p.what)}: ${visualValueWords(v, p)}${p.color ? " or close to it" : ""}`); checked++; }
     }
     expect(checked).toBeGreaterThan(150);
   });

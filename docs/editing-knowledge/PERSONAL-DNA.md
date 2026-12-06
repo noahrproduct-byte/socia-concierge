@@ -2203,8 +2203,10 @@ of the editor's settings. So what a preference says at one of these places is ta
 is put together (`retrieve.ts`, stage 1, `conflicts.ts` `withoutSeen`; counted as left out, inventory D64): a
 preference that says only that is not used at all, and one that also says something else is used for the rest.
 Nothing of it becomes an item, a decision, a constraint or a line of the block, wanted or rejected. With one to
-nine confirmed answers, or nine rejections, the package and the block are character for character those of the
-brand without them (`seenLeaves.test.ts`).
+nine confirmed answers, or nine rejections, the block is character for character that of the brand without them,
+and so are the package's parts, decisions and constraints (`seenLeaves.test.ts`); what differs in the package is
+the count of what was left out and the number of preferences looked at. A request's own project settings are
+treated the same way (no caller sends any today).
 
 The first version did less, and a review showed why that was not enough. It left the preference in the package as
 "kept, not for this edit" with no value. The value was not given, but the line and the package's room were
@@ -2238,9 +2240,15 @@ changed. Their patterns are grouped by place:
   different videos. (Found in review.) Other parts are not tied to each other this way: each is usual over the
   videos it was counted in, each says its own count, and a value can so hold two parts that no one video has
   both of;
-- a colour counted as a group of colours close to one another is said as "close to" that colour wherever it is
-  stated (the part, the finding's line, the evidence kept with an answer, the row), never as that colour in every
-  one of those videos. The value an answer keeps is the group's most common colour;
+- two parts that cannot both describe a video are both left out (`CANNOT_BOTH`: a frame mainly of a person beside
+  "no one can be seen"; black and white beside vivid colour). Neither is picked over the other. (Found in the
+  second review, for the same reason as the name.)
+- a colour counted as a group of colours close to one another is said as "close to" that colour wherever the
+  finding states it (the part, the finding's line, the evidence kept with an answer, the finding's row), never as
+  that colour in every one of those videos. The value an answer keeps is the group's most common colour, and a
+  value does not say whether it stood for a group. So on a saved answer's row in the preferences every colour of
+  what was seen reads "#F0F0F0 or close to it", which is true either way. (The second review found the saved row
+  stating a grouped colour as exact.);
 - a graphic is kept only where it was seen in at least three in five of the videos counted. One that was not
   seen is never kept: "not seen in the frames looked at" is not a wish to leave it out;
 - the finding can be answered when at least one part is kept, and its value is checked against the schema;

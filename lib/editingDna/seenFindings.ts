@@ -30,6 +30,12 @@
 //     are kept. A name is read in fewer videos than a kind is (a model gives
 //     one only when it is sure), so without this a value could name a serif
 //     face beside "sans serif", each usual over different videos.
+//   - Two parts that cannot both describe a video are both left out
+//     (CANNOT_BOTH): a frame mainly of a person beside "no one can be seen",
+//     black and white beside vivid colour. Each can be usual over different
+//     videos, as a name and a kind can; neither is picked over the other.
+//     Other parts are not tied to each other: each is usual over the videos
+//     it was counted in and says its own count.
 //   - A colour counted as a group of colours close to one another (the
 //     counting's own rule) is said as "close to" that colour wherever it is
 //     stated, never as that colour in every one of those videos. The value
@@ -192,17 +198,29 @@ function textFinding(of: SeenOf, patterns: TextPattern[]): { parts: SeenPart[]; 
   return { parts, inner };
 }
 
+/**
+ * Pairs of the picture's parts that cannot both describe a video. Where both would be kept, neither is: they were
+ * usual over different videos (or the model contradicted itself), and nothing says which is the brand's.
+ */
+export const CANNOT_BOTH: readonly { a: { key: string; values: readonly string[] }; b: { key: string; values: readonly string[] } }[] = [
+  { a: { key: "subject", values: ["person_to_camera", "person_not_to_camera"] }, b: { key: "people", values: ["none"] } },
+  { a: { key: "grade", values: ["black_and_white"] }, b: { key: "saturation", values: ["vivid"] } },
+];
+
 /** One of the three things a look says of the picture. */
 function visualFinding(kind: "composition" | "techniques" | "color", patterns: VisualPattern[]): { parts: SeenPart[]; inner: Record<string, unknown> } {
   const props: readonly (Words & { key: string; sighting?: boolean })[] = kind === "composition" ? COMPOSITION_PROPERTIES : kind === "techniques" ? TECHNIQUES_PROPERTIES : COLOR_PROPERTIES;
   const parts: SeenPart[] = [];
   const inner: Record<string, unknown> = {};
   const graphics: string[] = [];
+  const usualAt = (key: string) => { const x = patterns.find((y) => y.property === key); return x?.usual && x.value != null ? x.value : null; };
+  // The parts held back because their usual value cannot stand beside another part's.
+  const clash = new Set(CANNOT_BOTH.filter((c) => c.a.values.includes(usualAt(c.a.key) ?? "") && c.b.values.includes(usualAt(c.b.key) ?? "")).flatMap((c) => [c.a.key, c.b.key]));
   for (const prop of props) {
     const p = patterns.find((x) => x.property === prop.key);
     if (!p) continue;
     // A graphic's usual value is "seen" or nothing (./visualPatterns.ts): it is kept only where it was seen.
-    const kept = p.usual && p.value != null && (!prop.sighting || p.value === SEEN);
+    const kept = p.usual && p.value != null && (!prop.sighting || p.value === SEEN) && !clash.has(prop.key);
     parts.push(part(p, prop.what, p.usual && p.value != null ? visualValueWords(p.value, prop) : null, kept));
     if (!kept) continue;
     if (prop.sighting) graphics.push(prop.key.slice("graphics.".length));

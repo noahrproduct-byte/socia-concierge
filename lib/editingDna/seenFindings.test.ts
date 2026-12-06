@@ -5,12 +5,12 @@
 import { describe, expect, it } from "vitest";
 import { SEEN_LEAVES, styleSpec } from "@/lib/editingKnowledge/style";
 import { typographyFrom, type Typography } from "@/lib/videoObservations/typography";
-import { techniquesFrom, GRAPHICS } from "@/lib/videoObservations/visual";
+import { compositionFrom, techniquesFrom, GRAPHICS } from "@/lib/videoObservations/visual";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, TEXT_ROLES, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
 import type { PatternConfidence } from "./patterns";
 import { PATTERN_CONFIDENCE } from "./patterns";
-import { SEEN_CONFIDENCE, SEEN_NAMES, SEEN_PATH, SEEN_SAYS_MAX, isSeenPath, seenFindingsFrom, seenKindWords, seenSays, type SeenFinding } from "./seenFindings";
+import { CANNOT_BOTH, SEEN_CONFIDENCE, SEEN_NAMES, SEEN_PATH, SEEN_SAYS_MAX, isSeenPath, seenFindingsFrom, seenKindWords, seenSays, type SeenFinding } from "./seenFindings";
 import { MORE_THAN_ONE, TEXT_NOTES, TEXT_PROPERTIES, textPatternsFrom, type LookedVideo, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, SEEN, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualPatternsFrom, type LookedVisual, type VisualPattern, type VisualPatterns } from "./visualPatterns";
 
@@ -253,8 +253,8 @@ describe("every value it can build parses under the style schema", () => {
           expect(styleSpec.safeParse(f.value).success, `${kind} ${prop.key} ${value}`).toBe(true);
         }
       }
-      // Every part kept at once: all six graphics, the main colour.
-      const all = seenFindingsFrom(NONE_T, visual(props.map((p) => vp(kind, p.key, VISUAL_VOCAB[p.key][0])))).findings[0];
+      // Every part kept at once: all six graphics, the main colour. (The frame is of food, not a person: a person beside "no one" is a pair that is left out.)
+      const all = seenFindingsFrom(NONE_T, visual(props.map((p) => vp(kind, p.key, p.key === "subject" ? "food_or_drink" : VISUAL_VOCAB[p.key][0])))).findings[0];
       expect([kind, all.parts.length, all.parts.every((p) => p.kept), styleSpec.safeParse(all.value).success]).toEqual([kind, props.length, true, true]);
     }
     const t = seenFindingsFrom(text(TEXT_PROPERTIES.map((p) => tp("caption", p.key, p.key === "outline" ? "thin" : p.key === "background" ? "pill" : p.key === "highlight" ? "background" : TEXT_VOCAB[p.key][0]))), NONE_V).findings[0];
@@ -392,5 +392,38 @@ describe("what a finding says is no more than was seen", () => {
     const five = caps([{}, {}, {}, {}, {}]);
     expect(five.confidence).toBe("medium");
     for (const p of five.parts.filter((x) => x.kept)) { expect(p.of).toBeGreaterThanOrEqual(5); expect(p.seen / p.of).toBeGreaterThanOrEqual(0.6); }
+  });
+});
+
+describe("two parts that cannot both describe a video are both left out", () => {
+  const frames = (over: Record<string, unknown>) => ({ composition: compositionFrom({ frames: [0, 1, 2, 3].map((frame) => ({ frame, framing: "medium", subject: "food_or_drink", angle: "eye_level", subjectPlace: "center", people: "none", confidence: "high", ...over })) }, VFRAMES) });
+  const comp = (videos: Record<string, unknown>[]) => at(seenFindingsFrom(NONE_T, visualPatternsFrom(videos.map((over, i) => vvideo(i, frames(over))))), "composition")!;
+
+  it("a frame mainly of a person beside \"no one can be seen\", each usual over different videos: neither is kept, both are shown", () => {
+    // Three videos of a person to camera where the people could not be told, two of something else with no one, one with no one and no subject told.
+    const person = { subject: "person_to_camera", people: "cannot_tell" };
+    const f = comp([person, person, person, { subject: "food_or_drink" }, { subject: "food_or_drink" }, { subject: "cannot_tell" }]);
+    const part = (k: string) => f.parts.find((p) => p.property === k)!;
+    expect(part("subject")).toMatchObject({ usual: true, value: "person_to_camera", kept: false });
+    expect(part("people")).toMatchObject({ usual: true, value: "none", kept: false });
+    const value = (f.value as { composition: { seen: Record<string, string> } }).composition.seen;
+    expect(Object.keys(value).sort()).toEqual(["angle", "framing", "subjectPlace"]);
+    expect(f.says).not.toMatch(/person|no one/);
+    // Without the clash each is kept as before.
+    const plain = comp([{}, {}, {}, {}]);
+    expect(plain.parts.filter((p) => p.kept).map((p) => p.property).sort()).toEqual(["angle", "framing", "people", "subject", "subjectPlace"]);
+    // A person beside "one" is no clash.
+    const one = comp([{ subject: "person_to_camera", people: "one" }, { subject: "person_to_camera", people: "one" }, { subject: "person_to_camera", people: "one" }]);
+    expect(one.parts.filter((p) => p.property === "subject" || p.property === "people").map((p) => p.kept)).toEqual([true, true]);
+  });
+
+  it("black and white beside vivid colour: neither is kept", () => {
+    const f = at(seenFindingsFrom(NONE_T, visual([vp("color", "grade", "black_and_white"), vp("color", "saturation", "vivid"), vp("color", "contrast", "high")])), "color")!;
+    expect(f.parts.map((p) => [p.property, p.kept])).toEqual([["saturation", false], ["contrast", true], ["grade", false]]);
+    expect(f.value).toEqual({ color: { seen: { contrast: "high" } } });
+    const fine = at(seenFindingsFrom(NONE_T, visual([vp("color", "grade", "black_and_white"), vp("color", "saturation", "muted")])), "color")!;
+    expect(fine.parts.every((p) => p.kept)).toBe(true);
+    // Every pair named is of parts and values a look can give.
+    for (const c of CANNOT_BOTH) for (const side of [c.a, c.b]) { expect(VISUAL_VOCAB[side.key], side.key).toBeTruthy(); for (const v of side.values) expect(VISUAL_VOCAB[side.key], `${side.key} ${v}`).toContain(v); }
   });
 });
