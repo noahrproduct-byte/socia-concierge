@@ -81,6 +81,18 @@ describe("what is not a dissolve is not found", () => {
     expect(find([...hold(A, 45), ...wipe, ...hold(B, 45)])).toEqual([]);
   });
 
+  it("two pictures flickering into one another: every frame is a mix, but the second picture does not keep gaining", () => {
+    const flicker = Array.from({ length: 14 }, (_, i) => mix(A, B, i % 2 ? 0.65 : 0.3));
+    expect(find([...hold(A, 45), ...flicker, ...hold(B, 45)])).toEqual([]);
+  });
+
+  it("a picture that never settles: one slow change running straight into the next is movement, not three changes of shot", () => {
+    const n = Math.round(1.2 * 30);
+    expect(find([...hold(A, 30), ...dissolve(A, B, n), B, ...dissolve(B, C, n), C, ...dissolve(C, A, n), ...hold(A, 30)])).toEqual([]);
+    // The same three changes with a moment of rest between them are three.
+    expect(find([...hold(A, 30), ...dissolve(A, B, n), ...hold(B, 20), ...dissolve(B, C, n), ...hold(C, 20), ...dissolve(C, A, n), ...hold(A, 30)])).toHaveLength(3);
+  });
+
   it("a picture that goes on changing for longer than a blend lasts", () => {
     expect(find([...hold(A, 30), ...dissolve(A, B, Math.round((BLEND.longestSec + 0.8) * 30)), ...hold(B, 30)])).toEqual([]);
   });
@@ -90,8 +102,9 @@ describe("what is not a dissolve is not found", () => {
     expect(find([...dissolve(black, A, 15), ...hold(A, 90)])).toEqual([]);
     expect(find([...hold(A, 90), ...dissolve(A, black, 15), ...hold(black, 20)])).toEqual([]);
     expect(find([...hold(black, 20), ...dissolve(black, A, 15), ...hold(A, 60), ...dissolve(A, black, 15), ...hold(black, 20)])).toEqual([]);
-    // Black to white is no picture changing into another.
+    // Black to white is no picture changing into another, and a picture fading in after it is still only a fade in.
     expect(find([...hold(black, 40), ...dissolve(black, flat(235), 15), ...hold(flat(235), 40)])).toEqual([]);
+    for (const rest of [6, 12, 20, 28]) expect(find([...hold(black, 40), ...dissolve(black, flat(235), 15), ...hold(flat(235), rest), ...dissolve(flat(235), A, 12), ...hold(A, 60)]), String(rest)).toEqual([]);
   });
 });
 
@@ -104,6 +117,14 @@ describe("a dip through black or white between two pictures", () => {
       expect(Math.abs(got[0].atSec - (60 + 14.5) / 30), String(v)).toBeLessThanOrEqual(0.07);
       expect(Math.abs(got[0].lengthSec - 1), String(v)).toBeLessThanOrEqual(0.14);
     }
+  });
+
+  it("with no pause at the dark middle (one fade runs straight into the other) it is still one change, in the middle", () => {
+    const black = flat(16);
+    const got = find([...hold(A, 60), ...dissolve(A, black, 14), black, ...dissolve(black, B, 14), ...hold(B, 60)]);
+    expect(got).toHaveLength(1);
+    expect(Math.abs(got[0].atSec - (60 + 14) / 30)).toBeLessThanOrEqual(0.07);
+    expect(Math.abs(got[0].lengthSec - 29 / 30)).toBeLessThanOrEqual(0.14);
   });
 
   it("a fade out and a fade in far apart are not one change", () => {

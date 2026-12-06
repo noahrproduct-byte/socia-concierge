@@ -452,6 +452,8 @@ short of the edit.
 - A dissolve between two shots that both move a lot: the movement is the part a mix does not explain.
 - A wipe, a slide, a push, a whip pan, a zoom transition: none is a mix of two pictures.
 - A change that takes longer than about a second and a half.
+- Dissolves that run straight into one another with no moment of rest between: a picture that never settles is
+  taken for movement.
 - What kind of transition it is. A time and a rough length are all that is kept.
 
 The thresholds are SOCIA's own. They were set on that one real reel and on clips made for the purpose (dissolves

@@ -37,6 +37,8 @@
 //     moving hand are missed);
 //   - a wipe, a slide, a push, a whip pan, a zoom transition: none is a mix;
 //   - a transition longer than about a second and a half;
+//   - dissolves that run straight into one another with no moment of rest
+//     between (a picture that never settles is taken for movement);
 //   - a fade in from black at the start or out to black at the end, which is
 //     not a change of shot. A dip to black (or white) BETWEEN two pictures is
 //     found, as one change;
@@ -64,10 +66,10 @@ export const BLEND = {
   maxUnexplainedWhole: 0.38,
   /** The share of the second picture may fall back by no more than this from one frame to the next. */
   slack: 0.08,
-  /** A change of more than this share in one frame is a cut, not a blend. */
-  maxStep: 0.6,
   /** A frame whose grey levels spread less than this (standard deviation) is flat: black, white, one colour. */
   flat: 6,
+  /** ... or, at the end of a change, with no more than this share of the detail (spread) of the picture at the other end. */
+  faded: 0.25,
   /** A fade to a flat picture and a fade from one, with no more than this between them, are one change (a dip). */
   dipSec: 1,
   /** A change that takes longer than this is not kept as a blend. */
@@ -134,48 +136,35 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     return xs[Math.floor(xs.length / 2)];
   };
 
-  /** Whether the frames around `t` are a blend of the frame `reach` before it into the frame `reach` after it. */
-  const blendAt = (t: number): { apart: number } | null => {
+  /**
+   * Whether the frames around `t` are a mix of the frame `reach` before it and the frame `reach` after it, with more
+   * of the second in each. Whether the two are different pictures (and not one picture made brighter), and whether
+   * the change has a beginning and an end, is asked of the whole change (below), so each thing is decided in one place.
+   */
+  const blendAt = (t: number): boolean => {
     const A = at(t - reach);
     const B = at(t + reach);
     let apart = 0;
     let den = 0;
-    let cov = 0;
-    const [ma, mb] = [mean[t - reach], mean[t + reach]];
-    for (let p = 0; p < n; p++) {
-      const d = B[p] - A[p];
-      apart += Math.abs(d);
-      den += d * d;
-      cov += (A[p] - ma) * (B[p] - mb);
-    }
-    apart /= n;
-    if (apart < BLEND.minApart || den === 0) return null;
-    const [fa, fb] = [flat(t - reach), flat(t + reach)];
-    // Flat to flat is no picture changing into another.
-    if (fa && fb) return null;
-    // The same picture, brighter or darker: a change of light or exposure, not of shot. (A flat end has no picture to compare.)
-    if (!fa && !fb && cov / (n * spread[t - reach] * spread[t + reach]) >= BLEND.maxAlike) return null;
+    for (let p = 0; p < n; p++) { const d = B[p] - A[p]; apart += Math.abs(d); den += d * d; }
+    if (apart / n < BLEND.minApart || den === 0) return false;
     let prev = 0;
     let mixed = 0;
-    for (let k = t - reach + 1; k <= t + reach; k++) {
+    for (let k = t - reach + 1; k < t + reach; k++) {
       const K = at(k);
       let num = 0;
       for (let p = 0; p < n; p++) num += (K[p] - A[p]) * (B[p] - A[p]);
-      const share = k === t + reach ? 1 : num / den;
-      if (k < t + reach) {
-        let left = 0;
-        let whole = 0;
-        for (let p = 0; p < n; p++) { const d = B[p] - A[p]; left += Math.abs(K[p] - A[p] - share * d); whole += Math.abs(d); }
-        if (left / whole > BLEND.maxUnexplained) return null;
-        if (share > 0.1 && share < 0.9) mixed++;
-      }
-      if (share < prev - BLEND.slack) return null;
-      if (share - prev > BLEND.maxStep) return null;
+      const share = num / den;
+      let left = 0;
+      let whole = 0;
+      for (let p = 0; p < n; p++) { const d = B[p] - A[p]; left += Math.abs(K[p] - A[p] - share * d); whole += Math.abs(d); }
+      if (left / whole > BLEND.maxUnexplained) return false;
+      if (share < prev - BLEND.slack) return false;
+      if (share > 0.1 && share < 0.9) mixed++;
       prev = Math.max(prev, share);
     }
-    // At least two frames that are really a mix: fewer is a cut that the scene score happened to miss.
-    if (mixed < 2) return null;
-    return { apart };
+    // At least two frames that are really a mix: fewer is a cut (with, at most, one frame the camera or the encoder blended).
+    return mixed >= 2;
   };
 
   // Runs of moments that pass. Each run is one change, measured again as a whole: from the frame before the run's
@@ -192,8 +181,11 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     for (let p = 0; p < n; p++) { const d = B[p] - A[p]; den += d * d; apart += Math.abs(d); }
     apart /= n;
     if (den === 0 || apart < BLEND.minApart) return null;
-    const [fa, fb] = [flat(ia), flat(ib)];
-    if (fa && fb) return null;
+    // An end is "flat" when it is one colour, or so faded that it has a quarter of the other end's detail or less:
+    // where one fade runs straight into the next, the frame the first one ends on is already a trace of the second
+    // picture, and it is still the dark middle of a dip, not a picture.
+    const faded = (i: number, other: number) => flat(i) || spread[i] < BLEND.faded * spread[other];
+    const [fa, fb] = [faded(ia, ib), faded(ib, ia)];
     if (!fa && !fb) {
       let cov = 0;
       for (let p = 0; p < n; p++) cov += (A[p] - mean[ia]) * (B[p] - mean[ib]);
@@ -226,7 +218,7 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
   };
   let first = -1;
   for (let t = reach; t <= count - reach; t++) {
-    const ok = t < count - reach && blendAt(t) !== null;
+    const ok = t < count - reach && blendAt(t);
     if (ok && first < 0) first = t;
     if (!ok && first >= 0) { const f = whole(first, t - 1); if (f) found.push(f); first = -1; }
   }
@@ -239,7 +231,7 @@ export function findBlends(frames: Uint8Array, a: { width: number; height: numbe
     const f = found[i];
     if (f.from === "picture" && f.into === "picture") { out.push({ atSec: (f.start + f.end) / 2 / fps, lengthSec: (f.end - f.start) / fps }); continue; }
     const next = found[i + 1];
-    if (f.into === "flat" && next && next.from === "flat" && next.into === "picture" && (next.start - f.end) / fps <= BLEND.dipSec) {
+    if (f.from === "picture" && f.into === "flat" && next && next.from === "flat" && next.into === "picture" && (next.start - f.end) / fps <= BLEND.dipSec) {
       out.push({ atSec: (f.start + next.end) / 2 / fps, lengthSec: (next.end - f.start) / fps });
       i++;
     }
