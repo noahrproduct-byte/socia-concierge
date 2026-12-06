@@ -138,6 +138,8 @@ const WHEN: Record<EffectAt, string> = { form: " under your confirmed editing st
 export const EFFECT = {
   guidance: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. SOCIA's editor has no setting for it, and no cut is checked against it.`,
   measured: (at: EffectAt) => `${LEAD[at]} is guidance for the editing model when SOCIA makes a new cut${WHEN[at]}. Nothing in SOCIA's editor can aim at a number for it, and no cut is checked against it.`,
+  /** The length of the video: the one measure the editor holds a cut to (lib/editingKnowledge/lengthAim.ts). */
+  length: (at: EffectAt) => `${LEAD[at]} is used when SOCIA makes a new cut${WHEN[at]}, and it is also guidance for the editing model.`,
 } as const;
 /**
  * What the editor does to a cut after the editing model has proposed it, whatever a range says: said for length
@@ -156,15 +158,19 @@ export const EFFECT = {
  */
 export const EDITOR_ACTS = {
   shots: "Whatever the numbers are, the editor then shapes the cut by rules of its own: it shortens shots that drag, joins pieces of one continuous take into one shot, and can run a shot on or add a clip to fill out a short cut. So a cut can come out outside these numbers.",
-  length: "Whatever the numbers are, the editor then shapes the cut by rules of its own: it can fill out a short cut with more of your footage, and trims a long one to the usual length for its kind of video when you gave no prompt, reference or voiceover. So a cut can come out outside these numbers.",
+  // The length is the one thing here the editor aims at (lib/editingKnowledge/lengthAim.ts, lib/studioClips/server.ts):
+  // each thing named is what the cut-making code does with a confirmed range, and each exception is one it makes.
+  length: "SOCIA trims a cut that runs longer to the top of the range, and fills a cut made from your brief that runs shorter with more of your footage, as far as the footage allows. This is not done for a video you ask a length for or give a reference or a voiceover for, or for a cut made again from an earlier one. Later steps can let a sentence finish or close a pause, so a cut can end a little outside these numbers. The cut says how long it runs.",
 } as const;
 
 /**
  * What SOCIA's editor does today with a range at one measure's place, however it got there (an answer to a
  * finding, or typed by hand): said before a person sets one (`at` "form"), in a finding's details ("finding",
- * "answered") and on its row afterwards ("row"). None of the measures has an editor setting, and the profile being
- * able to keep a range is not the editor acting on it. For length and for the measures of pace, what the editor
- * does to a cut whatever is set is named (EDITOR_ACTS). "" for a path that is not a measure.
+ * "answered") and on its row afterwards ("row"). The video's length is the one measure the editor holds a cut to
+ * (lib/editingKnowledge/lengthAim.ts), and its sentence says what is done and when it is not. None of the others
+ * has an editor setting, and the profile being able to keep a range is not the editor acting on it; for the
+ * measures of pace, what the editor does to a cut whatever is set is named (EDITOR_ACTS). "" for a path that is
+ * not a measure.
  *
  * It is a sentence about a range the customer wants. Who holds a preference changes what happens to it (a
  * rejection is something the model is told to avoid; one for some kinds of video is read by no cut today), so the
@@ -173,7 +179,7 @@ export const EDITOR_ACTS = {
 export function rangeEffect(path: string, at: EffectAt): string {
   if (!measureAt(path)) return "";
   if (MEASURED_LEAVES[path]) return EFFECT.measured(at);
-  if (path === "pacing.durationSec") return `${EFFECT.guidance(at)} ${EDITOR_ACTS.length}`;
+  if (path === "pacing.durationSec") return `${EFFECT.length(at)} ${EDITOR_ACTS.length}`;
   if (path === "pacing.openingShotSec" || SHOT_MEASURES.includes(path)) return `${EFFECT.guidance(at)} ${EDITOR_ACTS.shots}`;
   return EFFECT.guidance(at);
 }
