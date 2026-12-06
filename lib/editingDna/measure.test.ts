@@ -274,3 +274,58 @@ describe("where the picture ends", () => {
     expect(covers(0.4, 1)).toBe(false);
   });
 });
+
+describe("dissolves among the changes of shot", () => {
+  it("each is a change of shot at its middle: counted with the cuts, in order, and named as a blend with its length", () => {
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 20, cutTimes: [5], blends: [{ atSec: 12.004, lengthSec: 0.4333 }, { atSec: 2, lengthSec: 0.5 }] });
+    expect(m).toMatchObject({ cutTimes: [2, 5, 12], cuts: 3, blendTimes: [2, 12], blendSec: [0.5, 0.43], openingShotSec: 2, avgShotSec: 5 });
+    expect(limitations).toEqual([MEASURE_LIMITS.joinsAndBlends]);
+    expect(measurements.safeParse(m).success).toBe(true);
+  });
+
+  it("an edit with no cut and three dissolves has four shots, not one (the case that started this: 0 cuts measured on a real edit)", () => {
+    const before = measurementsFrom({ durationSec: 13.2, cutTimes: [] }).measurements;
+    const after = measurementsFrom({ durationSec: 13.2, cutTimes: [], blends: [{ atSec: 9.7, lengthSec: 0.43 }, { atSec: 10.82, lengthSec: 0.33 }, { atSec: 11.67, lengthSec: 0.3 }] }).measurements;
+    expect([before.cuts, before.avgShotSec, "blendTimes" in before]).toEqual([0, 13.2, false]);
+    expect([after.cuts, after.avgShotSec, after.openingShotSec, after.blendTimes]).toEqual([3, 3.3, 9.7, [9.7, 10.82, 11.67]]);
+  });
+
+  it("looked for and none found is said as an empty list; not looked for is said by leaving it out, with the sentence that fits", () => {
+    const none = measurementsFrom({ durationSec: 10, cutTimes: [4], blends: [] });
+    expect([none.measurements.blendTimes, none.measurements.blendSec, none.limitations]).toEqual([[], [], [MEASURE_LIMITS.joinsAndBlends]]);
+    for (const blends of [null, undefined]) {
+      const not = measurementsFrom({ durationSec: 10, cutTimes: [4], ...(blends === null ? { blends } : {}) });
+      expect(["blendTimes" in not.measurements, "blendSec" in not.measurements, not.limitations]).toEqual([false, false, [MEASURE_LIMITS.joins]]);
+    }
+    // With no cuts measured, blends alone say nothing about the shots.
+    const noScan = measurementsFrom({ durationSec: 10, cutTimes: null, blends: [{ atSec: 3, lengthSec: 0.5 }] });
+    expect(["cuts" in noScan.measurements, "blendTimes" in noScan.measurements, noScan.limitations]).toEqual([false, false, [MEASURE_LIMITS.noPicture]]);
+  });
+
+  it("a blend at the moment of a cut is the cut; one outside the scan, given twice, or not a number is left out", () => {
+    const { measurements: m } = measurementsFrom({ durationSec: 20, scanSec: 15, cutTimes: [5], blends: [
+      { atSec: 5.001, lengthSec: 0.4 }, { atSec: 8, lengthSec: 0.4 }, { atSec: 8.001, lengthSec: 0.9 }, { atSec: 17, lengthSec: 0.4 }, { atSec: 0, lengthSec: 0.4 }, { atSec: -1, lengthSec: 0.4 },
+      { atSec: Number.NaN, lengthSec: 0.4 }, { atSec: 9, lengthSec: Number.NaN }, { atSec: 10, lengthSec: 0 }, { atSec: 11, lengthSec: 400 }, null as unknown as { atSec: number; lengthSec: number },
+    ] });
+    expect([m.cutTimes, m.blendTimes, m.blendSec]).toEqual([[5, 8, 11], [8, 11], [0.4, 10]]);
+    expect(measurements.safeParse(m).success).toBe(true);
+  });
+
+  it("more changes of shot than are kept one by one: their number and the shot lengths are kept, and no times of either kind", () => {
+    const blends = Array.from({ length: 1500 }, (_, i) => ({ atSec: i + 0.5, lengthSec: 0.3 }));
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 3000, cutTimes: Array.from({ length: 1500 }, (_, i) => i + 1), blends });
+    expect([m.cuts, "cutTimes" in m, "blendTimes" in m, "blendSec" in m, m.avgShotSec]).toEqual([3000, false, false, false, 1]);
+    expect(limitations).toContain(MEASURE_LIMITS.manyCuts(3000));
+    expect(measurements.safeParse(m).success).toBe(true);
+  });
+
+  it("what the store accepts: a blend has a time and a length, in order, and is one of the changes of shot", () => {
+    const ok = { durationSec: 10, cutTimes: [2, 5], cuts: 2, blendTimes: [5], blendSec: [0.4] };
+    expect(measurements.safeParse(ok).success).toBe(true);
+    for (const bad of [{ blendSec: undefined }, { blendSec: [0.4, 0.5] }, { blendTimes: [7] }, { blendTimes: [5, 2], blendSec: [0.4, 0.4] }, { blendTimes: [5, 5], blendSec: [0.4, 0.4] }, { blendSec: [-1] }, { blendSec: [11] }, { cutTimes: undefined, cuts: undefined }]) {
+      expect(measurements.safeParse({ ...ok, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    // Every sentence a reading can carry fits what a row keeps.
+    for (const s of [MEASURE_LIMITS.joins, MEASURE_LIMITS.joinsAndBlends]) expect(s.length).toBeLessThanOrEqual(300);
+  });
+});

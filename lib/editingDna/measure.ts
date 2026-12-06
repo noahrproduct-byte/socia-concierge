@@ -22,6 +22,11 @@ export type RawMeasure = {
   fps?: number | null;
   /** Where the picture changes, seconds from the start; null when the picture could not be scanned. */
   cutTimes?: number[] | null;
+  /**
+   * Where one picture is mixed into the next (./blends.ts), each at its middle with about how long it takes; null or
+   * absent when they were not looked for. Counted among the changes of shot only when the cuts are known.
+   */
+  blends?: { atSec: number; lengthSec: number }[] | null;
   /** How many seconds from the start the cut scan covered; absent = the whole picture. */
   scanSec?: number | null;
   /** Where the picture in the file ends, seconds, when that was read from the file itself; absent = taken to be the file's length. Shot lengths are measured to here. */
@@ -39,7 +44,8 @@ export type RawMeasure = {
 };
 
 export const MEASURE_LIMITS = {
-  joins: "Cuts are found where the picture changes sharply. A dissolve or a whip counts as a cut, and a fast camera move can read as one.",
+  joins: "Cuts are found where the picture changes all at once. A dissolve, a wipe or any other gradual change between shots was not looked for here, so there can be more shots than are counted. A fast camera move can read as a cut.",
+  joinsAndBlends: "Changes of shot are found where the picture changes all at once (a cut) or is mixed into the next (a dissolve, a dip through black). A wipe, a slide, a whip or a dissolve between two moving shots is not found, so there can be more shots than are counted. A fast camera move can read as a cut.",
   partial: (sec: number) => `Shot lengths were measured over the first ${sec} seconds only.`,
   noPicture: "The picture could not be scanned, so no cut or shot length was measured.",
   noLength: "The picture was scanned, but there is no usable length for the video, so the cuts are kept and no shot length was measured.",
@@ -51,7 +57,7 @@ export const MEASURE_LIMITS = {
 } as const;
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
-const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000 } as const;
+const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000, blendSec: 10 } as const;
 
 /**
  * Whether a track that runs for `have` seconds covers a video of `length`
@@ -125,9 +131,20 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     // Rounded first, then kept only strictly inside the scanned part: a cut that rounds onto the start or the end is not a cut.
     const end = scanned != null ? r2(scanned) : null;
     const within = (t: number) => t > 0 && t <= MAX.seconds && (end == null || t < end);
-    const cuts = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t)).map(r2).filter(within))).sort((a, b) => a - b);
+    const sharp = Array.from(new Set(raw.cutTimes.filter((t) => Number.isFinite(t)).map(r2).filter(within))).sort((a, b) => a - b);
+    // Blends, where they were looked for: each a change of shot at its middle, unless a cut is already at that moment.
+    const looked = Array.isArray(raw.blends);
+    const blends = new Map<number, number>();
+    if (looked) for (const b of raw.blends!) {
+      const t = Number.isFinite(b?.atSec) ? r2(b.atSec) : Number.NaN;
+      if (within(t) && !sharp.includes(t) && !blends.has(t) && Number.isFinite(b.lengthSec) && b.lengthSec > 0) blends.set(t, Math.min(MAX.blendSec, r2(b.lengthSec)));
+    }
+    const cuts = [...sharp, ...blends.keys()].sort((a, b) => a - b);
     m.cuts = cuts.length;
-    if (cuts.length <= MAX.cutTimes) m.cutTimes = cuts; else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
+    if (cuts.length <= MAX.cutTimes) {
+      m.cutTimes = cuts;
+      if (looked) { m.blendTimes = cuts.filter((t) => blends.has(t)); m.blendSec = m.blendTimes.map((t) => blends.get(t)!); }
+    } else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
     if (scanned != null && scanned > 0) {
       const edges = [0, ...cuts, r2(scanned)];
       const shots = edges.slice(1).map((t, i) => r2(t - edges[i])).filter((s) => s > 0);
@@ -142,7 +159,7 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
       const partial = duration == null || r2(scanned) < r2(pictureEnd ?? scanned) || (picture != null && !covers(picture, duration));
       if (partial) { m.cutScanSec = r2(scanned); limitations.push(MEASURE_LIMITS.partial(r2(scanned))); }
     } else limitations.push(MEASURE_LIMITS.noLength);
-    limitations.push(MEASURE_LIMITS.joins);
+    limitations.push(looked ? MEASURE_LIMITS.joinsAndBlends : MEASURE_LIMITS.joins);
   } else limitations.push(MEASURE_LIMITS.noPicture);
 
   if (typeof raw.hasAudio === "boolean") m.hasAudio = raw.hasAudio;

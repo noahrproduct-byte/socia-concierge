@@ -11,8 +11,9 @@ import ffmpegPath from "ffmpeg-static";
 import { fingerprintBytes } from "./fingerprint";
 import { MEASURE_LIMITS } from "./measure";
 import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
+import { BLEND } from "./blends";
 import { planFrames } from "./framePlan";
-import { READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, readVideoFile, readingInput, stillsOfFile } from "./readFile";
+import { BLEND_PASS, READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, readVideoFile, readingInput, stillsOfFile } from "./readFile";
 import { STILL_LIMITS, wholeJpeg } from "@/lib/videoObservations/stills";
 import { dnaVideoInput } from "./types";
 import { measurements } from "./types";
@@ -39,6 +40,8 @@ beforeAll(() => {
   const picture = ["-f", "lavfi", "-i", "color=c=red:s=180x320:d=2:r=30", "-f", "lavfi", "-i", "color=c=blue:s=180x320:d=2:r=30"];
   // Red for two seconds, then blue for two: one cut at 2 s. A tone for the first second, then three of silence.
   make("cut.mp4", [...picture, "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]apad=whole_dur=4[a]", "-map", "[v]", "-map", "[a]", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+  // Two different pictures, the first mixed into the second over half a second from 2 s: no frame where the picture changes all at once.
+  make("dissolve.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:r=30:d=2.5", "-f", "lavfi", "-i", "smptebars=s=180x320:r=30:d=2.5", "-filter_complex", "[0:v][1:v]xfade=transition=fade:duration=0.5:offset=2[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   make("silent.mp4", [...picture, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   make("tone.m4a", ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac"]);
   // The same picture with a sound track that stops after 0.3 s.
@@ -107,7 +110,10 @@ describe("reading a video's file", () => {
     expect(m.silenceShare).toBeLessThan(0.85);
     // Not measured here, so absent: never a guess.
     expect("speechShare" in m || "musicPresent" in m).toBe(false);
-    expect(r.data.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.joins, READ_NOTES.noSpeechOrMusic]));
+    // Dissolves were looked for and there is none: the one change of shot is a cut.
+    expect([m.blendTimes, m.blendSec]).toEqual([[], []]);
+    expect(r.data.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.joinsAndBlends, READ_NOTES.noSpeechOrMusic]));
+    expect(r.data.limitations).not.toContain(MEASURE_LIMITS.joins);
     expect(r.data.had).toEqual({ footage: true, audio: true });
     expect(r.data.status).toBe("completed");
     expect(r.data.fingerprint).toBe(fingerprintBytes(made["cut.mp4"]));
@@ -302,6 +308,25 @@ describe("reading a video's file", () => {
     expect(pics[0].equals(pics[1])).toBe(true);
   }, 60_000);
 
+  withFfmpeg("a real dissolve: a change of shot the scene score does not see is found, placed and counted, and no still is planned inside it", async () => {
+    const before = tempFolders();
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["dissolve.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    const m = r.data.measurements;
+    // The picture never changes all at once, so the scan alone would have said: no cut, one shot of 4.5 seconds.
+    expect([m.cuts, m.cutTimes?.length, m.blendTimes?.length]).toEqual([1, 1, 1]);
+    expect(m.cutTimes).toEqual(m.blendTimes);
+    expect(Math.abs(m.blendTimes![0] - 2.25)).toBeLessThanOrEqual(0.07);
+    expect(Math.abs(m.blendSec![0] - 0.5)).toBeLessThanOrEqual(0.14);
+    expect(Math.abs(m.openingShotSec! - 2.25)).toBeLessThanOrEqual(0.07);
+    expect(r.data.limitations).toContain(MEASURE_LIMITS.joinsAndBlends);
+    expect(measurements.safeParse(m).success).toBe(true);
+    const plan = planFrames(m);
+    expect(plan.frames.some((f) => f.atSec > 2 && f.atSec < 2.5)).toBe(false);
+    expect(plan.frames.some((f) => f.atSec < 2) && plan.frames.some((f) => f.atSec > 2.5)).toBe(true);
+    expect(tempFolders()).toBe(before);
+  }, 60_000);
+
   it("fetches only from an address it may read, and never follows a redirect", async () => {
     let calls = 0;
     const counting = (async () => { calls++; return new Response(new Uint8Array(10)); }) as unknown as typeof fetch;
@@ -415,9 +440,12 @@ describe("reading a video's file", () => {
     };
     const SUMMARY = "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -16.3 LUFS\n    Threshold: -26.3 LUFS\n\n  Loudness range:\n    LRA:         4.2 LU\n    Threshold: -36.3 LUFS\n    LRA low:   -19.0 LUFS\n    LRA high:  -14.8 LUFS\n\n  True peak:\n    Peak:       -1.1 dBFS\n";
     /** A tool that answers the opening of the file, the scan, the packet list, the look, the listen and the loudness as told. */
-    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; look?: Step; listen?: Step; loud?: Step }): Exec => async (_bin, args) => {
+    /** Small grey frames of one flat picture for `sec` seconds: nothing in them blends into anything. */
+    const grey = (sec: number, fps = 30) => Buffer.alloc(Math.ceil(sec * fps) * BLEND.width * BLEND.height, 128);
+    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; look?: Step; listen?: Step; loud?: Step; blend?: Step }): Exec => async (_bin, args) => {
       seen.push(args);
       const step = (s: Step | undefined, d: Step) => ({ out: Buffer.alloc(0), err: "", code: 0, stopped: false, ...d, ...(s ?? {}) });
+      if (args.includes("rawvideo")) return step(o.blend, { out: grey(10) });
       if (args.includes("f32le")) return step(o.listen, { out: tone(10) });
       if (args.includes("framecrc")) return step(o.extent, { out: Buffer.from(packets(10)) });
       if (args.includes("-af")) return step(o.loud, { err: SUMMARY });
@@ -471,8 +499,8 @@ describe("reading a video's file", () => {
       expect(new Set(r.limitations).size).toBe(r.limitations.length);
       // The listen is told to stop at the most it may hear, and listens to the first sound stream.
       expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20" && a[a.indexOf("-map") + 1] === "0:a:0")).toBe(true);
-      // The scan, the packet list and the look are all of the picture the size and rate were read from.
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0", "0:0"]);
+      // The scan, the packet list, the pass for dissolves and the look are all of the picture the size and rate were read from.
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0", "0:0", "0:0"]);
       // The loudness is of the same sound stream the listen hears.
       expect(seen.filter((a) => a.includes("-af")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:a:0"]);
     });
@@ -482,7 +510,7 @@ describe("reading a video's file", () => {
       seen.length = 0;
       const r = await ok({ open: { err: second, code: 1 } });
       expect(r.status).toBe("completed");
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2", "0:2"]);
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2", "0:2", "0:2"]);
     });
 
     it("a file that will not open in time, or a tool that cannot be run, is said to be that, not 'no picture'", async () => {
@@ -587,8 +615,8 @@ describe("reading a video's file", () => {
         expect("loudnessRangeLu" in r.measurements).toBe(false);
         expect(r.limitations).toContain(MEASURE_LIMITS.look);
         expect(r.status).toBe("completed");
-        // A reading that can hold these is the second version of the reader's: rows read by the first have neither.
-        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([2, 2]);
+        // A reading carries the reader's version. The second version added these; the third counts dissolves among the changes of shot.
+        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([3, 3]);
         // The look is asked for at two frames a second (a picture shorter than that gap still gives its one frame),
         // small, in the broadcast range and the BT.709 matrix, 8 bits deep; an error in decoding ends the pass.
         const look = seen.filter((a) => a.some((x) => x.includes("signalstats"))).at(-1)!;
@@ -746,6 +774,102 @@ describe("reading a video's file", () => {
         expect([has(r.measurements, loudKeys), seen.some((a) => a.includes("-af") || a.includes("f32le")), r.limitations.includes(READ_NOTES.noSound), r.measurements.brightness]).toEqual([0, false, true, 0.5]);
       });
     });
+    describe("the pass that looks for dissolves", () => {
+      const SIZE = BLEND.width * BLEND.height;
+      /** Ten seconds of small grey frames: one made-up picture, mixed into another over half a second from 4 s. */
+      const dissolving = () => {
+        const [a, b] = [Buffer.alloc(SIZE), Buffer.alloc(SIZE)];
+        for (let i = 0; i < SIZE; i++) { a[i] = (Math.floor(i / 8) * 37) % 200 + 20; b[i] = (Math.floor(i / 5) * 91) % 200 + 20; }
+        const frames: Buffer[] = [];
+        for (let f = 0; f < 300; f++) { const share = Math.min(1, Math.max(0, (f - 119) / 16)); frames.push(Buffer.from(a.map((v, i) => Math.round(v * (1 - share) + b[i] * share)))); }
+        return Buffer.concat(frames);
+      };
+      /** The stand-in tool with a clock: the scan takes `scanMs` of it. */
+      const timed = (o: Parameters<typeof tool>[0], scanMs = 5_000) => {
+        let clock = 0;
+        const runs: { args: string[]; timeout: number; max: number }[] = [];
+        const inner = tool(o);
+        const exec: Exec = async (b, args, timeout, max) => {
+          runs.push({ args, timeout, max });
+          if (args.some((x) => x.includes("showinfo"))) clock += scanMs;
+          return inner(b, args, timeout, max);
+        };
+        const blendRuns = () => runs.filter((r) => r.args.includes("rawvideo"));
+        return { blendRuns, read: (limits: NonNullable<Parameters<typeof readVideoFile>[1]>["limits"] = {}) => readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now: () => clock, limits: { listenMaxSec: 20, ...limits } }) };
+      };
+      const data = async (r: ReturnType<ReturnType<typeof timed>["read"]>) => { const x = await r; if (!x.ok) throw new Error(`${x.reason}: ${x.detail}`); return x.data; };
+
+      it("is of the picture that was scanned, small and grey, at the picture's own rate, in what is left of the scan's time", async () => {
+        const q = timed({});
+        const r = await data(q.read());
+        const [run] = q.blendRuns();
+        expect(q.blendRuns()).toHaveLength(1);
+        expect(run.args[run.args.indexOf("-map") + 1]).toBe("0:0");
+        expect(run.args[run.args.indexOf("-vf") + 1]).toBe(`fps=30,scale=${BLEND.width}:${BLEND.height},format=gray`);
+        expect(run.args).toEqual(expect.arrayContaining(["-xerror", "-an", "rawvideo", "pipe:1"]));
+        expect(run.timeout).toBe(READ_LIMITS.scanMs - 5_000);
+        // Room for the longest video it looks through and no more.
+        expect([run.max > BLEND.maxSec * 30 * SIZE, run.max < (BLEND.maxSec + 5) * 30 * SIZE + 2_000_000]).toEqual([true, true]);
+        // One flat picture: looked for, none found. The cuts are the scan's.
+        expect([r.measurements.cutTimes, r.measurements.blendTimes, r.measurements.blendSec]).toEqual([[2.5, 6], [], []]);
+        expect(r.limitations).toContain(MEASURE_LIMITS.joinsAndBlends);
+        expect(r.status).toBe("completed");
+      });
+
+      it("a dissolve it finds is a change of shot among the cuts, and the shot lengths count it", async () => {
+        const r = await data(timed({ blend: { out: dissolving() } }).read());
+        const m = r.measurements;
+        expect([m.cuts, m.cutTimes?.length, m.blendTimes?.length]).toEqual([3, 3, 1]);
+        expect(Math.abs(m.blendTimes![0] - 4.23)).toBeLessThanOrEqual(0.07);
+        expect(m.cutTimes).toEqual([2.5, m.blendTimes![0], 6]);
+        expect(Math.abs(m.blendSec![0] - 0.5)).toBeLessThanOrEqual(0.14);
+        expect(m.avgShotSec).toBe(2.5);
+        expect(measurements.safeParse(m).success).toBe(true);
+      });
+
+      it("that did not finish, failed, gave nothing or stopped short of the picture's end: the cuts are kept and it says dissolves were not found", async () => {
+        const short = Buffer.alloc(8 * 30 * SIZE, 128);
+        for (const [name, blend] of [["stopped", { stopped: true, code: null }], ["failed", { code: 1 }], ["nothing", { out: Buffer.alloc(0) }], ["short", { out: short }], ["not a whole frame", { out: Buffer.alloc(SIZE - 1, 128) }]] as [string, Step][]) {
+          const r = await data(timed({ blend }).read());
+          expect([name, r.measurements.cutTimes, "blendTimes" in r.measurements, r.status], name).toEqual([name, [2.5, 6], false, "completed"]);
+          expect(r.limitations, name).toEqual(expect.arrayContaining([READ_NOTES.blendsNotRead, MEASURE_LIMITS.joins]));
+          expect(r.limitations, name).not.toContain(MEASURE_LIMITS.joinsAndBlends);
+        }
+      });
+
+      it("is not begun for a video longer than it looks through, or when the scan left too little time, and says which", async () => {
+        const long = timed({ duration: "00:03:20.00", extent: { out: Buffer.from(packets(200)) }, look: { out: frames(200) }, listen: { out: tone(20) } });
+        const r = await data(long.read());
+        expect([long.blendRuns().length, "blendTimes" in r.measurements]).toEqual([0, false]);
+        expect(r.limitations).toEqual(expect.arrayContaining([READ_NOTES.blendsTooLong(BLEND.maxSec), MEASURE_LIMITS.joins]));
+        const slow = timed({}, READ_LIMITS.scanMs - BLEND_PASS.minMs + 1);
+        const s = await data(slow.read());
+        expect([slow.blendRuns().length, "blendTimes" in s.measurements, s.measurements.cutTimes]).toEqual([0, false, [2.5, 6]]);
+        expect(s.limitations).toEqual(expect.arrayContaining([READ_NOTES.blendsNoTime, MEASURE_LIMITS.joins]));
+        // Just enough: it runs, with exactly what is left.
+        const just = timed({}, READ_LIMITS.scanMs - BLEND_PASS.minMs);
+        await data(just.read());
+        expect(just.blendRuns().map((x) => x.timeout)).toEqual([BLEND_PASS.minMs]);
+        // A caller with a tighter limit on the scan has that much less for this pass too.
+        const tight = timed({}, 5_000);
+        await data(tight.read({ scanMs: 20_000 }));
+        expect(tight.blendRuns().map((x) => x.timeout)).toEqual([15_000]);
+      });
+
+      it("a scan that was stopped, or a picture whose end could not be read, is not looked through at all", async () => {
+        for (const o of [{ scan: { stopped: true, code: null } as Step }, { extent: { code: 1 } as Step }]) {
+          const q = timed(o);
+          await q.read();
+          expect(q.blendRuns()).toEqual([]);
+        }
+      });
+
+      it("a read takes no longer than it could before: every note it can add fits what a row keeps", () => {
+        expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
+        for (const note of [READ_NOTES.blendsTooLong(BLEND.maxSec), READ_NOTES.blendsNoTime, READ_NOTES.blendsNotRead]) expect(note.length).toBeLessThanOrEqual(300);
+      });
+    });
+
     describe("stills, for a caller that asks (Phase 3, part 14)", () => {
       /** A small whole JPEG: it starts and ends as one does. */
       const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);

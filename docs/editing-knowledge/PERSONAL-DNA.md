@@ -406,6 +406,58 @@ Known limits of this part:
 - The cut scan here reads the whole file at full size; the niche scan's reads the first 30 seconds at a lower
   size with a slightly different threshold. The two can count cuts differently for the same file.
 
+## Dissolves: changes of shot the scene score does not see (`lib/editingDna/blends.ts`)
+
+**Why.** The reader found a change of shot only where the picture changes all at once: ffmpeg's scene score
+over 0.3 between two frames. An edit that mixes its shots into one another has no such frame. On Noah's own
+hand-cut reel (13 seconds, at least five shots, 2026-12-05) the highest score between two frames was 0.10, and
+the reader measured **0 cuts**: one shot of 13 seconds. The score between neighbouring frames cannot tell a
+dissolve from movement either: on that reel the camera's movement in the first shot scores as high as its
+dissolves do.
+
+**How it is told.** A dissolve is what it is: for its length, every frame is a mix of the picture before it and
+the picture after it, with more of the second in each frame. So for each moment, with A the frame 0.27 seconds
+before and B the frame 0.27 seconds after:
+
+- A and B are different pictures: far apart, and not the same picture made brighter or darker;
+- every frame between them is close to a mix of the two (the share of B that best explains it is found, and no
+  more than 30% of the frame's change is left unexplained);
+- the share rises from frame to frame, over several frames, not in one (one frame is a cut);
+- the moments that pass, taken together as one change, still pass as a whole; the change lasts no longer than
+  1.6 seconds; and before it and after it the picture changes from frame to frame much less than inside it.
+
+A camera that moves, a zoom, something crossing the picture: the frames between are not a mix of the two ends.
+A dip through black or white between two pictures is found as one change. A fade in from black at the start, or
+out to black at the end, is not a change of shot and is not counted.
+
+**What the reader does.** After the scan for cuts, in what is left of the scan's own time (so a read can take no
+longer than before), the picture is decoded once more as small grey frames (32 by 56, at the picture's own rate
+up to 30 a second) and looked through. Each dissolve becomes a change of shot at its middle: it is in
+`cutTimes` with the cuts, so the number of shots, the shot lengths and every measure of pace count it, and it is
+named in `blendTimes` with about how long it takes in `blendSec`. The frame plan takes no still inside one: the
+shot after a dissolve is looked at once its own picture has arrived. The reader's version is 3; a row read by an
+older one shows as outdated for its technical measurements (`capabilities.ts`).
+
+`blendTimes` is present, even when empty, only when dissolves were looked for. It is left out, with the reason
+among the reading's limitations, for a video longer than 180 seconds, when the scan left less than 3 seconds, or
+when the pass did not finish or did not reach the end of the picture. Then the cuts are kept as before.
+
+**On the one real edit.** The same reel now measures three changes of shot, at about 9.7, 10.8 and 11.7
+seconds: four shots where it measured one. Looking at its frames, there are more: two dissolves inside a shot of
+a moving hand, and a soft change at about 4.2 seconds, are not found. So this is better than "0 cuts" and still
+short of the edit.
+
+**What it does not find, and does not claim to.**
+
+- A dissolve between two shots that both move a lot: the movement is the part a mix does not explain.
+- A wipe, a slide, a push, a whip pan, a zoom transition: none is a mix of two pictures.
+- A change that takes longer than about a second and a half.
+- What kind of transition it is. A time and a rough length are all that is kept.
+
+The thresholds are SOCIA's own. They were set on that one real reel and on clips made for the purpose (dissolves
+of three lengths, a cut, a pan, a zoom, a push-in, a wipe, a slide, a change of brightness, fades, dips). They
+were not tuned on a customer's videos, and how often real footage gives a false dissolve is not known.
+
 ## A run
 
 `lib/editingDna/run.ts` is the run that studies a brand's sample. It takes what the brand's connections already
@@ -2043,7 +2095,7 @@ Limits of this pass, as built:
 
 ## Not built yet
 
-Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; soft transitions (the reader finds only sharp cuts); patterns a customer can see in anything but length, pace, how the picture measures and
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); speech, music and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (the counting of patterns in on-screen text is built and shown nowhere; composition, techniques and colour are kept and not yet counted); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules

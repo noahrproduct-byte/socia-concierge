@@ -196,3 +196,32 @@ describe("the limits can be set, inside hard ends", () => {
     }
   });
 });
+
+describe("a dissolve between two shots", () => {
+  const blended = { durationSec: 12, cutTimes: [4, 8], blendTimes: [4], blendSec: [1] };
+  it("no frame is taken inside it: the shot after it is looked at once its own picture has arrived, and the shot before it while it still has its own", () => {
+    const plain = planFrames({ durationSec: 12, cutTimes: [4, 8] });
+    const plan = planFrames(blended);
+    const inside = (t: number) => t > 3.5 && t < 4.5;
+    // Without knowing of the blend, the second shot's frame falls in the middle of it.
+    expect(plain.frames.filter((f) => f.why.includes("shot")).map((f) => f.atSec)).toEqual([4.3, 8.3]);
+    expect(plan.frames.some((f) => inside(f.atSec))).toBe(false);
+    expect(plan.frames.filter((f) => f.why.includes("shot")).map((f) => f.atSec)).toEqual([4.8, 8.3]);
+    // The later moment of the opening shot is before the blend begins.
+    expect(plan.frames.find((f) => f.why.includes("opening_hold"))!.atSec).toBeLessThanOrEqual(3.5);
+    expect(plan.shots).toEqual(plain.shots);
+  });
+
+  it("a shot with a dissolve at both ends, shorter than the two halves, is looked at in its middle", () => {
+    const plan = planFrames({ durationSec: 10, cutTimes: [4, 4.6], blendTimes: [4, 4.6], blendSec: [1, 1] });
+    expect(plan.frames.map((f) => f.atSec)).toContain(4.3);
+    expect(plan.frames.every((f) => f.atSec > 0 && f.atSec < 10)).toBe(true);
+  });
+
+  it("blends that say nothing usable change nothing", () => {
+    const plain = planFrames({ durationSec: 12, cutTimes: [4, 8] });
+    for (const odd of [{ blendTimes: [4] }, { blendTimes: [4], blendSec: [0] }, { blendTimes: [4], blendSec: [Number.NaN] }, { blendTimes: [5], blendSec: [1] }, { blendTimes: [], blendSec: [] }]) {
+      expect(planFrames({ durationSec: 12, cutTimes: [4, 8], ...odd } as Parameters<typeof planFrames>[0]).frames, JSON.stringify(odd)).toEqual(plain.frames);
+    }
+  });
+});

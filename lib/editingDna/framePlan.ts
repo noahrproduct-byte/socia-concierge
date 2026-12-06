@@ -118,7 +118,10 @@ type Chosen = { atSec: number; why: FrameWhy };
  * `m`: the video's measurements as the reader stored them (./measure.ts). `textChanges`: seconds where on-screen
  * text was measured to change, when a caller has them; null when that was not measured.
  */
-export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">, opts: { limits?: Partial<FrameLimits>; textChanges?: number[] | null } = {}): FramePlan {
+/** What a frame plan is made from: the video's length and changes of shot, and which of them are blends where that is known. */
+export type Planned = Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec"> & Partial<Pick<Measurements, "blendTimes" | "blendSec">>;
+
+export function planFrames(m: Planned, opts: { limits?: Partial<FrameLimits>; textChanges?: number[] | null } = {}): FramePlan {
   const L = frameLimits(opts.limits);
   const length = m.durationSec;
   if (length == null || !Number.isFinite(length)) return { frames: [], dropped: {}, shots: { known: null, covered: null }, notes: [FRAME_NOTES.noLength] };
@@ -135,7 +138,16 @@ export function planFrames(m: Pick<Measurements, "durationSec" | "cutTimes" | "c
   // Each cut once: the same time twice would make a shot of no length.
   const cuts = Array.from(new Set((m.cutTimes ?? []).filter((t) => t > 0 && t < scanned))).sort((x, y) => x - y);
   const starts = m.cutTimes ? [0, ...cuts] : [];
-  const shots = starts.map((start, i) => ({ start, end: i + 1 < starts.length ? starts[i + 1] : scanned }));
+  // A blend is at its middle: half of it is the start of the shot after it and half is the end of the shot before,
+  // and a frame from inside it shows two pictures at once. So a shot's own picture begins and ends that much in.
+  const half = new Map<number, number>();
+  (m.blendTimes ?? []).forEach((t, i) => { const len = m.blendSec?.[i]; if (typeof len === "number" && len > 0) half.set(t, len / 2); });
+  const shots = starts.map((start, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1] : scanned;
+    const [from, to] = [start + (half.get(start) ?? 0), end - (half.get(end) ?? 0)];
+    // A shot shorter than the blends at its two ends has no moment of its own: its middle is the best there is.
+    return from < to ? { start: from, end: to } : { start: (start + end) / 2, end: (start + end) / 2 };
+  });
   if (!m.cutTimes) notes.push(FRAME_NOTES.noCuts);
   else if (scanned < length) notes.push(FRAME_NOTES.partCuts(r2(scanned)));
 

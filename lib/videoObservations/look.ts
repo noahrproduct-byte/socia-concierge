@@ -20,8 +20,7 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { claudeMicros } from "@/lib/aiSpend";
-import { planFrames, type FrameLimits, type PlannedFrame } from "@/lib/editingDna/framePlan";
-import type { Measurements } from "@/lib/editingDna/types";
+import { planFrames, type FrameLimits, type Planned, type PlannedFrame } from "@/lib/editingDna/framePlan";
 import { estimateLook, type CostEstimate } from "./cost";
 import { notNow, type NotNow, type ObservationKind } from "./keys";
 import { claimObservation, failObservation, finishObservation, readObservation } from "./store";
@@ -121,7 +120,7 @@ export type VideoLook =
    */
   | { status: "looked"; kinds: Partial<Record<ObservationKind, KindLook>>; asked: ObservationKind[]; frames: PlannedFrame[]; costMicros: number; estimate: CostEstimate | null };
 
-type LookInput = { key: string; measurements: Pick<Measurements, "durationSec" | "cutTimes" | "cutScanSec">; textChanges?: number[] | null; limits?: Partial<FrameLimits>; maxUsd: number };
+type LookInput = { key: string; measurements: Planned; textChanges?: number[] | null; limits?: Partial<FrameLimits>; maxUsd: number };
 
 /**
  * Looks at one video's frames for the kinds asked for, with ONE call of the model for every kind that still needs
