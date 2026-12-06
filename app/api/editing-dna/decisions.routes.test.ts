@@ -113,10 +113,14 @@ describe("who may decide, the same on every route", () => {
 describe("deciding about a pattern or adding a preference", () => {
   it("one decision, made for the brand the server resolved; a confirmed or rejected value is never taken from the request", async () => {
     const yes = await decide.POST(req("POST", { confirm: "pacing.cutsPerMin" }));
-    expect(decidePattern.mock.calls).toEqual([[STORE, "pacing.cutsPerMin", "confirm"]]);
+    // The gate's own reader is handed on, for answering what a look saw (lib/editingDna/decisions.ts findingAt): the
+    // brand's store client and nothing from the request.
+    expect(decidePattern.mock.calls).toEqual([[STORE, "pacing.cutsPerMin", "confirm", expect.any(Date), STORE.client]]);
+    // The very client of the store the decision is made for (the first argument), not a copy or another reader.
+    expect(decidePattern.mock.calls[0][4]).toBe((decidePattern.mock.calls[0][0] as typeof STORE).client);
     expect((await yes.json()).preference).toMatchObject({ id: ID, standing: "stated", name: "Cuts a minute" });
     await decide.POST(req("POST", { reject: "pacing.opening" }));
-    expect(decidePattern.mock.calls[1]).toEqual([STORE, "pacing.opening", "reject"]);
+    expect(decidePattern.mock.calls[1]).toEqual([STORE, "pacing.opening", "reject", expect.any(Date), STORE.client]);
     const value = { captions: { placement: { slot: "top" } } };
     await decide.POST(req("POST", { add: { category: "captions", name: "  TEST captions at the top ", value } }));
     expect(addPreference.mock.calls).toEqual([[STORE, { category: "captions", name: "TEST captions at the top", value }]]);
