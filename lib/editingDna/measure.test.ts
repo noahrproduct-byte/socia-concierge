@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MEASURE_LIMITS, aspectOf, covers, measurementsFrom, wholeReading } from "./measure";
 import { measurements } from "./types";
+import { MUSIC_LIKELY_AT } from "@/lib/audio/features";
+import { SPEECH_SHARE } from "@/lib/voiceRead";
 
 describe("a video's measured numbers", () => {
   it("counts cuts and shot lengths from the cut times of a whole file", () => {
@@ -88,7 +90,7 @@ describe("a video's measured numbers", () => {
     for (const a of odd) for (const b of odd) {
       for (const raw of [
         { durationSec: a, width: b, height: a, fps: b, cutTimes: [a, b, 3], scanSec: b },
-        { durationSec: b, width: a, height: b, fps: a, cutTimes: [b], scanSec: a, speechShare: a, silenceShare: b, hasAudio: true },
+        { durationSec: b, width: a, height: b, fps: a, cutTimes: [b], scanSec: a, silenceShare: b, hasAudio: true, speech: { likely: a > 0.5, glideShare: a }, music: { likely: b >= 0.5, score: b } },
         { cutTimes: [a, b], scanSec: a },
       ]) {
         const out = measurementsFrom(raw);
@@ -100,7 +102,7 @@ describe("a video's measured numbers", () => {
   });
 
   it("leaves out what was not measured instead of writing zero", () => {
-    const { measurements: m } = measurementsFrom({ durationSec: null, width: null, height: 0, fps: NaN, cutTimes: null, hasAudio: null, speechShare: null });
+    const { measurements: m } = measurementsFrom({ durationSec: null, width: null, height: 0, fps: NaN, cutTimes: null, hasAudio: null, speech: null, music: null });
     expect(m).toEqual({});
   });
 
@@ -111,13 +113,56 @@ describe("a video's measured numbers", () => {
   });
 
   it("hears nothing in a file with no sound", () => {
-    const silent = measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: false, speechShare: 0.4, musicPresent: true }).measurements;
+    // (This test pinned `speechShare` and `musicPresent`, which were removed: nothing measured them. It now holds the
+    // detectors' judgements that replaced them to the same rules.)
+    const judged = { speech: { likely: true, glideShare: 0.4 }, music: { likely: true, score: 0.7 } };
+    const silent = measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: false, silenceShare: 0.1, ...judged }).measurements;
     expect(silent.hasAudio).toBe(false);
-    expect("speechShare" in silent).toBe(false);
-    expect("musicPresent" in silent).toBe(false);
-    const heard = measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: true, speechShare: 0.416, silenceShare: 0.1, musicPresent: false }).measurements;
-    expect(heard).toMatchObject({ speechShare: 0.42, silenceShare: 0.1, musicPresent: false });
-    expect("speechShare" in measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: true, speechShare: 1.4 }).measurements).toBe(false);
+    expect(["speechLikely", "speechGlideShare", "musicLikely", "musicScore"].filter((k) => k in silent)).toEqual([]);
+    const heard = measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: true, silenceShare: 0.1, speech: { likely: true, glideShare: 0.416 }, music: { likely: false, score: 0.333 } });
+    expect(heard.measurements).toMatchObject({ speechLikely: true, speechGlideShare: 0.42, silenceShare: 0.1, musicLikely: false, musicScore: 0.33 });
+    expect(heard.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.speech, MEASURE_LIMITS.music]));
+    const outside = measurementsFrom({ durationSec: 8, cutTimes: [], hasAudio: true, silenceShare: 0.1, speech: { likely: true, glideShare: 1.4 }, music: { likely: true, score: -1 } });
+    expect(["speechLikely" in outside.measurements, "musicLikely" in outside.measurements]).toEqual([false, false]);
+    expect(outside.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.oddHeard("speech"), MEASURE_LIMITS.oddHeard("music")]));
+    expect(outside.limitations).not.toContain(MEASURE_LIMITS.speech);
+  });
+
+  it("keeps the detectors' judgements only beside sound read over the whole video, each with what it was decided from, and only by the detector's own rule", () => {
+    const base = { durationSec: 8, cutTimes: [] as number[], hasAudio: true as boolean | null };
+    // No share of silence (the sound did not cover the video) or the sound track unknown: neither judgement is kept.
+    for (const raw of [{ ...base }, { ...base, hasAudio: null, silenceShare: 0.1 }]) {
+      const r = measurementsFrom({ ...raw, speech: { likely: false, glideShare: 0 }, music: { likely: false, score: 0 } });
+      expect(["speechLikely" in r.measurements, "musicLikely" in r.measurements, r.limitations.includes(MEASURE_LIMITS.speech)]).toEqual([false, false, false]);
+    }
+    // Speech said likely under the detector's own share, or music said likely under its own score: left out, and said.
+    const odd = measurementsFrom({ ...base, silenceShare: 0.1, speech: { likely: true, glideShare: SPEECH_SHARE - 0.02 }, music: { likely: true, score: MUSIC_LIKELY_AT - 0.01 } });
+    expect(["speechLikely" in odd.measurements, "musicLikely" in odd.measurements]).toEqual([false, false]);
+    // Left out by itself, with its own note: everything else that was measured is kept.
+    expect([odd.measurements.silenceShare, odd.measurements.durationSec]).toEqual([0.1, 8]);
+    expect(odd.limitations).toEqual(expect.arrayContaining([MEASURE_LIMITS.oddHeard("speech"), MEASURE_LIMITS.oddHeard("music")]));
+    expect(odd.limitations).not.toContain(MEASURE_LIMITS.unrecorded);
+    // Not likely at a share that rounds up to the line is what the detector can say, and is kept.
+    expect(measurementsFrom({ ...base, silenceShare: 0.1, speech: { likely: false, glideShare: SPEECH_SHARE - 0.004 } }).measurements).toMatchObject({ speechLikely: false, speechGlideShare: SPEECH_SHARE });
+    // One without the other: music judged and speech not (the speech detector ran out of time).
+    const musicOnly = measurementsFrom({ ...base, silenceShare: 0.1, music: { likely: true, score: 0.55 } });
+    expect([musicOnly.measurements.musicLikely, "speechLikely" in musicOnly.measurements, musicOnly.limitations.includes(MEASURE_LIMITS.speech)]).toEqual([true, false, false]);
+    // The notes a row keeps are each short enough to keep.
+    for (const n of [MEASURE_LIMITS.speech, MEASURE_LIMITS.music, MEASURE_LIMITS.oddHeard("speech"), MEASURE_LIMITS.oddHeard("music")]) expect(n.length).toBeLessThanOrEqual(300);
+  });
+
+  it("the store's schema refuses a judgement that is not kept by those rules", () => {
+    const ok = { hasAudio: true, silenceShare: 0.2, speechLikely: true, speechGlideShare: 0.3, musicLikely: false, musicScore: 0.2 };
+    expect(measurements.safeParse(ok).success).toBe(true);
+    for (const [what, m] of [
+      ["no share of silence", { ...ok, silenceShare: undefined }],
+      ["no sound track", { ...ok, hasAudio: false }],
+      ["speech without its share", { ...ok, speechGlideShare: undefined }],
+      ["music without its score", { ...ok, musicScore: undefined }],
+      ["speech likely under the detector's share", { ...ok, speechGlideShare: SPEECH_SHARE - 0.01 }],
+      ["music likely not by its score", { ...ok, musicLikely: true }],
+      ["the old names", { ...ok, speechShare: 0.3 }],
+    ] as const) expect(measurements.safeParse(m).success, what).toBe(false);
   });
 
   it("names the frame's shape", () => {

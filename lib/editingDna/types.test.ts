@@ -51,6 +51,14 @@ describe("a studied video", () => {
     expect(unseenIssues({ availability: unseen, characteristics: { color: { saturation: 0.2 }, audio: { beatSync: true } }, measurements: { fps: 30 } })).toHaveLength(3);
   });
 
+  it("whether speech or music is likely is judged from the sound itself: without the sound it is refused, even with a transcript", () => {
+    const heard = { hasAudio: true, silenceShare: 0.2, speechLikely: false, speechGlideShare: 0.02, musicLikely: true, musicScore: 0.6 };
+    expect(issues(video({ measurements: heard }))).toEqual([]);
+    const words = { ...seen, audio: false, transcript: true };
+    expect(issues(video({ availability: words, measurements: heard }))).toEqual(["Without the sound nothing is judged about speech or music from it."]);
+    expect(unseenIssues({ availability: words, measurements: { hasAudio: true, silenceShare: 0.2 } })).toEqual([]);
+  });
+
   it("a connected video names its platform; an upload need not", () => {
     expect(issues(video({ platform: null })).join(" ")).toMatch(/names its platform/);
     expect(issues(video({ origin: "own_upload", platform: null, sourceRef: "upload:abcdef0123456789" }))).toEqual([]);
