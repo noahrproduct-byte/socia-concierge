@@ -7,6 +7,7 @@ import { PATTERN_RULE, confidenceOf, measuredVideos } from "./patterns";
 import { TEXT_RULE } from "./textPatterns";
 import {
   COLOR_PROPERTIES, COMPOSITION_PROPERTIES, MORE_THAN_ONE, TECHNIQUES_PROPERTIES, VISUAL_NOTES, VISUAL_RULE, frameValue, lookedVisualVideos, visualPatternsFrom, visualPatternsOf, visualValueWords,
+  NOT_SEEN, SEEN, sightingValue,
   type LookedVisual, type VisualSeen, type VisualSeenByFile,
 } from "./visualPatterns";
 import { colorFrom, compositionFrom, techniquesFrom } from "@/lib/videoObservations/visual";
@@ -61,7 +62,23 @@ describe("what one video says, from its frames", () => {
     expect(find(q, "framing")).toMatchObject({ usual: false, value: null, seen: 2, of: 5, agreeing: ["v03", "v04"], counts: [{ value: MORE_THAN_ONE, videos: 3 }, { value: "close_up", videos: 2 }] });
   });
 
-  it("each graphic is present or absent by the most frames, and a frame whose graphics could not be told says nothing of any", () => {
+  it("a graphic is seen in a video when any frame that counts shows it, never by the most frames, and is never called absent", () => {
+    // A logo in two frames of five: it is in the video. (By the most frames it would have been "absent in 3 of 3".)
+    const logo = tech(...same(2, { graphics: ["logo_or_watermark"] }), ...same(3, { graphics: [] }));
+    const p = visualPatternsFrom([video(0, { techniques: logo }), video(1, { techniques: logo }), video(2, { techniques: logo }), video(3, { techniques: tech(...same(5, { graphics: [] })) })]);
+    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ usual: true, value: SEEN, seen: 3, of: 4, counts: [{ value: SEEN, videos: 3 }, { value: NOT_SEEN, videos: 1 }], says: "Editing techniques: a logo or watermark was seen in 3 of 4 videos, and not in the frames looked at of the other 1." });
+    expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: true, value: NOT_SEEN, seen: 4, of: 4, says: "Editing techniques: a progress bar was not seen in the frames looked at of any of the 4 videos." });
+    // A sighting in a frame the model was unsure of does not count; one sure frame does.
+    const unsure = tech({ graphics: ["illustration"], confidence: "low" }, ...same(4, { graphics: [] }));
+    const once = tech({ graphics: ["illustration"] }, ...same(4, { graphics: [] }));
+    const q = visualPatternsFrom([video(0, { techniques: unsure }), video(1, { techniques: unsure }), video(2, { techniques: once })]);
+    expect(find(q, "graphics.illustration", "techniques")).toMatchObject({ value: NOT_SEEN, seen: 2, of: 3, counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }] });
+    // No sentence this module can write says a graphic is absent or present.
+    for (const x of [...p.patterns, ...q.patterns].filter((y) => y.property.startsWith("graphics."))) expect(x.says).not.toMatch(/absent|present|is none/);
+    expect(sightingValue([], () => SEEN)).toBeNull();
+  });
+
+  it("a frame whose graphics could not be told says nothing of any graphic, and too few told frames with no sighting give no value", () => {
     const p = visualPatternsFrom([
       video(0, { techniques: tech(...same(3, { graphics: ["progress_bar"] })) }),
       video(1, { techniques: tech(...same(2, { graphics: ["progress_bar", "logo_or_watermark"] }), { graphics: [] }) }),
@@ -69,8 +86,10 @@ describe("what one video says, from its frames", () => {
       // Graphics told in only two frames: no value for any graphic, though its layout is told in five.
       video(3, { techniques: tech(...same(2, { graphics: ["progress_bar"] }), ...same(3, { graphics: "cannot_tell" })) }),
     ]);
-    expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: true, value: "present", seen: 3, of: 3, says: "Editing techniques: a progress bar is present in 3 of 3 videos." });
-    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ value: "absent", seen: 2, of: 3, counts: [{ value: "absent", videos: 2 }, { value: "present", videos: 1 }] });
+    // Video 3 told its graphics in two frames only, and both show the bar: a sighting needs no more than one frame.
+    expect(find(p, "graphics.progress_bar", "techniques")).toMatchObject({ usual: true, value: SEEN, seen: 4, of: 4, says: "Editing techniques: a progress bar was seen in 4 of 4 videos." });
+    // The logo: seen in video 1; not seen in videos 0 and 2 (three told frames each); video 3 told too few frames to say it was not seen.
+    expect(find(p, "graphics.logo_or_watermark", "techniques")).toMatchObject({ value: NOT_SEEN, seen: 2, of: 3, counts: [{ value: NOT_SEEN, videos: 2 }, { value: SEEN, videos: 1 }] });
     expect(find(p, "layout", "techniques")).toMatchObject({ value: "full_frame", seen: 4, of: 4 });
     expect(TECHNIQUES_PROPERTIES.filter((x) => x.key.startsWith("graphics.")).length).toBe(6);
   });
@@ -315,7 +334,12 @@ describe("what a pattern never is", () => {
     ];
     expect(() => visualPatternsFrom(odd.map((c, i) => video(i, { composition: c, techniques: c, color: c })))).not.toThrow();
     const p = visualPatternsFrom(odd.map((c, i) => video(i, { composition: c })));
-    expect([p.looked, p.patterns, p.kinds]).toEqual([odd.length, [], []]);
+    // A video whose every entry is out of shape was not looked at: it does not count toward the videos looked at.
+    expect([p.looked, p.patterns, p.kinds, p.notes]).toEqual([0, [], [], [VISUAL_NOTES.noneLooked]]);
+    // Beside videos with a real look, the damaged ones are still not counted among those looked at.
+    const withLook = [0, 1, 2].map((i) => video(100 + i, { color: col() }));
+    expect(visualPatternsFrom([...withLook, ...odd.map((c, i) => video(i, { composition: c, techniques: c, color: c }))]).looked).toBe(3);
+    for (const junk of [null, "x", 5, { id: 1 }]) expect(visualPatternsFrom([junk as never]).looked).toBe(0);
     expect(JSON.stringify(p)).not.toMatch(/TEST/);
     // Colour rows not as a look keeps them: extra words, a palette colour that is not one, nothing seen, another version.
     const oddColor = [{ ...col(), extra: "TEST" }, { ...col(), palette: ["white"] }, { ...col(), frames: 0 }, { ...col(), version: 2 }, { ...col(), temperature: "TEST hot" }];

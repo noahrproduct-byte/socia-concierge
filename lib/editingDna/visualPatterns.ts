@@ -18,10 +18,9 @@
 //
 // What one video says about one property of its composition or editing
 // techniques (framing, subject, angle, where the subject sits, people; layout,
-// background, effect, and each graphic as present or absent):
+// background, effect):
 //   - Frames the model marked as low confidence are not counted, and "cannot
-//     tell" is not a value. A graphic is present or absent only in a frame whose
-//     graphics were told.
+//     tell" is not a value.
 //   - Fewer than VISUAL_RULE.minFrames frames left that tell the property: the
 //     video has no value for it.
 //   - Otherwise the video's value is the one told in the most of those frames.
@@ -30,6 +29,12 @@
 //     them.
 //   - A video is counted for the kind at all only when it has at least
 //     VISUAL_RULE.minFrames frames that the model did not mark low confidence.
+// What one video says about a graphic (a sticker, an arrow, a progress bar, a
+// logo, an interface screenshot, an illustration) is NOT by the most frames: a
+// logo that shows in two frames of five is in the video. So a graphic is "seen"
+// in a video when any frame that counts shows it, and "not seen" when at least
+// VISUAL_RULE.minFrames frames told their graphics and none showed it. "Not
+// seen" is said as that, never as "absent": the frames are a sample.
 // What one video says about its colour (temperature, strength of colour,
 // contrast, brightness, grade, and the first of its main colours): one answer
 // for the video. If the model marked it low confidence, the video is not
@@ -100,14 +105,23 @@ type Property<T> = {
   of: (x: T) => string | null;
   color?: boolean;
   words?: Readonly<Record<string, string>>;
+  /**
+   * A thing that is either seen in a frame or not (a graphic): the video's value is "seen" when any frame that
+   * counts shows it, never by the most frames, and its sentences say "seen" and "not seen in the frames looked at".
+   */
+  sighting?: boolean;
 };
+
+/** The two values of a sighting. */
+export const SEEN = "seen";
+export const NOT_SEEN = "not_seen";
 
 export const COMPOSITION_PROPERTIES: readonly Property<FramedKept>[] = [
   { key: "framing", what: "the framing", of: (f) => f.framing },
   { key: "subject", what: "what the frame is mainly of", of: (f) => f.subject, words: { person_to_camera: "a person to camera", person_not_to_camera: "a person not to camera", hands_or_process: "hands or a process", product_or_object: "a product or object", food_or_drink: "food or drink", place: "a place", screen_or_graphic: "a screen or graphic", text_only: "text only" } },
   { key: "angle", what: "the camera's angle", of: (f) => f.angle },
   { key: "subjectPlace", what: "where the subject sits", of: (f) => f.subjectPlace, words: { center: "the centre", left: "the left", right: "the right", upper: "the top", lower: "the bottom" } },
-  { key: "people", what: "how many people can be seen", of: (f) => f.people },
+  { key: "people", what: "how many people can be seen", of: (f) => f.people, words: { none: "no one" } },
 ];
 
 const GRAPHIC_WORDS: Record<(typeof GRAPHICS)[number], string> = {
@@ -117,8 +131,8 @@ export const TECHNIQUES_PROPERTIES: readonly Property<TreatedKept>[] = [
   { key: "layout", what: "the layout", of: (f) => f.layout, words: { picture_in_picture: "picture in picture" } },
   { key: "background", what: "what is behind the subject", of: (f) => f.background, words: { as_filmed: "the place as filmed", blurred: "blurred", solid_color: "a solid colour", gradient: "a gradient" } },
   { key: "effect", what: "an effect over the picture", of: (f) => f.effect, words: { none: "none", strong_filter: "a strong filter", vignette: "a vignette", grain: "grain", glow: "a glow" } },
-  // Each graphic is its own property: present or absent in a frame whose graphics were told.
-  ...GRAPHICS.map((g): Property<TreatedKept> => ({ key: `graphics.${g}`, what: GRAPHIC_WORDS[g], of: (f) => (f.graphics === NO ? null : (f.graphics as readonly string[]).includes(g) ? "present" : "absent") })),
+  // Each graphic is its own property: seen or not in a frame whose graphics were told (see sightingValue).
+  ...GRAPHICS.map((g): Property<TreatedKept> => ({ key: `graphics.${g}`, what: GRAPHIC_WORDS[g], sighting: true, words: { [SEEN]: "seen", [NOT_SEEN]: "not seen in the frames looked at" }, of: (f) => (f.graphics === NO ? null : (f.graphics as readonly string[]).includes(g) ? SEEN : NOT_SEEN) })),
 ];
 
 export const COLOR_PROPERTIES: readonly Property<ColorKept>[] = [
@@ -149,7 +163,7 @@ export const VISUAL_NOTES = {
   framesUnsure: (k: VisualKind, n: number) => `${nVideos(n)} had fewer than ${min} frames whose ${kindWord(k)} the model did not mark as unsure, so ${n === 1 ? "it was" : "they were"} not counted for ${them(k)}.`,
   colorUnsure: (n: number) => `The model marked as unsure what it saw of the colour of ${nVideos(n)}, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
   colorChanges: (n: number) => `By the model's reading the colour of ${nVideos(n)} changes from part to part, so ${n === 1 ? "it was" : "they were"} not counted for colour.`,
-  basis: `These counts come from what a model said it saw in still frames of each video. For composition and editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here suggests a preference or changes a cut.`,
+  basis: `These counts come from what a model said it saw in still frames of each video. For composition and editing techniques, a video's value is the one seen in the most of its frames, from at least ${min} frames the model was not unsure of, and two values level for the most frames are more than one value. For colour, the model gave one answer for the whole video. Main colours within ${COLOR_NEAR} of each other on red, green and blue are counted together. Something not seen in a video's frames may still be in the video. Stills show nothing of cuts, transitions, speed or movement, and nothing here suggests a preference or changes a cut. A graphic is counted as seen in a video when any of those frames shows it; where none does, it was not seen in the frames looked at, which is not the same as not being in the video.`,
 } as const;
 
 export type VisualPattern = {
@@ -252,17 +266,37 @@ export function frameValue<F extends { confidence: string }>(frames: F[], of: (f
   return top.length === 1 ? top[0][0] : MORE_THAN_ONE;
 }
 
+/**
+ * One video's value for a thing that is seen or not (a graphic): SEEN when any frame that counts shows it; NOT_SEEN
+ * when at least VISUAL_RULE.minFrames frames told it and none showed it; null with fewer frames than that and no
+ * sighting (too little was looked at to say it was not seen). Low confidence frames and "cannot tell" are left out.
+ */
+export function sightingValue<F extends { confidence: string }>(frames: F[], of: (f: F) => string | null): string | null {
+  let told = 0;
+  for (const f of frames) {
+    if (f.confidence === "low") continue;
+    const v = of(f);
+    if (v == null || v === NO) continue;
+    if (v === SEEN) return SEEN;
+    told++;
+  }
+  return told >= VISUAL_RULE.minFrames ? NOT_SEEN : null;
+}
+
 type Counted<T> = { id: string; publishedAt: string | null; x: T };
 
 /** The patterns in the composition, editing techniques and colour across videos already chosen as evidence. Pure; never throws. */
 export function visualPatternsFrom(videos: LookedVisual[]): VisualPatterns {
   const list = Array.isArray(videos) ? videos : [];
-  if (!list.length) return { looked: 0, kinds: [], patterns: [], notes: [VISUAL_NOTES.noneLooked] };
-  const looked = list.length;
+  // A video was looked at only if something a look keeps is on record for it: an entry that is not in that shape
+  // (a damaged row) is passed over, and does not make the video one that was looked at.
+  const shaped = list.filter((v) => v && typeof v === "object" && (framesOf(v.composition, COMPOSITION_VERSION, keptFramed) || framesOf(v.techniques, TECHNIQUES_VERSION, keptTreated) || colorOf(v.color)));
+  if (!shaped.length) return { looked: 0, kinds: [], patterns: [], notes: [VISUAL_NOTES.noneLooked] };
+  const looked = shaped.length;
   const notes: string[] = [];
   const patterns: VisualPattern[] = [];
   const kinds: VisualPatterns["kinds"] = [];
-  const read = list.map((v) => ({ id: String(v?.id), publishedAt: typeof v?.publishedAt === "string" ? v.publishedAt : null, v: (v ?? {}) as VisualSeen }));
+  const read = shaped.map((v) => ({ id: String(v.id), publishedAt: typeof v.publishedAt === "string" ? v.publishedAt : null, v: v as VisualSeen }));
 
   const count = <T, P>(kind: VisualKind, counted: Counted<T>[], props: readonly Property<P>[], valueOf: (x: T, p: Property<P>) => string | null) => {
     for (const p of props) {
@@ -273,7 +307,12 @@ export function visualPatternsFrom(videos: LookedVisual[]): VisualPatterns {
       const words = (cs: { value: string; videos: number }[]) => cs.map((c) => `${visualValueWords(c.value, p)} in ${c.videos}`).join(", ");
       const near = `within ${COLOR_NEAR} of each other on red, green and blue`;
       let says: string;
-      if (usual && group && inGroup.length > 1) says = `${what} is close to ${visualValueWords(group.value, p)} in ${agreeing.length} of ${had.length} videos (${words(inGroup)}, all ${near}).`;
+      // A thing seen or not: said as how many videos it was seen in. "Not seen" is never said as absent.
+      const sightings = had.filter((x) => x.value === SEEN).length;
+      if (p.sighting) says = sightings === 0
+        ? `${what} was not seen in the frames looked at of any of the ${had.length} videos.`
+        : `${what} was seen in ${sightings} of ${had.length} videos${sightings < had.length ? `, and not in the frames looked at of the other ${had.length - sightings}` : ""}.`;
+      else if (usual && group && inGroup.length > 1) says = `${what} is close to ${visualValueWords(group.value, p)} in ${agreeing.length} of ${had.length} videos (${words(inGroup)}, all ${near}).`;
       else if (usual && group) says = `${what} is ${visualValueWords(group.value, p)} in ${agreeing.length} of ${had.length} videos.`;
       else says = `${what} has no usual value across ${had.length} videos: ${words(counts)}.${p.color && inGroup.length > 1 ? ` At most ${agreeing.length} are ${near}.` : ""}`;
       patterns.push({
@@ -304,7 +343,7 @@ export function visualPatternsFrom(videos: LookedVisual[]): VisualPatterns {
     const unsure = described.filter((d) => d.x.length >= min && sure(d.x) < min).length;
     const counted = described.filter((d) => sure(d.x) >= min);
     const why = [...(few ? [VISUAL_NOTES.fewFrames(kind, few)] : []), ...(unsure ? [VISUAL_NOTES.framesUnsure(kind, unsure)] : [])];
-    if (gate(kind, described.length, counted.length, why)) count(kind, counted, props, (fs, p) => frameValue(fs, p.of));
+    if (gate(kind, described.length, counted.length, why)) count(kind, counted, props, (fs, p) => (p.sighting ? sightingValue(fs, p.of) : frameValue(fs, p.of)));
   };
   frameKind("composition", COMPOSITION_VERSION, keptFramed as z.ZodType<FramedKept>, COMPOSITION_PROPERTIES);
   frameKind("techniques", TECHNIQUES_VERSION, keptTreated as z.ZodType<TreatedKept>, TECHNIQUES_PROPERTIES);

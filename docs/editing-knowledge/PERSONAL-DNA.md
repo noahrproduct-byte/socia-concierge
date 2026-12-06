@@ -1940,19 +1940,24 @@ real account, and no real answer from a model has been seen: what a real brand's
 (`visualPatterns.ts`, `visualPatternsLoad.ts`; workstream B, item B1). **Built and read by nothing: no route, no
 screen, no cut.** The same videos as the text (the measured patterns' videos, by the same function), of which those
 with a look of at least one of the three kinds (below, "Three more kinds of observation"). The counting is the
-text's own code, moved into `countRule.ts` so both use it; what the text's counting gives is unchanged.
+text's own code, moved into `countRule.ts` so both use it; what the text's counting gives is unchanged. A video
+counts as looked at only when something in the shape a look keeps is on record for it.
 
 What one video says:
 
 - composition (framing, what the frame is mainly of, the camera's angle, where the subject sits, how many people)
-  and editing techniques (layout, what is behind the subject, an effect over the picture, and each of the six
-  graphics as present or absent): frames the model marked low confidence are not counted and "cannot tell" is not
-  a value (a graphic is present or absent only in a frame whose graphics were told). With fewer than 3 frames left
+  and editing techniques (layout, what is behind the subject, an effect over the picture): frames the model marked
+  low confidence are not counted and "cannot tell" is not a value. With fewer than 3 frames left
   that tell a property (`VISUAL_RULE.minFrames`, the frame plan's own fewest frames for a video), the video has no
   value for it. Otherwise its value is the one told in the most of those frames; two or more level for the most
   are "more than one value", and nothing is picked between them. A video is counted for the kind at all only with
   at least 3 frames the model did not mark low confidence; a note counts the videos with fewer than 3 frames
   described, and, apart from them, those with too few frames the model was sure of;
+- each of the six graphics (a sticker or emoji, an arrow or shape, a progress bar, a logo or watermark, an
+  interface screenshot, an illustration) is not counted by the most frames: a logo that shows in two frames of
+  five is in the video. A graphic is "seen" in a video when any frame that counts shows it, and "not seen in the
+  frames looked at" when at least 3 frames told their graphics and none showed it. It is never said to be absent:
+  the frames are a sample. Its sentence says how many videos it was seen in;
 - colour (temperature, strength of colour, contrast, brightness, grade, and the first of the main colours): one
   answer for the video. Marked low confidence, it is not counted; otherwise, if the model said its colour changes
   from part to part, it is not counted either. A note gives each count (a video that is both is counted once, as
