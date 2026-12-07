@@ -28,16 +28,18 @@
 //             taken out before a cut's knowledge is put together (retrieve.ts, conflicts.ts withoutSeen), wanted
 //             or rejected, so the path has no decision, no line and no "Avoid". (One of the nine, the captions
 //             as seen, is at "partly" instead where a part of a stated value would be carried into the caption
-//             box, slot or key words: lib/editingKnowledge/conflicts.ts carriedFrom.) Also saved: a preference for some kinds of
-//             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
-//             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
+//             box, slot or key words: lib/editingKnowledge/conflicts.ts carriedFrom.) Also saved: a preference for some of
+//             the ten fixed content formats or some platforms (not a rejection), which no cut reads today, because no
+//             cut names a fixed format or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
 // A preference for one of the brand's own kinds of video (slice "kinds", lib/editingKnowledge/kindScope.ts) has a
 // level of its own, from what retrieval does with a kind-scoped preference (retrieve.ts, inventory D66: used only on a
 // cut whose request names that exact kind, and otherwise left out with nothing added, no "avoid" for a rejection
 // either), and from whether any cut names a kind at all (`cutsNameKinds`, lib/editingKnowledge/kindsFlag.ts; handed in,
 // never guessed):
-//   kind_unread  no cut names a kind: saved, for every holder, a "no" included, with SAYS.savedKind.
-//   kind_read    cuts made from a brief can name one: the level the same preference has for the whole brand, said
+//   kind_unread  no cut of this brand names a kind (the setting off; or, for a row not made on My editing style,
+//                the profile not confirmed yet): saved, for every holder, a "no" included, with SAYS.savedKind.
+//   kind_read    cuts made from a brief can name one (the chooser, lib/editingDna/cutKinds.ts: the setting on and the
+//                brand's confirmed profile governing): the level the same preference has for the whole brand, said
 //                with KIND_READ after it, except: the video's length is guidance at most (the length is aimed at only
 //                on a post SOCIA suggests, lib/editingKnowledge/lengthAim.ts, and that names no kind); anything at a
 //                place that holds what was seen is saved (what was seen is taken out before a cut's knowledge is put
@@ -124,7 +126,7 @@ export const SAYS = {
   savedKindSeen: "What was seen is not used for one kind of video: SOCIA's editor sets nothing from it and the editing model is not given it, so this does not change your videos today. It is kept in your editing style.",
 } as const;
 /** Said after the level's own sentence of a preference for one kind of video, while cuts made from a brief can name a kind (scope "kind_read"). */
-export const KIND_READ = " This is for one kind of video: a cut reads it only when you make a video from a brief and say it is of this kind. A video you name no kind for, and a post SOCIA suggests, do not read it.";
+export const KIND_READ = " This is for one kind of video: a cut reads it only when this kind is chosen under Kind of video in Make a video your way, which the owner and Admins can do. Any other video, and a post SOCIA suggests, does not read it.";
 
 /**
  * How a preference is limited, as far as its level goes: `false` for the whole brand; `true` for some content formats

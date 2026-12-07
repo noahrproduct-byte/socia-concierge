@@ -1,5 +1,7 @@
 // Whether a preference for one of a brand's own kinds of video may be WRITTEN
-// (./kindScope.ts for what a kind entry is). Server only: it reads a setting.
+// (./kindScope.ts for what a kind entry is), and whether a cut made from a
+// brief may name a kind (lib/editingDna/cutKinds.ts: off, nothing is offered
+// and the brief route ignores a kind). Server only: it reads a setting.
 //
 // Read at the moment of use; "1" is on, anything else is off, and it is set
 // nowhere. Off, the store refuses to write a kind entry (./store.ts), before
@@ -22,10 +24,11 @@ export const KINDS_NOT_ON = "Preferences for one kind of video are not switched 
 export const kindsOn = (raw: string | undefined = process.env.EDITING_DNA_KINDS): boolean => raw === "1";
 
 /**
- * Whether any cut names a kind of video now: a place that starts a cut passes one (./kindScope.ts CUTS_NAME_KINDS),
- * and the setting is on (with it off, the brief route ignores a kind). The screen's level sentences and its lines
- * about whether a cut reads a preference follow this and nothing else; it is read by the routes and loaders and
- * handed to the view as a boolean.
+ * Whether cuts can name a kind of video now: a place that starts a cut passes one (./kindScope.ts CUTS_NAME_KINDS),
+ * and the setting is on (with it off, the brief route ignores a kind). For one brand it holds only once its editing
+ * profile is confirmed (the chooser offers no kind before: lib/editingDna/cutKinds.ts), which the view adds
+ * (lib/editingDna/profileView.ts KindsOpts). The screen's level sentences and its lines about whether a cut reads a
+ * preference follow these and nothing else; this is read by the routes and loaders and handed to the view as a boolean.
  */
 export const cutsNameKinds = (raw: string | undefined = process.env.EDITING_DNA_KINDS): boolean => CUTS_NAME_KINDS.brief && kindsOn(raw);
 

@@ -11,7 +11,9 @@ import { retrieveEditingContext, type RetrieveInput } from "@/lib/editingKnowled
 import { WS_A, deps, pref, stated } from "@/lib/editingKnowledge/testFixtures";
 import type { EditingContextPackage, Preference } from "@/lib/editingKnowledge/types";
 import { DECISION_SOURCE } from "./answers";
+import { chooserKinds } from "./cutKinds";
 import { profileView, readByCut } from "./profileView";
+import { KIND_READ, SAYS } from "./supportLevel";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 import { CHANGES_NOW, CHANGES_NO_CUT, adoptDiscoveredAsk, changeNowAsk, conflictSaved, customizeAsk, removeAsk, removeNowAsk, rowActions, savedWords, stageWords } from "./words";
 
@@ -124,16 +126,43 @@ describe("a preference no cut reads: the lines say nothing about use", () => {
   });
 });
 
-describe("with cuts naming kinds (step 3): a kind row is read on its own kind's cuts, and the lines say so for that kind only", () => {
-  it("leaving, remove and the 'now' dialogs name the kind", async () => {
-    const p = row({ formats: ["kind:test recipes"], source: "TEST customer instruction" });
-    expect(traces(await cut([p], { kind: "test recipes" }), p.id)).toBe(true);
-    expect(traces(await cut([p]), p.id)).toBe(false);
-    const v = viewOf(p, false, true);
+describe("with cuts naming kinds (step 3): a kind row is read on its own kind's cuts, once the brand's profile is confirmed, and the lines say so for that kind only", () => {
+  // The chooser (./cutKinds.ts) offers a kind only where the brand's confirmed profile governs its cuts, so before the
+  // confirmation no cut of the brand names a kind. Step 2's version of this test had a row from outside My editing
+  // style "still used on this brand's videos of the kind ... today" before the confirmation, which no cut does.
+  const outside = row({ formats: ["kind:test recipes"], source: "TEST customer instruction" });
+  const here = row({ formats: ["kind:test recipes"], source: DECISION_SOURCE.confirmed });
+
+  it("what retrieval does: read on a cut that names its kind, and on no cut that names another or none", async () => {
+    for (const p of [outside, here]) {
+      expect(traces(await cut([p], { kind: "test recipes" }), p.id)).toBe(true);
+      for (const other of [{}, { kind: "test vlogs" }, { kind: "TEST Recipes" }] as Partial<RetrieveInput>[]) expect([JSON.stringify(other), traces(await cut([p], other), p.id)]).toEqual([JSON.stringify(other), false]);
+    }
+    // Its kind is offered by its shown name; the key is what a cut is given (the route passes kindKey of the choice).
+    expect(chooserKinds([outside], [], rows)).toEqual([{ key: "test recipes", name: "TEST Recipes" }]);
+  });
+
+  it("one from outside My editing style, before the confirmation: no cut reads it, and no line says it is used", () => {
+    const v = viewOf(outside, false, true);
+    expect(v.read).toBe(false);
+    expect(v.levels.every((l) => l.level === "saved" && l.says === SAYS.savedKind)).toBe(true);
+    expect(stageWords({ ...v, stage: "leaving", setAside: { reason: "removed", by: null } })).toBe("Set to be taken out of your editing style when you confirm it. No cut reads it.");
+    expect(removeAsk({ ...v, stage: "used" }, false).body).toMatch(/^It is set to be taken out of your editing style when you confirm it\. No cut reads it, so no video changes\./);
+    expect(removeNowAsk(v).body).toBe(`${CHANGES_NO_CUT} Its history is kept.`);
+    expect(changeNowAsk(v).label).toBe("Save now");
+  });
+
+  it("one from outside, after the confirmation: read on its kind's cuts, said with the kind's name", () => {
+    const v = viewOf(outside, true, true);
     expect(v.read).toBe(true);
-    expect(stageWords({ ...v, stage: "leaving", setAside: { reason: "removed", by: null } })).toBe('Still used on this brand\'s videos of the kind "TEST Recipes" today. It stops being used when you confirm your editing style.');
-    expect(removeAsk({ ...v, stage: "used" }, false).body).toMatch(/^It stays in use on this brand's videos of the kind "TEST Recipes" until you confirm your editing style/);
+    expect(v.levels.every((l) => l.level !== "saved" && l.says.endsWith(KIND_READ))).toBe(true);
     expect(removeAsk({ ...v, stage: "used" }, true).body).toMatch(/^It is no longer read when SOCIA makes a new cut for this brand's videos of the kind "TEST Recipes"\./);
-    expect(removeNowAsk(v).body).toMatch(/^This changes how SOCIA edits this brand's videos of the kind "TEST Recipes" from the next cut on/);
+  });
+
+  it("one made on My editing style: held until the confirmation, and said for then", () => {
+    const v = viewOf(here, false, true);
+    expect(v.read).toBe(true);
+    expect(stageWords({ ...v, stage: "held" })).toBe("Not used until you confirm your editing style.");
+    expect(v.levels.every((l) => l.says.endsWith(KIND_READ))).toBe(true);
   });
 });

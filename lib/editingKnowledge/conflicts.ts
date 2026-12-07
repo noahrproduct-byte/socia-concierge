@@ -40,6 +40,11 @@ export type Candidate = {
   label: string;
   /** Within one rank, lower wins (the caller orders: more specific first, then newer). */
   order: number;
+  /**
+   * A preference for one of the brand's own kinds of video (kindScope.ts), on a cut that names that kind (retrieval
+   * lets it in nowhere else). Only changes the words of the same-rank rule where it wins; absent on everything else.
+   */
+  forKind?: true;
 };
 
 export type Rejection = { provenance: Provenance; style: StyleSpec; label: string; rank: ConflictRank };
@@ -270,6 +275,10 @@ const setPath = (s: Record<string, Record<string, unknown>>, path: string, value
 };
 
 const REJECTED_RULE = "The customer rejected this value.";
+/** Said after the rank's rule where another value of the same rank lost: the words every cut has had. */
+export const SAME_RANK = " At the same priority the entry for this format comes first, then the newer one.";
+/** The same, where a preference for this cut's kind of video won (only on a cut that names a kind). */
+export const SAME_RANK_KIND = " At the same priority the entry for this cut's kind of video comes first, then the newer one.";
 /**
  * Whether a path was decided by a rejection: every source that spoke to it had the value the customer rejected, so
  * the winner is the rejection itself and its value is `{ avoid: <what was rejected> }`, never a value to use. Pure.
@@ -330,8 +339,10 @@ export function resolveConflicts(candidates: Candidate[], rejections: Rejection[
     const agree = live.filter((x) => x !== win && same(x.value, win.value));
     setPath(resolved, path, win.value);
     const sameRank = differ.filter((x) => x.c.rank === win.c.rank && !struck.has(x.c));
+    // The same-rank words name what put the winner first: a kind's own entry on its kind's cut (never by its name),
+    // else the format. Every decision a kind's entry did not win keeps the words it always had.
     const rule = differ.length
-      ? `${RANK_RULE[win.c.rank]}${sameRank.length ? " At the same priority the entry for this format comes first, then the newer one." : ""}`
+      ? `${RANK_RULE[win.c.rank]}${sameRank.length ? (win.c.forKind ? SAME_RANK_KIND : SAME_RANK) : ""}`
       : `Only ${RANK_WORDS[win.c.rank]} speaks to this, so it stands.`;
     const why = [
       `${win.c.label} (${RANK_WORDS[win.c.rank]}) sets ${path} to ${JSON.stringify(win.value)}`,

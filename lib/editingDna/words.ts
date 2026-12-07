@@ -678,20 +678,24 @@ export const KIND_GONE = "No video in this profile has that kind now. It is kept
  * sentence (./supportLevel.ts), which follows whether any cut names a kind. `kind`: the view's (./profileView.ts
  * PreferenceView.kind); `known` false where no video has it now, null where that was not looked at.
  */
-export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string; kind?: { key: string; name: string; known: boolean | null } | null }): string {
+export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string; kind?: { key: string; name: string; known: boolean | null } | null; read?: boolean }): string {
   const where0 = p.platforms?.length ? ` Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   // In the profile, by the kind's shown name (what a cut does with it is the level's own sentence).
   if (p.kind) return `Only for your videos of the kind "${p.kind.name}".${where0}${p.kind.known === false ? ` ${KIND_GONE}` : ""}`;
-  // Without the profile (no name to hand): never the stored key, and that no cut reads it, a "no" included.
-  if (hasKindScope(p.formats ?? [])) return `Only for one kind of video.${where0} ${KIND_UNREAD}`;
+  // Without the profile (no name to hand, or an entry that is not one well-formed kind): never the stored key, and,
+  // unless the view says a cut reads it, that none does, a "no" included.
+  if (hasKindScope(p.formats ?? [])) return `Only for one kind of video.${where0}${p.read === true ? "" : ` ${KIND_UNREAD}`}`;
   const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
   if (!both) return "";
   // A rejection for some kinds of video or platforms is the exception: with no kind or platform named, retrieval
   // still tells the editing model to avoid it, in case the video is one of them (lib/editingKnowledge/retrieve.ts).
-  if (p.standing === "rejected") return `${both} SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
-  return `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.`;
+  // What SOCIA's cuts do not name: these fixed kinds of video (a cut may name one of the brand's OWN kinds, which is
+  // another list: kindScope.ts), a platform, or both.
+  const unnamed = p.formats?.length ? (p.platforms?.length ? "these kinds of video or a platform" : "these kinds of video") : "a platform";
+  if (p.standing === "rejected") return `${both} SOCIA's cuts do not name ${unnamed}, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
+  return `${both} SOCIA's cuts do not name ${unnamed}, so no cut reads this today.`;
 }
 
 // --- A brand's own kinds of video (slice "kinds") -------------------------------------------------------------------
@@ -731,8 +735,12 @@ export function kindAnswerSaved(answer: "confirm" | "reject", level: { level: st
   return `${lead} ${levelSays(level, { notUsedYet: !confirmed })}`;
 }
 
-/** Said of a preference for one of the brand's own kinds of video, whatever its standing, where its row is worded without the profile (no kind's name to hand) and no cut names a kind. */
-export const KIND_UNREAD = "No cut names a kind of video today, so no cut reads this and it does not change your videos.";
+/**
+ * Said of a preference for one of the brand's own kinds of video, whatever its standing, where its row is worded
+ * without the profile's name for the kind and no cut reads it (a kind entry that is not well formed, which no cut ever
+ * reads; or no cut names a kind). True in every state, so it does not say why.
+ */
+export const KIND_UNREAD = "No cut reads this, so it does not change your videos.";
 
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 

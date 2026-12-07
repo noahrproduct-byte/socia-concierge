@@ -99,8 +99,8 @@ describe("the level of an answer for one kind of video (./supportLevel.ts)", () 
 describe("the setting, read at the moment of use (lib/editingKnowledge/kindsFlag.ts)", () => {
   it("on only for exactly 1; cuts name a kind only where a place passes one and the setting is on", () => {
     expect(["1", " 1 ", "0", "", "true", "yes", undefined].map((v) => kindsOn(v))).toEqual([true, false, false, false, false, false, false]);
-    // No place passes a kind yet (step 3 flips CUTS_NAME_KINDS.brief), so no setting makes cuts name one.
-    expect([cutsNameKinds("1"), cutsNameKinds(undefined)]).toEqual([false, false]);
+    // The brief route passes a kind since step 3 (CUTS_NAME_KINDS.brief), so cuts name one exactly while the setting is on.
+    expect(["1", " 1 ", "0", "", "true", undefined].map((v) => cutsNameKinds(v))).toEqual([true, false, false, false, false, false]);
   });
 });
 

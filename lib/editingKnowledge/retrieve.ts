@@ -354,7 +354,7 @@ type Pref = {
  */
 type Unit = RemovalUnit & {
   item: PackageItem; attached: PackageItem[]; chosen?: boolean; tier: number; sub: number;
-  candidate?: { rank: ConflictRank; label: string };
+  candidate?: { rank: ConflictRank; label: string; forKind?: true };
   constraints?: Constraint[]; evidence?: Evidence[];
 };
 
@@ -871,7 +871,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     unit({
       item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: forKind ? "scoped to this cut's kind of video" : p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
       rank, mandatory: isProject, tier: isProject ? TIER.request : TIER.preference, sub: isProject ? 100 + i : i,
-      ...(p.value ? { candidate: { rank, label } } : {}), evidence: p.evidence,
+      ...(p.value ? { candidate: { rank, label, ...(forKind ? { forKind: true as const } : {}) } } : {}), evidence: p.evidence,
     });
   });
 
@@ -974,7 +974,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // place in the total order, so conflicts and removal rank and break ties the same way: a winner comes before what it beat.
   // =====================================================================================
   const valued = order.filter((u) => u.candidate && u.item.style);
-  const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u) }));
+  // A kind's own entry is marked, so the same-rank rule says what put it first (conflicts.ts SAME_RANK_KIND); nothing else is.
+  const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u), ...(u.candidate!.forKind ? { forKind: true as const } : {}) }));
   const resolution = resolveConflicts(candidates, rejections);
   // The paths each unit's value won (a decision's winner carries the item's own provenance object).
   const wins = new Map<Unit, string[]>();
