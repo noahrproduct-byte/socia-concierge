@@ -261,16 +261,17 @@ const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { expli
 /**
  * The settings a cut would not carry a preference's "as seen" parts into, each with why, by the cut's own rule
  * (lib/editingKnowledge/conflicts.ts carriedFrom). `savedCaptions`: whether the brand's saved video settings say
- * something about captions, where that was read (./savedStyleLoad.ts); where it was not, the level's sentence
- * states the condition. One project's settings are not known here: the sentence says "depending on the cut".
+ * something about captions (./savedStyleLoad.ts; a profile for which that could not be read is not shown). Which
+ * project a cut is for is not known here, so one project's preferences and settings are not weighed: the
+ * sentence says "depending on the cut".
  */
-const asideOf = (p: CarrySource, others: readonly Preference[], savedCaptions: boolean | null): Aside => carriedFrom(p, { savedCaptions: savedCaptions === true, preferences: others }).aside;
+const asideOf = (p: CarrySource, others: readonly Preference[], savedCaptions: boolean): Aside => carriedFrom(p, { savedCaptions, preferences: others }).aside;
 
 /** A finding's value as the answer it would become: stated, confirmed, and newer than anything the brand holds (an earlier answer is replaced). */
-const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "explicit", confidence: "confirmed", value, updatedAt: "\uffff" });
+const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "explicit", confidence: "confirmed", value, updatedAt: "9999-12-31T23:59:59.999Z" });
 
 /** A seen finding as a person is shown it. `preferences`: the brand's standing ones. */
-function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean | null): SeenView {
+function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean): SeenView {
   let own: SeenView["own"] = null;
   if (f.usual && f.value) {
     const others = preferences.filter((x) => !answers(x, f.path));
@@ -356,7 +357,7 @@ const base = (p: ObservedPattern, preferences: Preference[] | null, own: Pattern
 const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.formats?.length && !p.platforms?.length;
 
 /** One stored preference as a person is shown it. Pure. */
-export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions: boolean | null = null): PreferenceView {
+export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false): PreferenceView {
   const scoped = Boolean(p.formats?.length || p.platforms?.length);
   // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
   // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
@@ -392,7 +393,7 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null, savedCaptions: boolean | null = null): ProfileView {
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null, savedCaptions = false): ProfileView {
   const found = patternsByKind(videos);
   const confirmed = Boolean(profile?.confirmedAt);
   const active = preferences.filter((p) => p.status === "active");

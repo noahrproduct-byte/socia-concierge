@@ -57,8 +57,8 @@ const NOT_CARRIED = "parts of what was seen of the captions not carried over";
 const ONLY_SEEN = "preferences that hold only what was seen in the brand's videos";
 const USED_WITHOUT = "preferences that also say something else than what was seen in the brand's videos";
 const USED_WITHOUT_REASON = "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used";
-const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting";
-const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), so what was seen is not used for it";
+const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting; like any other, a preference for some kinds of video or some platforms is then used only on a cut for them";
+const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), or the brand's saved video settings could not be read and may speak of captions, so what was seen is not used for it";
 /** The brand's saved video style with these caption fields (box left out unless given). */
 const savedStyle = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
 
@@ -225,6 +225,14 @@ describe("it never competes: where the brand holds anything else at a place, not
       for (const [kind, blocker, req] of holders(other)) {
         const p = seenPref(NAMES_ALL);
         const got = await ask([p, blocker], req);
+        // One project's preference speaks only on that project's cuts: on any other cut nothing reads it, so it
+        // holds nothing there and all three parts are carried.
+        if (kind === "temporary, another project") {
+          const all = await ask([asPlain(p, { captions: { background: { kind: "none" }, placement: { slot: "top" }, highlight: { mode: "none" } } }), blocker], req);
+          expect([place, kind, whole(got) === whole(all)]).toEqual([place, kind, true]);
+          expect([place, kind, d65(got)]).toEqual([place, kind, [[CARRIED, 3]]]);
+          continue;
+        }
         const want = await ask([asPlain(p, rest), blocker], req);
         expect([place, kind, whole(got) === whole(want)]).toEqual([place, kind, true]);
         expect([place, kind, d65(got)]).toEqual([place, kind, [[CARRIED, 2], [NOT_CARRIED, 1]]]);
@@ -504,5 +512,75 @@ describe("saved settings that could not be read are unknown, not empty: nothing 
   it("the same answer with the style read and holding nothing about captions is carried (the control)", async () => {
     const pkg = await ask([answer()]);
     expect(d65(pkg)).toEqual([[CARRIED, 3]]);
+  });
+});
+
+describe("found by the review of the pull request", () => {
+  const answer = (over: Partial<Preference> = {}) => seenPref(NAMES_ALL, over);
+  const sheet = (notes: string[], direction: Record<string, string> = { pace: "fast" }) => ({ video: { sheet: { direction, notes, approvedAt: "2026-11-20T10:00:00.000Z" } } });
+
+  it("an approved style sheet with a note of the person's own stops the carry, whatever the note says: nothing reads its words, and it is given to the model as their choice", async () => {
+    for (const note of ["Captions boxed at the bottom, key words in yellow", "Keep it calm"]) {
+      const pkg = await ask([answer()], {}, sheet([note]));
+      expect([note, d65(pkg)]).toEqual([note, [[NOT_CARRIED, 3]]]);
+    }
+    // The same sheet with no note of the person's own does not.
+    expect(d65(await ask([answer()], {}, sheet([])))).toEqual([[CARRIED, 3]]);
+  });
+
+  it("a loader that gives no detail is asked once more before anything is carried: saved captions found then stop the carry, a failed read stops it, nothing saved lets it through", async () => {
+    const base = deps({ prefs: [answer()] });
+    const run = (confirmNoBrandDetail: () => Promise<{ workspaceId: string; detail: unknown } | null>) =>
+      retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } } as RetrieveInput, { ...base, confirmNoBrandDetail });
+    expect(d65(await run(async () => ({ workspaceId: WS_A, detail: savedStyle({ box: true, position: "top" }) })))).toEqual([[NOT_CARRIED, 3]]);
+    expect(d65(await run(async () => { throw new Error("TEST refused"); }))).toEqual([[NOT_CARRIED, 3]]);
+    expect(d65(await run(async () => ({ workspaceId: WS_A, detail: null })))).toEqual([[CARRIED, 3]]);
+    expect(d65(await run(async () => null))).toEqual([[CARRIED, 3]]);
+    // Detail found after all that says nothing about captions lets it through; another brand's is unknown and does not.
+    expect(d65(await run(async () => ({ workspaceId: WS_A, detail: { video: { brand: { style: { font: "montserrat" }, width: 1080, height: 1920 } } } })))).toEqual([[CARRIED, 3]]);
+    expect(d65(await run(async () => ({ workspaceId: "99999999-9999-4999-8999-999999999999", detail: savedStyle({ box: true }) })))).toEqual([[NOT_CARRIED, 3]]);
+  });
+
+  it("it is asked only when something would be carried and the first loader gave nothing", async () => {
+    let asked = 0;
+    const again = async () => { asked++; return null; };
+    const go = (prefs: Preference[], detail?: unknown) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } } as RetrieveInput, { ...deps({ prefs, ...(detail ? { detail } : {}) }), confirmNoBrandDetail: again });
+    await go([]);
+    await go([seenPref({ weight: "bold", position: "lower_middle" })]);
+    await go([answer({ kind: "rejected" } as never)]);
+    await go([answer()], savedStyle({ box: true }));
+    await go([answer()], { video: { brand: { style: { font: "montserrat" }, width: 1080, height: 1920 } } });
+    expect(asked).toBe(0);
+    await go([answer()]);
+    expect(asked).toBe(1);
+  });
+
+  it("the look's own words for the parts that are not carried are nowhere in the package, its record of evidence included", async () => {
+    const note = "weight: bold in 8 of 9 videos; letter case: upper case; colour: #abcdef or close to it; outline: thick";
+    const p = seenPref(NAMES_ALL, { evidence: [{ kind: "inferred", source: "a look at still frames of the brand's own videos", note }] } as never);
+    const pkg = await ask([p]);
+    expect(d65(pkg)).toEqual([[CARRIED, 3]]);
+    const all = JSON.stringify(pkg);
+    // Against the same brand without the answer: SOCIA's own techniques use some of these words too.
+    const without = JSON.stringify(await ask([]));
+    const count = (text: string, word: string) => text.split(word).length - 1;
+    for (const word of ["#abcdef", "upper case", "thick", "8 of 9", "Playfair", "one_word", '"bold"', "letter case"]) expect([word, count(all, word)]).toEqual([word, count(without, word)]);
+    expect(count(all, "#abcdef")).toBe(0);
+  });
+
+  it("the one changed last is decided by the moment, however the time is written", async () => {
+    const older = seenPref({ position: "top" }, { updatedAt: "2026-12-01T10:00:00.000Z" });
+    const newer = seenPref({ position: "bottom" }, { updatedAt: "2026-12-01T10:00:01+00:00" });
+    for (const order of [[older, newer], [newer, older]]) {
+      const pkg = await ask(order);
+      expect(pkg.decisions.filter((d) => d.path === "captions.placement").map((d) => [d.winner.provenance.entryId, d.winner.value, d.losers.length])).toEqual([[newer.id, { slot: "bottom" }, 0]]);
+    }
+  });
+
+  it("one project's preference holds a setting on that project's cuts and on no other", async () => {
+    const mine = pref(WS_A, { ...stated, kind: "temporary", projectId: P1, category: "captions", name: "TEST this project's slot", value: { captions: { placement: { slot: "bottom" } } } } as never);
+    expect(d65(await ask([answer(), mine], { projectId: P1 }))).toEqual([[CARRIED, 2], [NOT_CARRIED, 1]]);
+    expect(d65(await ask([answer(), mine]))).toEqual([[CARRIED, 3]]);
+    expect(d65(await ask([answer(), mine], { projectId: "22222222-5555-4000-8000-000000000002" }))).toEqual([[CARRIED, 3]]);
   });
 });

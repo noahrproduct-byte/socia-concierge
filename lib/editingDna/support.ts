@@ -134,7 +134,8 @@ export type Aside = Readonly<Record<string, StoodAside>>;
  * The mark for one style path as one holder holds it. Pure. Where the path has a rule: a rule runs from what the
  * customer stated or confirmed, for the brand or for one project, and from nothing else, so a value held any other
  * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
- * Otherwise the mark is the path's own.
+ * Otherwise the mark is the path's own. One path is the exception to all of this: what was seen of the captions
+ * (below), where only a stated value any of which would be carried is marked as set by rule.
  */
 export function supportFor(path: string, holder: Holder, value?: StyleSpec | null, aside?: Aside): SupportMark {
   // What was seen is carried into the editor's settings only from what the customer stated and confirmed

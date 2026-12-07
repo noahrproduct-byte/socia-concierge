@@ -524,16 +524,18 @@ export function existingStylePreferences(detail: unknown, workspaceId: string): 
 }
 
 /**
- * Whether what a brand saved for its videos says anything about captions: a caption value read from the style sheet
- * or the brand video style, or a caption setting the person stored that is not a style value (a "lower" position, a
- * highlight colour, a size, an animation, a caption font, the caption edge; a field that could not be read counts
- * too, since it is theirs). Asked by the one rule for carrying what was seen into the editor's settings
- * (conflicts.ts carriedFrom). `read`: this brand's own, from readExistingStyle. Pure.
+ * Whether what a brand saved for its videos says anything about captions, or may: a caption value read from the
+ * style sheet or the brand video style; a caption setting the person stored that is not a style value (a "lower"
+ * position, a highlight colour, a size, an animation, a caption font, the caption edge; a field that could not be
+ * read counts too, since it is theirs); or any note of the person's own on the approved style sheet. A note is free
+ * words, nothing reads what it is about, and it is given to the editing model as the person's choice, so a sheet
+ * with notes is taken to speak of captions rather than guessed not to. Asked by the one rule for carrying what was
+ * seen into the editor's settings (conflicts.ts carriedFrom). `read`: this brand's own, from readExistingStyle. Pure.
  */
-export function savedOnCaptions(read: { preferences: Pick<ExistingPreference, "value">[]; dropped: Pick<ExistingDrop, "confirmed" | "field" | "fields">[] }): boolean {
-  const caption = (f: unknown) => typeof f === "string" && /\.captions(\.|$)/.test(f);
-  return read.preferences.some((p) => isObj(p.value) && isObj((p.value as Record<string, unknown>).captions) && Object.keys((p.value as Record<string, Record<string, unknown>>).captions).length > 0)
-    || read.dropped.some((d) => d.confirmed && (caption(d.field) || (d.fields ?? []).some(caption)));
+export function savedOnCaptions(read: { preferences: Pick<ExistingPreference, "value" | "fields">[]; dropped: Pick<ExistingDrop, "confirmed" | "field" | "fields">[] }): boolean {
+  const about = (f: unknown) => typeof f === "string" && (/\.captions(\.|$)/.test(f) || /\.sheet\.notes$/.test(f));
+  return read.preferences.some((p) => (isObj(p.value) && isObj((p.value as Record<string, unknown>).captions) && Object.keys((p.value as Record<string, Record<string, unknown>>).captions).length > 0) || (p.fields ?? []).some(about))
+    || read.dropped.some((d) => d.confirmed && (about(d.field) || (d.fields ?? []).some(about)));
 }
 
 /**

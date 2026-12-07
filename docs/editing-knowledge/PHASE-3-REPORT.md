@@ -203,7 +203,7 @@ signed out. The routes behind the actions are tested.
 | --- | --- |
 | Pacing findings, the videos studied, the evidence for each finding, how consistent it is, the last study's date | Built, partly verified (seen from a fixture only) |
 | Kinds of video with their own findings | Partly built: shown (seen from a fixture only), cannot be answered |
-| Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut |
+| Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut, except that three parts of a confirmed answer about the captions (the box, the slot, key words) set the editor's own caption choices where nothing the brand saved or stated speaks to them |
 | Music, transitions, hooks | Not built (nothing a customer can see; the screen says what has no pattern) |
 | Visual previews | Not built |
 
@@ -302,7 +302,7 @@ they say the editor has the operation and nothing in it aims at a number.
 1. The answers the customer gave on the screen, and any range they typed by hand (about length and pace and,
    with part 12b, about how the picture measures and how loud the sound is) start reaching the editing model as
    guidance. No editor setting is made
-   from them, except that a range for the video's length also holds the length of a post SOCIA suggests (since item D1). A measured range of the picture is not compared with a colour preference said another way; the
+   from them, except that a range for the video's length also holds the length of a post SOCIA suggests (since item D1), and that a confirmed answer about the captions as seen sets the caption box, slot and key words where its words name one of the editor's choices and nothing the brand saved or stated speaks to them (since item D2; no look has run, so no such answer exists yet). A measured range of the picture is not compared with a colour preference said another way; the
    line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
@@ -311,8 +311,8 @@ they say the editor has the operation and nothing in it aims at a number.
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
-So through the screen as built, the one thing the customer confirms that changes a cut by rule is the video's
-length (since item D1); otherwise 2 and 3 are the only ways confirming moves a setting, and neither is the customer's own measured style being applied. One
+So through the screen as built, the things the customer confirms that change a cut by rule are the video's
+length (since item D1) and three parts of the captions as seen (since item D2, once a look has run); otherwise 2 and 3 are the only ways confirming moves a setting, and neither is the customer's own measured style being applied. One
 measure held on a cut, with the rest of pace still guidance only, is not yet personalization in the brief's sense
 (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**

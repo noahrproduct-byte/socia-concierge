@@ -40,7 +40,7 @@ function asides(value: StyleSpec): Aside[] {
   }
   return out;
 }
-const SENTENCE_FIRST = /^(SOCIA|SOCIA's|It|The|This|Nothing|Something|Saved\.?|If|Once|From|When|A|Each|No)$/;
+const SENTENCE_FIRST = /^(SOCIA|SOCIA's|It|The|This|Nothing|Anything|Something|Saved\.?|If|Once|From|When|A|Each|No)$/;
 function wellFormed(s: string): string[] {
   const bad: string[] = [];
   if (!/^[A-Z]/.test(s)) bad.push("no capital first");
@@ -81,7 +81,7 @@ describe("the sentences about a captions answer", () => {
         else expect(f.says, tag).not.toMatch(/Something else/);
         // The condition it cannot know is always stated, and what is kept is said to change nothing.
         expect(f.says, tag).toContain("Nothing is set where this brand's saved video settings say something about captions.");
-        expect(f.onConfirm.confirmed, tag).toBe("Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing.");
+        expect(f.onConfirm.confirmed, tag).toBe("Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing.");
       }
       n++;
     }
@@ -94,12 +94,12 @@ describe("the sentences about a captions answer", () => {
     expect(SAYS.savedAside).toMatch(/does not change your videos today/);
   });
 
-  it("a preference row with the saved settings not known (null): partly, and the sentence states the condition; known true: saved by the style; known false: partly without doubt", () => {
+  it("a preference row: saved settings that speak of captions make it saved by the style; otherwise partly, with the condition still said", () => {
     const answer = pref(WS_A, { ...stated, category: "captions", name: "TEST answer", value: styleSpec.parse({ captions: { seen: { position: "top" } } }), source: DECISION_SOURCE.confirmed });
-    const of = (saved: boolean | null) => preferenceView(answer, [], saved).level!;
-    expect(of(null)).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
-    expect(of(null).says).toContain("Nothing is set where this brand's saved video settings say something about captions.");
+    const of = (saved: boolean) => preferenceView(answer, [], saved).level!;
     expect(of(false)).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
+    expect(of(false).says).toContain("Nothing is set where this brand's saved video settings say something about captions.");
+    expect(preferenceView(answer).level).toEqual(of(false));
     expect(of(true)).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
   });
 

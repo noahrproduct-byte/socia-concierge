@@ -10,22 +10,37 @@
 // answer no cut would act on.
 //
 // Read only, after the route's gate, for the brand in the context and no
-// other. Nothing of the stored style is returned: one yes or no.
+// other. Nothing of the stored style is returned: one yes or no. It is read
+// only for a profile that holds something about the captions as seen (a
+// finding, or a preference), since nothing else on the page depends on it.
+//
+// Where it cannot be read, the page is not shown in part: the level of the
+// captions as seen, the line that says whether confirming changes anything
+// and the notice after an answer would each have to guess. The caller treats
+// that like any other row of the profile that could not be loaded.
 
+import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { readExistingStyle, savedOnCaptions } from "@/lib/editingKnowledge/existingStyle";
 import { loadBrandDetail } from "@/lib/editingKnowledge/retrieve";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
+import type { Preference } from "@/lib/editingKnowledge/types";
+import type { SeenFindings } from "./seenFindings";
 
-/**
- * True or false where the stored style was read; null where it could not be. A failure is logged and the profile
- * is shown all the same: the level's sentence then states the condition instead of the answer.
- */
-export async function savedCaptionsFor(ctx: BrandCtx): Promise<boolean | null> {
+const CAPTIONS_SEEN = "captions.seen";
+
+/** Whether anything the page will show is about the captions as seen: a finding with a value, or a preference that holds some. */
+export function showsCaptionsSeen(preferences: Pick<Preference, "value">[], seen: SeenFindings | null): boolean {
+  return Boolean(seen?.findings.some((f) => f.path === CAPTIONS_SEEN && f.value)) || preferences.some((p) => leaves(p.value).has(CAPTIONS_SEEN));
+}
+
+export type SavedCaptions = { ok: true; data: boolean } | { ok: false; error: string };
+
+/** Whether the brand's saved video settings say something about captions; not ok where the stored style could not be read. Never throws. */
+export async function savedCaptionsFor(ctx: BrandCtx): Promise<SavedCaptions> {
   try {
     const d = await loadBrandDetail(ctx);
-    return savedOnCaptions(readExistingStyle(d.detail, d.workspaceId));
+    return { ok: true, data: savedOnCaptions(readExistingStyle(d.detail, d.workspaceId)) };
   } catch (e) {
-    console.error("[editing-dna] saved video settings not read:", e instanceof Error ? e.message : e);
-    return null;
+    return { ok: false, error: e instanceof Error ? e.message : "the brand's saved video settings could not be read" };
   }
 }

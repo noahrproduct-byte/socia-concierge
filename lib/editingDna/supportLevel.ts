@@ -81,13 +81,13 @@ export const SAYS = {
   partly: (part: string) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part: ${part}. The rest is given to the editing model as guidance and sets nothing.`,
   /**
    * The same for what was SEEN in the brand's videos. `part`: what a rule would set from this value (or, with no
-   * value, what it can set at all). `asideNames`: the settings it names that something else in the brand's editing
-   * style already speaks to (the same preference, another one, or a newer answer about what was seen), so what was
-   * seen is not used for them. The rest of it is given to nobody.
+   * value, what it can set at all). `asideNames`: the settings it names that the brand's editing style already
+   * says something about (in the same preference, another one, or a newer answer about what was seen), so what
+   * was seen is not used for them. Anything else in it is given to nobody.
    */
-  partlySeen: (part: string, asideNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${asideNames.length ? ` Something else in this brand's editing style already speaks to ${listed(asideNames)}, so what was seen is not used for ${asideNames.length > 1 ? "those" : "that"}.` : ""} Nothing is set where this brand's saved video settings say something about captions. The rest is kept and does not change your videos today.`,
-  /** Where every setting the value names is one something else in the brand's editing style speaks to: nothing would be set. */
-  savedAside: "Something else in this brand's editing style already speaks to each setting SOCIA's editor could set from this, so what was seen is not used for them and this does not change your videos today. It is kept in your editing style.",
+  partlySeen: (part: string, asideNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${asideNames.length ? ` This brand's editing style already says something about ${listed(asideNames)}, so what was seen is not used for ${asideNames.length > 1 ? "those" : "that"}.` : ""} Nothing is set where this brand's saved video settings say something about captions. Anything else in it is kept and does not change your videos today.`,
+  /** Where every setting the value names is one the brand's editing style already says something about: nothing would be set. */
+  savedAside: "This brand's editing style already says something about each setting SOCIA's editor could set from this, so what was seen is not used for them and this does not change your videos today. It is kept in your editing style.",
   /** Where the brand's saved video settings say something about captions: they stand whole, and nothing would be set. */
   savedByStyle: "This brand's saved video settings already say something about captions, so SOCIA's editor sets nothing from this and it does not change your videos today. It is kept in your editing style.",
   with: (other: string) => `SOCIA's editor uses this only together with the ${other}: a rule reads the two at once, and this sets nothing by itself. It is also given to the editing model as guidance.`,
@@ -194,7 +194,7 @@ export function savedLevelWords(level: Level, lead: string, seen = false, savedS
   // `savedSays`: why it changes nothing, where the caller has a more exact sentence than "the editor cannot do this yet".
   if (level === "saved") return { confirmed: `${lead} ${savedSays}`, notConfirmed: `${lead} ${savedSays}` };
   // For what was SEEN in the brand's videos, the part no rule sets is given to nobody: it is kept.
-  const does = seen && level === "partly" ? "a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing" : DOES[level];
+  const does = seen && level === "partly" ? "a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing" : DOES[level];
   return { confirmed: `${lead} From the next new cut on, ${does}.`, notConfirmed: `${lead} Once you confirm your editing style, ${does}.` };
 }
 /** What a confirmed answer does on a cut, at each level a cut acts on, after "From the next new cut on, ". */

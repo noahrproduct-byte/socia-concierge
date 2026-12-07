@@ -179,6 +179,14 @@ export type RetrievalDeps = {
    */
   loadBrandDetail: () => Promise<{ workspaceId: string; detail: unknown } | null>;
   /**
+   * Asked only where loadBrandDetail gave no detail and a part of the captions as seen would otherwise be carried
+   * into the editor's settings: the brand's stored detail, read again by a loader that tells "nothing saved" (null
+   * detail) from "could not be read" (it throws). A cut's own loader is handed what the cut read earlier
+   * (cut.ts), and that read answers "nothing" for both, while the editor reads the saved style by itself and
+   * may have it. Not given: what loadBrandDetail said stands.
+   */
+  confirmNoBrandDetail?: () => Promise<{ workspaceId: string; detail: unknown } | null>;
+  /**
    * What the loaders are known to leave out before they run (a pattern scope that was not given, inventory D13),
    * recorded in package.filtered.counts.
    */
@@ -192,6 +200,8 @@ export type RetrievalDeps = {
 };
 
 const NO_BRAND = "the request context names no brand (workspace and owner)";
+/** In the package's record of evidence, in place of the note kept with a preference that says what was seen in the brand's videos. */
+const SEEN_EVIDENCE_NOTE = "An answer about what was seen in the brand's own videos. Only the parts that are in this preference's value here are given to a cut.";
 /** How the brand's stored style is named where a library could not be read. */
 const BRAND_STYLE = "The brand's existing style (brand_detail)";
 
@@ -506,20 +516,26 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // below: parsed, without what they say was seen; settings the schema refuses are not used, so they hold nothing),
   // and the brand's active preferences. Where the brand's saved settings could not be read at all (the loader
   // threw, or the reader did), they are unknown, not empty, and nothing is carried: they may speak of captions.
-  // Known limit: a cut's own loader is given what the cut already read (cut.ts), and the account's profile reader
-  // (lib/profile.ts) answers "nothing" both where nothing is saved and where its read failed. Such a cut is made
-  // without the brand's saved settings at all, as it was before this, and is not told apart here. Counted (D65).
+  // A loader that gave no detail is asked once more, through deps.confirmNoBrandDetail where there is one, before
+  // anything is carried: "nothing saved" and "the read failed" look the same from a cut's own loader, and the
+  // editor reads the brand's saved style by itself, so a part carried on a failed read could replace a setting
+  // the editor had just applied. Counted (D65).
   const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
   const projectUsed = ((): StyleSpec | null => {
     if (!input.projectOverrides || typeof input.projectOverrides !== "object") return null;
     const parsed = styleSpec.safeParse(input.projectOverrides);
     return parsed.success ? withoutSeen(parsed.data).style : null;
   })();
-  const carryCtx: CarryContext = {
-    savedCaptions: brandUnknown || (detail[0]?.workspaceId === brandId && savedOnCaptions(read)),
-    project: new Set(leaves(projectUsed).keys()),
-    preferences: active,
-  };
+  const carryWith = (savedCaptions: boolean): CarryContext => ({ savedCaptions, project: new Set(leaves(projectUsed).keys()), projectId: input.projectId ?? null, preferences: active });
+  let savedCaptions = brandUnknown || (detail[0]?.workspaceId === brandId && savedOnCaptions(read));
+  if (!savedCaptions && !detail[0] && deps.confirmNoBrandDetail && active.some((p) => Object.keys(carriedFrom(p, carryWith(false)).carried).length)) {
+    try {
+      const again = await deps.confirmNoBrandDetail();
+      // Detail that is there after all: another brand's is not this brand's answer, so it is unknown.
+      if (again && again.detail != null) savedCaptions = again.workspaceId !== brandId || savedOnCaptions(readExistingStyle(again.detail, again.workspaceId));
+    } catch { savedCaptions = true; }
+  }
+  const carryCtx = carryWith(savedCaptions);
   let carried = 0;
   let stoodAside = 0;
   const mine = active.map((p) => {
@@ -538,12 +554,16 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
   tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
-  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting", count: carried });
-  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), so what was seen is not used for it", count: stoodAside });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting; like any other, a preference for some kinds of video or some platforms is then used only on a cut for them", count: carried });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of what was seen of the captions not carried over", reason: "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), or the brand's saved video settings could not be read and may speak of captions, so what was seen is not used for it", count: stoodAside });
   const prefs: Pref[] = [
     ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
-      confidence: p.confidence, source: p.source, evidence: p.evidence, projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
+      confidence: p.confidence, source: p.source,
+      // The note kept with an answer about what was seen lists every part in the look's own words; only the carried
+      // parts are for a cut, so the package's record of evidence does not hold the rest either.
+      evidence: rest.seen ? p.evidence.map((e) => ({ ...e, note: SEEN_EVIDENCE_NOTE })) : p.evidence,
+      projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
     })),
     ...existing.filter((p) => p.workspaceId === brandId).map((p): Pref => ({
       id: p.id, origin: "existing", name: p.name, category: p.category, value: p.value, text: p.text, formats: p.formats, platforms: p.platforms, kind: p.kind,

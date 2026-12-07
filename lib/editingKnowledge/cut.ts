@@ -150,7 +150,10 @@ export function cutBrief(parts: BriefParts | null | undefined, reference: boolea
 function depsFor(a: CutKnowledgeArgs, svc: Supa | null): RetrievalDeps | null {
   if (!svc || !a.wsId) return null;
   const base = storeDeps({ client: a.client, ownerId: a.ownerId, workspace: { id: a.wsId } }, svc, { patternScope: a.patternScope ?? null });
-  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
+  // `brandDetail` is what the cut read, and that read answers "nothing" both where nothing is saved and where it
+  // failed (lib/profile.ts). So where it is empty, retrieval may ask the store's own loader once more before it
+  // carries a part of the captions as seen into the editor's settings (retrieve.ts confirmNoBrandDetail).
+  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null), confirmNoBrandDetail: base.loadBrandDetail };
 }
 
 /**

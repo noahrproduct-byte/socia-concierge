@@ -177,13 +177,15 @@ export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<s
 }
 
 /** A preference as the carry rule reads it. */
-export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string };
+export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string; projectId?: string | null };
 /** What decides, beyond the preference itself, whether a part of what was seen is carried into the editor's settings. */
 export type CarryContext = {
   /** The brand's saved video settings say something about captions (existingStyle.ts savedOnCaptions). */
   savedCaptions: boolean;
   /** The places this project's settings speak to: the settings as they are used, without what they say was seen. */
   project?: ReadonlySet<string>;
+  /** The project the cut is for, where there is one. One project's preferences speak only on that project's cuts. */
+  projectId?: string | null;
   /** The brand's active preferences; the one asked about may be among them. */
   preferences: readonly CarrySource[];
 };
@@ -194,7 +196,12 @@ export type CarryContext = {
  */
 export type StoodAside = "saved_style" | "itself" | "project" | "another" | "newer";
 
-const newerThan = (a: CarrySource, b: CarrySource) => a.updatedAt > b.updatedAt || (a.updatedAt === b.updatedAt && a.id > b.id);
+/** Changed later, by the moment and not by how it is written ("Z" or "+00:00"); the id decides between two of one moment. */
+const newerThan = (a: CarrySource, b: CarrySource) => {
+  const [ta, tb] = [Date.parse(a.updatedAt), Date.parse(b.updatedAt)];
+  const [x, y] = Number.isFinite(ta) && Number.isFinite(tb) ? [ta, tb] : [a.updatedAt, b.updatedAt];
+  return x > y || (x === y && a.id > b.id);
+};
 const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "confirmed";
 
 /**
@@ -207,7 +214,9 @@ const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "c
  *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
  *     slot or highlight would override or switch off what was saved. So where they speak of captions, they stand whole;
  *   - not into a place where the preference itself, this project's settings, or any other active preference of the
- *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something;
+ *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something. One
+ *     project's preference counts only on a cut for that project: no other cut reads it, so on any other cut there
+ *     is nothing of it to compete with;
  *   - where two confirmed answers about what was seen name the same setting, only the one changed last is carried.
  * Pure.
  */
@@ -216,7 +225,7 @@ export function carriedFrom(p: CarrySource, ctx: CarryContext): { carried: Recor
   const aside: Record<string, StoodAside> = {};
   if (!carries(p)) return { carried, aside };
   const own = leaves(withoutSeen(p.value).style);
-  const others = ctx.preferences.filter((x) => x.id !== p.id);
+  const others = ctx.preferences.filter((x) => x.id !== p.id && (x.projectId == null || x.projectId === (ctx.projectId ?? null)));
   for (const [leaf, value] of Object.entries(seenInEditorTerms(p.value))) {
     if (ctx.savedCaptions) aside[leaf] = "saved_style";
     else if (own.has(leaf)) aside[leaf] = "itself";

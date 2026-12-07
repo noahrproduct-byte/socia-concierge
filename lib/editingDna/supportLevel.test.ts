@@ -307,7 +307,7 @@ describe("the words", () => {
           // Saved says plainly that it does not change a video today, and promises no model reading.
           if (level === "saved") { expect(says, path).toMatch(/does not change your videos/); expect(says, path).not.toMatch(/given to the editing model|guidance|a rule (sets|reads)/); }
           // What was seen claims less, not more: the rest of it, which no rule sets, is kept and changes nothing.
-          if (level !== "saved") expect(says.replace(" The rest is kept and does not change your videos today.", ""), path).not.toMatch(/does not change your videos/);
+          if (level !== "saved") expect(says.replace(" Anything else in it is kept and does not change your videos today.", ""), path).not.toMatch(/does not change your videos/);
           if (level === "partly" && SEEN_CARRIED.has(path)) expect(says, path).toBe(SAYS.partlySeen(SEEN_IN_EDITOR_TERMS[path].only));
         }
       }
@@ -315,7 +315,7 @@ describe("the words", () => {
     // What is said once something is saved: at "saved", that it does not change a video; otherwise what happens and when.
     expect(savedLevelWords("saved", "Saved.").confirmed).toBe(`Saved. ${SAYS.saved}`);
     // For what was seen at "partly", the rest is kept, not given to the editing model; the flag changes nothing at any other level.
-    expect(savedLevelWords("partly", "Saved.", true)).toEqual({ confirmed: "Saved. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing.", notConfirmed: "Saved. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing." });
+    expect(savedLevelWords("partly", "Saved.", true)).toEqual({ confirmed: "Saved. From the next new cut on, a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing.", notConfirmed: "Saved. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing." });
     for (const l of ["applied", "guidance", "saved"] as const) expect(savedLevelWords(l, "Saved.", true), l).toEqual(savedLevelWords(l, "Saved."));
     expect(findingLevel("captions.seen", false, RULE_VALUES["captions.seen"].value).onConfirm).toEqual(savedLevelWords("partly", "Saved as your style. It is in your preferences now.", true));
     expect(findingLevel("captions.seen", false, SEEN_NAMES_NONE).onConfirm).toEqual(savedLevelWords("saved", "Saved as your style. It is in your preferences now."));
