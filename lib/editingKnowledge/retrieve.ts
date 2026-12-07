@@ -6,8 +6,10 @@
 // One pipeline, in this order (Noah, 2026-11-30):
 //   1. Retrieve. Structured filters alone decide what is retrieved: the brand
 //      (workspace id) on every per-brand row, status, the content format, the
-//      platform, the categories asked for, what the person chose or named, and
-//      for temporary preferences the project. Nothing is capped or cut here,
+//      brand's own kind of video (an exact key, only where the request names
+//      one; kindScope.ts, inventory D66), the platform, the categories asked
+//      for, what the person chose or named, and for temporary preferences the
+//      project. Nothing is capped or cut here,
 //      and no free-text word lets anything in or keeps anything out.
 //   2. Resolve conflicts (conflicts.ts) over everything retrieved.
 //   3. Order every unit (an item with the notes that travel with it) in one
@@ -103,6 +105,7 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
+import { hasKindScope, scopedKind } from "./kindScope";
 import { carriedFrom, hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type CarryContext, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, savedOnCaptions, type ExistingDrop, type ExistingPreference } from "./existingStyle";
@@ -396,6 +399,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const t0 = clock();
   const brandId = input.brandId;
   const format = input.format ?? null;
+  // The brand's own kind of video this cut is, only where the request names it (a key, matched exactly).
+  const kindAsked = input.kind || null;
   const platform = input.platform ?? null;
   const industry = clean(input.industry);
   const projectId = input.projectId ?? null;
@@ -607,8 +612,22 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       }
       return false;
     };
+    // A preference for one of the brand's own kinds of video (kindScope.ts) applies only when the request names that
+    // exact kind. Otherwise it is left out with a record (D66) and nothing else: unlike D35, no "avoid" constraint for
+    // a rejection and no "unknown" constraint, so a cut that names no kind, or another, is exactly what it would be
+    // without it. Checked before the format and platform scopes, so neither of those can make a constraint of it. A
+    // malformed or mixed kind scope never applies. Neither the kind's name nor its key is written here.
+    if (hasKindScope(p.formats)) {
+      const key = scopedKind(p.formats);
+      if (!key || !kindAsked || key !== kindAsked) {
+        drop({ inventory: "D66", stage: "filter", library: lib, kind: prefKind(p), entryId: p.id, name: p.name, rank: prefRecordRank(p),
+          reason: !key ? "its kind of video scope is not one well-formed kind, so it applies to no cut"
+            : kindAsked ? "it applies to one kind of video only and this cut is of another kind"
+            : "it applies to one kind of video only and this cut names no kind of video" });
+        return false;
+      }
     // A preference scoped to formats or platforms applies only when the request names one of them (R10).
-    if (p.formats.length && (!format || !p.formats.includes(format))) return scoped("D35", "format", p.formats, format);
+    } else if (p.formats.length && (!format || !p.formats.includes(format))) return scoped("D35", "format", p.formats, format);
     if (p.platforms.length && (!platform || !p.platforms.includes(platform))) return scoped("D36", "platform", p.platforms, platform);
     if (input.styleCategories?.length && p.category && !input.styleCategories.includes(p.category)) {
       drop({ inventory: "D37", stage: "filter", library: lib, kind: prefKind(p), entryId: p.id, name: p.name, rank: prefRecordRank(p), reason: `it is about ${p.category} and the request asked only for ${input.styleCategories.join(", ")}` });
@@ -841,14 +860,16 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   retrievedPrefs.forEach((p, i) => {
     const rank = prefRank(p, projectId);
     const prov: Provenance = { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, ...(p.version ? { version: p.version } : {}), source: p.source, evidence: p.confidence === "confirmed" ? "confirmed_preference" : p.evidence[0]?.kind ?? (p.kind === "inferred" ? "inferred" : "measured"), confidence: p.confidence };
-    const scope = [p.formats.length ? ` (for ${p.formats.join(", ")})` : "", p.platforms.length ? ` (on ${nice(p.platforms)})` : ""].join("");
+    // A kind of video is said as this cut's kind, never by its name or key (the kind's name is never given to the model).
+    const forKind = hasKindScope(p.formats);
+    const scope = [forKind ? " (for this cut's kind of video)" : p.formats.length ? ` (for ${p.formats.join(", ")})` : "", p.platforms.length ? ` (on ${nice(p.platforms)})` : ""].join("");
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
     // Every preference ranks, so its text (a style sheet's notes too) is kept whole: only removal may take it, on the record.
     const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${p.text}` : ""}`;
     // This project's temporary preferences are this video's instructions: mandatory, like projectOverrides.
     const isProject = rank === "project_instruction";
     unit({
-      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
+      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: forKind ? "scoped to this cut's kind of video" : p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
       rank, mandatory: isProject, tier: isProject ? TIER.request : TIER.preference, sub: isProject ? 100 + i : i,
       ...(p.value ? { candidate: { rank, label } } : {}), evidence: p.evidence,
     });

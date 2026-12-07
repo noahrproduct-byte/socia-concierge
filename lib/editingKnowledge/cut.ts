@@ -111,6 +111,11 @@ export type CutKnowledgeArgs = {
   patternScope?: string | null;
   /** Only when the request names them. */
   format?: ContentFormat | null;
+  /**
+   * The brand's own kind of video this cut is, as a key (kindScope.ts kindKey), only where the person said it
+   * (RetrieveInput.kind). No caller passes one yet (kindScope.ts CUTS_NAME_KINDS).
+   */
+  kind?: string | null;
   platform?: Platform | null;
   objective?: string | null;
   projectId?: string | null;
@@ -190,6 +195,7 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     brief: a.brief ?? null,
     industry: a.industry ?? null,
     format: a.format ?? null,
+    kind: a.kind ?? null,
     platform: a.platform ?? null,
     objective: a.objective ?? null,
     projectId: a.projectId ?? null,
