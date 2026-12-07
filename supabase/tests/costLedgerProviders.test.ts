@@ -250,6 +250,42 @@ describe("Vizard through the cost guard", () => {
   });
 });
 
+describe("Vizard in the cost ledger with the guard in shadow (the default): the recorder's guarantees still hold", () => {
+  type Settled = { status: string; micro_usd: number | null; cost_unknown: boolean; user_id: string | null; ref_id: string | null; units: Record<string, unknown> };
+  const settledFor = async (jobId: string) => (await rows<Settled>("cost_ledger", "status, micro_usd, cost_unknown, user_id, ref_id, units", "ref_id", jobId)).filter((r) => r.status === "settled");
+
+  it("records a project the moment Vizard accepts it, even when the job was cancelled meanwhile", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000d1", "https://youtu.be/shadow-1");
+    h.inner = { submitJob: async () => { await svc().from("clip_jobs").update({ status: "cancelled" }).eq("id", job.id); return { providerJobId: "vz-shadow-1" }; } };
+    const { value } = await clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    expect(value?.status).toBe("cancelled");
+    await vi.waitFor(async () => expect(await settledFor(job.id)).toHaveLength(1), { timeout: 3000, interval: 20 });
+    const [row] = await settledFor(job.id);
+    expect(row).toMatchObject({ user_id: OWNER, cost_unknown: false });
+    expect(Number(row.micro_usd)).toBe(750_000);
+  });
+
+  it("records a submit outside any scope, its cost unknown, never as 0", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000d2", "https://youtu.be/shadow-2");
+    h.inner = { submitJob: async () => ({ providerJobId: "vz-shadow-2" }) };
+    await submitClipJob(svc(), job);
+    // Outside a scope nothing names the job: the row is found by its unknown cost and no-estimate flag.
+    await vi.waitFor(async () => {
+      const all = await rows<Settled & { would_refuse: string | null }>("cost_ledger", "status, micro_usd, cost_unknown, user_id, ref_id, units, would_refuse", "provider", "vizard");
+      expect(all.filter((r) => r.status === "settled" && r.cost_unknown && r.micro_usd === null && r.would_refuse === "no_estimate")).toHaveLength(1);
+    }, { timeout: 3000, interval: 20 });
+  });
+
+  it("records nothing for a refused submission (its reservation is released, at 0)", async () => {
+    const job = await clipJob("00000000-0000-4000-8000-0000000000d3", "https://youtu.be/shadow-3");
+    const { ClipperError } = await import("@/lib/clipper/provider");
+    h.inner = { submitJob: async () => { throw new ClipperError("busy", "4003", true); } };
+    await clipCostScope(job, () => submitClipJob(svc(), job), svc());
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await settledFor(job.id)).toEqual([]);
+  });
+});
+
 describe("the sweep and reconciliation (lib/costLedger/sweep.ts)", () => {
   it("settles an overdue Vizard reservation whose job Vizard accepted, releases one never accepted, and leaves a queued one", async () => {
     const { sweepAndReconcile } = await import("@/lib/costLedger/sweep");

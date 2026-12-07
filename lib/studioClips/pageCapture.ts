@@ -70,6 +70,7 @@ export async function pageCapture(address: string, ownerId: string | null = null
   } finally {
     clearTimeout(timer);
     if (ticket?.id) later(() => (answered ? settleTicket(ticket, entry.micros, entry.units) : uncertainTicket(ticket)));
-    else if (answered) recordCostLater(entry);
+    // Nothing reserved: recorded as before, under the reservation's key when one was tried (a late one adds nothing).
+    else if (answered) recordCostLater(entry, null, ticket?.key ? { reservationKey: ticket.key } : {});
   }
 }

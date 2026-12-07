@@ -20,10 +20,12 @@ puts the guard (`lib/costLedger/guard.ts`) in front of every paid provider call,
 4. **Recorder keys collide with natural reservation keys.** Closed. Guard keys start with `reserve:` (enforced in
    `socia_cost_guard_reserve`); `socia_cost_record` refuses that key space (`key_space`) and settles a reservation
    only when told its key (`p_reservation_key`, matching its numbered attempts).
-5. **One global lock.** Closed. Running totals (`cost_ledger_totals`, kept by trigger) replace the sums. Account
-   scopes and the background source are row-locked (strict); the shared system scopes are striped and read without
-   a lock, so their ceiling can be passed by at most the reservations in flight at the same instant. No advisory
-   locks remain.
+5. **One global lock.** Closed. Running totals (`cost_ledger_totals`, kept by statement-level triggers) replace
+   the sums. Account scopes and the background source are row-locked (strict); the shared system scopes are
+   striped and read without a lock, so their ceiling can be passed by at most the reservations in flight at the
+   same instant. Every statement applies all of its totals changes in one order, and a reservation takes its locks
+   up front in that order, so SOCIA's ledger statements can't deadlock with each other; an account deletion
+   removes its own leftover totals rows with SKIP LOCKED and never waits on them. No advisory locks remain.
 6. **No per-source or per-feature ceilings.** Closed for sources: account per source per month and system per
    source per day, plus system day and month. Per-feature ceilings are not built (deferred: no feature needs one
    the source ceilings don't already give; the per-hour rate limits stay per feature).
@@ -37,3 +39,10 @@ puts the guard (`lib/costLedger/guard.ts`) in front of every paid provider call,
 10. **Month boundary.** Kept as the rule, documented: a pending row counts in every period until settled; a
     settled row counts in the period of `settled_at`. Reports should group by `settled_at` (the admin page's
     by-source figures read the totals, which do).
+
+Review round 3 (two reviews of the branch, 2026-12-07) added: recording over main's SQL exactly as main records
+(missing functions tracked per function and signature, a test running every paid call over main's SQL); one 2 s
+budget before a provider call and nothing awaited after it; supabase/cost-ledger-after.sql for indexes built
+concurrently and rules validated without a write lock; a record that comes before its reservation takes the
+reservation's key; late real costs after a sweep become adjustments; would_refuse only for what enforce would
+refuse (guard_note for the rest).

@@ -197,6 +197,50 @@ describe("enforce", () => {
   });
 });
 
+describe("review round 3: enforce and the allowances", () => {
+  it("never treats an unreadable plan as Free: the account ceiling is skipped and the admins are told (S8)", async () => {
+    const { d, reserved } = deps("enforce");
+    d.cachedCap = vi.fn(() => undefined);
+    d.fetchCap = vi.fn(async () => null);
+    await reserveFor({ ...spec, creditsPaid: false }, d);
+    expect((reserved[0].opts.limits as { scope: string }[]).some((l) => l.scope.startsWith("account"))).toBe(false);
+    expect(d.alarm).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringMatching(/plan/) }));
+  });
+
+  it("in shadow never looks the plan up in the caller's path: the cached figure, or no account ceiling this time (M2)", async () => {
+    const { d, reserved } = deps("shadow");
+    d.cachedCap = vi.fn(() => undefined);
+    d.fetchCap = vi.fn(() => new Promise<number | null>(() => {}));
+    await reserveFor({ ...spec, creditsPaid: false }, d);
+    expect(d.fetchCap).toHaveBeenCalled(); // started for next time, never awaited
+    expect((reserved[0].opts.limits as { scope: string }[]).some((l) => l.scope.startsWith("account"))).toBe(false);
+  });
+
+  it("keeps an enabled automation and the inbox sync running through a ledger outage, with an alarm (S8)", async () => {
+    for (const extra of [{ automation: true }, { essential: true }]) {
+      const { d, log } = deps("enforce", [{ ok: null, failure: "error" }]);
+      expect(await withCost({ ...spec, source: "background", ...extra }, provider(log, "ran"), () => ({ micros: 1 }), { deps: d })).toBe("ran");
+      expect(d.alarm).toHaveBeenCalled();
+    }
+  });
+
+  it("takes a zero ceiling as zero, not as the default (S10)", () => {
+    const b = budgets({ COST_SYSTEM_DAY_USD: "0", COST_FREE_ACCOUNT_MONTH_USD: "0", COST_BACKGROUND_SYSTEM_DAY_USD: "0" });
+    expect([b.systemDayMicros, b.freeAccountMonthMicros, b.backgroundSystemDayMicros]).toEqual([0, 0, 0]);
+    expect(budgets({ COST_SYSTEM_DAY_USD: "" }).systemDayMicros).toBe(250_000_000);
+    expect(budgets({ COST_SYSTEM_DAY_USD: "lots" }).systemDayMicros).toBe(250_000_000);
+  });
+
+  it("gives every reservation a key, so a recorder can find it or write under it (S2)", async () => {
+    const { d, reserved } = deps("shadow", [{ ok: null, failure: "error" }]);
+    const t = await reserveFor({ ...spec, key: null }, d);
+    expect(t.key).toMatch(/^reserve:op:/);
+    expect(t.id).toBeNull();
+    expect(reserved[0].opts.reservationKey).toBe(t.key);
+    expect(await t.ready).toBeNull();
+  });
+});
+
 describe("numbered attempts", () => {
   const released = { ok: true as const, id: "old", created: false, status: "released" as const, wouldRefuse: null, periodMicros: null, ceilingMicros: null };
   const fresh = { ok: true as const, id: "new", created: true, status: "reserved" as const, wouldRefuse: null, periodMicros: 0, ceilingMicros: null };

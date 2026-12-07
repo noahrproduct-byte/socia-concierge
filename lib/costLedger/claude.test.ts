@@ -174,6 +174,25 @@ describe("the client's fetch (streams callers make themselves)", () => {
     expect(h.log).toEqual([]);
   });
 
+  it("releases a request aborted before it was sent, and settles a stream cut off midway at what it received (S9)", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const inner = vi.fn(async () => { throw Object.assign(new Error("This operation was aborted"), { name: "AbortError" }); });
+    await expect(guardedFetch(inner as never)("https://api.anthropic.com/v1/messages", { ...post({ model: "m", max_tokens: 5, stream: true }), signal: ctl.signal })).rejects.toThrow(/abort/);
+    await flush();
+    expect(h.log.at(-1)).toBe("release:row-1");
+    h.log = [];
+    const text = { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "x".repeat(300) } };
+    const res = await guardedFetch(vi.fn(async () => new Response(sse([START, text]), { headers: { "content-type": "text/event-stream" } })) as never)("https://api.anthropic.com/v1/messages", post({ model: "claude-opus-5-5", max_tokens: 500, stream: true }));
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.read();
+    await reader.cancel();
+    await flush();
+    // 1,200 input tokens from message_start, and at least 100 output tokens for the 300 characters streamed.
+    expect(h.log.at(-1)).toBe(`settle:row-1:${claudeMicros("claude-opus-5-5", { input_tokens: 1200, cache_read_input_tokens: 0, output_tokens: 100 })}`);
+  });
+
   it("in enforce answers a refusal with a 400 the SDK won't retry, without sending", async () => {
     vi.stubEnv("COST_GUARD_MODE", "enforce");
     h.answer = { ok: false, refused: "system_ceiling", periodMicros: 1, ceilingMicros: 1 };

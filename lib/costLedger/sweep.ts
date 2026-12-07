@@ -122,17 +122,17 @@ export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null
 async function correctTranscriptionBounds(client: Svc, late: () => boolean): Promise<number> {
   let n = 0;
   try {
-  const { data } = await client.from("cost_ledger").select("id, ref_id, units").eq("provider", "assemblyai").eq("status", "settled").eq("ref_kind", "clip_job")
-    .order("settled_at", { ascending: false }).limit(50);
-  const bound = ((data ?? []) as { id: string; ref_id: string | null; units: { estimate_basis?: string } | null }[]).filter((r) => r.units?.estimate_basis === "longest_audio");
-  for (const r of bound) {
-    if (late() || !r.ref_id) break;
-    const { data: job } = await client.from("clip_jobs").select("source_minutes").eq("id", r.ref_id).maybeSingle();
-    const minutes = Number((job as { source_minutes?: number } | null)?.source_minutes);
-    if (!(minutes > 0)) continue;
-    const a = await adjustCost(r.id, transcriptionMicros(minutes * 60), `adjust:clip_length:${r.id}`, { audio_seconds: Math.round(minutes * 60), price_basis: "list_price" }, client);
-    if (a?.created) n++;
-  }
+    const { data } = await client.from("cost_ledger").select("id, ref_id, units").eq("provider", "assemblyai").eq("status", "settled").eq("ref_kind", "clip_job")
+      .order("settled_at", { ascending: false }).limit(50);
+    const bound = ((data ?? []) as { id: string; ref_id: string | null; units: { estimate_basis?: string } | null }[]).filter((r) => r.units?.estimate_basis === "longest_audio");
+    for (const r of bound) {
+      if (late() || !r.ref_id) break;
+      const { data: job } = await client.from("clip_jobs").select("source_minutes").eq("id", r.ref_id).maybeSingle();
+      const minutes = Number((job as { source_minutes?: number } | null)?.source_minutes);
+      if (!(minutes > 0)) continue;
+      const a = await adjustCost(r.id, transcriptionMicros(minutes * 60), `adjust:clip_length:${r.id}`, { audio_seconds: Math.round(minutes * 60), price_basis: "list_price" }, client);
+      if (a?.created) n++;
+    }
   } catch {
     // A correction left for the next sweep.
   }
