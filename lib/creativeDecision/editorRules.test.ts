@@ -29,11 +29,12 @@ describe("RULE_SCOPES", () => {
 });
 
 describe("ruleApplies", () => {
-  it("by genre: the sports montage's rule only on a sports montage; the rules for every genre but some, on a cut with no genre too", () => {
+  it("by genre: the sports montage's rule only on a sports montage; the rules for every genre but some are unknown on a cut with no genre (the house style did not run)", () => {
     expect(ruleApplies("sports-montage-build", { genre: "sports_montage", style: "energetic", speech: false })).toEqual({ applies: "yes", by: "genre", on: { genre: "sports_montage" } });
     expect(ruleApplies("sports-montage-build", { genre: null, style: "energetic", speech: false })).toBeNull();
     expect(ruleApplies("fewer-segments-hold-longer", { genre: "sports_montage", style: "energetic", speech: false })).toBeNull();
-    expect(ruleApplies("fewer-segments-hold-longer", { genre: null, style: "process", speech: false })).toEqual({ applies: "yes", by: "genre", on: {} });
+    expect(ruleApplies("fewer-segments-hold-longer", { genre: null, style: "process", speech: false })).toEqual({ applies: "unknown", by: "genre", on: {} });
+    expect(ruleApplies("fewer-segments-hold-longer", { genre: "food_reel", style: "process", speech: false })).toEqual({ applies: "yes", by: "genre", on: { genre: "food_reel" } });
     expect(ruleApplies("ask-in-post-caption", { genre: "saas_demo", style: "demo", speech: true })).toBeNull();
   });
 

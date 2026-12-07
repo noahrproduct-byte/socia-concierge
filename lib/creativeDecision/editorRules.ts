@@ -82,7 +82,9 @@ export function ruleApplies(id: string, c: CutClass): Applies {
   const genre = c.genre ?? undefined;
   const style = c.style ?? undefined;
   if (s.genres) return c.genre && (s.genres as string[]).includes(c.genre) ? { applies: "yes", by: "genre", on: { genre } } : null;
-  if (s.notGenres) return c.genre && (s.notGenres as string[]).includes(c.genre) ? null : { applies: "yes", by: "genre", on: genre ? { genre } : {} };
+  // A cut with no house genre was not shaped by the house style at all (applyHouseStyle returns before any rule),
+  // so a house-style rule is never recorded as applying to it: the cut's data cannot tell.
+  if (s.notGenres) return !c.genre ? { applies: "unknown", by: "genre", on: {} } : (s.notGenres as string[]).includes(c.genre) ? null : { applies: "yes", by: "genre", on: { genre } };
   if (s.styles) return c.style && (s.styles as string[]).includes(c.style) ? { applies: "yes", by: "style", on: { style } } : null;
   if (s.notStyles) return c.style && (s.notStyles as string[]).includes(c.style) ? null : { applies: "yes", by: "style", on: style ? { style } : {} };
   if (s.speech) return c.speech === true ? { applies: "yes", by: "speech", on: { speech: true } } : c.speech === null ? { applies: "unknown", by: "speech", on: { speech: null } } : null;
