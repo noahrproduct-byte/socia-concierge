@@ -570,13 +570,25 @@ What is refused, so that it is not taken for text:
   changed nearly holds still on both sides, and there the grey levels after follow those before on one rising
   straight line (slope 0.3 to 3, missed by no more than 6 on average) that moves them by 4 or more on average.
   Grain moves pixels too, but at random, not along a line.
-- The light changing over part of the picture (a lamp on a sign, a light on a fence): a square whose pixels that
-  hold still on both sides (20 or more) follow the same kind of line holds no changed text.
-- A change that runs straight on from a moment refused as a change all over the picture or of its light.
+- The light changing over part of the picture (a lamp on a sign, a light on a fence): a square holds no changed
+  text when its pixels that hold still on both sides and its stroke edges (still on either side), 20 or more, follow
+  the same kind of line, and its background (its pixels that are no stroke edge, where it has 10 or more) moved too.
+  The strokes are always in the fit, so a square whose text really appeared or went is never read as lit on its
+  background alone. (The third review found exactly that: over a smooth picture panning one to four pixels a frame,
+  the background shifts almost evenly, and captions were thrown away; appearances were found in 21 to 28 of 36 cases
+  a speed.) Text fading into a still background also follows a line, but its background does not move. With fewer
+  than 10 background pixels a square is judged on the pixels that hold still on both sides only.
+- A change that runs straight on from a change of light on the same squares: for text that appeared, the moment
+  just before its first; for text that went, the moment just after its last (the moments on the other side mix the
+  two pictures and can look lit when they are not, so they are not asked). A refusal elsewhere in the frame does
+  not count against it.
 
-Text that appeared is given at the first frame that shows it whole; text that went, at the first frame without it
-(with grain, or where text slides or fades, a frame or two either way); a change in the first half second at half a
-second. Changes closer together than half a second are one, at the first.
+Text that appeared is given at the first frame that shows it whole (with grain, up to a third of a second later).
+Text that went is given at the first frame without it when it goes at once, and when the fade begins when it fades
+out: a caption fading out over a second is given about 0.8 seconds before it is gone. Text that appears as the light
+over the picture finishes changing is given up to a third of a second late, or not at all (on a busy still picture
+dimmed over a second, a caption appearing as the dim ended was missed). A change in the first half second is given at
+half a second. Changes closer together than half a second are one, at the first.
 
 **What the reader does.** After the pass for dissolves, and only when that pass gave its answer (so a dissolve it
 could not look for is never the only thing between a change of text and a change of shot), in what is left of the
@@ -598,7 +610,8 @@ a dissolve like any other moment. Changes of text are placed after every other m
 relabel one: a change joins a close frame of its shot that was taken at or after the change (that frame shows it),
 is looked at just past a close frame taken before the change (that frame does not), and has no frame of its own
 where its shot has no room, which the plan says. Two moments in different shots never share a frame, for every kind
-of moment: a frame stays in the shot it is for. (The second review found a caption going 0.47 seconds before a cut
+of moment: a frame stays in the shot it is for (except in a video whose opening and ending are themselves closer than
+the gap, which has room for one frame and gets one, as before). (The second review found a caption going 0.47 seconds before a cut
 pulled the next shot's frame back before the cut, where it showed the shot before, still marked as that shot's.)
 Captions that change word by word can give a change every half second, a few hundred in a long video, so a flood
 cannot crowd out the opening, the shots or the ending: at most a quarter of the ceiling's frames (4 of 16) are given
@@ -648,10 +661,19 @@ text; what goes from what is covered (a band that slides over the picture makes 
 third that slides in can be given twice, from when it begins to cover the picture to a third of a second after it
 comes to rest); a change of text from a change of a graphic with fine detail.
 
-Grain: on frames made for the tests, grain of 6, 8 and 12 grey levels (one standard deviation, every pixel, every
-frame) gave no change on a held caption or a still sharp picture, and a caption that appeared under it was found (up
-to a third of a second late). Before the second review, grain of 6 on a still sharp band gave 12 false changes in 12
-seconds. Heavier grain, and real camera noise, were not tried.
+Known wrong: a sign whose light drops to about a fifth of what it was is taken for text that went (its contrast all
+but goes, which no light test here tells from text going).
+
+Grain: on frames made for the tests, grain of 4 to 25 grey levels (one standard deviation, every pixel, every frame)
+gave no change on a held caption or a still sharp picture; a caption that appeared under grain of up to 12 was found
+(up to a third of a second late), and under grain of 16 or 20 it was missed. Before the second review, grain of 6 on
+a still sharp band gave 12 false changes in 12 seconds. Real camera noise was not tried.
+
+Slow movement: over a smooth picture panning 0 to 6 pixels a frame (180 wide), with a caption at two or three times a
+small font, the third review's sweep (36 cases a speed) now finds every appearance at every speed, and every going
+but one at 4 pixels a frame (35 of 36). The detector before that review's fixes found 21 to 28 appearances of 36 at
+1 to 4 pixels a frame. A light flicker of one or two in a hundred over a slow pan no longer hides an appearing
+caption.
 
 The thresholds are SOCIA's own. They were set on that one real reel and on frames made for the tests (text appearing
 on a still and on a moving picture, a caption replaced, text fading in and out over up to a second, a cut, a
@@ -2169,8 +2191,18 @@ can be set (most and fewest frames, the gaps, what counts as a long shot) inside
 then the extra looks into long shots, then the start of the last shot, then the later moment of the first shot,
 then shots; the changes of text up to a quarter of the ceiling (chosen evenly from all of them), the ending and
 the opening are kept longest. Where there are changes of text and the plan without them has a frame in every shot,
-one frame of each shot is kept after the opening and the ending and before any change of text. Two moments in
-different shots never share a frame. Within a kind, the one that leaves the smallest hole is taken out, one at a time,
+one frame of each shot is kept after the opening and the ending and before any change of text. Within a kind, a
+shot's only frame is not taken out while another frame of the same kind can be, from a shot that keeps one.
+
+What differs from the plan before the pass for text (a frozen copy, `framePlan.main.fixture.ts`, is compared
+against it on made-up videos with no change of text, `framePlan.main.test.ts`): two moments in different shots never
+share a frame, so a frame is no longer labelled for a shot it is not in (the old plan could label a frame just before
+a cut as the next shot's); frames in two shots can sit closer together than the gap; more moments are counted as left
+out; and a video often has more shots with a frame (about two in five of the made-up videos), never fewer, never
+without the opening or the ending where the old plan had them, never over the ceiling. A video whose opening and
+ending are closer than the gap still gets one frame for both. Where dissolves overlap one another (the reader never
+gives that) more frames can fall inside one than before; with dissolves apart, one or two videos in 60,000 do, at the
+video's very end, where the ending is taken whatever is there. Within a kind, the one that leaves the smallest hole is taken out, one at a time,
 so what is kept stays spread through the whole video (the first version dropped everything from the end, and a
 90 second video with a cut a second kept only its first 16 seconds; the second review found the loosest limits
 on a ten hour video took about nine seconds to plan, and the same plan is now found at once). What was left out is counted and said. Where cuts were not measured, or only over the start, frames are spread
