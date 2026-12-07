@@ -3,7 +3,8 @@
 // ones (lib/trendWatch.ts pickToWatch), each Reel once for all brands. Runs are:
 //   manual     the Refresh button, any brand, cooldown per brand, daily limits per account;
 //   automatic  every six hours (app/api/jobs/trend-watch), only for brands whose owner turned it on, active brands
-//              first, and never for one not opened in a month.
+//              first, and never for one not opened in a month; since 2026-12-06 also only for brands a person used
+//              in the last two weeks (lib/backgroundAi), with the pause said on Trending.
 // Every watch is reserved against the brand, account and SOCIA-wide daily limits before anything is paid
 // (lib/trendWatchLimits.ts), and claimed in reel_watches so no two runs pay for the same Reel. What a watch cost is
 // recorded on its row and in the owner's AI spend; no customer credits are used. Server only.
@@ -29,6 +30,8 @@ import { reelFrames } from "@/lib/nicheScan/frames";
 import { TREND_LIMITS } from "@/lib/trendWatchLimits";
 import { WATCH_SCHEMA, WATCH_SYSTEM, formatKey, pickToWatch, sanitizeWatch, watchInput, type Watch } from "@/lib/trendWatch";
 import type { FeedReel } from "@/lib/discoverFeed";
+import { openGate, type Gate } from "@/lib/backgroundAi/load";
+import type { RunCounts } from "@/lib/backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Svc = SupabaseClient<any, any, any>;
@@ -391,7 +394,7 @@ export function autoOrder(rows: AutoRow[], now: Date): AutoRow[] {
 }
 
 /** One automatic run across SOCIA, within `budgetMs`. The account and brand limits decide how much each gets. */
-export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number): Promise<{ brands: number; watched: number; skipped: number }> {
+export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number, gate: Gate = openGate(svc, "trend_watch", now)): Promise<{ brands: number; watched: number; skipped: number; gated?: RunCounts }> {
   const deadline = Date.now() + budgetMs;
   const { data, error } = await svc.from("trend_discovery").select("owner_id, brand_key, seen_at, refreshed_at, auto_at").eq("auto", true).limit(2000);
   if (error) return { brands: 0, watched: 0, skipped: 0 };
@@ -404,10 +407,13 @@ export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number): P
     if (deadline - Date.now() < JUDGE_NEEDS_MS + BATCH_NEEDS_MS) { skipped += order.length - brands - skipped; break; }
     const ws = r.brand_key === "default" ? null : spaces.get(r.brand_key) ?? null;
     if (r.brand_key !== "default" && (!ws || ws.suspended || ws.ownerId !== r.owner_id)) { skipped++; continue; }
+    // The owner turned automatic discovery on: kept while the brand is in use, paused while nobody opens it.
+    const d = await gate.check({ ownerId: r.owner_id, workspaceId: r.brand_key === "default" ? null : r.brand_key }, { promised: true, resultAt: r.refreshed_at });
+    if (!d.run) { skipped++; continue; }
     const ctx: Ctx = { viewerId: r.owner_id, ownerId: r.owner_id, workspace: ws, role: "owner", client: svc, isOwner: true };
     const res = await refreshTrending(ctx, "auto", now, deadline).catch(() => null);
     brands++;
     watched += res?.watched ?? 0;
   }
-  return { brands, watched, skipped };
+  return { brands, watched, skipped, gated: await gate.finish({ watched }) };
 }

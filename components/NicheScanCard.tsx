@@ -10,6 +10,7 @@ import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { Button, Card, CardHeader, CardSource } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import { nothingRead, type Evidence, type Pattern, type Playbook, type TextTemplate } from "@/lib/nicheScan/playbook";
+import { pauseLine } from "@/lib/backgroundAi/rule";
 
 const POLL_MS = 5000;
 
@@ -175,9 +176,17 @@ export default function NicheScanCard({ compact = false }: { compact?: boolean }
   }
 
   if (view.playbook) {
+    // The weekly refresh is paused for this brand (lib/backgroundAi): the playbook stays, with when it was read and a refresh on demand.
+    const paused = pauseLine(view.paused);
     return (
       <Card className="s-niche">
-        <CardHeader title={`What goes viral in ${niche}`} period={`Read ${day(view.playbookAt ?? view.playbook.builtAt)}`} actions={compact ? undefined : <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research again"}</Button>} />
+        <CardHeader title={`What goes viral in ${niche}`} period={`Read ${day(view.playbookAt ?? view.playbook.builtAt)}`} actions={compact || paused ? undefined : <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research again"}</Button>} />
+        {paused && (
+          <div className="s-niche-paused">
+            <p className="s-niche-note">{paused}</p>
+            <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Refresh now"}</Button>
+          </div>
+        )}
         {p?.status === "failed" && <p className="s-niche-note">The last research run stopped before it finished; this is the playbook from before.</p>}
         <PlaybookView p={view.playbook} />
         {error && <p className="s-niche-note" role="alert">{error}</p>}

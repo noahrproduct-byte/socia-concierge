@@ -29,6 +29,8 @@ import {
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
 import { studyBatch, writeTemplates } from "./study";
+import { openGate, pauseFor, type Gate } from "../backgroundAi/load";
+import { competitorsChanged, type PauseNote, type RunCounts } from "../backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -347,15 +349,56 @@ export async function closeStale(svc: Supa, now: Date): Promise<void> {
     .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).lt("created_at", since);
 }
 
-/** Brands whose playbook is older than a week: up to `limit`, oldest first. */
-export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<{ userId: string; workspaceId: string | null }[]> {
+/** Brands whose playbook is older than a week: up to `limit` from `offset`, oldest first. */
+export async function duePlaybooks(svc: Supa, now: Date, limit = 3, offset = 0): Promise<{ userId: string; workspaceId: string | null; updatedAt: string | null }[]> {
   const cut = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut).order("updated_at", { ascending: true }).limit(limit);
+  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut).order("updated_at", { ascending: true }).range(offset, offset + limit - 1);
   if (error) return [];
-  return ((data ?? []) as { niche: string }[]).map((r) => {
+  return ((data ?? []) as { niche: string; updated_at?: string | null }[]).map((r) => {
     const parts = r.niche.replace(/:playbook:v1$/, "").split(":");
-    return { userId: parts[0], workspaceId: parts[1] ?? null };
+    return { userId: parts[0], workspaceId: parts[1] ?? null, updatedAt: r.updated_at ?? null };
   }).filter((b) => /^[0-9a-f-]{36}$/i.test(b.userId));
+}
+
+/**
+ * Whether the brand's tracked Instagram competitors posted since its playbook was written
+ * (lib/backgroundAi/rule.ts competitorsChanged): null when that can't be told.
+ */
+export async function competitorsPostedSince(svc: Supa, b: { userId: string; workspaceId: string | null }, since: string | null): Promise<boolean | null> {
+  if (!since) return null;
+  const tracked = await listTracked<{ platform: string; handle: string }>(svc, b.userId, "platform, handle", { workspaceId: b.workspaceId }).catch(() => null);
+  const handles = [...new Set((tracked ?? []).filter((t) => t.platform === "instagram").map((t) => handleOf(t.handle)))];
+  if (!handles.length) return null;
+  const { data, error } = await svc.from("ig_competitor_snapshots").select("handle, fetched_at, media").eq("user_id", b.userId).in("handle", handles);
+  if (error) return null;
+  return competitorsChanged(handles, (data ?? []) as { handle: string; fetched_at: string | null; media: unknown }[], since);
+}
+
+/** Playbooks read per page while looking for brands in use; pages per run. */
+const DUE_PAGE = 100;
+const DUE_PAGES = 10;
+
+/**
+ * The weekly refresh: start up to `limit` scans for brands whose playbook is over a week old, skipping brands
+ * nobody has used lately, brands with "Automatic AI analysis" off, and brands where nothing new was posted
+ * (lib/backgroundAi). Scans a person starts never come here.
+ */
+export async function refreshDue(svc: Supa, now: Date, limit = 2, gate: Gate = openGate(svc, "niche_scan", now)): Promise<{ started: number; counts: RunCounts }> {
+  let started = 0;
+  for (let page = 0; page < DUE_PAGES && started < limit; page++) {
+    const due = await duePlaybooks(svc, now, DUE_PAGE, page * DUE_PAGE);
+    await gate.prime(due.map((b) => b.workspaceId));
+    for (const b of due) {
+      if (started >= limit) break;
+      const d = await gate.check({ ownerId: b.userId, workspaceId: b.workspaceId }, { resultAt: b.updatedAt, changed: () => competitorsPostedSince(svc, b, b.updatedAt) });
+      // Nothing can run while SOCIA can't see which brands are in use.
+      if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, stopped: "unreadable" }) };
+      if (!d.run) continue;
+      if (await refreshBrand(svc, b)) started++;
+    }
+    if (due.length < DUE_PAGE) break;
+  }
+  return { started, counts: await gate.finish({ started }) };
 }
 
 /** Start the weekly refresh for a brand from the scheduled job. */
@@ -364,7 +407,11 @@ export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: 
   return ctx ? startNicheScan(ctx, "cron", { force: true }) : null;
 }
 
-export type ScanView = { jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null };
+export type ScanView = {
+  jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null;
+  /** The weekly refresh is paused for this brand (lib/backgroundAi) and the playbook is from before that; null otherwise. */
+  paused?: PauseNote | null;
+};
 
 /**
  * What the card shows for the active brand: the latest scan's progress and
@@ -373,8 +420,10 @@ export type ScanView = { jobId: string | null; progress: ScanProgress | null; pl
  */
 export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): Promise<ScanView> {
   const svc = createServiceClient() ?? ctx.client;
-  const [job, stored] = await Promise.all([latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx))]);
+  const [job, stored, note] = await Promise.all([latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx)), pauseFor(ctx, "niche_scan")]);
   const state = readState(job?.result);
+  // A playbook written after the pause began (a person refreshed it) is current: no pause to mention.
+  const paused = note && !(stored.updatedAt && Date.parse(stored.updatedAt) > Date.parse(note.since)) ? note : null;
   if (job && opts.continueRun !== false && (job.status === "queued" || job.status === "running")) {
     const held = job.started_at && Date.now() - Date.parse(job.started_at) < LEASE_MS;
     if (!held && createServiceClient()) scheduleBackground("niche-scan step", () => runSlice(svc, job.id));
@@ -385,6 +434,7 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
     playbook: stored.playbook,
     playbookAt: stored.updatedAt,
     niche: state?.niche ?? stored.playbook?.niche ?? (await nicheNow(ctx).catch(() => null)),
+    paused,
   };
 }
 

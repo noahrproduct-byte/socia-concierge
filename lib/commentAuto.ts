@@ -6,6 +6,9 @@
 // Complaints and anything sensitive stay in the inbox for a person. Brands
 // without automatic replies still get their new comments read and drafted on
 // every run (syncAllBrandComments), so the inbox is current when someone opens it.
+// Both only for brands someone used lately (lib/backgroundAi): automatic replies
+// pause while nobody opens the brand and the inbox says so; drafting for the
+// other brands also needs the brand's "Automatic AI analysis" switch on.
 // Only comments made after the switch was turned on, from the last three days,
 // at most HOURLY_CAP replies an hour per brand. Needs supabase/comment-auto.sql.
 //
@@ -20,6 +23,8 @@ import { SUGGEST_SKIP } from "./commentDraftFlags";
 import { workspacesByIds, isMissingColumnError } from "./workspaces";
 import { rateHit } from "./oauth/runtime";
 import { aiBudgetDenied } from "./aiSpend";
+import { openGate, type Gate } from "./backgroundAi/load";
+import type { RunCounts } from "./backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -108,7 +113,11 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
   return out;
 }
 
-export type AutoRun = { brands: number; ran: number; sent: number; failed: number; notEntitled: number; overBudget?: number; errors: number; outOfTime: number; inboxesSynced?: number };
+export type AutoRun = {
+  brands: number; ran: number; sent: number; failed: number; notEntitled: number; overBudget?: number; errors: number; outOfTime: number; inboxesSynced?: number;
+  /** The active-brand rule's counts (lib/backgroundAi): automatic replies, then the other brands' inbox drafts. */
+  gated?: { autoReplies: RunCounts; inboxDrafts: RunCounts };
+};
 
 /** Whether an owner's brands may be drafted for this run: the plan includes comment replies, and the owner is under the monthly AI ceiling (lib/aiSpend.ts), since every new comment is a model call. Read once per owner per run. */
 type Allowed = "ok" | "plan" | "budget";
@@ -146,13 +155,18 @@ async function connectedBrands(svc: Supa): Promise<BrandKey[]> {
  * the inbox is current, without sending anything. Same plan gate, AI ceiling
  * and per-sync draft cap as opening the inbox.
  */
-async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<string, Allowed>, deadline: number): Promise<number> {
+async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<string, Allowed>, deadline: number, gate: Gate): Promise<number> {
   let synced = 0;
-  for (const b of await connectedBrands(svc)) {
+  const brands = await connectedBrands(svc);
+  await gate.prime(brands.map((b) => b.workspace_id));
+  for (const b of brands) {
     if (Date.now() > deadline) break;
     if (skip.has(`${b.user_id}:${b.workspace_id ?? NONE}`)) continue;
     try {
       if ((await allowedFor(svc, b.user_id, plans)) !== "ok") continue;
+      // Drafting is a model call per comment: only for brands in use with "Automatic AI analysis" on. The rest
+      // get their new comments read and drafted when someone opens the inbox.
+      if (!(await gate.check({ ownerId: b.user_id, workspaceId: b.workspace_id })).run) continue;
       const ws = b.workspace_id ? (await workspacesByIds(svc, [b.workspace_id])).get(b.workspace_id) ?? null : null;
       if (ws?.suspended) continue;
       const profile = await getProfile(svc, b.user_id, ws && !ws.isDefault ? ws : null);
@@ -166,7 +180,7 @@ async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<str
 }
 
 /** Every brand with automatic replies on, within the time budget. */
-export async function runAutoReplies(svc: Supa, now = new Date(), budgetMs = 240_000): Promise<AutoRun> {
+export async function runAutoReplies(svc: Supa, now = new Date(), budgetMs = 240_000, gates?: { autoReplies: Gate; inboxDrafts: Gate }): Promise<AutoRun> {
   const deadline = Date.now() + budgetMs;
   const out: AutoRun = { brands: 0, ran: 0, sent: 0, failed: 0, notEntitled: 0, errors: 0, outOfTime: 0 };
   const { data, error } = await allRows<{ user_id: string; workspace_id: string | null; enabled_at: string | null }>((from, to) => svc.from("comment_auto_settings").select("user_id, workspace_id, enabled_at").eq("enabled", true).order("user_id").range(from, to));
@@ -175,12 +189,16 @@ export async function runAutoReplies(svc: Supa, now = new Date(), budgetMs = 240
   out.brands = rows.length;
   const plans = new Map<string, Allowed>();
   const autoBrands = new Set(rows.map((r) => `${r.user_id}:${r.workspace_id ?? NONE}`));
+  const gate = gates ?? { autoReplies: openGate(svc, "auto_replies", now), inboxDrafts: openGate(svc, "inbox_drafts", now) };
+  await gate.autoReplies.prime(rows.map((r) => r.workspace_id));
   for (const r of rows) {
     if (Date.now() > deadline) { out.outOfTime++; continue; }
     try {
       const allowed = await allowedFor(svc, r.user_id, plans);
       if (allowed === "plan") { out.notEntitled++; continue; }
       if (allowed === "budget") { out.overBudget = (out.overBudget ?? 0) + 1; continue; }
+      // The customer turned these on: kept while the brand is in use, paused (and said so in the inbox) while nobody opens it.
+      if (!(await gate.autoReplies.check({ ownerId: r.user_id, workspaceId: r.workspace_id }, { promised: true })).run) continue;
       const b = await autoReplyBrand(svc, r.user_id, r.workspace_id, r.enabled_at, now);
       out.ran++;
       out.sent += b.sent;
@@ -191,6 +209,7 @@ export async function runAutoReplies(svc: Supa, now = new Date(), budgetMs = 240
     }
   }
   // Then every other brand's inbox, with whatever time is left.
-  out.inboxesSynced = await syncAllBrandComments(svc, autoBrands, plans, deadline);
+  out.inboxesSynced = await syncAllBrandComments(svc, autoBrands, plans, deadline, gate.inboxDrafts);
+  out.gated = { autoReplies: await gate.autoReplies.finish(), inboxDrafts: await gate.inboxDrafts.finish() };
   return out;
 }

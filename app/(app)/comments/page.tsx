@@ -11,6 +11,8 @@ import { minPlanWithFeature, pricingHref, PLANS } from "@/lib/plans";
 import { listCommentDrafts } from "@/lib/commentDrafts";
 import { getFbSnapshot } from "@/lib/facebookSync";
 import { getIgSnapshot } from "@/lib/instagramSync";
+import { pauseFor } from "@/lib/backgroundAi/load";
+import { pauseLine } from "@/lib/backgroundAi/rule";
 import "@/components/comments.css";
 
 export const metadata = { title: "Comments | SOCIA" };
@@ -47,11 +49,13 @@ export default async function CommentsPage() {
   ]);
   const connected = { facebook: fb?.status === "connected", instagram: Boolean(ig && ig.followers_count != null) };
   const auto = await readAutoSetting(ctx.client, ctx.ownerId, wsId).catch(() => null);
+  // Automatic replies pause while nobody uses the brand (lib/backgroundAi); say so until the next run picks it up again.
+  const autoPaused = auto?.enabled ? pauseLine(await pauseFor(ctx, "auto_replies").catch(() => null), "Automatic replies", "the next check, within 30 minutes,") : null;
 
   return (
     <>
       <PageHeader title="Comments" sub={auto?.enabled ? "SOCIA answers praise and questions on its own and drafts a reply to complaints and anything sensitive for you to approve." : "SOCIA drafts a reply to every new comment. You approve each one before it's sent."} />
-      <CommentsInbox initial={drafts} connected={connected} auto={auto ? { enabled: auto.enabled } : null} canChangeAuto={can(ctx, "publish")} />
+      <CommentsInbox initial={drafts} connected={connected} auto={auto ? { enabled: auto.enabled } : null} autoPaused={autoPaused} canChangeAuto={can(ctx, "publish")} />
     </>
   );
 }

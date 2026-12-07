@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { setActiveWorkspace, updateWorkspace, deleteWorkspace, getWorkspace, workspacesEnabled } from "@/lib/workspaces";
 import { removeFolder } from "@/lib/studioClips/storage";
 import { researchFolder } from "@/lib/videoWorkspace";
+import { scheduleBackground } from "@/lib/background";
+import { noteBrandOpened } from "@/lib/backgroundAi/load";
 
 export const runtime = "nodejs";
 
@@ -33,6 +35,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body?.active === true) {
     const res = await setActiveWorkspace(supabase, id);
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+    // Switching to a brand is using it (lib/backgroundAi): its scheduled AI starts again with the next run.
+    scheduleBackground("brand opened", () => noteBrandOpened({ ownerId: user.id, viewerId: user.id, workspace: ws }));
   }
 
   return NextResponse.json({ ok: true });

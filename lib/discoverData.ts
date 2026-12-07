@@ -42,6 +42,8 @@ import { openAutoSlots, qualifies } from "@/lib/competitorTopUp";
 import type { BrandDetail } from "@/lib/profile";
 import type { ProvenReel } from "@/lib/trendSignals";
 import { isPlatformMediaUrl } from "@/lib/fetchGuard";
+import { pauseFor } from "@/lib/backgroundAi/load";
+import { pauseLine } from "@/lib/backgroundAi/rule";
 
 
 // Discover (Noah, 2026-11-14): the competitors the person tracks at the top, the
@@ -361,9 +363,10 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
   const recentForBrand = trendingFor(recent.reels, { mine });
   const brandKey = brandKeyOf(ctx);
-  const [discovery, firstPass] = await Promise.all([
+  const [discovery, firstPass, trendPause] = await Promise.all([
     discoveryRow(ctx.ownerId, brandKey).catch(() => null),
     Promise.resolve(rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now)),
+    pauseFor(ctx, "trend_watch").catch(() => null),
   ]);
   // What SOCIA saw in the Reels it watched (shared by every brand), shown on their cards.
   const watches = (await readWatches(firstPass.niche.map((r) => reelKey(r.url) ?? r.url)).catch(() => null))?.ok;
@@ -410,6 +413,10 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
     trendAuto: discovery?.auto === true,
     trendUpdatedAt: discovery?.refreshed_at ?? null,
+    // Automatic discovery paused while nobody used the brand (lib/backgroundAi); not once trends were refreshed since.
+    trendPaused: discovery?.auto === true && trendPause && !(discovery.refreshed_at && Date.parse(discovery.refreshed_at) > Date.parse(trendPause.since))
+      ? pauseLine({ ...trendPause, resultAt: null }, "Automatic trend updates")
+      : null,
     trendCanManage: can(ctx, "manage_workspace"),
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],

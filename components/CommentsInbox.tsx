@@ -20,11 +20,13 @@ type SyncInfo = { scanned: number; newComments: number; drafted: number; capped:
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
-export default function CommentsInbox({ initial, connected, auto: initialAuto, canChangeAuto }: {
+export default function CommentsInbox({ initial, connected, auto: initialAuto, autoPaused, canChangeAuto }: {
   initial: CommentDraft[];
   connected: { facebook: boolean; instagram: boolean };
   /** Automatic replies for this brand; null before the database supports them (the switch isn't shown). */
   auto: { enabled: boolean } | null;
+  /** Automatic replies were paused while nobody used this brand (lib/backgroundAi): the line to show, or null. */
+  autoPaused?: string | null;
   canChangeAuto: boolean;
 }) {
   const [items, setItems] = useState<CommentDraft[]>(initial);
@@ -117,6 +119,7 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
             <small>{auto.enabled
               ? "On. Praise and questions get a short reply within about 30 minutes, answered only from your brand profile, or with an invitation to DM. Complaints and anything sensitive still wait here for you."
               : canChangeAuto ? "Off. Turn it on and SOCIA answers praise and questions on its own from now on, using only your brand profile. Complaints and anything sensitive still wait for you." : "Off. The owner or an Admin can turn it on."}</small>
+            {auto.enabled && autoPaused && <small>{autoPaused}</small>}
           </span>
         </div>
       )}
