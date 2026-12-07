@@ -104,6 +104,8 @@ export async function POST(req: Request) {
     const err = e as { type?: string; code?: string; message?: string };
     console.error("[billing] checkout session failed:", err.type ?? "", err.code ?? "", err.message ?? e);
     const setup = /tax code|tax_code|managed payments|terms/i.test(err.message ?? "");
+    // A supporter is never quietly charged full price instead: they hear why, and nothing is charged.
+    if (supporterCode && !setup) return NextResponse.json({ error: "Your early supporter discount couldn't be applied, so nothing was charged. Write to us and we'll sort it out." }, { status: 502 });
     return NextResponse.json({ error: setup ? "Checkout isn't fully set up yet. Nothing was charged; try again soon." : "Stripe couldn't start the checkout. Nothing was charged; try again." }, { status: 502 });
   }
   if (!session.url) return NextResponse.json({ error: "Stripe did not return a checkout page. Try again." }, { status: 502 });

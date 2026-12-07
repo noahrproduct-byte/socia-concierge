@@ -49,8 +49,8 @@ const alarms = vi.hoisted(() => ({ raised: [] as string[] }));
 vi.mock("@/lib/providerAlarm", () => ({ raiseAdminAlarm: (a: { fingerprint: string }) => { alarms.raised.push(a.fingerprint); } }));
 
 const mail = vi.hoisted(() => ({ sent: [] as string[], members: [] as { position: number; promoCode: string | null }[], ok: true, configured: true }));
-vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured }));
-vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured }));
+vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
+vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
 
 // Work scheduled to run after the response (next/server's after()).
 const later = vi.hoisted(() => ({ fns: [] as (() => Promise<void>)[] }));
@@ -102,7 +102,8 @@ describe("POST /api/waitlist", () => {
     expect(alarms.raised).toEqual(["waitlist-goal-100"]);
     expect(await (await post({ email: "late@example.com" })).json()).toMatchObject({ position: 101, supporter: false, total: 101 });
     await runLater();
-    expect(alarms.raised).toEqual(["waitlist-goal-100"]);
+    // Checked again on every later join; the alert itself is recorded once (one fingerprint).
+    expect(new Set(alarms.raised)).toEqual(new Set(["waitlist-goal-100"]));
     expect(mail.members.at(-1)).toEqual({ position: 101, promoCode: null });
   });
 

@@ -9,7 +9,8 @@ import { buttonClass } from "@/components/system/Button";
 import { emailConfigured } from "@/lib/waitlist/confirmEmail";
 import { listWaitlist } from "@/lib/waitlist/server";
 import { LAUNCH_GOAL, formatNumber, isSupporter, progressOf } from "@/lib/waitlist/launch";
-import { couponId } from "@/lib/waitlist/discount";
+import { couponId, discountReady } from "@/lib/waitlist/discount";
+import { getStripe } from "@/lib/stripe";
 import { SIGNUPS_OPEN } from "@/lib/signups";
 import WaitlistAdminActions from "@/components/waitlist/WaitlistAdminActions";
 
@@ -29,10 +30,11 @@ export default async function WaitlistAdminPage() {
   const { rows, ready, numbered, failed } = await listWaitlist();
   const mailOn = emailConfigured();
   const progress = progressOf(rows.length);
+  const ready100 = numbered && couponId() ? await discountReady(getStripe()) : false;
   const unsentWelcome = rows.filter((r) => !r.confirmation_sent_at).length;
   const unsentLaunch = rows.filter((r) => !r.launch_email_sent_at).length;
   const discount = (r: (typeof rows)[number]) =>
-    !isSupporter(r.position) || !r.promo_code ? "Not eligible" : r.stripe_promotion_code_id ? `${r.promo_code} (used at checkout)` : `${r.promo_code} (reserved)`;
+    !isSupporter(r.position) || !r.promo_code ? "Not eligible" : r.stripe_promotion_code_id ? `${r.promo_code} (checkout started)` : `${r.promo_code} (reserved)`;
   return (
     <>
       <PageHeader
@@ -47,9 +49,9 @@ export default async function WaitlistAdminPage() {
               ? `The goal is reached: ${rows.length.toLocaleString("en-US")} people, and all ${LAUNCH_GOAL} launch discounts are reserved. Sign-ups ${SIGNUPS_OPEN ? "are open" : "are still closed"}.`
               : `${progress.claimed} of ${LAUNCH_GOAL} toward launch. ${progress.left} discount ${progress.left === 1 ? "spot" : "spots"} left.`}
             {" "}
-            {couponId() ? "The discount coupon is set (WAITLIST_COUPON_ID); its duration is whatever the coupon says in Stripe." : "No discount coupon yet: make a 25% coupon in the Stripe Dashboard with the duration you want, and put its id in WAITLIST_COUPON_ID. Codes only work after launch either way."}
+            {couponId() ? (ready100 ? "The discount coupon is ready (WAITLIST_COUPON_ID); its duration is whatever the coupon says in Stripe." : "WAITLIST_COUPON_ID is set, but Stripe doesn't show it as a valid 25% coupon. The launch email stays locked until it is.") : "No discount coupon yet: make a 25% coupon in the Stripe Dashboard with the duration you want, and put its id in WAITLIST_COUPON_ID. Codes only work after launch either way."}
           </p>
-          <WaitlistAdminActions mailOn={mailOn} launched={SIGNUPS_OPEN} unsentWelcome={unsentWelcome} unsentLaunch={unsentLaunch} />
+          <WaitlistAdminActions mailOn={mailOn} launched={SIGNUPS_OPEN} discountReady={ready100} unsentWelcome={unsentWelcome} unsentLaunch={unsentLaunch} />
         </Card>
       )}
       {ready && !failed && !numbered && <p className="s-hint">Numbers and launch discounts are off until supabase/waitlist-launch.sql runs in Supabase.</p>}

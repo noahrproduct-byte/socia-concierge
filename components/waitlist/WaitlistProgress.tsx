@@ -29,7 +29,8 @@ export function useWaitlistTotal(initial: number | null): number | null {
     const onJoin = (e: Event) => { const n = (e as CustomEvent<number>).detail; if (typeof n === "number") setTotal((t) => Math.max(t ?? 0, n)); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(COUNT_EVENT, onJoin);
-    if (initial == null) void read();
+    // Always check once on arrival: the starting number may be from the page cache or an earlier visit.
+    void read();
     return () => { stop = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener(COUNT_EVENT, onJoin); };
   }, [initial]);
   return total;

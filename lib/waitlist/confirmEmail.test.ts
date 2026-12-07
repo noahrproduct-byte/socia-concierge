@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { confirmationEmail, emailConfigured, launchEmail, sendBatch, sendConfirmation } from "./confirmEmail";
+import { confirmationEmail, emailConfigured, idempotencyKey, launchEmail, sendBatch, sendConfirmation } from "./confirmEmail";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -39,6 +39,22 @@ describe("waitlist emails", () => {
     expect(url).toBe("https://api.resend.com/emails/batch");
     expect(JSON.parse(init.body as string)).toHaveLength(2);
     expect(await sendBatch(Array.from({ length: 101 }, (_, i) => ({ to: `p${i}@example.com`, email: launchEmail(LATE) })))).toBe(false);
+  });
+
+  it("sends an idempotency key so a timed-out send that went isn't sent twice", async () => {
+    vi.stubEnv("RESEND_API_KEY", "test-key"); vi.stubEnv("WAITLIST_FROM_EMAIL", "SOCIA <hello@sociaos.com>");
+    const f = vi.fn(async () => new Response("{}", { status: 200 })); vi.stubGlobal("fetch", f);
+    const key = idempotencyKey("launch", ["b", "a"]);
+    expect(key).toBe(idempotencyKey("launch", ["a", "b"]));
+    expect(key).not.toBe(idempotencyKey("launch", ["a", "c"]));
+    expect(key.length).toBeLessThanOrEqual(256);
+    await sendBatch([{ to: "a@example.com", email: launchEmail(LATE) }], key);
+    expect(((f.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)["Idempotency-Key"]).toBe(key);
+  });
+
+  it("drops the launch-goal line once SOCIA has launched", () => {
+    expect(confirmationEmail(SUPPORTER).text).toMatch(/launching once we reach 100/);
+    expect(confirmationEmail(SUPPORTER, { launched: true }).text).not.toMatch(/launching once/);
   });
 
   it("gives a supporter their number, discount and code", () => {

@@ -7,7 +7,7 @@ import { Button, buttonClass } from "@/components/system/Button";
 // went, and the launch email. The launch email asks for a second click that
 // names how many people it goes to, and the server refuses it until SOCIA has
 // launched, so it can't go out early.
-export default function WaitlistAdminActions({ mailOn, launched, unsentWelcome, unsentLaunch }: { mailOn: boolean; launched: boolean; unsentWelcome: number; unsentLaunch: number }) {
+export default function WaitlistAdminActions({ mailOn, launched, discountReady, unsentWelcome, unsentLaunch }: { mailOn: boolean; launched: boolean; discountReady: boolean; unsentWelcome: number; unsentLaunch: number }) {
   const [busy, setBusy] = useState<null | "welcome" | "launch">(null);
   const [armed, setArmed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export default function WaitlistAdminActions({ mailOn, launched, unsentWelcome, 
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {!armed ? (
-          <Button variant="secondary" disabled={!mailOn || !launched || unsentLaunch === 0} onClick={() => setArmed(true)}>Send the launch email</Button>
+          <Button variant="secondary" disabled={!mailOn || !launched || !discountReady || unsentLaunch === 0} onClick={() => setArmed(true)}>Send the launch email</Button>
         ) : (
           <>
             <Button variant="primary" busy={busy === "launch"} onClick={() => run("launch")}>Send it to {unsentLaunch} {unsentLaunch === 1 ? "person" : "people"} now</Button>
@@ -52,7 +52,7 @@ export default function WaitlistAdminActions({ mailOn, launched, unsentWelcome, 
           </>
         )}
         <span className="s-hint">
-          {!launched ? "Opens once SOCIA has launched: set SIGNUPS_OPEN to true in lib/signups.ts and deploy." : !mailOn ? "Emails are off on this server." : unsentLaunch === 0 ? "Everyone on the list has had the launch email." : "Each person gets it once. The first 100 get their code and how to use it."}
+          {!launched ? "Opens once SOCIA has launched: set SIGNUPS_OPEN to true in lib/signups.ts and deploy." : !discountReady ? "Locked until the 25% coupon is set up in Stripe, so the email never promises a discount checkout won't give." : !mailOn ? "Emails are off on this server." : unsentLaunch === 0 ? "Everyone on the list has had the launch email." : "Each person gets it once. The first 100 get their code and how to use it."}
         </span>
       </div>
       {note && <p className="s-hint" role="status">{note}</p>}

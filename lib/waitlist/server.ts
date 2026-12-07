@@ -5,7 +5,7 @@
 
 import { createServiceClient } from "@/lib/supabase/service";
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
-import { sendConfirmation } from "./confirmEmail";
+import { idempotencyKey, sendConfirmation } from "./confirmEmail";
 import { LAUNCH_GOAL, isSupporter } from "./launch";
 
 export type JoinResult =
@@ -28,8 +28,8 @@ const noFunction = (e: { message?: string; code?: string } | null) => Boolean(e 
 type Joined = { row_id: string; row_position: number; row_promo_code: string | null; created: boolean; total: number };
 
 /** The admins hear once, ever, when the 100th person joins. */
-export function announceGoal(): void {
-  raiseAdminAlarm({
+export function announceGoal(): Promise<void> {
+  return raiseAdminAlarm({
     fingerprint: "waitlist-goal-100",
     platform: "waitlist",
     title: `The waitlist reached ${LAUNCH_GOAL}`,
@@ -52,12 +52,14 @@ export async function joinWaitlist(email: string, source: string | null): Promis
   const supporter = isSupporter(row.row_position) && Boolean(row.row_promo_code);
   if (!row.created) return { ok: true, already: true, position: row.row_position, supporter, total: row.total, confirm: null };
   const confirm = async () => {
-    if (row.row_position === LAUNCH_GOAL) announceGoal();
+    // Every join from the 100th on checks: the alert is recorded once (its fingerprint), and this also
+    // covers a 100th row added before the numbers existed.
+    if (row.row_position >= LAUNCH_GOAL) await announceGoal();
     // Claimed first, released if the provider refused, so an admin's retry never sends it twice.
     const stamp = new Date().toISOString();
     const { data: claimed } = await svc.from("waitlist_signups").update({ confirmation_sent_at: stamp }).eq("id", row.row_id).is("confirmation_sent_at", null).select("id");
     if (!(claimed ?? []).length) return;
-    if (!(await sendConfirmation(email, { position: row.row_position, promoCode: row.row_promo_code }))) {
+    if (!(await sendConfirmation(email, { position: row.row_position, promoCode: row.row_promo_code }, idempotencyKey("welcome", [row.row_id])))) {
       await svc.from("waitlist_signups").update({ confirmation_sent_at: null }).eq("id", row.row_id).eq("confirmation_sent_at", stamp);
     }
   };
@@ -75,10 +77,17 @@ async function joinWithoutNumbers(email: string, source: string | null): Promise
   return { ok: true, already: !(data ?? []).length, position: null, supporter: false, total: null, confirm: null };
 }
 
-/** People on the list now, or null when it can't be read (never shown as zero). */
+/**
+ * How far along the list is, or null when it can't be read (never shown as zero): the highest number
+ * given so far, which is exactly what decides who is in the first 100 (numbers are never reused, so a
+ * removed address doesn't open a spot the next person wouldn't get). Before waitlist-launch.sql has run,
+ * the number of rows.
+ */
 export async function waitlistCount(): Promise<number | null> {
   const svc = createServiceClient();
   if (!svc) return null;
+  const top = await svc.from("waitlist_signups").select("position").order("position", { ascending: false }).limit(1);
+  if (!top.error) return ((top.data ?? [])[0] as { position?: number } | undefined)?.position ?? 0;
   const { count, error } = await svc.from("waitlist_signups").select("id", { count: "exact", head: true });
   if (error || typeof count !== "number") {
     if (error) console.error("[waitlist] count failed:", error.code, error.message);
@@ -137,7 +146,7 @@ export function waitlistCsv(rows: CsvRow[]): string {
  * a retry picks it up and nobody gets two. kind: the confirmation (for rows whose send failed) or the
  * launch email. Returns how many went and how many failed.
  */
-export async function sendPending(kind: "confirmation" | "launch", build: (r: WaitlistRow) => import("./confirmEmail").Email, send: (batch: { to: string; email: import("./confirmEmail").Email }[]) => Promise<boolean>): Promise<{ sent: number; failed: number } | null> {
+export async function sendPending(kind: "confirmation" | "launch", build: (r: WaitlistRow) => import("./confirmEmail").Email, send: (batch: { to: string; email: import("./confirmEmail").Email }[], key: string) => Promise<boolean>): Promise<{ sent: number; failed: number } | null> {
   const svc = createServiceClient();
   if (!svc) return null;
   const col = kind === "confirmation" ? "confirmation_sent_at" : "launch_email_sent_at";
@@ -154,7 +163,8 @@ export async function sendPending(kind: "confirmation" | "launch", build: (r: Wa
     const mine = new Set(((claimed ?? []) as { id: string }[]).map((r) => r.id));
     const batch = todo.filter((r) => mine.has(r.id));
     if (!batch.length) continue;
-    if (await send(batch.map((r) => ({ to: r.email, email: build(r) })))) {
+    // The same rows give the same key, so a retry of a batch that timed out but went isn't sent twice.
+    if (await send(batch.map((r) => ({ to: r.email, email: build(r) })), idempotencyKey(kind === "confirmation" ? "welcome" : "launch", batch.map((r) => r.id)))) {
       sent += batch.length;
     } else {
       failed += batch.length;

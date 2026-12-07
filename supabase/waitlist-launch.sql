@@ -15,8 +15,13 @@
 -- people joining at the same moment can never get the same number, whichever
 -- code adds the row. public.waitlist_join(email, source) is how the page adds
 -- one: a second try with the same address returns the first try's row instead
--- of adding one. Only SOCIA's server (service role) may call it. Run after
--- waitlist.sql, before or after the deploy. Safe to re-run.
+-- of adding one. Only SOCIA's server (service role) may call it. total is the
+-- highest number given, which is what decides the first 100.
+--
+-- Order: deploy first, then run this (after waitlist.sql). Until it runs, the
+-- page takes sign-ups without numbers and sends no email; afterwards the admin
+-- page's "Send unsent welcome emails" gives everyone their number and code.
+-- Safe to re-run.
 
 alter table public.waitlist_signups add column if not exists position integer;
 alter table public.waitlist_signups add column if not exists promo_code text;
@@ -31,6 +36,25 @@ create or replace function public.waitlist_promo_code(p_position integer)
 returns text language sql volatile set search_path = public, pg_temp as $$
   select 'SOCIA-' || lpad(p_position::text, 3, '0') || '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6))
 $$;
+
+begin;
+
+-- Every insert gets the next number under the same lock, whichever code adds
+-- the row, so a sign-up that arrives while this runs still gets a number.
+create or replace function public.waitlist_assign_position()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('socia_waitlist_position'));
+  select coalesce(max(position), 0) + 1 into new.position from public.waitlist_signups;
+  new.promo_code := case when new.position <= 100 then public.waitlist_promo_code(new.position) end;
+  new.stripe_promotion_code_id := null;
+  new.launch_email_sent_at := null;
+  return new;
+end $$;
+
+drop trigger if exists waitlist_signups_position on public.waitlist_signups;
+create trigger waitlist_signups_position before insert on public.waitlist_signups
+  for each row execute function public.waitlist_assign_position();
 
 -- Numbers for rows that were already there, oldest first, after any numbered rows.
 do $$
@@ -54,23 +78,7 @@ do $$ begin
   alter table public.waitlist_signups add constraint waitlist_signups_code_first_100 check (promo_code is null or position <= 100);
 exception when duplicate_object then null; end $$;
 
--- Every insert gets the next number under the same lock, whichever code adds
--- the row (the page before and after this change both work), so the SQL can
--- run before or after the deploy.
-create or replace function public.waitlist_assign_position()
-returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  perform pg_advisory_xact_lock(hashtext('socia_waitlist_position'));
-  select coalesce(max(position), 0) + 1 into new.position from public.waitlist_signups;
-  new.promo_code := case when new.position <= 100 then public.waitlist_promo_code(new.position) end;
-  new.stripe_promotion_code_id := null;
-  new.launch_email_sent_at := null;
-  return new;
-end $$;
-
-drop trigger if exists waitlist_signups_position on public.waitlist_signups;
-create trigger waitlist_signups_position before insert on public.waitlist_signups
-  for each row execute function public.waitlist_assign_position();
+commit;
 
 -- Join, or find the row this address already has. created = false for an address that was already there.
 create or replace function public.waitlist_join(p_email text, p_source text)
@@ -83,11 +91,11 @@ begin
   perform pg_advisory_xact_lock(hashtext('socia_waitlist_position'));
   select * into v_row from public.waitlist_signups where email = v_email;
   if found then
-    return query select v_row.id, v_row.position, v_row.promo_code, false, (select count(*)::integer from public.waitlist_signups);
+    return query select v_row.id, v_row.position, v_row.promo_code, false, (select max(position) from public.waitlist_signups);
     return;
   end if;
   insert into public.waitlist_signups (email, source) values (v_email, p_source) returning * into v_row;
-  return query select v_row.id, v_row.position, v_row.promo_code, true, (select count(*)::integer from public.waitlist_signups);
+  return query select v_row.id, v_row.position, v_row.promo_code, true, (select max(position) from public.waitlist_signups);
 end $$;
 
 revoke all on function public.waitlist_join(text, text) from public, anon, authenticated;

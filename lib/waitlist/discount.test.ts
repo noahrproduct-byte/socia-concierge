@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const flags = vi.hoisted(() => ({ open: true }));
 vi.mock("@/lib/signups", () => ({ get SIGNUPS_OPEN() { return flags.open; } }));
 
-import { couponOk, supporterPromotionCode, usable } from "./discount";
+import { couponOk, discountReady, supporterPromotionCode, usable } from "./discount";
 
 type Row = { id: string; email: string; position: number; promo_code: string | null; stripe_promotion_code_id: string | null };
 let rows: Row[];
@@ -103,5 +103,20 @@ describe("couponOk and usable", () => {
     expect(usable({ active: true, customer: "cus_A", times_redeemed: 0, max_redemptions: 1 }, "cus_A")).toBe(true);
     expect(usable({ active: false, customer: "cus_A", times_redeemed: 0, max_redemptions: 1 }, "cus_A")).toBe(false);
     expect(usable({ active: true, customer: null, times_redeemed: 0, max_redemptions: 1 }, "cus_A")).toBe(false);
+  });
+});
+
+describe("discountReady", () => {
+  it("is ready only with a valid 25% coupon in Stripe", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await discountReady(stripe as any)).toBe(true);
+    coupon = { valid: true, percent_off: 20, amount_off: null };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await discountReady(stripe as any)).toBe(false);
+    expect(await discountReady(null)).toBe(false);
+    vi.stubEnv("WAITLIST_COUPON_ID", "");
+    coupon = { valid: true, percent_off: 25, amount_off: null };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await discountReady(stripe as any)).toBe(false);
   });
 });

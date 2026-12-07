@@ -13,7 +13,8 @@ import { COUNT_EVENT, ProgressBar, useWaitlistTotal } from "./WaitlistProgress";
 // bottom (a window event, no global store).
 
 const JOINED = "socia-waitlist-joined";
-// This browser's own number, so coming back to the page shows it again (a convenience only; the number lives in the database).
+// This browser's own number, so coming back to the page shows it again (a convenience only; the number
+// lives in the database). The email address is not kept, so a shared device doesn't show it.
 const MINE = "socia-waitlist-me";
 type Joined = { email: string; confirms: boolean; already: boolean; position: number | null; supporter: boolean; total: number | null };
 const SHARE_URL = "https://sociaos.com/waitlist?ref=share";
@@ -21,7 +22,7 @@ const SHARE_URL = "https://sociaos.com/waitlist?ref=share";
 function remembered(): Joined | null {
   try {
     const v = JSON.parse(window.localStorage.getItem(MINE) ?? "null") as Joined | null;
-    return v && typeof v.position === "number" && typeof v.email === "string" ? { ...v, already: false } : null;
+    return v && typeof v.position === "number" ? { ...v, email: "", already: false, total: null } : null;
   } catch {
     return null;
   }
@@ -96,7 +97,7 @@ export default function WaitlistForm({ place }: { place: "hero" | "end" }) {
         supporter: Boolean(data.supporter),
         total: typeof data.total === "number" ? data.total : null,
       };
-      if (detail.position != null) try { window.localStorage.setItem(MINE, JSON.stringify(detail)); } catch { /* private window: no memory, nothing lost */ }
+      if (detail.position != null) try { window.localStorage.setItem(MINE, JSON.stringify({ ...detail, email: "" })); } catch { /* private window: no memory, nothing lost */ }
       if (detail.total != null) window.dispatchEvent(new CustomEvent(COUNT_EVENT, { detail: detail.total }));
       window.dispatchEvent(new CustomEvent(JOINED, { detail }));
       setJoined(detail);
@@ -180,7 +181,7 @@ function Joined({ joined, place, titleRef }: { joined: Joined; place: "hero" | "
           <p className="wl-done-title" ref={titleRef} tabIndex={-1}>{joined.already ? "You're already on the list." : "You're on the waitlist."}</p>
           <p className="wl-done-body">
             {joined.already
-              ? `Your number is yours for good. It's in the welcome email we ${joined.confirms ? "sent" : "will send"} to that address.`
+              ? "Your number is yours for good. It's in your welcome email to that address."
               : <>We&apos;ll email <b>{joined.email}</b> when your access is ready.</>}
           </p>
         </div>
@@ -202,22 +203,25 @@ function Joined({ joined, place, titleRef }: { joined: Joined; place: "hero" | "
   }
 
   return (
-    <div className={`wl-ticket${joined.supporter ? " is-supporter" : ""}`} role="status">
+    // Focus moves to the title when this appears, so screen readers read it from there; no live region
+    // around the buttons.
+    <div className={`wl-ticket${joined.supporter ? " is-supporter" : ""}`}>
       {joined.supporter && <p className="wl-badge">Early supporter</p>}
       <p className="wl-ticket-title" ref={titleRef} tabIndex={-1}>You&apos;re officially on the list!</p>
-      <p className="wl-ticket-no" aria-label={joined.supporter ? `Number ${joined.position} of ${LAUNCH_GOAL}` : `Number ${joined.position}`}>
-        <span>{no}</span>{joined.supporter && <span className="wl-ticket-of"> / {LAUNCH_GOAL}</span>}
+      <p className="wl-ticket-no">
+        <span aria-hidden>{no}</span>{joined.supporter && <span className="wl-ticket-of" aria-hidden> / {LAUNCH_GOAL}</span>}
+        <span className="wl-sr">{joined.supporter ? `Your number: ${joined.position} of the first ${LAUNCH_GOAL}.` : `Your number: ${joined.position}.`}</span>
       </p>
       {joined.supporter ? (
         <>
           <p className="wl-ticket-lead">You&apos;ve secured your spot as one of SOCIA&apos;s first {LAUNCH_GOAL} supporters.</p>
           <p className="wl-ticket-body">
-            Your exclusive {SUPPORTER_PERCENT_OFF}% discount is reserved for <b>{joined.email}</b>. {joined.confirms ? "We've emailed you your personal code and how to use it." : "We'll email you your personal code and how to use it before launch."}
+            Your exclusive {SUPPORTER_PERCENT_OFF}% discount is reserved{joined.email ? <> for <b>{joined.email}</b></> : null}. We&apos;ll email you your personal code and how to use it.
           </p>
         </>
       ) : (
         <p className="wl-ticket-body">
-          The {LAUNCH_GOAL} launch discount spots were claimed before you joined, but your place is saved. We&apos;ll email <b>{joined.email}</b> when SOCIA opens.
+          The {LAUNCH_GOAL} launch discount spots were claimed before you joined, but your place is saved. We&apos;ll email {joined.email ? <b>{joined.email}</b> : "you"} when SOCIA opens.
         </p>
       )}
       {total != null && (

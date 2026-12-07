@@ -22,8 +22,15 @@ import { SUPPORTER_PERCENT_OFF, isSupporter } from "./launch";
 
 export const couponId = (): string | null => process.env.WAITLIST_COUPON_ID?.trim() || null;
 
-/** Whether supporter discounts can be redeemed now: SOCIA has launched (sign-ups open) and the coupon is set. */
-export const discountsOpen = (): boolean => SIGNUPS_OPEN && Boolean(couponId());
+/**
+ * Whether the first 100's discount will really be given at checkout: the coupon is set and Stripe says it
+ * is a valid 25% coupon. The launch email, which promises the discount, is refused until this is true.
+ */
+export async function discountReady(stripe: Stripe | null): Promise<boolean> {
+  const id = couponId();
+  if (!stripe || !id) return false;
+  return couponOk(await stripe.coupons.retrieve(id).catch(() => null));
+}
 
 type Row = { id: string; position: number; promo_code: string | null; stripe_promotion_code_id: string | null };
 

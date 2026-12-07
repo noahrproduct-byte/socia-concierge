@@ -6,6 +6,7 @@
 // Without them nothing is sent and the page never claims an email went out.
 // Server only.
 
+import { createHash } from "node:crypto";
 import { CONTACT_EMAIL } from "@/lib/platformStatus";
 import { LAUNCH_GOAL, SUPPORTER_PERCENT_OFF, formatNumber, isSupporter } from "./launch";
 
@@ -52,10 +53,10 @@ ${body}
 
 const removeNote = `Didn't sign up? Ignore this email, or write to <a href="mailto:${esc(CONTACT_EMAIL)}" style="color:${INK};">${esc(CONTACT_EMAIL)}</a> and we'll remove your address.`;
 const removeText = `Didn't sign up? Ignore this email, or write to ${CONTACT_EMAIL} and we'll remove your address.`;
-const ONLY_YOURS = "The code is tied to this email address: create your SOCIA account with this address and the discount is applied at checkout. It works once, and only for you.";
+const ONLY_YOURS = "The code is tied to this email address: create your SOCIA account with this address and the discount is applied at checkout for you, with no code to type. It works once, and only for you. Want to use a different address? Reply to this email before you sign up and we'll move it.";
 
 /** The email sent when someone joins. */
-export function confirmationEmail(m: Member): Email {
+export function confirmationEmail(m: Member, opts: { launched?: boolean } = {}): Email {
   const no = formatNumber(m.position);
   if (isSupporter(m.position) && m.promoCode) {
     const lines = [
@@ -64,7 +65,7 @@ export function confirmationEmail(m: Member): Email {
     ];
     const after = [
       ONLY_YOURS,
-      `We're officially launching once we reach ${LAUNCH_GOAL} people on the waitlist.`,
+      ...(opts.launched ? [] : [`We're officially launching once we reach ${LAUNCH_GOAL} people on the waitlist.`]),
       "Thank you for being part of our journey from the beginning. We can't wait to show you what we've been building.",
     ];
     const rows: [string, string][] = [["Your waitlist position", no], ["Your exclusive discount", `${SUPPORTER_PERCENT_OFF}% off`], ["Your personal promo code", m.promoCode]];
@@ -96,7 +97,8 @@ export function launchEmail(m: Member): Email {
       "How to redeem it:",
       "1. Create your SOCIA account with this email address.",
       "2. Choose your plan.",
-      `3. Your ${SUPPORTER_PERCENT_OFF}% discount is already applied at checkout. The code works once, and only for this address.`,
+      `3. Your ${SUPPORTER_PERCENT_OFF}% discount is applied at checkout for you, with no code to type. It works once, and only for this address.`,
+      "Signed up with a different address? Reply to this email and we'll move your discount to it.",
     ];
     const htmlHow = `<p style="margin:24px 0 0;font-size:16px;line-height:1.55;color:${INK};font-weight:600;">${how[0]}</p><ol style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;color:${ASH};">${how.slice(1).map((s) => `<li>${esc(s.replace(/^\d\. /, ""))}</li>`).join("")}</ol>`;
     return {
@@ -114,17 +116,20 @@ export function launchEmail(m: Member): Email {
 
 type Outgoing = { to: string; email: Email };
 
+/** A stable key per email or batch, so the provider drops a repeat of a send that timed out but went. */
+export const idempotencyKey = (kind: string, ids: string[]) => `socia-waitlist-${kind}-${createHash("sha256").update([...ids].sort().join(".")).digest("hex")}`;
+
 const payload = (from: string, o: Outgoing) => ({ from, to: [o.to], reply_to: CONTACT_EMAIL, subject: o.email.subject, html: o.email.html, text: o.email.text });
 
 /** Sends the confirmation. true when the provider accepted it. Never throws. */
-export async function sendConfirmation(to: string, m: Member): Promise<boolean> {
-  const key = process.env.RESEND_API_KEY;
+export async function sendConfirmation(to: string, m: Member, key?: string): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.WAITLIST_FROM_EMAIL;
-  if (!key || !from) return false;
+  if (!apiKey || !from) return false;
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
       body: JSON.stringify(payload(from, { to, email: confirmationEmail(m) })),
       signal: AbortSignal.timeout(8000),
     });
@@ -137,14 +142,14 @@ export async function sendConfirmation(to: string, m: Member): Promise<boolean> 
 }
 
 /** Sends up to 100 emails in one request (Resend's batch limit). true when the provider accepted the whole batch. Never throws. */
-export async function sendBatch(batch: Outgoing[]): Promise<boolean> {
-  const key = process.env.RESEND_API_KEY;
+export async function sendBatch(batch: Outgoing[], key?: string): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.WAITLIST_FROM_EMAIL;
-  if (!key || !from || batch.length === 0 || batch.length > 100) return false;
+  if (!apiKey || !from || batch.length === 0 || batch.length > 100) return false;
   try {
     const res = await fetch("https://api.resend.com/emails/batch", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
       body: JSON.stringify(batch.map((o) => payload(from, o))),
       signal: AbortSignal.timeout(20000),
     });
