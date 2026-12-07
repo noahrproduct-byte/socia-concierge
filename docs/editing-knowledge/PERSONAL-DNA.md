@@ -2350,7 +2350,8 @@ editing style screen both ask that one function, so the screen cannot promise wh
   caption font, the caption edge) and a stored caption field that could not be read, since it is the owner's.
   Those are applied by the editor itself and are in no decision, so a carried box, slot or highlight would
   replace or switch off what was saved without anything weighing the two. Where the saved settings speak of
-  captions, they stand whole;
+  captions, they stand whole. Where they could not be read at all (the loader or the reader threw), they are
+  unknown, not empty, and nothing is carried;
 - a part is not carried into a place where the same preference, this project's settings (as they are used:
   settings the schema refuses are not used, so they hold nothing), or any other active preference of the brand
   says something, whatever that preference's standing or the videos it is for;
@@ -2371,7 +2372,10 @@ the saved video settings, read after the route's gate for this brand only (`save
 reader a cut uses). If that cannot be read, the failure is logged and the sentence keeps the condition in place
 of the answer. One project's settings are not known on the screen, so the sentence says "depending on the cut".
 
-Known limits. The screen weighs the preferences that stand on the page; a cut made before the editing style is
+Known limits. A cut's own loader is given the saved settings the cut already read, and the account's profile
+reader (`lib/profile.ts`) answers "nothing" both where nothing is saved and where its read failed. Such a cut is
+made without the brand's saved settings at all, as it was before this change, and parts of the captions as seen
+can then be carried on it; the two cases are not told apart. The screen weighs the preferences that stand on the page; a cut made before the editing style is
 confirmed reads none of what was made there, and the row says "Not used until you confirm your editing style"
 in front of the level. The highlight's colour is the one the answer holds, which for colours counted as a group
 is the group's most common colour and not every video's. A pill is set as the caption box, since the editor has
