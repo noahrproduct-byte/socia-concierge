@@ -30,6 +30,13 @@
 -- "avoid, if the video is for kind:<key>" on a cut that names no format. So
 -- go back to such code only while no kind entry exists.
 --
+-- DO NOT RUN YET. Until this runs, the check below is the only thing that
+-- stops an owner's own session from writing a kind entry straight to the
+-- table (the table's rules let an owner write their own rows), and the My
+-- editing style screen does not yet word such a row truly in every place
+-- (docs/editing-knowledge/PERSONAL-DNA.md, "Patterns by kind of video").
+-- Run it only when that section says the screen is ready.
+--
 -- Run AFTER editing-knowledge.sql. Only the owner runs it: Dashboard -> SQL
 -- Editor -> New query -> paste -> Run. Safe to re-run: it drops the check and
 -- adds it again, in one transaction (the table is locked for the moment the

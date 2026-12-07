@@ -1061,11 +1061,13 @@ A cut reads it only when its request names that exact key, and otherwise is exac
 (inventory D66 in `README.md`, where the rule is written once). The kind's name is never given to the editing model.
 
 What is not there yet: nothing can write a kind entry, and no cut names a kind (`CUTS_NAME_KINDS.brief` is
-false; `CutKnowledgeArgs.kind` is passed by no caller). Writing one is closed three ways: no route takes
+false; `CutKnowledgeArgs.kind` is passed by no caller). Writing one through the product is closed: no route takes
 `formats`; the store refuses to write a kind entry unless `EDITING_DNA_KINDS` is exactly `1`
 (`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, read at the moment of use, set nowhere); and the database refuses every kind entry
 until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql` (it replaces one check and
-touches no row). The switch is there because the My editing style screen does not yet word such a row everywhere
+touches no row). The database's check is the only thing between a kind entry and an owner's own session writing
+straight to the table, which the table's rules allow, so **that file must not be run until the screen words a
+kind row in every place**. The switch is there because the My editing style screen does not yet word such a row everywhere
 it could appear (its staging lines, its remove dialog and the dialogs about a preference in the way were written
 for preferences a cut reads); the row's own line and level are true already (`kindRows.test.ts`). The switch is
 set only once the screen words a kind row in every place. Answering a kind's
