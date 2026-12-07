@@ -8,28 +8,49 @@ vi.mock("@/lib/oauth/runtime", () => ({
   rateHit: async (key: string) => { rate.keys.push(key); return rate.result; },
 }));
 
-type Row = { id: string; email: string; source: string | null; confirmation_sent_at?: string };
-const store = vi.hoisted(() => ({ rows: [] as Row[], fail: null as null | { code: string; message: string }, on: true }));
+type Row = { id: string; email: string; source: string | null; position: number; promo_code: string | null; confirmation_sent_at: string | null };
+const store = vi.hoisted(() => ({ rows: [] as Row[], fail: null as null | { code: string; message: string }, on: true, noRpc: false }));
 vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: () => !store.on ? null : ({
+    // waitlist_join (supabase/waitlist-launch.sql): next number, codes for the first 100, same row for the same address.
+    rpc: async (_fn: string, a: { p_email: string; p_source: string | null }) => {
+      if (store.noRpc) return { data: null, error: { code: "PGRST202", message: "Could not find the function public.waitlist_join" } };
+      if (store.fail) return { data: null, error: store.fail };
+      const had = store.rows.find((r) => r.email === a.p_email);
+      if (had) return { data: [{ row_id: had.id, row_position: had.position, row_promo_code: had.promo_code, created: false, total: store.rows.length }], error: null };
+      const n = store.rows.length + 1;
+      const r: Row = { id: `id-${n}`, email: a.p_email, source: a.p_source, position: n, promo_code: n <= 100 ? `SOCIA-${String(n).padStart(3, "0")}-ABCDEF` : null, confirmation_sent_at: null };
+      store.rows.push(r);
+      return { data: [{ row_id: r.id, row_position: r.position, row_promo_code: r.promo_code, created: true, total: store.rows.length }], error: null };
+    },
     from: () => ({
       upsert: (row: { email: string; source: string | null }) => ({
         select: async () => {
-          if (store.fail) return { data: null, error: store.fail };
           if (store.rows.some((r) => r.email === row.email)) return { data: [], error: null };
-          const r = { id: `id-${store.rows.length + 1}`, ...row };
-          store.rows.push(r);
-          return { data: [{ id: r.id }], error: null };
+          store.rows.push({ id: `id-${store.rows.length + 1}`, ...row, position: 0, promo_code: null, confirmation_sent_at: null });
+          return { data: [{ id: "x" }], error: null };
         },
       }),
-      update: (patch: { confirmation_sent_at: string }) => ({ eq: async (_c: string, id: string) => { const r = store.rows.find((x) => x.id === id); if (r) r.confirmation_sent_at = patch.confirmation_sent_at; return { error: null }; } }),
+      // update(patch).eq("id", id) then .is(col, null).select() (claim) or .eq(col, stamp) (release)
+      update: (patch: { confirmation_sent_at: string | null }) => ({
+        eq: (_c: string, id: string) => {
+          const r = store.rows.find((x) => x.id === id);
+          return {
+            is: () => ({ select: async () => { if (r && r.confirmation_sent_at == null) { r.confirmation_sent_at = patch.confirmation_sent_at; return { data: [{ id }], error: null }; } return { data: [], error: null }; } }),
+            eq: async (_c2: string, stamp: string) => { if (r && r.confirmation_sent_at === stamp) r.confirmation_sent_at = patch.confirmation_sent_at; return { error: null }; },
+          };
+        },
+      }),
     }),
   }),
 }));
 
-const mail = vi.hoisted(() => ({ sent: [] as string[], ok: true, configured: true }));
-vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string) => { mail.sent.push(to); return mail.ok; }, emailConfigured: () => mail.configured }));
-vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string) => { mail.sent.push(to); return mail.ok; }, emailConfigured: () => mail.configured }));
+const alarms = vi.hoisted(() => ({ raised: [] as string[] }));
+vi.mock("@/lib/providerAlarm", () => ({ raiseAdminAlarm: (a: { fingerprint: string }) => { alarms.raised.push(a.fingerprint); } }));
+
+const mail = vi.hoisted(() => ({ sent: [] as string[], members: [] as { position: number; promoCode: string | null }[], ok: true, configured: true }));
+vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured }));
+vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured }));
 
 // Work scheduled to run after the response (next/server's after()).
 const later = vi.hoisted(() => ({ fns: [] as (() => Promise<void>)[] }));
@@ -44,44 +65,64 @@ const post = (body: unknown, site: string | null = "same-origin", origin?: strin
 
 beforeEach(() => {
   rate.result = "ok"; rate.keys = [];
-  store.rows = []; store.fail = null; store.on = true;
-  mail.sent = []; mail.ok = true; mail.configured = true; later.fns = [];
+  store.rows = []; store.fail = null; store.on = true; store.noRpc = false;
+  mail.sent = []; mail.members = []; mail.ok = true; mail.configured = true; later.fns = []; alarms.raised = [];
 });
 
 describe("POST /api/waitlist", () => {
-  it("adds a new address once, in its stored form, and emails it once, after the response", async () => {
+  it("adds a new address once, in its stored form, tells it its number, and emails it once, after the response", async () => {
     const r = await post({ email: "  Noah@Example.com ", source: "instagram" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, confirms: true });
+    expect(await r.json()).toEqual({ ok: true, already: false, confirms: true, position: 1, supporter: true, total: 1 });
     expect(store.rows).toMatchObject([{ email: "noah@example.com", source: "instagram" }]);
     expect(mail.sent).toEqual([]);
     await runLater();
     expect(mail.sent).toEqual(["noah@example.com"]);
+    expect(mail.members).toEqual([{ position: 1, promoCode: "SOCIA-001-ABCDEF" }]);
     expect(store.rows[0].confirmation_sent_at).toBeTruthy();
   });
 
-  it("answers a duplicate exactly as it answers a new address, and sends it nothing", async () => {
-    const first = await post({ email: "noah@example.com" });
+  it("tells a repeat address only that it is on the list, never its number, and sends it nothing", async () => {
+    await post({ email: "noah@example.com" });
     await runLater();
     const again = await post({ email: "NOAH@example.com" });
-    expect(again.status).toBe(first.status);
-    expect(await again.json()).toEqual({ ok: true, confirms: true });
+    expect(again.status).toBe(200);
+    const body = await again.json();
+    expect(body).toEqual({ ok: true, already: true, confirms: true, total: 1 });
+    expect(body).not.toHaveProperty("position");
     expect(later.fns).toHaveLength(0);
     expect(store.rows).toHaveLength(1);
     expect(mail.sent).toEqual(["noah@example.com"]);
   });
 
-  it("says confirmations are off when the provider isn't set up, for every address", async () => {
-    mail.configured = false;
-    expect(await (await post({ email: "a@example.com" })).json()).toEqual({ ok: true, confirms: false });
-    expect(await (await post({ email: "a@example.com" })).json()).toEqual({ ok: true, confirms: false });
+  it("gives the 101st a number but no discount, and tells the admins once at 100", async () => {
+    for (let i = 1; i <= 99; i++) store.rows.push({ id: `id-${i}`, email: `p${i}@example.com`, source: null, position: i, promo_code: `C${i}`, confirmation_sent_at: "x" });
+    expect(await (await post({ email: "hundred@example.com" })).json()).toMatchObject({ position: 100, supporter: true, total: 100 });
+    await runLater();
+    expect(alarms.raised).toEqual(["waitlist-goal-100"]);
+    expect(await (await post({ email: "late@example.com" })).json()).toMatchObject({ position: 101, supporter: false, total: 101 });
+    await runLater();
+    expect(alarms.raised).toEqual(["waitlist-goal-100"]);
+    expect(mail.members.at(-1)).toEqual({ position: 101, promoCode: null });
   });
 
-  it("leaves confirmation_sent_at empty when the provider refused", async () => {
+  it("says confirmations are off when the provider isn't set up", async () => {
+    mail.configured = false;
+    expect(await (await post({ email: "a@example.com" })).json()).toMatchObject({ ok: true, confirms: false, position: 1 });
+    expect(await (await post({ email: "a@example.com" })).json()).toMatchObject({ ok: true, already: true, confirms: false });
+  });
+
+  it("leaves confirmation_sent_at empty when the provider refused, so a retry can send it", async () => {
     mail.ok = false;
     await post({ email: "a@example.com" });
     await runLater();
-    expect(store.rows[0].confirmation_sent_at).toBeUndefined();
+    expect(store.rows[0].confirmation_sent_at).toBeNull();
+  });
+
+  it("still takes sign-ups, without numbers, before waitlist-launch.sql has run", async () => {
+    store.noRpc = true;
+    expect(await (await post({ email: "a@example.com" })).json()).toEqual({ ok: true, already: false, confirms: true, total: null });
+    expect(store.rows).toHaveLength(1);
   });
 
   it("refuses an address that isn't one, before touching the limiter", async () => {
@@ -93,7 +134,7 @@ describe("POST /api/waitlist", () => {
 
   it("answers a bot that filled the hidden field as if it worked, and saves nothing", async () => {
     const r = await post({ email: "bot@example.com", hp: "Spam Inc" });
-    expect(await r.json()).toEqual({ ok: true, confirms: true });
+    expect(await r.json()).toEqual({ ok: true, already: true, confirms: true });
     expect(later.fns).toHaveLength(0);
     expect(store.rows).toHaveLength(0);
     expect(mail.sent).toEqual([]);
@@ -135,7 +176,7 @@ describe("POST /api/waitlist", () => {
 
 describe("waitlistCsv", () => {
   it("quotes every cell and neutralises spreadsheet formulas", () => {
-    const csv = waitlistCsv([{ email: "=cmd@example.com", created_at: "2026-12-05T10:00:00Z", source: 'a"b', confirmation_sent_at: null }]);
-    expect(csv).toBe('email,joined_at,source,confirmation_sent_at\r\n"\'=cmd@example.com","2026-12-05T10:00:00Z","a""b",""\r\n');
+    const csv = waitlistCsv([{ email: "=cmd@example.com", created_at: "2026-12-05T10:00:00Z", source: 'a"b', confirmation_sent_at: null, position: 7, promo_code: "SOCIA-007-ABCDEF" }]);
+    expect(csv).toBe('position,email,joined_at,source,promo_code,confirmation_sent_at,launch_email_sent_at\r\n"7","\'=cmd@example.com","2026-12-05T10:00:00Z","a""b","SOCIA-007-ABCDEF","",""\r\n');
   });
 });

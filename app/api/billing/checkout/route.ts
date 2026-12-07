@@ -5,6 +5,7 @@ import { getStripe, isBillingInterval, isPaidPlan, resolvePriceId } from "@/lib/
 import { hasLiveSubscription, readBillingInfo, saveCustomerId } from "@/lib/billing";
 import { PLANS, checkoutAvailable, onSale } from "@/lib/plans";
 import { recordEvent } from "@/lib/planGuard";
+import { supporterPromotionCode } from "@/lib/waitlist/discount";
 
 export const runtime = "nodejs";
 
@@ -71,6 +72,9 @@ export async function POST(req: Request) {
     const portal = await stripe.billingPortal.sessions.create({ customer, return_url: `${origin}/settings#plan` });
     return NextResponse.json({ url: portal.url, portal: true });
   }
+  // One of the waitlist's first 100, after launch: their personal discount, applied for them
+  // (Stripe takes either a set discount or a code box, not both).
+  const supporterCode = await supporterPromotionCode(stripe, svc, user, customer);
   let session: Awaited<ReturnType<typeof stripe.checkout.sessions.create>>;
   try {
     session = await stripe.checkout.sessions.create({
@@ -88,7 +92,7 @@ export async function POST(req: Request) {
       // Promotion codes work on monthly and yearly plans (Umar, 2026-11-21; monthly only
       // before, Noah 2026-11-17). A percent-off code comes off the whole first payment, so
       // on a yearly plan that is the year: limit a code in the Stripe Dashboard if it shouldn't.
-      allow_promotion_codes: true,
+      ...(supporterCode ? { discounts: [{ promotion_code: supporterCode }] } : { allow_promotion_codes: true }),
       managed_payments: { enabled: true },
       success_url: fromOnboarding
         ? `${origin}/onboarding?billing=success&session_id={CHECKOUT_SESSION_ID}`

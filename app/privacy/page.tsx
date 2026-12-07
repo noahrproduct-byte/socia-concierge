@@ -183,8 +183,12 @@ export default function PrivacyPage() {
           <b>Waitlist</b>: if you join the waitlist at sociaos.com/waitlist,
           we store your email address, when you joined, where the link you
           followed came from (for example Instagram, when the link says so),
-          and when we sent your confirmation email. We use it only to tell you
-          when your access is ready. You don&apos;t need an account to join.
+          your place in the line, and when we sent your confirmation and
+          launch emails. If you are one of the first 100, we also store your
+          personal discount code; when you check out with the same email
+          address, Stripe receives that code so it can apply your discount.
+          We use it only to tell you when your access is ready and to give you
+          your discount. You don&apos;t need an account to join.
         </li>
         <li>
           <b>Content you create or upload</b>: captions, drafts, notes, and the
@@ -253,7 +257,7 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li><b>Supabase</b>: database, sign-in and file storage.</li>
-        <li><b>Resend</b>: sends the email that confirms you joined the waitlist, so it receives your email address.</li>
+        <li><b>Resend</b>: sends the waitlist emails (the one that confirms you joined, with your place in the line and any discount code, and the one that says SOCIA has launched), so it receives your email address and that information.</li>
         <li><b>Vercel</b>: hosting, server logs, and Vercel Web Analytics, which counts page views and visitors (the page, the referring site, country, device and browser type) without cookies and without identifying you.</li>
         <li>
           <b>Anthropic (Claude)</b>: SOCIA&apos;s analysis and writing. The

@@ -65,7 +65,7 @@ async function adminUserIds(svc: SupabaseClient<any, any, any>): Promise<string[
  * it for once a day), and each server instance waits ten minutes between tries of the same one. `detail`
  * goes to the server log only.
  */
-export function raiseAdminAlarm(a: { fingerprint: string; platform: string; title: string; body: string; detail?: string; now?: Date }): void {
+export function raiseAdminAlarm(a: { fingerprint: string; platform: string; title: string; body: string; detail?: string; now?: Date; /** where the alert links; the spend page unless set */ link?: string }): void {
   const now = a.now ?? new Date();
   const prev = lastTry.get(a.fingerprint);
   if (prev != null && now.getTime() - prev < WAIT_MS) return;
@@ -79,7 +79,7 @@ export function raiseAdminAlarm(a: { fingerprint: string; platform: string; titl
       for (const userId of ids) {
         await recordAlerts(svc, { userId, workspaceId: null }, [{
           type: "provider", platform: a.platform, fingerprint: a.fingerprint, severity: "warning",
-          title: a.title, body: a.body, evidence: { platform: a.platform, at: now.toISOString() }, entityRef: "/admin/spend",
+          title: a.title, body: a.body, evidence: { platform: a.platform, at: now.toISOString() }, entityRef: a.link ?? "/admin/spend",
         }]);
       }
     } catch (e) {
