@@ -599,19 +599,23 @@ A total (a cut's, a task's, all of them) is given only when every call it covers
 the priced part as "$X for the N of M calls that could be priced" and says how many could not be. `scripts/evals/cut-cost.ts` prints
 it from exported cuts (`docs/editing-knowledge/CONSOLIDATED-TESTING.md`, "Speed and cost a cut").
 
-Not wired: the save path is workstream D's. What must call it:
-
-1. Every model call of a cut goes through `structured` in `lib/studioClips/analysis.ts`, which calls
-   `recordAiUsage(usage.ownerId, usage.feature, res, { task })`. For a cut, those are `opportunityEdl`'s call, the
-   second call `edlWithFloor` makes for a cut far too short (`lib/studioClips/server.ts`), and any `studio_instruct`
-   or `studio_visuals` call made for the same cut (`instructModel.ts`, `visualsModel.ts`, which call
-   `recordAiUsage` themselves). Each must hand `{ feature, res, meta: { task } }` back to the cut function as well as
-   recording it (for instance `opportunityEdl` returning `res` beside `raw`).
-2. `buildFromBrief` and `buildOpportunity` keep that list for the cut and pass `cost: decisionCostFrom(list)` to
-   `decisionRecordFrom` (or the decision step's `decidedRecord`) just before the insert. A cut kept whole with no
-   call passes the empty list.
-3. `saveBuildEdl` carries the stored record, cost included, across a person's edit, as it carries the record itself:
-   the cost is the cut's, not the edit's. `regenerateBuild` makes its own calls and gets its own cost.
+Wired at the cut maker's save sites (`lib/studioClips/server.ts`, branch ws-rules), with no added model call, no new
+charge and no new table. The one model call of a cut goes through `structured` in `lib/studioClips/analysis.ts`, which
+records it with `recordAiUsage` and, where the caller asks, hands the same `{ feature, res, meta: { task } }` back
+(`OnUsage`; a callback that throws costs the cut nothing). `buildFromBrief` and `buildOpportunity` keep that list for
+the cut (the first call, and the second `edlWithFloor` or `decidedFloor` makes for a cut far too short), and
+`regenerateBuild` its own call, and each passes `decisionCostFrom(list)` to the record just before the save.
+`wholeFromBrief` makes no call and records `{ modelCalls: 0, tokensIn: 0, tokensOut: 0, ms: 0 }`. `saveBuildEdl` carries
+the stored record, cost included, across a person's edit: the cost is the cut's, not the edit's. Filled today: a cut
+the decision step makes (both build paths), a cut made again, the whole video. Not yet filled: a cut from
+`buildFromBrief` or `buildOpportunity` with the decision step off (`COST_ON_SWITCH_OFF` in `server.ts` is false). Those
+saved rows are pinned byte for byte by `lib/studioClips/__snapshots__/cutFunctions.flag-off.json`; filling the cost
+changes `edl.decision.cost` there from `{}` to `{ "modelCalls": 1 }` and nothing else, and regenerating that file is
+the owner's to approve. Not counted on any record: a `studio_instruct` or `studio_visuals` call made later for the same
+cut in the editor (`instructModel.ts`, `visualsModel.ts`), and a reference's breakdown made by the brief route before
+the cut (`analysis.ts`, task `reference_breakdown`): neither is made at a save site. A token count or a time is
+filled only where the provider's response gave it for every call (`tokensIn` needs `input_tokens`; `ms` needs the
+shared client's call facts, `lib/ai/callMeta.ts`); the cut's own time beside the model's is not measured.
 
 ## Run levels (P25.5)
 

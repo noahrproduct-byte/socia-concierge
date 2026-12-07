@@ -10,7 +10,9 @@ import { HELD_BACK } from "./heldBack";
 import { SEED_TECHNIQUES } from "./techniques";
 
 const README = join(process.cwd(), "docs", "editing-knowledge", "README.md");
-const COVERED = ["audio_hooks", "captions", "composition", "conversion", "cutting", "formats", "fundamentals", "reference_analysis", "retention", "shot_selection", "spoken_hooks", "storytelling", "text_hooks", "timeline", "transitions", "typography", "visual_hooks"];
+// Since branch ws-rules (18 held-back rules moved into the seed as editor rules): attention, audio_editing and
+// quality_control are covered, by editor rules only; beat_sync keeps the one entry still held back.
+const COVERED = ["attention", "audio_editing", "audio_hooks", "captions", "composition", "conversion", "cutting", "formats", "fundamentals", "quality_control", "reference_analysis", "retention", "shot_selection", "spoken_hooks", "storytelling", "text_hooks", "timeline", "transitions", "typography", "visual_hooks"];
 
 describe("techniqueCoverage", () => {
   const rows = techniqueCoverage();
@@ -32,10 +34,12 @@ describe("techniqueCoverage", () => {
     }
   });
 
-  it("is the coverage measured on 2026-12-07 (a change to the seed changes this on purpose)", () => {
+  it("is the coverage measured on 2026-12-07, with the editor rules of branch ws-rules (a change to the seed changes this on purpose)", () => {
     const by = (s: string) => rows.filter((r) => r.status === s).map((r) => r.category);
     expect(by("covered").sort()).toEqual(COVERED);
-    expect(by("held_back").sort()).toEqual(["attention", "audio_editing", "beat_sync", "quality_control"]);
+    expect(by("held_back").sort()).toEqual(["beat_sync"]);
+    // Covered by editor rules alone, never sent as text.
+    expect(rows.filter((r) => r.entries.length && r.editorRules.length === r.entries.length).map((r) => r.category).sort()).toEqual(["attention", "audio_editing", "quality_control"]);
     expect(by("no_source_yet").sort()).toEqual(["animation", "cinematography", "color_grading", "emotion", "media_management", "music", "platform", "social_editing", "sound_design"]);
   });
 });

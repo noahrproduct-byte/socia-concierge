@@ -11,6 +11,7 @@ import { clipCard, batchGroups, AnalysisError, type AccountContext } from "./ana
 import { validateYield, type ClipForYield } from "./yield";
 import { clipRows, frameUrls, toClipInputs, updateProject, type ClipRow } from "./server";
 import type { UnderstandProgress, UnderstandStage, YieldResult } from "./types";
+import { withoutHeldTranscripts } from "./transcriptReuse";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -113,8 +114,12 @@ export function transcriptionOverrun(countedSec: number | null | undefined, hear
   return Math.max(0, heardMs / 1000 - Math.max(0, countedSec ?? 0));
 }
 
-/** Submit every clip's audio, poll together, store transcripts as they land. */
-export async function transcribeClips(client: Supa, provider: TranscriptionProvider, rows: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
+/**
+ * Submit every clip's audio, poll together, store transcripts as they land. A clip whose file the owner already has
+ * a transcript of (another copy of it, lib/studioClips/transcriptReuse.ts) takes that one and is not sent.
+ */
+export async function transcribeClips(client: Supa, provider: TranscriptionProvider, all: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
+  const rows = await withoutHeldTranscripts(client, all);
   const urls = await signUrls(client, rows.map((r) => r.audio_path!).filter((p, i) => clipOwnsPath(rows[i], p)));
   const jobs = new Map<string, TranscriptionJob>();
   for (const r of rows) {

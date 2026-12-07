@@ -11,7 +11,8 @@ import { scopeToWorkspace } from "@/lib/workspaces";
 import { signUrls, signUrlsChecked, clipFolder, clipFolderOf, clipOwnsPath, removeFolder, storageClient } from "./storage";
 import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from "./limits";
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
-import { opportunityEdl, type AccountContext, type ClipInput } from "./analysis";
+import { opportunityEdl, type AccountContext, type ClipInput, type OnUsage } from "./analysis";
+import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
 import { validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
@@ -24,7 +25,9 @@ import { isLengthNote, lengthAimOf, lengthNote, type LengthAim } from "@/lib/edi
 import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, textForStyle, type EditStyleId, type StylePick } from "./profiles";
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
-import { cardIsCurrent, QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
+import { reuseForNewClip } from "./transcriptReuse";
+import { noteReused } from "@/lib/analysisCache";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
 import { studioLearnedLine } from "./learnLoad";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -49,9 +52,10 @@ import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { CUT_RETRIEVAL_TIMEOUT_MS, cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, parsedRecord, readDecision } from "@/lib/creativeDecision/record";
-import type { CutDecision } from "@/lib/creativeDecision/types";
+import type { CutDecision, DecisionCost } from "@/lib/creativeDecision/types";
 import type { EditingContextPackage } from "@/lib/editingKnowledge/types";
 import { decideCut, decidedRecord, decisionEngineOn, executeDecided, type MovedInputs, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
+import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
 import { LESSONS_SOURCE } from "@/lib/editingKnowledge/contextBlock";
 import { PLAYBOOK_SOURCE } from "@/lib/editingKnowledge/retrieve";
 import { brandContext } from "@/lib/prompt";
@@ -215,14 +219,12 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   const fit: FitResult = checkClipFits(ent, totals, ownerBytes, { bytes: input.bytes, durationSec: input.durationSec });
   if (!fit.ok) return "plan" in fit ? { ok: false, status: 403, body: fit.plan as unknown as Record<string, unknown> } : { ok: false, status: 400, body: { error: fit.message } };
 
-  // Reuse: the same footage analysed earlier (any project of this owner).
-  let reuse: Pick<ClipRow, "facts" | "transcript" | "card"> | null = null;
-  try {
-    const { data } = await client.from("studio_clips").select("facts, transcript, card").eq("user_id", ownerId).eq("fingerprint", input.fingerprint).not("card", "is", null).order("created_at", { ascending: false }).limit(1);
-    reuse = ((data ?? []) as ClipRow[])[0] ?? null;
-    // A card from before SOCIA looked closely is read again: the facts and the transcript still hold.
-    if (reuse && !cardIsCurrent(reuse.card)) reuse = { ...reuse, card: null };
-  } catch { reuse = null; }
+  // Reuse: the same footage analysed earlier (any project of this owner). A copy that was only transcribed (at the
+  // Video editor, with no card) lends its transcript too (lib/studioClips/transcriptReuse.ts). A card from before
+  // SOCIA looked closely is read again: the facts and the transcript still hold.
+  const reuse = await reuseForNewClip(client, ownerId, input.fingerprint);
+  if (reuse?.transcript) noteReused(ownerId, "transcribe", { purpose: "studio_clip", seconds: Math.round(input.durationSec) });
+  if (reuse?.card) noteReused(ownerId, "studio_clip", { task: "studio_clip" });
 
   const row: Record<string, unknown> = {
     project_id: project.id, user_id: ownerId, position: nextPosition(existing), fingerprint: input.fingerprint,
@@ -239,7 +241,7 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   // New footage makes an existing Content Yield stale: back to collecting
   // (the old results stay readable until the next Understand replaces them).
   await updateProject(client, project.id, project.status === "ready" ? { status: "collecting" } : {}).catch(() => null);
-  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse), expiresAt: clip.expires_at ?? "" };
+  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse?.hadCard), expiresAt: clip.expires_at ?? "" };
 }
 
 export type CompleteInput = { sourcePath: string; frames: { t: number; path: string }[]; audioPath: string | null; facts: ClipFacts | null; /** the uploaded file's size and type when it was converted on the device (HEVC, or over the limit) */ bytes?: number | null; mime?: string | null };
@@ -587,7 +589,9 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // The cut keeps its editing style, unless this is "make it again in another style".
   const pick: StylePick | null = directive === "restyle" && args.style ? { id: args.style, why: "you chose it", basis: "asked" } : row.edl.editStyle ? null : styleFor(ordered, acct, brief?.prompt, brief ? settingsOf(brief) : null);
   const style = pick?.id ?? row.edl.editStyle ?? "process";
-  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style);
+  // This cut's model calls, for its record's cost (lib/studioClips/evals/cutCost.ts): the calls of this version only.
+  const calls = usageList();
+  const { raw, model } = await opportunityEdl(opp, toClipInputs(ordered, urls), { ...acct, audio: acct.audio ?? (await audioLine(client, ownerId, wsId)) }, { directive, previous: row.edl }, brief ? briefText(brief) : null, null, style, { onUsage: calls.add });
   const forEdl = rows.map(toClipForEdl);
   // The person's own request, in whichever shape the brief was stored: never the style's lines it carries (storedAskedOf).
   const person = brief ? storedAskedOf(brief) : null;
@@ -616,7 +620,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (row.edl.captionsOff) { edl.captions = null; edl.captionsOff = true; }
   // A new version of a cut built with the clean default stays one; a stored cut's new version keeps the look it had.
   if (row.edl.textLook === "clean") Object.assign(edl, asNewCut(edl, { brief: person }));
-  withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)) }));
+  withRecord(edl, () => remadeRecord({ brief, pick, kept: pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
   const guide = guideFromEdl(edl, forEdl);
   const history = [...(row.edl_history ?? []), row.edl].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -794,7 +798,8 @@ export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId
   Object.assign(edl, asNewCut(withDefaultTheme(edl, forEdl, preset?.style), { brief: askedOf({ prompt }) }));
   // What really happened (lib/creativeDecision/record.ts): the style was picked from the typed words and the speech,
   // no model read the clips' cards and no library was read. The footage the cut understood is not counted: none was.
-  const record = safely(() => decisionRecordFrom({ brief: edl.brief, pkg: null, personalized: null, style: { id: wholePick.id, ...(wholePick.basis ? { basis: wholePick.basis } : {}) }, genre: null }));
+  // No model call was made for it: its cost is measured, and nothing was spent (cutCost.ts decisionCostFrom of no calls).
+  const record = safely(() => decisionRecordFrom({ brief: edl.brief, pkg: null, personalized: null, style: { id: wholePick.id, ...(wholePick.basis ? { basis: wholePick.basis } : {}) }, genre: null, cost: decisionCostFrom([]) }));
   withRecord(edl, () => (record ? { ...record, inputs: { ...record.inputs, brand: { status: "not_read", count: null, unit: null } } } : null));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: null, model: "manual", updated_at: now() };
@@ -872,8 +877,10 @@ export async function buildFromBrief(client: Supa, args: {
   // model's genre then decide it, in that order, and the genre shapes the cut only where it agrees. Off: as before.
   const decideOn = (raw: RawEdl | null) => decideCut({ brief: parts, clips: offered.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null, lookKept });
   const before = engine ? safely(() => styleBeforeCut({ clips: offered.map(toDecideClip), brief: parts })) : null;
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts) }), forEdl, footageSec, acct, decideOn, pick, said, true, asked) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
+  // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
+  const calls = usageList();
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, before ?? undefined, { decisionStep: personSaid(parts), onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, said, true, asked) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, said, true, asked);
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   let stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
@@ -912,9 +919,13 @@ export async function buildFromBrief(client: Supa, args: {
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   // If the step decided and then failed to execute, the cut carries the step's classification (it shaped the cut): the
   // record says so, with nothing executed and the step's failure entry.
+  // With the decision step, the editor rules that applied to the finished cut, with its check against each
+  // (lib/creativeDecision/editorRules.ts): a record only, made after everything above, changing nothing.
   withRecord(edl, () => decided
-    ? failedStep(decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed: executed ?? { edl, properties: [], unsupported: [] } }), !executed, "execute")
-    : failedStep(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) }), stepFailed));
+    ? failedStep(decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed: executed ?? { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)) }), !executed, "execute")
+    // Not yet the cost here: with the step off this saved row is pinned byte for byte (__snapshots__/cutFunctions.flag-off.json),
+    // and filling it changes that file, which is the owner's to approve (COST_ON_SWITCH_OFF below).
+    : failedStep(decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), stepFailed));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -1102,6 +1113,25 @@ function safely<T>(make: () => T | null | undefined): T | null {
   try { return make() ?? null; } catch { return null; }
 }
 
+/**
+ * One cut's model calls as recordAiUsage was given them (analysis.ts OnUsage), and the record's `cost` from them
+ * (lib/studioClips/evals/cutCost.ts decisionCostFrom: a figure only where every call gave it). No call is added and
+ * nothing is recorded a second time; a cost that cannot be read is left out of the record, never written as zero.
+ */
+/**
+ * Whether buildFromBrief and buildOpportunity put the cost on the record of a cut made with the decision step off.
+ * False until the owner approves regenerating __snapshots__/cutFunctions.flag-off.json, which pins those saved rows byte
+ * for byte: the change is `edl.decision.cost` from `{}` to `{ "modelCalls": 1 }` in that file and nothing else
+ * (decisionRecord.snapshot.test.ts then shows each row is still the old row plus `edl.decision`). Every other save
+ * site fills it already: a cut the decision step makes, "make it again" (regenerateBuild), the whole video (wholeFromBrief).
+ */
+const COST_ON_SWITCH_OFF = false;
+
+function usageList(): { add: OnUsage; cost: () => DecisionCost | undefined } {
+  const list: UsageCall[] = [];
+  return { add: (c) => { list.push(c); }, cost: () => safely(() => decisionCostFrom(list)) ?? undefined };
+}
+
 /** What is left of the shared wait for retrieval, only where the step's setting is on (off: retrieval's own limit, as on main). */
 function leftOf(from: number): { timeoutMs?: number } {
   return decisionEngineOn() ? { timeoutMs: Math.max(0, CUT_RETRIEVAL_TIMEOUT_MS - (Date.now() - from)) } : {};
@@ -1161,8 +1191,8 @@ function movedIntoPackage(k: CutKnowledge): Partial<AccountContext> {
  * style keeps the earlier record's classification where there is one, and has none where there is not (who chose a
  * style stored before records existed cannot be known).
  */
-function remadeRecord(a: { brief: EdlBrief | null; pick: StylePick | null; kept: EditStyleId | null; previous: unknown; restyled: boolean; genre: string | null; clips: number; brandRead: boolean }): CutDecision | null {
-  const record = decisionRecordFrom({ brief: a.brief, pkg: null, personalized: null, style: a.pick ? { id: a.pick.id, ...(a.pick.basis ? { basis: a.pick.basis } : {}) } : null, genre: a.genre, footageClips: a.clips, brandRead: a.brandRead });
+function remadeRecord(a: { brief: EdlBrief | null; pick: StylePick | null; kept: EditStyleId | null; previous: unknown; restyled: boolean; genre: string | null; clips: number; brandRead: boolean; cost?: DecisionCost }): CutDecision | null {
+  const record = decisionRecordFrom({ brief: a.brief, pkg: null, personalized: null, style: a.pick ? { id: a.pick.id, ...(a.pick.basis ? { basis: a.pick.basis } : {}) } : null, genre: a.genre, footageClips: a.clips, brandRead: a.brandRead, ...(a.cost ? { cost: a.cost } : {}) });
   if (!record) return null;
   if (a.pick) return a.restyled && record.classification ? { ...record, classification: { ...record.classification, by: "person" } } : record;
   const before = readDecision(a.previous)?.classification ?? null;
@@ -1259,8 +1289,10 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // With the decision step: one classification, as in buildFromBrief; nothing was asked in words, so no reading is asked for.
   const decideOn = (raw: RawEdl | null) => decideCut({ brief: null, clips: used.map(toDecideClip), pkg: knowledge?.pkg ?? null, answer: raw, readers: { pick }, keyWords: knowledge?.keyWords ?? null });
   const before = engine ? safely(() => styleBeforeCut({ clips: used.map(toDecideClip), brief: null })) : null;
-  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, before ?? undefined), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim) : null;
-  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id), forEdl, footageSec, acct, pick, undefined, false, null, aim);
+  // This cut's model calls (the first, and the second a cut far too short gets), for its record's cost.
+  const calls = usageList();
+  const floor = engine ? await decidedFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, before ?? undefined, { onUsage: calls.add }), forEdl, footageSec, acct, decideOn, pick, undefined, false, null, aim) : null;
+  const { edl, model } = floor ?? await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(used, urls), { ...cutAcct, audio }, undefined, null, retry, pick.id, { onUsage: calls.add }), forEdl, footageSec, acct, pick, undefined, false, null, aim);
   const decided = floor && !floor.failed ? safely(() => decideOn(floor.raw)) : null;
   const stepFailed = Boolean(floor) && !decided;
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from these clips.");
@@ -1279,8 +1311,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided
-    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] } })
-    : failedStep(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)) }), stepFailed));
+    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, moved: movedChars(knowledge, acct, engine), personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] }, cost: calls.cost(), editorRules: safely(() => editorRulesFor((knowledge?.pkg ?? emptyPkg as EditingContextPackage | null)?.editorRules, edl, forEdl)) })
+    : failedStep(decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? emptyPkg, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), ...(COST_ON_SWITCH_OFF ? { cost: calls.cost() } : {}) }), stepFailed));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
