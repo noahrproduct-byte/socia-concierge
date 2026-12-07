@@ -41,7 +41,7 @@
 
 import { z } from "zod";
 import type { EditPattern } from "@/lib/editPatterns/types";
-import { DIRECTION_OPTIONS, type DirectionKey } from "@/lib/studioClips/editDirection";
+import { directionLabel, directionStyle } from "./directionStyle";
 import { sanitizeSheet, sanitizeStyle, type EdlStyle } from "@/lib/studioClips/style";
 import { ASPECTS as SIZES } from "@/lib/studioClips/types";
 import { readSavedStyle, type FontId as ReadFontId } from "@/lib/videoStyle";
@@ -110,26 +110,9 @@ const named = (s: string): string => (s.length > 300 ? `${s.slice(0, 280)}... ($
 // The approved style sheet (brand_detail.video.sheet)
 // ---------------------------------------------------------------------------
 
-/**
- * The sheet's direction choices as style values. A fixed field-to-field
- * translation of the editor's own options (lib/studioClips/editDirection.ts),
- * not a reading of words. Options with no place in the schema (music mood,
- * what leads) stay as words.
- */
-const DIRECTION_STYLE: { [K in DirectionKey]?: Record<string, StyleSpec> } = {
-  pace: { calm: { pacing: { rhythm: "slow" } }, steady: { pacing: { rhythm: "steady" } }, fast: { pacing: { rhythm: "fast" } } },
-  captions: { clean: { captions: { highlight: { mode: "none" } } }, bold: { captions: { highlight: { mode: "selective" } } }, word: { captions: { wordsPerPage: 3 } } },
-  animation: { none: { animation: { motionEffects: "none" } }, subtle: { animation: { motionEffects: "minimal" } }, lots: { animation: { motionEffects: "frequent" } } },
-  transitions: { cuts: { transitions: { preferred: ["cut"], frequency: "minimal" } }, smooth: { transitions: { frequency: "moderate" } }, punchy: { transitions: { frequency: "frequent" } } },
-  look: { natural: { color: { grade: "Natural colour" } }, cinematic: { color: { grade: "Cinematic: richer contrast, a soft grade" } }, bright: { color: { grade: "Bright, punchy colour" } } },
-};
-
-const optionLabel = (key: string, value: string): string | null => {
-  if (!own(DIRECTION_OPTIONS, key)) return null;
-  const o = (DIRECTION_OPTIONS as Record<string, { label: string; options: readonly (readonly [string, string])[] }>)[key];
-  const hit = o.options.find(([id]) => id === value);
-  return hit ? `${o.label}: ${hit[1]}` : null;
-};
+// The sheet's direction choices as style values: the one fixed translation of the editor's own options
+// (./directionStyle.ts). Options with no place in the schema (music mood, what leads) stay as words.
+const optionLabel = directionLabel;
 
 /** The fields a style sheet holds. `sources` (the videos it was learned from) and `at` (when it was approved) are its record, not a choice. */
 const SHEET_FIELDS = ["direction", "notes", "cutPauses", "sources", "at"];
@@ -182,8 +165,7 @@ function fromSheet(raw: unknown, workspaceId: string, drops: Drops): ExistingPre
       drops.push({ inventory: "D19", field: `${F}.direction.${key}`, confirmed: true, what: `Style sheet choice ${key}: ${value}`, reason: "it is not one of the editor's direction options (lib/studioClips/editDirection.ts DIRECTION_OPTIONS), so it has no translation and no words SOCIA can stand behind", fields: [`${F}.direction.${key}`] });
       continue;
     }
-    const byValue = own(DIRECTION_STYLE, key) ? DIRECTION_STYLE[key as DirectionKey] : undefined;
-    const style = byValue && own(byValue, value) ? byValue[value] : undefined;
+    const style = directionStyle(key, value);
     const v = style ? valid(style) : null;
     if (!v) { words.push(label); wordFields.push(`${F}.direction.${key}`); continue; }
     out.push({
