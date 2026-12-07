@@ -10,9 +10,8 @@ import { clipOwnsPath, signUrls } from "./storage";
 import { clipCard, batchGroups, AnalysisError, type AccountContext } from "./analysis";
 import { validateYield, type ClipForYield } from "./yield";
 import { clipRows, frameUrls, toClipInputs, updateProject, type ClipRow } from "./server";
-import type { Transcript, UnderstandProgress, UnderstandStage, YieldResult } from "./types";
-import { heldForRows, pendingJob, withSttNote } from "./transcriptReuse";
-import { noteReused } from "@/lib/analysisCache";
+import type { UnderstandProgress, UnderstandStage, YieldResult } from "./types";
+import { withoutHeldTranscripts } from "./transcriptReuse";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -116,56 +115,23 @@ export function transcriptionOverrun(countedSec: number | null | undefined, hear
 }
 
 /**
- * Every clip's words, at most one paid transcription per file (lib/studioClips/transcriptReuse.ts): a clip whose
- * file the owner already has a transcript of takes that one; a clip whose sound was sent before and not collected
- * (facts.stt, on it or on another copy of the same file) has that job collected instead of being sent again; the
- * rest are sent, each noted on its clip as soon as it is sent, then all are polled together and stored as they land.
+ * Submit every clip's audio, poll together, store transcripts as they land. A clip whose file the owner already has
+ * a transcript of (another copy of it, lib/studioClips/transcriptReuse.ts) takes that one and is not sent.
  */
-export async function transcribeClips(client: Supa, provider: TranscriptionProvider, rows: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
-  const ownerId = rows[0]?.user_id ?? null;
-  const held = ownerId ? await heldForRows(client, ownerId, rows.map((r) => ({ id: r.id, fingerprint: r.fingerprint }))) : new Map<string, { transcript: Transcript | null; job: TranscriptionJob | null }>();
-  const facts = new Map(rows.map((r) => [r.id, r.facts]));
+export async function transcribeClips(client: Supa, provider: TranscriptionProvider, all: ClipRow[], deadlineAt: number, onProgress: (pending: number, stage: UnderstandStage) => Promise<void>): Promise<void> {
+  const rows = await withoutHeldTranscripts(client, all);
+  const urls = await signUrls(client, rows.map((r) => r.audio_path!).filter((p, i) => clipOwnsPath(rows[i], p)));
   const jobs = new Map<string, TranscriptionJob>();
-  /** Jobs sent before this run (by an earlier run, for this clip or another copy of its file): collected, not paid again. */
-  const collecting = new Set<string>();
-  const toSend: ClipRow[] = [];
   for (const r of rows) {
-    const h = held.get(r.fingerprint);
-    if (h?.transcript) {
-      const { error } = await client.from("studio_clips").update({ transcript: h.transcript, facts: withSttNote(r.facts, null), updated_at: new Date().toISOString() }).eq("id", r.id);
-      if (!error) { noteReused(r.user_id, "transcribe", { purpose: "studio_clip", seconds: Math.round(r.duration_s ?? 0) }); continue; }
-    }
-    const job = pendingJob(r.facts) ?? h?.job ?? null;
-    if (job && job.provider === provider.name) { jobs.set(r.id, job); collecting.add(r.id); continue; }
-    toSend.push(r);
-  }
-  const urls = await signUrls(client, toSend.map((r) => r.audio_path!).filter((p, i) => clipOwnsPath(toSend[i], p)));
-  for (const r of toSend) {
     const url = urls[r.audio_path!];
     if (!url) continue;
     try {
-      const job = await provider.submit(url);
-      jobs.set(r.id, job);
+      jobs.set(r.id, await provider.submit(url));
       // Billed by audio length: counted toward the owner's monthly AI ceiling.
       recordTranscription(r.user_id, "studio_clip", r.duration_s ?? 0);
-      // Noted at once, so a run that ends before the words are back (the deadline, or the server stopping) leaves
-      // the job to be collected, not sent and paid for again. Best effort.
-      const noted = withSttNote(r.facts, job);
-      if (noted) {
-        facts.set(r.id, noted);
-        await client.from("studio_clips").update({ facts: noted }).eq("id", r.id).then(() => undefined, () => undefined);
-      }
     }
     catch (e) { console.error(`[studio] transcription submit failed for ${r.id}:`, (e as Error)?.message ?? e); }
   }
-  /** A job that can't be collected any more: its note goes, so the next run sends the sound again. */
-  const forget = async (clipId: string) => {
-    const f = facts.get(clipId) ?? null;
-    if (!(f as { stt?: unknown } | null)?.stt) return;
-    const cleared = withSttNote(f, null);
-    facts.set(clipId, cleared);
-    await client.from("studio_clips").update({ facts: cleared }).eq("id", clipId).then(() => undefined, () => undefined);
-  };
   await onProgress(jobs.size, "transcribing");
   while (jobs.size && Date.now() < deadlineAt) {
     await sleep(STT_POLL_MS);
@@ -176,26 +142,20 @@ export async function transcribeClips(client: Supa, provider: TranscriptionProvi
           // The service bills the audio it heard: anything past the clip's own length is counted too.
           const row = rows.find((x) => x.id === clipId);
           if (row) recordTranscription(row.user_id, "studio_clip", transcriptionOverrun(row.duration_s, r.transcript.durationMs));
-          if (row && collecting.has(clipId)) noteReused(row.user_id, "transcribe", { purpose: "studio_clip", collected: true, seconds: Math.round(row.duration_s ?? 0) });
-          await client.from("studio_clips").update({ transcript: r.transcript, facts: withSttNote(facts.get(clipId) ?? null, null), updated_at: new Date().toISOString() }).eq("id", clipId);
+          await client.from("studio_clips").update({ transcript: r.transcript, updated_at: new Date().toISOString() }).eq("id", clipId);
           jobs.delete(clipId);
         } else if (r.status === "error") {
           console.error(`[studio] transcription failed for ${clipId}:`, r.error);
           jobs.delete(clipId);
-          await forget(clipId);
         }
       } catch (e) {
-        const msg = (e as Error)?.message ?? String(e);
-        console.error(`[studio] transcription poll failed for ${clipId}:`, msg);
+        console.error(`[studio] transcription poll failed for ${clipId}:`, (e as Error)?.message ?? e);
         jobs.delete(clipId);
-        // The provider no longer knows the job: its note goes and the sound is sent again next time. Anything else
-        // (no answer in time) keeps the note, to be collected next time.
-        if (/\b(400|404|410)\b/.test(msg)) await forget(clipId);
       }
     }
     await onProgress(jobs.size, "transcribing");
   }
-  if (jobs.size) console.error(`[studio] ${jobs.size} transcription(s) did not finish before the deadline; continuing without them (each is noted, to be collected next time)`);
+  if (jobs.size) console.error(`[studio] ${jobs.size} transcription(s) did not finish before the deadline; continuing without them`);
 }
 
 async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>): Promise<void> {

@@ -4,9 +4,10 @@ import { fakeCacheTable } from "../analysisCache.testkit";
 const events: { name: string; props: Record<string, unknown> }[] = [];
 vi.mock("@/lib/events", () => ({ trackEvent: async (_c: unknown, _u: string, name: string, props: Record<string, unknown>) => { events.push({ name, props }); } }));
 vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
+const registry = { model: "claude-sonnet-5-5" };
+vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: async () => { throw new Error("no call in these tests"); } } }, modelFor: () => registry.model, effortFor: () => ({}) }));
 
-import { accountHash, breakDownOnce, breakdownKey, referenceStore, BREAKDOWN_PREFIX, BREAKDOWN_VERSION } from "./referenceStore";
-import { resetPruneClock } from "../analysisCache";
+import { breakDownOnce, breakdownKey, breakdownVersion, inputsHash, referenceStore, BREAKDOWN_PREFIX } from "./referenceStore";
 import { sanitizeReference, type ReferenceInput } from "./reference";
 import type { AccountContext } from "./analysis";
 
@@ -24,7 +25,7 @@ describe("a reference is broken down once per brand", () => {
   let breakDown: ReturnType<typeof vi.fn>;
   let table: ReturnType<typeof fakeCacheTable>;
   beforeEach(() => {
-    events.length = 0; resetPruneClock();
+    events.length = 0; registry.model = "claude-sonnet-5-5";
     table = fakeCacheTable();
     referenceStore.svc = () => table.svc as never;
     breakDown = vi.fn(async () => ({ raw: GOOD, model: "claude-sonnet-5-5" }));
@@ -36,7 +37,7 @@ describe("a reference is broken down once per brand", () => {
     expect(first.reused).toBe(false);
     expect(breakDown).toHaveBeenCalledTimes(1);
     expect(breakDown.mock.calls[0][1]).toEqual(acct(OWNER_A));
-    expect([...table.rows.keys()]).toEqual([`${BREAKDOWN_PREFIX}:${BREAKDOWN_VERSION}:${OWNER_A}:${WS_1}:${accountHash(acct(OWNER_A))}:ig:Reel12345`]);
+    expect([...table.rows.keys()]).toEqual([`${BREAKDOWN_PREFIX}:${breakdownVersion()}:${OWNER_A}:${WS_1}:${inputsHash(ref({ code: "Reel12345" }), acct(OWNER_A))}:ig:Reel12345`]);
 
     const second = await breakDownOnce(ref({ code: "Reel12345" }), acct(OWNER_A), { workspaceId: WS_1 }, new Date(now.getTime() + 86_400_000));
     expect(breakDown).toHaveBeenCalledTimes(1);
@@ -65,15 +66,37 @@ describe("a reference is broken down once per brand", () => {
   it("a dropped file is kept by its fingerprint for that brand", async () => {
     await breakDownOnce(ref({ fingerprint: FP }), acct(OWNER_A), { workspaceId: WS_1 }, now);
     expect((await breakDownOnce(ref({ fingerprint: FP }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(true);
-    expect([...table.rows.keys()][0]).toMatch(new RegExp(`:${OWNER_A}:${WS_1}:[a-f0-9]{12}:file:${FP}$`));
+    expect([...table.rows.keys()][0]).toMatch(new RegExp(`:${OWNER_A}:${WS_1}:[a-f0-9]{16}:file:${FP}$`));
     expect(breakDown).toHaveBeenCalledTimes(1);
   });
 
   it("a changed version pays again", async () => {
-    const old = `${BREAKDOWN_PREFIX}:v0-old:${OWNER_A}:${WS_1}:${accountHash(acct(OWNER_A))}:ig:Reel12345`;
-    table.rows.set(old, { niche: old, data: { raw: GOOD, model: "m", sig: { durationSec: 12, width: 1080, height: 1920 } }, updated_at: now.toISOString() });
+    const old = `${BREAKDOWN_PREFIX}:v0-old:${OWNER_A}:${WS_1}:${inputsHash(ref({ code: "Reel12345" }), acct(OWNER_A))}:ig:Reel12345`;
+    table.rows.set(old, { niche: old, data: { raw: GOOD, model: "m" }, updated_at: now.toISOString() });
     expect((await breakDownOnce(ref({ code: "Reel12345" }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
     expect(breakDown).toHaveBeenCalledTimes(1);
+  });
+
+  it("a change of model in the task registry pays again", async () => {
+    await breakDownOnce(ref({ code: "Reel12345" }), acct(OWNER_A), { workspaceId: WS_1 }, now);
+    registry.model = "claude-opus-5-5";
+    expect((await breakDownOnce(ref({ code: "Reel12345" }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    expect(breakDown).toHaveBeenCalledTimes(2);
+  });
+
+  it("a kept breakdown answers only the same request: a first read with no speech never answers one with speech, nor no cuts one with cuts", async () => {
+    const words = [{ text: "hello", startMs: 0, endMs: 400 }];
+    await breakDownOnce(ref({ code: "Reel12345", words: null }), acct(OWNER_A), { workspaceId: WS_1 }, now);
+    expect((await breakDownOnce(ref({ code: "Reel12345", words }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    await breakDownOnce(ref({ code: "Reel77777", cuts: null }), acct(OWNER_A), { workspaceId: WS_1 }, now);
+    expect((await breakDownOnce(ref({ code: "Reel77777", cuts: [2, 5] }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    // Other sound, another frame count, another frame size: each pays.
+    expect((await breakDownOnce(ref({ code: "Reel77777", cuts: [2, 5], audio: { hasAudio: true, level: "loud", audibleRatio: 1 } }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    expect((await breakDownOnce(ref({ code: "Reel77777", cuts: [2, 5], frames: [{ t: 0.5, jpeg: "QUJD" }, { t: 1, jpeg: "QUJD" }] }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    expect((await breakDownOnce(ref({ code: "Reel77777", cuts: [2, 5], width: 720 }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(false);
+    // The very same request again is answered from what was kept.
+    expect((await breakDownOnce(ref({ code: "Reel12345", words }), acct(OWNER_A), { workspaceId: WS_1 }, now)).reused).toBe(true);
+    expect(breakDown).toHaveBeenCalledTimes(7);
   });
 
   it("a different video under the same name, or one kept past 30 days, pays again", async () => {

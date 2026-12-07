@@ -18,8 +18,8 @@
 // it is paid for again and the old rows age out.
 //
 // Only a good result is written: a failed or unreadable attempt leaves nothing,
-// so it is tried again next time. Rows past their age are not read and are
-// pruned (pruneAnalysisCache), at most once an hour per server.
+// so it is tried again next time. Rows past their age are not read, and are
+// deleted every night (pruneAnalysisCache, from app/api/jobs/studio-purge).
 
 import { trackEvent } from "@/lib/events";
 
@@ -90,25 +90,29 @@ export async function writeAnalysisCache(svc: Svc | null, rows: { key: string; d
   }
 }
 
-const lastPrune = new Map<string, number>();
-const PRUNE_EVERY_MS = 3_600_000;
+/** Every prefix kept here, and how long a row is kept: rows carrying an owner's id are gone within this plus a day. */
+export const ANALYSIS_CACHE_PREFIXES = ["cover-style", "ref-breakdown"] as const;
+export const ANALYSIS_CACHE_MAX_AGE_MS = 30 * 86_400_000;
 
 /**
- * Deletes this prefix's rows older than `maxAgeMs` (every version), at most once an hour per server and prefix.
- * The read above already ignores them; this keeps the table from holding them.
+ * Deletes every row of every prefix older than ANALYSIS_CACHE_MAX_AGE_MS (all versions). Run from the nightly job
+ * (app/api/jobs/studio-purge, supabase/studio-purge-cron.sql), so expiry does not depend on traffic. The reads above
+ * already ignore rows past their age. Returns the prefixes that could not be pruned (empty when all were).
  */
-export async function pruneAnalysisCache(svc: Svc | null, prefix: string, maxAgeMs: number, now: Date = new Date()): Promise<void> {
-  if (!svc || !PART.test(prefix)) return;
-  const last = lastPrune.get(prefix) ?? 0;
-  if (now.getTime() - last < PRUNE_EVERY_MS) return;
-  lastPrune.set(prefix, now.getTime());
-  try {
-    await svc.from("niche_trends").delete().like("niche", `${prefix}:%`).lt("updated_at", new Date(now.getTime() - maxAgeMs).toISOString());
-  } catch { /* the next prune tries again */ }
+export async function pruneAnalysisCache(svc: Svc | null, now: Date = new Date()): Promise<string[]> {
+  if (!svc) return [...ANALYSIS_CACHE_PREFIXES];
+  const before = new Date(now.getTime() - ANALYSIS_CACHE_MAX_AGE_MS).toISOString();
+  const failed: string[] = [];
+  for (const prefix of ANALYSIS_CACHE_PREFIXES) {
+    try {
+      const { error } = await svc.from("niche_trends").delete().like("niche", `${prefix}:%`).lt("updated_at", before);
+      if (error) failed.push(prefix);
+    } catch {
+      failed.push(prefix);
+    }
+  }
+  return failed;
 }
-
-/** For tests: forget when each prefix was last pruned. */
-export const resetPruneClock = () => lastPrune.clear();
 
 /**
  * Notes that a request was answered from what was kept, with no provider call, so the savings can be counted

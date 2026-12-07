@@ -8,7 +8,7 @@ vi.mock("@/lib/events", () => ({ trackEvent: async (_c: unknown, _u: string, nam
 vi.mock("./storage", () => ({ signUrls: async (_c: unknown, paths: string[]) => Object.fromEntries(paths.map((p) => [p, `https://signed.example/${p}`])), clipOwnsPath: () => true }));
 
 import { transcribeClips } from "./job";
-import { factsFromBrowser, heldTranscript, pendingJob, pickReuse, reuseForNewClip, withSttNote } from "./transcriptReuse";
+import { heldTranscript, pickReuse, reuseForNewClip } from "./transcriptReuse";
 import type { TranscriptionProvider } from "@/lib/transcribe";
 import type { ClipFacts, Transcript } from "./types";
 
@@ -50,11 +50,13 @@ describe("transcripts are made once per file, per owner", () => {
     expect(await reuseForNewClip(t.client as never, OTHER, FP)).toBeNull();
   });
 
-  it("pickReuse keeps the newest transcript and the newest current card, wherever each is", () => {
+  it("pickReuse keeps the newest transcript and current card; 'Analysis reused' keeps main's condition (an earlier copy with any card)", () => {
     const card = { detail: 2, subject: "s" } as never;
     const stale = { detail: 1, subject: "old" } as never;
-    expect(pickReuse([{ facts: null, transcript: null, card }, { facts: FACTS, transcript: words, card: stale }])).toEqual({ facts: FACTS, transcript: words, card });
-    expect(pickReuse([{ facts: FACTS, transcript: null, card: stale }])).toBeNull();
+    expect(pickReuse([{ facts: null, transcript: null, card }, { facts: FACTS, transcript: words, card: stale }])).toEqual({ facts: FACTS, transcript: words, card, hadCard: true });
+    expect(pickReuse([{ facts: FACTS, transcript: null, card: stale }])).toEqual({ facts: FACTS, transcript: null, card: null, hadCard: true });
+    expect(pickReuse([{ facts: null, transcript: words, card: null }])?.hadCard).toBe(false);
+    expect(pickReuse([{ facts: FACTS, transcript: null, card: null }])).toBeNull();
   });
 
   it("the second clip of the same file in another project is not transcribed again", async () => {
@@ -82,22 +84,14 @@ describe("transcripts are made once per file, per owner", () => {
     expect(recorded).toEqual([{ owner: OTHER, seconds: 5 }]);
   });
 
-  it("a job dropped at the deadline is collected next time, not sent and paid for again", async () => {
+  it("sending and collecting are as on main: nothing is noted on the clip but its transcript", async () => {
     const t = fakeClipsTable([clip("a1")]);
     const slow = provider(async () => ({ status: "processing" }));
     await run(t.client, slow, [clip("a1")], 0);
     expect(slow.submit).toHaveBeenCalledTimes(1);
     expect(t.rows[0].transcript).toBeNull();
-    expect(pendingJob(t.rows[0].facts as ClipFacts)).toEqual({ provider: "assemblyai", id: "job-1" });
-
-    const prov = provider();
-    await run(t.client, prov, [t.rows[0] as never]);
-    expect(prov.submit).not.toHaveBeenCalled();
-    expect(prov.poll).toHaveBeenCalledWith({ provider: "assemblyai", id: "job-1" });
-    expect(t.rows[0].transcript).toEqual(words);
-    // The note goes once the words are in; only the first sending was counted.
-    expect(pendingJob(t.rows[0].facts as ClipFacts)).toBeNull();
-    expect(recorded).toEqual([{ owner: OWNER, seconds: 5 }]);
+    expect(t.rows[0].facts).toEqual(FACTS);
+    expect(t.updates).toEqual([]);
   });
 
   it("a failed transcription keeps nothing, so the next run sends the sound again and works", async () => {
@@ -105,30 +99,11 @@ describe("transcripts are made once per file, per owner", () => {
     const bad = provider(async () => ({ status: "error", error: "audio unreadable" }));
     await run(t.client, bad, [clip("a1")]);
     expect(t.rows[0].transcript).toBeNull();
-    expect(pendingJob(t.rows[0].facts as ClipFacts)).toBeNull();
 
     const prov = provider();
     await run(t.client, prov, [t.rows[0] as never]);
     expect(prov.submit).toHaveBeenCalledTimes(1);
     expect(t.rows[0].transcript).toEqual(words);
-  });
-
-  it("a job the provider no longer knows is forgotten, and sent again next time", async () => {
-    const t = fakeClipsTable([clip("a1", { facts: withSttNote(FACTS, { provider: "assemblyai", id: "gone" }, new Date("2026-12-07T11:00:00Z")) })]);
-    const lost = provider(async () => { throw new Error("AssemblyAI 404: Transcript not found"); });
-    await run(t.client, lost, [t.rows[0] as never]);
-    expect(lost.submit).not.toHaveBeenCalled();
-    expect(pendingJob(t.rows[0].facts as ClipFacts)).toBeNull();
-  });
-
-  it("a note older than a week, or one the browser sent, is not trusted", () => {
-    const old = withSttNote(FACTS, { provider: "assemblyai", id: "j" }, new Date("2026-11-20T00:00:00Z"));
-    expect(pendingJob(old, new Date("2026-12-07T12:00:00Z"))).toBeNull();
-    const sent = { ...FACTS, stt: { provider: "assemblyai", id: "someone-elses", at: "2026-12-07T11:00:00Z" } } as ClipFacts;
-    expect(pendingJob(factsFromBrowser(sent, FACTS))).toBeNull();
-    // The server's own note on the clip survives the browser's measurements.
-    const mine = withSttNote(FACTS, { provider: "assemblyai", id: "mine" }, new Date("2026-12-07T11:00:00Z"));
-    expect(pendingJob(factsFromBrowser(sent, mine), new Date("2026-12-07T12:00:00Z"))).toEqual({ provider: "assemblyai", id: "mine" });
   });
 
   it("quick transcribe's lookup reads only the owner's footage", async () => {

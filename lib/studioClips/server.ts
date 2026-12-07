@@ -25,7 +25,7 @@ import { askedSeconds, styleDisagreement, styleForFootage, styleNote, styleOf, t
 import { askedOf, settingsOf, storedAskedOf, type BriefParts } from "./briefParts";
 import { varyJumpCuts } from "./jumpCuts";
 import { QUIET_ROOM_VOLUME, teachEdit } from "./teach";
-import { factsFromBrowser, reuseForNewClip } from "./transcriptReuse";
+import { reuseForNewClip } from "./transcriptReuse";
 import { noteReused } from "@/lib/analysisCache";
 import { applyHouseStyle, HOUSE_PACING } from "./houseStyle";
 import { studioLearnedLine } from "./learnLoad";
@@ -208,7 +208,7 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   // Reuse: the same footage analysed earlier (any project of this owner). A copy that was only transcribed (at the
   // Video editor, with no card) lends its transcript too (lib/studioClips/transcriptReuse.ts). A card from before
   // SOCIA looked closely is read again: the facts and the transcript still hold.
-  const reuse: Pick<ClipRow, "facts" | "transcript" | "card"> | null = await reuseForNewClip(client, ownerId, input.fingerprint);
+  const reuse = await reuseForNewClip(client, ownerId, input.fingerprint);
   if (reuse?.transcript) noteReused(ownerId, "transcribe", { purpose: "studio_clip", seconds: Math.round(input.durationSec) });
   if (reuse?.card) noteReused(ownerId, "studio_clip", { task: "studio_clip" });
 
@@ -227,7 +227,7 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   // New footage makes an existing Content Yield stale: back to collecting
   // (the old results stay readable until the next Understand replaces them).
   await updateProject(client, project.id, project.status === "ready" ? { status: "collecting" } : {}).catch(() => null);
-  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse?.card), expiresAt: clip.expires_at ?? "" };
+  return { ok: true, clip: rowToClip(clip, {}), folder: clipFolder(viewerId, project.id, clip.id), reused: Boolean(reuse?.hadCard), expiresAt: clip.expires_at ?? "" };
 }
 
 export type CompleteInput = { sourcePath: string; frames: { t: number; path: string }[]; audioPath: string | null; facts: ClipFacts | null; /** the uploaded file's size and type when it was converted on the device (HEVC, or over the limit) */ bytes?: number | null; mime?: string | null };
@@ -240,8 +240,7 @@ export async function completeClip(client: Supa, ownerId: string, wsId: string |
   const patch: Record<string, unknown> = {
     source_path: input.sourcePath, frames: input.frames, audio_path: input.audioPath,
     // Measurements from this upload win over reused ones (same bytes, same numbers; this one is fresh).
-    // A transcription the server sent and has not collected yet (facts.stt) stays noted; the browser can't note one.
-    facts: input.facts ? factsFromBrowser(input.facts, row.facts) : row.facts,
+    facts: input.facts ?? row.facts,
     status: row.card ? "ready" : "uploaded", error: null, updated_at: now(),
   };
   if (typeof input.bytes === "number" && input.bytes > 0) patch.bytes = Math.round(input.bytes);

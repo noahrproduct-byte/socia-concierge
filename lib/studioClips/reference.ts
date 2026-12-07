@@ -29,13 +29,13 @@ export type ReferenceInput = {
   words: ReferenceWord[] | null;
   /** what the browser measured about its sound */
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
-  /** The Instagram short code when the video is a public Reel (from Discover or a pasted link): its breakdown is kept for everyone by it (./referenceStore.ts). */
+  /** The Instagram short code when the video is a Reel (from Discover or a pasted link). Part of the key its breakdown is kept under for this brand (./referenceStore.ts); never shared. */
   code?: string | null;
-  /** The file's content fingerprint (lib/studioClips/ingest.ts fingerprintFile): its breakdown is kept for this owner by it. */
+  /** The file's content fingerprint (lib/studioClips/ingest.ts fingerprintFile). Part of the key its breakdown is kept under for this brand (./referenceStore.ts). */
   fingerprint?: string | null;
 };
 
-const num =(v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
 /** A reference from the browser, bounded; null when it isn't one. */
 export function sanitizeReference(v: unknown): ReferenceInput | null {

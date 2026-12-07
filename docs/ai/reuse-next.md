@@ -2,7 +2,7 @@
 
 Slice C2 (branch `reuse-covers-transcripts`) made these reads happen once: Discover cover styles (per customer),
 transcripts of a customer's own footage (per customer), and reference breakdowns (per customer and brand). See
-`docs/finance/analysis-reuse-map.md` for the overlaps. Two pieces were left for a later slice.
+`docs/finance/analysis-reuse-map.md` for the overlaps. Three pieces were left for a later slice.
 
 ## 1. The same clipper source uploaded twice is transcribed twice (overlap 6, item d)
 
@@ -18,7 +18,20 @@ What it needs:
   transcription part reconsidered); a job of the same owner still transcribing lends its `provider_job_id`;
 - the pin test updated in the same change, with Noah's agreement.
 
-## 2. The rater, the caption read and the clip card read the same file separately (overlap 5)
+## 2. A transcription dropped at its deadline is paid for again
+
+When a Build from Clips or Video editor run (`transcribeClips`, `lib/studioClips/job.ts`) stops before the
+recogniser answers, the job is lost and the next run sends the sound again, so it is billed twice. Collecting the
+earlier job instead was built and taken out again in C2: the job id was kept in `studio_clips.facts`, and a
+signed-in session can update its own `studio_clips` rows with no column guard (`supabase/studio.sql`, its update
+policy), so a browser could have pointed a clip at any job id and had the server fetch that transcript with SOCIA's
+key, which is a way to read another owner's words.
+
+What it needs: a server-only place to keep the job id (a table browsers cannot write: RLS on, no browser policy,
+service role only), keyed by owner and clip, written when the sound is sent and read before sending it again; the job
+collected only when that row's owner is the clip's owner.
+
+## 3. The rater, the caption read and the clip card read the same file separately (overlap 5)
 
 Done in C2: the transcript part only. Quick Analyze and the caption writer send the file's fingerprint, and a file
 already in the owner's footage is not transcribed again. All three take their frames in the browser, so there is no

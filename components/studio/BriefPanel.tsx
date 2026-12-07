@@ -40,7 +40,7 @@ type Reference = {
   /** what the video is, so SOCIA breaks it down once (lib/studioClips/referenceStore.ts): a Reel's short code, the file's fingerprint */
   code?: string | null; fingerprint?: string | null;
 };
-type Past ={ id: string; title: string; referenceName: string | null; createdAt: string };
+type Past = { id: string; title: string; referenceName: string | null; createdAt: string };
 
 const VIDEO_RE = /\.(mp4|mov|m4v|webm)$/i;
 

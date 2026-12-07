@@ -37,21 +37,12 @@ export async function POST(req: Request) {
   const storage = storageClient(supabase).storage.from(STUDIO_BUCKET);
   const remove = () => storage.remove([path]).then(() => undefined, () => undefined);
   const skip = async (reason: string) => { await remove(); return NextResponse.json({ transcript: null, reason }); };
-  const ctx = await resolveContext(supabase, user.id);
-  // A file the owner's footage already holds (same content fingerprint, lib/studioClips/ingest.ts fingerprintFile)
-  // has its words already: they are given back, nothing is sent or paid for (lib/studioClips/transcriptReuse.ts).
-  // Only the owner's own footage is read.
-  const held = await heldTranscript(ctx.client, ctx.ownerId, body?.fingerprint);
-  if (held) {
-    await remove();
-    noteReused(ctx.ownerId, "transcribe", { purpose, seconds: held.durationMs ? Math.round(held.durationMs / 1000) : null });
-    return NextResponse.json({ transcript: held, reused: true });
-  }
   const provider = getTranscriptionProvider();
   if (!provider) return skip("not_configured");
 
   // The transcript only feeds an analysis or a caption: with that allowance
   // used up, don't pay to transcribe (the next step says why it stopped).
+  const ctx = await resolveContext(supabase, user.id);
   // Usage that can't be read is treated as used up: transcription is billed per minute.
   const ent = await getEntitlements(ctx.client, ctx.ownerId);
   const usage = await getUsage(ctx.client, ent).then((u) => withCredits(u, ent)).catch(() => null);
@@ -75,6 +66,14 @@ export async function POST(req: Request) {
       .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()).subarray(0, 256) : null))
       .catch(() => null);
     if (!head || !isExpectedWav(head)) return NextResponse.json({ transcript: null, reason: "failed" });
+    // Every check above still applies. Past them, a file the owner's footage already holds (same content fingerprint,
+    // lib/studioClips/ingest.ts fingerprintFile) has its words already: they are given back and nothing is sent or
+    // paid for (lib/studioClips/transcriptReuse.ts). Only the owner's own footage is read.
+    const held = await heldTranscript(ctx.client, ctx.ownerId, body?.fingerprint);
+    if (held) {
+      noteReused(ctx.ownerId, "transcribe", { purpose, seconds: Math.round(seconds) });
+      return NextResponse.json({ transcript: held });
+    }
     if (seconds != null) recordTranscription(ctx.ownerId, purpose, seconds);
     const transcript = await transcribeUrl(provider, url, Date.now() + 75_000);
     return NextResponse.json(transcript ? { transcript } : { transcript: null, reason: "timeout" });

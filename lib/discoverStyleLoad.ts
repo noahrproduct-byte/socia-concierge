@@ -12,7 +12,7 @@ import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { coverImage } from "@/lib/nicheScan/study";
 import { createServiceClient } from "@/lib/supabase/service";
-import { noteReused, ownerKey, pruneAnalysisCache, readAnalysisCache, subjectOf, writeAnalysisCache } from "@/lib/analysisCache";
+import { ANALYSIS_CACHE_MAX_AGE_MS, noteReused, ownerKey, readAnalysisCache, subjectOf, writeAnalysisCache } from "@/lib/analysisCache";
 import { createHash } from "node:crypto";
 import { brandKind, fitRules } from "./discoverRules";
 import { accountStyle, isStyle, sanitizeMemory, STYLES, STYLE_MEANS, FIT_VERDICTS, type AccountStyle, type FitVerdict, type Style, type StyleMemory } from "./discoverStyle";
@@ -122,11 +122,19 @@ export async function classifyCovers(ownerId: string, covers: { id: string; thum
 // and what their style means for it, stay in the brand's own memory (brand_detail.discover). The brand's own Reels
 // are not kept here.
 
-/** Kept as "cover-style:<version>:<owner>:ig:<code>". The version moves with the instructions and the answer's shape, so a change reads every cover again. */
+/** Kept as "cover-style:<version>:<owner>:ig:<code>". */
 export const COVER_STYLE_PREFIX = "cover-style";
-export const COVER_STYLE_VERSION = `v1-${createHash("sha256").update(SYSTEM).update(JSON.stringify(schema)).digest("hex").slice(0, 10)}`;
-/** 30 days, like a kept reference breakdown (lib/studioClips/referenceStore.ts), under the 45 days SOCIA keeps a watched public Reel. */
-export const COVER_STYLE_MAX_AGE_MS = 30 * 86_400_000;
+/**
+ * The version a label is kept under: the instructions, the answer's shape, and the model, effort and output limit
+ * the task registry resolves to now (lib/ai/tasks.ts), so a change to any of them reads every cover again.
+ */
+export function coverStyleVersion(): string {
+  // The task by name in a variable: this resolves the registry, it makes no call (lib/ai/tasks.wiring.test.ts).
+  const task = "discover_styles" as const;
+  const model = modelFor(task);
+  const call = JSON.stringify({ model, effort: effortFor(model, TASKS[task].effort), maxTokens: TASKS[task].maxTokens });
+  return `v1-${createHash("sha256").update(SYSTEM).update(JSON.stringify(schema)).update(call).digest("hex").slice(0, 10)}`;
+}
 type KeptCover = { style: Style | "unclear" };
 const keptLabel = (v: unknown): Style | "unclear" | null => {
   const s = (v as KeptCover | null)?.style;
@@ -146,10 +154,11 @@ export async function styleAccounts(ownerId: string, accounts: { key: string; th
     key: a.key,
     covers: a.thumbs.map((t, i) => ({ thumb: t, code: a.codes?.[i] ?? null })).filter((c) => Boolean(c.thumb)),
   }));
-  const covers = perAccount.flatMap((a) => a.covers.map((c, i) => ({ id: `${a.key}#${i}`, thumb: c.thumb, key: ownerKey(COVER_STYLE_PREFIX, COVER_STYLE_VERSION, ownerId, [], subjectOf({ code: c.code })) })));
+  const version = coverStyleVersion();
+  const covers = perAccount.flatMap((a) => a.covers.map((c, i) => ({ id: `${a.key}#${i}`, thumb: c.thumb, key: ownerKey(COVER_STYLE_PREFIX, version, ownerId, [], subjectOf({ code: c.code })) })));
   if (!covers.length) return {};
   const svc = covers.some((c) => c.key) ? coverStore.svc() : null;
-  const kept = await readAnalysisCache<KeptCover>(svc, covers.map((c) => c.key).filter((k): k is string => Boolean(k)), COVER_STYLE_MAX_AGE_MS, now);
+  const kept = await readAnalysisCache<KeptCover>(svc, covers.map((c) => c.key).filter((k): k is string => Boolean(k)), ANALYSIS_CACHE_MAX_AGE_MS, now);
   const labels = new Map<string, Style | "unclear" | null>();
   for (const c of covers) {
     const l = c.key ? keptLabel(kept.get(c.key)) : null;
@@ -164,7 +173,6 @@ export async function styleAccounts(ownerId: string, accounts: { key: string; th
       if (rows.length) await writeAnalysisCache(svc, rows, now);
     });
     for (const [id, l] of read) labels.set(id, l);
-    void pruneAnalysisCache(svc, COVER_STYLE_PREFIX, COVER_STYLE_MAX_AGE_MS, now);
   }
   const out: Record<string, AccountStyle> = {};
   for (const a of perAccount) {

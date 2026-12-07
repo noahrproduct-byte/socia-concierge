@@ -110,7 +110,7 @@ function factsText(f: ClipFacts | null): string {
   return parts.join("; ") || "No measurements available.";
 }
 
-export const accountText = (acct: AccountContext): string => [
+const accountText = (acct: AccountContext): string => [
   acct.niche ? `The account: ${acct.niche}${acct.location ? ` in ${acct.location}` : ""}.` : acct.location ? `The account is in ${acct.location}.` : "",
   acct.goals ? `Its goal: ${acct.goals}` : "",
   brandContext(acct.brand) || "",
@@ -139,22 +139,27 @@ export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a R
  * breakdown describes what is seen and heard, it never guesses results.
  */
 export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
-  const stats = shotStats(ref);
-  const speech = timedSpeech(ref.words);
   const system = REFERENCE_SYSTEM;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}
+    { type: "text", text: referenceText(ref, acct) },
+    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
+  ];
+  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
+  return { raw: data, model };
+}
+
+/** The breakdown's message before its frames: everything the model is told about the reference and the account. */
+export function referenceText(ref: ReferenceInput, acct: AccountContext): string {
+  const stats = shotStats(ref);
+  const speech = timedSpeech(ref.words);
+  return `${accountText(acct)}
 
 The reference: ${ref.durationSec}s, ${ref.width ?? "?"}×${ref.height ?? "?"}.
 Cuts measured at: ${ref.cuts ? (ref.cuts.length ? ref.cuts.map((c) => `${c}s`).join(", ") : "none found") : "not measured"}${stats.shots ? ` (${stats.shots} shots, median ${stats.medianShotSec}s)` : ""}.
 Sound: ${ref.audio ? `${ref.audio.hasAudio ? `level ${ref.audio.level}` : "no sound"}` : "not measured"}.
 ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 
-The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.` },
-    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
-  ];
-  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
-  return { raw: data, model };
+The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.`;
 }
 
 /**

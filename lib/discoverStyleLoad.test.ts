@@ -3,7 +3,8 @@ import { fakeCacheTable } from "./analysisCache.testkit";
 
 const create = vi.fn();
 const events: { name: string; props: Record<string, unknown> }[] = [];
-vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: (...a: unknown[]) => create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
+const registry = { model: "claude-sonnet-5-5" };
+vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: (...a: unknown[]) => create(...a) } }, modelFor: () => registry.model, effortFor: () => ({}) }));
 vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 vi.mock("@/lib/events", () => ({ trackEvent: async (_c: unknown, _u: string, name: string, props: Record<string, unknown>) => { events.push({ name, props }); } }));
 vi.mock("@/lib/nicheScan/study", () => ({ coverImage: async (u: string | null) => (u ? { media_type: "image/jpeg", data: "QUJD" } : null) }));
@@ -11,8 +12,7 @@ vi.mock("@/lib/intel/understandLoad", () => ({ currentDetail: async () => ({}), 
 vi.mock("@/lib/workspaces", () => ({ updateWorkspace: async () => true }));
 vi.mock("@/lib/context", () => ({ brandWorkspace: () => null }));
 
-import { styleAccounts, coverStore, COVER_STYLE_VERSION, COVER_STYLE_PREFIX } from "./discoverStyleLoad";
-import { resetPruneClock } from "./analysisCache";
+import { styleAccounts, coverStore, coverStyleVersion, COVER_STYLE_PREFIX } from "./discoverStyleLoad";
 
 const OWNER_A = "11111111-1111-4111-8111-111111111111";
 const OWNER_B = "22222222-2222-4222-8222-222222222222";
@@ -28,7 +28,7 @@ function answerAll(style: string) {
 const account = (handle: string, codes: string[]) => ({ key: `instagram:${handle}`, thumbs: codes.map((c) => `https://cdn.example/${c}.jpg`), codes });
 
 describe("Discover cover styles are read once per cover", () => {
-  beforeEach(() => { create.mockReset(); events.length = 0; resetPruneClock(); vi.spyOn(console, "error").mockImplementation(() => undefined); });
+  beforeEach(() => { create.mockReset(); events.length = 0; registry.model = "claude-sonnet-5-5"; vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
   it("the same customer meeting the same covers again (any brand, a week later) pays nothing and gets the same style", async () => {
     const t = fakeCacheTable();
@@ -37,7 +37,7 @@ describe("Discover cover styles are read once per cover", () => {
     const first = await styleAccounts(OWNER_A, [account("rival", ["AAAAA1", "AAAAA2", "AAAAA3"])], now);
     expect(create).toHaveBeenCalledTimes(1);
     expect(t.rows.size).toBe(3);
-    expect([...t.rows.keys()][0]).toBe(`${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:${OWNER_A}:ig:AAAAA1`);
+    expect([...t.rows.keys()][0]).toBe(`${COVER_STYLE_PREFIX}:${coverStyleVersion()}:${OWNER_A}:ig:AAAAA1`);
     // Only the label is kept: nothing about the brand or the account.
     expect([...t.rows.values()][0].data).toEqual({ style: "animated" });
 
@@ -93,17 +93,25 @@ describe("Discover cover styles are read once per cover", () => {
     expect(r["instagram:rival"].style).toBe("filmed");
   });
 
+  it("a change of model in the task registry reads the covers again", async () => {
+    const t = fakeCacheTable();
+    coverStore.svc = () => t.svc as never;
+    answerAll("animated");
+    await styleAccounts(OWNER_A, [account("rival", ["GGGGG1"])], now);
+    registry.model = "claude-haiku-5-5";
+    await styleAccounts(OWNER_A, [account("rival", ["GGGGG1"])], now);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it("a kept label older than the retention is read again", async () => {
     const t = fakeCacheTable();
     coverStore.svc = () => t.svc as never;
-    const key = `${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:${OWNER_A}:ig:DDDDD1`;
+    const key = `${COVER_STYLE_PREFIX}:${coverStyleVersion()}:${OWNER_A}:ig:DDDDD1`;
     t.rows.set(key, { niche: key, data: { style: "slides" }, updated_at: new Date(now.getTime() - 31 * 86_400_000).toISOString() });
     answerAll("skit");
     const r = await styleAccounts(OWNER_A, [account("rival", ["DDDDD1"])], now);
     expect(create).toHaveBeenCalledTimes(1);
     expect(r["instagram:rival"].style).toBe("skit");
-    // ...and old rows are pruned.
-    expect(t.calls.deletes).toBe(1);
   });
 
   it("a failed first read keeps nothing, so the next read pays and works", async () => {
