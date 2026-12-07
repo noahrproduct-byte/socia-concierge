@@ -48,8 +48,8 @@ export const UPDATE_CHANGES = ["update", "correct", "override"] as const;
 /**
  * A preference's scope by kind of video: the fixed content formats (style.ts FORMATS), or exactly one entry
  * `kind:<key>` for a brand's own kind of video (kindScope.ts), never both and never two kinds. The database checks
- * the same (supabase/editing-dna-kinds.sql; before it runs, the database refuses every kind entry). Nothing in the
- * product writes a kind entry yet.
+ * the same (supabase/editing-dna-kinds.sql; before it runs, the database refuses every kind entry). The store
+ * refuses to WRITE one while ./kindsFlag.ts kindsOn() is off (it is set nowhere), so nothing can write one yet.
  */
 export type ScopeEntry = ContentFormat | `kind:${string}`;
 const scopeEntry = z.custom<ScopeEntry>((f) => typeof f === "string" && ((FORMATS as readonly string[]).includes(f) || kindOfScope(f) !== null), {

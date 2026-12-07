@@ -2,7 +2,7 @@
 // it while no cut names a kind. Nothing in the product writes one yet; the store and the database can hold one, so
 // what the screen would say of it is held true here against a real cut's knowledge. Every preference is synthetic.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { kindScope } from "@/lib/editingKnowledge/kindScope";
 import { retrieveEditingContext, type RetrieveInput } from "@/lib/editingKnowledge/retrieve";
@@ -11,6 +11,10 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { preferenceView } from "./profileView";
 import { SAYS } from "./supportLevel";
 import { KIND_UNREAD, scopeOnly, scopeWords } from "./words";
+
+// A kind entry can be written only while this is on (kindScope.ts kindsOn); it is set nowhere outside tests.
+beforeEach(() => { vi.stubEnv("EDITING_DNA_KINDS", "1"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const KIND = kindScope("Recipe videos");
 const row = (over: Record<string, unknown>): Preference =>

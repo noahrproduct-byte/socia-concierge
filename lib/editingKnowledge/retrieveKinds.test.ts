@@ -4,7 +4,7 @@
 // that kind's preferences, which then act exactly as a format-scoped one does on a cut for its format, and no other
 // kind's. The kind's name and key are never in the package. Pure; no model call. Every record is synthetic ("TEST").
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DECISION_SOURCE } from "@/lib/editingDna/answers";
 import { HELD_UNTIL_CONFIRMED } from "@/lib/editingDna/cutAuthority";
 import { SEEN_IN_EDITOR_TERMS, carriedFrom, type CarrySource } from "./conflicts";
@@ -15,6 +15,10 @@ import { retrieveEditingContext, type RetrieveInput } from "./retrieve";
 import { FORMATS, PLATFORMS, type StyleSpec } from "./style";
 import { P1, P2, WS_A, WS_B, deps, listedTestOwner, pref, stated } from "./testFixtures";
 import type { EditingContextPackage, Preference } from "./types";
+
+// A kind entry can be written only while this is on (kindScope.ts kindsOn); it is set nowhere outside tests.
+beforeEach(() => { vi.stubEnv("EDITING_DNA_KINDS", "1"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 /** A small seeded generator, so a failure names its brand and can be run again. */
 function rng(seed: number) {

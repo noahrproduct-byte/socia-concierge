@@ -6,12 +6,17 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDatabase, refused, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
+import { KINDS_NOT_ON } from "@/lib/editingKnowledge/kindsFlag";
 import { createPreference, listHistory, listPreferences, updatePreference, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { FORMATS } from "@/lib/editingKnowledge/style";
+
+// A kind entry can be written only while this is on (kindScope.ts kindsOn); it is set nowhere outside tests.
+beforeEach(() => { vi.stubEnv("EDITING_DNA_KINDS", "1"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const KINDS = "editing-dna-kinds.sql";
 const insert = (formats: string[]) => [
@@ -124,5 +129,38 @@ describe("editing-dna-kinds.sql: after it runs", () => {
       expect(r.ok, JSON.stringify(formats)).toBe(false);
       if (!r.ok) expect(r.code).toBe("invalid");
     }
+  });
+
+  it("with writing switched off (the setting unset, empty, or anything but exactly 1) the store writes no kind entry, even on a database that could hold one; one that exists can still be read, changed and removed", async () => {
+    const owner = pgClient(db, asOwner);
+    const ctx: BrandCtx = { client: owner, ownerId: U.A, workspace: { id: W.WA } };
+    const input: Parameters<typeof createPreference>[1] = { category: "captions", name: "TEST switched off", value: { captions: { placement: { slot: "top" } } }, formats: ["kind:vlogs"], kind: "explicit", confidence: "confirmed", source: "TEST", isSynthetic: true };
+    // One made while it was on.
+    const made = await createPreference(ctx, { ...input, name: "TEST made while on" }, "TEST create");
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    const plain = await createPreference(ctx, { ...input, name: "TEST for every video", formats: [] }, "TEST create");
+    expect(plain.ok).toBe(true);
+    if (!plain.ok) return;
+    const before = (await db.query(`select count(*)::int as n from public.editing_preferences where workspace_id = $1`, [W.WA])).rows[0] as { n: number };
+    for (const raw of [undefined, "", "0", "true", "1 ", "on"]) {
+      vi.unstubAllEnvs();
+      if (raw !== undefined) vi.stubEnv("EDITING_DNA_KINDS", raw);
+      const r = await createPreference(ctx, input, "TEST create");
+      expect([raw, r.ok, r.ok ? null : [r.code, r.error]]).toEqual([raw, false, ["invalid", KINDS_NOT_ON]]);
+      const scoped = await updatePreference(ctx, plain.data.id, { formats: ["kind:vlogs"] as never }, { reason: "TEST give it a kind" });
+      expect([raw, scoped.ok, scoped.ok ? null : [scoped.code, scoped.error]]).toEqual([raw, false, ["invalid", KINDS_NOT_ON]]);
+      // Everything else is as it was: a preference for every video, and one for a fixed format.
+      const usual = await createPreference(ctx, { ...input, name: `TEST usual ${String(raw)}`, formats: ["pov"] }, "TEST create");
+      expect([raw, usual.ok]).toEqual([raw, true]);
+    }
+    const after = (await db.query(`select count(*)::int as n from public.editing_preferences where workspace_id = $1 and formats && array['kind:vlogs']`, [W.WA])).rows[0] as { n: number };
+    expect([before.n > 0, after.n]).toEqual([true, 1]);
+    // The row made while it was on is still there to read and change, and keeps its scope.
+    vi.unstubAllEnvs();
+    const listed = await listPreferences(ctx);
+    expect(listed.ok && listed.data.find((p) => p.id === made.data.id)?.formats).toEqual(["kind:vlogs"]);
+    const renamed = await updatePreference(ctx, made.data.id, { name: "TEST renamed while off" }, { reason: "TEST rename" });
+    expect(renamed.ok && renamed.data.formats).toEqual(["kind:vlogs"]);
   });
 });
