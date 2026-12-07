@@ -23,12 +23,13 @@ import type { EditingContextPackage, Preference } from "@/lib/editingKnowledge/t
 import { DECISION_SOURCE } from "./answers";
 import { profileView } from "./profileView";
 import { KIND_READ, SAYS } from "./supportLevel";
+import { SAME_RANK_KIND } from "@/lib/editingKnowledge/conflicts";
 import { freshProgress, type DnaProfile } from "./types";
 
 const NOW = "2026-12-06T15:00:00.000Z";
-const profile = (): DnaProfile => ({
+const profile = (confirmed = true): DnaProfile => ({
   workspaceId: WS_A, userId: "TEST-owner", analysisStatus: "completed", progress: freshProgress(NOW), analysisStartedAt: NOW, analysisFinishedAt: NOW, analysisError: null,
-  sampling: { considered: 30, chosenTotal: 15 }, cost: { seconds: 1, bytes: 1, runs: 1, lastRun: { seconds: 1 } }, confirmedAt: NOW, confirmedBy: "TEST", legacyReadAt: null, version: 1, createdAt: NOW, updatedAt: NOW,
+  sampling: { considered: 30, chosenTotal: 15 }, cost: { seconds: 1, bytes: 1, runs: 1, lastRun: { seconds: 1 } }, confirmedAt: confirmed ? NOW : null, confirmedBy: confirmed ? "TEST" : null, legacyReadAt: null, version: 1, createdAt: NOW, updatedAt: NOW,
 });
 
 function rng(seed: number) {
@@ -101,7 +102,7 @@ describe("a kind's preference: the screen against the cut, over made-up brands",
 
   it(`for ${BRANDS} brands, under both values of cutsNameKinds, every path's level says what a cut does with it, on every request kind`, async () => {
     const bad: string[] = [];
-    const reached = { unread: 0, saved: 0, guidance: 0, partly: 0, applied: 0, rejectedRead: 0, length: 0 };
+    const reached = { unread: 0, saved: 0, guidance: 0, partly: 0, applied: 0, rejectedRead: 0, length: 0, kindRule: 0, heldHere: 0, outsideBefore: 0 };
     for (let seed = 1; seed <= BRANDS; seed++) {
       const { p, twin, key, all } = brand(seed);
       const pkgs = { none: await cut({}, all), own: await cut({ kind: key }, all), other: await cut({ kind: KEYS.find((k) => k !== key)! }, all), unknown: await cut({ kind: UNKNOWN }, all) };
@@ -112,6 +113,23 @@ describe("a kind's preference: the screen against the cut, over made-up brands",
         if (t.length) bad.push(`brand ${seed}: ${name} cut holds ${t.join(", ")}`);
         // The length a suggested post is held to is read on a cut that names no kind: never the kind's.
         if (lengthAimOf(pkgs[name])?.provenance.entryId === p.id) bad.push(`brand ${seed}: ${name} cut is held to the kind's length`);
+      }
+      // The words of the same-rank rule name this cut's kind only where a kind's own entry won, on its own kind's cut.
+      for (const [name, pkg] of Object.entries(pkgs)) for (const d of pkg.decisions) {
+        const kindWon = name === "own" && d.winner.provenance.entryId === p.id;
+        if (d.rule.includes(SAME_RANK_KIND) && !kindWon) bad.push(`brand ${seed}: ${name} cut says the kind's entry came first at ${d.path}`);
+        if (kindWon && twin && d.losers.some((l) => l.provenance.entryId === twin.id && l.rank === d.winner.rank) && !d.rule.includes(SAME_RANK_KIND)) bad.push(`brand ${seed}: the kind's win at ${d.path} is not said as the kind's`);
+        if (kindWon && d.rule.includes(SAME_RANK_KIND)) reached.kindRule++;
+      }
+      // Before the confirmation (step 3): no cut of the brand names a kind (the chooser offers none), so a row from
+      // outside My editing style is read by none and said so; one made there is held anyway and is said for then.
+      {
+        const row = profileView(profile(false), [], all, [], [], null, false, { cutsNameKinds: true, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;
+        const here = Object.values(DECISION_SOURCE).includes(p.source as never);
+        if (row.read !== here) bad.push(`brand ${seed}: unconfirmed ${here ? "made here" : "outside"} row read ${row.read}`);
+        if (!here && row.levels.some((l) => l.level !== "saved" || l.says !== SAYS.savedKind)) bad.push(`brand ${seed}: unconfirmed outside row says a cut reads it`);
+        if (here && row.levels.some((l) => l.level !== "saved" && !l.says.endsWith(KIND_READ))) bad.push(`brand ${seed}: unconfirmed made-here row is not said for once confirmed`);
+        reached[here ? "heldHere" : "outsideBefore"]++;
       }
       for (const cutsNameKinds of [false, true]) {
         const row = profileView(profile(), [], all, [], [], null, false, { cutsNameKinds, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;

@@ -233,8 +233,8 @@ preference, "reset everything", and a three-way choice for one kind of video (an
 ## 12. Content-format-specific profiles (section 18)
 
 **Partly built.** Patterns are worked out per kind of video, and say on whose word each video is in a kind.
-Answers per kind are built behind a setting that is off, and no cut names a kind, so none reaches a cut
-(`PERSONAL-DNA.md`, "Patterns by kind of video"). **Not built:** a cut that names a kind, and any tie between a
+Answers per kind, and a cut from a brief that names a kind the person chose, are built behind a setting that is
+off, so none reaches a cut today (`PERSONAL-DNA.md`, "Patterns by kind of video"). **Not built:** any tie between a
 brand's own kinds and the style schema's ten formats.
 
 ## 13. Editor integration (section 23)
