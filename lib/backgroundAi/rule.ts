@@ -37,7 +37,7 @@ export type RuleInput = {
   isDefault: boolean;
   /** The brand or its account is paused (a plan downgrade suspended it) or gone. */
   paused: boolean;
-  /** The brand's "Automatic AI analysis" switch is off; null when it couldn't be read. */
+  /** The brand's "Automatic niche research" switch is off; null when it couldn't be read. */
   switchOff: boolean | null;
   /**
    * The customer switched this particular automation on themselves (automatic replies, automatic trend

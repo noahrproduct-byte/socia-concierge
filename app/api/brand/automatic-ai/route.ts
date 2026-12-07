@@ -6,7 +6,7 @@ import { automaticAiOn, setAutomaticAi } from "@/lib/backgroundAi/load";
 
 export const runtime = "nodejs";
 
-// "Automatic AI analysis" for the active brand (lib/backgroundAi): whether SOCIA's scheduled AI work (the weekly
+// "Automatic niche research" for the active brand (lib/backgroundAi): whether SOCIA's scheduled AI work (the weekly
 // niche research, and plans an admin forces) runs for it on its own. On by default.
 //   GET            -> { on }
 //   POST { on }    -> { on } owner or admin only; it changes the brand

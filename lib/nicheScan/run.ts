@@ -418,7 +418,7 @@ const DUE_PAGES = 10;
 
 /**
  * The weekly refresh: start up to `limit` scans for brands whose playbook is over a week old, skipping brands
- * nobody has used lately, brands with "Automatic AI analysis" off, and brands where nothing new was posted
+ * nobody has used lately, brands with "Automatic niche research" off, and brands where nothing new was posted
  * (lib/backgroundAi). Every playbook looked at is stamped, so the next pages (and the next runs, for
  * RECHECK_MS) reach the ones behind it. Scans a person starts never come here.
  */
@@ -456,7 +456,7 @@ export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: 
 export type ScanView = {
   jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null;
   /**
-   * Why the weekly refresh isn't running for this brand (lib/backgroundAi): its "Automatic AI analysis" switch,
+   * Why the weekly refresh isn't running for this brand (lib/backgroundAi): its "Automatic niche research" switch,
    * read now, is off; or the last run found it not in use (cleared when someone opens it). null otherwise.
    */
   paused?: PauseState;

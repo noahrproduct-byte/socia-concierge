@@ -24,6 +24,8 @@ import { getEntitlements, getLimit, canUseFeature, upgradeFor } from "@/lib/enti
 import { isOwnAccount, ownAccounts, type OwnAccounts } from "@/lib/ownAccounts";
 import { listTracked } from "@/lib/trackedCompetitors";
 import { resolveContext, brandWorkspace, can } from "@/lib/context";
+import { noteBrandOpened } from "@/lib/backgroundAi/load";
+import { scheduleBackground } from "@/lib/background";
 import { createServiceClient } from "@/lib/supabase/service";
 import { dismissedHandles } from "@/lib/competitorAutoPick";
 import { fitOf, reelKey, reelVerdictOf, tooSmallToSuggest, mainPlatform, sameStyle, styleKey, styleStale, styleWord, triedRecently, type AccountStyle, type StyleMemory } from "@/lib/discoverStyle";
@@ -68,6 +70,8 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   // Everything below reads the ACTIVE Brand Workspace, which may belong to
   // someone who invited this person: data helpers take (ctx.client, ctx.ownerId).
   const ctx = await resolveContext(supabase, user.id);
+  // Opening Discover or the Dashboard is using the brand (lib/backgroundAi): recorded at most once a day, after the response.
+  scheduleBackground("brand opened", () => noteBrandOpened(ctx));
   const now = new Date();
   const since = now.getTime() - 60 * 86_400_000;
 

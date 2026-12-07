@@ -1,4 +1,4 @@
-// "Automatic AI analysis": an unread setting is never reported as "on", and only an owner or admin changes it.
+// "Automatic niche research": an unread setting is never reported as "on", and only an owner or admin changes it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/crossSite", () => ({ refuseCrossSite: () => null }));
@@ -21,7 +21,7 @@ const req = (body?: unknown) => new Request("https://sociaos.com/api/brand/autom
 
 beforeEach(() => { role = "owner"; read = async () => true; saved.length = 0; });
 
-describe("the Automatic AI analysis setting", () => {
+describe("the Automatic niche research setting", () => {
   it("answers what is saved", async () => {
     read = async () => false;
     const r = await GET(req());

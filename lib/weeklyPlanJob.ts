@@ -213,7 +213,7 @@ export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Dat
   const [tz, last] = await Promise.all([ownerTimeZone(svc, ownerId), lastPlanAt(svc, ownerId, wsId)]);
   if (last === "unreadable") return "already_this_week";
   if (!force && !sundayPlanDue(now, tz, last)) return "not_due";
-  // Nobody asked for this plan: only for a brand someone used lately, with "Automatic AI analysis" on (lib/backgroundAi).
+  // Nobody asked for this plan: only for a brand someone used lately, with "Automatic niche research" on (lib/backgroundAi).
   if (gate && !(await gate.check({ ownerId, workspaceId: wsId })).run) return "not_in_use";
 
   const ent = await getEntitlements(svc, ownerId);

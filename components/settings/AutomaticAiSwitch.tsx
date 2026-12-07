@@ -54,16 +54,16 @@ export default function AutomaticAiSwitch({ canEdit, initial }: { canEdit: boole
     <div className="anc">
       <div className="anc-row">
         <div className="anc-text">
-          <b>Automatic AI analysis</b>
+          <b>Automatic niche research</b>
           <span>
-            {on === true && "On. While this brand is in use, SOCIA refreshes its niche research about once a week, when the accounts it follows have posted something new."}
-            {on === false && "Off. SOCIA researches this brand's niche only when you ask. Automatic replies and automatic trend discovery keep their own switches."}
-            {on != null && ` Brands nobody has opened for ${ACTIVE_WINDOW_DAYS} days pause on their own and start again when someone opens them.`}
+            {on === true && "On. While this brand is in use, SOCIA refreshes its niche research about once a week. It skips a week when it can see that nothing new was posted."}
+            {on === false && "Off. SOCIA researches this brand's niche only when you ask. Comment replies and trend discovery are not changed by this."}
+            {on != null && ` If nobody opens a brand for ${ACTIVE_WINDOW_DAYS} days, this research pauses and starts again when someone opens it.`}
             {on != null && !canEdit && " The owner or an Admin can change this."}
             {on == null && loading && "Loading this setting."}
           </span>
         </div>
-        {on != null && <Switch checked={on} disabled={!canEdit || saving} onCheckedChange={(v) => void save(v)} label="Automatic AI analysis" />}
+        {on != null && <Switch checked={on} disabled={!canEdit || saving} onCheckedChange={(v) => void save(v)} label="Automatic niche research" />}
       </div>
       {err && (
         <p className="anc-note is-error" role="alert">

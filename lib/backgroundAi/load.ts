@@ -4,7 +4,7 @@
 // Where the facts live, all in tables that already exist (no new SQL):
 //   - a brand opened: product_events "brand_opened", one row per brand per day, under the owner, written by
 //     the signed-in app shell (app/(app)/layout.tsx) and the workspace switch;
-//   - the "Automatic AI analysis" switch: brand_detail.backgroundAi on the brand's own row (the workspace for
+//   - the "Automatic niche research" switch: brand_detail.backgroundAi on the brand's own row (the workspace for
 //     a non-default brand, the profile for the default one), the same place other brand choices live. Screens
 //     read it where they show it; it is never copied;
 //   - a job's last "not in use" decision for the screen: niche_trends "<owner>[:<workspace>]:bgai:v1", the
@@ -128,7 +128,7 @@ export async function loadActivity(svc: Supa, now: Date, owners: string[], windo
   }
 }
 
-/** The brand's "Automatic AI analysis" switch from its details: off only when it says so. */
+/** The brand's "Automatic niche research" switch from its details: off only when it says so. */
 export const switchOffIn = (detail: BrandDetail | null | undefined): boolean => detail?.backgroundAi?.off === true;
 
 /** A brand as a job knows it: the owner and the workspace id (null, or the default workspace's id, for the default brand). */
@@ -286,7 +286,7 @@ export async function pauseFor(ctx: Pick<Ctx, "client" | "ownerId" | "workspace"
   return notes?.[job] ?? null;
 }
 
-/** Whether the brand's "Automatic AI analysis" switch is on (the default). Throws when it can't be read: unknown is not "on". */
+/** Whether the brand's "Automatic niche research" switch is on (the default). Throws when it can't be read: unknown is not "on". */
 export async function automaticAiOn(ctx: Pick<Ctx, "client" | "ownerId" | "workspace">): Promise<boolean> {
   const ws = brandWorkspace(ctx);
   const { data, error } = ws

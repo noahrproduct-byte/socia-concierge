@@ -187,7 +187,7 @@ describe("noting that a brand was opened", () => {
   });
 });
 
-describe("the Automatic AI analysis switch", () => {
+describe("the Automatic niche research switch", () => {
   it("is on unless the brand turned it off, and saving merges into the brand's details", async () => {
     world({ profileDetail: { voice: "Casual" } });
     const ctx = { client: db, ownerId: "u1", workspace: null };

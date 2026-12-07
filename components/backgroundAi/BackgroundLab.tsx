@@ -60,19 +60,19 @@ export default function BackgroundLab() {
         <NicheScanCard compact initial={view("inactive")} />
       </Section>
 
-      <Section title="Automatic AI analysis: loading">
+      <Section title="Automatic niche research: loading">
         <AutomaticAiSwitch canEdit initial={{ on: null, loading: true }} />
       </Section>
-      <Section title="Automatic AI analysis: could not load">
+      <Section title="Automatic niche research: could not load">
         <AutomaticAiSwitch canEdit initial={{ on: null, failed: true }} />
       </Section>
-      <Section title="Automatic AI analysis: on">
+      <Section title="Automatic niche research: on">
         <AutomaticAiSwitch canEdit initial={{ on: true }} />
       </Section>
-      <Section title="Automatic AI analysis: off">
+      <Section title="Automatic niche research: off">
         <AutomaticAiSwitch canEdit initial={{ on: false }} />
       </Section>
-      <Section title="Automatic AI analysis: member, read only">
+      <Section title="Automatic niche research: member, read only">
         <AutomaticAiSwitch canEdit={false} initial={{ on: true }} />
       </Section>
 

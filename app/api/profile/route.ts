@@ -93,7 +93,7 @@ export async function POST(req: Request) {
     let existing: BrandDetail;
     if (brandWs) {
       // Merge into the row as saved now, not the copy read when the request began: a save made since (the
-      // "Automatic AI analysis" switch, an idea set) must not be undone by this one.
+      // "Automatic niche research" switch, an idea set) must not be undone by this one.
       const { data: cur, error: curErr } = await ctx.client.from("workspaces").select("brand_detail").eq("owner_id", ctx.ownerId).eq("id", brandWs.id).maybeSingle();
       if (curErr) return NextResponse.json({ error: "Couldn't save the brand for this workspace." }, { status: 500 });
       existing = ((cur as { brand_detail?: BrandDetail } | null)?.brand_detail ?? brandWs.brand_detail ?? {}) as BrandDetail;

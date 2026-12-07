@@ -37,7 +37,7 @@ export type BrandDetail = {
   videoStyle?: import("./videoStyle").VideoStyle;
   voice?: string; // Professional | Casual | Bold | Funny | Educational
   avoid?: string; // words/topics the AI must avoid
-  /** "Automatic AI analysis" (lib/backgroundAi): off = SOCIA's scheduled AI work for this brand waits until asked. Written by /api/brand/automatic-ai only. */
+  /** "Automatic niche research" (lib/backgroundAi): off = SOCIA's scheduled AI work for this brand waits until asked. Written by /api/brand/automatic-ai only. */
   backgroundAi?: { off?: boolean; at?: string };
   strategist?: {
     aggressiveness?: "safe" | "balanced" | "experimental";
