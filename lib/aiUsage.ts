@@ -2,6 +2,8 @@ import { after } from "next/server";
 import { trackEvent } from "./events";
 import { addSpend, claudeMicros, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
 import { addJobSpend, currentJob } from "./jobBudget";
+import { usageEntry } from "./costLedger/core";
+import { recordCost } from "./costLedger/store";
 
 // What each AI call actually cost, from the response's own usage numbers, so
 // plan allowances can be set from real data instead of estimates. One
@@ -40,7 +42,16 @@ export function usageProps(feature: AiFeature, res: unknown): Record<string, unk
 
 function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0): void {
   // Inside an automatic job the cost also counts toward the jobs' daily ceiling (lib/jobBudget.ts).
-  if (currentJob()) void addJobSpend(micros);
+  const job = currentJob();
+  if (job) void addJobSpend(micros);
+  // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
+  // Measurement only: the ledger stops nothing and never fails the request.
+  const entry = usageEntry(ownerId, props, micros, job);
+  try {
+    after(() => recordCost(entry));
+  } catch {
+    void recordCost(entry);
+  }
   if (!ownerId) return;
   // The cost also goes into the owner's month (lib/aiSpend.ts), which every
   // later AI action checks against the plan's ceiling.

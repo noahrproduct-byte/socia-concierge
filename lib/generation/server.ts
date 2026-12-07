@@ -11,6 +11,9 @@ import { spendCredits, refundCredits } from "@/lib/credits/ledger";
 import { generationProvider } from "./higgsfield";
 import { GenerationError, type GenerationOutput, type GenerationStatus } from "./provider";
 import { copyUrlToBucket, extOf, mediaPath, removePaths, signedUrl } from "@/lib/aiStudio/media";
+import { generationEntry } from "@/lib/costLedger/core";
+import { recordCost } from "@/lib/costLedger/store";
+import { STORYBOARD_IDEA_ID } from "@/lib/storyboardDraw";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -239,6 +242,9 @@ export async function finishGenerationJob(svc: Supa, job: GenerationJobRow, outp
   }
   const now = new Date().toISOString();
   const { data } = await svc.from("generation_jobs").update({ status: "done", credits_charged: job.credits_reserved, finished_at: now, updated_at: now, error: rows.length ? null : "The provider returned nothing for this request." }).eq("id", job.id).select(JOB_COLS).single();
+  // What it cost SOCIA, at the provider's quote (lib/costLedger; keyed by the job, so a second finish
+  // from the webhook and the poller records once). Ledger only: it does not count toward ai_spend.
+  await recordCost(generationEntry(job, { storyboard: (job.idea as { id?: unknown } | null)?.id === STORYBOARD_IDEA_ID }), svc);
   return (data as GenerationJobRow) ?? { ...job, status: "done" };
 }
 

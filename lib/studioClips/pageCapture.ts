@@ -7,6 +7,9 @@
 // parameter (https, a plain public host name, no credentials, no port).
 import { bareDomain } from "./brandLogo";
 import { PAGE_ART_MAX_CHARS } from "./sceneArt";
+import { microlinkEntry } from "@/lib/costLedger/core";
+import { recordCost } from "@/lib/costLedger/store";
+import { currentJob } from "@/lib/jobBudget";
 
 const TIMEOUT_MS = 14_000;
 const SERVICE = "https://api.microlink.io/";
@@ -21,8 +24,11 @@ export function publicPage(v: unknown): { url: string; host: string } | null {
   return { url: `https://${u.hostname.toLowerCase()}${u.pathname}`, host };
 }
 
-/** The page as a JPEG data URL, or null when it could not be photographed in time, or is too large to keep. */
-export async function pageCapture(address: string): Promise<{ src: string; host: string } | null> {
+/**
+ * The page as a JPEG data URL, or null when it could not be photographed in time, or is too large to keep.
+ * Each request the service answers goes into the cost ledger for `ownerId` (lib/costLedger), as an estimate.
+ */
+export async function pageCapture(address: string, ownerId: string | null = null): Promise<{ src: string; host: string } | null> {
   const page = publicPage(address);
   if (!page) return null;
   const q = new URLSearchParams({ url: page.url, screenshot: "true", meta: "false", embed: "screenshot.url", "screenshot.type": "jpeg", "viewport.width": "720", "viewport.height": "860", "viewport.deviceScaleFactor": "1" });
@@ -31,6 +37,7 @@ export async function pageCapture(address: string): Promise<{ src: string; host:
   try {
     const key = process.env.MICROLINK_API_KEY;
     const res = await fetch(`${SERVICE}?${q.toString()}`, { signal: ctl.signal, redirect: "follow", headers: key ? { "x-api-key": key } : undefined });
+    await recordCost(microlinkEntry(ownerId, Boolean(key), currentJob()));
     if (!res.ok || !/^image\//.test(res.headers.get("content-type") ?? "")) return null;
     let buf: Buffer = Buffer.from(await res.arrayBuffer());
     if (buf.length > 6_000_000) return null;

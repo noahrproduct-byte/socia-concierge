@@ -149,7 +149,7 @@ export async function picturesFor(said: SaidWord[], prompt: string, ownerId: str
   const found = await Promise.all(domains.map((d) => brandLogo(d)));
   const logos = Object.fromEntries(domains.flatMap((d, i) => (found[i] ? [[d, found[i] as string]] : [])));
   const urls = [...new Set(((data as { scenes?: { art?: { kind?: string; url?: unknown }[] }[] } | null)?.scenes ?? []).flatMap((s) => (Array.isArray(s?.art) ? s.art : [])).filter((a) => a?.kind === "page").map((a) => publicPage(a.url)?.url).filter((u): u is string => Boolean(u)))].slice(0, 2);
-  const shots = await Promise.all(urls.map((u) => pageCapture(u)));
+  const shots = await Promise.all(urls.map((u) => pageCapture(u, ownerId)));
   const pages = Object.fromEntries(urls.flatMap((u, i) => (shots[i] ? [[u, shots[i] as { src: string; host: string }]] : [])));
   return [...picturesFrom(data, said, logos, pages), ...effectsFrom(data, said)];
 }
