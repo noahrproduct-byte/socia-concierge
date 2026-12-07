@@ -3,6 +3,7 @@
 // videos suit it? One model call; the answer is checked (lib/animated/fitCore.ts)
 // and saved on the brand (brand_detail.animated.fit). Server only.
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { brandWorkspace, type Ctx } from "@/lib/context";
 import { getIgSnapshot } from "@/lib/instagramSync";
@@ -46,12 +47,12 @@ export async function scanAnimatedFit(ctx: Ctx): Promise<AnimatedFit> {
   // A yes or no from stored evidence is an easier task, on the fast model (lib/anthropic.ts).
   const model = modelFor("animated_fit");
   const res = await anthropic.messages.create({
-    model, max_tokens: 2000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, "medium") },
+    model, max_tokens: TASKS.animated_fit.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.animated_fit.effort) },
     messages: [{ role: "user", content: `# Evidence\n${evidence}\n\nDo animated text videos suit this account?` }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, "animated_fit", res);
+  recordAiUsage(ctx.ownerId, "animated_fit", res, { task: "animated_fit" });
   const block = res.content.find((b: { type: string }) => b.type === "text");
   const text = block && "text" in block ? (block as { text: string }).text : "";
   let raw: unknown = null;

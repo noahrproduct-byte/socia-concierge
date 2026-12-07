@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { LIMITS, clipList, clip } from "@/lib/inputLimits";
-import { anthropic, MODEL, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/profile";
@@ -144,14 +145,15 @@ Rules:
   const withImage: Block[] = post.thumb ? [{ type: "image", source: { type: "url", url: post.thumb } }, { type: "text", text }] : [{ type: "text", text }];
 
   const call = async (content: Block[]) => {
+    const model = modelFor("niche_analyze");
     const params = {
-      model: MODEL, max_tokens: 1200, system,
-      output_config: { format: { type: "json_schema", schema }, ...effortFor(MODEL) },
+      model, max_tokens: TASKS.niche_analyze.maxTokens, system,
+      output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS.niche_analyze.effort) },
       messages: [{ role: "user", content }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "niche_analyze", res);
+    recordAiUsage(ctx.ownerId, "niche_analyze", res, { task: "niche_analyze" });
     const block = res.content.find((b) => b.type === "text");
     return block && "text" in block ? (JSON.parse(block.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as PostAnalysis) : null;
   };

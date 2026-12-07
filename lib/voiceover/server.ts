@@ -4,6 +4,7 @@
 // clips, and the whole saved on the cut. Server only.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage, recordVoice } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import { scopeToWorkspace } from "@/lib/workspaces";
@@ -53,10 +54,10 @@ export async function writeScript(edl: Edl, acct: AccountContext, ownerId: strin
   const shots = timeline(edl).segments.map((s, i) => `Shot ${i + 1}, ${s.startSec.toFixed(1)}s to ${(s.startSec + s.durationFrames / 30).toFixed(1)}s${s.purpose ? ` (${s.purpose})` : ""}: ${s.note || "no note"}`);
   const onScreen = edl.text.filter((t) => t.text.trim()).map((t) => `"${t.text.replace(/\n/g, " ")}" from ${t.at}s to ${t.end}s`);
   const brand = brandContext(acct.brand);
-  const model = modelFor("fast");
+  const model = modelFor("voiceover_script");
   const res = await anthropic.messages.create({
-    model, max_tokens: 900, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCRIPT_SCHEMA }, ...effortFor(model) },
+    model, max_tokens: TASKS.voiceover_script.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCRIPT_SCHEMA }, ...effortFor(model, TASKS.voiceover_script.effort) },
     messages: [{ role: "user", content: `The video runs ${total.toFixed(1)} seconds.${speakEnd < total ? ` The ending card comes in at ${speakEnd.toFixed(1)}s: every line is finished by then, and the last one is a whole sentence.` : ""} Room for at most ${wordBudget(speakEnd)} words in all, at most ${MAX_LINES} lines.
 ${acct.niche ? `The account's niche: ${acct.niche}.` : ""}
 ${brand ? `Brand facts:\n${brand}` : "No brand facts are set: name no place, product or offer the shots don't show."}
@@ -70,7 +71,7 @@ ${shots.join("\n")}
 Write the lines, each with "at" in seconds on the video's timeline.` }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ownerId, "voiceover_script", res);
+  recordAiUsage(ownerId, "voiceover_script", res, { task: "voiceover_script" });
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
   let raw: unknown = null;

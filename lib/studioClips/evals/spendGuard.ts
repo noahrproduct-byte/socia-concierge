@@ -7,12 +7,12 @@
 // the network part is the runners' (scripts/evals/guarded.ts). Prices come from lib/aiSpend.ts (claudeMicros, SOCIA's own list-price table), which a
 // person must check against the provider's current price page before a run: the table can be out of date.
 
-import { claudeMicros } from "@/lib/aiSpend";
+import { claudeMicros, listPrice } from "@/lib/aiSpend";
 
 export const DEFAULT_BUDGET_USD = 10;
 
 /** Where the per-token price comes from, said with every estimate. */
-export const PRICE_SOURCE = "lib/aiSpend.ts TOKEN_PRICES, through claudeMicros (SOCIA's own list-price table)";
+export const PRICE_SOURCE = "lib/aiSpend.ts TOKEN_PRICES, through listPrice (SOCIA's own list-price table, the one claudeMicros uses)";
 export const PRICE_WARNING = "Check the provider's current price page for this model before the run: this table is SOCIA's copy and can be out of date.";
 
 /** Characters per token: 4 is the low estimate for English, 3 the high, 2 what the guard assumes (never too few). */
@@ -24,14 +24,17 @@ export const CHARS_PER_TOKEN = { low: 4, high: 3, guard: 2 } as const;
  */
 export const ANSWER_TOKENS_LOW = 6000;
 
-export type Price = { model: string; inputPerM: number; outputPerM: number; source: string };
+/** Prices per million tokens; `long` is the card a request pays once its prompt passes `fromTokens` (Haiku 5.5). */
+export type Price = { model: string; inputPerM: number; outputPerM: number; long?: { inputPerM: number; outputPerM: number; fromTokens: number }; source: string };
 
 /** USD per million tokens in and out for a model, from SOCIA's table (an unknown model is priced as the dearest). */
 export function priceOf(model: string): Price {
+  const card = listPrice(model);
   return {
     model,
-    inputPerM: claudeMicros(model, { input_tokens: 1_000_000 }) / 1_000_000,
-    outputPerM: claudeMicros(model, { output_tokens: 1_000_000 }) / 1_000_000,
+    inputPerM: card.input,
+    outputPerM: card.output,
+    ...(card.long ? { long: { inputPerM: card.long.input, outputPerM: card.long.output, fromTokens: card.long.fromTokens } } : {}),
     source: PRICE_SOURCE,
   };
 }
@@ -59,8 +62,14 @@ export function sizeOf(params: Params): RequestSize {
 
 const usd = (inTok: number, outTok: number, p: Price) => (inTok * p.inputPerM + outTok * p.outputPerM) / 1_000_000;
 
-/** The most one request can cost: input at the guard's 2 characters a token, the whole answer allowance. No retry. */
-export const worstCaseUsd = (s: RequestSize, p: Price): number => usd(Math.ceil(s.chars / CHARS_PER_TOKEN.guard), s.maxTokens, p);
+/**
+ * The most one request can cost: input at the guard's 2 characters a token, the whole answer allowance. No retry.
+ * A model with a long-prompt card is priced on it only when that estimated prompt passes its line.
+ */
+export const worstCaseUsd = (s: RequestSize, p: Price): number => {
+  const inTok = Math.ceil(s.chars / CHARS_PER_TOKEN.guard);
+  return usd(inTok, s.maxTokens, p.long && inTok > p.long.fromTokens ? { ...p, ...p.long } : p);
+};
 
 export type Estimate = {
   calls: number; chars: number;

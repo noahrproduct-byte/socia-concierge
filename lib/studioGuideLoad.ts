@@ -10,7 +10,8 @@ import { getProfile } from "./profile";
 import { brandContext } from "./prompt";
 import { mainGoalLabel as labelFor } from "./growth";
 import { readFormatsDoc } from "./nicheFormatsLoad";
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import type { Deliverable } from "./schema";
 import { GUIDE_SYSTEM, conceptFromFormat, conceptFromPlanItem, conceptPrompt, guideSchema, normalizeGuide, type ProductionGuide, type StudioConcept } from "./studioGuide";
@@ -54,12 +55,13 @@ export async function formatConcept(ctx: Ctx, name: string): Promise<StudioConce
 export async function writeGuide(ctx: Ctx, concept: StudioConcept, now = new Date()): Promise<ProductionGuide> {
   const profile = await getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null);
   const brand = brandContext(profile?.brand_detail) || "(no brand settings or Growth Profile yet: keep production simple, one person and a phone)";
+  const model = modelFor("content_guide");
   const res = (await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 4000, system: GUIDE_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: guideSchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.content_guide.maxTokens, system: GUIDE_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: guideSchema }, ...effortFor(model, TASKS.content_guide.effort) },
     messages: [{ role: "user", content: `# The account${profile?.niche ? ` (${profile.niche})` : ""}\n${brand}\n\n# The concept\n${conceptPrompt(concept)}\n\nWrite the production guide.` }],
   } as never)) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ctx.ownerId, "content_guide", res);
+  recordAiUsage(ctx.ownerId, "content_guide", res, { task: "content_guide" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   return normalizeGuide(JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as Record<string, unknown>, now);
 }

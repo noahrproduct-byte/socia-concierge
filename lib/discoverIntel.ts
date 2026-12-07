@@ -20,7 +20,8 @@ import { updateWorkspace } from "@/lib/workspaces";
 import { ownAccounts } from "@/lib/ownAccounts";
 import { isOwnAccount } from "@/lib/ownAccounts";
 import { aiBudgetDenied } from "@/lib/aiSpend";
-import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { fitOf, sameStyle, styleKey, type StyleMemory } from "@/lib/discoverStyle";
 import { chooseTopUp, openAutoSlots, topUpReason, type TopUpCandidate } from "@/lib/competitorTopUp";
@@ -119,14 +120,16 @@ async function saveNiche(ctx: Ctx, change: (store: TrendNicheStore | null) => Tr
   else await ctx.client.from("profiles").upsert({ user_id: ctx.ownerId, brand_detail: next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
 }
 
-async function jsonCall(ctx: Ctx, kind: "trend_niche" | "trend_terms", system: string, schema: unknown, content: string, maxTokens: number): Promise<unknown> {
+async function jsonCall(ctx: Ctx, kind: "trend_niche" | "trend_terms", system: string, schema: unknown, content: string): Promise<unknown> {
+  // The usage row's feature and the registry task have the same name here.
+  const model = modelFor(kind);
   const res = await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: maxTokens, system,
-    output_config: { format: { type: "json_schema", schema }, ...effortFor(FAST_MODEL, "low") },
+    model, max_tokens: TASKS[kind].maxTokens, system,
+    output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS[kind].effort) },
     messages: [{ role: "user", content }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, kind, res);
+  recordAiUsage(ctx.ownerId, kind, res, { task: kind });
   const r = res as { content: { type: string; text?: string }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
   console.log(`[discover/${kind}] in=${r.usage?.input_tokens ?? 0} out=${r.usage?.output_tokens ?? 0} stop=${r.stop_reason ?? ""}`);
   if (r.stop_reason === "max_tokens") return null;
@@ -153,7 +156,7 @@ export async function judgeTrending(ctx: Ctx, nicheHandles: Set<string>, now: Da
     let n = trendNicheOf(detail, profile?.niche ?? null, profile?.brand_name ?? null, nicheHandles);
     if (!n.business.length) return 0;
     if (termsDue(n.store, n.profile, now)) {
-      const terms = termsFrom(await jsonCall(ctx, "trend_terms", TERMS_SYSTEM, TERMS_SCHEMA, `# The business\n${n.business.join("\n")}`, 600));
+      const terms = termsFrom(await jsonCall(ctx, "trend_terms", TERMS_SYSTEM, TERMS_SCHEMA, `# The business\n${n.business.join("\n")}`));
       if (terms.length) {
         await saveNiche(ctx, (s) => withTerms(s, n.profile, terms, now));
         n = { ...n, store: withTerms(n.store, n.profile, terms, now), terms };
@@ -162,7 +165,7 @@ export async function judgeTrending(ctx: Ctx, nicheHandles: Set<string>, now: Da
     const pool = await recentPool(now);
     const reels = toJudge(trendingFor(pool.reels, { mine }), pool.obs, n, now);
     if (!reels.length) return 0;
-    const add = judgmentsFrom(await jsonCall(ctx, "trend_niche", NICHE_SYSTEM, NICHE_SCHEMA, nicheInput(n.business, reels, nicheHandles), 7000), reels, now);
+    const add = judgmentsFrom(await jsonCall(ctx, "trend_niche", NICHE_SYSTEM, NICHE_SCHEMA, nicheInput(n.business, reels, nicheHandles)), reels, now);
     const count = Object.keys(add).length;
     if (!count) return 0;
     await saveNiche(ctx, (s) => withJudgments(s, n.profile, add));

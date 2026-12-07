@@ -12,7 +12,8 @@ import { isOwnAccount, ownAccounts } from "./ownAccounts";
 import { videoDurations, youtubeVideoId, ytConfigured } from "./youtube";
 import { getProfile } from "./profile";
 import { growthLines } from "./growth";
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { buildFormats, examplesFrom, formatsKey, type FormatExample, type FormatsDoc, type RawFormat } from "./nicheFormats";
 import { nicheVetted } from "./discovery";
@@ -94,12 +95,13 @@ export async function buildFormatsDoc(ctx: Ctx, examples: FormatExample[], runAt
     ...growthLines(profile?.brand_detail?.growth),
   ].join("\n");
   const list = examples.map((e) => `[${e.id}] ${e.platform === "youtube" ? "YouTube" : "Instagram"}, ${e.account}: ${e.title.replace(/\s+/g, " ")}`).join("\n");
+  const model = modelFor("niche_formats");
   const res = await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 4000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: formatsSchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.niche_formats.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: formatsSchema }, ...effortFor(model, TASKS.niche_formats.effort) },
     messages: [{ role: "user", content: `# The person\n${who}\n\n# Posts in their niche\n${list}\n\nGroup these into repeatable formats.` }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ctx.ownerId, "niche_formats", res);
+  recordAiUsage(ctx.ownerId, "niche_formats", res, { task: "niche_formats" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   const parsed = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as { formats?: RawFormat[] };
   const { formats, unassigned } = buildFormats(parsed.formats ?? [], examples);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { anthropic, FAST_MODEL, effortFor, aiFailure, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, aiFailure, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy, brandWorkspace } from "@/lib/context";
@@ -47,14 +48,15 @@ export async function POST(req: Request) {
       brand ? `# Brand notes\n${brand}` : null,
       body?.hasReference === true ? "# Reference video\nA video to copy is attached. The writer follows its structure, pace and text style, so don't describe a different structure." : null,
     ].filter(Boolean).join("\n\n");
+    const model = modelFor("animated_improve");
     const params = {
-      model: FAST_MODEL, max_tokens: 1200, system: SYSTEM,
-      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(FAST_MODEL, "medium") },
+      model, max_tokens: TASKS.animated_improve.maxTokens, system: SYSTEM,
+      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.animated_improve.effort) },
       messages: [{ role: "user", content: text }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "brief_enhance", res);
+    recordAiUsage(ctx.ownerId, "brief_enhance", res, { task: "animated_improve" });
     const block = res.content.find((c) => c.type === "text");
     const out = block && block.type === "text" ? (JSON.parse(block.text) as { prompt?: unknown }) : null;
     const improved = typeof out?.prompt === "string" ? out.prompt.trim().slice(0, PROMPT_MAX) : "";

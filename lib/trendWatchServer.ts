@@ -11,7 +11,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brandWorkspace, type Ctx } from "@/lib/context";
 import { createServiceClient } from "@/lib/supabase/service";
 import { rateHit } from "@/lib/oauth/runtime";
-import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { aiBudgetDenied, claudeMicros } from "@/lib/aiSpend";
 import { canUseFeature, getEntitlements } from "@/lib/entitlements";
@@ -227,22 +228,23 @@ async function watchOne(svc: Svc, ownerId: string, r: FeedReel, key: string, pri
     if (!frames.length) return await fail("Video frames couldn't be read.");
     const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
     const text = watchInput(frames.map((f) => f.at), await knownFormats(svc, now));
+    const model = modelFor("trend_watch");
     const res = await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 900, system: WATCH_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: WATCH_SCHEMA }, ...effortFor(FAST_MODEL, "low") },
+      model, max_tokens: TASKS.trend_watch.maxTokens, system: WATCH_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: WATCH_SCHEMA }, ...effortFor(model, TASKS.trend_watch.effort) },
       messages: [{ role: "user", content: [...images, { type: "text", text }] }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(ownerId, "trend_watch", res);
+    recordAiUsage(ownerId, "trend_watch", res, { task: "trend_watch" });
     const m = res as { model?: string; usage?: Parameters<typeof claudeMicros>[1]; stop_reason?: string; content: { type: string; text?: string }[] };
-    const cost = claudeMicros(m.model ?? FAST_MODEL, m.usage);
-    if (m.stop_reason === "max_tokens") return await fail("The answer was cut off.", cost, m.model ?? FAST_MODEL);
+    const cost = claudeMicros(m.model ?? model, m.usage);
+    if (m.stop_reason === "max_tokens") return await fail("The answer was cut off.", cost, m.model ?? model);
     let parsed: unknown = null;
     try { parsed = JSON.parse((m.content.find((b) => b.type === "text")?.text ?? "").trim()); } catch { parsed = null; }
     const w = sanitizeWatch(parsed);
-    if (!w) return await fail("The answer couldn't be read.", cost, m.model ?? FAST_MODEL);
+    if (!w) return await fail("The answer couldn't be read.", cost, m.model ?? model);
     const { error } = await svc.from("reel_watches").update({
-      status: "ok", observations: w, format: formatKey(w.format), model: m.model ?? FAST_MODEL, cost_micros: prior + cost, error: null, watched_at: new Date().toISOString(),
+      status: "ok", observations: w, format: formatKey(w.format), model: m.model ?? model, cost_micros: prior + cost, error: null, watched_at: new Date().toISOString(),
     }).eq("reel_key", key);
     return !error;
   } catch (e) {

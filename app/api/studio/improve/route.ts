@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { humanText } from "@/lib/studioClips/overlay";
 import { LIMITS, clip, clipList } from "@/lib/inputLimits";
 import { anthropic, modelFor, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/profile";
@@ -77,14 +78,14 @@ export async function POST(req: Request) {
     // Options for a hook, caption or CTA: an easier task, on the fast model (lib/anthropic.ts).
     const model = modelFor("improve");
     const params = {
-      model, max_tokens: 2500,
+      model, max_tokens: TASKS.improve.maxTokens,
       system: `You are SOCIA's content editor. Options only, in the account's voice, specific to this content. Never predict performance, never mention algorithms as rules, never invent facts about the business. Plain text, no markdown, no surrounding quotes.`,
-      output_config: { format: { type: "json_schema", schema }, ...effortFor(model) },
+      output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS.improve.effort) },
       messages: [{ role: "user", content: `${promptCtx}\n\n# Task\n${TASK[task]}` }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "studio_improve", res);
+    recordAiUsage(ctx.ownerId, "studio_improve", res, { task: "improve" });
     if (res.stop_reason === "refusal") {
       await u.release();
       return NextResponse.json({ error: "SOCIA declined this one. Try rephrasing." }, { status: 422 });
