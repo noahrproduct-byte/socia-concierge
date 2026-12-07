@@ -388,6 +388,14 @@ export default function PrivacyPage() {
           post them again or use them in a new video. Audio from a video you
           analyze or caption is deleted as soon as the transcript is back.
         </li>
+        <li>
+          The written description SOCIA makes of a reference video (its
+          structure, pace and on-screen text), for 30 days, so the same video
+          is not analyzed again. For a public Instagram Reel it is kept by the
+          Reel&apos;s link and can be reused for anyone who uses that Reel; for a
+          file you upload it is kept for your account only. The video itself is
+          never stored.
+        </li>
         <li>Media you schedule, until you delete the post.</li>
         <li>
           Contacts, until you delete them. Contacts that came from Instagram

@@ -7,7 +7,7 @@ import { requireFeature } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
 import { studioRequest, requireMutate } from "@/lib/studioClips/auth";
 import { accountContext } from "@/lib/studioClips/server";
-import { breakDownReference } from "@/lib/studioClips/analysis";
+import { breakDownOnce } from "@/lib/studioClips/referenceStore";
 import { cleanBreakdown, referenceStyle, sanitizeReference, shotStats } from "@/lib/studioClips/reference";
 import { directionFromReference } from "@/lib/studioClips/referenceSource";
 import { readPresets } from "@/lib/studioClips/styleStore";
@@ -20,8 +20,10 @@ export const maxDuration = 300;
 //   POST { reference } -> { name, style, direction, notes }
 // The video arrives as what the browser measured (lib/studioClips/reference.ts); it is broken down the same way
 // a reference for one cut is. What comes back is what SOCIA saw, in words, with the caption look and the
-// direction the measurements support. Nothing is saved here: the person reads the sheet and approves it
-// (POST /api/studio/style { action: "sheet" }). Not counted as a video; an hourly limit covers the call.
+// direction the measurements support. No style is saved here: the person reads the sheet and approves it
+// (POST /api/studio/style { action: "sheet" }). The breakdown itself is kept for 30 days by the video's identity,
+// so the same video isn't paid for again (lib/studioClips/referenceStore.ts). Not counted as a video; an hourly
+// limit covers the call.
 export async function POST(req: Request) {
   const crossSite = refuseCrossSite(req);
   if (crossSite) return crossSite;
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
   if (limited) return limited;
   try {
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    const { raw } = await breakDownReference(reference, acct);
+    const { raw } = await breakDownOnce(reference, acct);
     const b = cleanBreakdown(raw, reference.durationSec);
     if (!b) return NextResponse.json({ error: "SOCIA couldn't break that video down. Try a clearer or shorter one." }, { status: 422 });
     const stats = shotStats(reference);

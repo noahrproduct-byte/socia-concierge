@@ -29,9 +29,13 @@ export type ReferenceInput = {
   words: ReferenceWord[] | null;
   /** what the browser measured about its sound */
   audio: { hasAudio: boolean; level: string; audibleRatio: number | null } | null;
+  /** The Instagram short code when the video is a public Reel (from Discover or a pasted link): its breakdown is kept for everyone by it (./referenceStore.ts). */
+  code?: string | null;
+  /** The file's content fingerprint (lib/studioClips/ingest.ts fingerprintFile): its breakdown is kept for this owner by it. */
+  fingerprint?: string | null;
 };
 
-const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+const num =(v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
 /** A reference from the browser, bounded; null when it isn't one. */
 export function sanitizeReference(v: unknown): ReferenceInput | null {
@@ -64,6 +68,8 @@ export function sanitizeReference(v: unknown): ReferenceInput | null {
     width: num(o.width, 1, 10000), height: num(o.height, 1, 10000),
     cuts, frames, words: words && words.length ? words : null,
     audio: a && typeof a === "object" ? { hasAudio: Boolean(a.hasAudio), level: typeof a.level === "string" ? a.level.slice(0, 12) : "unknown", audibleRatio: num(a.audibleRatio, 0, 1) } : null,
+    code: typeof o.code === "string" && /^[A-Za-z0-9_-]{5,40}$/.test(o.code) ? o.code : null,
+    fingerprint: typeof o.fingerprint === "string" && /^[a-f0-9]{16,128}$/.test(o.fingerprint) ? o.fingerprint : null,
   };
 }
 

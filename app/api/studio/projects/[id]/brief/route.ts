@@ -8,7 +8,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, projectMi
 import { accountContext, buildFromBrief, getProjectRow, listBriefBuilds, guideOnly, wholeFromBrief } from "@/lib/studioClips/server";
 import { wholeAsk } from "@/lib/studioClips/briefIntent";
 import { sanitizeVoiceAsk } from "@/lib/studioClips/types";
-import { breakDownReference } from "@/lib/studioClips/analysis";
+import { breakDownOnce } from "@/lib/studioClips/referenceStore";
 import { cleanBreakdown, cleanPrompt, referenceBrief, sanitizeReference, shotStats, PROMPT_MAX } from "@/lib/studioClips/reference";
 import { joinText } from "@/lib/studioClips/briefParts";
 import { edlStyleFromVideoStyle, sheetFromVideoStyle, styleLines, styleName, templateById } from "@/lib/studioClips/styleTemplates";
@@ -29,7 +29,9 @@ export const maxDuration = 300;
 //        pacing and text style. The reference arrives as what the browser
 //        measured (length, cut times, a few frames, timed speech); the video
 //        itself never reaches SOCIA and nothing of it is stored except the
-//        written breakdown on the cut. `kind` (optional): the kind of video the
+//        written breakdown, on the cut and, for 30 days, by the Reel's short
+//        code or the file's fingerprint so the same video isn't paid for again
+//        (lib/studioClips/referenceStore.ts). `kind` (optional): the kind of video the
 //        person chose, honoured only as said where it is read below.
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -97,7 +99,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
     let ref: { name: string; breakdown: NonNullable<ReturnType<typeof cleanBreakdown>>; brief: string } | null = null;
     if (reference) {
-      const { raw } = await breakDownReference(reference, acct);
+      const { raw } = await breakDownOnce(reference, acct);
       const breakdown = cleanBreakdown(raw, reference.durationSec);
       if (!breakdown) {
         await release?.();

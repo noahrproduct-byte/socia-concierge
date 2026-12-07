@@ -120,15 +120,8 @@ type Content = ({ type: "text"; text: string } | { type: "image"; source: { type
 
 // ------------------------------------------------------ reference video ----
 
-/**
- * A reference video broken down from what the browser measured: its frames,
- * its cut times and its speech with times. Structure and style only; the
- * breakdown describes what is seen and heard, it never guesses results.
- */
-export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
-  const stats = shotStats(ref);
-  const speech = timedSpeech(ref.words);
-  const system = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
+/** The breakdown's instructions. Kept whole here: a change to them is a new version of a kept breakdown (lib/studioClips/referenceStore.ts). */
+export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
 - summary: one sentence on what the video is and how it's built.
 - hook: what happens in the first 2 seconds and why it holds attention.
 - pace: how often it cuts and how that changes (use the measured cut times).
@@ -139,6 +132,16 @@ export async function breakDownReference(ref: ReferenceInput, acct: AccountConte
 - transitions: how the shots join, from the frames around the measured cuts: hard cuts, dissolves, a white flash, a warm light-leak wash, slides ("hard cuts; one warm light leak at 12 s").
 - textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.
 - layout: "grid" when the frame is split into several tiles that each show their own moving clip at the same time (a 2x2, 3x3 or similar wall of clips), with cols and rows counted from the frames and sec the seconds of the video the grid is on screen; otherwise "single" with cols 1, rows 1 and sec 0. A picture-in-picture or a single split screen of the same person is "single".`;
+
+/**
+ * A reference video broken down from what the browser measured: its frames,
+ * its cut times and its speech with times. Structure and style only; the
+ * breakdown describes what is seen and heard, it never guesses results.
+ */
+export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
+  const stats = shotStats(ref);
+  const speech = timedSpeech(ref.words);
+  const system = REFERENCE_SYSTEM;
   const content: Content = [
     { type: "text", text: `${accountText(acct)}
 
