@@ -4,7 +4,7 @@ import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
 import { STYLE_CATEGORIES, styleSpec, type StyleCategory } from "@/lib/editingKnowledge/style";
 import { addPreference, addRange, customizeOver, decidePattern, keepMine, adoptDiscovered } from "@/lib/editingDna/decisions";
-import { KIND_BRAND_ONLY, KINDS_OFF, kindsOn } from "@/lib/editingDna/kindsFlag";
+import { KIND_BRAND_ONLY, KINDS_OFF, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { preferenceViewFor } from "@/lib/editingDna/preferenceViewLoad";
 import { storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
@@ -31,7 +31,7 @@ export const maxDuration = 30;
 //                                        refused unless the brand's rows name
 //                                        that kind now. Only while
 //                                        EDITING_DNA_KINDS is on
-//                                        (lib/editingDna/kindsFlag.ts);
+//                                        (lib/editingKnowledge/kindsFlag.ts);
 //                                        otherwise, and while the database
 //                                        refuses a kind entry, a fixed
 //                                        sentence and nothing is changed

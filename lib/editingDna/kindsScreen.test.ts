@@ -8,7 +8,7 @@ import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { typographyFrom } from "@/lib/videoObservations/typography";
 import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith } from "./answers";
-import { KINDS_OFF, KIND_BRAND_ONLY, cutsNameKinds, kindsOn } from "./kindsFlag";
+import { KINDS_OFF, KIND_BRAND_ONLY, cutsNameKinds, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { levelScope, preferenceView, profileView } from "./profileView";
 import { SEEN_KIND_NOTES, seenByKind } from "./seenKindFindings";
 import { KIND_READ, LEVEL_LABELS, SAYS, findingLevel, pathLevel } from "./supportLevel";
@@ -54,7 +54,7 @@ describe("the level of an answer for one kind of video (./supportLevel.ts)", () 
     for (const holder of HOLDERS) for (const path of PATHS) {
       expect(pathLevel(path, holder, "kind_unread")).toEqual({ path, level: "saved", label: LEVEL_LABELS.saved, says: SAYS.savedKind });
     }
-    expect(SAYS.savedKind).toBe("No cut names a kind of video today, so this does not change your videos. It is kept in your editing style.");
+    expect(SAYS.savedKind).toBe("No cut names a kind of video today, so no cut reads this and it does not change your videos. It is kept in your editing style.");
   });
 
   it("with cuts naming a kind: the brand-wide level and the kind sentence, but the length is guidance at most, and what was seen is always saved", () => {
@@ -86,7 +86,7 @@ describe("the level of an answer for one kind of video (./supportLevel.ts)", () 
 
   it("a kind's finding says its if for this kind of video, and what is said once saved names it", () => {
     const unread = findingLevel("pacing.cutsPerMin", false, undefined, undefined, "kind_unread");
-    expect(unread.says).toBe("If you say this is your style for this kind of video: no cut names a kind of video today, so this does not change your videos. It is kept in your editing style.");
+    expect(unread.says).toBe("If you say this is your style for this kind of video: no cut names a kind of video today, so no cut reads this and it does not change your videos. It is kept in your editing style.");
     expect(unread.onConfirm.notConfirmed).toBe(`Saved as your style for this kind of video. It is in your preferences now. ${SAYS.savedKind}`);
     const read = findingLevel("pacing.rhythm", false, undefined, undefined, "kind_read");
     expect(read.says).toMatch(/^If you say this is your style for this kind of video, once your editing style is confirmed: /);
@@ -96,9 +96,9 @@ describe("the level of an answer for one kind of video (./supportLevel.ts)", () 
   });
 });
 
-describe("the setting, read at the moment of use (./kindsFlag.ts)", () => {
+describe("the setting, read at the moment of use (lib/editingKnowledge/kindsFlag.ts)", () => {
   it("on only for exactly 1; cuts name a kind only where a place passes one and the setting is on", () => {
-    expect(["1", " 1 ", "0", "", "true", "yes", undefined].map((v) => kindsOn(v))).toEqual([true, true, false, false, false, false, false]);
+    expect(["1", " 1 ", "0", "", "true", "yes", undefined].map((v) => kindsOn(v))).toEqual([true, false, false, false, false, false, false]);
     // No place passes a kind yet (step 3 flips CUTS_NAME_KINDS.brief), so no setting makes cuts name one.
     expect([cutsNameKinds("1"), cutsNameKinds(undefined)]).toEqual([false, false]);
   });
@@ -164,7 +164,7 @@ describe("a brand's kinds on the screen (./profileView.ts)", () => {
     const gone = kindPref("test tours", {});
     const v = profileView(profile(), rows, [range, gone], [], [], null, false, { kindAnswers: false });
     const [a, b] = [v.preferences.find((p) => p.id === range.id)!, v.preferences.find((p) => p.id === gone.id)!];
-    expect([a.kind, b.kind]).toEqual([{ key: "test recipes", name: "TEST Recipes", known: true, read: false }, { key: "test tours", name: "test tours", known: false, read: false }]);
+    expect([a.kind, b.kind]).toEqual([{ key: "test recipes", name: "TEST Recipes", known: true }, { key: "test tours", name: "test tours", known: false }]);
     expect(scopeWords(a)).toBe('Only for your videos of the kind "TEST Recipes".');
     expect(scopeWords(b)).toBe(`Only for your videos of the kind "test tours". ${KIND_GONE}`);
     expect(KIND_GONE).toBe("No video in this profile has that kind now. It is kept until you remove it.");
@@ -174,7 +174,7 @@ describe("a brand's kinds on the screen (./profileView.ts)", () => {
     expect(a.level).toMatchObject({ level: "saved", says: SAYS.savedKind });
     expect(a.effect).toBeNull();
     // A route's answer (no rows read) names it by its key and does not say whether a video has it.
-    expect(preferenceView(range).kind).toEqual({ key: "test recipes", name: "test recipes", known: null, read: false });
+    expect(preferenceView(range).kind).toEqual({ key: "test recipes", name: "test recipes", known: null });
     // A rejection for a kind is never said to be avoided "in case" (that is a fixed format's).
     const no = kindPref("test recipes", { kind: "rejected", source: DECISION_SOURCE.rejected });
     expect(scopeWords(profileView(profile(), rows, [no]).preferences[0])).toBe('Only for your videos of the kind "TEST Recipes".');

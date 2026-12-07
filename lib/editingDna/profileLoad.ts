@@ -18,7 +18,7 @@
 
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
 import { listPreferences } from "@/lib/editingKnowledge/store";
-import { cutsNameKinds, kindsOn } from "./kindsFlag";
+import { cutsNameKinds, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { profileView, type ProfileView } from "./profileView";
 import { savedCaptionsFor, showsCaptionsSeen } from "./savedStyleLoad";
 import { seenFor } from "./seenFindingsLoad";
@@ -45,6 +45,6 @@ export async function loadProfileView(store: BrandCtx, what: string): Promise<Pr
     console.error(`[editing-dna] ${what} not loaded: saved video settings:`, saved.error);
     return { ok: false, reason: "not_loaded" };
   }
-  // Both settings are read now, at the moment of use (./kindsFlag.ts).
+  // Both settings are read now, at the moment of use (lib/editingKnowledge/kindsFlag.ts).
   return { ok: true, view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, seen?.all ?? null, saved.data, { seenKinds: seen?.kinds ?? [], kindAnswers: kindsOn(), cutsNameKinds: cutsNameKinds() }) };
 }

@@ -1,13 +1,17 @@
 // A brand's own kind of video as a scope on a preference (kindScope.ts), and the schema that lets a preference hold
 // one (types.ts preferenceInput, preferencePatch). Pure. Every preference is synthetic ("TEST").
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kindKey as kindKeyFromDna, kindName as kindNameFromDna } from "@/lib/editingDna/kindPatterns";
 import {
   CUTS_NAME_KINDS, KIND_KEY_MAX, KIND_PREFIX, hasKindScope, isKindKey, kindKey, kindName, kindOfScope, kindScope, scopedKind, splitScope,
 } from "./kindScope";
 import { FORMATS } from "./style";
 import { preferenceInput, preferencePatch } from "./types";
+
+// A kind entry can be written only while this is on (kindScope.ts kindsOn); it is set nowhere outside tests.
+beforeEach(() => { vi.stubEnv("EDITING_DNA_KINDS", "1"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const base = { category: "pacing", name: "TEST pacing", value: { pacing: { rhythm: "slow" } }, kind: "explicit", confidence: "confirmed", source: "TEST", isSynthetic: true } as const;
 const ok = (formats: unknown) => preferenceInput.safeParse({ ...base, formats }).success;

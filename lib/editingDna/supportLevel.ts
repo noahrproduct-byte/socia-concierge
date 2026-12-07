@@ -34,7 +34,7 @@
 // A preference for one of the brand's own kinds of video (slice "kinds", lib/editingKnowledge/kindScope.ts) has a
 // level of its own, from what retrieval does with a kind-scoped preference (retrieve.ts, inventory D66: used only on a
 // cut whose request names that exact kind, and otherwise left out with nothing added, no "avoid" for a rejection
-// either), and from whether any cut names a kind at all (`cutsNameKinds`, lib/editingDna/kindsFlag.ts; handed in,
+// either), and from whether any cut names a kind at all (`cutsNameKinds`, lib/editingKnowledge/kindsFlag.ts; handed in,
 // never guessed):
 //   kind_unread  no cut names a kind: saved, for every holder, a "no" included, with SAYS.savedKind.
 //   kind_read    cuts made from a brief can name one: the level the same preference has for the whole brand, said
@@ -118,8 +118,8 @@ export const SAYS = {
   savedRejected: "SOCIA's editor cannot do this, so saying no to it does not change your videos today. It is kept in your editing style.",
   savedNoted: "This is SOCIA's own note, not confirmed by you. SOCIA's editor cannot do this yet, so it does not change your videos today.",
   savedScoped: "No cut reads this today, so it does not change your videos. It is kept in your editing style.",
-  /** A preference for one kind of video, of any standing, while no cut names a kind of video (scope "kind_unread"). */
-  savedKind: "No cut names a kind of video today, so this does not change your videos. It is kept in your editing style.",
+  /** For one of the brand's own kinds of video: no cut names a kind, and retrieval leaves it out whole, a "no" included. */
+  savedKind: "No cut names a kind of video today, so no cut reads this and it does not change your videos. It is kept in your editing style.",
   /** What was seen, for one kind of video, while cuts can name a kind (scope "kind_read"): nothing of it reaches a cut. */
   savedKindSeen: "What was seen is not used for one kind of video: SOCIA's editor sets nothing from it and the editing model is not given it, so this does not change your videos today. It is kept in your editing style.",
 } as const;

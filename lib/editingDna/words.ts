@@ -1,12 +1,13 @@
 // Words for what the profile view holds as codes (./profileView.ts): why the
 // sample took a video, how sure a pattern is, a pattern's short name, and a
 // stored style value. Pure, and safe to import in the browser: it imports
-// types and two label lists, nothing that reads a database.
+// types, two label lists and one pure helper, nothing that reads a database.
 //
 // Nothing here judges or adds. A value is said as it is stored. Where there is
 // no plain word for a field, the field's own name is shown in words (camel
 // case split), never left out and never guessed at.
 
+import { hasKindScope } from "@/lib/editingKnowledge/kindScope";
 import { CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { PatternConfidence } from "./patterns";
@@ -317,7 +318,24 @@ export const ownAgreesWords = (own: { name: string }): string => `Your own prefe
 // preference. Use discovered style. Customize. ... Require explicit approval before replacing a customer-confirmed
 // preference."
 
-type Own = { name: string; standing: "stated" | "rejected"; outside: boolean; /** What it says about other things than this finding's. */ rest?: string[]; /** "only on TikTok", or "". */ scope?: string };
+// --- Whether any cut reads a preference today ----------------------------------------------------------------------
+// One predicate decides whether a line may say a preference is "in use", is "read" or "changes the next cut": the
+// view's `read` (./profileView.ts readByCut, from what retrieval does with its scope). Where it is false (a
+// preference for some content formats or platforms that is not a rejection, or one for a kind of video while no cut
+// names a kind, a "no" included) a line says only what happens to it in the editing style. Where it is true for one
+// kind of video (cuts name kinds), the line says it is read on that kind's videos only. Absent `read` is true (the
+// whole brand), as every line said before.
+
+/** What a line needs to know about a preference's reading by a cut: whether any cut reads it, and for which kind. */
+type Reading = { read?: boolean; kind?: { name: string } | null };
+const unread = (p: Reading): boolean => p.read === false;
+/** "this brand's videos", or for a kind's preference a cut reads, "this brand's videos of the kind "X"". */
+const videosOf = (p: Reading): string => (p.kind && !unread(p) ? `this brand's videos of the kind "${p.kind.name}"` : "this brand's videos");
+
+/** "this brand", or for a kind's preference a cut reads, "this brand's videos of the kind "X"". */
+const cutFor = (p: Reading): string => (p.kind && !unread(p) ? videosOf(p) : "this brand");
+
+type Own = Reading & { name: string; standing: "stated" | "rejected"; outside: boolean; /** What it says about other things than this finding's. */ rest?: string[]; /** "only on TikTok", or "". */ scope?: string };
 /** The three choices, by the names Noah gave them. */
 export const CONFLICT_CHOICES = { keep: "Keep my preference", use: "Use discovered style", customize: "Customize" } as const;
 /** Whether a finding is one the three choices are offered for: saying it is the customer's style is refused for a preference of their own. */
@@ -357,9 +375,13 @@ function replacedWords(own: Own, by: string, confirmed: boolean): string {
   const rest = own.rest?.length ? ` It also says other things, and they go with it: ${own.rest.join("; ")}.` : "";
   const scope = own.scope ? ` Yours is ${own.scope}; what takes its place is for every video of this brand.` : "";
   if (!own.outside) return `"${own.name}" is removed from your editing style and ${by} in its place. Its history is kept.${rest}${scope}`;
+  // No cut reads theirs: nothing about it is "in use"; only what happens to it in the editing style is said.
+  if (unread(own)) return (confirmed
+    ? `From the next cut on, ${by}. "${own.name}" is set aside, not deleted; no cut reads it.`
+    : `Once you confirm your editing style, ${by}, and "${own.name}" is set aside, not deleted. No cut reads "${own.name}" today.`) + rest + scope;
   return (confirmed
     ? `From the next cut on, ${by} in place of "${own.name}", which is set aside, not deleted.`
-    : `"${own.name}" stays in use on this brand's videos until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`) + rest + scope;
+    : `"${own.name}" stays in use on ${videosOf(own)} until you confirm your editing style. From then on ${by} in its place. It is set aside, not deleted.`) + rest + scope;
 }
 /** Asked before "Use discovered style": the approval names the preference that is replaced. */
 export const adoptDiscoveredAsk = (own: Own, confirmed: boolean): Ask => ({
@@ -378,6 +400,8 @@ export function conflictSaved(what: "keep" | "use" | "customize", own: Own, conf
   if (what === "keep") return "Kept. Your preference stays as it is, and nothing else changed.";
   const mine = what === "use" ? "What SOCIA found" : "Your numbers";
   if (!own.outside) return confirmed ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, and "${own.name}" was removed.` : `Saved. "${own.name}" was removed. ${mine} ${what === "use" ? "is" : "are"} used once you confirm your editing style.`;
+  const are = what === "use" ? "is" : "are";
+  if (unread(own)) return confirmed ? `Saved. ${mine} ${are} used from the next cut on, and "${own.name}" is set aside.` : `Saved. ${mine} ${are} used once you confirm your editing style, and "${own.name}" is set aside then.`;
   return confirmed
     ? `Saved. ${mine} ${what === "use" ? "is" : "are"} used from the next cut on, in place of "${own.name}".`
     : `Saved. "${own.name}" stays in use until you confirm your editing style; ${mine.charAt(0).toLowerCase() + mine.slice(1)} then ${what === "use" ? "takes" : "take"} its place.`;
@@ -385,7 +409,7 @@ export function conflictSaved(what: "keep" | "use" | "customize", own: Own, conf
 
 // --- Staging: what a preference's row says and offers (./staging.ts) ---------------------------------------------
 
-type Staged = { name: string; madeHere: boolean; standing: string; stage: "used" | "held" | "leaving" | "set_aside" | null; setAside: { reason: "removed" | "replaced"; by: string | null } | null; replaces: string | null; range: unknown };
+type Staged = Reading & { name: string; madeHere: boolean; standing: string; stage: "used" | "held" | "leaving" | "set_aside" | null; setAside: { reason: "removed" | "replaced"; by: string | null } | null; replaces: string | null; range: unknown };
 /** A preference a cut reads today whatever is done on the screen: not made on the screen, and not one project's. */
 const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere && p.standing !== "this_project_only";
 
@@ -393,7 +417,7 @@ const live = (p: Pick<Staged, "madeHere" | "standing">): boolean => !p.madeHere 
  * How a preference stands, in one sentence; "" where it is simply in use. A changed copy keeps the name of what it
  * was changed from, so where the two names are the same they are told apart in words, not by a name said twice.
  */
-export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces"> & { standing?: string; level?: { level: string; mixed: boolean } | null; levels?: readonly { path: string }[]; /** For one kind of video: `read` false while no cut names a kind. */ kind?: { read: boolean } | null }): string {
+export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "replaces" | "read" | "kind"> & { standing?: string; level?: { level: string; mixed: boolean } | null; levels?: readonly { path: string }[] }): string {
   // One made on this page that SOCIA's editor cannot use in any part is not waiting for a confirmation to be used:
   // confirming changes nothing for it, and its level's own sentence says it does not change a video today. Saying
   // "not used until you confirm" above that would promise a use that does not come. That holds for something the
@@ -402,15 +426,22 @@ export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "repl
   // told to avoid it, so that one keeps the line.
   const wholeSaved = p.level?.level === "saved" && !p.level.mixed;
   const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
-  // Nor for a preference for one kind of video while no cut names a kind: confirming changes nothing for it, a "no" included.
-  const unread = Boolean(p.kind && !p.kind.read);
-  if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || unread || (p.standing !== undefined && p.standing !== "rejected"))) return "";
+  if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || (p.standing !== undefined && p.standing !== "rejected"))) return "";
   const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
   const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
+  // A preference no cut reads, a "no" included: nothing is said to be used, before or after a confirmation; only what
+  // happens to it in the editing style.
+  if (unread(p)) {
+    const before = p.replaces === p.name ? "the version before it" : `"${p.replaces}"`;
+    if (p.stage === "leaving") return p.setAside?.reason === "replaced" ? `When you confirm your editing style, ${by} takes its place in your editing style. No cut reads this one.` : "Set to be taken out of your editing style when you confirm it. No cut reads it.";
+    if (p.stage === "set_aside") return p.setAside?.reason === "replaced" ? `Set aside: ${by} is kept in its place.` : "Set aside: it is no longer part of your editing style.";
+    if (p.stage === "held") return p.replaces ? `When you confirm your editing style, it takes the place of ${before} in your editing style.` : "";
+    return p.replaces ? `Kept in place of ${before}.` : "";
+  }
   if (p.stage === "leaving") {
     return p.setAside?.reason === "replaced"
-      ? `Still used on this brand's videos today. When you confirm your editing style, ${by} is used in its place.`
-      : "Still used on this brand's videos today. It stops being used when you confirm your editing style.";
+      ? `Still used on ${videosOf(p)} today. When you confirm your editing style, ${by} is used in its place.`
+      : `Still used on ${videosOf(p)} today. It stops being used when you confirm your editing style.`;
   }
   if (p.stage === "set_aside") return p.setAside?.reason === "replaced" ? `No longer used: ${by} is used in its place.` : "No longer used.";
   if (p.stage === "held") return p.replaces ? `Not used until you confirm your editing style. It then takes the place of ${earlier}.` : "Not used until you confirm your editing style.";
@@ -430,7 +461,8 @@ export function rowActions(p: Staged, confirmed: boolean): { remove: boolean; ba
   if (p.standing === "this_project_only") return none;
   // "Now" is the customer's word about their own preference: something SOCIA noticed is only ever set aside.
   if (p.setAside) return p.setAside.reason === "replaced" ? none : { ...none, back: confirmed ? "Use it again" : "Keep it", removeNow: !confirmed && own };
-  return { ...none, remove: true, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed };
+  // "Save and use now" only for one a cut reads: for any other, nothing would be used.
+  return { ...none, remove: true, changeNumbers: Boolean(p.range), changeNow: Boolean(p.range) && live(p) && own && !confirmed && !unread(p) };
 }
 
 /**
@@ -442,34 +474,52 @@ export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: s
 export type Ask = { title: string; body: string; label: string; danger: boolean };
 const KEPT = "Its history is kept.";
 /** What is asked before a preference is taken out with the row's Remove. */
-export function removeAsk(p: Staged & { levels?: readonly { path: string; level?: string }[]; kind?: { read: boolean } | null }, confirmed: boolean): Ask {
+export function removeAsk(p: Staged & { levels?: readonly { path: string; level?: string }[] }, confirmed: boolean): Ask {
   const title = `Remove "${p.name}"?`;
   // An answer about what was seen that the editor can use in no part (its whole level is "saved") was never read
   // for a cut, so removing it is not said to stop that. One a cut acts on in part (the captions) is said like any other.
-  // The same for a preference for one kind of video while no cut names a kind: no cut read it.
-  const onlySeen = (Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path) && (l.level ?? "saved") === "saved")) || Boolean(p.kind && !p.kind.read);
+  // The same for any preference no cut reads (unread): it is not said to stop being read or used.
+  const onlySeen = (Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path) && (l.level ?? "saved") === "saved")) || unread(p);
+  if (live(p) && unread(p)) {
+    const own = p.standing === "stated" || p.standing === "rejected";
+    const unless = "unless you have made another preference about the same thing by then.";
+    return confirmed
+      ? { title, body: `It is taken out of your editing style. No cut reads it, so no video changes. ${own ? `You can use it again later, ${unless}` : "You can use it again at any time."}`, label: "Remove", danger: true }
+      : { title, body: `It is set to be taken out of your editing style when you confirm it. No cut reads it, so no video changes. ${own ? `You can keep it after all, ${unless}` : "You can keep it after all at any time."}`, label: "Remove", danger: true };
+  }
   if (live(p)) {
     // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
     // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
     const own = p.standing === "stated" || p.standing === "rejected";
     const unless = "unless you have made another preference about the same thing by then.";
     return confirmed
-      ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand. ${own ? `You can use it again later, ${unless}` : "You can use it again at any time."}`, label: "Remove", danger: true }
-      : { title, body: `It stays in use on this brand's videos until you confirm your editing style, and stops being used then. ${own ? `You can keep it after all, ${unless}` : "You can keep it after all at any time."}`, label: "Remove", danger: true };
+      ? { title, body: `It is no longer read when SOCIA makes a new cut for ${cutFor(p)}. ${own ? `You can use it again later, ${unless}` : "You can use it again at any time."}`, label: "Remove", danger: true }
+      : { title, body: `It stays in use on ${videosOf(p)} until you confirm your editing style, and stops being used then. ${own ? `You can keep it after all, ${unless}` : "You can keep it after all at any time."}`, label: "Remove", danger: true };
   }
   const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
   const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";
   return confirmed && !onlySeen
-    ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand.${back} ${KEPT}`, label: "Remove", danger: true }
+    ? { title, body: `It is no longer read when SOCIA makes a new cut for ${cutFor(p)}.${back} ${KEPT}`, label: "Remove", danger: true }
     : { title, body: `It is taken out of your editing style.${back} ${KEPT}`, label: "Remove", danger: true };
 }
 /** Said before something is done to a preference the customer already had, now, with the profile not confirmed (Noah, 2026-12-05: "clearly communicate that this changes their current editing behavior"). */
 export const CHANGES_NOW = "This changes how SOCIA edits this brand's videos from the next cut on, before you have confirmed your editing style.";
-export const removeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Remove "${p.name}" now?`, body: `${CHANGES_NOW} ${KEPT}`, label: "Remove now", danger: true });
-export const changeNowAsk = (p: Pick<Staged, "name">): Ask => ({ title: `Change "${p.name}" now?`, body: `${CHANGES_NOW} Cuts already made stay as they are.`, label: "Save and use now", danger: false });
+/** The same for one a cut reads only on its kind's videos (cuts name kinds). */
+const changesNow = (p: Reading): string => (p.kind && !unread(p) ? `This changes how SOCIA edits ${videosOf(p)} from the next cut on, before you have confirmed your editing style.` : CHANGES_NOW);
+/** Said in their place for a preference no cut reads: the change is to the editing style only. */
+export const CHANGES_NO_CUT = "No cut reads this, so no video changes. It changes your editing style now, before you have confirmed it.";
+export const removeNowAsk = (p: Pick<Staged, "name" | "read" | "kind">): Ask => ({ title: `Remove "${p.name}" now?`, body: `${unread(p) ? CHANGES_NO_CUT : changesNow(p)} ${KEPT}`, label: "Remove now", danger: true });
+export const changeNowAsk = (p: Pick<Staged, "name" | "read" | "kind">): Ask => ({ title: `Change "${p.name}" now?`, body: unread(p) ? CHANGES_NO_CUT : `${changesNow(p)} Cuts already made stay as they are.`, label: unread(p) ? "Save now" : "Save and use now", danger: false });
 
 /** What is said once a change on a row has been saved and read back. */
 export function savedWords(what: "remove" | "range" | "back", p: Staged, confirmed: boolean, now = false): string {
+  // A preference no cut reads: what happens to it in the editing style, and nothing about use.
+  if (unread(p)) {
+    if (what === "back") return "Kept. It is part of your editing style again.";
+    const stagedOff = live(p) && !now;
+    if (what === "remove") return !stagedOff ? "Removed." : confirmed ? "Taken out of your editing style." : "Set to be taken out of your editing style when you confirm it.";
+    return !stagedOff ? "Saved." : confirmed ? "Saved as a new preference, in place of the old one." : "Saved as a new preference. It takes the place of the old one in your editing style when you confirm it.";
+  }
   if (what === "back") return confirmed ? "It is used again from the next cut on." : "Kept. It stays in use as before.";
   const staged = live(p) && !now;
   if (what === "remove") {
@@ -608,7 +658,9 @@ const kindShown = (key: string, names?: ReadonlyMap<string, string>): string => 
 export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }, kindNames?: ReadonlyMap<string, string>): string {
   const own = (p.formats ?? []).map(kindEntry).filter((k): k is string => k !== null);
   const fixed = (p.formats ?? []).filter((f) => kindEntry(f) === null && !f.startsWith("kind:"));
-  const kinds = own.length ? own.map((k) => `only for your videos of the kind "${kindShown(k, kindNames)}"`).join(" and ")
+  // Without the profile's names a kind is not named by its stored key: "only for one kind of video".
+  const kinds = own.length ? own.map((k) => (kindNames ? `only for your videos of the kind "${kindShown(k, kindNames)}"` : "only for one kind of video")).join(" and ")
+    : hasKindScope(p.formats ?? []) ? "only for one kind of video"
     : fixed.length ? `only for these kinds of video: ${fixed.map((x) => split(x)).join(", ")}` : "";
   const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
   return [kinds, where].filter(Boolean).join(" and ");
@@ -627,12 +679,11 @@ export const KIND_GONE = "No video in this profile has that kind now. It is kept
  * PreferenceView.kind); `known` false where no video has it now, null where that was not looked at.
  */
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string; kind?: { key: string; name: string; known: boolean | null } | null }): string {
-  const key = (p.formats ?? []).map(kindEntry).find((k): k is string => k !== null) ?? null;
-  const own = p.kind ?? (key ? { key, name: key, known: null } : null);
-  if (own) {
-    const where = p.platforms?.length ? ` Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
-    return `Only for your videos of the kind "${own.name}".${where}${own.known === false ? ` ${KIND_GONE}` : ""}`;
-  }
+  const where0 = p.platforms?.length ? ` Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
+  // In the profile, by the kind's shown name (what a cut does with it is the level's own sentence).
+  if (p.kind) return `Only for your videos of the kind "${p.kind.name}".${where0}${p.kind.known === false ? ` ${KIND_GONE}` : ""}`;
+  // Without the profile (no name to hand): never the stored key, and that no cut reads it, a "no" included.
+  if (hasKindScope(p.formats ?? [])) return `Only for one kind of video.${where0} ${KIND_UNREAD}`;
   const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
@@ -679,6 +730,9 @@ export function kindAnswerSaved(answer: "confirm" | "reject", level: { level: st
   if (!level) return `${lead} What SOCIA's editor does with it is said on it under Your preferences.`;
   return `${lead} ${levelSays(level, { notUsedYet: !confirmed })}`;
 }
+
+/** Said of a preference for one of the brand's own kinds of video, whatever its standing, where its row is worded without the profile (no kind's name to hand) and no cut names a kind. */
+export const KIND_UNREAD = "No cut names a kind of video today, so no cut reads this and it does not change your videos.";
 
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 

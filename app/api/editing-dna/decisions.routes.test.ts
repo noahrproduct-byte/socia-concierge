@@ -409,7 +409,7 @@ describe("what a person is told when something cannot be done", () => {
   });
 });
 
-const { KINDS_OFF, KIND_BRAND_ONLY } = await import("@/lib/editingDna/kindsFlag");
+const { KINDS_OFF, KIND_BRAND_ONLY } = await import("@/lib/editingKnowledge/kindsFlag");
 describe("answers for one kind of video (slice \"kinds\")", () => {
   const kindBodies = [
     { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" }, { reject: "pacing.cutsPerMin", kind: "TEST Recipes" },
@@ -418,7 +418,7 @@ describe("answers for one kind of video (slice \"kinds\")", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it("with EDITING_DNA_KINDS not exactly 1, read at the moment of use, no body that names a kind is honoured: the fixed sentence, and nothing is read or changed", async () => {
-    for (const value of [undefined, "", "0", "true", "yes", "11"]) {
+    for (const value of [undefined, "", "0", "true", "yes", "11", " 1 "]) {
       if (value === undefined) vi.stubEnv("EDITING_DNA_KINDS", undefined as unknown as string); else vi.stubEnv("EDITING_DNA_KINDS", value);
       for (const body of kindBodies) {
         const res = await decide.POST(req("POST", body));
@@ -429,7 +429,7 @@ describe("answers for one kind of video (slice \"kinds\")", () => {
   });
 
   it("switched on: the kind is handed on as sent, the server works out everything else; the brand is the one the server resolved", async () => {
-    vi.stubEnv("EDITING_DNA_KINDS", " 1 ");
+    vi.stubEnv("EDITING_DNA_KINDS", "1");
     await decide.POST(req("POST", { confirm: "pacing.cutsPerMin", kind: "TEST Recipes" }));
     await decide.POST(req("POST", { reject: "pacing.opening", kind: "TEST Recipes" }));
     await decide.POST(req("POST", { confirm: "captions.seen", kind: "test recipes", parts: ["weight", "font.category"] }));

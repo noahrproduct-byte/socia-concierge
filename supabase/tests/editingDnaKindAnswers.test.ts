@@ -18,7 +18,7 @@ import { listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { DECISION_NOTES, DECISION_SOURCE, KIND_EVIDENCE_SOURCE, SEEN_EVIDENCE_SOURCE, changeRange, decidePattern } from "@/lib/editingDna/decisions";
 import { patternsByKind } from "@/lib/editingDna/kindPatterns";
-import { KINDS_OFF } from "@/lib/editingDna/kindsFlag";
+import { KINDS_OFF } from "@/lib/editingKnowledge/kindsFlag";
 import { measurementsFrom } from "@/lib/editingDna/measure";
 import { profileView } from "@/lib/editingDna/profileView";
 import { seenChoice } from "@/lib/editingDna/seenFindings";
@@ -156,7 +156,7 @@ describe("answering for one kind of video, after the file has run", () => {
     expect(recipes.patterns.find((p) => p.path === "pacing.durationSec")!.answer?.standing).toBe("stated");
     expect(v.patterns.all.find((p) => p.path === "pacing.durationSec")!.answer?.preferenceId).toBe(brandWide.id);
     const row = v.preferences.find((p) => p.id === first.id)!;
-    expect(row.kind).toEqual({ key: "test recipes", name: "TEST Recipes", known: true, read: false });
+    expect(row.kind).toEqual({ key: "test recipes", name: "TEST Recipes", known: true });
   });
 
   it("a kind the rows do not name is never made: refused, and nothing is written", async () => {

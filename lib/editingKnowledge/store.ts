@@ -25,6 +25,8 @@
 // Every write is validated with the zod schemas in ./types before it is sent;
 // the database checks the same rules again.
 
+import { hasKindScope } from "./kindScope";
+import { KINDS_NOT_ON, kindsOn } from "./kindsFlag";
 import {
   metadataOnlyIssues, preferenceInput, preferencePatch, referenceInput, techniqueInput,
   type ChangeKind, type HistoryEntry, type Preference, type PreferenceInput, type PreferencePatch, type ReferenceInput,
@@ -150,6 +152,8 @@ export async function createPreference(ctx: BrandCtx, input: PreferenceInput, re
   if (!b) return fail("no_brand", "No brand is active, so there is nowhere to keep this preference.");
   const parsed = preferenceInput.safeParse(input);
   if (!parsed.success) return fail("invalid", zodMessage(parsed.error));
+  // A preference for one of the brand's own kinds of video is not written while that is switched off (./kindsFlag.ts).
+  if (hasKindScope(parsed.data.formats) && !kindsOn()) return fail("invalid", KINDS_NOT_ON);
   const { data, error } = await ctx.client.from("editing_preferences")
     .insert({ ...preferenceRow(parsed.data), user_id: b.owner, workspace_id: b.ws, change_reason: reason ?? null, change_by: actor(ctx) })
     .select(PREF_COLS).single();
@@ -191,6 +195,9 @@ export async function updatePreference(
 ): Promise<StoreResult<Preference>> {
   const p = preferencePatch.safeParse(patch);
   if (!p.success) return fail("invalid", zodMessage(p.error));
+  // Nor is an existing preference given a kind scope while that is off. (One that already has one can still have its
+  // name or value changed, and be removed: the patch names no formats then.)
+  if (hasKindScope(p.data.formats) && !kindsOn()) return fail("invalid", KINDS_NOT_ON);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;
   const now = cur.data;

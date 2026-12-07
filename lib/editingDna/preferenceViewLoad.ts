@@ -13,14 +13,14 @@
 // every change and does not depend on this.
 //
 // A preference for one kind of video is said at the level a cut gives it now
-// (./kindsFlag.ts cutsNameKinds, read here at the moment of use). Its kind is
+// (lib/editingKnowledge/kindsFlag.ts cutsNameKinds, read here at the moment of use). Its kind is
 // named by its key here, with whether a video has it not looked at: the
 // screen's notice uses the level only, and the row is read from the profile.
 
 import { leaves } from "@/lib/editingKnowledge/conflicts";
 import { listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { cutsNameKinds, kindsOn } from "./kindsFlag";
+import { cutsNameKinds, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { preferenceView, type PreferenceView } from "./profileView";
 import { savedCaptionsFor } from "./savedStyleLoad";
 import { marksInForce } from "./staging";

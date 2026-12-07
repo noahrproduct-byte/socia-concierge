@@ -11,7 +11,7 @@
 //   - Only a pattern with a usual value can be answered: where the brand's
 //     videos do not agree there is nothing to confirm or reject.
 //   - The brand as a whole, or one of the brand's own kinds of video (slice
-//     "kinds"; only while EDITING_DNA_KINDS is on, ./kindsFlag.ts). An answer
+//     "kinds"; only while EDITING_DNA_KINDS is on, lib/editingKnowledge/kindsFlag.ts). An answer
 //     for a kind is an ordinary preference whose `formats` hold that kind's
 //     entry (lib/editingKnowledge/kindScope.ts), made only for a kind the
 //     brand's rows name at that moment, from that kind's own finding, with the
@@ -39,7 +39,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
 import { patternsByKind, whoseWord } from "./kindPatterns";
-import { KINDS_OFF, kindsOn } from "./kindsFlag";
+import { KINDS_OFF, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { patternsOf } from "./patterns";
 import { isSeenPath, seenChoice, type SeenFinding } from "./seenFindings";
 import { brandSeenByKind, brandSeenFindings } from "./seenFindingsLoad";
@@ -426,7 +426,7 @@ async function changePreferenceHeld(ctx: BrandCtx, id: string, patch: { name?: s
   if (!stand.ok) return stand;
   const mark = stand.data.inForce.find((m) => m.preferenceId === id);
   if (mark) return fail("invalid", mark.reason === "replaced" ? STAGING_NOTES.replaced(stand.data.all.find((p) => p.id === mark.replacedBy)?.name ?? "") : STAGING_NOTES.leaving);
-  // A preference for one kind of video keeps its numbers while answers for a kind are not switched on (./kindsFlag.ts).
+  // A preference for one kind of video keeps its numbers while answers for a kind are not switched on (lib/editingKnowledge/kindsFlag.ts).
   if (patch.value !== undefined && hasKindScope(cur.data.formats) && !kindsOn()) return fail("invalid", KINDS_OFF);
   const kind = cur.data.kind === "rejected" ? ("rejected" as const) : ("explicit" as const);
   const value = patch.value ?? cur.data.value;
@@ -722,7 +722,7 @@ async function oneAtATime<T>(ctx: BrandCtx, decide: () => Promise<StoreResult<T>
  * What else an answer can say. `parts`: for a finding from what a look saw, and "confirm" only, which of its kept
  * parts are the customer's style, by their property keys (./seenFindings.ts seenChoice). Absent: all of them.
  * `kind`: the answer is for that one of the brand's own kinds of video, named as the request named it (the key is
- * worked out here); only while EDITING_DNA_KINDS is on (./kindsFlag.ts), and only for a kind the rows name now.
+ * worked out here); only while EDITING_DNA_KINDS is on (lib/editingKnowledge/kindsFlag.ts), and only for a kind the rows name now.
  */
 export type DecideOpts = { parts?: readonly string[]; kind?: string };
 /** The customer confirms or rejects what SOCIA found for one style path (decidePatternHeld). */

@@ -1059,10 +1059,13 @@ for one of the brand's own kinds of video. Such a preference is an ordinary `edi
 A cut reads it only when its request names that exact key, and otherwise is exactly what it would be without it
 (inventory D66 in `README.md`, where the rule is written once). The kind's name is never given to the editing model.
 
-No cut names a kind yet (`CUTS_NAME_KINDS.brief` is false; `CutKnowledgeArgs.kind` is passed by no caller). The
-database refuses every kind entry until the owner runs `supabase/editing-dna-kinds.sql`, after
-`editing-knowledge.sql`; it replaces one check, touches no row, and has not been run on any database a customer
-uses.
+No cut names a kind yet (`CUTS_NAME_KINDS.brief` is false; `CutKnowledgeArgs.kind` is passed by no caller).
+Writing a kind entry is closed three ways: no route takes `formats`, and the only writer (an answer for a kind,
+below) is behind the setting; the store refuses to write a kind entry unless `EDITING_DNA_KINDS` is exactly `1`
+(`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, read at the moment of use, set nowhere); and the database refuses
+every kind entry until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql` (it replaces
+one check and touches no row). The switch is set only once the screen words a kind row truly in every place it
+can appear (below, "Lines about whether a cut reads a preference").
 
 ### Findings by kind, and answering for one kind (step 2; answers behind a setting that is off)
 
@@ -1095,8 +1098,9 @@ rule compares with the whole brand). Everything is shown whether or not answers 
 nothing by kind is offered, and a kind's "Why SOCIA says this" says that a kind's finding reaches no cut and
 cannot be answered yet.
 
-**The setting** `EDITING_DNA_KINDS` (`lib/editingDna/kindsFlag.ts`), read at the moment of use: "1" is on,
-anything else off. Off, no request that names a kind is honoured: the preferences route answers "Answers for one
+**The setting** `EDITING_DNA_KINDS` (`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, server only), read at the moment
+of use: exactly "1" is on, anything else off. The routes and loaders read it and hand a boolean to the view; nothing
+the screen imports reads it. Off, no request that names a kind is honoured: the preferences route answers "Answers for one
 kind of video are not switched on yet. Nothing was changed." and nothing is read, locked or written; the numbers
 of an existing kind answer are not changed either. The same sentence is said where the database refuses the row
 because `supabase/editing-dna-kinds.sql` has not been run.
@@ -1136,6 +1140,17 @@ and an unknown one, under both values (`lib/editingDna/kindScreenVsCut.test.ts`)
 A preference row for a kind says `Only for your videos of the kind "X".`, and where no video has that kind any
 more: "No video in this profile has that kind now. It is kept until you remove it." No staging line promises a use
 on confirmation while no cut names a kind.
+
+**Lines about whether a cut reads a preference.** One predicate, `profileView.ts` `readByCut` (the view's `read`),
+decides whether a line on a preference may say it is "in use", "read" or "changes the next cut": a preference for
+the whole brand, yes; one for some content formats or platforms, only a rejection (told to avoid "in case"); one
+for a kind of video, only while cuts name a kind, and then on that kind's cuts only; a malformed kind entry, never.
+Where it is false, the staging lines (`stageWords`), the remove dialog (`removeAsk`), what is said after a change
+(`savedWords`), the "now" dialogs (which then say no video changes, and offer "Save now", not "Save and use now")
+and what is said of replacing a preference in the way (`adoptDiscoveredAsk`, `customizeAsk`, `conflictSaved`) say
+only what happens to it in the editing style. This also corrects those lines for a fixed-format or platform-scoped
+preference that is not a rejection, which no cut reads either. Where a kind row is read, the lines name its kind
+("this brand's videos of the kind "X""). Held by `lib/editingDna/unreadRows.test.ts` against what retrieval does.
 
 Not done here: a cut that names a kind (the brief's "Kind of video" chooser, step 3, which also flips
 `CUTS_NAME_KINDS.brief`); a "no" to some parts of a kind's finding; a three-way choice for a kind. Not seen in a

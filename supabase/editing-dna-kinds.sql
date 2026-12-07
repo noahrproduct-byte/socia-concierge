@@ -33,8 +33,7 @@
 -- Run AFTER editing-knowledge.sql. Only the owner runs it: Dashboard -> SQL
 -- Editor -> New query -> paste -> Run. Safe to re-run: it drops the check and
 -- adds it again, in one transaction (the table is locked for the moment the
--- existing rows are checked). This file has not been run on any database a
--- customer uses.
+-- existing rows are checked).
 
 begin;
 
