@@ -3,22 +3,30 @@
 // capability named is in the capability map, and the generated SQL is exactly
 // what the seed produces (drift test).
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { techniqueInput } from "../types";
-import { isCapabilityId } from "../capabilities";
+import { isCapabilityId, canExecute } from "../capabilities";
 import { SEED_TECHNIQUES } from "./techniques";
+import { HELD_BACK } from "./heldBack";
 import { seedRow, seedSql } from "./sql";
 
 const all = SEED_TECHNIQUES.map((s) => s.technique);
 const ids = new Set(all.map((t) => t.id));
 const NOAH = "Noah, product decision 2026-11-29";
+const held = HELD_BACK.map((s) => s.technique);
+/** The entries describing the rules the editor applies (2026-12-07): in the seed, and held back. */
+const RULES_REVIEWED = "2026-12-07T00:00:00.000Z";
+const rules = [...all, ...held].filter((t) => t.reviewedAt === RULES_REVIEWED);
 
 describe("Library 2 seed", () => {
-  it("holds 15 to 25 techniques with unique ids and positive seed versions", () => {
-    expect(all.length).toBeGreaterThanOrEqual(15);
-    expect(all.length).toBeLessThanOrEqual(25);
+  it("holds 34 techniques with unique ids and positive seed versions: the first 25 and the 9 rules of 2026-12-07", () => {
+    expect(all.length).toBe(34);
+    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED).map((t) => t.id)).toEqual([
+      "one-take-skit", "food-reel-two-second-beat", "food-reel-text-led", "product-a-or-b", "talking-head-one-take",
+      "two-act-story", "screen-demo-zoom-fade", "demo-steps-held", "two-text-moments-at-most",
+    ]);
     expect(ids.size).toBe(all.length);
     for (const s of SEED_TECHNIQUES) expect(Number.isInteger(s.seedVersion) && s.seedVersion >= 1).toBe(true);
   });
@@ -102,7 +110,105 @@ describe("Library 2 seed", () => {
   });
 
   it("uses no em dashes", () => {
-    expect(JSON.stringify(all)).not.toContain("—");
+    expect(JSON.stringify([...all, ...held])).not.toContain("—");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sources that resolve (roadmap item 4a: every entry cites a source in the repository)
+// ---------------------------------------------------------------------------
+
+const PATH = /\b(?:lib|docs|components|app|supabase|scripts)\/[\w./-]+\.(?:ts|tsx|md|json|sql|mjs)\b/g;
+const pathsOf = (e: { source: string; ref?: string }) => Array.from(new Set(`${e.source} ${e.ref ?? ""}`.match(PATH) ?? []));
+const exists = (p: string) => existsSync(join(process.cwd(), p));
+/**
+ * Files the first 25 entries cite that are not in the repository, as their entries say (Chapter 1 is on an unmerged
+ * branch; the plans and team files were never committed). This list only shrinks: a new entry may cite none of them.
+ */
+const NOT_IN_REPO = [
+  "docs/plans/editor-control-brief.md", "docs/plans/personalized-editor/phase-02-brief.md", "docs/team/decisions.md",
+  "docs/team/projects/P23.md", "docs/video-editing/chapter-01-fundamentals/audit.md",
+  "docs/video-editing/chapter-01-fundamentals/creative.md", "docs/video-editing/chapter-01-fundamentals/rules.md",
+];
+/**
+ * Entries of the first 25 whose every source is outside the repository: five cite only Chapter 1 (PR #440, not
+ * merged) and one the Phase 2 brief's example (never committed). Found 2026-12-07; this list only shrinks (when
+ * Chapter 1 merges, the five resolve). Every entry added since cites a file in the repository.
+ */
+const NO_SOURCE_IN_REPO = ["captions-vs-onscreen-text", "change-one-element", "sentence-whole-picture-over-voice", "shot-needs-a-reason", "per-line-text-box", "product-reveal"];
+
+describe("every cited source resolves", () => {
+  const everything = [...all, ...held];
+
+  it("each file an entry cites exists, except the ones known not to be in the repository", () => {
+    const missing = new Set<string>();
+    for (const t of everything) for (const e of t.evidence) for (const p of pathsOf(e)) if (!exists(p)) missing.add(p);
+    expect(Array.from(missing).sort()).toEqual(NOT_IN_REPO);
+  });
+
+  it("each entry has a source in the repository (a file that exists) or a recorded decision of the owner's, except six of the first 25", () => {
+    const without = everything.filter((t) => !t.evidence.some((e) => e.source === NOAH || pathsOf(e).some(exists))).map((t) => t.id);
+    expect(without).toEqual(NO_SOURCE_IN_REPO);
+  });
+
+  it("the entries of 2026-12-07 cite only files in the repository, each as file:lines (RULE NAME): the lines exist and the name is in the file", () => {
+    expect(rules.length).toBe(28);
+    for (const t of rules) {
+      for (const e of t.evidence) {
+        for (const p of pathsOf(e)) expect(exists(p), `${t.id}: ${p}`).toBe(true);
+        const m = /^([\w./-]+\.(?:ts|md)):([\d,-]+) \(([^,)]+)/.exec(e.ref ?? "");
+        if (!m) { expect(e.ref, `${t.id}: a ref without lines must point at a section of a document`).toMatch(/^docs\/[\w./-]+\.md "/); continue; }
+        const [, file, lines, name] = m;
+        const text = readFileSync(join(process.cwd(), file), "utf8");
+        const count = text.split("\n").length;
+        for (const n of lines.split(/[,-]/).map(Number)) expect(n >= 1 && n <= count, `${t.id}: ${file}:${n} (the file has ${count} lines)`).toBe(true);
+        expect(text.includes(name.split(" ")[0]), `${t.id}: "${name}" is not in ${file}`).toBe(true);
+      }
+    }
+  });
+
+  it("a cited house style number is the number in the file (HOUSE_PACING), so a change there fails here", () => {
+    const house = readFileSync(join(process.cwd(), "lib/studioClips/houseStyle.ts"), "utf8");
+    for (const [genre, len] of [["one_take_skit", "[7, 12]"], ["food_reel", "[7, 14]"], ["food_reel_text_led", "[10, 32]"], ["product_ab", "[15, 22]"], ["talking_head_reel", "[40, 45]"], ["saas_demo", "[45, 125]"], ["two_act_story", "[18, 24]"], ["sports_montage", "[30, 40]"]]) {
+      expect(house).toMatch(new RegExp(`${genre}: \\{[^}]*lengthSec: \\${len.replace("]", "\\]")}`));
+    }
+    const dur = (id: string) => [...all, ...held].find((t) => t.id === id)!.style!.pacing!.durationSec;
+    expect([dur("one-take-skit"), dur("food-reel-two-second-beat"), dur("food-reel-text-led"), dur("product-a-or-b"), dur("talking-head-one-take"), dur("screen-demo-zoom-fade"), dur("two-act-story"), dur("sports-montage-build")])
+      .toEqual([{ min: 7, max: 12 }, { min: 7, max: 14 }, { min: 10, max: 32 }, { min: 15, max: 22 }, { min: 40, max: 45 }, { min: 45, max: 125 }, { min: 18, max: 24 }, { min: 30, max: 40 }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The held-back rules: as valid as the seed, and not in it
+// ---------------------------------------------------------------------------
+
+describe("seed/heldBack.ts", () => {
+  it("holds 19 entries, each valid, cited, executable, with ids the seed does not use", () => {
+    expect(held.length).toBe(19);
+    for (const t of held) {
+      const r = techniqueInput.safeParse(t);
+      expect(r.success ? "" : `${t.id}: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`).toBe("");
+      expect(ids.has(t.id), t.id).toBe(false);
+      expect(t.avoidCases.length, t.id).toBeGreaterThan(0);
+      expect(canExecute(t).missing.map((g) => g.id), t.id).toEqual([]);
+      for (const c of t.capabilities ?? []) expect(isCapabilityId(c), `${t.id}: ${c}`).toBe(true);
+    }
+    expect(new Set(held.map((t) => t.id)).size).toBe(held.length);
+  });
+
+  it("links only to entries that exist, and conflicts are mutual", () => {
+    const known = new Set([...ids, ...held.map((t) => t.id)]);
+    const both = [...all, ...held];
+    for (const t of held) {
+      for (const r of [...(t.related ?? []), ...(t.conflicts ?? [])]) expect(known.has(r), `${t.id} -> ${r}`).toBe(true);
+      for (const c of t.conflicts ?? []) expect(both.find((o) => o.id === c)!.conflicts, `${c} should list ${t.id}`).toContain(t.id);
+    }
+  });
+
+  it("is not in the generated SQL, so none of it reaches a database or a cut", () => {
+    const file = readFileSync(join(process.cwd(), "supabase", "editing-knowledge-seed.sql"), "utf8");
+    for (const t of held) expect(file, t.id).not.toContain(`'${t.id}'`);
+    for (const t of all) expect(file, t.id).toContain(`'${t.id}'`);
   });
 });
 

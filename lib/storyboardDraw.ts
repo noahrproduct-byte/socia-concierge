@@ -12,6 +12,8 @@ import type { PlanBeat } from "./schema";
 /** The image model: SOUL 2, the still-image model AI Studio already runs (Higgsfield's API has no GPT Image). */
 export const STORYBOARD_MODEL = "soul-2-standard";
 export const STORYBOARD_SHAPE = "9:16";
+/** The idea id a drawing's AI Studio job carries, so its cost is told apart from AI Studio's own (lib/costLedger). */
+export const STORYBOARD_IDEA_ID = "storyboard";
 
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isFrameJob = (v: unknown): v is string => typeof v === "string" && JOB_ID.test(v);

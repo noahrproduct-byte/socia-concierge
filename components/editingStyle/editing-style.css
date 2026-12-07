@@ -96,6 +96,12 @@
 .es-kind-more > summary { padding-block: var(--sp-2); }
 .es-kind-more[open] > summary { margin-bottom: 0; }
 .es-kind-said { max-width: 68ch; margin-bottom: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+/* A start without videos of the brand's own (ColdStart.tsx): two parts, each a heading, its lines and its controls. */
+.es-cold .es-lead { margin-bottom: var(--sp-2); }
+.es-cold-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); max-width: 68ch; padding-top: var(--sp-4); margin-top: var(--sp-4); border-top: 1px solid var(--rule); }
+.es-cold-h { margin: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); }
+.es-cold-pick { width: 100%; max-width: 420px; }
+.es-cold-saves { width: 100%; }
 .es-notes { margin: 0; padding-left: var(--sp-5); max-width: 68ch; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); display: flex; flex-direction: column; gap: var(--sp-1); }
 
 /* The videos table. */

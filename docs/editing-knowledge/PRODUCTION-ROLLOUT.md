@@ -13,7 +13,7 @@ The files, all in `supabase/`:
 | `editing-knowledge-baseline.sql` | Records the starting point: which of the pack's objects already exist, row counts, stored technique ids | One new server-only table |
 | `edit-patterns.sql` | Step 1: the pattern table (only if it was never run) | Yes |
 | `editing-knowledge.sql` | Step 2: the three libraries, the history, their rules | Yes |
-| `editing-knowledge-seed.sql` | Step 3: SOCIA's first 25 techniques | Yes |
+| `editing-knowledge-seed.sql` | Step 3: SOCIA's 34 techniques (25 until 2026-12-07) | Yes |
 | `editing-knowledge-rollout.sql` | Step 4: the account list (identical to PR #447's file) | Yes |
 | `editing-knowledge-postcheck.sql` | Checks everything landed and nothing else changed | No, read only |
 | `editing-knowledge-delete-fix.sql` | Replaces one function, so a brand or an account that has editing knowledge can be deleted. Needed once on any database where `editing-knowledge.sql` was applied before this fix was merged. Not checked by the precheck or the postcheck: its own last row reads `fixed = true` | One function replaced; no table or row touched |
@@ -112,7 +112,7 @@ Open `editing-knowledge-postcheck.sql`, paste, Run. A good result: the first row
 
 It checks every table, column, constraint, index, function, trigger and policy the four files
 create; row level security on every table and each policy's rule (owner only); who may reach each
-table and function; the brand key; the 25 seeded techniques (each once, at its seed version, one
+table and function; the brand key; the 34 seeded techniques (each once, at its seed version, one
 "create" in the history, no duplicate ids or names).
 
 How the existing rows are compared: the baseline recorded the row count of every table the pack
@@ -369,7 +369,7 @@ the niche scan and the study leave them). The pack's file order lives in that te
   then removes only `editing_knowledge_accounts` and the baseline. The postcheck alone on four
   hand-applied files has no FAIL. With only `editing-knowledge.sql` run by hand, then baseline, seed
   and step 4, an admin's edit to a seed technique and an admin's own technique: the rollback removes
-  the 25 seed techniques (counting the edited one) and their history, keeps the admin's technique
+  the 34 seed techniques (counting the edited one) and their history, keeps the admin's technique
   unchanged, returns the catalog to the hand-applied one, and applying again as the precheck says
   passes the postcheck (every technique at its seed version, one create each) with the precheck
   `fully applied`.
