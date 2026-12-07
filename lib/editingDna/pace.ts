@@ -82,24 +82,54 @@ function pictureRunsPast(m: Measurements, d: number): boolean {
   return !covers(d + 0.01 * shots, m.avgShotSec * shots);
 }
 
-/** The pace of one video from its measurements. Pure; never throws. */
-export function paceOf(m: Measurements): VideoPace {
-  const notes: string[] = [];
+/** One shot of a video: where it starts and how long it lasts, in seconds. */
+export type Shot = { start: number; sec: number };
+
+/**
+ * What a pace is worked out from: the cuts inside the video (after its first frame) and its stated length; or, where
+ * nothing about pace by part or the spread can be stated, what paceOf says instead.
+ */
+function basisOf(m: Measurements): { cuts: number[]; d: number } | { stop: VideoPace } {
   const d = m.durationSec;
   const length = typeof d === "number" && d > 0;
   if (!m.cutTimes) {
     // More cuts than a reading keeps one by one: their number is known, their times are not.
-    if (m.cuts == null) return { notes: [PACE_NOTES.noCuts] };
-    if (!length) return { notes: [PACE_NOTES.noLength] };
-    if (m.cutScanSec != null) return { notes: [PACE_NOTES.partScan] };
-    if (pictureRunsPast(m, d)) return { notes: [PACE_NOTES.pictureLonger] };
-    return { cutsPerMin: r2((m.cuts / d) * 60), notes: [PACE_NOTES.timesNotKept] };
+    if (m.cuts == null) return { stop: { notes: [PACE_NOTES.noCuts] } };
+    if (!length) return { stop: { notes: [PACE_NOTES.noLength] } };
+    if (m.cutScanSec != null) return { stop: { notes: [PACE_NOTES.partScan] } };
+    if (pictureRunsPast(m, d)) return { stop: { notes: [PACE_NOTES.pictureLonger] } };
+    return { stop: { cutsPerMin: r2((m.cuts / d) * 60), notes: [PACE_NOTES.timesNotKept] } };
   }
-  if (!length) return { notes: [PACE_NOTES.noLength] };
+  if (!length) return { stop: { notes: [PACE_NOTES.noLength] } };
   // A scan that stopped part way says nothing about the rest of the video.
-  if (m.cutScanSec != null) return { notes: [PACE_NOTES.partScan] };
-  if (pictureRunsPast(m, d)) return { notes: [PACE_NOTES.pictureLonger] };
-  const cuts = m.cutTimes.filter((t) => t > 0);
+  if (m.cutScanSec != null) return { stop: { notes: [PACE_NOTES.partScan] } };
+  if (pictureRunsPast(m, d)) return { stop: { notes: [PACE_NOTES.pictureLonger] } };
+  return { cuts: m.cutTimes.filter((t) => t > 0), d };
+}
+
+/** From cut to cut, and from the last cut to the stated length: a last cut at or after it leaves no shot after it. */
+function shotsBetween(cuts: number[], d: number): Shot[] {
+  const edges = [0, ...cuts, d];
+  return edges.slice(1).map((t, i) => ({ start: edges[i], sec: t - edges[i] })).filter((s) => s.sec > 0);
+}
+
+/**
+ * The shots of one video, in order, by the rule its spread of shot lengths is worked out by (paceOf): the same cuts,
+ * the same stated length. Null where that rule has no shots to give: the cut times were not kept, the length is not
+ * known, the scan stopped part way, or the picture runs on well past the stated length. A shot before a cut that
+ * falls a little after the stated length (within what a file ordinarily differs by) ends at that cut. Pure.
+ */
+export function shotsOf(m: Measurements): Shot[] | null {
+  const b = basisOf(m);
+  return "stop" in b ? null : shotsBetween(b.cuts, b.d);
+}
+
+/** The pace of one video from its measurements. Pure; never throws. */
+export function paceOf(m: Measurements): VideoPace {
+  const b = basisOf(m);
+  if ("stop" in b) return b.stop;
+  const { cuts, d } = b;
+  const notes: string[] = [];
   const out: VideoPace = { cutsPerMin: r2((cuts.length / d) * 60), notes };
 
   if (d >= PACE.minPartsSec) {
@@ -111,9 +141,7 @@ export function paceOf(m: Measurements): VideoPace {
     out.parts = Object.fromEntries(PACE_PARTS.map((name, i) => [name, { cuts: count[i], cutsPerMin: r2((count[i] / third) * 60) }])) as Record<PacePartName, PartPace>;
   } else notes.push(PACE_NOTES.tooShort);
 
-  // From cut to cut, and from the last cut to the stated length: a last cut at or after it leaves no shot after it.
-  const edges = [0, ...cuts, d];
-  const shots = edges.slice(1).map((t, i) => t - edges[i]).filter((s) => s > 0);
+  const shots = shotsBetween(cuts, d).map((s) => s.sec);
   if (shots.length >= PACE.minShotsForSpread) {
     const mean = shots.reduce((a, b) => a + b, 0) / shots.length;
     const sd = Math.sqrt(shots.reduce((a, s) => a + (s - mean) ** 2, 0) / shots.length);

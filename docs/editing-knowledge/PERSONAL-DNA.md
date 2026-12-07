@@ -3068,11 +3068,48 @@ makes the store and the constraint that keeps heard rows under a customer's own 
 naming AssemblyAI and Anthropic for this use; one real transcript checked against the whole-seconds rule above; and
 Noah's word.
 
+## Visual previews on My editing style (D3)
+
+The one account of the drawings beside a finding or a preference. Shaping: `lib/editingDna/previews.ts`
+(`previewsOf`, called by `profileView`; every sentence and aria-label is in `PREVIEW_SAYS` and travels inside the
+preview, so the screen writes none). Drawing: `components/editingStyle/Previews.tsx`, `CaptionFrames.tsx`,
+`captionSample.ts`, `previews.css`. No model call, no ffmpeg, no new table, no new read: everything comes from the
+rows the page already loads.
+
+- **What is drawn, and only this.** Three drawings, keyed `pattern:<path>`, `shots:<path>`, `seen:<path>`,
+  `pref:<id>`; a key with nothing to draw is absent.
+  - *Range bar*, under every brand-wide measured finding and under the customer's own stated brand-wide range: one
+    mark for each measured video (the pattern's own videos, a file posted twice once), a tick where it agrees and an
+    open circle where it differs, the agreeing range as a shaded band (a finding) or the customer's range as an
+    outlined one (a preference), both ends labelled with real numbers: the lowest and highest of the measured values and the band's two ends. What the label says of the videos is their own lowest and highest. No bar under three measured videos, no mark
+    for a video with no value, no band where no range could be stated.
+  - *Shot rows*, inside "Why SOCIA says this" of the pace findings other than length: one row a video, each block a
+    shot from the measured cut times (`pace.ts` `shotsOf`, the rule `paceOf` uses), every row on one scale of time (a video's row is as long as the video against the longest drawn on the page); a video's strip is held once in the page's data (`strips`), whichever findings list it. A video is not drawn, and says why, where
+    its cuts were not all kept, its length is not known, the picture read runs past its length, or it has more
+    than 150 shots.
+  - *Caption sample*, beside "captions, as seen" and beside a preference that carries a caption choice: two frames,
+    the editor's starting captions and the same sample words with what a rule sets. The right-hand frame is not
+    mapped by hand: what is carried is `carriedFrom`'s (the one rule, "What a carried part never replaces"), decided
+    by `resolveConflicts` and set by the real `personalizeEdl` on a fixed sample cut; the frames are drawn by the
+    editor's own `CaptionPage`. Where nothing is carried there is no sample. Where what a rule sets is what the
+    starting captions already have, or differs only in a highlight colour within the counting rule's distance of
+    the starting one, nothing is drawn and a sentence says so.
+- **What a drawing may say.** Bars and shot rows show what was measured in the brand's videos, at every support
+  level, and never what a new cut will do. Only the caption sample shows what SOCIA would make, only from what is
+  really carried, and its sentence says "sets" only for a preference a cut reads today.
+- **Where none is drawn.** Under "By kind of video"; for a preference that is for some kinds of video or platforms, for one project, rejected, set aside or SOCIA's own note; for anything heard.
+- **Reach.** Each bar and strip is an image with a text label built from the same numbers; the caption frames are
+  hidden from a screen reader and their caption is their text; no focus stop is added; nothing moves.
+- **Not built, and why.** Video covers or stills beside a finding: no cover is stored (a video row keeps only
+  whether one was available), Instagram's cover links expire, and storing copies is new stored media and a privacy
+  page change, which is the owner's decision. The brand's saved video style as the "before" picture: what a cut
+  starts from depends on the cut, so no single "today" picture is true.
+
 ## Not built yet
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); a cut that names a kind of video in use (patterns, findings, answers by kind and the brief's "Kind of video" chooser exist, behind a setting that is off: "Patterns by kind of video"), the rest of the My editing
-style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews, a cold start from uploads), confirmed preferences setting
+style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews beyond the three in "Visual previews on My editing style", a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
 analysis of it). The acceptance tracker

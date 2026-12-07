@@ -32,7 +32,9 @@ const read = (f: string) => readFileSync(join(root, f), "utf8");
  * lib/videoObservations/askModel.ts) and the evaluation recorder (scripts/evals/guarded.ts), which replaces the
  * client's create for a measured run and passes on the request it was given.
  */
-const EXCEPTIONS = ["lib/clipper/socia.ts", "lib/videoObservations/askModel.ts", "scripts/evals/guarded.ts"];
+// lib/videoObservations/askStory.ts is the second Editing DNA look (Phase 3, merged the same day as this test): like
+// askModel.ts it picks its own model and limit and is cost-estimated before it runs.
+const EXCEPTIONS = ["lib/clipper/socia.ts", "lib/videoObservations/askModel.ts", "lib/videoObservations/askStory.ts", "scripts/evals/guarded.ts"];
 const NOT_SWEPT = ["lib/anthropic.ts", "lib/ai/tasks.ts"];
 const CALL = /messages\.(create|stream)\b|createOnce\b/g;
 /** A model call, or a call of the one shared helper that makes it for a named task (structured, lib/studioClips/analysis.ts). */
