@@ -22,8 +22,8 @@ export type CostUnits = {
   requests?: number; images?: number; seconds?: number;
   retried?: boolean; estimated?: boolean;
   price_basis?: string; purpose?: string; tier?: string;
-  /** The owner's id when the account was deleted before the row was written (the row keeps no owner). */
-  owner_gone?: string;
+  /** The paying account was deleted before the row was written; the row keeps no id of it. */
+  owner_deleted?: boolean;
 };
 
 /** One provider operation, as the code describing it knows it. */
@@ -52,8 +52,8 @@ export type CostCeilings = { accountMicros?: number | null; systemMicros?: numbe
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds"] as const;
-const BOOL_UNITS = ["retried", "estimated"] as const;
-const TEXT_UNITS = ["price_basis", "purpose", "tier", "owner_gone"] as const;
+const BOOL_UNITS = ["retried", "estimated", "owner_deleted"] as const;
+const TEXT_UNITS = ["price_basis", "purpose", "tier"] as const;
 
 const text = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;

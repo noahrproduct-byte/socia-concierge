@@ -96,7 +96,7 @@ describe("cost ledger store", () => {
     }
   });
 
-  it("keeps the row of an owner deleted mid-flight, without the owner, saying whose it was", async () => {
+  it("keeps the cost of an owner deleted mid-flight, with no id of the deleted account anywhere in the row", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const calls: Record<string, unknown>[] = [];
     const svc = {
@@ -106,9 +106,13 @@ describe("cost ledger store", () => {
         return { data: [{ entry_id: "e3", entry_status: "settled", created: true, refused: null }], error: null };
       },
     };
-    expect(await recordCost(entry, svc)).toEqual({ id: "e3", created: true });
+    const WS = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    expect(await recordCost({ ...entry, workspaceId: WS }, svc)).toEqual({ id: "e3", created: true });
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ p_user: null, p_units: { clip_minutes: 12, owner_gone: OWNER }, p_key: "vizard:1", p_micros: 600_000 });
+    expect(calls[1]).toMatchObject({ p_user: null, p_workspace: null, p_units: { clip_minutes: 12, owner_deleted: true }, p_key: "vizard:1", p_micros: 600_000 });
+    // Neither the owner's id nor their workspace's appears anywhere in what is written.
+    expect(JSON.stringify(calls[1])).not.toContain(OWNER);
+    expect(JSON.stringify(calls[1])).not.toContain(WS);
     expect(log).not.toHaveBeenCalled(); // handled, not a failure
     // And the next call goes to the database as usual (nothing was cached as missing).
     await recordCost(entry, svc);

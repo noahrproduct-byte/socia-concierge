@@ -175,8 +175,11 @@ describe("an owner deleted mid-flight", () => {
     const gone = "00000000-0000-4000-8000-00000000dead";
     const r = await recordCost({ ownerId: gone, provider: "microlink", feature: "page_capture", source: "user", micros: 1065, units: { requests: 1 }, key: "gone:1" }, svc());
     expect(r?.created ?? true).toBe(true);
-    const [row] = await settled("gone:1", 1);
-    expect(row).toMatchObject({ user_id: null, units: { requests: 1, owner_gone: gone } });
+    await settled("gone:1", 1);
+    const [row] = await rows<Record<string, unknown>>("cost_ledger", "*", "idempotency_key", "gone:1");
+    expect(row).toMatchObject({ user_id: null, workspace_id: null, units: { requests: 1, owner_deleted: true } });
+    // The deleted account's id is nowhere in the row: not in a column, not in units.
+    expect(JSON.stringify(row)).not.toContain(gone);
     // The foreign-key error was not mistaken for a missing ledger: the next write still lands.
     await recordCost({ ownerId: OWNER, provider: "microlink", feature: "page_capture", source: "user", micros: 1065, key: "gone:2" }, svc());
     expect(await settled("gone:2", 1)).toHaveLength(1);

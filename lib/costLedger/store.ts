@@ -13,8 +13,9 @@
 // lasting problem keeps showing up in the logs without flooding them.
 //
 // An owner deleted while their call was in flight (a 23503 on user_id) doesn't
-// lose the row: it is recorded again with no owner and units.owner_gone set to
-// the original id.
+// lose the row: it is recorded again with no owner and no workspace, marked
+// units.owner_deleted = true. No id of the deleted account is kept anywhere in
+// the row (the foreign key is on delete set null so that the id goes).
 //
 // Reservations (reserveCost, settleCost, releaseCost, markUncertain) are the
 // primitives a later slice will put in front of expensive jobs; nothing calls
@@ -104,9 +105,9 @@ export async function recordCost(e: CostEntry, svc: Svc | null = null): Promise<
     const { micros, ...row } = costRow(e);
     type Out = { entry_id: string | null; created: boolean; refused: string | null };
     let r = await call<Out>("socia_cost_record", { ...row, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
-    // The owner was deleted meanwhile: keep the row, without the owner, saying whose it was.
+    // The owner was deleted meanwhile: keep the cost, with nothing that points at the deleted account.
     if (!("row" in r) && r.code === OWNER_GONE && row.p_user) {
-      r = await call<Out>("socia_cost_record", { ...row, p_user: null, p_units: { ...row.p_units, owner_gone: row.p_user }, p_micros: micros }, svc);
+      r = await call<Out>("socia_cost_record", { ...row, p_user: null, p_workspace: null, p_units: { ...row.p_units, owner_deleted: true }, p_micros: micros }, svc);
     }
     if (!("row" in r) || !r.row) return null;
     if (r.row.refused) {
