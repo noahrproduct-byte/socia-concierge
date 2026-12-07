@@ -1,4 +1,5 @@
-// Whether a brand's saved video settings say something about captions, for
+// Whether a brand's saved video settings say something about captions, or may
+// (a note on the style sheet counts: existingStyle.ts savedOnCaptions), for
 // the My editing style screen (Phase 3, workstream D item D2). Server only.
 //
 // A cut carries a part of the captions as seen into the editor's own settings
@@ -39,7 +40,7 @@ export function showsCaptionsSeen(preferences: Pick<Preference, "value" | "kind"
 
 export type SavedCaptions = { ok: true; data: boolean } | { ok: false; error: string };
 
-/** Whether the brand's saved video settings say something about captions; not ok where the stored style could not be read. Never throws. */
+/** Whether the brand's saved video settings say something about captions or may (savedOnCaptions); not ok where the stored style could not be read. Never throws. */
 export async function savedCaptionsFor(ctx: BrandCtx): Promise<SavedCaptions> {
   try {
     const d = await loadBrandDetail(ctx);

@@ -181,7 +181,7 @@ export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<s
 export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string; projectId?: string | null };
 /** What decides, beyond the preference itself, whether a part of what was seen is carried into the editor's settings. */
 export type CarryContext = {
-  /** The brand's saved video settings say something about captions (existingStyle.ts savedOnCaptions). */
+  /** The brand's saved video settings say something about captions, or may: a caption setting, or any note on the style sheet (existingStyle.ts savedOnCaptions). */
   savedCaptions: boolean;
   /** The places this project's settings speak to: the settings as they are used, without what they say was seen. */
   project?: ReadonlySet<string>;
