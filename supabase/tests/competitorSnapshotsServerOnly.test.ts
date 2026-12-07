@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
 import { freshDatabase, refused, rowsAs, type Db } from "./harness";
 import { seed, U, W } from "./seed";
 
@@ -65,7 +66,7 @@ describe("after the fix", () => {
 
   describe("ig_competitor_snapshots", () => {
     it("no browser role may read, insert, update or delete a row, not even its owner's", async () => {
-      for (const who of [anon, as(U.A), as(U.B)]) {
+      for (const who of [anon, as(U.A), as(U.B), as(U.AD), as(U.M)]) {
         expect((await refused(db, who, `select handle from public.ig_competitor_snapshots`)).refused).toBe(true);
         expect((await refused(db, who, snapInsert, [U.A, "fake", FUTURE])).refused).toBe(true);
         expect((await refused(db, who, `update public.ig_competitor_snapshots set fetched_at = $1, media = '[]'`, [FUTURE])).refused).toBe(true);
@@ -88,7 +89,7 @@ describe("after the fix", () => {
 
   describe("intelligence_jobs", () => {
     it("no browser role may read, create, edit or remove a job", async () => {
-      for (const who of [anon, as(U.A), as(U.B)]) {
+      for (const who of [anon, as(U.A), as(U.B), as(U.AD), as(U.M)]) {
         expect((await refused(db, who, `select id from public.intelligence_jobs`)).refused).toBe(true);
         expect((await refused(db, who, `insert into public.intelligence_jobs (user_id, workspace_id, kind, status, result) values ($1, $2, 'niche_scan', 'queued', '{"size":"full"}')`, [U.A, W.WA])).refused).toBe(true);
         expect((await refused(db, who, `update public.intelligence_jobs set status = 'queued', attempts = 0`)).refused).toBe(true);
@@ -145,5 +146,60 @@ describe("tables the Trending pools read that only the server writes (reel-obser
       const r = await refused(db, as(U.A), `select 1 from public.${t}`);
       expect(r.rows).toBe(0);
     }
+  });
+});
+
+describe("the audit queries and the optional cleanup in the file", () => {
+  const FILE = readFileSync(join(process.cwd(), "supabase", "competitor-snapshots-server-only.sql"), "utf8");
+  // The header's queries A, B and C, and the commented cleanup block, as Noah would paste them.
+  const lines = FILE.split("\n");
+  const auditBlock = lines.slice(lines.findIndex((l) => l.includes("READ-ONLY AUDIT")), lines.indexOf("begin;"));
+  const audits = auditBlock.filter((l) => l.startsWith("--   ") && !l.startsWith("--   --")).map((l) => l.slice(5)).join("\n").split(";").map((q) => q.trim()).filter(Boolean);
+  const afterCleanup = lines.slice(lines.findIndex((l) => l.includes("OPTIONAL CLEANUP")));
+  const cleanup = afterCleanup.slice(afterCleanup.indexOf("-- begin;"), afterCleanup.indexOf("-- commit;") + 1).map((l) => l.slice(3)).join("\n");
+  let db: Db;
+  beforeAll(async () => {
+    ({ db } = await freshDatabase({ before: { "security-hardening.sql": seed } }));
+    await db.exec(`
+      insert into public.ig_competitor_snapshots (user_id, handle, fetched_at) values ('${U.A}', 'future', '2099-01-01'), ('${U.A}', 'real', now());
+      insert into public.intelligence_jobs (user_id, workspace_id, kind, created_at, attempts) values
+        ('${U.A}', '${W.WA}', 'niche_scan', '2099-01-01', 0), ('${U.A}', '${W.WA}', 'niche_scan', now(), -3), ('${U.A}', '${W.WA}', 'niche_scan', now(), 1);
+      insert into public.niche_trends (niche, data) values ('${U.A}:${W.WB}:playbook:v1', '{}'), ('${U.A}:${W.WA}:playbook:v1', '{}'), ('${U.A}:playbook:v1', '{}');
+    `);
+  }, 180_000);
+
+  it("the three audit queries run and list exactly the planted rows", async () => {
+    expect(audits).toHaveLength(3);
+    const counts = await Promise.all(audits.map(async (q) => (await db.query(q)).rows.length));
+    expect(counts).toEqual([1, 2, 1]);
+  });
+
+  it("the cleanup, when pasted, removes exactly those rows and nothing else", async () => {
+    expect(cleanup.trim()).toMatch(/^begin;[\s\S]*commit;$/);
+    await db.exec(cleanup);
+    const n = async (sql: string) => Number((await db.query<{ n: number }>(sql)).rows[0].n);
+    expect(await n(`select count(*)::int n from public.ig_competitor_snapshots`)).toBe(1);
+    expect(await n(`select count(*)::int n from public.intelligence_jobs`)).toBe(1);
+    expect(await n(`select count(*)::int n from public.niche_trends where niche like '%:playbook:%'`)).toBe(2);
+  });
+
+  it("the file itself runs none of the cleanup", () => {
+    expect(afterCleanup.every((l) => l.trim() === "" || l.startsWith("--"))).toBe(true);
+  });
+});
+
+describe("on a database without socia_is_privileged()", () => {
+  it("the playbook guard is not made, with a notice, and niche_trends writes keep working", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+      create table public.ig_competitor_snapshots (user_id uuid, handle text, fetched_at timestamptz);
+      create table public.niche_trends (niche text primary key, data jsonb, updated_at timestamptz default now());
+    `);
+    const notices: string[] = [];
+    await db.exec(readFileSync(join(process.cwd(), "supabase", "competitor-snapshots-server-only.sql"), "utf8"), { onNotice: (n) => notices.push(n.message ?? "") });
+    expect(notices.some((m) => m.includes("socia_is_privileged() is missing"))).toBe(true);
+    await db.exec(`insert into public.niche_trends (niche, data) values ('x:playbook:v1', '{}')`);
+    expect((await db.query(`select 1 from pg_trigger where tgname = 'socia_guard_niche_playbook'`)).rows).toEqual([]);
   });
 });

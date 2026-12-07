@@ -10,6 +10,32 @@
 -- and intelligence.sql. One transaction; safe to run more than once; deletes
 -- no data. supabase/tests/ applies it on top of every earlier migration and
 -- proves each rule (npx vitest run supabase/tests).
+--
+-- READ-ONLY AUDIT (docs/security/snapshots-audit.md). Rows written before this
+-- file ran may have been planted by a browser session. Run these on their own,
+-- any time; they change nothing.
+--
+--   -- A. Snapshots stamped in the future (the Trending pool ignores them, and
+--   --    no column records when a row was really written, so they stay
+--   --    ignored only while their stamp is ahead of the clock):
+--   select user_id, handle, fetched_at from public.ig_competitor_snapshots
+--    where fetched_at > now() + interval '5 minutes' order by fetched_at desc;
+--
+--   -- B. Analysis jobs with a future time or negative attempts:
+--   select id, user_id, workspace_id, kind, status, attempts, created_at, finished_at
+--     from public.intelligence_jobs
+--    where created_at > now() + interval '5 minutes'
+--       or finished_at > now() + interval '5 minutes'
+--       or attempts < 0
+--    order by created_at desc;
+--
+--   -- C. Playbook keys naming a workspace the key's user does not own:
+--   select n.niche, n.updated_at from public.niche_trends n
+--    where n.niche ~ ':playbook:v[0-9]+$'
+--      and split_part(n.niche, ':', 2) <> 'playbook'
+--      and not exists (select 1 from public.workspaces w
+--                       where w.id::text = split_part(n.niche, ':', 2)
+--                         and w.owner_id::text = split_part(n.niche, ':', 1));
 
 begin;
 
@@ -65,27 +91,60 @@ end $blk$;
 -- Security invoker on purpose: socia_is_privileged() reads current_user, which
 -- inside a security definer function is always the owner (postgres), so a
 -- definer guard would wave every browser write through.
-create or replace function public.socia_guard_niche_playbook()
-returns trigger
-language plpgsql
-security invoker
-set search_path = public, pg_temp
-as $$
+-- Made only when socia_is_privileged() exists (plans-and-usage.sql): without it
+-- the trigger would fail every niche_trends write, the server's included. Then
+-- nothing changes here and a notice says to run plans-and-usage.sql and this
+-- file again.
+do $blk$
 begin
-  if public.socia_is_privileged() then
-    return new;
+  if to_regprocedure('public.socia_is_privileged()') is null then
+    raise notice 'socia_is_privileged() is missing: the niche playbook guard was not made. Run plans-and-usage.sql, then this file again.';
+    return;
   end if;
-  if new.niche ~ ':playbook:v[0-9]+$' or (tg_op = 'UPDATE' and old.niche ~ ':playbook:v[0-9]+$') then
-    raise exception 'Playbooks are written by SOCIA''s niche research only.' using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-revoke execute on function public.socia_guard_niche_playbook() from public, anon, authenticated;
 
-drop trigger if exists socia_guard_niche_playbook on public.niche_trends;
-create trigger socia_guard_niche_playbook
-  before insert or update on public.niche_trends
-  for each row execute function public.socia_guard_niche_playbook();
+  create or replace function public.socia_guard_niche_playbook()
+  returns trigger
+  language plpgsql
+  security invoker
+  set search_path = public, pg_temp
+  as $fn$
+  begin
+    if public.socia_is_privileged() then
+      return new;
+    end if;
+    if new.niche ~ ':playbook:v[0-9]+$' or (tg_op = 'UPDATE' and old.niche ~ ':playbook:v[0-9]+$') then
+      raise exception 'Playbooks are written by SOCIA''s niche research only.' using errcode = '42501';
+    end if;
+    return new;
+  end;
+  $fn$;
+  revoke execute on function public.socia_guard_niche_playbook() from public, anon, authenticated;
+
+  drop trigger if exists socia_guard_niche_playbook on public.niche_trends;
+  create trigger socia_guard_niche_playbook
+    before insert or update on public.niche_trends
+    for each row execute function public.socia_guard_niche_playbook();
+end $blk$;
 
 commit;
+
+-- ---------------------------------------------------------------------------
+-- OPTIONAL CLEANUP. Not run by default: everything below is commented out.
+-- Run the audit queries above first and look at what they return. To remove
+-- those rows, copy this block into the SQL editor without the leading "-- ".
+-- It deletes exactly what audit queries A, B and C list.
+-- ---------------------------------------------------------------------------
+-- begin;
+-- delete from public.ig_competitor_snapshots
+--  where fetched_at > now() + interval '5 minutes';
+-- delete from public.intelligence_jobs
+--  where created_at > now() + interval '5 minutes'
+--     or finished_at > now() + interval '5 minutes'
+--     or attempts < 0;
+-- delete from public.niche_trends n
+--  where n.niche ~ ':playbook:v[0-9]+$'
+--    and split_part(n.niche, ':', 2) <> 'playbook'
+--    and not exists (select 1 from public.workspaces w
+--                     where w.id::text = split_part(n.niche, ':', 2)
+--                       and w.owner_id::text = split_part(n.niche, ':', 1));
+-- commit;

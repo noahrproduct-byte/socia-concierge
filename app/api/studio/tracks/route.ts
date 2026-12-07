@@ -20,7 +20,8 @@ export async function GET() {
   try {
     const { denied } = await requireFeature(ctx.client, ctx.ownerId, "build_from_clips");
     if (denied) return denied;
-    return NextResponse.json({ tracks: await listTracks(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null) });
+    // The owner also sees tracks a former team member left, unplayable, so they can be removed.
+    return NextResponse.json({ tracks: await listTracks(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, { isOwner: ctx.isOwner }) });
   } catch (e) {
     return bad(e);
   }

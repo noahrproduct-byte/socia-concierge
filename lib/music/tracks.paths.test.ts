@@ -12,15 +12,17 @@ const T_PLANT = "33333333-3333-4333-8333-333333333333";
 const VICTIM_FILE = `${VICTIM}/proj-v/clip-v/source.mp4`;
 
 type Row = Record<string, unknown>;
-const state = { tracks: [] as Row[], members: [] as Row[], signed: [] as string[], listed: [] as string[], removed: [] as string[] };
+const state = { tracks: [] as Row[], members: [] as Row[], signed: [] as string[], listed: [] as string[], removed: [] as string[], dropped: [] as unknown[] };
 
 function db() {
   return {
     from(table: string) {
       const filters: [string, unknown][] = [];
       const q: Record<string, unknown> = {};
-      for (const op of ["select", "order", "limit", "update", "delete", "insert", "upsert", "maybeSingle"]) q[op] = () => q;
-      q.eq = (c: string, v: unknown) => { filters.push([c, v]); return q; };
+      let deleting = false;
+      for (const op of ["select", "order", "limit", "update", "insert", "upsert", "maybeSingle"]) q[op] = () => q;
+      q.delete = () => { deleting = true; return q; };
+      q.eq = (c: string, v: unknown) => { filters.push([c, v]); if (deleting && c === "id") state.dropped.push(v); return q; };
       q.in = (c: string, v: unknown[]) => { filters.push([c, v]); return q; };
       const rows = () => {
         const src = table === "studio_tracks" ? state.tracks : table === "workspaces" ? [{ id: "ws-1", owner_id: OWNER }] : table === "workspace_members" ? state.members : [];
@@ -53,7 +55,7 @@ beforeEach(() => {
     track(T_PLANT, VICTIM_FILE),
   ];
   state.members = [{ workspace_id: "ws-1", user_id: MEMBER }];
-  state.signed = []; state.listed = []; state.removed = [];
+  state.signed = []; state.listed = []; state.removed = []; state.dropped = [];
 });
 
 const client = () => db() as never;
@@ -92,6 +94,34 @@ describe("a planted track", () => {
   it("a former member's folder is not trusted", async () => {
     state.members = [];
     expect(await loadTrack(client(), OWNER, null, T_MEMBER)).toBeNull();
+  });
+});
+
+describe("a track a former team member left", () => {
+  beforeEach(() => { state.members = []; });
+
+  it("the owner sees it, unplayable and marked unavailable; a member doesn't see it; its file is never signed", async () => {
+    const owner = await listTracks(client(), OWNER, null, { isOwner: true });
+    expect(owner.find((t) => t.id === T_MEMBER)).toMatchObject({ unavailable: true, url: null });
+    expect((await listTracks(client(), OWNER, null)).map((t) => t.id)).toEqual([T_OWN]);
+    expect(state.signed).not.toContain(`${MEMBER}/library/music/${T_MEMBER}.mp3`);
+    // The planted path that isn't shaped like a track stays hidden, from the owner too.
+    expect(owner.map((t) => t.id)).not.toContain(T_PLANT);
+  });
+
+  it("the owner can remove its record, never its file; a member can't remove it; a planted path still can't be removed", async () => {
+    expect(await deleteTrack(client(), OWNER, null, T_MEMBER)).toBe(false);
+    expect(await deleteTrack(client(), OWNER, null, T_MEMBER, { isOwner: true })).toBe(true);
+    expect(state.dropped).toEqual([T_MEMBER]);
+    expect(state.removed).toEqual([]);
+    expect(await deleteTrack(client(), OWNER, null, T_PLANT, { isOwner: true })).toBe(false);
+    expect(state.removed).toEqual([]);
+  });
+
+  it("can't be confirmed or used in a cut", async () => {
+    expect(await confirmTrack(client(), OWNER, null, T_MEMBER)).toBeNull();
+    expect(await loadTrack(client(), OWNER, null, T_MEMBER)).toBeNull();
+    expect(state.signed).toEqual([]);
   });
 
   it("the owner's own track is confirmed and deleted as before", async () => {

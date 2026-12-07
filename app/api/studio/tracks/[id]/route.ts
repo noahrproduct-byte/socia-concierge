@@ -45,7 +45,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   try {
-    const ok = await deleteTrack(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
+    const ok = await deleteTrack(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id, { isOwner: ctx.isOwner });
     return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "That sound isn't in your playlist." }, { status: 404 });
   } catch (e) {
     return bad(e);

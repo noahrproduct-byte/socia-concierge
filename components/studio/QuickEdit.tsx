@@ -246,7 +246,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
     } catch { /* private mode: the defaults */ }
     let alive = true;
     // The person's own playlist (the Sound tool's): a sound from it can go in with the cut.
-    fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).then((j: { tracks?: Track[] } | null) => { if (alive && j?.tracks) setTracks(j.tracks); }).catch(() => {});
+    fetch("/api/studio/tracks").then((r) => (r.ok ? r.json() : null)).then((j: { tracks?: Track[] } | null) => { if (alive && j?.tracks) setTracks(j.tracks.filter((t) => !t.unavailable)); }).catch(() => {});
     return () => { alive = false; };
   }, []);
   // The style picked on this screen is the person's: a cut made from a reference or a voiceover keeps its own style otherwise.

@@ -319,7 +319,7 @@ export async function refreshTrending(ctx: Ctx, mode: RunMode, now = new Date(),
     return { ...out, ok: true, reason: "nothing_read" };
   }
   // 2. The niche check on new Reels (a small text call, inside the owner's AI allowance).
-  const pool = await recentPool(now, { fresh: true });
+  const pool = await recentPool(now, { fresh: true, ownerId: ctx.ownerId });
   if (left() > JUDGE_NEEDS_MS) out.judged = await judgeTrending(ctx, nicheHandles, now);
 
   // 3. Rank, then watch the strongest new Reels.

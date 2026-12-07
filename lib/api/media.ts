@@ -21,6 +21,7 @@ import type { MediaItem, MediaKind } from "../publishing/types";
 import { isPrivateAddress } from "../oauth/clients";
 import { scopeToWorkspace } from "../workspaces";
 import { ApiFailure } from "./context";
+import { isOwnPath } from "../storagePaths";
 
 export const MEDIA_BUCKET = "scheduled-media";
 const MB = 1024 * 1024;
@@ -97,7 +98,9 @@ export async function copyWorkspaceMedia(ctx: Ctx, svc: Supa, mediaId: string): 
     found = (Array.isArray(p.media) ? p.media : []).find((m) => m?.id === mediaId && m.path) ?? null;
     if (found) break;
   }
-  if (!found?.path) throw new ApiFailure("not_found", `Media ${mediaId} isn't in this Brand Workspace. Use list_media to see the files you can use.`);
+  // A post's media list can be edited by its owner's session: only a file under the owner's or the caller's own
+  // folder is copied with the service role.
+  if (!found?.path || !isOwnPath(found.path, [ctx.ownerId, ctx.viewerId])) throw new ApiFailure("not_found", `Media ${mediaId} isn't in this Brand Workspace. Use list_media to see the files you can use.`);
   const to = newPath(ctx.ownerId, extOf(found.path));
   const { error } = await svc.storage.from(MEDIA_BUCKET).copy(found.path, to);
   if (error) throw new ApiFailure("unavailable", `SOCIA couldn't copy ${found.name || "that file"} just now. Try again shortly.`);

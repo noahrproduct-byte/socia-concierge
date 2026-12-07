@@ -383,6 +383,19 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
           <ol className="cbm-list">
             {filterTracks(tracks, lists, listId, query).map((t) => {
               const inUse = st?.trackId === t.id;
+              // A track a former team member left: SOCIA can't show it is this library's file, so it never plays or
+              // goes in a video (lib/music/tracks.ts formerTeamTrack). The owner can remove it.
+              if (t.unavailable) return (
+                <li key={t.id}>
+                  <div className="cbm-track">
+                    <b>{t.name}</b>
+                    <small>Uploaded by someone no longer on your team. You can remove it.</small>
+                  </div>
+                  <div className="sd-track-actions">
+                    {canEdit && <button type="button" className="sd-iconbtn" aria-label={`Remove ${t.name} from your playlist`} disabled={busyId === t.id} onClick={() => void del(t)}><Trash2 size={13} /></button>}
+                  </div>
+                </li>
+              );
               return (
                 <li key={t.id} className={inUse ? "on" : ""}>
                   <div className="cbm-track">

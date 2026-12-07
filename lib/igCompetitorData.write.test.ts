@@ -67,3 +67,19 @@ describe("igCompetitorRows writes the cache with the service role, for the owner
     expect(read.some((c) => c.args[0] === "user_id" && c.args[1] === "owner-a")).toBe(true);
   });
 });
+
+describe("a team member's read (lib/context.ts gives a member's request the service client, the owner's id)", () => {
+  it("reads and writes the brand owner's rows with the service role, never under the member's own id", async () => {
+    const calls: Call[] = [];
+    // A member's ctx.client is the service client itself.
+    const memberCtx = { client: fakeClient("service", calls), ownerId: "owner-a", viewerId: "member-m" };
+    await igCompetitorRows(memberCtx.client as never, memberCtx.ownerId, ["cafe_one"], false);
+    const up = calls.filter((c) => c.op === "upsert");
+    expect(up).toHaveLength(1);
+    expect(up[0]).toMatchObject({ via: "service", table: "ig_competitor_snapshots" });
+    expect((up[0].args[0] as { user_id: string }).user_id).toBe("owner-a");
+    const filters = calls.filter((c) => c.table === "ig_competitor_snapshots" && c.op === "eq").map((c) => c.args);
+    expect(filters).toContainEqual(["user_id", "owner-a"]);
+    expect(JSON.stringify(calls)).not.toContain("member-m");
+  });
+});

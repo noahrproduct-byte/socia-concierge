@@ -23,7 +23,7 @@ const ROWS = 800;
 const POOL_MAX = 400;
 
 let cached: { at: number; reels: FeedReel[] } | null = null;
-let cachedRecent: { at: number; pool: RecentPool } | null = null;
+let cachedRecent: { at: number; pool: RecentPool; rows: SnapRow[]; kept: Map<string, Observation[]> } | null = null;
 /** Reels the niche Trending looks at (lib/trendNiche.ts): posted in the last 30 days. */
 const RECENT_DAYS = 30;
 /** The most Reels the recent pool holds. */
@@ -33,8 +33,15 @@ type SnapRow = { user_id?: string | null; handle: string; display_name: string |
 
 /** A read stamped this far ahead of the server's clock is not a read SOCIA made (clock drift allowance). */
 const FUTURE_SKEW_MS = 5 * 60_000;
-/** The most saved reads one account owner's rows add to the pools, so no single customer's rows can fill them. */
-export const PER_OWNER_MAX = 120;
+/**
+ * The most saved reads one account owner's rows add to the pools. Rows are one per (owner, account), so this is the
+ * accounts one customer read in three weeks. The largest plan (Pro and Scale: 15 brands, 30 tracked competitors
+ * pooled) reads at most, per brand, 20 accounts in a full niche scan (lib/nicheScan/plan.ts SCAN_SIZES.full) and 12
+ * suggestion checks (lib/competitorAutoPick.ts SUGGESTION_CHECKS): 15 x 32 + 30 = 510, rounded up to 600
+ * (lib/discoverTrending.trust.test.ts recomputes it from those constants). Beyond the cap, fairShare keeps any one
+ * owner to its turn: every owner's newest read comes before anyone's second, so one customer can't crowd others out.
+ */
+export const PER_OWNER_MAX = 600;
 
 /**
  * The saved reads the pools may use, as a second line behind the database (supabase/competitor-snapshots-server-only.sql
@@ -58,6 +65,31 @@ export function trustedSnapshotRows(rows: SnapRow[], now: Date): SnapRow[] {
     out.push({ ...r, media });
   }
   return out;
+}
+
+export type SnapKey = { user_id: string | null; handle: string; fetched_at: string };
+
+/**
+ * Which saved reads fill the pool's ROWS places, from the light index of every recent read (newest first): reads in
+ * the trusted time window only, at most PER_OWNER_MAX per owner, and in turns, every owner's newest read first, then
+ * every owner's second, and so on (newest first within a turn). An owner with many reads fills places only others
+ * leave free. Pure.
+ */
+export function fairShare(index: SnapKey[], now: Date, rows = ROWS, perOwner = PER_OWNER_MAX): SnapKey[] {
+  const latest = now.getTime() + FUTURE_SKEW_MS;
+  const oldest = now.getTime() - READ_WITHIN_MS;
+  const turn = new Map<string, number>();
+  const ranked: { k: SnapKey; turn: number; at: number }[] = [];
+  for (const k of [...index].sort((a, b) => Date.parse(b.fetched_at) - Date.parse(a.fetched_at))) {
+    const at = Date.parse(k?.fetched_at);
+    if (!k || typeof k.handle !== "string" || !Number.isFinite(at) || at > latest || at < oldest) continue;
+    const owner = k.user_id ?? "";
+    const n = turn.get(owner) ?? 0;
+    if (n >= perOwner) continue;
+    turn.set(owner, n + 1);
+    ranked.push({ k, turn: n, at });
+  }
+  return ranked.sort((a, b) => a.turn - b.turn || b.at - a.at).slice(0, rows).map((r) => r.k);
 }
 
 /** The pool from saved rows: the latest read of each account, its viral Reels ranked, two per account at most. Pure. */
@@ -136,31 +168,82 @@ function snapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, 
   return rows;
 }
 
-/** Every owner's saved reads (service role, across customers on purpose), checked by trustedSnapshotRows. */
-async function readSnapshotRows(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date): Promise<SnapRow[]> {
-  const { data, error } = await svc
-    .from("ig_competitor_snapshots")
-    .select("user_id, handle, display_name, profile_picture, followers, media, fetched_at")
-    .gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString())
-    // A row stamped in the future would sort first and push real reads past the limit.
-    .lte("fetched_at", new Date(now.getTime() + FUTURE_SKEW_MS).toISOString())
-    .order("fetched_at", { ascending: false })
-    .limit(ROWS);
+type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
+const FULL_COLS = "user_id, handle, display_name, profile_picture, followers, media, fetched_at";
+/** The light index is read a page at a time, up to INDEX_MAX reads (user, account and time only). */
+const INDEX_PAGE = 1000;
+const INDEX_MAX = 20_000;
+/** Accounts asked for at once when the chosen reads are fetched in full. */
+const HANDLES_AT_ONCE = 100;
+
+/** The trusted window as a query: a row stamped in the future would otherwise sort first. */
+const inWindow = <Q extends { gte: (c: string, v: string) => Q; lte: (c: string, v: string) => Q }>(q: Q, now: Date): Q =>
+  q.gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString()).lte("fetched_at", new Date(now.getTime() + FUTURE_SKEW_MS).toISOString());
+
+/** The full rows of chosen reads, fetched per owner. */
+async function fullRows(svc: Svc, keys: SnapKey[]): Promise<SnapRow[]> {
+  const byOwner = new Map<string, string[]>();
+  for (const k of keys) if (k.user_id) byOwner.set(k.user_id, [...(byOwner.get(k.user_id) ?? []), k.handle]);
+  const asks: [string, string[]][] = [];
+  for (const [owner, handles] of byOwner) for (let i = 0; i < handles.length; i += HANDLES_AT_ONCE) asks.push([owner, handles.slice(i, i + HANDLES_AT_ONCE)]);
+  const out: SnapRow[] = [];
+  for (let i = 0; i < asks.length; i += 8) {
+    const got = await Promise.all(asks.slice(i, i + 8).map(async ([owner, handles]) => {
+      const { data, error } = await svc.from("ig_competitor_snapshots").select(FULL_COLS).eq("user_id", owner).in("handle", handles);
+      if (error) throw error;
+      return (data ?? []) as SnapRow[];
+    }));
+    for (const g of got) out.push(...g);
+  }
+  return out;
+}
+
+/**
+ * Every owner's saved reads (service role, across customers on purpose). The places are shared in the query step
+ * (fairShare over a light index), not cut after a row limit, so no one owner's rows decide who else is in the pool;
+ * the full rows are then checked again by trustedSnapshotRows.
+ */
+async function readSnapshotRows(svc: Svc, now: Date): Promise<SnapRow[]> {
+  const index: SnapKey[] = [];
+  for (let from = 0; from < INDEX_MAX; from += INDEX_PAGE) {
+    const { data, error } = await inWindow(svc.from("ig_competitor_snapshots").select("user_id, handle, fetched_at"), now)
+      .order("fetched_at", { ascending: false }).range(from, from + INDEX_PAGE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as SnapKey[];
+    index.push(...page);
+    if (page.length < INDEX_PAGE) break;
+  }
+  return trustedSnapshotRows(await fullRows(svc, fairShare(index, now)), now);
+}
+
+/** One owner's own recent reads, every one (an owner's own pool never loses them to the shared limit). */
+async function ownRows(svc: Svc, ownerId: string, now: Date): Promise<SnapRow[]> {
+  const { data, error } = await inWindow(svc.from("ig_competitor_snapshots").select(FULL_COLS).eq("user_id", ownerId), now)
+    .order("fetched_at", { ascending: false }).limit(PER_OWNER_MAX);
   if (error) throw error;
   return trustedSnapshotRows((data ?? []) as SnapRow[], now);
 }
 
-/** The niche Trending's pool, kept half an hour per server (`fresh`: read again now, after new reads). Empty when the store can't be read. */
-export async function recentPool(now = new Date(), opts: { fresh?: boolean } = {}): Promise<RecentPool> {
-  if (!opts.fresh && cachedRecent && now.getTime() - cachedRecent.at < TTL_MS) return cachedRecent.pool;
-  if (opts.fresh) rowsInFlight = null;
+/**
+ * The niche Trending's pool, kept half an hour per server (`fresh`: read again now, after new reads). With `ownerId`,
+ * every account that owner read is in it even when the shared places went to others (the shared pool is extended for
+ * that call, not changed). Empty when the store can't be read.
+ */
+export async function recentPool(now = new Date(), opts: { fresh?: boolean; ownerId?: string | null } = {}): Promise<RecentPool> {
   const svc = createServiceClient();
   if (!svc) return { reels: [], obs: new Map(), covered: new Map() };
   try {
-    const [rows, kept] = await Promise.all([snapshotRows(svc, now), recentObservations(now)]);
-    const pool = recentFromRows(rows, kept, now);
-    cachedRecent = { at: now.getTime(), pool };
-    return pool;
+    if (opts.fresh || !cachedRecent || now.getTime() - cachedRecent.at >= TTL_MS) {
+      if (opts.fresh) rowsInFlight = null;
+      const [rows, kept] = await Promise.all([snapshotRows(svc, now), recentObservations(now)]);
+      cachedRecent = { at: now.getTime(), pool: recentFromRows(rows, kept, now), rows, kept };
+    }
+    const shared = cachedRecent;
+    if (!opts.ownerId) return shared.pool;
+    const own = await ownRows(svc, opts.ownerId, now).catch(() => [] as SnapRow[]);
+    const have = new Set(shared.rows.map((r) => r.handle.toLowerCase()));
+    const missing = own.filter((r) => !have.has(r.handle.toLowerCase()));
+    return missing.length ? recentFromRows([...shared.rows, ...missing], shared.kept, now) : shared.pool;
   } catch (e) {
     console.error("[discover/trending] recent pool unreadable:", (e as Error)?.message ?? e);
     return cachedRecent?.pool ?? { reels: [], obs: new Map(), covered: new Map() };

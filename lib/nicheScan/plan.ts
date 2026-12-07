@@ -147,6 +147,35 @@ export function readState(v: unknown): ScanState | null {
   return s && s.v === 1 && PHASE_ORDER.includes(s.phase) && s.counts ? s : null;
 }
 
+const PLATFORM_URL = /^https:\/\/(www\.|m\.)?(instagram\.com|youtube\.com|youtu\.be)\//i;
+
+/**
+ * Why a saved job state can't be run, or null when it can. A job row could be written by a browser session before
+ * supabase/competitor-snapshots-server-only.sql, so before any paid step the state must be one the server itself
+ * would have written: a size the owner's plan allows, no more accounts or Reels than that size reads, only platform
+ * links, and Reels to study that are only the server's own choice from what was read (pickReels). Pure.
+ */
+export function invalidState(s: ScanState, allowed: ScanSize): string | null {
+  const cfg = SCAN_SIZES[s.size];
+  if (!cfg) return "unknown size";
+  if (s.size === "full" && allowed !== "full") return "size not on the plan";
+  const arr = (v: unknown) => Array.isArray(v);
+  if (!arr(s.accounts) || !arr(s.reels) || !arr(s.picked) || !arr(s.notes) || !s.watched || typeof s.watched !== "object" || Array.isArray(s.watched)) return "malformed";
+  if (s.accounts.length > cfg.igAccounts + cfg.ytAccounts) return "too many accounts";
+  if (!Number.isInteger(s.igRead) || s.igRead < 0 || s.igRead > s.accounts.length) return "malformed";
+  if (s.reels.length > READ_CAP || s.reels.some((r) => !r || typeof r.url !== "string" || !PLATFORM_URL.test(r.url))) return "reels not read by SOCIA";
+  if (s.picked.length > cfg.watch + cfg.weak) return "too many picked";
+  if (s.picked.length) {
+    // Every picked Reel is one of the server's own picks (the list can be shorter: picks never studied are dropped when
+    // the month's AI allowance runs out).
+    const own = new Map(pickReels(s.reels, s.size).map((r) => [r.id, r.url]));
+    if (s.picked.some((r) => !r || own.get(r.id) !== r.url)) return "picked not SOCIA's choice";
+  } else if (s.phase === "watch") return "nothing picked";
+  const ids = new Set(s.picked.map((r) => r.id));
+  if (Object.keys(s.watched).some((id) => !ids.has(id))) return "watched not picked";
+  return null;
+}
+
 /** Whether the next step of this phase fits in the time left. */
 export const stepFits = (phase: ScanPhase, msLeft: number): boolean => phase !== "done" && msLeft >= STEP_MS[phase];
 

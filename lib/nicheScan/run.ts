@@ -24,7 +24,7 @@ import { nicheVetted } from "../discovery";
 import { storeInsights } from "../intel/insightStore";
 import { loadDiscoveryInputs, readStoredDiscovery, runFreshDiscovery } from "../discoveryRun";
 import {
-  NICHE_SCAN_KIND, SCAN_SIZES, initialState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
+  NICHE_SCAN_KIND, SCAN_SIZES, initialState, invalidState, mergeReels, nextBatch, pickReels, progressView, readState, stepFits,
   type ScanAccount, type ScanProgress, type ScanSize, type ScanState, type ScanStatus,
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
@@ -47,12 +47,23 @@ const JOB_MAX_AGE_MS = 6 * 3_600_000;
 type JobRow = { id: string; user_id: string; workspace_id: string | null; status: ScanStatus; attempts: number; started_at: string | null; created_at: string; finished_at: string | null; result: unknown; error: string | null };
 const JOB_COLS = "id, user_id, workspace_id, status, attempts, started_at, created_at, finished_at, result, error";
 
-/** The context a background step runs with: the brand's owner, through the service role. */
-async function ctxFor(svc: Supa, userId: string, workspaceId: string | null): Promise<Ctx | null> {
+/**
+ * The context a background step runs with: the brand's owner, through the service role. The workspace must be one
+ * that user owns: a job row or playbook key naming another customer's workspace (written before the rows were
+ * server only) would otherwise read and write that brand's data as this user. Skipped and logged.
+ */
+export async function ctxFor(svc: Supa, userId: string, workspaceId: string | null): Promise<Ctx | null> {
   const ws = workspaceId ? (await workspacesByIds(svc, [workspaceId])).get(workspaceId) ?? null : null;
+  if (workspaceId && ws && ws.ownerId !== userId) {
+    console.error("[niche-scan] skipped: the workspace is not this user's", JSON.stringify({ userId, workspaceId }));
+    return null;
+  }
   if (workspaceId && (!ws || ws.suspended)) return null;
   return { viewerId: userId, ownerId: userId, workspace: ws, role: "owner", client: svc, isOwner: true };
 }
+
+/** A queued job time stamped further ahead than clock drift was not written by SOCIA. */
+const FUTURE_SKEW_MS = 5 * 60_000;
 
 async function latestJob(svc: Supa, ownerId: string, workspaceId: string | null): Promise<JobRow | null> {
   const base = svc.from("intelligence_jobs").select(JOB_COLS).eq("user_id", ownerId).eq("kind", NICHE_SCAN_KIND);
@@ -294,12 +305,29 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   const job = await claim(svc, jobId, now);
   if (!job) return null;
   let state = readState(job.result) ?? initialState("lite", null, now);
-  if (job.attempts > MAX_SLICES || now.getTime() - Date.parse(job.created_at) > JOB_MAX_AGE_MS) {
+  // A job SOCIA could not have written (a planted row): failed before any paid step. claim() already counted this
+  // invocation, so a job SOCIA wrote has attempts of at least 1 here.
+  const created = Date.parse(job.created_at);
+  if (!Number.isFinite(created) || created > now.getTime() + FUTURE_SKEW_MS || !Number.isInteger(job.attempts) || job.attempts < 1) {
+    console.error("[niche-scan] invalid job", JSON.stringify({ jobId, why: "time or attempts" }));
+    await finish(svc, jobId, state, "This research job isn't valid.");
+    return state.phase;
+  }
+  if (job.attempts > MAX_SLICES || now.getTime() - created > JOB_MAX_AGE_MS) {
     await finish(svc, jobId, state, "The research took too long and stopped.");
     return state.phase;
   }
   const ctx = await ctxFor(svc, job.user_id, job.workspace_id);
   if (!ctx) { await finish(svc, jobId, state, "This brand is paused or was removed."); return state.phase; }
+  // The saved state must be one SOCIA wrote for this owner's plan (plan.ts invalidState).
+  const ent = await getEntitlements(svc, ctx.ownerId).catch(() => null);
+  if (!ent) { await release(svc, jobId); return null; }
+  const why = invalidState(state, canUseFeature(ent, "niche_intelligence") ? "full" : "lite");
+  if (why) {
+    console.error("[niche-scan] invalid job", JSON.stringify({ jobId, why }));
+    await finish(svc, jobId, state, "This research job isn't valid.");
+    return state.phase;
+  }
   try {
     let checkedBudget = false;
     while (state.phase !== "done" && stepFits(state.phase, budgetMs - (Date.now() - started))) {

@@ -350,7 +350,7 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   const styleSource = (r: ProvenReel): FeedSource => (copyHandles.has((r.accountHandle ?? "").toLowerCase()) ? "copy" : viralFrom === "kind" ? "similar" : "style");
   // The same pool and filters the Trending route pages through, so its pages line up with this first one.
   const [viralPool, recent, nicheAccounts] = await Promise.all([
-    trendingPool(now), recentPool(now),
+    trendingPool(now), recentPool(now, { ownerId: ctx.ownerId }),
     discoverHandles(ctx, memory, now).catch(() => ({ tracked: [] as string[], suggested: [] as string[] })),
   ]);
   const pool = trendingFor(viralPool, { mine });
