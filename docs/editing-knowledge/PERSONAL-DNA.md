@@ -1561,7 +1561,7 @@ nobody saved is left out.
   none were held back.
 
 Not done here: no confirmed preference sets anything the Phase 2 rules did not already set (the eight paths in
-"What a profile can hold"), except a confirmed length, which holds the length of a post SOCIA suggests (next section); the editor's own screens do not say which system governed a cut; an edit made by hand
+"What a profile can hold"), except a confirmed length, which holds the length of a post SOCIA suggests (next section), and, since item D2, three parts of a confirmed answer about the captions as seen, which are carried into three of those eight paths and set by their rules; the editor's own screens do not say which system governed a cut; an edit made by hand
 in the editor after the cut is not looked at; nothing was rendered, and no cut was made on a real account.
 
 ## A confirmed length holds a cut's length
@@ -2348,7 +2348,7 @@ path's decision at the preference's rank, the setting's rule sets the editor's f
 allow (`personalize.ts`), and they are a line of the knowledge the editing model is given, as that setting.
 What was seen is still taken out in a look's words. Counted, never named (inventory D65, beside D64).
 
-**It never competes with a setting somebody made.** One rule decides it (`carriedFrom`), and a cut and the My
+**It never competes with anything else SOCIA holds about that setting.** One rule decides it (`carriedFrom`), and a cut and the My
 editing style screen both ask that one function, so the screen cannot promise what a cut does not do:
 
 - nothing is carried while the brand's saved video settings say anything about captions, or may
@@ -2376,7 +2376,7 @@ editing style screen both ask that one function, so the screen cannot promise wh
   (An answer replaces the one before it, so two exist only when two arrived together.)
 
 The note kept with an answer lists every kept part in the look's own words. The package's record of evidence
-holds a fixed sentence in its place for such a preference, so the words of the parts that are not carried are
+holds a fixed sentence in its place for a preference that says nothing but what was seen, so the words of the parts that are not carried are
 nowhere in what a cut is given or keeps. The count of parts carried is taken before the cut's own filters: an
 answer for some kinds of video or some platforms is counted there and then used only on a cut for them, like
 any other preference, and the count's reason says so.
@@ -2393,19 +2393,32 @@ with the reason: none of the answer's words names a choice the editor has; or th
 says something about each setting it names; or the saved video settings speak of captions. A finding is weighed
 as the answer it would become. The screen asks `carriedFrom` with what it has: the brand's standing preferences,
 and one yes or no on the saved video settings, read after the route's gate for this brand only
-(`savedStyleLoad.ts`, by the store's own loader and the reader a cut uses), and only for a profile that holds
-something about the captions as seen. If that cannot be read, the profile is not shown in part: the level, the
+(`savedStyleLoad.ts`, by the store's own loader and the reader a cut uses), and only for a profile whose page depends on it: one with a
+captions finding that has a value, or an active stated preference about the captions as seen. If that cannot be read, the profile is not shown in part: the level, the
 line that says whether confirming changes anything and the notice after an answer would each have to guess, so
 the page and the route answer as for any other row that could not be loaded, and the reason is logged. Which
 project a cut is for is not known on the screen, so one project's preferences and settings are not weighed
 there, and the sentence says "depending on the cut".
 
 Known limits. The second read of the stored settings is made only by a real cut's loaders; a caller that gives
-its own loaders without one keeps what its loader said. A cut is still handed the brand's other saved settings
+its own loaders without one keeps what its loader said. It is made on every cut of a brand with nothing saved
+and a part to carry, inside the one time limit a cut's knowledge has (1.5 seconds), so a slow second read costs
+that cut all of its knowledge, as any slow read there does. A brand video style stored with no caption field at
+all (only from data saved before the app saved the style whole) is drawn by the editor with fallback caption
+settings nobody chose; those are not taken as the brand's, so a carried part replaces them. The description in
+words kept with a video style the person confirmed ("Type: ...") does not stop the carry, though it may mention
+captions: it is SOCIA's reading that the person confirmed, given to the editing model as guidance, where a note
+on the style sheet is the person's own words. Detail a loader gives for another brand is unknown, and nothing
+is carried. A preference that holds what was seen and also a setting of its own (the product cannot make one)
+keeps its own evidence note in the package. A cut is still handed the brand's other saved settings
 as its own earlier read gave them, so on a failed read the package can lack the brand's saved style even though
-nothing is carried over it. The two routes that answer after a preference is added or changed by hand return
-that one preference's view without the brand's other preferences or saved settings; a value at these places
-cannot be written through them, and the screen loads the whole profile again after every change. On a carried
+nothing is carried over it. The two routes that answer after a decision or a change (`app/api/editing-dna/preferences`) return that one
+preference's view; for an answer about the captions as seen they read the brand's standing preferences and the
+saved video settings first, as the profile does (`preferenceViewLoad.ts`), and where those cannot be read the
+view says nothing about what the editor does with it (the screen loads the whole profile again after every
+change and does not use it). A saved text background with no caption setting saved beside it is not taken to
+speak of captions, though captions with no edge of their own follow it; the app saves a brand video style whole,
+caption fields included, so such a style is not made by the product. On a carried
 highlight colour the cut's own note says "in the brand's highlight colour": it is the colour of the answer the
 customer confirmed. The screen weighs the preferences that stand on the page; a cut made before the editing style is
 confirmed reads none of what was made there, and the row says "Not used until you confirm your editing style"

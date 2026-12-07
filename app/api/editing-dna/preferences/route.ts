@@ -4,7 +4,7 @@ import { refuseCrossSite } from "@/lib/crossSite";
 import { perUserLimit } from "@/lib/rateLimit";
 import { STYLE_CATEGORIES, styleSpec, type StyleCategory } from "@/lib/editingKnowledge/style";
 import { addPreference, addRange, customizeOver, decidePattern, keepMine, adoptDiscovered } from "@/lib/editingDna/decisions";
-import { preferenceView } from "@/lib/editingDna/profileView";
+import { preferenceViewFor } from "@/lib/editingDna/preferenceViewLoad";
 import { storeFailure } from "@/lib/editingDna/routeAnswers";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
 
@@ -71,5 +71,5 @@ export async function POST(req: Request) {
     : "addRange" in d ? await addRange(who.store, d.addRange)
     : await addPreference(who.store, d.add);
   if (!done.ok) return storeFailure("decision not saved", done);
-  return NextResponse.json({ preference: preferenceView(done.data) });
+  return NextResponse.json({ preference: await preferenceViewFor(who.store, done.data) });
 }

@@ -212,7 +212,7 @@ describe("the words", () => {
   });
 
   it("seenLead: the videos looked at for the text and for the picture are given apart whenever both were, even when the numbers are equal", () => {
-    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. Each one says what SOCIA's editor does with an answer today. Where it does nothing yet, the answer is saved and does not change your videos.";
+    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. SOCIA's editor can use part of an answer about captions, and nothing of the others yet. An answer it cannot use is saved and does not change your videos today.";
     expect(seenLead({ text: 1, visual: 1 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 1 video for the picture). ${tail}`);
     expect(seenLead({ text: 4, visual: 4 })).toBe(`What a model said it saw in still frames of this brand's own videos (4 videos for the text on screen, 4 videos for the picture). ${tail}`);
     expect(seenLead({ text: 1, visual: 3 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 3 videos for the picture). ${tail}`);

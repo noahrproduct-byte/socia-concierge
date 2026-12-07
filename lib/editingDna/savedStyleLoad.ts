@@ -28,9 +28,13 @@ import type { SeenFindings } from "./seenFindings";
 
 const CAPTIONS_SEEN = "captions.seen";
 
-/** Whether anything the page will show is about the captions as seen: a finding with a value, or a preference that holds some. */
-export function showsCaptionsSeen(preferences: Pick<Preference, "value">[], seen: SeenFindings | null): boolean {
-  return Boolean(seen?.findings.some((f) => f.path === CAPTIONS_SEEN && f.value)) || preferences.some((p) => leaves(p.value).has(CAPTIONS_SEEN));
+/**
+ * Whether anything the page will show depends on it: a captions finding with a value, or an active preference the
+ * customer stated that holds some of what was seen of the captions. (Held any other way, a "no" among them, nothing
+ * is carried from it whatever the saved settings say, so the page does not wait on this read for it.)
+ */
+export function showsCaptionsSeen(preferences: Pick<Preference, "value" | "kind" | "status">[], seen: SeenFindings | null): boolean {
+  return Boolean(seen?.findings.some((f) => f.path === CAPTIONS_SEEN && f.value)) || preferences.some((p) => p.kind === "explicit" && p.status === "active" && leaves(p.value).has(CAPTIONS_SEEN));
 }
 
 export type SavedCaptions = { ok: true; data: boolean } | { ok: false; error: string };

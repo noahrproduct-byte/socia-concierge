@@ -30,7 +30,10 @@
 //     (patternStore.ts loadBrandPatterns); without it only the study patterns.
 //   - the brand's existing style: the brand_detail the cut already read
 //     (accountContext, which reads the profile for a default brand and the
-//     workspace for the others), so no second read and no wrong row.
+//     workspace for the others), so no wrong row. It is read a second time
+//     from the store in one case only: that read gave nothing and a part of
+//     the captions as seen would otherwise be carried into the editor's
+//     settings (retrieve.ts confirmNoBrandDetail).
 // The admin page builds its debug request with cutRequest too, so it shows
 // what a cut gets.
 //

@@ -510,7 +510,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // One part of it the editor does have rules for (conflicts.ts SEEN_IN_EDITOR_TERMS: the caption box, the caption
   // slot, key words). For a preference the customer stated and confirmed, that part is carried over into the editor's
   // own places, where it is weighed and acted on like any confirmed preference for that setting. It never competes
-  // with a setting somebody made; the one rule for that is conflicts.ts carriedFrom, which the profile's screen asks
+  // with anything else SOCIA holds about that setting; the one rule for that is conflicts.ts carriedFrom, which the profile's screen asks
   // too. Here it is given what a cut knows: whether the brand's saved video settings speak of captions
   // (existingStyle.ts savedOnCaptions), the places this project's settings speak to (the settings as they are used
   // below: parsed, without what they say was seen; settings the schema refuses are not used, so they hold nothing),
@@ -527,7 +527,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     return parsed.success ? withoutSeen(parsed.data).style : null;
   })();
   const carryWith = (savedCaptions: boolean): CarryContext => ({ savedCaptions, project: new Set(leaves(projectUsed).keys()), projectId: input.projectId ?? null, preferences: active });
-  let savedCaptions = brandUnknown || (detail[0]?.workspaceId === brandId && savedOnCaptions(read));
+  // Detail a loader gave for another brand is not this brand's answer either way: unknown.
+  let savedCaptions = brandUnknown || (detail[0] ? detail[0].workspaceId !== brandId || savedOnCaptions(read) : false);
   if (!savedCaptions && !detail[0] && deps.confirmNoBrandDetail && active.some((p) => Object.keys(carriedFrom(p, carryWith(false)).carried).length)) {
     try {
       const again = await deps.confirmNoBrandDetail();
@@ -561,8 +562,10 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
       confidence: p.confidence, source: p.source,
       // The note kept with an answer about what was seen lists every part in the look's own words; only the carried
-      // parts are for a cut, so the package's record of evidence does not hold the rest either.
-      evidence: rest.seen ? p.evidence.map((e) => ({ ...e, note: SEEN_EVIDENCE_NOTE })) : p.evidence,
+      // parts are for a cut, so the package's record of evidence does not hold the rest either. Only for a
+      // preference that says nothing but what was seen (an answer): one that also holds a setting of its own keeps
+      // its evidence as it is, as before.
+      evidence: rest.seen && withoutSeen(p.value).style === null ? p.evidence.map((e) => ({ ...e, note: SEEN_EVIDENCE_NOTE })) : p.evidence,
       projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
     })),
     ...existing.filter((p) => p.workspaceId === brandId).map((p): Pref => ({

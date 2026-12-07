@@ -19,7 +19,9 @@ import { listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { decidePattern } from "@/lib/editingDna/decisions";
 import { measurementsFrom } from "@/lib/editingDna/measure";
+import { preferenceViewFor } from "@/lib/editingDna/preferenceViewLoad";
 import { profileView } from "@/lib/editingDna/profileView";
+import { SAYS } from "@/lib/editingDna/supportLevel";
 import { brandSeenFindings } from "@/lib/editingDna/seenFindingsLoad";
 import { clearConfirmation, confirmProfile, ensureProfile, getProfile, listKept, listSetAside, listVideos, saveVideo } from "@/lib/editingDna/store";
 import { fileKey } from "@/lib/videoObservations/keys";
@@ -102,6 +104,27 @@ describe("a captions answer from what was seen, through staging", () => {
     const row = v.preferences.find((p) => p.id === answerId)!;
     expect([row.level?.level, row.stage]).toEqual(["partly", "held"]);
     expect(v.seen!.findings.find((x) => x.path === "captions.seen")!.level.level).toBe("partly");
+  });
+
+  it("the view a decision's route answers with (preferenceViewFor) is the profile's own: partly; saved once the brand's saved settings speak of captions; no level at all where they cannot be read", async () => {
+    const answer = made(await listPreferences(b())).find((p) => p.id === answerId)!;
+    const inProfile = () => profileViewOf().then((v) => v.preferences.find((p) => p.id === answerId)!.level);
+    const profileViewOf = async () => profileView(made(await getProfile(b())), made(await listVideos(b())), made(await listPreferences(b())), made(await listSetAside(b())), made(await listKept(b())), null, false);
+    expect((await preferenceViewFor(b(), answer)).level).toEqual(await inProfile());
+    expect((await preferenceViewFor(b(), answer)).level?.level).toBe("partly");
+    await db.query(`update public.workspaces set brand_detail = $1::jsonb where id = $2`, [JSON.stringify({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "l" } }, width: 1080, height: 1920 } } }), WS]);
+    expect((await preferenceViewFor(b(), answer)).level).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
+    await db.query(`update public.workspaces set brand_detail = null where id = $1`, [WS]);
+    // The saved settings cannot be read: nothing is said about what the editor does with it.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = { ...b(), client: { from: (t: string) => (t === "workspaces" ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "TEST refused" } }) }) }) }) } : svc.from(t)) } } as BrandCtx;
+    const unknown = await preferenceViewFor(failing, answer);
+    expect([unknown.level, unknown.levels, unknown.support, unknown.id]).toEqual([null, [], [], answerId]);
+    spy.mockRestore();
+    // Any other preference needs none of that and reads nothing.
+    const plain = { ...answer, id: "44444444-4444-4444-8444-444444444444", value: { captions: { placement: { slot: "top" } } } } as typeof answer;
+    const none = { ...b(), client: { from: () => { throw new Error("TEST nothing may be read"); } } } as unknown as BrandCtx;
+    expect((await preferenceViewFor(none, plain)).level?.level).toBe("partly");
   });
 
   it("before the editing style is confirmed: nothing of it reaches a cut", async () => {

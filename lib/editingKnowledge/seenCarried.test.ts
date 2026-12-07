@@ -257,7 +257,7 @@ describe("it never competes: where the brand holds anything else at a place, not
     expect(whole(got)).toBe(whole(await ask([], {}, detail)));
   });
 
-  it("a saved style with no caption setting (font, text box, accent only), another brand's saved style, and defaults nobody chose do not stop the carry", async () => {
+  it("a saved style with no caption setting (font, text box, accent only) and defaults nobody chose do not stop the carry; detail a loader gave for another brand is not this brand's answer, so nothing is carried", async () => {
     const noCaptions = { video: { brand: { style: { font: "anton", accent: "#5b4bd6", textBox: "dark" }, width: 1080, height: 1920 } } };
     for (const [what, detail, ws] of [
       ["no caption setting", noCaptions, undefined],
@@ -265,7 +265,8 @@ describe("it never competes: where the brand holds anything else at a place, not
     ] as [string, unknown, string | undefined][]) {
       const p = seenPref(NAMES_ALL);
       const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p], detail, ...(ws ? { detailWorkspace: ws } : {}) }));
-      expect([what, pkg.decisions.filter((d) => d.winner.provenance.entryId === p.id).map((d) => d.path).sort(), d65(pkg)]).toEqual([what, ["captions.background", "captions.highlight", "captions.placement"], [[CARRIED, 3]]]);
+      const want = ws ? [what, [], [[NOT_CARRIED, 3]]] : [what, ["captions.background", "captions.highlight", "captions.placement"], [[CARRIED, 3]]];
+      expect([what, pkg.decisions.filter((d) => d.winner.provenance.entryId === p.id).map((d) => d.path).sort(), d65(pkg)]).toEqual(want);
     }
     // Defaults the saved style filled in (B3, not confirmed) are not the owner's: the style above with no captions
     // records the caption fields as defaults, and still the carry happens. Shown from the package's own record.
