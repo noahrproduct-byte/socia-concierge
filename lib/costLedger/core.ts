@@ -18,6 +18,10 @@ const SOURCES: readonly CostSource[] = ["user", "background", "free"];
  */
 export type CostUnits = {
   tokens_in?: number; tokens_out?: number; cache_read?: number; cache_write?: number;
+  /** How cache_write splits by lifetime (5-minute at 1.25x input, 1-hour at 2x), as lib/aiSpend.ts claudeMicros prices it. */
+  cache_write_5m?: number; cache_write_1h?: number;
+  /** The registry task (lib/ai/tasks.ts), why the answer stopped, and how long the call took. */
+  task?: string; stop_reason?: string; duration_ms?: number;
   web_searches?: number; audio_seconds?: number; characters?: number; clip_minutes?: number;
   requests?: number; images?: number; seconds?: number;
   retried?: boolean; estimated?: boolean;
@@ -51,9 +55,9 @@ export type CostEntry = {
 export type CostCeilings = { accountMicros?: number | null; systemMicros?: number | null; period?: "month" | "day" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds"] as const;
+const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "cache_write_5m", "cache_write_1h", "duration_ms", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds"] as const;
 const BOOL_UNITS = ["retried", "estimated", "owner_deleted"] as const;
-const TEXT_UNITS = ["price_basis", "purpose", "tier"] as const;
+const TEXT_UNITS = ["price_basis", "purpose", "tier", "task", "stop_reason"] as const;
 
 const text = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;
@@ -124,14 +128,33 @@ export function countedMicros(r: { status: CostStatus; reserved_micro_usd: numbe
 }
 
 /**
+ * How a response's cache write splits by lifetime, by the same rule lib/aiSpend.ts claudeMicros prices it:
+ * the 1-hour part from usage.cache_creation, everything else written counted as 5-minute. Empty when nothing
+ * was written. Pure.
+ */
+export function cacheWriteSplit(usage: {
+  cache_creation_input_tokens?: number | null;
+  cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null;
+} | null | undefined): Pick<CostUnits, "cache_write_5m" | "cache_write_1h"> {
+  const n = (v: number | null | undefined) => (typeof v === "number" && v > 0 ? v : 0);
+  const written = n(usage?.cache_creation_input_tokens);
+  if (!written) return {};
+  const hour = Math.min(written, n(usage?.cache_creation?.ephemeral_1h_input_tokens));
+  return { cache_write_5m: written - hour, cache_write_1h: hour };
+}
+
+/**
  * The ledger row for one call that lib/aiUsage.ts records (the same props it
- * writes to product_events): Claude tokens and searches, transcription
- * seconds, music seconds, voice characters. Pure.
+ * writes to product_events): Claude tokens and searches with the task, stop
+ * reason, the max_tokens retry marker and the duration; transcription
+ * seconds, music seconds, voice characters. `extra` adds units the props
+ * don't carry (the cache write split). Pure.
  */
 export function usageEntry(
   ownerId: string | null | undefined, props: Record<string, unknown>, micros: number, job: string | null,
   /** Whether lib/aiSpend.ts has the model's own list price (hasListPrice); otherwise it was priced at the fallback. */
   listPriced: (model: string | null) => boolean = () => true,
+  extra: CostUnits = {},
 ): CostEntry {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const provider = props.provider === "assemblyai" || props.provider === "elevenlabs" ? props.provider : "anthropic";
@@ -140,6 +163,13 @@ export function usageEntry(
       tokens_in: n(props.input_tokens), tokens_out: n(props.output_tokens),
       cache_read: n(props.cache_read_input_tokens), cache_write: n(props.cache_creation_input_tokens),
       web_searches: n(props.web_search_requests),
+      ...extra,
+      // From lib/aiUsage.ts usageProps (PR #502): the shared client's second call after a max_tokens stop is
+      // marked retried (both calls' usage is in the row), plus the task, stop reason and duration.
+      ...(props.retried === true ? { retried: true } : {}),
+      task: typeof props.task === "string" ? props.task : undefined,
+      stop_reason: typeof props.stop_reason === "string" ? props.stop_reason : undefined,
+      duration_ms: n(props.duration_ms),
     }
     : { audio_seconds: n(props.audio_seconds), characters: n(props.characters), purpose: typeof props.purpose === "string" ? props.purpose : undefined };
   const model = typeof props.model === "string" ? props.model : null;

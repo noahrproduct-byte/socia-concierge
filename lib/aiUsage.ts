@@ -4,7 +4,7 @@ import { addSpend, claudeMicros, hasListPrice, musicMicros, transcriptionMicros,
 import { addJobSpend, currentJob } from "./jobBudget";
 import { callMeta } from "./ai/callMeta";
 import type { TaskId } from "./ai/tasks";
-import { usageEntry } from "./costLedger/core";
+import { cacheWriteSplit, usageEntry, type CostUnits } from "./costLedger/core";
 import { recordCost } from "./costLedger/store";
 
 // What each AI call actually cost, from the response's own usage numbers, so
@@ -55,13 +55,13 @@ export function usageProps(feature: AiFeature, res: unknown, meta?: UsageMeta): 
   };
 }
 
-function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0): void {
+function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0, ledgerUnits: CostUnits = {}): void {
   // Inside an automatic job the cost also counts toward the jobs' daily ceiling (lib/jobBudget.ts).
   const job = currentJob();
   if (job) void addJobSpend(micros);
   // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
   // Measurement only: the ledger stops nothing and never fails the request.
-  const entry = usageEntry(ownerId, props, micros, job, hasListPrice);
+  const entry = usageEntry(ownerId, props, micros, job, hasListPrice, ledgerUnits);
   try {
     after(() => recordCost(entry));
   } catch {
@@ -83,7 +83,8 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
 export function recordAiUsage(ownerId: string | null | undefined, feature: AiFeature, res: unknown, meta?: UsageMeta): void {
   const props = usageProps(feature, res, meta);
   const r = res as { model?: string; usage?: Parameters<typeof claudeMicros>[1] } | null;
-  if (props) write(ownerId, props, claudeMicros(r?.model, r?.usage));
+  // The ledger also keeps the cache write's 5-minute / 1-hour split (product_events props stay as they are).
+  if (props) write(ownerId, props, claudeMicros(r?.model, r?.usage), cacheWriteSplit(r?.usage));
 }
 
 /** Record seconds of audio sent for transcription (billed by audio length). */

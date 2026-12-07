@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanUnits, costRow, countedMicros, generationEntry, microlinkEntry, MICROLINK_USD_PER_REQUEST, periodStart, sourceFor, usageEntry, vizardEntry, vizardUnknownEntry } from "./core";
+import { cacheWriteSplit, cleanUnits, costRow, countedMicros, generationEntry, microlinkEntry, MICROLINK_USD_PER_REQUEST, periodStart, sourceFor, usageEntry, vizardEntry, vizardUnknownEntry } from "./core";
 import { CLIP_MODEL_FACTOR, CLIP_SOURCE_USD_PER_MINUTE } from "@/lib/credits/config";
 import { claudeMicros, hasListPrice } from "@/lib/aiSpend";
 
@@ -59,6 +59,15 @@ describe("rows from lib/aiUsage.ts", () => {
     const e = usageEntry(OWNER, props, micros, null);
     expect(e).toMatchObject({ ownerId: OWNER, provider: "anthropic", feature: "competitor_research", model: "claude-opus-5-5", source: "user", job: null, micros });
     expect(cleanUnits(e.units)).toEqual({ tokens_in: 2400, tokens_out: 900, cache_read: 100, web_searches: 3, price_basis: "list_price" });
+  });
+
+  it("splits a cache write by lifetime the way claudeMicros prices it", () => {
+    expect(cacheWriteSplit({ cache_creation_input_tokens: 3000, cache_creation: { ephemeral_1h_input_tokens: 2000 } })).toEqual({ cache_write_5m: 1000, cache_write_1h: 2000 });
+    // Unaccounted tokens are 5-minute; a 1-hour figure above the total is capped.
+    expect(cacheWriteSplit({ cache_creation_input_tokens: 500 })).toEqual({ cache_write_5m: 500, cache_write_1h: 0 });
+    expect(cacheWriteSplit({ cache_creation_input_tokens: 500, cache_creation: { ephemeral_1h_input_tokens: 900 } })).toEqual({ cache_write_5m: 0, cache_write_1h: 500 });
+    expect(cacheWriteSplit({ cache_creation_input_tokens: 0 })).toEqual({});
+    expect(cacheWriteSplit(null)).toEqual({});
   });
 
   it("marks a model without its own list price as priced at the fallback, an estimate", () => {
