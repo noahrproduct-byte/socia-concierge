@@ -72,6 +72,12 @@ export type RawEdl = {
   emphasis?: unknown;
   /** house-style genre the model classified the post as */
   genre?: string;
+  /**
+   * The decision step's reading of the person's own words (lib/creativeDecision/answer.ts), asked for only with
+   * CREATIVE_DECISION_ENGINE=1. Read by decide.ts alone, tolerantly; never copied into the cut (validateEdl builds the
+   * cut field by field), and ignored when absent.
+   */
+  decision?: unknown;
 };
 
 export const EDL_DEFAULTS = {

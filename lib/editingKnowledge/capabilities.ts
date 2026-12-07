@@ -108,6 +108,13 @@ export const CAPABILITIES = {
     // Read at 85972294 (2026-12-06), for Phase 3's findings from what a look saw.
     ref: "lib/editingKnowledge/style.ts:377 (SEEN_LEAVES: the places that hold such a description); lib/editingKnowledge/personalize.ts:256 (RULE_PATHS: no rule reads one of them)",
   },
+  as_told: {
+    status: "none",
+    what: "Setting a cut's speech, opening, structure or call to action from what was found in the brand's own videos: how much of each is speech and how fast it is said, what a video opens with, the roles of its parts in order, and how and when a call to action comes. The editor cuts the footage it is given and has no setting that takes any of these, so none of them changes a cut.",
+    editorFields: [],
+    // Read at e7dab353 (2026-12-06), for heard step 2b.
+    ref: "lib/editingKnowledge/style.ts:455 (TOLD_LEAVES: the places that hold what was found); lib/editingKnowledge/personalize.ts:256 (RULE_PATHS: no rule reads one of them)",
+  },
   brand_accent: {
     status: "full",
     what: "A brand colour for the call-to-action line and accent text boxes.",

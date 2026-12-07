@@ -44,6 +44,11 @@ export function listPrice(model: string | null | undefined): { input: number; ou
   const p = TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
   return { input: p.input, output: p.output, ...(HAIKU_55.test(model ?? "") ? { long: { ...HAIKU_55_LONG, fromTokens: HAIKU_55_LONG_FROM } } : {}) };
 }
+/**
+ * Whether a model has its own row in TOKEN_PRICES (false = listPrice and claudeMicros price it at FALLBACK, an
+ * estimate; listPrice alone can't say so, since it hands back FALLBACK's numbers like any other card). Pure.
+ */
+export const hasListPrice = (model: string | null | undefined): boolean => TOKEN_PRICES.some((x) => x.match.test(model ?? ""));
 const WEB_SEARCH_USD = 0.01;
 export const TRANSCRIBE_USD_PER_HOUR = 0.21;
 export const MUSIC_USD_PER_MINUTE = 0.15;

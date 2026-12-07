@@ -55,7 +55,7 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([93, { set_by_rule: 10, editor_only: 20, unsupported: 15, not_recorded: 48 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([97, { set_by_rule: 10, editor_only: 20, unsupported: 19, not_recorded: 48 }]);
     // The five added for what a file reading measures of the picture and the sound: the editor has no setting that
     // aims at a measured value, so none is recorded for them.
     for (const path of ["color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth", "audio.loudnessLufs"]) expect(supportOfPath(path).level, path).toBe("not_recorded");
@@ -72,7 +72,10 @@ describe("every path the profile can hold has one mark", () => {
       // What a look at the brand's own videos saw, in its own words (style.ts SEEN_LEAVES): the editor has no operation that takes it.
       ["typography.headlineSeen", "look_as_seen"], ["typography.supportingSeen", "look_as_seen"], ["typography.labelSeen", "look_as_seen"],
       ["typography.callToActionSeen", "look_as_seen"], ["typography.endCardSeen", "look_as_seen"],
-      ["composition.seen", "look_as_seen"], ["composition.treatmentSeen", "look_as_seen"], ["color.seen", "look_as_seen"],
+      ["composition.seen", "look_as_seen"], ["composition.treatmentSeen", "look_as_seen"],
+      // What was heard in them and how they are told, as found (style.ts TOLD_LEAVES): nor anything that takes that.
+      // In the schema's own order, so the sound's place comes before the colour's.
+      ["audio.heard", "as_told"], ["color.seen", "look_as_seen"], ["storytelling.found", "as_told"], ["hooks.found", "as_told"], ["cta.found", "as_told"],
     ]);
   });
 

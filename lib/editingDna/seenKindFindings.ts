@@ -37,6 +37,7 @@ import { COLOR_NEAR, isHex } from "./countRule";
 import { kindsOf } from "./kinds";
 import { whoseWord } from "./kindPatterns";
 import { seenFindingsFrom, type SeenFinding, type SeenFindings } from "./seenFindings";
+import type { ToldPatterns } from "./toldPatterns";
 import { lookedVideos, textPatternsFrom, textPatternsOf, type TextPatterns } from "./textPatterns";
 import type { Typography } from "@/lib/videoObservations/typography";
 import { lookedVisualVideos, visualPatternsFrom, visualPatternsOf, type VisualPatterns, type VisualSeenByFile } from "./visualPatterns";
@@ -99,10 +100,11 @@ function differsFrom(f: SeenFinding, whole: SeenFinding | undefined): string[] {
 /**
  * The brand's findings from what a look saw, and each kind's, from the rows as they stand and what was seen in each
  * file (by fingerprint; the caller reads it once, for this customer's own files). Pure; never throws; the same in
- * any row order.
+ * any row order. `told`: what was heard in the brand's videos, counted (./toldPatterns.ts); it is the brand's only
+ * (`all`): nothing heard is counted by kind of video in this step.
  */
-export function seenByKind(rows: Row[], text: ReadonlyMap<string, Typography>, visual: VisualSeenByFile): SeenByKind {
-  const all = seenFindingsFrom(textPatternsOf(rows, text), visualPatternsOf(rows, visual));
+export function seenByKind(rows: Row[], text: ReadonlyMap<string, Typography>, visual: VisualSeenByFile, told?: ToldPatterns): SeenByKind {
+  const all = seenFindingsFrom(textPatternsOf(rows, text), visualPatternsOf(rows, visual), told);
   const grouped = kindsOf(rows);
   if (!grouped.shown.size) return { all, kinds: [] };
   const textAll = lookedVideos(rows, text);

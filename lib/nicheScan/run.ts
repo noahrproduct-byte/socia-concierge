@@ -6,6 +6,7 @@
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
+import { SCAN_REFERENCES, deadlineIn, removeStaleScanReferences, saveScanReferences } from "../editingKnowledge/references/save";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
 import { workspacesByIds, scopeToWorkspace } from "../workspaces";
@@ -265,8 +266,18 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       playbook.scanned.reels = state.counts.reelsRead;
       await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
       await storeInsights(ctx, ["niche_scan"], playbookInsights(playbook), now).catch(() => null);
-      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step.
-      await saveScanPatterns(createServiceClient() ?? ctx.client, nicheScopeId(ctx), scanPatterns(watched, state.niche, now));
+      // The studied Reels as the brand's reference videos (Library 3; docs/editing-knowledge/README.md, "Competitive
+      // library"): only for an account the editing knowledge switch is on for, replacing the last scan's, all within
+      // SCAN_REFERENCES.budgetMs. Off, nothing is written or removed. Best effort: it never fails the scan or changes
+      // what the scan returns.
+      const svc = createServiceClient() ?? ctx.client;
+      const refCtx = { client: svc, ownerId: ctx.ownerId, workspace: ctx.workspace ? { id: ctx.workspace.id } : null };
+      const refDeadline = deadlineIn(SCAN_REFERENCES.budgetMs);
+      const refs = await saveScanReferences(refCtx, watched, state.niche, now, { deadline: refDeadline }).catch(() => null);
+      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step, each naming its references.
+      const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids), { sourced: Boolean(refs?.on) });
+      // Only once the new patterns are saved: no saved pattern then names a removed reference.
+      if (refs?.on && patternsSaved) await removeStaleScanReferences(refCtx, refs.keep, refDeadline).catch(() => null);
       state.counts.patterns = patternCount(playbook);
       state.phase = "done";
       return state;

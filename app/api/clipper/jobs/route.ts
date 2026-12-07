@@ -3,6 +3,7 @@ import { aiRequest, aiErrorResponse } from "@/lib/aiStudio/auth";
 import { perUserLimit } from "@/lib/rateLimit";
 import { recordEvent } from "@/lib/planGuard";
 import { createClipJob, listClipJobs, cleanOptions, PriceCheckError, YOUTUBE_RE } from "@/lib/clipper/server";
+import { clipCostScope, recordAccepted } from "@/lib/clipper/cost";
 import { clipCredits } from "@/lib/credits/config";
 import { creditBalance } from "@/lib/credits/ledger";
 import { isOwnPath } from "@/lib/storagePaths";
@@ -63,7 +64,9 @@ export async function POST(req: Request) {
     source = { kind: "url", url };
   } else return NextResponse.json({ error: "Choose a YouTube link, a direct video link or an upload." }, { status: 400 });
   try {
-    const job = await createClipJob(r.ctx, { source, minutes, options, links: r.ent.plan === "scale" });
+    // Vizard projects accepted while the job was made go into the cost ledger with that job (lib/clipper/cost.ts).
+    const { value: job, accepted } = await clipCostScope(null, () => createClipJob(r.ctx, { source, minutes, options, links: r.ent.plan === "scale" }), null, { ownerId: r.ctx.ownerId, workspaceId: r.ctx.workspace?.id ?? null });
+    recordAccepted(job, accepted);
     recordEvent(r.ctx.client, r.ctx.ownerId, "ai_usage", { feature: "clipper_job", minutes: job.source_minutes, credits: job.credits_reserved });
     const balance = await creditBalance(r.ctx.ownerId, r.ent).catch(() => null);
     return NextResponse.json({ job, balance, price: clipCredits(job.source_minutes, options.clipModel, job.provider === "socia" ? "socia" : "vizard") });

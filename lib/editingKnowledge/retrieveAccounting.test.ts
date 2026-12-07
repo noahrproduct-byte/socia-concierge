@@ -54,7 +54,8 @@ const refOf = (tag: string, o: Partial<ReferenceInput> = {}, ws = WS_A, row: Par
 const scanRow = (i: number, workspaceId: string | null, platform: string) => ({
   id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, workspace_id: workspaceId, key: `scan:test-${i}`, source: "scan", niche: "restaurant",
   category: "pacing", platform, technique: `TEST scan ${i}`, summary: "TEST", characteristics: {}, applies_to: ["any"], evidence: [],
-  observed: { reels: 1, accounts: 1, measured: 0, medianMultiplier: null }, confidence: "low", limitations: [], verified_at: "2026-11-29T00:00:00.000Z",
+  // Three Reels: the fewest a scan pattern is counted from before retrieval gives it to a cut (patternStore.ts).
+  observed: { reels: 3, accounts: 2, measured: 0, medianMultiplier: null }, confidence: "low", limitations: [], verified_at: "2026-11-29T00:00:00.000Z",
 });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const fakePatternSvc = (rows: unknown[]): any => ({ from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: rows, error: null }) }) }) }) });

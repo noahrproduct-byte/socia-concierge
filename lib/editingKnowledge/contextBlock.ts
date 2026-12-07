@@ -66,6 +66,9 @@ import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
 import { MEASURED_LEAVES } from "./style";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
 
+/** Where the account's own lessons are said to come from (retrieve.ts makes the item; shown here with the data). */
+export const LESSONS_SOURCE = "this account's earlier Content Studio posts against its median";
+
 /** Target size of the block, in characters. */
 export const BLOCK_MAX = 2000;
 
@@ -89,6 +92,9 @@ export const INTRO_NO_KEY_WORDS = "Not the person's request. The editor applies 
 
 /** The line that states the brand's "no key words" to the model when the person's words may ask for some (personalize.ts keyWordsRule). */
 export const KEY_WORDS_LINE = "- Key words: the brand prefers none; mark some only if the person's words ask.";
+
+/** The package parts whose items each section shows, for what the package's budget removed before the block. */
+const BUDGET_PARTS: Partial<Record<keyof typeof SECTION, readonly string[]>> = { personal: ["personal_dna"], guidance: ["professional"], data: ["competitive", "footage_analysis", "dialogue"] };
 
 /** The line naming the library sections that are empty for this cut. */
 export const EMPTY_LEAD = "## Nothing retrieved for: ";
@@ -346,7 +352,7 @@ export function editingContextBlock(pkg: EditingContextPackage, opts: { maxChars
  * lines sent shorter than whole (BlockShortening). `fullerLines: false` sends every line at its fixed cut, as before
  * P25.5 (for the tests that compare the two: the kept and omitted lines must be the same).
  */
-export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean } = {}): ContextBlock {
+export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: number; keyWords?: KeyWordsRule; fullerLines?: boolean; namesBudgetCuts?: boolean } = {}): ContextBlock {
   const max = opts.maxChars ?? BLOCK_MAX;
   if (!hasKnowledge(pkg)) return { text: "", maxChars: max, kept: [], omitted: [], shortened: [] };
   const lines: Line[] = [];
@@ -370,7 +376,10 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7, { constraint: c.kind, ...(c.provenance.entryId ? { entryId: c.provenance.entryId } : {}) });
   for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", built((c) => `- Requirement: ${c(r.text, 120)} [${c(r.provenance.source, 50)}]`), 1, of(r));
   pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, of(i), n === 0));
-  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
+  // The account's own lessons are a data item of the brand part (retrieve.ts LESSONS_SOURCE, sent only by a cut the
+  // decision step makes); the brand's other fields are not shown here, as before.
+  const lessons = pkg.parts.brand.filter((i) => i.provenance.library === "brand" && i.provenance.source === LESSONS_SOURCE);
+  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue, ...lessons].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
   for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5, { path: d.path });
 
@@ -382,9 +391,14 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
       const mine = kept.filter((l) => l.section === key).sort((a, b) => a.order - b.order);
       const all = lines.filter((l) => l.section === key).length;
       const name = SECTION[key].replace(/^## /, "").replace(/ \(.*$/, "");
+      // Items retrieved and then removed by the package's own budget (pkg.budget.omitted) were retrieved: with
+      // `namesBudgetCuts` (a cut the decision step makes) a section with only those is named as left out for length,
+      // never as "Nothing retrieved". Without it the block is main's, word for word.
+      const cut = all || !opts.namesBudgetCuts ? 0 : (pkg.budget?.omitted ?? []).filter((o) => o.role !== "attached" && (BUDGET_PARTS[key] ?? []).includes(o.part)).length;
       if (mine.length) out.push(SECTION[key], ...mine.map((l) => l.text));
-      else if (!all && key !== "decided") none.push(name);
+      else if (!all && !cut && key !== "decided") none.push(name);
       if (all > mine.length) left.push(`${name} ${all - mine.length}`);
+      else if (cut) left.push(`${name} ${cut}`);
     }
     // Empty sections, and what the length budget left out, are named, so the model knows they are not forgotten.
     if (none.length) out.push(`${EMPTY_LEAD}${none.join("; ")}.`);

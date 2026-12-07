@@ -14,7 +14,7 @@ import { createGenerationJob, loadGenerationJob, loadGenerations, quoteGeneratio
 import { GenerationError } from "@/lib/generation/provider";
 import { refreshGenerationJob } from "@/lib/aiStudio/runner";
 import { signedUrl } from "@/lib/aiStudio/media";
-import { STORYBOARD_MODEL, STORYBOARD_SHAPE, framePrompt, isFrameJob, isFramePath, isOwnFrame } from "@/lib/storyboardDraw";
+import { STORYBOARD_IDEA_ID, STORYBOARD_MODEL, STORYBOARD_SHAPE, framePrompt, isFrameJob, isFramePath, isOwnFrame } from "@/lib/storyboardDraw";
 
 type PlanItem = Deliverable["weeklyPlan"][number];
 
@@ -87,7 +87,7 @@ export async function startStoryboard(ctx: Ctx, ent: Entitlements, planId: strin
       const job = await createGenerationJob(ctx, {
         kind: "text_to_image", modelId: STORYBOARD_MODEL, aspectRatio: STORYBOARD_SHAPE, plan: ent.plan,
         prompt: framePrompt(beats[k], { niche: opts.niche }),
-        idea: { id: "storyboard", hook: `Storyboard, shot ${k + 1}: ${beats[k].label}`.slice(0, 120), shot: beats[k].show },
+        idea: { id: STORYBOARD_IDEA_ID, hook: `Storyboard, shot ${k + 1}: ${beats[k].label}`.slice(0, 120), shot: beats[k].show },
         webhookUrl: opts.webhookUrl,
       });
       jobs.set(k, job.id);

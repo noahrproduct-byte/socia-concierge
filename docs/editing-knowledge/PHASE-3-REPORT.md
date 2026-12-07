@@ -17,8 +17,8 @@ and pace, with counts. The owner can see that on a screen, say yes or no to each
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut, except that three parts of a confirmed answer about the captions set the editor's own caption choices, on the conditions given there (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
 model sees or describes (music as a model would describe it, hooks, structure), a cut that names a kind
-of video (answers for a kind are built behind a setting that is off: `PERSONAL-DNA.md`, "Patterns by kind of video"), a start from uploads or references, forms to add or change a preference other than a range of
-numbers, and previews. **Verified by
+of video (answers for a kind are built behind a setting that is off: `PERSONAL-DNA.md`, "Patterns by kind of video"), adding a reference or an upload, and forms to add or change a preference other than a range of
+numbers. (Previews, what was heard and a start from a ready-made style were built later: "Phase 3 closed", at the end.) **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
 style panel in the state a confirmed profile puts it in, and the video editor's list of hand changes (not opened
@@ -175,10 +175,9 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
-fills in: see sections 5 and 6). The schema can hold 93 style paths (79 before part 12b, 84 before the nine places for what a look saw).
-What the editor does with them today: set by a rule 10 (the ninth, the video's length, since workstream D's item
-D1; the tenth, the captions as seen, in three of its parts, since item D2), the editor has the operation but no rule sets it 20, the editor cannot 15 (eight of the nine places for what a look saw
-among them), not recorded in the capability map 48.
+fills in: see sections 5 and 6). The schema's style paths, and what the editor does with each today, are counted in `PERSONAL-DNA.md`, "What a
+profile can hold, and what the editor does with it" (79 before part 12b, 84 before the nine places for what a look
+saw, 93 before the four for what was heard).
 
 ## 8. Evidence and confidence
 
@@ -190,8 +189,10 @@ did into account.
 
 ## 9. Customer onboarding
 
-**Not built.** There is no first-run flow, no start from uploads or chosen references, and no "choose a
-professional style". A brand with nothing studied sees one sentence and one button on the screen.
+**Partly built.** A brand whose last study found no videos of its own can start from one of the Video editor's
+ready-made styles, saved as its own preferences, and sees its references listed (`PERSONAL-DNA.md`, "A start
+without videos of the brand's own"). There is no first-run flow and no way to add a reference or upload a video. A
+brand never studied sees one sentence and one button.
 
 ## 10. The My editing style screen (section 21)
 
@@ -318,10 +319,10 @@ measure held on a cut, with the rest of pace still guidance only, is not yet per
 (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for fifteen of the profile's 93 paths: placing text freely (the editor has three slots),
+**Class: Editor cannot**, for the paths counted in `PERSONAL-DNA.md` ("What a profile can hold"): placing text freely (the editor has three slots),
 setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
 action, end card, animated text), and acting on a description of how the brand's own videos look in the words a
-look at their frames uses (eight places, added with the findings from what a look saw; the ninth, the captions as seen, is acted on in three of its parts and is counted with the paths a rule sets). A preference for any of
+look at their frames uses (eight places, added with the findings from what a look saw; the ninth, the captions as seen, is acted on in three of its parts and is counted with the paths a rule sets), and what was heard in them and how they are told (four places: "Heard in a brand's videos: counted and shown"). A preference for any of
 them is stored and reported as unsupported, never applied. The wider list of what the editor lacks, including Noah's ten, is in
 `EDITOR-CAPABILITY-BACKLOG.md`.
 
@@ -477,3 +478,41 @@ Before Phase 4, in this order:
   Done in part 13a.
 - #471's field on every customer's editor save request is on main now, by Noah's decision when asked. Should
   it still be put behind the switch in a later change?
+
+## Phase 3 closed (2026-12-07)
+
+Phase 3's last items are on branch `p3-close`: the start without videos, and the two tests below. This section
+lists; the rules are in `PERSONAL-DNA.md` and each test's state in `ACCEPTANCE-TRACKER.md`, which is up to date
+with main as of c18d3616 plus this branch.
+
+**What Phase 3 built** (each a section of `PERSONAL-DNA.md`):
+- The study: choosing what to study, reading a video's file (length, cuts, dissolves, how the picture and the
+  sound measure, whether speech and music are likely, where on-screen text changes inside a shot), the run and
+  the job that picks it up.
+- Patterns in a brand's own videos (thirteen measures) and by kind of video.
+- A look at a video's stills (text on screen, framing, techniques, colour) and the nine findings from it, with a
+  choice of which parts are the customer's; three parts of the captions as seen carried into the editor.
+- What was heard: transcripts, readings of how a video is told, and four findings counted and shown.
+- My editing style: answers, conflicts with the customer's own preferences, ranges by hand, staging until
+  confirmed, the four levels, visual previews, and the start without videos.
+- The editor: one style system per cut, a confirmed length held on a suggested post, the captions as seen; a
+  personalised cut stays editable (`lib/editingKnowledge/personalizedCutEditable.test.ts`) and its preview and
+  export get the same settings (`lib/studioClips/previewExportSettings.test.ts`).
+- Hand edits recorded as feedback; nothing reads them.
+
+**Behind which setting** (all off everywhere): the account switch, Phase 2's `EDITING_KNOWLEDGE` with the account
+listed (everything of Phase 3 for that account); `EDITING_DNA_LOOK` (a look at stills); `EDITING_DNA_TRANSCRIPT`
+(`reuse` or `1`) and `EDITING_DNA_STORY` (what was heard); `EDITING_DNA_KINDS` (answers for a kind and a cut that
+names one). Each `_MAX_USD` setting can only lower a ceiling.
+
+**SQL the owner still has to run**, none yet on production: `editing-dna.sql`, `editing-dna-feedback.sql`,
+`editing-dna-staging.sql` before any account is listed; `video-observations.sql` after `editing-dna.sql` and
+before any of the look or heard settings is set; `editing-dna-kinds.sql` before `EDITING_DNA_KINDS`;
+`editing-dna-cron.sql` last, with the cron secret. The order and why: "Known limitations" above and
+`PERSONAL-DNA.md`, "Order to run the SQL". The privacy policy must change first (same place).
+
+**Deferred to the consolidated testing stage (Phase 8):** every live model call (a look, a transcript, a
+reading), a study on a real account and a real Instagram file, any rendered video and its comparison with the
+preview, the My editing style screen used signed in, the two-brand comparison on Keybits and Salvo's Pizza, and
+the brief's separate real-world tests. Not built and not deferred: adding a reference or an upload, a reading of
+a reference, and anything that reads the hand-edit feedback.
