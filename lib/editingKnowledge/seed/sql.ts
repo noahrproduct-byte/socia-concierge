@@ -19,8 +19,18 @@ import type { SeedTechnique } from "./techniques";
 export const SEED_COLUMNS = [
   "id", "name", "category", "description", "purpose", "use_cases", "avoid_cases", "industries", "formats", "platforms",
   "objectives", "examples", "mistakes", "capabilities", "related", "conflicts", "evaluation", "hook", "style", "evidence",
-  "evidence_class", "confidence", "status", "reviewed_at", "is_synthetic", "reach", "seed_version", "change_reason",
+  "evidence_class", "confidence", "status", "reviewed_at", "is_synthetic", "reach", "detail", "seed_version", "change_reason",
 ] as const;
+
+/** types.ts DETAIL_FIELDS, written out here so Node can run this file without the app's imports (a test keeps the two equal). */
+export const SEED_DETAIL_FIELDS = ["kind", "rationale", "requires", "steps", "timingNotes", "parameters", "adapts", "support", "evaluationBasis", "combination"] as const;
+
+/** The `detail` column: the technique's DETAIL_FIELDS that are set, or null when none is (store.ts detailRow, the same rule). */
+function detail(t: TechniqueInput): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const k of SEED_DETAIL_FIELDS) if (t[k] !== undefined) out[k] = t[k];
+  return Object.keys(out).length ? out : null;
+}
 
 type Literal = { t: "text" | "text[]" | "jsonb" | "timestamptz" | "bool" | "int"; v: unknown };
 
@@ -32,7 +42,7 @@ export function seedRow(t: TechniqueInput) {
     objectives: t.objectives ?? [], examples: t.examples ?? [], mistakes: t.mistakes ?? [], capabilities: t.capabilities ?? [],
     related: t.related ?? [], conflicts: t.conflicts ?? [], evaluation: t.evaluation ?? [], hook: t.hook ?? null, style: t.style ?? {},
     evidence: t.evidence, evidenceClass: t.evidenceClass, confidence: t.confidence, status: t.status ?? "active",
-    reviewedAt: t.reviewedAt ?? null, isSynthetic: t.isSynthetic ?? false, reach: t.reach ?? "text",
+    reviewedAt: t.reviewedAt ?? null, isSynthetic: t.isSynthetic ?? false, reach: t.reach ?? "text", detail: detail(t),
   };
 }
 
@@ -62,7 +72,7 @@ function values(s: SeedTechnique): string {
     { t: "text[]", v: r.capabilities }, { t: "text[]", v: r.related }, { t: "text[]", v: r.conflicts }, { t: "text[]", v: r.evaluation },
     { t: "jsonb", v: r.hook }, { t: "jsonb", v: r.style }, { t: "jsonb", v: r.evidence }, { t: "text", v: r.evidenceClass },
     { t: "text", v: r.confidence }, { t: "text", v: r.status }, { t: "timestamptz", v: r.reviewedAt }, { t: "bool", v: r.isSynthetic },
-    { t: "text", v: r.reach }, { t: "int", v: s.seedVersion }, { t: "text", v: `SOCIA seed, version ${s.seedVersion}` },
+    { t: "text", v: r.reach }, { t: "jsonb", v: r.detail }, { t: "int", v: s.seedVersion }, { t: "text", v: `SOCIA seed, version ${s.seedVersion}` },
   ];
   return `(\n  ${cols.map(literal).join(",\n  ")}\n)`;
 }
@@ -89,6 +99,12 @@ const HEADER = `-- Library 2 seed: SOCIA's first Professional Editing Mastery te
 -- retrieve.ts, branch ws-rules). Code from before it does not know the column and would read every technique marked
 -- 'editor_rule' as an ordinary one, listing it in every cut's knowledge block. The code reads a database without the
 -- column as before (every technique 'text').
+--
+-- The same order holds for \`detail\` (added 2026-12-07, lib/editingKnowledge/types.ts DETAIL_FIELDS): the research
+-- format's fields and the combinations of techniques, one jsonb object. Code from before it does not know the column
+-- and would read a combination as an ordinary technique, listing it in a cut's knowledge block; the code that knows it
+-- holds every combination apart and never sends it. The code reads a database without the column as before (no
+-- technique has those fields). Deploy first, then run this file.
 `;
 
 /** The whole seed file. */
@@ -107,6 +123,9 @@ alter table public.editing_techniques add column if not exists seed_version inte
 -- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent. The values
 -- are checked where techniques are written (the technique schema); the code reads any other value as 'text'.
 alter table public.editing_techniques add column if not exists reach text not null default 'text';
+-- The fields added 2026-12-07 (lib/editingKnowledge/types.ts DETAIL_FIELDS), one object; null: none of them. Checked
+-- where techniques are written (the technique schema).
+alter table public.editing_techniques add column if not exists detail jsonb;
 
 insert into public.editing_techniques (
   ${SEED_COLUMNS.join(", ")}

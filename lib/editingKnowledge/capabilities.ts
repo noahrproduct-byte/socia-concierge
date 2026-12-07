@@ -355,3 +355,64 @@ export function canExecute(t: { capabilities?: readonly string[] | null; style?:
     needed: Array.from(needed, ([id, neededBy]) => ({ id, neededBy })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Support levels (added 2026-12-07): how far the editor can carry a technique out, derived from this map
+// ---------------------------------------------------------------------------
+
+/**
+ * Best first. `fully_executable`: every capability it needs is full. `partially_executable`: none is missing, some
+ * are partial or not verified. `guidance_only`: it needs no editor capability (a judgement the model or a person
+ * applies). `not_supported`: a capability it needs is missing from the editor.
+ */
+export const SUPPORT_LEVELS = ["fully_executable", "partially_executable", "guidance_only", "not_supported"] as const;
+export type SupportLevel = (typeof SUPPORT_LEVELS)[number];
+
+/** The level the capability map allows, from the capabilities a technique lists and its style needs. */
+export function deriveSupport(t: { capabilities?: readonly string[] | null; style?: StyleSpec | null }): { level: SupportLevel; exec: Executability } {
+  const exec = canExecute(t);
+  const level: SupportLevel = !exec.needed.length ? "guidance_only" : !exec.executable ? "not_supported" : exec.fully ? "fully_executable" : "partially_executable";
+  return { level, exec };
+}
+
+/** How much execution a level claims: fully 2, partially 1, guidance or not supported 0 (neither claims the editor does it). */
+const claims = (l: SupportLevel) => (l === "fully_executable" ? 2 : l === "partially_executable" ? 1 : 0);
+
+/** Why a stated level claims more than the map allows, or null when it does not. */
+export function supportClaimIssue(t: { capabilities?: readonly string[] | null; style?: StyleSpec | null }, stated: SupportLevel): string | null {
+  const { level, exec } = deriveSupport(t);
+  if (claims(stated) <= claims(level)) return null;
+  const gaps = [...exec.missing, ...exec.partial, ...exec.verify].map((g) => `${g.id} (${g.status})`);
+  return `The stated support "${stated}" claims more than the capability map allows ("${level}"${gaps.length ? `: ${gaps.join(", ")}` : ""}).`;
+}
+
+/** One line of the editor capability mapping: a technique, its support level, and what it is missing. */
+export type TechniqueSupport = {
+  id: string; name: string; category: string;
+  level: SupportLevel;
+  /** The level the entry states, when it states one (never more than `level`). */
+  stated?: SupportLevel;
+  /** Capabilities the editor lacks for it (status none, or not in the map). */
+  missing: { id: string; status: string; reason: string }[];
+  /** Capabilities it has only in part, or that are not verified. */
+  limited: { id: string; status: string; reason: string }[];
+};
+
+/**
+ * Every technique with its derived support level and the capabilities it is missing or has only in part: the editor
+ * capability mapping, and with the missing ones the implementation backlog. Sorted by id. Pure.
+ */
+export function techniqueSupport(techniques: readonly { id: string; name: string; category: string; capabilities?: readonly string[] | null; style?: StyleSpec | null; support?: { level: SupportLevel } | null }[]): TechniqueSupport[] {
+  return [...techniques].sort((a, b) => a.id.localeCompare(b.id)).map((t) => {
+    const { level, exec } = deriveSupport(t);
+    const row = (g: CapabilityGap) => ({ id: g.id, status: g.status, reason: g.reason });
+    return { id: t.id, name: t.name, category: t.category, level, ...(t.support ? { stated: t.support.level } : {}), missing: exec.missing.map(row), limited: [...exec.partial, ...exec.verify].map(row) };
+  });
+}
+
+/** The implementation backlog: each missing capability with the techniques that need it, most needed first. */
+export function capabilityBacklog(rows: readonly TechniqueSupport[]): { capability: string; neededBy: string[] }[] {
+  const by = new Map<string, string[]>();
+  for (const r of rows) for (const m of r.missing) by.set(m.id, [...(by.get(m.id) ?? []), r.id]);
+  return Array.from(by, ([capability, neededBy]) => ({ capability, neededBy })).sort((a, b) => b.neededBy.length - a.neededBy.length || a.capability.localeCompare(b.capability));
+}

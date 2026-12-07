@@ -16,7 +16,8 @@ import { SEED_TECHNIQUES } from "./techniques";
 
 const NEW_AT = "2026-12-07T00:00:00.000Z";
 // The editor rules added the same day (reach "editor_rule") are never sent at all: ./editorRulesReach.test.ts.
-const NEW = SEED_TECHNIQUES.filter((s) => s.technique.reviewedAt === NEW_AT && s.technique.reach !== "editor_rule").map((s) => s.technique.id);
+// Combinations (Phase 4, same date) are never sent either: ../retrieveCombinations.test.ts.
+const NEW = SEED_TECHNIQUES.filter((s) => s.technique.reviewedAt === NEW_AT && s.technique.reach !== "editor_rule" && !s.technique.combination).map((s) => s.technique.id);
 const techniquesIn = (block: string) => block.split("\n").map((l) => /\[technique ([a-z0-9-]+) v\d+/.exec(l)?.[1]).filter((x): x is string => !!x);
 
 /** Every case's "with" block, the whole seed loaded; `without` takes the new entries out of the seed first. */

@@ -354,7 +354,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
   // -------------------------------------------------------------------------
   // Hooks (brief section 7): structured, combinable
   // -------------------------------------------------------------------------
-  seed(1, {
+  seed(2, {
     id: "hero-shot-first",
     name: "The finished thing, in motion, first",
     category: "visual_hooks",
@@ -375,13 +375,14 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: ["product-reveal"],
     evaluation: ["The result is on screen within the first 2 s", "Something moves in the opening shot"],
     hook: {
+      kind: "visual",
       openingFootage: "The finished dish or product, close, already in motion (a pour, a pull, steam, a turn)",
       camera: "Close; any move already under way at the first frame",
       timing: { atSec: 0, withinSec: 2 },
       contrast: "The finished result before the raw ingredients or parts",
       expectation: "The viewer wants to see how it got there",
       payoff: "The making, then the result again",
-      combinesWith: ["sound-of-the-action", "pov-premise-line", "question-hook"],
+      combinesWith: [{ id: "sound-of-the-action", role: "sound", order: 1 }, { id: "pov-premise-line", role: "text", order: 1 }, { id: "question-hook", role: "text" }],
     },
     style: { shots: { opening: "The finished result, close, in motion" }, pacing: { openingShotSec: { min: 1.2, max: 2 } }, hooks: { kinds: ["visual", "demonstration"] } },
     evidence: [
@@ -391,7 +392,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "sound-of-the-action",
     name: "The action's own sound up front",
     category: "audio_hooks",
@@ -412,12 +413,14 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: [],
     evaluation: ["The action's sound is clearly audible at its moment", "Music sits under it"],
     hook: {
+      kind: "audio",
       openingFootage: "The action that makes the sound, close",
       sound: "The real sound of the action, up front; music under it or none",
       timing: { atSec: 0, withinSec: 2 },
       expectation: "The viewer feels the moment before thinking about it",
       payoff: "The finished result",
-      combinesWith: ["hero-shot-first", "one-action-shown-whole"],
+      // pov-premise-line added 2026-12-07: it named this hook as a partner and the pairing is mutual.
+      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "one-action-shown-whole", role: "footage" }, { id: "pov-premise-line", role: "text" }],
     },
     style: { hooks: { kinds: ["audio"] } },
     evidence: [
@@ -426,7 +429,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "statistical_association",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "strongest-line-first",
     name: "Start on the strongest line",
     category: "spoken_hooks",
@@ -442,6 +445,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: [],
     evaluation: ["The first spoken words are a claim, a result or a question, not a greeting", "The opening sentence is heard whole"],
     hook: {
+      kind: "spoken",
       spoken: "The clearest, strongest sentence in the footage, even from the middle of the take",
       timing: { atSec: 0 },
       expectation: "The viewer wants the reasoning or the rest of the story",
@@ -456,7 +460,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "question-hook",
     name: "A question the video answers",
     category: "text_hooks",
@@ -475,12 +479,14 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: [],
     evaluation: ["The question is up within 3 s", "The video answers it"],
     hook: {
+      kind: "curiosity",
       spoken: "A question the owner asks to camera, when someone speaks",
       text: "The question as a short line when nobody asks it aloud",
       timing: { atSec: 0, withinSec: 3 },
       expectation: "The viewer guesses and waits for the answer",
       payoff: "The answer shown clearly",
-      combinesWith: ["hero-shot-first", "strongest-line-first"],
+      // matched-before-after added 2026-12-07: it named this hook as a partner and the pairing is mutual.
+      combinesWith: [{ id: "hero-shot-first", role: "footage" }, { id: "strongest-line-first", role: "spoken" }, { id: "matched-before-after", role: "footage" }],
     },
     style: { hooks: { kinds: ["curiosity", "text", "spoken"], styles: ["curiosity"] } },
     evidence: [
@@ -489,7 +495,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "pov-premise-line",
     name: "A POV line that sets the premise",
     category: "text_hooks",
@@ -508,12 +514,13 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: [],
     evaluation: ["The line is readable in the time it is up", "It ends before the payoff", "It is not the brand name"],
     hook: {
+      kind: "text",
       openingFootage: "The situation the line describes",
       text: "POV: or a quoted line, a few words",
       timing: { atSec: 0, withinSec: 3 },
       expectation: "The viewer recognises the situation",
       payoff: "What happens in it",
-      combinesWith: ["hero-shot-first", "sound-of-the-action"],
+      combinesWith: [{ id: "hero-shot-first", role: "footage", order: 1 }, { id: "sound-of-the-action", role: "sound" }],
     },
     style: { typography: { slot: "top" }, hooks: { kinds: ["text", "storytelling"], styles: ["story"] } },
     evidence: [
@@ -523,7 +530,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     evidenceClass: "professional_principle",
     confidence: "medium",
   }),
-  seed(1, {
+  seed(2, {
     id: "matched-before-after",
     name: "Matched before and after",
     category: "visual_hooks",
@@ -540,6 +547,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     conflicts: [],
     evaluation: ["Same framing before and after", "The after is held at least as long as the before"],
     hook: {
+      kind: "transformation",
       openingFootage: "The before, from the camera position the after will use",
       text: "A short label in the same spot on both (\"Before\" / \"After\")",
       camera: "Locked; identical framing",
@@ -547,7 +555,7 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
       contrast: "Only the subject changes between the two shots",
       expectation: "The viewer waits for the change",
       payoff: "The after, held longer",
-      combinesWith: ["question-hook"],
+      combinesWith: [{ id: "question-hook", role: "text" }],
     },
     style: { transitions: { preferred: ["cut"] }, hooks: { kinds: ["transformation", "visual"] } },
     evidence: [
@@ -1420,5 +1428,215 @@ export const SEED_TECHNIQUES: SeedTechnique[] = [
     ],
     evidenceClass: "technical_fact",
     confidence: "high",
+  }),
+  // -------------------------------------------------------------------------
+  // Phase 4 (added 2026-12-07): more rules the editor applies to every cut SOCIA makes, read from the code that applies
+  // them. Marked `reach: "editor_rule"` like the ones above: held apart by retrieval, never sent, recorded on a cut's
+  // decision record (lib/creativeDecision/editorRules.ts RULE_SCOPES). The rules that the editor applies only after a
+  // cut is made (music, the person's tools, the export) are in ./heldBack.ts, with why.
+  // -------------------------------------------------------------------------
+  rule(1, {
+    reach: "editor_rule",
+    id: "voice-first-quiet-b-roll",
+    name: "The voice carries the cut; shots without words go quiet",
+    category: "sound_design",
+    description: "In a cut where someone is heard speaking, every shot with no words of its own plays without its camera sound, the way a hand edit lays B-roll in without its sound. A cut with no speech keeps every shot's sound. A level the person set, or a shot marked as one whose own sound matters, is never touched.",
+    purpose: "One voice the viewer can follow, with no room noise or second sound under it.",
+    useCases: ["A talking clip with close-ups or B-roll cut in"],
+    avoidCases: ["A cut with no speech, where the shots' own sound is the soundtrack", "A shot whose sound matters (the cut marks it), or one whose level the person set"],
+    objectives: ["clarity"],
+    mistakes: ["Camera sound of the B-roll playing under the voice (\"two audios over each other\")", "Muting every shot for a voice that is itself muted"],
+    capabilities: ["action_sound"],
+    related: ["sentence-whole-picture-over-voice", "action-sound-leads"],
+    conflicts: [],
+    evaluation: ["In a cut where someone is heard, every shot with no words of its own plays without its camera sound, unless the person set its level or the shot is marked for its sound"],
+    evidence: [
+      { kind: "technical_fact", source: "SOCIA shot sound (lib/studioClips/shotSound.ts)", ref: "lib/studioClips/shotSound.ts:26-39 (muteSilentShots)", note: "Shots without speech are muted in a cut that has speech somewhere; a level the person set or a shot marked sound is left alone; a voice in a muted shot does not count." },
+      { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:1024-1026 (finishCut, muteSilentShots)", note: "Applied in finishCut, which every cut SOCIA makes goes through." },
+      { kind: "technical_fact", source: "Editor bug pass (docs/editor/BUGS.md)", ref: "docs/editor/BUGS.md \"Editor bugs: found, reproduced, fixed\"", note: "Bug 38: the camera sound of every B-roll shot played at full level under the voice (the rug reel, 2026-11-13); fixed by muting shots without words in a cut with speech." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+  rule(1, {
+    reach: "editor_rule",
+    id: "action-sound-leads",
+    name: "With no one talking, the action's sound leads",
+    category: "sound_design",
+    description: "When nobody talks in the cut (fewer than 8 words heard) and the cut marks shots whose own sound matters, those shots keep their sound and every other shot plays at 0.08 of its level, so the action's sound sits over the music. With someone talking, nothing is marked and the voice leads instead.",
+    purpose: "The real sound of the action (the cut, the sizzle, the pour) is heard over the room and the music.",
+    useCases: ["A cut with no one talking whose action makes a satisfying sound"],
+    avoidCases: ["Someone talking in the cut (8 words or more heard): the voice leads (voice-first-quiet-b-roll)", "No shot whose sound matters"],
+    objectives: ["sensory appeal"],
+    mistakes: ["Kitchen hum as loud as the action", "The action's sound kept while someone talks over it"],
+    capabilities: ["action_sound"],
+    related: ["sound-of-the-action", "voice-first-quiet-b-roll"],
+    conflicts: [],
+    evaluation: [
+      "With no one talking and a shot marked for its sound, every other shot plays at 0.08 of its level",
+      "With someone talking (8 words or more heard), the action's sound does not lead",
+    ],
+    evidence: [
+      { kind: "technical_fact", source: "SOCIA taught rules (lib/studioClips/teach.ts)", ref: "lib/studioClips/teach.ts:16,124-131 (QUIET_ROOM_VOLUME, teachEdit)", note: "Everything but the action's own sound sits at 0.08; the action sound goes up front only when no one is talking (cutSpeaks)." },
+      { kind: "technical_fact", source: "SOCIA music levels (lib/music/taste.ts)", ref: "lib/music/taste.ts:39-46 (MIN_SPEECH_WORDS, cutSpeaks)", note: "A cut counts as talking from 8 heard words; a shot whose sound is off has no voice." },
+      { kind: "technical_fact", source: "SOCIA clip sound filters (lib/studioClips/cleanSound.ts)", ref: "lib/studioClips/cleanSound.ts:16-22 (ACTION_FILTER)", note: "For a cut with no one talking where the action's sound is the point, the action filter takes out the hum and lifts the action over the music (Noah, 2026-11-06: \"keep the cutting sound\")." },
+      { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:952-954,989 (taught, shaped)", note: "teachEdit holds every cut the editing model makes (shaped), the cuts the decision record is made for." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+  rule(1, {
+    reach: "editor_rule",
+    id: "punch-in-for-variety",
+    name: "Punch in on jump cuts and inside one take",
+    category: "cinematography",
+    description: "Where two pieces of one clip are joined by a hard cut (a jump cut), every other piece is framed 8 percent closer, so each cut reads as a new angle. Where back-to-back pieces of one moving shot are joined into one stretch, the places it would have cut stay as punch-ins of 12 percent, at least 0.8 s apart, so the take keeps its rhythm with nothing skipped. A piece the person framed is never touched.",
+    purpose: "A jump cut reads as a change of shot, the way an editor cuts a single take by hand.",
+    useCases: ["A talking take cut into pieces", "A moving shot joined back into one stretch"],
+    avoidCases: ["Pieces the person framed themselves", "Two different clips (a new clip opens at its own framing)"],
+    objectives: ["flow", "retention"],
+    mistakes: ["A run of jump cuts at one framing", "Skipping footage inside a moving take instead of punching in"],
+    capabilities: ["punch_in"],
+    related: ["talking-head-one-take", "clean-cut-no-glitches"],
+    conflicts: [],
+    evaluation: ["Each jump cut (two pieces of one clip joined by a hard cut) changes the framing, unless the person framed both pieces"],
+    evidence: [
+      { kind: "technical_fact", source: "SOCIA jump cuts (lib/studioClips/jumpCuts.ts)", ref: "lib/studioClips/jumpCuts.ts:8-14,40-55 (JUMP, varyJumpCuts)", note: "Alternate pieces of a run of jump cuts punch in to 1.08, centred a little above the middle; a piece the person framed is left alone." },
+      { kind: "technical_fact", source: "SOCIA punch-ins (lib/studioClips/punch.ts)", ref: "lib/studioClips/punch.ts:8-10,28-30 (PUNCH_SCALE, PUNCH_MIN_GAP_SEC, joinedPunches)", note: "Joined pieces of one take keep the cut points as punch-ins of 1.12, at least 0.8 s apart (teach.ts joinContinuous)." },
+      { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:1027-1028 (finishCut, varyJumpCuts)", note: "Every run of cuts from one shot alternates its framing (Noah's picks, 2026-11-12), in every cut SOCIA makes." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+  rule(1, {
+    reach: "editor_rule",
+    id: "text-starts-and-ends-with-its-shot",
+    name: "Text starts and ends with its shot",
+    category: "timeline",
+    description: "Every designed text line starts and ends with a shot. A line that comes in under 0.9 s before a cut and runs on into the next shot starts with that shot instead; a line still up under 0.6 s after a cut ends with its own shot. A line placed well across a cut on purpose is left alone, and so is one that would be left under 1 s.",
+    purpose: "A line belongs to the picture it is about and never flashes onto the next one.",
+    useCases: ["Every cut with text lines and more than one shot"],
+    avoidCases: ["A line the person placed across a cut on purpose"],
+    objectives: ["readability", "clarity"],
+    mistakes: ["A line that comes up over the shot before the one it names", "An opening line flashing onto the second shot"],
+    capabilities: ["text_timing"],
+    related: ["text-time-to-read", "change-one-element"],
+    conflicts: [],
+    evaluation: ["No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut"],
+    evidence: [
+      { kind: "technical_fact", source: CUT, ref: `${C}:49,55,57 (CHECK, spillSec, leadInSec, lineMinSec)`, note: "A line still up under 0.6 s after a cut flashes onto the next shot; one that comes in under 0.9 s before a cut belongs to the next shot (Noah, 2026-11-25, the pasta Reel); what is left must be at least 1 s." },
+      { kind: "technical_fact", source: CUT, ref: `${C}:157-174,182-193 (fitTextToShots, endOpeningWithShot)`, note: "Every line is fitted to its shot this way, the opening included; a line placed well across a cut, or one that would be too short to read, is left alone." },
+      { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:1035-1037 (finishCut, endOpeningWithShot)", note: "Applied in finishCut, in every cut SOCIA makes, and again after cuts move onto the beat (lib/studioClips/beats.ts:92)." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+  rule(1, {
+    reach: "editor_rule",
+    id: "one-take-per-line",
+    name: "One take of each line",
+    category: "media_management",
+    description: "When the clips hold two or three takes of the same line (the same first three words, or more than 55 percent of the words shared), only the cleanest goes to the cut: complete, no restarts or broken-off words, no dead air, a full stop at the end, no profanity, and the later take when they tie. The others stay in the clips to swap in.",
+    purpose: "The viewer hears each line once, in its best take.",
+    useCases: ["Footage where the person said a line more than once"],
+    avoidCases: ["The person picked a take themselves", "Two clips that share words but say different things (a long pitch that contains a short line is not a take of it)"],
+    objectives: ["clarity", "quality"],
+    mistakes: ["Three takes of one line in a row", "Keeping the take with a restart or a slip"],
+    capabilities: ["cut_trim_reorder"],
+    related: ["speech-pauses-tightened", "shot-needs-a-reason"],
+    conflicts: [],
+    evaluation: ["No two clips that say the same line are both in the cut", "The take in the cut is the cleanest of its line"],
+    evidence: [
+      { kind: "technical_fact", source: "SOCIA takes (lib/studioClips/takes.ts)", ref: "lib/studioClips/takes.ts:18-21,34-39 (MIN_WORDS, SAME_START, SAME_SHARE, sameLine)", note: "Two clips of 3 words or more are takes of one line when their first 3 words agree or they share 55 percent of their words, against the larger." },
+      { kind: "technical_fact", source: "SOCIA takes (lib/studioClips/takes.ts)", ref: "lib/studioClips/takes.ts:47-64,70-89 (scoreTake, findTakes)", note: "The cleanest take: restarts, broken-off words, dead air and profanity count against it; a full stop at the end counts for it; ties go to the later take." },
+      { kind: "technical_fact", source: "SOCIA cut functions (lib/studioClips/server.ts)", ref: "lib/studioClips/server.ts:825-827,1255-1257 (takesOf, takes.repeats)", note: "Only the cleanest take is offered to the cut, from a brief and from a suggested post." },
+      { kind: "technical_fact", source: "Editor bug pass (docs/editor/BUGS.md)", ref: "docs/editor/BUGS.md \"Editor bugs: found, reproduced, fixed\"", note: "Bug 32: three takes of one line and a take with profanity all played in the rug reel; fixed by finding takes from the transcripts." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+  rule(1, {
+    reach: "editor_rule",
+    id: "safe-zone-for-text",
+    name: "Text inside the platforms' clear zone",
+    category: "platform",
+    description: "Every text line is laid out inside one zone that Instagram Reels and TikTok both leave clear at 1080 by 1920: 250 px in from the top, 480 from the bottom, 60 from the left and 140 from the right, scaled to the frame. A line is never dragged out of it; one that cannot fit is not drawn.",
+    purpose: "No line is covered by the app's top bar, the caption and username area or the column of buttons.",
+    useCases: ["Every text line in a vertical cut"],
+    avoidCases: ["A frame shape the zone was not written for (it scales from 1080 by 1920)"],
+    objectives: ["readability"],
+    mistakes: ["A line under the right-hand buttons", "A line in the bottom caption area"],
+    capabilities: ["text_preset", "text_slot"],
+    related: ["short-text-lines", "caption-pages-mid-frame"],
+    conflicts: [],
+    evaluation: ["Every text line is laid out inside the zone Instagram Reels and TikTok leave clear"],
+    evidence: [
+      { kind: "technical_fact", source: "SOCIA text presets (lib/textPresets.ts)", ref: "lib/textPresets.ts:1-8,20-29 (SAFE_INSETS_REF, safeZoneFor)", note: "One zone clear on both Instagram Reels and TikTok at 1080x1920: insets top 250, bottom 480, left 60, right 140, scaled with the frame; positions are relative to it, never the raw frame." },
+      { kind: "technical_fact", source: "SOCIA text renderer (lib/textRender.ts)", ref: "lib/textRender.ts:114-116 (layoutTextLayer, safeZoneFor)", note: "A line is laid out in its slot of the safe zone, never outside it; when it cannot fit it is not drawn or exported." },
+    ],
+    evidenceClass: "technical_fact",
+    confidence: "high",
+  }),
+
+  // -------------------------------------------------------------------------
+  // Combinations of techniques (added 2026-12-07; types.ts combinationSpec, ../combinations.ts). Each is held apart by
+  // retrieval and returned as a structured group when its members are eligible; never sent as text. The two hook
+  // combinations the existing hook entries already name (hero-shot-first with sound-of-the-action and with
+  // pov-premise-line), each from the sources that put the two together.
+  // -------------------------------------------------------------------------
+  rule(1, {
+    id: "hero-shot-with-action-sound",
+    name: "Hero shot with the action's own sound",
+    category: "visual_hooks",
+    description: "The opening shows the finished thing already moving and plays the sound of that action up front, with any music under it: the picture and the sound land together in the first 2 s.",
+    purpose: "Two hook parts that say the same thing at once: the viewer sees and hears why to stay.",
+    useCases: ["Food, drink and craft footage whose finished action makes a sound (a pour, a crunch, a cut)"],
+    avoidCases: ["Someone talking over the opening (the voice leads)", "An action whose sound is noise or chatter"],
+    formats: ["restaurant", "product_demo", "behind_the_scenes"],
+    objectives: ["attention", "sensory appeal"],
+    mistakes: ["Music over the action's sound", "A still hero shot with nothing to hear"],
+    capabilities: ["cut_trim_reorder", "action_sound"],
+    related: ["hero-shot-first", "sound-of-the-action"],
+    conflicts: [],
+    evaluation: ["The opening shot shows the result in motion within 2 s", "The action's sound is heard at that moment, over the music"],
+    combination: {
+      members: [{ id: "hero-shot-first", role: "the opening picture", order: 1 }, { id: "sound-of-the-action", role: "the opening sound", order: 1 }],
+      effectiveWhen: ["The result is made by an action with a sound of its own", "Nobody talks over the opening"],
+      memberConflicts: [],
+      adapt: ["With no satisfying sound, keep the hero shot and let the music carry it", "Where the making is the point, keep the sound and hold the result back (product-reveal conflicts with hero-shot-first)"],
+    },
+    evidence: [
+      { kind: "professional_principle", source: "SOCIA taught rules (lib/studioClips/teach.ts)", ref: "lib/studioClips/teach.ts:1-6 (teachEdit)", note: "The hand cut Noah approved (2026-11-06): open on the one unbroken move, and the real sound of the action up front with steady music under it." },
+      { kind: "statistical_association", source: FOOD, ref: `${REFS} "What the food and restaurant Reels do"`, note: "Items 2 and 5 of the same study: the finished dish first for 1.2 to 2 s, and the action is the sound with music under it. Ranked by likes; not shown to cause the result." },
+    ],
+    evidenceClass: "professional_principle",
+    confidence: "medium",
+  }),
+  rule(1, {
+    id: "hero-shot-with-premise-line",
+    name: "Hero shot with a premise line from 0 s",
+    category: "text_hooks",
+    description: "The opening shows the finished dish in motion while a short POV or quoted line, on screen from the first frame, says what the viewer is watching. The line is gone before the payoff.",
+    purpose: "The picture gives the reason to stay and the line gives the situation, in the same first seconds.",
+    useCases: ["Restaurant and food reels where an opening line helps (no-automatic-opening-headline decides whether it does)"],
+    avoidCases: ["The person asked for no text", "Footage whose action needs no setup"],
+    formats: ["restaurant", "promotional"],
+    objectives: ["attention"],
+    mistakes: ["The line still up over the payoff", "The brand name as the line"],
+    capabilities: ["cut_trim_reorder", "text_timing", "text_slot"],
+    related: ["hero-shot-first", "pov-premise-line", "no-automatic-opening-headline"],
+    conflicts: [],
+    evaluation: ["The opening line is on screen by 0.3 s", "The line ends before the payoff"],
+    combination: {
+      members: [{ id: "hero-shot-first", role: "the opening picture", order: 1 }, { id: "pov-premise-line", role: "the opening line", order: 1 }],
+      effectiveWhen: ["The finished dish is the draw, and the footage alone does not say why to watch inside the first second (the house style's test for adding a line)"],
+      memberConflicts: [],
+      adapt: ["Without a line, the hero shot stands alone", "A question (question-hook) can take the line's place when the video answers it"],
+    },
+    evidence: [
+      { kind: "statistical_association", source: HOUSE, ref: `${H}:54,61 (HOUSE_STYLE, food_reel, opening line)`, note: `The food reel opens on the hero dish in motion in the first 2 s (line 54); an opening line (a POV line, a quoted line, a question or a label) is added at 0 s when the footage alone does not say why to watch inside the first second (line 61). The pairing is SOCIA's reading of the two lines together, which the two hook entries already name as partners. ${LIKES}` },
+    ],
+    evidenceClass: "statistical_association",
+    confidence: "medium",
   }),
 ];

@@ -72,11 +72,12 @@ async function build(without: boolean): Promise<Map<string, Built>> {
 }
 
 describe("the editor rules in the seed and what a cut's model reads", () => {
-  it("are the 18 rules moved from heldBack.ts, each marked editor_rule", () => {
+  it("are the 18 rules moved from heldBack.ts and the 6 of Phase 4 (2026-12-07), each marked editor_rule", () => {
     expect(RULES).toEqual([
-      "ask-in-post-caption", "calm-premium-long-shots", "clean-cut-no-glitches", "cut-on-action", "dissolve-only-without-speech", "end-on-the-payoff",
+      "action-sound-leads", "ask-in-post-caption", "calm-premium-long-shots", "clean-cut-no-glitches", "cut-on-action", "dissolve-only-without-speech", "end-on-the-payoff",
       "ending-room-to-land", "energetic-quick-cuts", "fewer-segments-hold-longer", "hook-inside-three-seconds", "no-shot-drags", "one-hero-hold",
-      "opener-on-the-action", "short-form-average-cut", "short-text-lines", "speech-pauses-tightened", "sports-montage-build", "text-time-to-read",
+      "one-take-per-line", "opener-on-the-action", "punch-in-for-variety", "safe-zone-for-text", "short-form-average-cut", "short-text-lines", "speech-pauses-tightened", "sports-montage-build",
+      "text-starts-and-ends-with-its-shot", "text-time-to-read", "voice-first-quiet-b-roll",
     ]);
   });
 

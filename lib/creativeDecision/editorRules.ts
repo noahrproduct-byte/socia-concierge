@@ -56,6 +56,16 @@ export const RULE_SCOPES: Record<string, RuleScope> = {
   "dissolve-only-without-speech": { styles: ["process", "calm"] },
   // The speech edit (lib/studioClips/speech.ts): only where someone speaks.
   "speech-pauses-tightened": { speech: true },
+  // Phase 4 (2026-12-07). finishCut and teachEdit, which every cut the editing model makes goes through (server.ts
+  // shaped): the shots without words go quiet only where someone speaks; the action-sound rule is decided on every cut.
+  "voice-first-quiet-b-roll": { speech: true },
+  "action-sound-leads": {},
+  "punch-in-for-variety": {},
+  "text-starts-and-ends-with-its-shot": {},
+  // Takes are found from what was said (lib/studioClips/takes.ts): only a cut with speech has any.
+  "one-take-per-line": { speech: true },
+  // The text renderer lays every line out in the safe zone (lib/textRender.ts layoutTextLayer), in every cut.
+  "safe-zone-for-text": {},
 };
 
 /** The cut's classification, as the editor applied it: its house genre, its editing style, whether it has speech (null: not known). */

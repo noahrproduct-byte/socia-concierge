@@ -73,6 +73,10 @@
 //     none of these: it is held apart as soon as the library is read, never
 //     selected, named, listed or sent, and lends nothing (counted only, D67).
 //     The active ones are returned in `editorRules` for the decision record.
+//   - A combination of techniques (types.ts combinationSpec) is held apart the
+//     same way (D68): never selected, named, listed or sent. It is returned in
+//     `combinations`, as a structured group, when every member passed the
+//     filters for this request and at least one is selected.
 //   - A reference lends its characteristics only when the person chose it for
 //     this project (referenceIds), or when its format is known and is the
 //     request's known format. Any other reference, including every unchosen
@@ -106,6 +110,7 @@
 //     say why they are empty. There is no classifier here.
 
 import { LESSONS_SOURCE } from "./contextBlock";
+import { combinationGroup, type CombinationGroup } from "./combinations";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
@@ -496,8 +501,14 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // the package (and the knowledge block made from it) is exactly what it is without them. They are counted like any
   // row read (stats.considered; filtered.counts D67, or D39 for a deprecated one, which is not held). The active ones
   // go to `editorRules` for the decision step's record.
-  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule");
+  // Combinations of techniques (types.ts combinationSpec) are held apart the same way: never selected, listed, budgeted
+  // or sent, lending no value; one is returned as a structured group in `combinations` when its members are eligible
+  // for this request (below, after the techniques are scored). Counted as read, and under D68.
+  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule" && !t.combination);
   const ruleRows = loadedTechniques.filter((t) => t.reach === "editor_rule");
+  const comboRows = loadedTechniques.filter((t) => t.reach !== "editor_rule" && t.combination);
+  tally({ inventory: "D68", stage: "filter", library: "techniques", what: "combinations of techniques", reason: "held apart: returned only as a structured group in combinations when every member is eligible, never sent to the model as text and never lending a value", count: comboRows.filter((t) => t.status === "active").length });
+  tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: comboRows.filter((t) => t.status !== "active").length });
   tally({ inventory: "D67", stage: "filter", library: "techniques", what: "editor rules (rules the editor applies by itself)", reason: "held apart in editorRules for the decision step's record: never sent to the model and never lending a value", count: ruleRows.filter((t) => t.status === "active").length });
   tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: ruleRows.filter((t) => t.status !== "active").length });
   const editorRules: EditorRuleEntry[] = ruleRows
@@ -742,6 +753,12 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   scored.sort((a, b) => b.fit - a.fit
     || (a.fit ? 0 : Number(b.industry) - Number(a.industry) || b.words.length - a.words.length)
     || CONFIDENCE_ORDER[a.t.confidence] - CONFIDENCE_ORDER[b.t.confidence] || a.t.id.localeCompare(b.t.id));
+  // Combinations whose members are all eligible here (they passed the filters above) and at least one selected:
+  // returned as structured groups (combinations.ts combinationGroup), in id order. Nothing of them reaches the parts.
+  const eligibleIds = new Set(scored.map((x) => x.t.id));
+  const selectedIds = new Set(scored.filter((x) => x.fit > 0).map((x) => x.t.id));
+  const combinations: CombinationGroup[] = [...comboRows].filter((t) => t.status === "active").sort((a, b) => a.id.localeCompare(b.id))
+    .map((t) => combinationGroup(t, eligibleIds, selectedIds)).filter((g): g is CombinationGroup => g !== null);
   // The format (and platform) the request did not name: one constraint each, counting every kind it left out.
   const KIND_WORDS: Record<FilteredKind, [string, string]> = {
     stated: ["stated preference", "stated preferences"], temporary: ["temporary preference for this project", "temporary preferences for this project"],
@@ -1116,5 +1133,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     budget: { maxChars, invalidMaxChars, chars, mandatoryChars, overBudget, omitted },
     filtered,
     ...(editorRules.length ? { editorRules } : {}),
+    ...(combinations.length ? { combinations } : {}),
   };
 }

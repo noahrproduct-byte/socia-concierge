@@ -20,6 +20,12 @@
 -- retrieve.ts, branch ws-rules). Code from before it does not know the column and would read every technique marked
 -- 'editor_rule' as an ordinary one, listing it in every cut's knowledge block. The code reads a database without the
 -- column as before (every technique 'text').
+--
+-- The same order holds for `detail` (added 2026-12-07, lib/editingKnowledge/types.ts DETAIL_FIELDS): the research
+-- format's fields and the combinations of techniques, one jsonb object. Code from before it does not know the column
+-- and would read a combination as an ordinary technique, listing it in a cut's knowledge block; the code that knows it
+-- holds every combination apart and never sends it. The code reads a database without the column as before (no
+-- technique has those fields). Deploy first, then run this file.
 
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;
@@ -27,9 +33,12 @@ alter table public.editing_techniques add column if not exists seed_version inte
 -- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent. The values
 -- are checked where techniques are written (the technique schema); the code reads any other value as 'text'.
 alter table public.editing_techniques add column if not exists reach text not null default 'text';
+-- The fields added 2026-12-07 (lib/editingKnowledge/types.ts DETAIL_FIELDS), one object; null: none of them. Checked
+-- where techniques are written (the technique schema).
+alter table public.editing_techniques add column if not exists detail jsonb;
 
 insert into public.editing_techniques (
-  id, name, category, description, purpose, use_cases, avoid_cases, industries, formats, platforms, objectives, examples, mistakes, capabilities, related, conflicts, evaluation, hook, style, evidence, evidence_class, confidence, status, reviewed_at, is_synthetic, reach, seed_version, change_reason
+  id, name, category, description, purpose, use_cases, avoid_cases, industries, formats, platforms, objectives, examples, mistakes, capabilities, related, conflicts, evaluation, hook, style, evidence, evidence_class, confidence, status, reviewed_at, is_synthetic, reach, detail, seed_version, change_reason
 ) values
 (
   'clean-default-text',
@@ -58,6 +67,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -88,6 +98,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -118,6 +129,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -148,6 +160,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -178,6 +191,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -208,6 +222,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -238,6 +253,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -268,6 +284,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -298,6 +315,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -328,6 +346,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -358,6 +377,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -379,7 +399,7 @@ insert into public.editing_techniques (
   array['process-bookends', 'sound-of-the-action', 'pov-premise-line']::text[],
   array['product-reveal']::text[],
   array['The result is on screen within the first 2 s', 'Something moves in the opening shot']::text[],
-  '{"openingFootage":"The finished dish or product, close, already in motion (a pour, a pull, steam, a turn)","camera":"Close; any move already under way at the first frame","timing":{"atSec":0,"withinSec":2},"contrast":"The finished result before the raw ingredients or parts","expectation":"The viewer wants to see how it got there","payoff":"The making, then the result again","combinesWith":["sound-of-the-action","pov-premise-line","question-hook"]}'::jsonb,
+  '{"kind":"visual","openingFootage":"The finished dish or product, close, already in motion (a pour, a pull, steam, a turn)","camera":"Close; any move already under way at the first frame","timing":{"atSec":0,"withinSec":2},"contrast":"The finished result before the raw ingredients or parts","expectation":"The viewer wants to see how it got there","payoff":"The making, then the result again","combinesWith":[{"id":"sound-of-the-action","role":"sound","order":1},{"id":"pov-premise-line","role":"text","order":1},{"id":"question-hook","role":"text"}]}'::jsonb,
   '{"shots":{"opening":"The finished result, close, in motion"},"pacing":{"openingShotSec":{"min":1.2,"max":2}},"hooks":{"kinds":["visual","demonstration"]}}'::jsonb,
   '[{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\" item 2","note":"Recipes and process Reels open on the finished dish for 1.2 to 2 s. Ranked by likes; not shown to cause the result."},{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:54","note":"food_reel: hero dish in motion in the first 2 s."}]'::jsonb,
   'statistical_association',
@@ -388,8 +408,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'sound-of-the-action',
@@ -409,7 +430,7 @@ insert into public.editing_techniques (
   array['hero-shot-first', 'one-action-shown-whole']::text[],
   '{}'::text[],
   array['The action''s sound is clearly audible at its moment', 'Music sits under it']::text[],
-  '{"openingFootage":"The action that makes the sound, close","sound":"The real sound of the action, up front; music under it or none","timing":{"atSec":0,"withinSec":2},"expectation":"The viewer feels the moment before thinking about it","payoff":"The finished result","combinesWith":["hero-shot-first","one-action-shown-whole"]}'::jsonb,
+  '{"kind":"audio","openingFootage":"The action that makes the sound, close","sound":"The real sound of the action, up front; music under it or none","timing":{"atSec":0,"withinSec":2},"expectation":"The viewer feels the moment before thinking about it","payoff":"The finished result","combinesWith":[{"id":"hero-shot-first","role":"footage","order":1},{"id":"one-action-shown-whole","role":"footage"},{"id":"pov-premise-line","role":"text"}]}'::jsonb,
   '{"hooks":{"kinds":["audio"]}}'::jsonb,
   '[{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\" item 5","note":"Sound: the action is the sound (crunch, sizzle, bell); music sits under it."}]'::jsonb,
   'statistical_association',
@@ -418,8 +439,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'strongest-line-first',
@@ -439,7 +461,7 @@ insert into public.editing_techniques (
   array['sentence-whole-picture-over-voice', 'question-hook']::text[],
   '{}'::text[],
   array['The first spoken words are a claim, a result or a question, not a greeting', 'The opening sentence is heard whole']::text[],
-  '{"spoken":"The clearest, strongest sentence in the footage, even from the middle of the take","timing":{"atSec":0},"expectation":"The viewer wants the reasoning or the rest of the story","payoff":"The point explained in the rest of the take","combinesWith":["question-hook"]}'::jsonb,
+  '{"kind":"spoken","spoken":"The clearest, strongest sentence in the footage, even from the middle of the take","timing":{"atSec":0},"expectation":"The viewer wants the reasoning or the rest of the story","payoff":"The point explained in the rest of the take","combinesWith":["question-hook"]}'::jsonb,
   '{"hooks":{"kinds":["spoken"],"styles":["direct"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:57","note":"talking_head_reel: start on the strongest line, mid-sentence if needed."},{"kind":"professional_principle","source":"SOCIA editing styles (lib/studioClips/profiles.ts EDIT_STYLES)","ref":"lib/studioClips/profiles.ts:48","note":"Talking to camera: open on the strongest line, keep whole sentences."}]'::jsonb,
   'professional_principle',
@@ -448,8 +470,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'question-hook',
@@ -469,7 +492,7 @@ insert into public.editing_techniques (
   array['strongest-line-first', 'no-automatic-opening-headline']::text[],
   '{}'::text[],
   array['The question is up within 3 s', 'The video answers it']::text[],
-  '{"spoken":"A question the owner asks to camera, when someone speaks","text":"The question as a short line when nobody asks it aloud","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer guesses and waits for the answer","payoff":"The answer shown clearly","combinesWith":["hero-shot-first","strongest-line-first"]}'::jsonb,
+  '{"kind":"curiosity","spoken":"A question the owner asks to camera, when someone speaks","text":"The question as a short line when nobody asks it aloud","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer guesses and waits for the answer","payoff":"The answer shown clearly","combinesWith":[{"id":"hero-shot-first","role":"footage"},{"id":"strongest-line-first","role":"spoken"},{"id":"matched-before-after","role":"footage"}]}'::jsonb,
   '{"hooks":{"kinds":["curiosity","text","spoken"],"styles":["curiosity"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:56,61","note":"product_ab opens on the owner''s question; an opening line may be a question (\"Can you guess the price?\")."}]'::jsonb,
   'professional_principle',
@@ -478,8 +501,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'pov-premise-line',
@@ -499,7 +523,7 @@ insert into public.editing_techniques (
   array['no-automatic-opening-headline', 'captions-vs-onscreen-text', 'niche-repeated-opening-lines']::text[],
   '{}'::text[],
   array['The line is readable in the time it is up', 'It ends before the payoff', 'It is not the brand name']::text[],
-  '{"openingFootage":"The situation the line describes","text":"POV: or a quoted line, a few words","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer recognises the situation","payoff":"What happens in it","combinesWith":["hero-shot-first","sound-of-the-action"]}'::jsonb,
+  '{"kind":"text","openingFootage":"The situation the line describes","text":"POV: or a quoted line, a few words","timing":{"atSec":0,"withinSec":3},"expectation":"The viewer recognises the situation","payoff":"What happens in it","combinesWith":[{"id":"hero-shot-first","role":"footage","order":1},{"id":"sound-of-the-action","role":"sound"}]}'::jsonb,
   '{"typography":{"slot":"top"},"hooks":{"kinds":["text","storytelling"],"styles":["story"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"Video editing Chapter 1 (PR #440, not merged)","ref":"docs/video-editing/chapter-01-fundamentals/creative.md (branch video-editing-ch01) \"Worked example: the pizza Reel\"","note":"The hook text runs 0 to 3 s and finishes before the oven shot so the eye has one thing to read at a time."},{"kind":"statistical_association","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:51,61","note":"One-take skits state the premise at 0 s as a POV or quoted line; 27 of the 50 top-liked business reels open on a line."}]'::jsonb,
   'professional_principle',
@@ -508,8 +532,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'matched-before-after',
@@ -529,7 +554,7 @@ insert into public.editing_techniques (
   array['hero-shot-first']::text[],
   '{}'::text[],
   array['Same framing before and after', 'The after is held at least as long as the before']::text[],
-  '{"openingFootage":"The before, from the camera position the after will use","text":"A short label in the same spot on both (\"Before\" / \"After\")","camera":"Locked; identical framing","timing":{"atSec":0},"contrast":"Only the subject changes between the two shots","expectation":"The viewer waits for the change","payoff":"The after, held longer","combinesWith":["question-hook"]}'::jsonb,
+  '{"kind":"transformation","openingFootage":"The before, from the camera position the after will use","text":"A short label in the same spot on both (\"Before\" / \"After\")","camera":"Locked; identical framing","timing":{"atSec":0},"contrast":"Only the subject changes between the two shots","expectation":"The viewer waits for the change","payoff":"The after, held longer","combinesWith":[{"id":"question-hook","role":"text"}]}'::jsonb,
   '{"transitions":{"preferred":["cut"]},"hooks":{"kinds":["transformation","visual"]}}'::jsonb,
   '[{"kind":"professional_principle","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:52,143-154","note":"before_after_match: same framing, a label in the same spot, one hard cut, the after held longer (enforced in applyHouseStyle)."}]'::jsonb,
   'professional_principle',
@@ -538,8 +563,9 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
-  1,
-  'SOCIA seed, version 1'
+  null,
+  2,
+  'SOCIA seed, version 2'
 ),
 (
   'niche-repeated-opening-lines',
@@ -568,6 +594,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -598,6 +625,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -628,6 +656,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -658,6 +687,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -688,6 +718,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -718,6 +749,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -748,6 +780,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -778,6 +811,7 @@ insert into public.editing_techniques (
   '2026-11-29T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -808,6 +842,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -838,6 +873,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -868,6 +904,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -898,6 +935,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -928,6 +966,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -958,6 +997,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -988,6 +1028,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1018,6 +1059,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1048,6 +1090,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'text',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1078,6 +1121,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1108,6 +1152,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1138,6 +1183,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1168,6 +1214,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1198,6 +1245,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1228,6 +1276,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1258,6 +1307,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1288,6 +1338,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1318,6 +1369,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1348,6 +1400,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1378,6 +1431,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1408,6 +1462,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1438,6 +1493,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1468,6 +1524,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1498,6 +1555,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1528,6 +1586,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1558,6 +1617,7 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
   1,
   'SOCIA seed, version 1'
 ),
@@ -1588,6 +1648,255 @@ insert into public.editing_techniques (
   '2026-12-07T00:00:00.000Z'::timestamptz,
   false,
   'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'voice-first-quiet-b-roll',
+  'The voice carries the cut; shots without words go quiet',
+  'sound_design',
+  'In a cut where someone is heard speaking, every shot with no words of its own plays without its camera sound, the way a hand edit lays B-roll in without its sound. A cut with no speech keeps every shot''s sound. A level the person set, or a shot marked as one whose own sound matters, is never touched.',
+  'One voice the viewer can follow, with no room noise or second sound under it.',
+  array['A talking clip with close-ups or B-roll cut in']::text[],
+  array['A cut with no speech, where the shots'' own sound is the soundtrack', 'A shot whose sound matters (the cut marks it), or one whose level the person set']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['clarity']::text[],
+  '[]'::jsonb,
+  array['Camera sound of the B-roll playing under the voice ("two audios over each other")', 'Muting every shot for a voice that is itself muted']::text[],
+  array['action_sound']::text[],
+  array['sentence-whole-picture-over-voice', 'action-sound-leads']::text[],
+  '{}'::text[],
+  array['In a cut where someone is heard, every shot with no words of its own plays without its camera sound, unless the person set its level or the shot is marked for its sound']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA shot sound (lib/studioClips/shotSound.ts)","ref":"lib/studioClips/shotSound.ts:26-39 (muteSilentShots)","note":"Shots without speech are muted in a cut that has speech somewhere; a level the person set or a shot marked sound is left alone; a voice in a muted shot does not count."},{"kind":"technical_fact","source":"SOCIA cut functions (lib/studioClips/server.ts)","ref":"lib/studioClips/server.ts:1024-1026 (finishCut, muteSilentShots)","note":"Applied in finishCut, which every cut SOCIA makes goes through."},{"kind":"technical_fact","source":"Editor bug pass (docs/editor/BUGS.md)","ref":"docs/editor/BUGS.md \"Editor bugs: found, reproduced, fixed\"","note":"Bug 38: the camera sound of every B-roll shot played at full level under the voice (the rug reel, 2026-11-13); fixed by muting shots without words in a cut with speech."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'action-sound-leads',
+  'With no one talking, the action''s sound leads',
+  'sound_design',
+  'When nobody talks in the cut (fewer than 8 words heard) and the cut marks shots whose own sound matters, those shots keep their sound and every other shot plays at 0.08 of its level, so the action''s sound sits over the music. With someone talking, nothing is marked and the voice leads instead.',
+  'The real sound of the action (the cut, the sizzle, the pour) is heard over the room and the music.',
+  array['A cut with no one talking whose action makes a satisfying sound']::text[],
+  array['Someone talking in the cut (8 words or more heard): the voice leads (voice-first-quiet-b-roll)', 'No shot whose sound matters']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['sensory appeal']::text[],
+  '[]'::jsonb,
+  array['Kitchen hum as loud as the action', 'The action''s sound kept while someone talks over it']::text[],
+  array['action_sound']::text[],
+  array['sound-of-the-action', 'voice-first-quiet-b-roll']::text[],
+  '{}'::text[],
+  array['With no one talking and a shot marked for its sound, every other shot plays at 0.08 of its level', 'With someone talking (8 words or more heard), the action''s sound does not lead']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA taught rules (lib/studioClips/teach.ts)","ref":"lib/studioClips/teach.ts:16,124-131 (QUIET_ROOM_VOLUME, teachEdit)","note":"Everything but the action''s own sound sits at 0.08; the action sound goes up front only when no one is talking (cutSpeaks)."},{"kind":"technical_fact","source":"SOCIA music levels (lib/music/taste.ts)","ref":"lib/music/taste.ts:39-46 (MIN_SPEECH_WORDS, cutSpeaks)","note":"A cut counts as talking from 8 heard words; a shot whose sound is off has no voice."},{"kind":"technical_fact","source":"SOCIA clip sound filters (lib/studioClips/cleanSound.ts)","ref":"lib/studioClips/cleanSound.ts:16-22 (ACTION_FILTER)","note":"For a cut with no one talking where the action''s sound is the point, the action filter takes out the hum and lifts the action over the music (Noah, 2026-11-06: \"keep the cutting sound\")."},{"kind":"technical_fact","source":"SOCIA cut functions (lib/studioClips/server.ts)","ref":"lib/studioClips/server.ts:952-954,989 (taught, shaped)","note":"teachEdit holds every cut the editing model makes (shaped), the cuts the decision record is made for."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'punch-in-for-variety',
+  'Punch in on jump cuts and inside one take',
+  'cinematography',
+  'Where two pieces of one clip are joined by a hard cut (a jump cut), every other piece is framed 8 percent closer, so each cut reads as a new angle. Where back-to-back pieces of one moving shot are joined into one stretch, the places it would have cut stay as punch-ins of 12 percent, at least 0.8 s apart, so the take keeps its rhythm with nothing skipped. A piece the person framed is never touched.',
+  'A jump cut reads as a change of shot, the way an editor cuts a single take by hand.',
+  array['A talking take cut into pieces', 'A moving shot joined back into one stretch']::text[],
+  array['Pieces the person framed themselves', 'Two different clips (a new clip opens at its own framing)']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['flow', 'retention']::text[],
+  '[]'::jsonb,
+  array['A run of jump cuts at one framing', 'Skipping footage inside a moving take instead of punching in']::text[],
+  array['punch_in']::text[],
+  array['talking-head-one-take', 'clean-cut-no-glitches']::text[],
+  '{}'::text[],
+  array['Each jump cut (two pieces of one clip joined by a hard cut) changes the framing, unless the person framed both pieces']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA jump cuts (lib/studioClips/jumpCuts.ts)","ref":"lib/studioClips/jumpCuts.ts:8-14,40-55 (JUMP, varyJumpCuts)","note":"Alternate pieces of a run of jump cuts punch in to 1.08, centred a little above the middle; a piece the person framed is left alone."},{"kind":"technical_fact","source":"SOCIA punch-ins (lib/studioClips/punch.ts)","ref":"lib/studioClips/punch.ts:8-10,28-30 (PUNCH_SCALE, PUNCH_MIN_GAP_SEC, joinedPunches)","note":"Joined pieces of one take keep the cut points as punch-ins of 1.12, at least 0.8 s apart (teach.ts joinContinuous)."},{"kind":"technical_fact","source":"SOCIA cut functions (lib/studioClips/server.ts)","ref":"lib/studioClips/server.ts:1027-1028 (finishCut, varyJumpCuts)","note":"Every run of cuts from one shot alternates its framing (Noah''s picks, 2026-11-12), in every cut SOCIA makes."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'text-starts-and-ends-with-its-shot',
+  'Text starts and ends with its shot',
+  'timeline',
+  'Every designed text line starts and ends with a shot. A line that comes in under 0.9 s before a cut and runs on into the next shot starts with that shot instead; a line still up under 0.6 s after a cut ends with its own shot. A line placed well across a cut on purpose is left alone, and so is one that would be left under 1 s.',
+  'A line belongs to the picture it is about and never flashes onto the next one.',
+  array['Every cut with text lines and more than one shot']::text[],
+  array['A line the person placed across a cut on purpose']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['readability', 'clarity']::text[],
+  '[]'::jsonb,
+  array['A line that comes up over the shot before the one it names', 'An opening line flashing onto the second shot']::text[],
+  array['text_timing']::text[],
+  array['text-time-to-read', 'change-one-element']::text[],
+  '{}'::text[],
+  array['No text line comes in under 0.9 s before a cut and runs on into the next shot, and none spills under 0.6 s past a cut']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA cut check (lib/studioClips/cutCheck.ts)","ref":"lib/studioClips/cutCheck.ts:49,55,57 (CHECK, spillSec, leadInSec, lineMinSec)","note":"A line still up under 0.6 s after a cut flashes onto the next shot; one that comes in under 0.9 s before a cut belongs to the next shot (Noah, 2026-11-25, the pasta Reel); what is left must be at least 1 s."},{"kind":"technical_fact","source":"SOCIA cut check (lib/studioClips/cutCheck.ts)","ref":"lib/studioClips/cutCheck.ts:157-174,182-193 (fitTextToShots, endOpeningWithShot)","note":"Every line is fitted to its shot this way, the opening included; a line placed well across a cut, or one that would be too short to read, is left alone."},{"kind":"technical_fact","source":"SOCIA cut functions (lib/studioClips/server.ts)","ref":"lib/studioClips/server.ts:1035-1037 (finishCut, endOpeningWithShot)","note":"Applied in finishCut, in every cut SOCIA makes, and again after cuts move onto the beat (lib/studioClips/beats.ts:92)."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'one-take-per-line',
+  'One take of each line',
+  'media_management',
+  'When the clips hold two or three takes of the same line (the same first three words, or more than 55 percent of the words shared), only the cleanest goes to the cut: complete, no restarts or broken-off words, no dead air, a full stop at the end, no profanity, and the later take when they tie. The others stay in the clips to swap in.',
+  'The viewer hears each line once, in its best take.',
+  array['Footage where the person said a line more than once']::text[],
+  array['The person picked a take themselves', 'Two clips that share words but say different things (a long pitch that contains a short line is not a take of it)']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['clarity', 'quality']::text[],
+  '[]'::jsonb,
+  array['Three takes of one line in a row', 'Keeping the take with a restart or a slip']::text[],
+  array['cut_trim_reorder']::text[],
+  array['speech-pauses-tightened', 'shot-needs-a-reason']::text[],
+  '{}'::text[],
+  array['No two clips that say the same line are both in the cut', 'The take in the cut is the cleanest of its line']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA takes (lib/studioClips/takes.ts)","ref":"lib/studioClips/takes.ts:18-21,34-39 (MIN_WORDS, SAME_START, SAME_SHARE, sameLine)","note":"Two clips of 3 words or more are takes of one line when their first 3 words agree or they share 55 percent of their words, against the larger."},{"kind":"technical_fact","source":"SOCIA takes (lib/studioClips/takes.ts)","ref":"lib/studioClips/takes.ts:47-64,70-89 (scoreTake, findTakes)","note":"The cleanest take: restarts, broken-off words, dead air and profanity count against it; a full stop at the end counts for it; ties go to the later take."},{"kind":"technical_fact","source":"SOCIA cut functions (lib/studioClips/server.ts)","ref":"lib/studioClips/server.ts:825-827,1255-1257 (takesOf, takes.repeats)","note":"Only the cleanest take is offered to the cut, from a brief and from a suggested post."},{"kind":"technical_fact","source":"Editor bug pass (docs/editor/BUGS.md)","ref":"docs/editor/BUGS.md \"Editor bugs: found, reproduced, fixed\"","note":"Bug 32: three takes of one line and a take with profanity all played in the rug reel; fixed by finding takes from the transcripts."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'safe-zone-for-text',
+  'Text inside the platforms'' clear zone',
+  'platform',
+  'Every text line is laid out inside one zone that Instagram Reels and TikTok both leave clear at 1080 by 1920: 250 px in from the top, 480 from the bottom, 60 from the left and 140 from the right, scaled to the frame. A line is never dragged out of it; one that cannot fit is not drawn.',
+  'No line is covered by the app''s top bar, the caption and username area or the column of buttons.',
+  array['Every text line in a vertical cut']::text[],
+  array['A frame shape the zone was not written for (it scales from 1080 by 1920)']::text[],
+  '{}'::text[],
+  '{}'::text[],
+  '{}'::text[],
+  array['readability']::text[],
+  '[]'::jsonb,
+  array['A line under the right-hand buttons', 'A line in the bottom caption area']::text[],
+  array['text_preset', 'text_slot']::text[],
+  array['short-text-lines', 'caption-pages-mid-frame']::text[],
+  '{}'::text[],
+  array['Every text line is laid out inside the zone Instagram Reels and TikTok leave clear']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"technical_fact","source":"SOCIA text presets (lib/textPresets.ts)","ref":"lib/textPresets.ts:1-8,20-29 (SAFE_INSETS_REF, safeZoneFor)","note":"One zone clear on both Instagram Reels and TikTok at 1080x1920: insets top 250, bottom 480, left 60, right 140, scaled with the frame; positions are relative to it, never the raw frame."},{"kind":"technical_fact","source":"SOCIA text renderer (lib/textRender.ts)","ref":"lib/textRender.ts:114-116 (layoutTextLayer, safeZoneFor)","note":"A line is laid out in its slot of the safe zone, never outside it; when it cannot fit it is not drawn or exported."}]'::jsonb,
+  'technical_fact',
+  'high',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'editor_rule',
+  null,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'hero-shot-with-action-sound',
+  'Hero shot with the action''s own sound',
+  'visual_hooks',
+  'The opening shows the finished thing already moving and plays the sound of that action up front, with any music under it: the picture and the sound land together in the first 2 s.',
+  'Two hook parts that say the same thing at once: the viewer sees and hears why to stay.',
+  array['Food, drink and craft footage whose finished action makes a sound (a pour, a crunch, a cut)']::text[],
+  array['Someone talking over the opening (the voice leads)', 'An action whose sound is noise or chatter']::text[],
+  '{}'::text[],
+  array['restaurant', 'product_demo', 'behind_the_scenes']::text[],
+  '{}'::text[],
+  array['attention', 'sensory appeal']::text[],
+  '[]'::jsonb,
+  array['Music over the action''s sound', 'A still hero shot with nothing to hear']::text[],
+  array['cut_trim_reorder', 'action_sound']::text[],
+  array['hero-shot-first', 'sound-of-the-action']::text[],
+  '{}'::text[],
+  array['The opening shot shows the result in motion within 2 s', 'The action''s sound is heard at that moment, over the music']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"professional_principle","source":"SOCIA taught rules (lib/studioClips/teach.ts)","ref":"lib/studioClips/teach.ts:1-6 (teachEdit)","note":"The hand cut Noah approved (2026-11-06): open on the one unbroken move, and the real sound of the action up front with steady music under it."},{"kind":"statistical_association","source":"Food and restaurant study, 30 Instagram Reels, 2026-11-11","ref":"docs/studio/edit-references.md \"What the food and restaurant Reels do\"","note":"Items 2 and 5 of the same study: the finished dish first for 1.2 to 2 s, and the action is the sound with music under it. Ranked by likes; not shown to cause the result."}]'::jsonb,
+  'professional_principle',
+  'medium',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'text',
+  '{"combination":{"members":[{"id":"hero-shot-first","role":"the opening picture","order":1},{"id":"sound-of-the-action","role":"the opening sound","order":1}],"effectiveWhen":["The result is made by an action with a sound of its own","Nobody talks over the opening"],"memberConflicts":[],"adapt":["With no satisfying sound, keep the hero shot and let the music carry it","Where the making is the point, keep the sound and hold the result back (product-reveal conflicts with hero-shot-first)"]}}'::jsonb,
+  1,
+  'SOCIA seed, version 1'
+),
+(
+  'hero-shot-with-premise-line',
+  'Hero shot with a premise line from 0 s',
+  'text_hooks',
+  'The opening shows the finished dish in motion while a short POV or quoted line, on screen from the first frame, says what the viewer is watching. The line is gone before the payoff.',
+  'The picture gives the reason to stay and the line gives the situation, in the same first seconds.',
+  array['Restaurant and food reels where an opening line helps (no-automatic-opening-headline decides whether it does)']::text[],
+  array['The person asked for no text', 'Footage whose action needs no setup']::text[],
+  '{}'::text[],
+  array['restaurant', 'promotional']::text[],
+  '{}'::text[],
+  array['attention']::text[],
+  '[]'::jsonb,
+  array['The line still up over the payoff', 'The brand name as the line']::text[],
+  array['cut_trim_reorder', 'text_timing', 'text_slot']::text[],
+  array['hero-shot-first', 'pov-premise-line', 'no-automatic-opening-headline']::text[],
+  '{}'::text[],
+  array['The opening line is on screen by 0.3 s', 'The line ends before the payoff']::text[],
+  null,
+  '{}'::jsonb,
+  '[{"kind":"statistical_association","source":"SOCIA house style (lib/studioClips/houseStyle.ts)","ref":"lib/studioClips/houseStyle.ts:54,61 (HOUSE_STYLE, food_reel, opening line)","note":"The food reel opens on the hero dish in motion in the first 2 s (line 54); an opening line (a POV line, a quoted line, a question or a label) is added at 0 s when the footage alone does not say why to watch inside the first second (line 61). The pairing is SOCIA''s reading of the two lines together, which the two hook entries already name as partners. Ranked by likes in the 50-reel study behind the house style; not shown to cause the result."}]'::jsonb,
+  'statistical_association',
+  'medium',
+  'active',
+  '2026-12-07T00:00:00.000Z'::timestamptz,
+  false,
+  'text',
+  '{"combination":{"members":[{"id":"hero-shot-first","role":"the opening picture","order":1},{"id":"pov-premise-line","role":"the opening line","order":1}],"effectiveWhen":["The finished dish is the draw, and the footage alone does not say why to watch inside the first second (the house style''s test for adding a line)"],"memberConflicts":[],"adapt":["Without a line, the hero shot stands alone","A question (question-hook) can take the line''s place when the video answers it"]}}'::jsonb,
   1,
   'SOCIA seed, version 1'
 )
@@ -1617,6 +1926,7 @@ on conflict (id) do update set
   reviewed_at = excluded.reviewed_at,
   is_synthetic = excluded.is_synthetic,
   reach = excluded.reach,
+  detail = excluded.detail,
   seed_version = excluded.seed_version,
   change_reason = excluded.change_reason,
   change_kind = 'update'

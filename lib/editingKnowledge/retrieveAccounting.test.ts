@@ -684,13 +684,15 @@ function generate(seed: number): Case {
     const offCategory = !!techniqueCategories && !techniqueCategories.includes(t.category);
     // An editor rule (reach "editor_rule", the seed's since branch ws-rules) is held apart before any filter: counted
     // under D67 (D39 when deprecated), never named, never in the package (it is in pkg.editorRules, checked below).
+    // A combination of techniques (Phase 4) likewise: counted under D68 (D39 when deprecated), only ever a group in pkg.combinations.
     const fate: Omit<Fate, "lib" | "protected" | "name"> = t.reach === "editor_rule" ? { fate: "counted", inventory: notActive ? "D39" : "D67" }
+      : t.combination ? { fate: "counted", inventory: notActive ? "D39" : "D68" }
       : notActive || offCategory
       ? (isNamed ? { fate: "filtered", inventory: notActive ? "D39" : "D40", rank: techRankOf(t), kind: "named_technique" } : { fate: "counted", inventory: notActive ? "D39" : "D40" })
       : !isNamed && t.formats.length && (!format || !t.formats.includes(format)) ? { fate: "counted", inventory: "D41" }
       : !isNamed && t.platforms.length && (!platform || !t.platforms.includes(platform)) ? { fate: "counted", inventory: "D42" }
       : { fate: "present" };
-    fates.set(t.id, { lib: "techniques", protected: isNamed && t.reach !== "editor_rule", name: t.name, ...fate });
+    fates.set(t.id, { lib: "techniques", protected: isNamed && t.reach !== "editor_rule" && !t.combination, name: t.name, ...fate });
   }
 
   // Library 3: this brand's references (chosen or not, outdated, formats, metadata only), another brand's, unknown ids.
@@ -767,7 +769,7 @@ const depsOf = (c: Case, r?: Rng, sequential = false): RetrievalDeps => {
 };
 
 /** The inventories each library counts loaded items under (never named). */
-const COUNTED: Record<Fate["lib"], string[]> = { preferences: ["D32", "D34"], brand: ["D33", "D34"], techniques: ["D39", "D40", "D41", "D42", "D67"], references: ["D7", "D44", "D45"], patterns: ["D46", "D47"] };
+const COUNTED: Record<Fate["lib"], string[]> = { preferences: ["D32", "D34"], brand: ["D33", "D34"], techniques: ["D39", "D40", "D41", "D42", "D67", "D68"], references: ["D7", "D44", "D45"], patterns: ["D46", "D47"] };
 const EXISTING_DROPS = new Set(["D18", "D19", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D27", "D28", "B1", "B2", "B3"]);
 const libOfPart: Record<string, Fate["lib"][]> = { personal_dna: ["preferences", "brand"], professional: ["techniques"], competitive: ["references", "patterns"] };
 

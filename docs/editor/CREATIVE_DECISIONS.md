@@ -790,8 +790,9 @@ the length asked, as guidance. No words: an ask's words are counted, never store
 
 **Editor rules on the record.** Library 2 holds the rules SOCIA's editor already applies (the house style's rules for
 every genre and its sports montage genre, the pacing rules, the energetic, calm and dissolve rules of the editing
-styles, the speech edit, the cut check) as techniques marked `reach: "editor_rule"` (`lib/editingKnowledge/types.ts`
-`TECHNIQUE_REACHES`; 18 in the seed). Retrieval holds them apart as soon as the library is read: they are in the
+styles, the speech edit, the cut check, and since Phase 4 the shot sound, the action sound, the punch-ins, the text
+fit, the takes and the text safe zone) as techniques marked `reach: "editor_rule"` (`lib/editingKnowledge/types.ts`
+`TECHNIQUE_REACHES`; 24 in the seed). Retrieval holds them apart as soon as the library is read: they are in the
 package's `editorRules` only, never in its items, decisions, evidence, budget or the knowledge block, and they lend no
 style value (`lib/editingKnowledge/seed/editorRulesReach.test.ts` shows every evaluation case's block, model request
 and package are byte for byte what they were without them). With the step on, the record's `editorRules` lists the ones
