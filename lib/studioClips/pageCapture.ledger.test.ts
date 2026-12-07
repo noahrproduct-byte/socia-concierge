@@ -1,0 +1,48 @@
+// A Microlink page capture goes into the cost ledger after the service has
+// answered, outside the timeout window, without making the capture wait, and
+// never into ai_spend.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ rpc: vi.fn(), addSpend: vi.fn() }));
+// A database that never answers: if the capture waited for the ledger it would hang.
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({ rpc: (...a: unknown[]) => { h.rpc(...a); return new Promise(() => undefined); } }) }));
+vi.mock("next/server", () => ({ after: () => { throw new Error("outside a request"); } }));
+vi.mock("@/lib/aiSpend", () => ({ addSpend: h.addSpend }));
+
+import { pageCapture } from "./pageCapture";
+import { resetLedgerState } from "@/lib/costLedger/store";
+
+const OWNER = "11111111-2222-4333-8444-555555555555";
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+beforeEach(() => { resetLedgerState(); h.rpc.mockClear(); h.addSpend.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("Microlink in the cost ledger", () => {
+  it("records an answered capture for the owner without waiting for the ledger", async () => {
+    vi.stubEnv("MICROLINK_API_KEY", "test-key");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JPEG, { status: 200, headers: { "content-type": "image/jpeg" } })));
+    const shot = await pageCapture("https://example.com/pricing", OWNER);
+    expect(shot?.host).toBe("example.com");
+    await vi.waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(1));
+    const [fn, args] = h.rpc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(fn).toBe("socia_cost_record");
+    expect(args).toMatchObject({ p_user: OWNER, p_provider: "microlink", p_feature: "page_capture", p_units: { requests: 1, estimated: true, tier: "pro" } });
+    expect(args.p_micros).toBeGreaterThan(0);
+    expect(h.addSpend).not.toHaveBeenCalled();
+  });
+
+  it("records a capture the service answered with an error too, and nothing when it never answered", async () => {
+    vi.stubEnv("MICROLINK_API_KEY", "");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+    expect(await pageCapture("https://example.com", OWNER)).toBeNull();
+    await vi.waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(1));
+    expect((h.rpc.mock.calls[0][1] as Record<string, unknown>).p_micros).toBe(0); // free tier: no money, still a request
+
+    h.rpc.mockClear();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("aborted"); }));
+    expect(await pageCapture("https://example.com", OWNER)).toBeNull();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+});
