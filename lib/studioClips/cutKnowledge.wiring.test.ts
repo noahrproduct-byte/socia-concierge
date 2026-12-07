@@ -1231,3 +1231,73 @@ describe("what retrieval is given for the decision step (6d)", () => {
     expect(text).not.toContain(`# ${PLAY}`);
   });
 });
+
+// ===========================================================================
+// Roadmap 6c: the separate readers replaced behind CREATIVE_DECISION_ENGINE=1, end to end with a stand-in model.
+describe("the decision step behind the switch (6c)", () => {
+  const reply = (extra: Record<string, unknown>) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, ...extra }) }], usage: {} });
+  type P = { output_config: { format: { schema: { properties: Record<string, unknown> } } } };
+  const schemas = () => h.create.mock.calls.map((c) => Object.keys((c[0] as P).output_config.format.schema.properties));
+  const briefCut = async () => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  const postCut = async () => { const { client, tables } = fakeDb(); await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); });
+
+  it("a brief: one call asking for the reading; the person's words as read decide the style; the disagreeing genre does not shape the cut; the record explains", async () => {
+    reply({ genre: "food_reel", decision: { style: "demo", asks: [] } });
+    const edl = await briefCut();
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(schemas()[0]).toContain("decision");
+    // The prompt names no style: the footage is not measured as talk, and no word reader was consulted for it.
+    expect(sentTexts()[0]).not.toContain("This video's editing style:");
+    expect(edl.editStyle).toBe("demo");
+    expect(edl.genre).toBeUndefined();
+    expect(edl.notes.some((n) => /^SOCIA's read of the footage and its editing style disagree/.test(n))).toBe(false);
+    const r = edl.decision!;
+    expect(r.madeBy).toBe("decision_step");
+    expect(r.classification).toEqual({ scheme: "edit_style", value: "demo", by: "decision_step", basis: "asked" });
+    expect(r.otherClassifications).toEqual(expect.arrayContaining([expect.objectContaining({ by: "pick_style" }), { scheme: "house_genre", value: "food_reel", by: "model_genre" }]));
+    expect(r.properties.find((p) => p.path === "classification.house_genre")).toMatchObject({ execution: "not_applied" });
+    expect(r.direction).toMatchObject({ id: "demo", by: "decision_step" });
+  });
+
+  it("no reading in the answer: today's readers decide (pickStyle's style, the genre acted on), and the record says so", async () => {
+    reply({ genre: "talking_head_reel" });
+    const edl = await briefCut();
+    expect(edl.genre).toBe("talking_head_reel");
+    expect(edl.decision!.classification).toMatchObject({ by: "pick_style" });
+    expect(edl.decision!.madeBy).toBe("decision_step");
+  });
+
+  it("a suggested post: no reading is asked for; never the business type: the model's genre decides over the default", async () => {
+    reply({ genre: "sports_montage" });
+    const edl = await postCut();
+    expect(schemas()[0]).not.toContain("decision");
+    expect(edl.editStyle).toBe("energetic");
+    expect(edl.decision!.classification).toEqual({ scheme: "edit_style", value: "energetic", by: "model_genre", basis: "footage" });
+    reply({});
+    const plain = await postCut();
+    // ACCT is a cafe: today's reader says food and process from the business type; the step says so only as its default.
+    expect(plain.decision!.classification).toMatchObject({ value: "process", basis: "default", by: "decision_step" });
+  });
+
+  it("S1: a brand's saved \"no key words\" stays enforced when the person's words are about something else, and is theirs to change when they are about key words", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    h.deps = deps({ prefs: BRAND_A });
+    reply({ decision: { style: "none", asks: [{ target: "pace", operation: "change", scope: "whole" }] } });
+    expect((await briefCut()).emphasis).toBeUndefined();
+    // Their words are about key words: the brand's "none" is not enforced over them.
+    reply({ decision: { style: "none", asks: [{ target: "key_words", operation: "add", scope: "whole" }] } });
+    expect((await briefCut()).emphasis).toContain("morning");
+    // As today when the answer does not say: the model was told, and its marks stay.
+    reply({});
+    expect((await briefCut()).emphasis).toContain("morning");
+  });
+
+  it("with editing knowledge off, the step still decides, and the record says no library was read", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    reply({ decision: { style: "calm", asks: [] } });
+    const r = (await briefCut()).decision!;
+    expect(r.classification).toMatchObject({ value: "calm", by: "decision_step" });
+    expect(r.inputs.personal_dna).toEqual({ status: "not_read", count: null, unit: null });
+  });
+});
