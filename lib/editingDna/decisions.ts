@@ -51,6 +51,8 @@ export const DECISION_NOTES = {
    * shown as if it had been.
    */
   seenByAnswer: "What was seen in this brand's videos is saved by answering it under What SOCIA found, not written by hand.",
+  /** A finding from what a look saw none of whose parts can be kept: there is nothing to say yes or no to. (Its videos may well agree on a part; `noUsual` would say they do not.) */
+  seenNothingKept: "Nothing of this can be kept as a usual look right now, so there is nothing to confirm or reject.",
   /** What was seen in the brand's videos is kept where no browser session can read it; without the server's own reader there is nothing to answer from. */
   seenNotRead: "SOCIA couldn't read what was seen in this brand's videos just now, so nothing was changed.",
   nothingToChange: "Say what to change: the name, the value, or both.",
@@ -97,7 +99,7 @@ export const CONFLICT_NOTES = {
   moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
   foundMoved: "What SOCIA found here has changed since this was shown. Load the page again and choose again.",
   /** The three-way choice is about two numbers a person was shown. What was seen has none, so it is answered with yes or no only. */
-  seenNoChoice: "This is answered with yes or no. Remove your own preference about it first if you want to answer it.",
+  seenNoChoice: "This is answered with yes or no.",
 } as const;
 export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
 export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Style";
@@ -165,7 +167,7 @@ async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null): Promise
     if (!seen.ok) return seen;
     const f = seen.data.findings.find((x) => x.path === path);
     if (!f) return fail("not_found", DECISION_NOTES.noPattern);
-    if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.noUsual);
+    if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.seenNothingKept);
     return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen" } };
   }
   const rows = await listVideos(ctx);

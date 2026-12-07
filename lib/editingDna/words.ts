@@ -174,8 +174,8 @@ export function seenLead(looked: { text: number; visual: number }, findings = 1)
 export const SEEN_NOTHING_KEPT = "Nothing here can be kept as a usual look across the videos counted.";
 
 /**
- * Said under a finding about what was seen, and on the row of an answer to one, when the brand also holds a
- * preference about the same thing in the editor's own terms (lib/editingKnowledge/style.ts SEEN_LEAVES). SOCIA does
+ * Said under a finding about what was seen when the brand also holds a preference about the same thing at another
+ * place of the style schema (lib/editingKnowledge/style.ts SEEN_LEAVES: a hex colour, a slot, a look, a range). SOCIA does
  * not compare the two. `answered`: the person has already said the finding is their style.
  */
 export function besideSeenWords(names: string[], answered = false, blockedYes = false): string {
@@ -183,7 +183,11 @@ export function besideSeenWords(names: string[], answered = false, blockedYes = 
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  const said = `This brand also has ${one ? "a preference" : "preferences"} about this in the editor's own settings: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}, and where the two are about the same setting, what was seen is not used for it.`;
+  // "Said another way", not "in the editor's settings": several of the places beside what was seen (a look for one
+  // kind of text, a measured range of the picture, a caption colour) are ones the editor has no setting for. (Where
+  // one of them is a setting a part of the captions as seen would be carried into, the level's own sentence says
+  // what was seen is not used for it: ./supportLevel.ts SAYS.partlySeen.)
+  const said = `This brand also has ${one ? "a preference" : "preferences"} about the same thing, said another way: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
   return answered ? `${said} ${one ? "Both" : "All"} are kept as they are.` : `${said} If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
 }
 /** A style path's short name in words, lower case: "text background" for "typography.background". */
@@ -381,8 +385,10 @@ export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: s
 export type Ask = { title: string; body: string; label: string; danger: boolean };
 const KEPT = "Its history is kept.";
 /** What is asked before a preference is taken out with the row's Remove. */
-export function removeAsk(p: Staged, confirmed: boolean): Ask {
+export function removeAsk(p: Staged & { levels?: readonly { path: string }[] }, confirmed: boolean): Ask {
   const title = `Remove "${p.name}"?`;
+  // An answer that is only about what was seen was never read for a cut, so removing it is not said to stop that.
+  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
   if (live(p)) {
     // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
     // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
@@ -394,7 +400,7 @@ export function removeAsk(p: Staged, confirmed: boolean): Ask {
   }
   const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
   const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";
-  return confirmed
+  return confirmed && !onlySeen
     ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand.${back} ${KEPT}`, label: "Remove", danger: true }
     : { title, body: `It is taken out of your editing style.${back} ${KEPT}`, label: "Remove", danger: true };
 }

@@ -250,6 +250,9 @@ export function validateDestination(input: DestinationInput): Readiness {
     if (s.brandContent && s.privacy === "SELF_ONLY") {
       issues.push({ code: "tiktok_brand_private", severity: "block", field: "privacy", message: "TikTok does not allow branded content on a private (only me) video." });
     }
+    if (s.disclose && !s.brandContent && !s.brandOrganic) {
+      issues.push({ code: "tiktok_disclose_empty", severity: "block", field: "disclosure", message: "Say whether this video promotes your own brand or a paid partnership, or turn off content disclosure." });
+    }
     if (s.coverTimestampMs != null && input.media[0]?.duration != null && s.coverTimestampMs > input.media[0].duration * 1000) {
       issues.push({ code: "cover_out_of_range", severity: "block", field: "coverTimestampMs", message: "The cover frame is past the end of the video." });
     }

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { CalendarCheck, Clapperboard, Lightbulb, TrendingUp } from "lucide-react";
 import { marketingFonts } from "@/components/home/fonts";
 import WaitlistForm from "@/components/waitlist/WaitlistForm";
+import WaitlistProgress from "@/components/waitlist/WaitlistProgress";
+import { waitlistCount } from "@/lib/waitlist/server";
 import { CONTACT_EMAIL, openPlatformsText } from "@/lib/platformStatus";
 import "./waitlist.css";
 
@@ -18,12 +20,16 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
+// Rebuilt at most every 10 seconds with the real count; the counter then keeps itself current.
+export const revalidate = 10;
+
 export const viewport: Viewport = { themeColor: "#f7f6f3", colorScheme: "light" };
 
 // The public waitlist page: one statement, one email field, a look at the
 // product and four things it does. The screen shown is the homepage's
 // rebuilt Dashboard on its fictional example account, and says so. No
-// numbers, dates, offers or quotes SOCIA hasn't got.
+// numbers, dates, offers or quotes SOCIA hasn't got: the counter is the real
+// number of signups, and the 25% offer is Noah's (2026-12-06).
 const DOES = [
   {
     icon: Lightbulb,
@@ -53,7 +59,8 @@ const DOES = [
 
 const SHOT_ALT = "SOCIA's Dashboard on an example account, labelled example data. Today lists four things: today's post goes out at 6:30 PM, the best posting window is 5 to 7 PM, 3 comments are waiting for a reply, and an Instagram Reel is taking off.";
 
-export default function WaitlistPage() {
+export default async function WaitlistPage() {
+  const total = await waitlistCount();
   // The phone gets the window as SOCIA lays it out on a phone, so it can be read.
   const common = { alt: SHOT_ALT, priority: true } as const;
   const { props: desk } = getImageProps({ ...common, src: "/waitlist/dashboard.webp", width: 2080, height: 902, sizes: "(max-width: 1120px) 100vw, 1080px" });
@@ -75,6 +82,7 @@ export default function WaitlistPage() {
           <p className="wl-lead">
             Discover what to post, understand what&apos;s trending, create better content, edit your videos and manage your social media. All in one place.
           </p>
+          <WaitlistProgress initial={total} />
           <WaitlistForm place="hero" />
         </section>
 

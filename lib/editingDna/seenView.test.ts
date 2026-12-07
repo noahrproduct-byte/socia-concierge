@@ -19,7 +19,7 @@ import { TEXT_NOTES, TEXT_PROPERTIES, valueWords, type TextPattern } from "./tex
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualValueWords, type VisualPattern } from "./visualPatterns";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
-import { CONFIDENCE_WORDS, SEEN_CONFIDENCE_WORDS, besideSeenWords, leafName, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
+import { CONFIDENCE_WORDS, SEEN_CONFIDENCE_WORDS, besideSeenWords, leafName, removeAsk, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
 const NOW = "2026-12-06T15:00:00.000Z";
@@ -231,6 +231,16 @@ describe("the words", () => {
     expect(CONFIDENCE_WORDS.low).toBe("Not consistent");
   });
 
+  it("removing an answer that is only about what was seen is not said to stop a cut reading it: no cut ever did", () => {
+    const answer = preferenceView(own({ source: DECISION_SOURCE.confirmed, value: CAPTIONS_VALUE }));
+    const row = { ...answer, stage: "used" as const };
+    expect(removeAsk(row, true).body).toBe("It is taken out of your editing style. Its history is kept.");
+    expect(removeAsk(row, false).body).toBe("It is taken out of your editing style. Its history is kept.");
+    // An answer to a measured finding, made here, on a confirmed profile: a cut does read it, and the dialog says it stops.
+    const measured = preferenceView(own({ source: DECISION_SOURCE.confirmed, category: "pacing", value: { pacing: { durationSec: { min: 20, max: 30 } } } as StyleSpec }));
+    expect(removeAsk({ ...measured, stage: "used" as const }, true).body).toBe("It is no longer read when SOCIA makes a new cut for this brand. Its history is kept.");
+  });
+
   it("seenLead with no finding speaks of no part and no answer", () => {
     expect(seenLead({ text: 3, visual: 0 }, 0)).toBe("What a model said it saw in still frames of 3 videos of this brand's own. Nothing in them could be counted across videos; the reasons are below.");
     expect(seenLead({ text: 2, visual: 2 }, 0)).not.toMatch(/part|answer/);
@@ -240,10 +250,10 @@ describe("the words", () => {
   it("besideSeenWords: one and several names, answered or not, and nothing where the yes is blocked and not answered", () => {
     expect(besideSeenWords([])).toBe("");
     expect(besideSeenWords(["A"], false, true)).toBe("");
-    expect(besideSeenWords(["A"])).toBe(`This brand also has a preference about this in the editor's own settings: "A". SOCIA does not check whether what was seen agrees with it, and where the two are about the same setting, what was seen is not used for it. If you say this is your style, both are kept as they are.`);
-    expect(besideSeenWords(["A", "B", "C"])).toBe(`This brand also has preferences about this in the editor's own settings: "A", "B" and "C". SOCIA does not check whether what was seen agrees with them, and where the two are about the same setting, what was seen is not used for it. If you say this is your style, all are kept as they are.`);
-    expect(besideSeenWords(["A"], true)).toBe(`This brand also has a preference about this in the editor's own settings: "A". SOCIA does not check whether what was seen agrees with it, and where the two are about the same setting, what was seen is not used for it. Both are kept as they are.`);
-    expect(besideSeenWords(["A", "B"], true, true)).toBe(`This brand also has preferences about this in the editor's own settings: "A" and "B". SOCIA does not check whether what was seen agrees with them, and where the two are about the same setting, what was seen is not used for it. All are kept as they are.`);
+    expect(besideSeenWords(["A"])).toBe(`This brand also has a preference about the same thing, said another way: "A". SOCIA does not check whether what was seen agrees with it. If you say this is your style, both are kept as they are.`);
+    expect(besideSeenWords(["A", "B", "C"])).toBe(`This brand also has preferences about the same thing, said another way: "A", "B" and "C". SOCIA does not check whether what was seen agrees with them. If you say this is your style, all are kept as they are.`);
+    expect(besideSeenWords(["A"], true)).toBe(`This brand also has a preference about the same thing, said another way: "A". SOCIA does not check whether what was seen agrees with it. Both are kept as they are.`);
+    expect(besideSeenWords(["A", "B"], true, true)).toBe(`This brand also has preferences about the same thing, said another way: "A" and "B". SOCIA does not check whether what was seen agrees with them. All are kept as they are.`);
   });
 
   it("findingLevel at saved: the same \"if\" confirmed or not, and nothing about confirming", () => {
@@ -260,7 +270,7 @@ describe("the words", () => {
     expect(findingLevel("pacing.cutsPerMin").says).toMatch(/^If you say this is your style, once your editing style is confirmed: /);
   });
 
-  it("stageWords: \"\" only for one made here, replacing nothing, whose whole is saved and not mixed; the held line everywhere else", () => {
+  it("stageWords: \"\" only for one made here, replacing nothing, whose whole is saved and not mixed, and that is something wanted or is only about what was seen; the held line everywhere else", () => {
     const held = { name: "TEST", stage: "held" as const, setAside: null, replaces: null };
     const HELD = "Not used until you confirm your editing style.";
     // Something the customer wants, at a place the editor cannot do: confirming changes nothing for it.

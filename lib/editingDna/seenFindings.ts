@@ -69,11 +69,14 @@
 // What a confirmed finding does on a cut: for eight of the nine, nothing. The
 // editor has no operation that takes a description in a look's words
 // (lib/editingKnowledge/capabilities.ts look_as_seen), so it is kept in the
-// profile, said to be "saved, not yet used", and nothing of it is given to a
-// cut (lib/editingKnowledge/conflicts.ts withoutSeen). The ninth is the
-// captions: three of their parts name a choice the editor has a rule for, and
-// those are carried over where a cut's knowledge is put together
-// (conflicts.ts SEEN_IN_EDITOR_TERMS, lib/editingKnowledge/retrieve.ts).
+// profile, the customer is told it is "Learned and saved, but not yet
+// supported by the editor", and nothing of it reaches a cut: what a
+// preference says at these places is taken out before a cut's knowledge is put
+// together (lib/editingKnowledge/retrieve.ts, conflicts.ts withoutSeen). The
+// ninth is the captions: three of their parts name a choice the editor has a
+// rule for, and those are carried over into the editor's own places where a
+// cut's knowledge is put together (conflicts.ts SEEN_IN_EDITOR_TERMS,
+// carriedFrom); the rest of the captions as seen reaches no cut either.
 
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";

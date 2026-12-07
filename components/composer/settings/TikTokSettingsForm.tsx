@@ -79,6 +79,9 @@ export default function TikTokSettingsForm({
   }, []);
 
   const direct = creator.status === "ready" && creator.data.direct;
+  /** Older drafts have no switch stored: it reads as on when a choice was made. */
+  const disclose = s.disclose ?? (s.brandContent || s.brandOrganic);
+  const disclosureLabel = s.brandContent ? "Paid partnership" : s.brandOrganic ? "Promotional content" : null;
   const tooLong = creator.status === "ready" && creator.data.maxDurationSec != null && video?.duration != null && video.duration > creator.data.maxDurationSec;
 
   return (
@@ -106,6 +109,14 @@ export default function TikTokSettingsForm({
         )}
       </div>
 
+      {direct && video && (video.previewUrl || video.url) && (
+        <div className="cp-row" data-field="preview">
+          <span className="cp-label">Preview</span>
+          {/* What will be posted, as TikTok's guidelines ask: the creator sees the video before it is sent. */}
+          <video src={video.previewUrl ?? video.url ?? undefined} poster={video.poster ?? undefined} controls muted playsInline preload="metadata" style={{ width: 132, aspectRatio: "9 / 16", borderRadius: 10, background: "#000", objectFit: "cover" }} />
+        </div>
+      )}
+
       <div className="cp-row" data-field="privacy">
         <span className="cp-label">Who can see it</span>
         {creator.status === "loading" ? (
@@ -120,8 +131,8 @@ export default function TikTokSettingsForm({
           <>
             <div className="cp-radios">
               {creator.data.privacyOptions.map((p) => (
-                <label key={p} className={`cp-radio${s.privacy === p ? " on" : ""}`}>
-                  <input type="radio" name={`tt-privacy-${dest.key}`} checked={s.privacy === p} onChange={() => set({ privacy: p })} />
+                <label key={p} className={`cp-radio${s.privacy === p ? " on" : ""}`} title={p === "SELF_ONLY" && s.brandContent ? "Branded content visibility cannot be set to private." : undefined}>
+                  <input type="radio" name={`tt-privacy-${dest.key}`} checked={s.privacy === p} disabled={p === "SELF_ONLY" && s.brandContent} onChange={() => set({ privacy: p })} />
                   <span>{PRIVACY_LABEL[p] ?? p}</span>
                 </label>
               ))}
@@ -135,16 +146,17 @@ export default function TikTokSettingsForm({
       {direct && (
         <div className="cp-row" data-field="interactions">
           <span className="cp-label">Interactions</span>
+          <small className="cp-help">Off until you turn them on.</small>
           <label className="cp-checkrow inline">
-            <input type="checkbox" checked={s.allowComments} disabled={creator.status === "ready" && creator.data.commentDisabled} onChange={(e) => set({ allowComments: e.target.checked })} />
+            <input type="checkbox" checked={s.allowComments && !(creator.status === "ready" && creator.data.commentDisabled)} disabled={creator.status === "ready" && creator.data.commentDisabled} onChange={(e) => set({ allowComments: e.target.checked })} />
             <span>Allow comments</span>
           </label>
           <label className="cp-checkrow inline">
-            <input type="checkbox" checked={s.allowDuet} disabled={creator.status === "ready" && creator.data.duetDisabled} onChange={(e) => set({ allowDuet: e.target.checked })} />
+            <input type="checkbox" checked={s.allowDuet && !(creator.status === "ready" && creator.data.duetDisabled)} disabled={creator.status === "ready" && creator.data.duetDisabled} onChange={(e) => set({ allowDuet: e.target.checked })} />
             <span>Allow Duet</span>
           </label>
           <label className="cp-checkrow inline">
-            <input type="checkbox" checked={s.allowStitch} disabled={creator.status === "ready" && creator.data.stitchDisabled} onChange={(e) => set({ allowStitch: e.target.checked })} />
+            <input type="checkbox" checked={s.allowStitch && !(creator.status === "ready" && creator.data.stitchDisabled)} disabled={creator.status === "ready" && creator.data.stitchDisabled} onChange={(e) => set({ allowStitch: e.target.checked })} />
             <span>Allow Stitch</span>
           </label>
           {creator.status === "ready" && (creator.data.commentDisabled || creator.data.duetDisabled || creator.data.stitchDisabled) && (
@@ -164,18 +176,24 @@ export default function TikTokSettingsForm({
         <div className="cp-row" data-field="disclosure">
           <span className="cp-label">Content disclosure</span>
           <label className="cp-checkrow inline">
-            <input type="checkbox" checked={s.brandOrganic} onChange={(e) => set({ brandOrganic: e.target.checked })} />
-            <span>Promotes my own brand or business</span>
+            <input type="checkbox" checked={disclose} onChange={(e) => set(e.target.checked ? { disclose: true } : { disclose: false, brandContent: false, brandOrganic: false })} />
+            <span>Disclose video content<small>Turn on if this video promotes yourself, a brand, a product or a service.</small></span>
           </label>
-          <label className="cp-checkrow inline">
-            <input type="checkbox" checked={s.brandContent} onChange={(e) => set({ brandContent: e.target.checked })} />
-            <span>Paid partnership (branded content)</span>
-          </label>
-          {s.brandContent && s.privacy === "SELF_ONLY" && <small className="cp-help warn">Branded content cannot be posted as Only me.</small>}
-          {(s.brandContent || s.brandOrganic) && (
-            <small className="cp-help">
-              By posting, you agree to TikTok&apos;s {s.brandContent ? <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> : null}{s.brandContent && s.brandOrganic ? " and " : ""}{s.brandOrganic ? <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a> : null}.
-            </small>
+          {disclose && (
+            <>
+              <label className="cp-checkrow inline">
+                <input type="checkbox" checked={s.brandOrganic} onChange={(e) => set({ disclose: true, brandOrganic: e.target.checked })} />
+                <span>Your brand<small>You are promoting yourself or your own business.</small></span>
+              </label>
+              <label className="cp-checkrow inline" title={s.privacy === "SELF_ONLY" ? "Branded content visibility cannot be set to private." : undefined}>
+                <input type="checkbox" checked={s.brandContent} disabled={s.privacy === "SELF_ONLY" && !s.brandContent} onChange={(e) => set({ disclose: true, brandContent: e.target.checked })} />
+                <span>Branded content<small>You are promoting another brand or a third party.</small></span>
+              </label>
+              {s.privacy === "SELF_ONLY" && <small className="cp-help">Branded content visibility cannot be set to private. Choose another visibility to use it.</small>}
+              {disclosureLabel
+                ? <small className="cp-help cp-note">Your video will be labeled &quot;{disclosureLabel}&quot;. This cannot be changed once your video is posted.</small>
+                : <small className="cp-help warn">You need to indicate if your content promotes yourself, a third party, or both.</small>}
+            </>
           )}
         </div>
       )}
@@ -187,6 +205,14 @@ export default function TikTokSettingsForm({
 
       {tooLong && creator.status === "ready" && (
         <small className="cp-help warn">This TikTok account can post videos up to {Math.floor((creator.data.maxDurationSec ?? 0) / 60)} minutes long.</small>
+      )}
+
+      {direct && (
+        <p className="cp-help cp-note" data-field="consent">
+          By posting, you agree to TikTok&apos;s {s.brandContent && (<><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and </>)}
+          <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.
+          {" "}After you publish, TikTok may take a few minutes to process the video before it shows on your profile.
+        </p>
       )}
       <p className="cp-muted">{caps.formats[0].media.notes[0]}</p>
     </div>
