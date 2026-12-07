@@ -9,11 +9,13 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { recordTranscription } from "@/lib/aiUsage";
 import { MAX_TRANSCRIBE_SECONDS, isExpectedWav, wavSeconds } from "@/lib/transcribe/limits";
 import { withCredits } from "@/lib/credits/usage";
+import { heldTranscript } from "@/lib/studioClips/transcriptReuse";
+import { noteReused } from "@/lib/analysisCache";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-// POST { path, purpose? } — transcribe the audio of a video being analysed in
+// POST { path, purpose?, fingerprint? } — transcribe the audio of a video being analysed in
 // Quick Analyze (purpose "studio") or captioned in Create post ("caption").
 // The browser uploads a 16 kHz mono WAV of the sound to the private
 // studio-sources bucket under <uid>/quick/; this hands a short-lived signed
@@ -27,7 +29,7 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as { path?: unknown; purpose?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { path?: unknown; purpose?: unknown; fingerprint?: unknown } | null;
   const path = typeof body?.path === "string" ? body.path : "";
   if (!path.startsWith(`${user.id}/quick/`) || path.includes("..")) return NextResponse.json({ error: "That audio file is not yours." }, { status: 403 });
   const purpose = body?.purpose === "caption" ? "caption" : "studio";
@@ -35,12 +37,21 @@ export async function POST(req: Request) {
   const storage = storageClient(supabase).storage.from(STUDIO_BUCKET);
   const remove = () => storage.remove([path]).then(() => undefined, () => undefined);
   const skip = async (reason: string) => { await remove(); return NextResponse.json({ transcript: null, reason }); };
+  const ctx = await resolveContext(supabase, user.id);
+  // A file the owner's footage already holds (same content fingerprint, lib/studioClips/ingest.ts fingerprintFile)
+  // has its words already: they are given back, nothing is sent or paid for (lib/studioClips/transcriptReuse.ts).
+  // Only the owner's own footage is read.
+  const held = await heldTranscript(ctx.client, ctx.ownerId, body?.fingerprint);
+  if (held) {
+    await remove();
+    noteReused(ctx.ownerId, "transcribe", { purpose, seconds: held.durationMs ? Math.round(held.durationMs / 1000) : null });
+    return NextResponse.json({ transcript: held, reused: true });
+  }
   const provider = getTranscriptionProvider();
   if (!provider) return skip("not_configured");
 
   // The transcript only feeds an analysis or a caption: with that allowance
   // used up, don't pay to transcribe (the next step says why it stopped).
-  const ctx = await resolveContext(supabase, user.id);
   // Usage that can't be read is treated as used up: transcription is billed per minute.
   const ent = await getEntitlements(ctx.client, ctx.ownerId);
   const usage = await getUsage(ctx.client, ent).then((u) => withCredits(u, ent)).catch(() => null);
