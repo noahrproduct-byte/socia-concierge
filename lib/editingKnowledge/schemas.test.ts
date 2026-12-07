@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PACE_PARTS, STYLE_CATEGORIES, styleSpec, TEXT_PURPOSES, VISUAL_SECTIONS } from "./style";
+import { PACE_PARTS, STYLE_CATEGORIES, isFoundPath, styleSpec, TEXT_PURPOSES, VISUAL_SECTIONS } from "./style";
 import { CONFIDENCE, EVIDENCE_KINDS, evidence, observedConfidence } from "./evidence";
 import {
   allowedIn, ASSET_ROLES, metadataOnlyIssues, PACKAGE_PARTS, PART_KINDS, preferenceInput, referenceInput, techniqueInput,
@@ -94,10 +94,13 @@ describe("the shared style schema", () => {
     expect(styleSpec.safeParse({ pacing: { shotLengthCv: { min: 0, max: 10.5 } } }).success).toBe(false);
   });
 
-  it("a video's structure has one place, the sentence it always had: no second place holds the same fact", () => {
+  it("a brand's wish for its structure has one place, the sentence it always had; what readings of its transcripts found is beside it, as a found place", () => {
     expect(styleSpec.safeParse({ storytelling: { structure: "TEST hook, problem, solution, ask" } }).success).toBe(true);
     expect(styleSpec.safeParse({ storytelling: { beats: [{ role: "hook" }] } }).success).toBe(false);
-    expect(Object.keys(styleSpec.shape.storytelling.unwrap().shape)).toEqual(["opening", "structure", "productPresentation", "ending"]);
+    expect(Object.keys(styleSpec.shape.storytelling.unwrap().shape)).toEqual(["opening", "structure", "productPresentation", "ending", "found"]);
+    // The roles found are held as found, like what a look saw: never given to a cut (style.ts TOLD_LEAVES, conflicts.ts withoutSeen).
+    expect(isFoundPath("storytelling.found")).toBe(true);
+    expect(isFoundPath("storytelling.structure")).toBe(false);
   });
 
   it("what was stored before the wider schema still reads the same", () => {

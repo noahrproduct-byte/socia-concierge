@@ -27,7 +27,7 @@
 
 import { hasRejected, leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { KIND_PREFIX } from "@/lib/editingKnowledge/kindScope";
-import { MEASURED_LEAVES, SEEN_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { FOUND_LEAVES, MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 
 /**
@@ -132,13 +132,13 @@ export function besideMeasured<T extends Pick<Row, "id" | "kind" | "status" | "v
 }
 
 /**
- * The same for a place that holds what was SEEN in the brand's videos (style.ts SEEN_LEAVES): the brand's active
+ * The same for a place that holds what was SEEN or HEARD in the brand's videos (style.ts FOUND_LEAVES): the brand's active
  * preferences that speak about the same kind of text or the same side of the picture another way, at another place
  * of the schema (a hex colour, a slot, a font, a grade, a look for one kind of text, a measured range; not all of
  * them places the editor has a setting for). Nothing compares the two, so the person is told they hold both.
  */
 export function besideSeen<T extends Pick<Row, "id" | "kind" | "status" | "value" | "projectId">>(path: string, preferences: T[]): T[] {
-  const beside = SEEN_LEAVES[path]?.beside ?? [];
+  const beside = FOUND_LEAVES[path]?.beside ?? [];
   if (!beside.length) return [];
   return preferences.filter((p) => p.status === "active" && p.kind !== "rejected" && p.kind !== "temporary" && p.projectId == null && beside.some((b) => leaves(p.value).has(b)));
 }

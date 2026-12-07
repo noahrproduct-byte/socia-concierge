@@ -15,6 +15,14 @@
 //     same size, the least red at the group's lowest, then green, then blue.
 //     That order says nothing about the values.
 //   - The usual value: at least PATTERN_RULE.usualShare of the videos in N.
+//
+// A NUMBER is counted by countNear (below), the rule the measured patterns have
+// always had (./patterns.ts, where it is said in words) and the one the numbers
+// counted from a transcript use (./toldPatterns.ts): the middle value, a range
+// either side of it, and the videos inside the range as stated agree.
+//
+// Only functions of ./patterns.ts are read here, and only when they are called:
+// the two files import each other.
 
 import { PATTERN_RULE } from "./patterns";
 
@@ -113,4 +121,65 @@ export function countOf(had: Had[], color: boolean): Count {
   const newest = dated.slice(0, Math.ceil(dated.length / 3));
   const recent = dated.length >= 3 ? { seen: newest.filter((x) => inN.has(x)).length, of: newest.length } : null;
   return { group, agreeing, differing, share, usual, counts, inGroup, recent };
+}
+
+// --- a number --------------------------------------------------------------------------------------------------------
+
+/** One video's number for one measure. */
+export type HadNumber = { id: string; publishedAt: string | null; n: number };
+/**
+ * For a measure on a fixed scale: how far either side of the middle value a video may be and agree, and the ends of
+ * the scale (a stated range never runs past them, and a value at or below zero is a value). Absent: a quarter of the
+ * middle value (PATTERN_RULE.tolerance), for a measure that is never below zero.
+ */
+export type NearScale = { near: number; min: number; max: number };
+export type NearCount = {
+  /** The middle value (the median), to two places. */
+  typical: number;
+  /** The range a video agrees within, as it is stated: to two places, rounded inward, inside the scale's ends. Min above max when no two-place value is within a quarter of a tiny middle value. */
+  range: { min: number; max: number };
+  /** The lowest and the highest value, to two places. */
+  spread: { min: number; max: number };
+  agreeing: HadNumber[];
+  differing: HadNumber[];
+  share: number;
+  usual: boolean;
+  /** Among the newest third of the videos with a known date, how many agree; null when fewer than three have a date. */
+  recent: { seen: number; of: number } | null;
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** To two places, never past the number: up for the low end of a range and down for the high end. The small allowance is for 0.1 + 0.2 arithmetic only. */
+const up2 = (n: number) => Math.ceil(n * 100 - 1e-6) / 100 + 0;
+const down2 = (n: number) => Math.floor(n * 100 + 1e-6) / 100 + 0;
+const median = (sorted: number[]): number => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
+
+/**
+ * The count for one measure across the videos that have a number for it (`had`, at least one, every number valid for
+ * the measure: the caller filters). The usual value is the middle one; the range is a quarter of it either way, or
+ * `scale.near` either way on a fixed scale; agreement is tested against the range as stated, so no video outside it
+ * is counted as agreeing and every video inside it is; there is a usual value with at least
+ * PATTERN_RULE.usualShare agreeing. Pure.
+ */
+export function countNear(had: HadNumber[], scale?: NearScale): NearCount {
+  const sorted = had.map((x) => x.n).sort((a, b) => a - b);
+  const middle = median(sorted);
+  const typical = r2(middle);
+  // Rounded inward, kept inside a fixed scale's ends, and agreement is tested against the range as stated.
+  const range = scale
+    ? { min: Math.max(scale.min, up2(middle - scale.near)), max: Math.min(scale.max, down2(middle + scale.near)) }
+    : { min: up2(middle * (1 - PATTERN_RULE.tolerance)), max: down2(middle * (1 + PATTERN_RULE.tolerance)) };
+  const agrees = (n: number) => n >= range.min && n <= range.max;
+  const agreeing = had.filter((x) => agrees(x.n));
+  const differing = had.filter((x) => !agrees(x.n));
+  const share = agreeing.length / had.length;
+  const usual = share >= PATTERN_RULE.usualShare;
+  const spread = { min: r2(sorted[0]), max: r2(sorted[sorted.length - 1]) };
+  // Recency: the newest third of the videos that have a date.
+  // By the moment each was published (not by how its date happens to be written), then by id.
+  const when = (x: { publishedAt: string | null }) => Date.parse(x.publishedAt ?? "");
+  const dated = had.filter((x) => Number.isFinite(when(x))).sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : 1));
+  const newest = dated.slice(0, Math.ceil(dated.length / 3));
+  const recent = dated.length >= 3 ? { seen: newest.filter((x) => agrees(x.n)).length, of: newest.length } : null;
+  return { typical, range, spread, agreeing, differing, share, usual, recent };
 }

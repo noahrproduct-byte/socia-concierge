@@ -126,6 +126,15 @@ describe("deciding about a pattern or adding a preference", () => {
     expect(addPreference.mock.calls).toEqual([[STORE, { category: "captions", name: "TEST captions at the top", value }]]);
   });
 
+  it("a ready-made style picked on a start without videos: each of its preferences is the route's own add, taken as it is", async () => {
+    const { startingStyles } = await import("@/lib/editingDna/coldStart");
+    for (const s of startingStyles()) {
+      addPreference.mockClear();
+      for (const p of s.saves) expect((await decide.POST(req("POST", { add: p.add }))).status, `${s.id} ${p.choice}`).toBe(200);
+      expect(addPreference.mock.calls).toEqual(s.saves.map((p) => [STORE, p.add]));
+    }
+  });
+
   it("some of the parts of what was seen: the request names them and nothing else; a no, a value, a count or a kind cannot ride along", async () => {
     const yes = await decide.POST(req("POST", { confirm: "captions.seen", parts: ["weight", "font.category", "graphics.logo_or_watermark", "palette.main"] }));
     expect(yes.status).toBe(200);
