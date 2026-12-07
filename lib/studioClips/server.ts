@@ -414,12 +414,10 @@ export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trac
   if (!st?.path) return { music: {}, unserved: null };
   const owned = await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const);
   if (owned !== "yes") return { music: {}, unserved: { trackId: st.trackId, reason: owned === "unknown" ? "cannot_verify" : "not_available" } };
-  try {
-    const urls = await signUrls(client, [st.path]);
-    return { music: urls[st.path] ? { [st.trackId]: urls[st.path] } : {}, unserved: null };
-  } catch {
-    return { music: {}, unserved: null };
-  }
+  // Verified but not signed (signing failed or gave no link): not served this time, said as cannot_verify, never as
+  // "no link and no reason" (lib/studioClips/musicExport.ts musicLinkBlock).
+  const urls = await signUrls(client, [st.path]).catch(() => ({}) as Record<string, string>);
+  return urls[st.path] ? { music: { [st.trackId]: urls[st.path] }, unserved: null } : { music: {}, unserved: { trackId: st.trackId, reason: "cannot_verify" } };
 }
 
 /** The plan feature a build needs: the person's own edit is on every plan; SOCIA's first cut is Starter and up. */

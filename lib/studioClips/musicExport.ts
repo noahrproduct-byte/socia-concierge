@@ -33,12 +33,21 @@ export function linksAfterLoad(urls: Record<string, string>, load: Load): Record
   return next;
 }
 
-/** Export after the cut's links were loaded again: refused with the reason if that load still didn't serve the music, else the fresh link. Pure. */
+/**
+ * The one rule for a cut's music, used by the card, the editor's Export and renderBuild: a cut with a stored
+ * soundtrack plays and exports only with a signed link for it from the latest load. With no link: refused, with
+ * not_available when the load said so, else cannot_verify. Pure.
+ */
+export function musicLinkBlock(edl: { soundtrack?: { trackId: string } | null } | null | undefined, links: Record<string, string> | null | undefined, unserved?: MusicUnserved | null): string | null {
+  const st = edl?.soundtrack;
+  if (!st || links?.[st.trackId]) return null;
+  return MUSIC_EXPORT_BLOCK[unserved?.trackId === st.trackId && unserved.reason === "not_available" ? "not_available" : "cannot_verify"];
+}
+
+/** Export after the cut's links were loaded again: the fresh link, or the refusal (musicLinkBlock). Pure. */
 export function musicAfterReload(edl: { soundtrack?: { trackId: string } | null } | null | undefined, fresh: Load): { block: string | null; url: string | null } {
   const st = edl?.soundtrack;
   if (!st) return { block: null, url: null };
-  const block = musicExportBlock(edl, fresh?.musicUnserved);
-  const url = fresh?.music?.[st.trackId] ?? null;
-  if (block) return { block, url: null };
-  return url ? { block: null, url } : { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null };
+  const block = musicLinkBlock(edl, fresh?.music, fresh?.musicUnserved);
+  return block ? { block, url: null } : { block: null, url: fresh!.music![st.trackId] };
 }

@@ -140,6 +140,8 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
         data.build.edl = { ...data.build.edl, soundtrack: { trackId: "lab-t1", name: "Sunset drive", path: "lab/library/music/lab-t1.mp3", musicVolume: 0.6, originalVolume: 1 } };
         if (url.search.includes("retry=music")) musicRetried = true;
         if (music === "not_available" || !musicRetried) data.musicUnserved = { trackId: "lab-t1", reason: music };
+        // Served after "Try again": a link (the sample video's sound stands in), so the music plays and can be exported.
+        else data.music = { "lab-t1": fx.SAMPLE_URL };
       }
       return json(data);
     }

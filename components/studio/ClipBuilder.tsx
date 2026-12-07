@@ -22,7 +22,7 @@ import { captionMotion, type CaptionOverride } from "@/lib/studioClips/captionMo
 import AudioPanel from "./AudioPanel";
 import MusicBox from "./MusicBox";
 import CutMusicCard from "./CutMusicCard";
-import { linksAfterLoad, musicAfterReload, musicExportBlock } from "@/lib/studioClips/musicExport";
+import { linksAfterLoad, MUSIC_EXPORT_BLOCK, musicAfterReload } from "@/lib/studioClips/musicExport";
 import VoiceoverCard from "./VoiceoverCard";
 import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
@@ -155,7 +155,9 @@ function ToolHead({ id, title, hint, onClose }: { id: Panel; title: string; hint
   );
 }
 
-type ExportPhase = "idle" | "checking" | "rendering" | "inspecting" | "review" | "uploading" | "saving" | "done" | "error";
+type ExportPhase = "idle" | "checking" | "music" | "rendering" | "inspecting" | "review" | "uploading" | "saving" | "done" | "error";
+/** The longest Export waits for the cut's music to load again before refusing (cannot_verify). */
+const MUSIC_RELOAD_MS = 10_000;
 /** `report`: what SOCIA saw when it watched the finished video (lib/studioClips/renderCheck.ts). */
 type ExportState = { phase: ExportPhase; progress: number; message: string | null; postId: string | null; report?: RenderReport | null; /** the finished file, for Download video (an object URL, freed when the editor closes) */ url?: string | null };
 
@@ -431,8 +433,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const [trackUrls, setTrackUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.music) setTrackUrls((u) => ({ ...data.music, ...u })); }, [data?.music]);
   const musicUrl = edl?.soundtrack ? trackUrls[edl.soundtrack.trackId] ?? null : null;
-  /** The cut's stored music wasn't served by the latest load: nothing plays, so no levels are offered for it. */
-  const musicNotPlaying = Boolean(edl?.soundtrack && !musicUrl && data?.musicUnserved?.trackId === edl.soundtrack.trackId);
+  /**
+   * The one rule (lib/studioClips/musicExport.ts musicLinkBlock): a stored soundtrack with no link from the latest
+   * load is not playing. The card says so (not_available when the load said so, else couldn't be loaded, with Try
+   * again) and Export reads the same predicate, so they never disagree. No levels are offered for it.
+   */
+  const musicNotPlaying = Boolean(edl?.soundtrack && !musicUrl);
+  const musicReason: "cannot_verify" | "not_available" = data?.musicUnserved?.trackId === edl?.soundtrack?.trackId && data?.musicUnserved?.reason === "not_available" ? "not_available" : "cannot_verify";
   // The voiceover's voiced lines, signed URL by storage path (lib/studioClips/voiceover.ts).
   const [voiceUrls, setVoiceUrls] = useState<Record<string, string>>({});
   useEffect(() => { if (data?.voice) setVoiceUrls((u) => ({ ...data.voice, ...u })); }, [data?.voice]);
@@ -468,13 +475,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const snappedFor = useRef<string | null>(null);
   // Choosing another part of the track moves its beat, so the cuts land on it again once the choice settles
   // (a slider drag is one snap, not one per step).
+  // Never while an export runs: a reload during it must not edit or dirty the cut being rendered.
+  const exportBusy = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error";
   useEffect(() => {
     const key = beat ? `${beat.trackId}@${musicStart}` : null;
-    if (!beat || !key || !data?.canEdit || snappedFor.current === key) return;
+    if (exportBusy || !beat || !key || !data?.canEdit || snappedFor.current === key) return;
     const first = !snappedFor.current?.startsWith(`${beat.trackId}@`);
     const t = window.setTimeout(() => { snappedFor.current = key; snapToBeat(beat); }, first ? 0 : 700);
     return () => window.clearTimeout(t);
-  }, [beat, musicStart, data?.canEdit, snapToBeat]);
+  }, [beat, musicStart, data?.canEdit, snapToBeat, exportBusy]);
   // Background noise reduced in this browser, per clip (lib/studioClips/cleanSound.ts); the preview and the export play it.
   const [cleanAudio, setCleanAudio] = useState<Record<string, string>>({});
   const [cleaning, setCleaning] = useState<{ done: number; total: number } | null>(null);
@@ -819,10 +828,20 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       // it (lib/studioClips/musicExport.ts). Served now, the export goes on with the fresh link and its beat.
       let renderMusicUrl = musicUrl;
       let renderBeat = beat;
-      if (musicExportBlock(edl, musicNotPlaying ? data?.musicUnserved : null)) {
-        if (!fixture) await refreshSources({ retryMusic: true });
-        const { block, url: freshUrl } = musicAfterReload(edl, fixture ? data : lastLoad.current);
+      if (edl.soundtrack && !musicUrl) {
+        // One reload, at most 10 seconds, and Cancel stops it; nothing is saved or asked for until it answers.
+        setExp({ phase: "music", progress: 0, message: null, postId: null });
+        const outcome = fixture ? "loaded" : await new Promise<"loaded" | "failed" | "timeout" | "cancelled">((resolve) => {
+          const t = window.setTimeout(() => resolve("timeout"), MUSIC_RELOAD_MS);
+          ctrl.signal.addEventListener("abort", () => { window.clearTimeout(t); resolve("cancelled"); }, { once: true });
+          void refreshSources({ retryMusic: true }).then((ok) => { window.clearTimeout(t); resolve(ok ? "loaded" : "failed"); }, () => { window.clearTimeout(t); resolve("failed"); });
+        });
+        if (outcome === "cancelled") { setExp({ phase: "idle", progress: 0, message: null, postId: null }); return; }
+        const { block, url: freshUrl } = outcome === "loaded" ? musicAfterReload(edl, fixture ? data : lastLoad.current) : { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null };
         if (block) { setExp({ phase: "error", progress: 0, message: block, postId: null }); return; }
+        // The music came back for this export: the cut is rendered as it is, never re-snapped to the beat while it renders.
+        if (edl.soundtrack) snappedFor.current = `${edl.soundtrack.trackId}@${musicStart}`;
+        setExp({ phase: "checking", progress: 0, message: null, postId: null });
         renderMusicUrl = freshUrl;
         const measured = freshUrl ? await beatOfTrack(freshUrl).catch(() => null) : null;
         renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
@@ -1213,7 +1232,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
               <>
                 <ul className="st-progress">
                   <li className={exp.phase === "checking" ? "on" : "done"}><i />Checking this browser can render</li>
-                  <li className={exp.phase === "rendering" ? "on" : exp.phase === "checking" ? "" : "done"}><i />Rendering {exp.phase === "rendering" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
+                  {exp.phase === "music" && <li className="on"><i />Loading this video&apos;s music</li>}
+                  <li className={exp.phase === "rendering" ? "on" : exp.phase === "checking" || exp.phase === "music" ? "" : "done"}><i />Rendering {exp.phase === "rendering" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
                   <li className={exp.phase === "inspecting" ? "on" : exp.phase === "uploading" || exp.phase === "saving" ? "done" : ""}><i />Watching the finished video</li>
                   <li className={exp.phase === "uploading" ? "on" : exp.phase === "saving" ? "done" : ""}><i />Uploading {exp.phase === "uploading" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
                   <li className={exp.phase === "saving" ? "on" : ""}><i />Saving the draft</li>
@@ -1620,7 +1640,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 name={edl.soundtrack?.name ?? null}
                 canEdit={data.canEdit}
                 // The stored music wasn't served by the latest load (BuildPlayerData.musicUnserved); the saved cut is unchanged.
-                unserved={musicNotPlaying ? data.musicUnserved!.reason : null}
+                unserved={musicNotPlaying ? musicReason : null}
                 retrying={musicRetry}
                 onRetry={fixture ? null : async () => { setMusicRetry(true); await refreshSources({ retryMusic: true }); setMusicRetry(false); }}
                 note={theme && theme.audio.mood !== "none" ? <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small> : null}
