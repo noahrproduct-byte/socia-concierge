@@ -41,6 +41,12 @@ export type DecisionRecordArgs = {
   personalized?: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null;
   /** Paths personalizeEdl reports it applied and the cut already had (no change). Today it reports none; absent: none. */
   unchanged?: readonly string[];
+  /**
+   * Whether the cut is a post SOCIA suggested (buildOpportunity: the brand's confirmed length is held where the cut is
+   * shaped) or one made from a brief (buildFromBrief: never held to it; the model reads it as knowledge). Absent: read
+   * from `brief` (null: suggested; a brief: from a brief; absent: not known, and the length's execution is not_recorded).
+   */
+  madeFrom?: "brief" | "suggested";
   /** The person chose this cut's look (a reference, a ready-made style), so the brand's preferences were not applied over it. */
   lookKept?: boolean;
   /** The editing style the cut was made in and what it rested on (profiles.ts StylePick); only its id and basis are read. */
@@ -273,22 +279,31 @@ export function decidedByRejection(d: Pick<StyleDecision, "winner" | "rule">): b
   return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && "avoid" in v && d.rule.endsWith("The customer rejected this value.");
 }
 
-/** Why each loser of a decision lost, in `losers` order. Reads the structure first; the words only for a rejection. */
+/**
+ * Why each loser of a decision lost, in `losers` order, read from the ranks: a stronger source loses only to a
+ * rejection (conflicts.ts: the first live candidate wins), a weaker one to the stronger winner. Only a loser at the
+ * winner's own rank needs more: it lost by order unless a rejection struck it. Where the decision's sentence says no
+ * source was rejected, that is certain; where it says one was, the sentence's marks are read for that loser alone and,
+ * if they do not line up (a name with brackets in it), the answer is `unknown`, never a guess.
+ */
 export function lostBecause(d: StyleDecision): LostBecause[] {
   if (d.winner.rank === "capability_or_security") return d.losers.map(() => "editor_cannot");
   if (decidedByRejection(d)) return d.losers.map(() => "rejected");
-  const marks = Array.from(d.why.matchAll(RANK_MARK));
-  // The marks line up with the winner and the losers only where each names that source's rank; otherwise the words
-  // cannot be trusted for this decision, and only what the ranks alone show is said.
-  const lined = marks.length === d.losers.length + 1 && marks[0][1] === RANK_WORDS[d.winner.rank] && d.losers.every((l, i) => marks[i + 1][1] === RANK_WORDS[l.rank]);
   const w = rankIndex(d.winner.rank);
+  const anyRejected = d.why.includes(", rejected by the customer)");
+  let marks: RegExpMatchArray[] | null = null;
+  const struck = (i: number): boolean | null => {
+    marks ??= Array.from(d.why.matchAll(RANK_MARK));
+    const lined = marks.length === d.losers.length + 1 && marks[0][1] === RANK_WORDS[d.winner.rank] && d.losers.every((l, k) => marks![k + 1][1] === RANK_WORDS[l.rank]);
+    return lined ? Boolean(marks[i + 1][2]) : null;
+  };
   return d.losers.map((l, i) => {
     const r = rankIndex(l.rank);
-    // A stronger source loses only to a rejection (conflicts.ts: the first live candidate wins).
     if (r < w) return "rejected";
-    if (!lined) return "unknown";
-    if (marks[i + 1][2]) return "rejected";
-    return r === w ? "same_rank_order" : "lower_rank";
+    if (r > w) return "lower_rank";
+    if (!anyRejected) return "same_rank_order";
+    const hit = struck(i);
+    return hit === null ? "unknown" : hit ? "rejected" : "same_rank_order";
   });
 }
 
@@ -321,11 +336,20 @@ export const SKIP_SENTENCES: readonly { pattern: RegExp; execution: Execution }[
   { pattern: /^Not applied: the caption box is on/, execution: "not_applied" },
 ];
 
-/** What a skip of personalizeEdl means for the decision. */
-export function skipExecution(reason: string, winner: ConflictRank | null): Execution {
+/**
+ * What a skip of personalizeEdl means for the decision. The length (`elsewhere` in SKIP_SENTENCES) is held where the
+ * cut is shaped only on a post SOCIA suggested; on a cut made from a brief it is never held, and the model reads it as
+ * knowledge (`guidance`); where it is not known which the cut is, `not_recorded`.
+ */
+export function skipExecution(reason: string, winner: ConflictRank | null, madeFrom?: "brief" | "suggested"): Execution {
   if (winner === "capability_or_security") return "unsupported";
-  return SKIP_SENTENCES.find((s) => s.pattern.test(reason))?.execution ?? "not_recorded";
+  const e = SKIP_SENTENCES.find((s) => s.pattern.test(reason))?.execution ?? "not_recorded";
+  if (e !== "elsewhere") return e;
+  return madeFrom === "suggested" ? "elsewhere" : madeFrom === "brief" ? "guidance" : "not_recorded";
 }
+
+/** Which kind of cut this is, from the argument or the brief. */
+const madeFromOf = (a: DecisionRecordArgs): "brief" | "suggested" | undefined => a.madeFrom ?? (a.brief === null ? "suggested" : a.brief ? "brief" : undefined);
 
 /** Whether the winning item of a path was left out of the package by its size (removal.ts). */
 function omittedFromPackage(pkg: EditingContextPackage, d: StyleDecision): boolean {
@@ -368,7 +392,7 @@ function propertiesFrom(a: DecisionRecordArgs): PropertyDecision[] {
     if (d.winner.rank === "capability_or_security") execution = "unsupported";
     else if (change) execution = "applied";
     else if (p && unchanged.has(d.path) && confirmedApplied) { execution = "applied"; same = true; }
-    else if (p && skips.length) execution = skipExecution(skips[0].reason, d.winner.rank);
+    else if (p && skips.length) execution = skipExecution(skips[0].reason, d.winner.rank, madeFromOf(a));
     // personalizeEdl ran and said nothing of this path (it passes over typography.outline): what happened is not known.
     else if (p) execution = "not_recorded";
     // personalizeEdl did not run (the person's look was kept): the model read the decision in the knowledge block.
@@ -396,7 +420,7 @@ function propertiesFrom(a: DecisionRecordArgs): PropertyDecision[] {
   }
   for (const s of p?.skipped ?? []) {
     if (decided.has(s.path)) continue;
-    out.push({ path: s.path, kind: "execution", value: null, losers: [], execution: skipExecution(s.reason, null), notes: [s.reason.slice(0, LIMITS.noteChars)] });
+    out.push({ path: s.path, kind: "execution", value: null, losers: [], execution: skipExecution(s.reason, null, madeFromOf(a)), notes: [s.reason.slice(0, LIMITS.noteChars)] });
     decided.add(s.path);
   }
   return out.slice(0, LIMITS.properties);

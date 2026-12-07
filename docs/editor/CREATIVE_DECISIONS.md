@@ -591,14 +591,15 @@ schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut c
 | `classification` | The classification that governs the cut (`edit_style`, `house_genre` or `content_format`), its value and its reader (`pick_style`, `model_genre`, `decision_step`, `person`); for `pick_style`, what it rested on (asked, footage, niche, default) |
 | `otherClassifications` | What any other reader said of the same cut. Today the model's genre beside `pickStyle`'s style (R5) |
 | `direction` | A creative direction as ids (`lib/studioClips/editDirection.ts`) and who chose it; null where none was recorded |
-| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say); what the editor did with it; and SOCIA's own notes on it |
+| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say). Why is read from the ranks: a stronger source lost to a rejection, a weaker one to the stronger winner; only for a source at the winner's own rank, in a decision where a rejection struck something, is the decision's sentence read, and where its marks do not line up the answer is `unknown`; what the editor did with it; and SOCIA's own notes on it |
 | `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
 | `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place |
 | `truncated` | Present only where the record had to be cut down to fit its size limit (below) |
 
 What the editor did with a decision (`execution`): `applied`, only where `personalizeEdl` reports the change (with the
 field, before and after) or reports that the cut already had the value; `guidance`, read by the model only;
-`unsupported`; `not_applied`; `elsewhere` (the length, held where the cut is shaped); `omitted`, left out of what the
+`unsupported`; `not_applied`; `elsewhere` (the brand's length, held where the cut is shaped, only on a post SOCIA suggested; on a cut
+made from a brief it is `guidance`, and where the caller does not say which kind of cut it is, `not_recorded`); `omitted`, left out of what the
 model read by the package's size limit (`pkg.budget.omitted`) or the knowledge block's (`contextBlock.ts` `omitted`:
 the winning entry's own line and, where there were losers, the decision's line); `not_recorded`, where
 `personalizeEdl` ran and said nothing of the path (it passes over `typography.outline`). Each skip sentence

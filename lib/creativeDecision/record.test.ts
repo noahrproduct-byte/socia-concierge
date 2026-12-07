@@ -394,7 +394,8 @@ describe("why a loser lost, from the ladder itself", () => {
     ], [{ rank: "confirmed_preference", provenance: prov("rej"), style: { captions: { placement: { slot: "middle" } } }, label: "TEST rejection" }]);
     const slot = r.decisions.find((d) => d.path === "captions.placement")!;
     expect(slot.losers.map((l) => l.provenance.entryId)).toEqual(["same", "lower", "struck"]);
-    expect(lostBecause(slot)).toEqual(["rejected", "lower_rank", "rejected"]);
+    // "struck" was also rejected, but it is weaker than the winner: rank alone decides it, and that is what is said.
+    expect(lostBecause(slot)).toEqual(["rejected", "lower_rank", "lower_rank"]);
     const pos = r.decisions.find((d) => d.path === "typography.position")!;
     expect(pos.winner.rank).toBe("capability_or_security");
     expect(lostBecause(pos)).toEqual(["editor_cannot"]);
@@ -411,9 +412,22 @@ describe("why a loser lost, from the ladder itself", () => {
     expect(lostBecause(resolveConflicts([cand("s", "confirmed_preference", { captions: { style: "karaoke" } }), cand("w", "professional_principle", { captions: { style: "subtitle" } })], [rej]).decisions[0])).toEqual(["rejected"]);
   });
 
-  it("words that do not line up with the ranks give unknown, never a guess", () => {
-    const r = resolveConflicts([cand("a", "confirmed_preference", { captions: { style: "subtitle" } }), cand("b", "professional_principle", { captions: { style: "highlight" } })]);
-    expect(lostBecause({ ...r.decisions[0], why: "rewritten" })).toEqual(["unknown"]);
+  it("reads the ranks, not the sentence: brackets in a name or a source change nothing", () => {
+    const odd = (id: string, rank: Candidate["rank"], style: Candidate["style"], order = 0): Candidate => ({ ...cand(id, rank, style, order), label: `TEST ${id} (confirmed preference) (professional principle)`, provenance: { ...prov(id), source: "a (source) with (brackets)" } });
+    const r = resolveConflicts([
+      odd("a", "confirmed_preference", { captions: { style: "subtitle" } }, 0), odd("b", "confirmed_preference", { captions: { style: "highlight" } }, 1),
+      odd("c", "professional_principle", { captions: { style: "karaoke" } }),
+    ]);
+    expect(lostBecause(r.decisions[0])).toEqual(["same_rank_order", "lower_rank"]);
+    expect(lostBecause({ ...r.decisions[0], why: "rewritten" })).toEqual(["same_rank_order", "lower_rank"]);
+  });
+
+  it("a loser at the winner's rank with a rejection in the decision: read where the sentence lines up, unknown where it does not", () => {
+    const rej: Rejection = { rank: "confirmed_preference", provenance: prov("rej"), style: { captions: { style: "karaoke" } }, label: "TEST no karaoke" };
+    const r = resolveConflicts([cand("s", "confirmed_preference", { captions: { style: "karaoke" } }, 0), cand("w", "confirmed_preference", { captions: { style: "subtitle" } }, 1), cand("o", "confirmed_preference", { captions: { style: "highlight" } }, 2)], [rej]);
+    expect(lostBecause(r.decisions[0])).toEqual(["rejected", "same_rank_order"]);
+    const named = resolveConflicts([{ ...cand("s", "confirmed_preference", { captions: { style: "karaoke" } }, 0), label: "TEST (observed preference)" }, cand("w", "confirmed_preference", { captions: { style: "subtitle" } }, 1)], [rej]);
+    expect(lostBecause(named.decisions[0])).toEqual(["unknown"]);
   });
 
   it("has resolveConflicts' word for every rank, and the ladder is the knowledge library's", () => {
@@ -470,8 +484,19 @@ describe("every skip sentence personalize.ts can write is sorted on purpose", ()
     expect(skipExecution("A sentence written after this test.", "confirmed_preference")).toBe("not_recorded");
     expect(skipExecution(KEY_WORDS_STATED, "confirmed_preference")).toBe("guidance");
     expect(skipExecution(REJECTION_SETS_NOTHING, "confirmed_preference")).toBe("guidance");
-    expect(skipExecution(LENGTH_HELD_ELSEWHERE, "confirmed_preference")).toBe("elsewhere");
     expect(skipExecution("The editor cannot do this.", "capability_or_security")).toBe("unsupported");
+  });
+
+  it("the brand's length is held only on a post SOCIA suggested; on a cut from a brief the model reads it", async () => {
+    expect(skipExecution(LENGTH_HELD_ELSEWHERE, "confirmed_preference", "suggested")).toBe("elsewhere");
+    expect(skipExecution(LENGTH_HELD_ELSEWHERE, "confirmed_preference", "brief")).toBe("guidance");
+    expect(skipExecution(LENGTH_HELD_ELSEWHERE, "confirmed_preference")).toBe("not_recorded");
+    const length = pref(WS_A, { ...stated, category: "pacing", name: "TEST length", value: { pacing: { durationSec: { min: 15, max: 25 } } } });
+    const pkg = await pkgFor(WS_A, [length]);
+    const p = personalizeEdl(cut(), pkg, { keyWords: "stated" });
+    expect(p.skipped.find((s) => s.path === "pacing.durationSec")!.reason).toBe(LENGTH_HELD_ELSEWHERE);
+    const at = (a: Parameters<typeof decisionRecordFrom>[0]) => decisionRecordFrom({ pkg, personalized: p, ...a }).properties.find((x) => x.path === "pacing.durationSec")!.execution;
+    expect([at({ brief: null }), at({ brief: BRIEF }), at({}), at({ brief: BRIEF, madeFrom: "suggested" })]).toEqual(["elsewhere", "guidance", "not_recorded", "elsewhere"]);
   });
 });
 
