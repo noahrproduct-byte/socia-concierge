@@ -19,12 +19,14 @@
 // and timestamps; no id of the account, its brands or its jobs.
 //
 // A write that arrives for an owner who no longer exists (a 23503 on user_id):
-//   - a job's row (ref kind generation_job or clip_job: Higgsfield, Vizard) is
-//     skipped quietly. Its cost was recorded when the job finished and that
-//     row was made anonymous with the account; this would only be a second
-//     record of it (a late webhook, a second poller).
-//   - any other row (an in-flight Claude, transcription, music, voice or page
-//     call) is written once more as an anonymous row with owner_deleted set,
+//   - a Higgsfield job's row (ref kind generation_job) is skipped quietly. It
+//     is written when the job finishes, by the webhook and the poller both, so
+//     a late one here is most often a second record of a row already made
+//     anonymous with the account, and its key can no longer catch that. The
+//     rare first-and-only finish in that instant loses one job's quote.
+//   - any other row (a Vizard project, recorded once when Vizard accepts it,
+//     so never a duplicate; an in-flight Claude, transcription, music, voice
+//     or page call) is written once more as an anonymous row with owner_deleted set,
 //     and no owner, workspace, ref id or key.
 //
 // Reservations (reserveCost, settleCost, releaseCost, markUncertain) are the
@@ -62,7 +64,7 @@ export const ledgerMissing = (e: Err) => Boolean(e?.code && MISSING_CODES.has(e.
 /** A foreign-key violation: the only foreign key is user_id, so the owner no longer exists. */
 const OWNER_GONE = "23503";
 /** Rows that belong to a job: their cost is recorded once, when the job finishes, so a late one is not written again. */
-const JOB_REFS = new Set(["generation_job", "clip_job"]);
+const JOB_REFS = new Set(["generation_job"]);
 
 /** For tests: forget what this process learned about the ledger. */
 export const resetLedgerState = () => { missingUntil = 0; lastLogged.clear(); };

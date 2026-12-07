@@ -83,13 +83,20 @@ describe("deleting an account", () => {
     expect(Number(all.t)).toBe(900 + 70 + 4200 + 357000 + 600000 + 300000);
   });
 
-  it("writes nothing for a job's late second record, and one anonymous row for an in-flight call", async () => {
+  it("writes nothing for a generation's late second record, and one anonymous row for a Vizard project or an in-flight call", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const before = (await q<{ n: number }>(`select count(*)::int n from public.cost_ledger`))[0].n;
-    // A webhook's second finish of the deleted account's generation, and a poller's of its Vizard project.
+    // A webhook's second finish of the deleted account's generation: skipped.
     expect(await recordCost(generationEntry({ id: GEN_JOB, user_id: OWNER, workspace_id: WS, kind: "text_to_video", model: "kling-3", input: { durationSec: 5, quotedUsd: 0.357 } }), client())).toBeNull();
-    expect(await recordCost(vizardEntry({ id: CLIP_JOB, user_id: OWNER, workspace_id: WS, source_minutes: 12 }, PROJECT, { usdPerMinute: 0.05, factor: {} }), client())).toBeNull();
     expect((await q<{ n: number }>(`select count(*)::int n from public.cost_ledger`))[0].n).toBe(before);
+    // A Vizard project accepted just before the account went is recorded once, at acceptance, and nowhere else:
+    // skipping it would hide a bill SOCIA has paid. Kept, anonymous.
+    await recordCost(vizardEntry({ id: CLIP_JOB, user_id: OWNER, workspace_id: WS, source_minutes: 12 }, "late-project-1", { usdPerMinute: 0.05, factor: {} }), client());
+    const viz = await q<Row>(`select * from public.cost_ledger order by created_at desc limit 1`);
+    expect(viz[0]).toMatchObject({ provider: "vizard", user_id: null, workspace_id: null, ref_id: null, idempotency_key: null, owner_deleted: true });
+    expect(Number(viz[0].micro_usd)).toBe(600000);
+    for (const id of [OWNER, WS, CLIP_JOB, "late-project-1"]) expect(JSON.stringify(viz[0])).not.toContain(id);
+    await q(`delete from public.cost_ledger where id = $1`, [viz[0].id]);
     // A Claude call that was in flight when the account went: kept once, anonymous.
     await recordCost({ ownerId: OWNER, workspaceId: WS, provider: "anthropic", feature: "ask", source: "user", micros: 35, units: { tokens_in: 9 } }, client());
     const added = await q<Row>(`select * from public.cost_ledger order by created_at desc limit 1`);

@@ -132,11 +132,13 @@ describe("cost ledger store", () => {
           : { data: [{ entry_id: "x", entry_status: "settled", created: true, refused: null }], error: null };
       },
     };
-    for (const kind of ["generation_job", "clip_job"]) {
-      calls.length = 0;
-      expect(await recordCost({ ...entry, ref: { kind, id: "job-1" }, key: `${kind}:job-1` }, svc)).toBeNull();
-      expect(calls).toHaveLength(1); // no anonymous second row
-    }
+    expect(await recordCost({ ...entry, ref: { kind: "generation_job", id: "job-1" }, key: "generation_job:job-1" }, svc)).toBeNull();
+    expect(calls).toHaveLength(1); // no anonymous second row
+    // A Vizard project is recorded once, when Vizard accepts it: a late one is kept, anonymously.
+    calls.length = 0;
+    await recordCost({ ...entry, ref: { kind: "clip_job", id: "job-1" }, key: "vizard:p1" }, svc);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ p_user: null, p_workspace: null, p_ref_id: null, p_key: null, p_owner_deleted: true });
     expect(log).not.toHaveBeenCalled();
   });
 
