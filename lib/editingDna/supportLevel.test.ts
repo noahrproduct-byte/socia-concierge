@@ -9,7 +9,7 @@ import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
-import { blockedPath } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, blockedPath } from "@/lib/editingKnowledge/conflicts";
 import { CANNOT_LEAD, contextBlock } from "@/lib/editingKnowledge/contextBlock";
 import { INSIDE_SUPPORTED_PART, LENGTH_HELD_ELSEWHERE, LENGTH_ONLY, LENGTH_PATH, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY, personalizeEdl } from "@/lib/editingKnowledge/personalize";
 import { lengthAimOf } from "@/lib/editingKnowledge/lengthAim";
@@ -52,7 +52,13 @@ const RULE_VALUES: Record<string, { value: StyleSpec; withStated?: StyleSpec }> 
   "captions.background": { value: { captions: { background: { kind: "box" } } } },
   // Held where the cut is shaped (lib/editingKnowledge/lengthAim.ts), not by personalizeEdl: a range it can hold.
   "pacing.durationSec": { value: { pacing: { durationSec: { min: 20, max: 30 } } } },
+  // What a look saw of the captions, in words that name the editor's three choices (conflicts.ts SEEN_IN_EDITOR_TERMS),
+  // with words that name none beside them; the marker stands where a look's word would, so it shows if it leaks.
+  "captions.seen": { value: { captions: { seen: { background: "box", position: "top", highlight: "none", weight: "bold", color: "#abcdef" } } } },
 };
+/** The same place, with a value none of whose words names a choice the editor has. */
+const SEEN_NAMES_NONE: StyleSpec = { captions: { seen: { background: "per_line", position: "lower_middle", highlight: "weight", weight: "bold", color: "#abcdef" } } };
+const SEEN_CARRIED = new Set(Object.keys(SEEN_IN_EDITOR_TERMS));
 const marker = (path: string) => `TEST value for ${path}`;
 const valueAt = (path: string): StyleSpec => RULE_VALUES[path]?.value ?? ({ [path.split(".")[0]]: { [path.split(".")[1]]: marker(path) } } as StyleSpec);
 
@@ -80,28 +86,45 @@ describe("every path the profile can hold, at its level, against what a cut does
       const level = pathLevel(path, "stated").level;
       expect([path, level]).toEqual([path, levelOfMark(m)]);
       const applied = path in RULE_PATHS && !(path in RULE_SETS_ONLY) && !INSIDE_SUPPORTED_PART[RULE_PATHS[path]];
-      const partly = (path in RULE_PATHS && !applied) || path in RULE_PATHS_READ_WITH;
+      const partly = (path in RULE_PATHS && !applied) || path in RULE_PATHS_READ_WITH || SEEN_CARRIED.has(path);
       expect([path, level === "applied"]).toEqual([path, applied]);
       expect([path, level === "partly"]).toEqual([path, partly]);
-      expect([path, level === "saved"]).toEqual([path, blockedPath(path) != null]);
+      // captions.seen: the resolver blocks the place itself; its words are carried into the editor's places (D2).
+      expect([path, level === "saved"]).toEqual([path, blockedPath(path) != null && !SEEN_CARRIED.has(path)]);
       expect([path, level === "guidance"]).toEqual([path, !applied && !partly && blockedPath(path) == null]);
     }
     const at = (l: Level) => paths.filter((p) => pathLevel(p, "stated").level === l);
     // Quoted in docs/editing-knowledge/PERSONAL-DNA.md; the document changes with them.
-    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 5, 68, 16]);
+    expect(LEVELS.map((l) => at(l).length)).toEqual([4, 6, 68, 15]);
     expect(at("applied")).toEqual(["typography.font", "typography.background", "typography.shadow", "captions.style"]);
-    expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background", "pacing.durationSec"]);
-    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "captions.seen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
+    expect(at("partly")).toEqual(["typography.outline", "captions.placement", "captions.highlight", "captions.background", "captions.seen", "pacing.durationSec"]);
+    // With a value, captions.seen is at the level of what that value can do: saved where none of its words names an editor choice.
+    expect([pathLevel("captions.seen", "stated", false, RULE_VALUES["captions.seen"].value).level, pathLevel("captions.seen", "stated", false, SEEN_NAMES_NONE).level]).toEqual(["partly", "saved"]);
+    expect(at("saved")).toEqual(["typography.position", "typography.headline", "typography.supporting", "typography.label", "typography.callToAction", "typography.endCard", "typography.animated", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen", "composition.seen", "composition.treatmentSeen", "color.seen"]);
   });
 
   it("applied and partly: a rule changes the cut from the preference; guidance: the model is given it and no rule sets it; saved: nothing wins, nothing is set, and its value is not given to the model", async () => {
     for (const path of paths) {
       const level = pathLevel(path, "stated").level;
-      const { pkg, done, block, changed } = await onACut(path);
+      const { pkg, done, block, changed, id } = await onACut(path);
       const decision = pkg.decisions.find((d) => d.path === path)!;
       // The change a rule makes is recorded under the path, or (the outline) under the path it is read with.
       const ruled = done.changes.some((c) => c.path === path || c.path === RULE_PATHS_READ_WITH[path]);
-      if (path === LENGTH_PATH) {
+      if (SEEN_CARRIED.has(path)) {
+        // Partly: nothing is decided at the place itself; its three parts are decided at the editor's places, won by
+        // the preference, and the rules there change the cut. Nothing else of the value is anywhere in the package.
+        const carried = SEEN_IN_EDITOR_TERMS[path].leaves;
+        expect([path, level, decision]).toEqual([path, "partly", undefined]);
+        expect(carried.map((leaf) => [leaf, pkg.decisions.find((d) => d.path === leaf)?.winner.rank, pkg.decisions.find((d) => d.path === leaf)?.winner.provenance.entryId])).toEqual(carried.map((leaf) => [leaf, "confirmed_preference", id]));
+        expect([path, done.changes.map((c) => c.path).sort(), changed]).toEqual([path, [...carried].sort(), true]);
+        // The preference's name is "TEST captions.seen"; the place itself is in nothing else.
+        expect([path, block.replaceAll(`TEST ${path}`, "").includes(path), JSON.stringify(pkg).includes("#abcdef"), JSON.stringify(pkg).includes('"bold"')]).toEqual([path, false, false, false]);
+        // The same place with a value that names no editor choice: saved, and the cut is untouched.
+        const none = { ...pref(WS_A, { ...stated, category: "captions", name: "TEST none", value: { captions: { style: "subtitle" } } }), value: SEEN_NAMES_NONE };
+        const pkg2 = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [none] }));
+        const empty = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [] }));
+        expect([pathLevel(path, "stated", false, SEEN_NAMES_NONE).level, JSON.stringify(personalizeEdl(cut(), pkg2).edl) === JSON.stringify(personalizeEdl(cut(), empty).edl), contextBlock(pkg2).text === contextBlock(empty).text, pkg2.decisions.length === empty.decisions.length]).toEqual(["saved", true, true, true]);
+      } else if (path === LENGTH_PATH) {
         // The one partly supported path personalizeEdl does not act on: it leaves the cut alone and says where the
         // length is held; what holds it there is lengthAimOf, which gives the confirmed range. It is also given to the
         // editing model.
@@ -177,6 +200,12 @@ describe("every path the profile can hold, at its level, against what a cut does
       const own = pathLevel(path, "stated").level;
       for (const holder of holders) {
         const l = pathLevel(path, holder);
+        if (SEEN_CARRIED.has(path) && holder !== "stated") {
+          // What was seen is carried only from what the customer stated for the brand (kind explicit): held any other
+          // way it reaches no cut, so it is saved, and a "no" to it is not told to the model either.
+          expect([path, holder, l.level, l.says]).toEqual([path, holder, "saved", holder === "rejected" ? SAYS.savedRejected : holder === "this_project_only" ? SAYS.saved : SAYS.savedNoted]);
+          continue;
+        }
         if (holder === "stated" || holder === "this_project_only") expect([path, holder, l.level]).toEqual([path, holder, own]);
         else expect([path, holder, l.level]).toEqual([path, holder, own === "saved" ? "saved" : "guidance"]);
         // One project's: said where the project's cuts act on it; at "saved" nothing does, on any project.
@@ -243,7 +272,11 @@ describe("the words", () => {
       for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred"] as const) for (const scoped of [false, true]) out.push(pathLevel(path, holder, scoped).says);
     }
     for (const m of MEASURES) { const f = findingLevel(m.path); out.push(f.says, findingLevel(m.path, true).says, f.onConfirm.confirmed, f.onConfirm.notConfirmed); }
-    for (const l of LEVELS) { const w = savedLevelWords(l, "Saved."); out.push(w.confirmed, w.notConfirmed); }
+    for (const l of LEVELS) for (const seen of [false, true]) { const w = savedLevelWords(l, "Saved.", seen); out.push(w.confirmed, w.notConfirmed); }
+    for (const value of [RULE_VALUES["captions.seen"].value, SEEN_NAMES_NONE]) {
+      const f = findingLevel("captions.seen", false, value);
+      out.push(f.says, findingLevel("captions.seen", true, value).says, f.onConfirm.confirmed, f.onConfirm.notConfirmed, pathLevel("captions.seen", "stated", false, value).says);
+    }
     return out;
   };
 
@@ -257,7 +290,7 @@ describe("the words", () => {
       expect(s, s).toMatch(/^[A-Z]/);
       expect(s, s).not.toMatch(/—|–|undefined|null|\s{2,}|: \./);
       // Sentence case: after the first word, a capital only for SOCIA, a platform, or a sentence's first word.
-      for (const w of s.split(/\s+/).slice(1)) if (/^[A-Z]/.test(w)) expect(w, s).toMatch(/^(SOCIA|SOCIA's|TikTok|Instagram|YouTube|Facebook|It|The|This|No|Nothing|Its|Once|From|When|Each|Saved\.?|If|Added\.?)/);
+      for (const w of s.split(/\s+/).slice(1)) if (/^[A-Z]/.test(w)) expect(w, s).toMatch(/^(SOCIA|SOCIA's|TikTok|Instagram|YouTube|Facebook|It|The|This|No|Nothing|Its|Once|From|When|Each|Saved\.?|If|Added\.?|A)/);
     }
     for (const l of LEVELS) for (const s of Object.values(savedLevelWords(l, "Saved."))) expect(s, s).toMatch(/\.$/);
   });
@@ -273,12 +306,19 @@ describe("the words", () => {
           if (level === "guidance") expect(says, path).toMatch(/editing model/);
           // Saved says plainly that it does not change a video today, and promises no model reading.
           if (level === "saved") { expect(says, path).toMatch(/does not change your videos/); expect(says, path).not.toMatch(/given to the editing model|guidance|a rule (sets|reads)/); }
-          if (level !== "saved") expect(says, path).not.toMatch(/does not change your videos/);
+          // What was seen claims less, not more: the rest of it, which no rule sets, is kept and changes nothing.
+          if (level !== "saved") expect(says.replace(" The rest is kept and does not change your videos today.", ""), path).not.toMatch(/does not change your videos/);
+          if (level === "partly" && SEEN_CARRIED.has(path)) expect(says, path).toBe(SAYS.partlySeen(SEEN_IN_EDITOR_TERMS[path].only));
         }
       }
     }
     // What is said once something is saved: at "saved", that it does not change a video; otherwise what happens and when.
     expect(savedLevelWords("saved", "Saved.").confirmed).toBe(`Saved. ${SAYS.saved}`);
+    // For what was seen at "partly", the rest is kept, not given to the editing model; the flag changes nothing at any other level.
+    expect(savedLevelWords("partly", "Saved.", true)).toEqual({ confirmed: "Saved. From the next new cut on, a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing.", notConfirmed: "Saved. Once you confirm your editing style, a rule sets part of it in SOCIA's editor, and the rest is kept and changes nothing." });
+    for (const l of ["applied", "guidance", "saved"] as const) expect(savedLevelWords(l, "Saved.", true), l).toEqual(savedLevelWords(l, "Saved."));
+    expect(findingLevel("captions.seen", false, RULE_VALUES["captions.seen"].value).onConfirm).toEqual(savedLevelWords("partly", "Saved as your style. It is in your preferences now.", true));
+    expect(findingLevel("captions.seen", false, SEEN_NAMES_NONE).onConfirm).toEqual(savedLevelWords("saved", "Saved as your style. It is in your preferences now."));
     expect(savedLevelWords("guidance", "Saved.")).toEqual({ confirmed: "Saved. From the next new cut on, it is given to the editing model as guidance and sets nothing in SOCIA's editor.", notConfirmed: "Saved. Once you confirm your editing style, it is given to the editing model as guidance and sets nothing in SOCIA's editor." });
   });
 

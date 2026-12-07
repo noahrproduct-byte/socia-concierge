@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U } from "./seed";
+import { seenInEditorTerms } from "@/lib/editingKnowledge/conflicts";
 import { createPreference, listHistory, listPreferences, type BrandCtx } from "@/lib/editingKnowledge/store";
 import { CONFLICT_NOTES, DECISION_NOTES, DECISION_SOURCE, SEEN_EVIDENCE_SOURCE, addPreference, adoptDiscovered, changePreference, customizeOver, decidePattern, keepMine } from "@/lib/editingDna/decisions";
 import { profileView } from "@/lib/editingDna/profileView";
@@ -122,7 +123,10 @@ describe("answering what a look saw", () => {
     const v = await view(seenBrand());
     expect(v.seen!.findings.find((x) => x.path === "captions.seen")!.answer).toEqual({ preferenceId: done.data.id, standing: "stated", matches: true });
     expect(v.seen!.findings.find((x) => x.path === "composition.seen")!.answer).toBeNull();
-    expect(v.preferences.find((p) => p.id === done.data.id)!.level).toMatchObject({ level: "saved", mixed: false });
+    // The captions here were seen with no background and no key words highlighted, which name two of the editor's own
+    // choices (lib/editingKnowledge/conflicts.ts seenInEditorTerms; Phase 3 D2), so the answer is partly supported.
+    expect(seenInEditorTerms(done.data.value)).toEqual({ "captions.background": { kind: "none" }, "captions.highlight": { mode: "none" } });
+    expect(v.preferences.find((p) => p.id === done.data.id)!.level).toMatchObject({ level: "partly", mixed: false });
   });
 
   it("rejecting replaces the first answer: one answer at the place, now a rejection", async () => {
