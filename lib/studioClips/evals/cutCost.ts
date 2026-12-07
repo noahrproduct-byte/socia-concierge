@@ -18,8 +18,8 @@
 // A cut that made no model call (the whole video kept, wholeAsk) has `{ modelCalls: 0, tokensIn: 0, tokensOut: 0,
 // ms: 0 }`: measured, and nothing was spent.
 //
-// Not wired. Workstream D owns the save path (lib/studioClips/server.ts); what must call this is written in
-// docs/editing-knowledge/EVALUATIONS.md, "Cost and time on the record", the one description of it.
+// Called at the cut maker's save sites (lib/studioClips/server.ts usageList); where it is and is not filled yet is
+// written in docs/editing-knowledge/EVALUATIONS.md, "Cost and time on the record", the one description of it.
 //
 // The pricing rule: a call is priced only when every token figure its price is made from is present, the prompt's
 // input tokens and the answer's output tokens (the cache fields are absent on a call that used no cache, which the

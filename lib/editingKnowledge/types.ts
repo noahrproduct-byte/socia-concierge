@@ -145,6 +145,17 @@ export const hookSpec = z.object({
 }).strict();
 export type HookSpec = z.infer<typeof hookSpec>;
 
+/**
+ * How a technique reaches a cut. `text` (the default, and what an absent `reach` means): retrieval may select it, list
+ * it for reference and send it in the knowledge block, and a selected one lends its style values. `editor_rule`: a
+ * rule SOCIA's editor already applies by itself (the house style, the pacing rules, the editing styles, the speech
+ * edit, the cut check). Retrieval holds it apart, in the package's `editorRules` (retrieve.ts): never selected, never
+ * listed for reference, never in the knowledge block or its budget, never lending a value. The decision step records
+ * which of them applied to a cut and how the finished cut reads against each (lib/creativeDecision/editorRules.ts).
+ */
+export const TECHNIQUE_REACHES = ["text", "editor_rule"] as const;
+export type TechniqueReach = (typeof TECHNIQUE_REACHES)[number];
+
 export const techniqueInput = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/, "A technique id is a lowercase slug"),
   name: text(120),
@@ -173,6 +184,8 @@ export const techniqueInput = z.object({
   status: z.enum(["active", "deprecated"]).default("active"),
   reviewedAt: iso.nullable().default(null),
   isSynthetic: z.boolean().default(false),
+  /** Absent: `text`, today's behaviour (TECHNIQUE_REACHES). */
+  reach: z.enum(TECHNIQUE_REACHES).optional(),
 }).strict().superRefine((t, ctx) => {
   if (t.confidence === "confirmed") ctx.addIssue({ code: "custom", path: ["confidence"], message: "Confirmed is for a customer's own preferences, not shared techniques." });
   if (t.evidenceClass === "confirmed_preference") ctx.addIssue({ code: "custom", path: ["evidenceClass"], message: "A shared technique is not a customer's preference." });
@@ -538,4 +551,13 @@ export type EditingContextPackage = {
   budget: BudgetReport;
   /** What was dropped before the conflicts, and where, and why. */
   filtered: FilterReport;
+  /**
+   * The active techniques marked `reach: "editor_rule"`, held apart by retrieval: not in `parts`, `decisions`,
+   * `evidence`, the budget or the knowledge block, and never lending a style value. Present only when the library
+   * holds at least one, so a package without them is the object it was.
+   */
+  editorRules?: EditorRuleEntry[];
 };
+
+/** An editor rule as retrieval holds it: the technique's id, its evaluation lines (for the checks) and its provenance. */
+export type EditorRuleEntry = { id: string; name: string; category: TechniqueCategory; evaluation: string[]; provenance: Provenance };

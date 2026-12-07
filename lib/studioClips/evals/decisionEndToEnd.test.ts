@@ -10,10 +10,10 @@
 // (docs/editing-knowledge/EVALUATIONS.md, "The end-to-end test, with no key"). Asserted on the cut and on the record: the instruction beats the
 // preference, the preference beats the technique, the technique beats the competitor's Reel, and every loser is named.
 //
-// Today no step reads the person's words into a style value, so the instruction is given to retrieval already
-// structured, as this project's instruction (decisions.ts, mode "structured"). The second half, skipped, is the same
-// cut made by the decision step (lib/creativeDecision/decide.ts, workstream D), which reads the words inside the same
-// model call; its assertions are written and wait for that file.
+// With the decision step off no step reads the person's words into a style value, so the instruction is given to
+// retrieval already structured, as this project's instruction (decisions.ts, mode "structured"). The second half is
+// the same cut made by the decision step (lib/creativeDecision/decide.ts), which reads the words inside the same model
+// call, with the editor rules that applied to the cut on its record.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const seen = vi.hoisted(() => ({
@@ -42,11 +42,12 @@ vi.mock("@/lib/aiUsage", async (importOriginal) => ({
   recordAiUsage: (_owner: unknown, feature: string, res: unknown, meta?: { task?: string; ms?: number }) => { seen.usage.push({ feature, res, meta }); },
 }));
 
+import { NOTES, decideCut, decidedRecord, executeDecided, personSaid, styleBeforeCut } from "@/lib/creativeDecision/decide";
+import { editorRulesFor } from "@/lib/creativeDecision/editorRules";
 import { opportunityEdl } from "../analysis";
 import { decisionCostFrom, type UsageCall } from "./cutCost";
 import { DECISION_CASES } from "./decisions.cases";
-import { PREFERENCES, REFERENCE, SPOKEN, STAND_IN_ANSWER, TECHNIQUE_ID, cutAndRecord, decisionRequest, scoreDecision, type DecisionCase } from "./decisions";
-import type { RawEdl } from "../edl";
+import { PREFERENCES, REFERENCE, SPOKEN, STAND_IN_ANSWER, TECHNIQUE_ID, cutAndRecord, decisionRequest, forEdlOf, scoreDecision, type DecisionCase } from "./decisions";
 
 const BG = "typography.background";
 const INSTRUCTION = DECISION_CASES.find((c) => c.id === "instruction-beats-preference-text-box")!;
@@ -165,49 +166,119 @@ describe("one cut end to end, with a stand-in model answer and no key", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The second half: the same cut made by the decision step.
+// The second half: the same cut made by the decision step (lib/creativeDecision/decide.ts decideCut, executeDecided,
+// decidedRecord; the editor rules on its record from lib/creativeDecision/editorRules.ts editorRulesFor).
 //
-// SKIPPED: lib/creativeDecision/decide.ts (workstream D, roadmap 6b to 6e) is not on this branch's base. Written against
-// its draft on branch ws-decision (8dc1af5e): decideCut(input), executeDecided(edl, decided, words, pkg) and
-// decidedRecord(decided, args). When it merges: replace the dynamic import with a static one, adjust the names if they
-// changed, and remove `.skip`. The assertions on the record are the contract and stand: they read paths, ranks,
-// libraries, losers and executions only.
+// The decision step executes what the person's words ask of the key words, the captions and the graphics (6e), as far
+// as main's editor lets a reading of their words act (decide.ts Rule A and Rule B): so the instruction here is about
+// key words. Brand A's confirmed preference is no key words highlighted; the person asks for two words. No structured
+// instruction is given to retrieval: the model's answer carries the reading, quoting the person's typed words. A typed
+// request to drop the captions is recorded and not carried out (Rule B: on main only the editor's control changes a new
+// cut's captions), and this test asserts exactly that.
 //
-// The decision step executes what the person's words ask of the captions, the key words and the graphics (6e), so the
-// instruction here is about key words: Brand A's confirmed preference is no key words highlighted; the person asks
-// for them. No structured instruction is given to retrieval: the model's answer carries the reading.
+// Written 2026-12-07 against a draft of decide.ts (branch ws-decision 8dc1af5e) and skipped until it merged; run since
+// branch ws-rules against the merged functions. What changed from the draft's guesses: the ask quotes the person's
+// words (Rule B: an ask is followed only when its quote, two words at least, is in their typed words); the model is
+// asked the way the server asks it (the style a rule decides before the answer, `decisionStep`); the guidance-only
+// check reads `ungrounded` (the draft's `ignoredAsks`). Every assertion of the draft on the record stands, and the
+// losers, the editor rules and the cost are asserted besides.
 // ---------------------------------------------------------------------------------------------------------------
-const DECIDE_MODULE = "@/lib/creativeDecision/decide";
-
 describe("the same cut, made by the decision step", () => {
-  it.skip("the person's words, read inside the same model call, beat the preference; guidance and the footage's words decide nothing (waits for decide.ts, workstream D)", async () => {
-    const { decideCut, executeDecided, decidedRecord } = await import(/* @vite-ignore */ DECIDE_MODULE);
-    const asksKeyWords: DecisionCase = { ...E2E, id: "end-to-end-decided", brief: { prompt: "Highlight the key words in the captions.", guide: E2E.brief.guide }, reading: null };
-    const answer: RawEdl & { decision: unknown } = { ...STAND_IN_ANSWER, decision: { style: "none", asks: [{ target: "key_words", operation: "add", scope: "whole" }] } };
-    seen.answer = JSON.stringify(answer);
+  // Two words the owner says inside the cut (the talking shot runs 0.5 to 5.5 s of clip-talk).
+  const PROMPT = "In the captions, highlight the words brand and settings.";
+  const asksKeyWords: DecisionCase = { ...E2E, id: "end-to-end-decided", brief: { prompt: PROMPT, guide: E2E.brief.guide }, reading: null };
+  const keyWordsAsk = { target: "key_words", operation: "add", scope: "whole", quote: "highlight the words brand and settings", words: ["brand", "settings"] };
+
+  async function decidedCut(asks: unknown[] = [keyWordsAsk]) {
+    seen.answer = JSON.stringify({ ...STAND_IN_ANSWER, decision: { style: "none", asks } });
     const req = await decisionRequest(asksKeyWords, "words");
-    const { raw } = await opportunityEdl(req.opp, req.clips, req.acct, undefined, req.text, null, req.pick.id);
-    expect(seen.sent).toHaveLength(1);
+    const clips = req.clips.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec, words: c.transcript?.words, card: c.card }));
+    // Asked as buildFromBrief asks it with the step on: the style a rule decides before the answer, and the reading in the same call.
+    const before = styleBeforeCut({ clips, brief: req.parts });
+    const { raw } = await opportunityEdl(req.opp, req.clips, req.acct, undefined, req.text, null, before ?? undefined, { decisionStep: personSaid(req.parts) });
     const made = cutAndRecord(req, raw);
     const words = Object.fromEntries(req.clips.map((c) => [c.id, c.transcript?.words ?? null]));
-    const decided = decideCut({ brief: req.parts, clips: req.clips.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec, words: c.transcript?.words, card: c.card })), pkg: req.pkg, answer: raw, readers: { pick: req.pick }, keyWords: req.keyWords });
+    const decided = decideCut({ brief: req.parts, clips, pkg: req.pkg, answer: raw, readers: { pick: req.pick }, keyWords: req.keyWords });
     const executed = executeDecided(made.edl, decided, words, req.pkg);
-    const rec = decidedRecord(decided, { brief: req.parts, pkg: req.pkg, personalized: made.personalized, footageClips: req.clips.length, executed });
+    const editorRules = editorRulesFor(req.pkg.editorRules, executed.edl, forEdlOf(req.clips));
+    const rec = decidedRecord(decided, { brief: req.parts, pkg: req.pkg, personalized: made.personalized, footageClips: req.clips.length, executed, cost: decisionCostFrom(seen.usage as UsageCall[]), editorRules })!;
+    return { req, raw, made, decided, executed, rec };
+  }
+
+  it("the person's words, read inside the same model call, beat the preference; guidance and the footage's words decide nothing", async () => {
+    const { req, raw, made, executed, rec } = await decidedCut();
+    expect(seen.sent).toHaveLength(1);
     expect(rec.madeBy).toBe("decision_step");
-    const hl = rec.properties.find((p: { path: string }) => p.path === "captions.highlight");
-    expect([hl.source.rank, hl.source.provenance.library]).toEqual(["project_instruction", "request"]);
-    expect(hl.losers.map((l: { rank: string; lost: string }) => [l.rank, l.lost])).toContainEqual(["confirmed_preference", "lower_rank"]);
+    // The instruction beats the preference: the key words are the person's, and the brand's "none" is named as the loser.
+    const hl = prop(rec, "captions.highlight");
+    expect([hl.source!.rank, hl.source!.provenance.library]).toEqual(["project_instruction", "request"]);
+    expect(hl.losers.map((l) => [l.rank, l.lost])).toContainEqual(["confirmed_preference", "lower_rank"]);
+    expect(losers(hl)).toContainEqual(["confirmed_preference", "preferences", PREFERENCES[1].id, "lower_rank"]);
     expect(hl.execution).toBe("applied");
+    expect(hl.applied).toMatchObject({ field: "emphasis", changed: true });
     expect(executed.edl.emphasis?.length ?? 0).toBeGreaterThan(0);
-    // The rest of the ladder is the package's, unchanged: preference over technique, technique over the Reel.
-    expect(rec.properties.find((p: { path: string }) => p.path === "captions.background").source.rank).toBe("confirmed_preference");
-    expect(rec.properties.find((p: { path: string }) => p.path === "typography.italic").source.rank).toBe("professional_principle");
+    expect(made.edl.emphasis ?? []).not.toEqual(executed.edl.emphasis);
+    // The rest of the ladder is the package's, unchanged: the preference beats the technique, the technique beats the
+    // competitor's Reel, and each loser is named with why it lost.
+    const cb = prop(rec, "captions.background");
+    expect(cb.source!.rank).toBe("confirmed_preference");
+    expect(losers(cb)).toEqual([
+      ["professional_principle", "techniques", TECHNIQUE_ID, "lower_rank"],
+      ["competitive_pattern", "references", REFERENCE.id, "lower_rank"],
+    ]);
+    const ital = prop(rec, "typography.italic");
+    expect(ital.source!.rank).toBe("professional_principle");
+    expect(losers(ital)).toEqual([["competitive_pattern", "references", REFERENCE.id, "lower_rank"]]);
     // Only the person's words decided at the instruction's rank: not SOCIA's guidance, not the footage's words.
-    expect(rec.properties.filter((p: { source?: { rank: string } }) => p.source?.rank === "project_instruction").map((p: { path: string }) => p.path)).toEqual(["captions.highlight"]);
+    expect(rec.properties.filter((p) => p.source?.rank === "project_instruction").map((p) => p.path)).toEqual(["captions.highlight"]);
+    // Never the words: not the person's, not the guidance's, not the footage's.
+    const stored = JSON.stringify(rec);
+    for (const w of [PROMPT, E2E.brief.guide!, ORDER_IN_FOOTAGE]) expect(stored).not.toContain(w);
     // The same answer for a brief with no words of the person's (SOCIA's guidance only): its reading is not followed.
     const guidanceOnly = await decisionRequest({ ...asksKeyWords, brief: { prompt: null, chosen: "Make it about 15 seconds long.", guide: E2E.brief.guide } }, "words");
     const d2 = decideCut({ brief: { ...guidanceOnly.parts, chosen: null }, clips: [], pkg: guidanceOnly.pkg, answer: raw, readers: { pick: guidanceOnly.pick }, keyWords: guidanceOnly.keyWords });
-    expect(d2.ignoredAsks).toBe(1);
+    expect(d2.ungrounded).toHaveLength(1);
     expect(d2.settings.asks).toEqual([]);
+    void req;
+  });
+
+  it("lists the editor rules that applied to the cut, each with its library provenance and the finished cut's check", async () => {
+    const { executed, rec } = await decidedCut();
+    const rules = rec.editorRules!;
+    expect(rules.length).toBeGreaterThan(5);
+    const rule = (id: string) => rules.find((r) => r.provenance.entryId === id);
+    // Every cut: the cut check, with its provenance in Library 2.
+    expect(rule("clean-cut-no-glitches")).toMatchObject({ applies: "yes", by: "every_cut", provenance: { library: "techniques", entryId: "clean-cut-no-glitches", version: 1, evidence: "technical_fact" } });
+    // Measured and met: two segments, nine at most outside sports.
+    expect(executed.edl.segments.length).toBeLessThanOrEqual(9);
+    expect(rule("fewer-segments-hold-longer")).toMatchObject({ applies: "yes", by: "genre", check: "met", lines: { met: 1, notMet: 0, notCheckable: 0 } });
+    // The owner talks in the cut: the speech edit applied.
+    expect(rule("speech-pauses-tightened")).toMatchObject({ applies: "yes", by: "speech", on: { speech: true } });
+    // Not this cut's: another style's, the sports genre's.
+    expect(rule("energetic-quick-cuts")).toBeUndefined();
+    expect(rule("sports-montage-build")).toBeUndefined();
+    // The existing vocabulary, never met without a measured line.
+    for (const r of rules) {
+      expect(["met", "not_met", "measured_not_judged", "not_checkable"]).toContain(r.check);
+      if (r.check === "met") expect(r.lines.met, r.provenance.entryId).toBeGreaterThan(0);
+    }
+    // A record of what the editor's own rules did: no rule's words in it.
+    const stored = JSON.stringify(rules);
+    expect(stored).not.toContain("The cut has 9 segments or fewer");
+  });
+
+  it("does not turn a typed request to drop the captions into a caption change: recorded, not done (Rule B)", async () => {
+    const dropCaptions = { target: "captions", operation: "remove", scope: "whole", quote: "In the captions" };
+    const { made, executed, rec } = await decidedCut([dropCaptions]);
+    expect(executed.edl.captions).toEqual(made.edl.captions);
+    const shown = prop(rec, "captions.shown");
+    expect(shown.execution).toBe("not_applied");
+    expect(shown.notes).toEqual([NOTES.mainCannot]);
+  });
+
+  it("the record's cost is what recordAiUsage was given for the cut's one call", async () => {
+    const { rec } = await decidedCut();
+    expect(seen.usage.map((u) => u.meta?.task)).toEqual(["studio_edl"]);
+    expect(rec.cost).toEqual({ modelCalls: 1, tokensIn: 21_400, tokensOut: 5_200, ms: 18_250 });
   });
 });

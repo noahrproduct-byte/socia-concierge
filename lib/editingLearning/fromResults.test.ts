@@ -24,7 +24,9 @@ function recordWith(values: Record<string, unknown>, applied = true): CutDecisio
   const r = resolveConflicts(candidates);
   const changes: PersonalizeChange[] = r.decisions.map((d) => ({ path: d.path, field: `style.${d.path}`, from: null, to: "TEST", capability: "caption_placement", rank: "confirmed_preference", provenance: prov, what: "TEST" }));
   const pkg = { decisions: r.decisions, constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage;
-  return decisionRecordFrom({ pkg, personalized: applied ? { changes, skipped: [] } : null });
+  const record = decisionRecordFrom({ pkg, personalized: applied ? { changes, skipped: [] } : null });
+  if (!record) throw new Error("no record made");
+  return record;
 }
 const TOP = { "captions.placement": { slot: "top" } };
 const BOTTOM = { "captions.placement": { slot: "bottom" } };

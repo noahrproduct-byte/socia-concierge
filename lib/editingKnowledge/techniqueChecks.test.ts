@@ -37,10 +37,11 @@ describe("the checks cover the library exactly", () => {
 
   it("says which lines a cut can settle: the counts of 2026-12-07", () => {
     const s = checkability(seed), h = checkability(held);
-    // Seed, 78 lines: 23 measured (can come back met); 2 measured, not judged (they read the cut and never come back
-    // met); 53 not checkable on any cut. Held back, 37 lines: 29 measured, 8 not checkable on any cut.
+    // Seed, 114 lines: 51 measured (can come back met); 2 measured, not judged (they read the cut and never come back
+    // met); 61 not checkable on any cut. Held back, 1 line: measured. (Before branch ws-rules moved 18 editor rules
+    // from the held-back list into the seed: seed 23, 2, 53; held back 29, 0, 8. The same 115 lines in all.)
     const n = (x: ReturnType<typeof checkability>) => [x.measured.length, x.notJudged.length, x.fixed.length];
-    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [23, 2, 53], held: [29, 0, 8] });
+    expect({ seed: n(s), held: n(h) }).toEqual({ seed: [51, 2, 61], held: [1, 0, 0] });
     expect(s.notJudged.map((x) => [x.id, x.line])).toEqual([
       ["sentence-whole-picture-over-voice", "Every sentence in the cut is heard from its first word to its last"],
       ["burst-then-hold", "Shot lengths vary"],
@@ -49,7 +50,7 @@ describe("the checks cover the library exactly", () => {
     // The README quotes these numbers; it must say what the code counts.
     const doc = readFileSync(join(process.cwd(), "docs", "editing-knowledge", "README.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain(`Of the seed's ${s.measured.length + s.notJudged.length + s.fixed.length} evaluation lines, ${s.measured.length} can be met on a cut, ${s.notJudged.length} are measured but never judged`);
-    expect(doc).toContain(`and ${s.fixed.length} cannot be checked on any cut. Of the ${h.measured.length + h.fixed.length} held-back lines, ${h.measured.length} can be met and ${h.fixed.length} cannot be checked.`);
+    expect(doc).toContain(`and ${s.fixed.length} cannot be checked on any cut. Of the ${h.measured.length + h.fixed.length} held-back line${h.measured.length + h.fixed.length === 1 ? "" : "s"}, ${h.measured.length} can be met and ${h.fixed.length} cannot be checked.`);
     expect(Object.values(MET_BY_ABSENCE).reduce((n, x) => n + Object.keys(x).length, 0)).toBe(7);
     expect(doc).toContain("Only the seven lines in `MET_BY_ABSENCE` can be met by an absence");
     // Every reason a line is never checkable is written out, and none of them is a number.
