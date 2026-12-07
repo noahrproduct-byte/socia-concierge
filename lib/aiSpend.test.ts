@@ -27,6 +27,16 @@ describe("what a call costs", () => {
     expect(claudeMicros("claude-opus-5-5", { input_tokens: 0, output_tokens: 0, server_tool_use: { web_search_requests: 3 } })).toBe(30_000);
     expect(claudeMicros("claude-opus-5-5", { cache_read_input_tokens: 1_000_000 })).toBe(400_000);
   });
+  it("prices a cache write at 1.25x for five minutes and 2x for an hour, and a read at 0.1x", () => {
+    // Sonnet input is $2 per million: 2 micro-dollars a token.
+    expect(claudeMicros("claude-sonnet-5-5", { cache_creation_input_tokens: 1000 })).toBe(2_500);
+    expect(claudeMicros("claude-sonnet-5-5", { cache_creation_input_tokens: 1000, cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 0 } })).toBe(2_500);
+    expect(claudeMicros("claude-sonnet-5-5", { cache_creation_input_tokens: 1000, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1000 } })).toBe(4_000);
+    expect(claudeMicros("claude-sonnet-5-5", { cache_creation_input_tokens: 1000, cache_creation: { ephemeral_5m_input_tokens: 400, ephemeral_1h_input_tokens: 600 } })).toBe(400 * 2.5 + 600 * 4);
+    expect(claudeMicros("claude-sonnet-5-5", { cache_read_input_tokens: 1000 })).toBe(200);
+    // A split larger than the total never prices more than was written.
+    expect(claudeMicros("claude-sonnet-5-5", { cache_creation_input_tokens: 100, cache_creation: { ephemeral_1h_input_tokens: 5000 } })).toBe(400);
+  });
   it("prices an unknown model like the most expensive, never as free", () => {
     expect(claudeMicros("some-new-model", { output_tokens: 1000 })).toBe(20_000);
     expect(claudeMicros("claude-opus-5-5", null)).toBe(0);

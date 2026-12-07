@@ -6,7 +6,8 @@
 // Server only.
 
 import { isReadableLink } from "./clipper/sourceLength";
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { KNOWLEDGE_SCHEMA, KNOWLEDGE_SYSTEM, pageText, pagesToRead, sanitizeKnowledge, type BrandKnowledge } from "./brandKnowledge";
 
@@ -63,14 +64,15 @@ export async function readSite(url: string): Promise<SiteRead> {
 /** What the model wrote down from the pages, or null when it found nothing. Throws on an AI failure (the route maps it). */
 export async function learnFromPages(ownerId: string, site: string, pages: { url: string; text: string }[], now = new Date()): Promise<BrandKnowledge | null> {
   const content = pages.map((p) => `Page: ${p.url}\n<<<\n${p.text.replace(/<<<|>>>/g, "")}\n>>>`).join("\n\n");
+  const model = modelFor("brand_knowledge");
   const params = {
-    model: FAST_MODEL, max_tokens: 6000, system: KNOWLEDGE_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: KNOWLEDGE_SCHEMA }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.brand_knowledge.maxTokens, system: KNOWLEDGE_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: KNOWLEDGE_SCHEMA }, ...effortFor(model, TASKS.brand_knowledge.effort) },
     messages: [{ role: "user", content: `The website ${site}, ${pages.length} page${pages.length === 1 ? "" : "s"}:\n\n${content}` }],
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(ownerId, "brand_knowledge", res);
+  recordAiUsage(ownerId, "brand_knowledge", res, { task: "brand_knowledge" });
   if (res.stop_reason === "refusal") return null;
   const block = res.content.find((b) => b.type === "text");
   const raw = block && "text" in block ? JSON.parse(block.text) : null;

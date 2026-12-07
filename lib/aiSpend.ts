@@ -37,19 +37,31 @@ export const VOICE_USD_PER_1K_CHARS = 0.08;
 type Usage = {
   input_tokens?: number | null; output_tokens?: number | null;
   cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null;
+  /** How a cache write splits by lifetime, when the API reports it. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null;
   server_tool_use?: { web_search_requests?: number | null } | null;
 };
+
+/** Cache prices as a multiple of the input price: a read, a 5-minute write and a 1-hour write. */
+export const CACHE_READ_X = 0.1;
+export const CACHE_WRITE_5M_X = 1.25;
+export const CACHE_WRITE_1H_X = 2;
 
 /** One Claude response's cost in millionths of a dollar. Pure. */
 export function claudeMicros(model: string | null | undefined, usage: Usage | null | undefined): number {
   if (!usage) return 0;
   const p = TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
   const n = (v: number | null | undefined) => (typeof v === "number" && v > 0 ? v : 0);
+  // A cache write costs 1.25x on the 5-minute lifetime and 2x on the 1-hour one (lib/planStepsServer.ts uses
+  // the hour). The split comes from usage.cache_creation; tokens it doesn't account for are priced as 5-minute.
+  const written = n(usage.cache_creation_input_tokens);
+  const hour = Math.min(written, n(usage.cache_creation?.ephemeral_1h_input_tokens));
   // Per million tokens, so a token costs `price` micro-dollars.
   const usd =
     n(usage.input_tokens) * p.input +
-    n(usage.cache_read_input_tokens) * p.input * 0.1 +
-    n(usage.cache_creation_input_tokens) * p.input * 1.25 +
+    n(usage.cache_read_input_tokens) * p.input * CACHE_READ_X +
+    (written - hour) * p.input * CACHE_WRITE_5M_X +
+    hour * p.input * CACHE_WRITE_1H_X +
     n(usage.output_tokens) * p.output +
     n(usage.server_tool_use?.web_search_requests) * WEB_SEARCH_USD * 1_000_000;
   return Math.round(usd);

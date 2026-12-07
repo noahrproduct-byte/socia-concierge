@@ -6,6 +6,7 @@ const calls: { params: Record<string, unknown> }[] = [];
 let ideaN = 0;
 vi.mock("@/lib/anthropic", () => ({
   MODEL: "claude-opus-5-5",
+  modelFor: () => "claude-opus-5-5",
   effortFor: (_m: string, effort = "high") => ({ effort }),
   anthropic: {
     messages: {

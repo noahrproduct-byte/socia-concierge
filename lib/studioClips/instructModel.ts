@@ -1,4 +1,6 @@
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
+import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { AnalysisError } from "./analysis";
 import { parseOps, type EditOp } from "./instruct";
@@ -39,12 +41,14 @@ function jsonIn(text: string): unknown {
 }
 
 export async function opsFor(instruction: string, description: string, ownerId: string): Promise<{ ops: EditOp[]; reply: string; rejected: number }> {
-  const model = modelFor("fast");
-  const params = { model, max_tokens: 1500, system: SYSTEM + ANSWER, messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""` }], output_config: { ...effortFor(model, "low") } };
+  const model = modelFor("studio_instruct");
+  // The instructions are the same for every message in an editing session, so they are cached for five minutes
+  // (lib/ai/cache.ts); the cut and what the person said come after the breakpoint.
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(ownerId, "studio_instruct", res);
+  recordAiUsage(ownerId, "studio_instruct", res, { task: "studio_instruct" });
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";

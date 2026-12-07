@@ -6,7 +6,8 @@ import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems"
 import { planHeadline } from "./planHeadline";
 import { pickFilmRef, pickRef } from "./trendSignals";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { SYSTEM, buildUserPrompt } from "./prompt";
 import { cleanIdeas, markIdeaPosts } from "./planIdeas";
@@ -78,17 +79,19 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
   // Params are cast loosely: `output_config` (structured outputs) is a newer
   // field, and casting keeps the build green across SDK versions while still
   // sending it in the request body.
+  const model = modelFor("content_plan");
   const params = {
-    model: MODEL,
+    model,
     // A week of posts, each with beats and filming directions, plus the thinking, ran past 16,000 and came
     // back cut off ("Could not parse the model's response", 2026-11-23). Streamed below, so this much is allowed.
-    max_tokens: 32000,
+    max_tokens: TASKS.content_plan.maxTokens,
     system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: deliverableSchema }, ...effortFor(MODEL) },
+    output_config: { format: { type: "json_schema", schema: deliverableSchema }, ...effortFor(model, TASKS.content_plan.effort) },
     messages: [{ role: "user", content: buildUserPrompt(input, brand, evidence) }],
   };
   // With a listener, the answer streams in so the page can show the posts being written as they start.
   const total = input.onCamera ?? 0;
+  const began = Date.now();
   let res;
   if (onProgress) {
     onProgress({ type: "step", step: "fit", state: "active" });
@@ -113,7 +116,7 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     res = await anthropic.messages.stream(params as any).finalMessage();
   }
-  recordAiUsage(ownerId, "content_plan", res);
+  recordAiUsage(ownerId, "content_plan", res, { task: "content_plan", ms: Date.now() - began });
   if (res.stop_reason === "refusal") throw new PlanGenerationError("refusal", "The model declined this request. Try rephrasing the brief.");
   // Said as what it is, never as "couldn't parse": the plan ran out of room before it was finished.
   if (res.stop_reason === "max_tokens") throw new PlanGenerationError("parse", "The plan was too long to finish this time. Try again, or ask for fewer posts this week.");

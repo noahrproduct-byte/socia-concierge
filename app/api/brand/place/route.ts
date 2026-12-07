@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace, can, forbiddenCopy, type Ctx } from "@/lib/context";
-import { anthropic, FAST_MODEL, effortFor, aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { perUserLimit } from "@/lib/rateLimit";
 import { updateWorkspace } from "@/lib/workspaces";
@@ -73,14 +74,15 @@ export async function POST(req: Request) {
   if (limited) return limited;
 
   try {
+    const model = modelFor("place_scan");
     const params = {
-      model: FAST_MODEL, max_tokens: 3000, system: PLACE_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: PLACE_SCHEMA }, ...effortFor(FAST_MODEL, "medium") },
+      model, max_tokens: TASKS.place_scan.maxTokens, system: PLACE_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: PLACE_SCHEMA }, ...effortFor(model, TASKS.place_scan.effort) },
       messages: [{ role: "user", content: [...photos, { type: "text", text: `These are ${photos.length} photo${photos.length === 1 ? "" : "s"} of the business. Describe the place for filming.` }] }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "place_scan", res);
+    recordAiUsage(ctx.ownerId, "place_scan", res, { task: "place_scan" });
     if (res.stop_reason === "refusal") return NextResponse.json({ error: "SOCIA couldn't describe these photos. Try photos of the place itself: the door, the counter, the room." }, { status: 422 });
     const block = res.content.find((b) => b.type === "text");
     const raw = block && "text" in block ? JSON.parse(block.text) : null;

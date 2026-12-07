@@ -1,7 +1,8 @@
 // "Adapt to my business" on the server: read a saved adaptation (free), or write one (one AI call, charged as a
 // video idea batch, given back when it fails), and keep it on the brand row by Reel and business profile.
 // Server only.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import type { Ctx } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
@@ -121,13 +122,14 @@ export async function adaptReel(ctx: Ctx, reel: ProvenReel & { fitStructure?: st
     try {
       const cover = await coverImage(reel.thumb);
       const text = adaptTask(reelFacts(reel, Boolean(cover)), biz.lines, saved);
+      const model = modelFor("discover_adapt");
       const res = await anthropic.messages.create({
-        model: MODEL, max_tokens: 8000, system: ADAPT_SYSTEM,
-        output_config: { format: { type: "json_schema", schema: ADAPT_SCHEMA }, ...effortFor(MODEL, "medium") },
+        model, max_tokens: TASKS.discover_adapt.maxTokens, system: ADAPT_SYSTEM,
+        output_config: { format: { type: "json_schema", schema: ADAPT_SCHEMA }, ...effortFor(model, TASKS.discover_adapt.effort) },
         messages: [{ role: "user", content: [...(cover ? [{ type: "image", source: { type: "base64", ...cover } }] : []), { type: "text", text }] }],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
-      recordAiUsage(ctx.ownerId, "discover_adapt", res);
+      recordAiUsage(ctx.ownerId, "discover_adapt", res, { task: "discover_adapt" });
       const usage = (res as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
       console.log(`[discover/adapt] in=${usage?.input_tokens ?? 0} out=${usage?.output_tokens ?? 0} cover=${Boolean(cover)} stop=${(res as { stop_reason?: string }).stop_reason}`);
       const block = (res as { content: { type: string; text?: string }[] }).content.find((b) => b.type === "text");

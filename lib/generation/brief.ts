@@ -6,7 +6,8 @@
 // on-screen text). Everything is editable on the page; editing the visual
 // beats rebuilds the prompt without another AI call (promptFromBrief).
 // Server only (writeBrief); the pure helpers are shared with the page.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { getProfile } from "@/lib/profile";
 import { brandWorkspace, type Ctx } from "@/lib/context";
@@ -57,13 +58,14 @@ export async function writeBrief(ctx: Ctx, args: { idea: Pick<StudioIdea, "hook"
     `Hook: ${i.hook}`, `Concept: ${i.concept}`, `Scene: ${i.shot}`,
     i.ref ? `It adapts this Reel's format: ${i.ref.account}${i.ref.result ? ` (${i.ref.result})` : ""}. Keep the structure, never the wording.` : null,
   ].filter(Boolean).join("\n");
+  const model = modelFor("studio_brief");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 5000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(MODEL, "medium") },
+    model, max_tokens: TASKS.studio_brief.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.studio_brief.effort) },
     messages: [{ role: "user", content: `${brandLine(profile)}\n\n# What the person wants\n${GOAL_BRIEF[args.goal]}\n\n# The idea they chose\n${idea}\n\n# Task\nWrite the creative brief.` }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, "studio_brief", res);
+  recordAiUsage(ctx.ownerId, "studio_brief", res, { task: "studio_brief" });
   if (res.stop_reason === "refusal") throw Object.assign(new Error("SOCIA declined this one. Pick another idea."), { status: 422 });
   const block = res.content.find((b: { type: string }) => b.type === "text");
   const text = block && "text" in block ? (block as { text: string }).text : "";

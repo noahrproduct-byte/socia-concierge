@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { LIMITS, clipDeep, tooLongResponse } from "@/lib/inputLimits";
 import { anthropic, modelFor, effortFor, aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
+import { withCachedSystem } from "@/lib/ai/cache";
 import { partialStringField } from "@/lib/assistant/streamText";
 import { isGrammarTooLarge } from "@/lib/assistant/strictFormat";
 import type { Message } from "@anthropic-ai/sdk/resources/messages";
@@ -247,11 +249,16 @@ export async function POST(req: Request) {
     model,
     // Room for a full script in "draft", the rest of the answer and the model's thinking (which counts
     // toward this limit): at 4,000 long scripts ran out. An answer that still hits it is caught below.
-    max_tokens: 16000,
+    max_tokens: TASKS.ask.maxTokens,
     system: `${ev.system}\n${productBlock()}\n${researchOn ? RESEARCH_RULES : NO_RESEARCH}\n${BRIEF_RULES}\n${SCHEDULE_RULES}`,
-    output_config: { format: { type: "json_schema", schema: askAnswerSchema }, ...effortFor(model, "medium") },
+    output_config: { format: { type: "json_schema", schema: askAnswerSchema }, ...effortFor(model, TASKS.ask.effort) },
     messages: convo,
   };
+  // What is sent: the system prompt (the account, the page's rules, SOCIA's rules) carries a 5-minute cache
+  // breakpoint (lib/ai/cache.ts), so a follow-up question on the same page and the repair pass below read it at
+  // a tenth of the price. The evidence, the date and the question are in the messages, after it.
+  // When the answer stream started, for the usage row.
+  let began = Date.now();
   // The request actually sent: strict unless Anthropic has refused the format's size (see isGrammarTooLarge).
   let params = strictFormatRefused ? withoutStrictFormat(strictParams) : strictParams;
 
@@ -259,7 +266,7 @@ export async function POST(req: Request) {
   const answerFrom = async (first: Message): Promise<Response> => {
   try {
     let res = first;
-    recordAiUsage(ctx.ownerId, "ask", res);
+    recordAiUsage(ctx.ownerId, "ask", res, { task: "ask", ms: Date.now() - began });
     if (res.stop_reason === "refusal") {
       await u.release();
       return NextResponse.json({ error: "SOCIA can't help with that one. Try rephrasing." }, { status: 422 });
@@ -288,8 +295,8 @@ export async function POST(req: Request) {
     if (problems.length) {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const again = await anthropic.messages.create({ ...params, messages: [...convo, { role: "assistant", content: textOf(res) }, { role: "user", content: repairNote(problems, deliverable) }] } as any) as Message;
-        recordAiUsage(ctx.ownerId, "ask", again);
+        const again = await anthropic.messages.create({ ...withCachedSystem(params), messages: [...convo, { role: "assistant", content: textOf(res) }, { role: "user", content: repairNote(problems, deliverable) }] } as any) as Message;
+        recordAiUsage(ctx.ownerId, "ask", again, { task: "ask" });
         const fixedRaw = again.stop_reason === "end_turn" ? parseJson(textOf(again)) : null;
         if (fixedRaw) {
           const re = check(fixedRaw);
@@ -438,8 +445,9 @@ export async function POST(req: Request) {
       let stream = null as { currentMessage?: Message } | null;
       try {
         const run = async () => {
+          began = Date.now();
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const s = anthropic.messages.stream(params as any);
+          const s = anthropic.messages.stream(withCachedSystem(params) as any);
           stream = s;
           let json = "", shown = "";
           s.on("text", (delta: string) => {
@@ -462,7 +470,7 @@ export async function POST(req: Request) {
         }
       } catch (err) {
         // A stream that broke part-way was billed for what it had read and written.
-        if (stream?.currentMessage) recordAiUsage(ctx.ownerId, "ask", stream.currentMessage);
+        if (stream?.currentMessage) recordAiUsage(ctx.ownerId, "ask", stream.currentMessage, { task: "ask", ms: Date.now() - began });
         await u.release();
         const kind = aiFailureKind(err);
         logAskFailure("stream", kind, err);
