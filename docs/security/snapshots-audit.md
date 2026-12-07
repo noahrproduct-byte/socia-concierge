@@ -15,10 +15,14 @@ runs, only SOCIA's server can. These queries find rows that SOCIA's server would
 ## What customers may notice
 
 - Music from a former team member: a sound uploaded by someone who is no longer on the team no longer plays in old
-  cuts (the cut keeps its music setting; it just plays without it). The owner sees that sound in the playlist with
-  "Uploaded by someone no longer on your team. You can remove it." and can remove it. Members don't see it.
+  cuts. The cut keeps its music exactly as saved; it just plays without it, and the editor says "This video's music
+  isn't available to this account any more. Your video is unchanged. Pick another sound to replace it." The owner
+  sees that sound in the playlist with "Uploaded by someone no longer on your team. You can remove it." and can remove
+  it. Members don't see it.
 - Rarely, and only for a moment: if SOCIA can't read the team list, a current member's sound is missing from the
-  playlist and plays in no cut until the next load. Nothing is removed or changed.
+  playlist for that load, a cut using it plays without it and the editor says "This video's music couldn't be loaded
+  just now. Nothing was removed." with a Try again button, and changing that sound asks to try again. Nothing is
+  removed or changed.
 - A full niche scan that was running when the owner's plan lost full niche research stops with "Your plan no longer
   includes full niche research, so this research stopped."
 

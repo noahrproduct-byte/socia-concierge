@@ -43,7 +43,7 @@ function db() {
 }
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db() }));
 
-const { confirmTrack, deleteTrack, listTracks, loadTrack, trackOwnsPath } = await import("./tracks");
+const { confirmTrack, deleteTrack, listTracks, loadTrack, trackOwnsPath, TrackCheckUnavailable } = await import("./tracks");
 
 const track = (id: string, path: string, ready = true): Row => ({
   id, user_id: OWNER, workspace_id: null, name: id.slice(0, 4), source_name: null, path, duration_s: 10, bytes: 1000, ready, created_at: "2026-12-01T00:00:00Z", last_used_at: null,
@@ -141,7 +141,9 @@ describe("when the team can't be read", () => {
     const list = await listTracks(client(), OWNER, null, { isOwner: true });
     expect(list.map((t) => t.id)).toEqual([T_OWN]);
     expect(list.some((t) => t.unavailable)).toBe(false);
-    expect(await deleteTrack(client(), OWNER, null, T_MEMBER, { isOwner: true })).toBe(false);
+    // Removing it, or confirming it, is an error to retry, not "not found"; nothing is changed.
+    await expect(deleteTrack(client(), OWNER, null, T_MEMBER, { isOwner: true })).rejects.toBeInstanceOf(TrackCheckUnavailable);
+    await expect(confirmTrack(client(), OWNER, null, T_MEMBER)).rejects.toBeInstanceOf(TrackCheckUnavailable);
     expect(state.dropped).toEqual([]);
     expect(state.removed).toEqual([]);
     state.teamFails = false;

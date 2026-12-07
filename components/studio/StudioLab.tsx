@@ -7,6 +7,7 @@
 // in public/ supplies the clips and their frames. Pick a screen with ?screen=:
 //   rate, rate-analysis, rate-improve, build, build-collect, build-yield,
 //   opportunity, editor, editor-text, editor-finish, edit, audio, guide.
+// editor-loaded&music=cannot_verify or &music=not_available opens the cut's Sound panel with its music not served.
 import type { Edl } from "@/lib/studioClips/types";
 import { addScene, effectAt, tokens, withPictures } from "@/lib/studioClips/scenes";
 import { isSceneFx } from "@/lib/studioClips/sceneFx";
@@ -36,6 +37,8 @@ const LAB_TRACKS: Track[] = [
   { id: "lab-t2", name: "Hype beat", sourceName: "hype.m4a", durationSec: 96, createdAt: "2026-11-19T10:00:00Z", lastUsedAt: null, url: null },
   { id: "lab-t3", name: "Calm keys", sourceName: "calm-keys.wav", durationSec: 60, createdAt: "2026-11-18T10:00:00Z", lastUsedAt: null, url: null },
 ];
+/** Loads of a cut on the ?music= screens, so a retried load can be answered differently. */
+let musicLoads = 0;
 let labPlaylists: Playlist[] = normalizePlaylists([{ id: "energetic", trackIds: ["lab-t2"] }]);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -127,7 +130,18 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(fx.build(thumbs, durationSec, -1));
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief/enhance`) return json({ prompt: (init?.body ? (JSON.parse(String(init.body)) as { prompt?: string }).prompt : "") ?? "", added: [] });
     if (p === `/api/studio/projects/${fx.PROJECT_ID}/brief` && method === "POST") return json({ build: fx.build(thumbs, durationSec, 0), breakdown: null });
-    if (p.startsWith("/api/studio/builds/") && method === "GET") return json(fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0));
+    if (p.startsWith("/api/studio/builds/") && method === "GET") {
+      const data = fx.playerData(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
+      // ?music=cannot_verify | not_available (editor-loaded): the cut's stored music, not served, and why. A
+      // cannot_verify cut is served on the next load, so "Try again" can be seen working.
+      const music = new URLSearchParams(window.location.search).get("music");
+      if (music === "cannot_verify" || music === "not_available") {
+        data.build.edl = { ...data.build.edl, soundtrack: { trackId: "lab-t1", name: "Sunset drive", path: "lab/library/music/lab-t1.mp3", musicVolume: 0.6, originalVolume: 1 } };
+        musicLoads += 1;
+        if (music === "not_available" || musicLoads === 1) data.musicUnserved = { trackId: "lab-t1", reason: music };
+      }
+      return json(data);
+    }
     if (p.startsWith("/api/studio/builds/") && method === "PATCH") { const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: unknown } | null; const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0); return json({ ...base, edl: b?.edl ?? base.edl }); }
     if (p === "/api/studio/learn") return json({ outcomes: [], lessons: { published: 0, settledCount: 0, lessons: [], best: null, summary: "No posts made in Content Studio have been published yet." } });
     if (p === "/api/studio/videos") return json({ videos: fx.videos() });
@@ -223,7 +237,7 @@ function Lab() {
         return <ClipsStudio key={screen} viewerId="lab" modeTabs={<StudioMode mode="clips" />} variant="build" />;
       // editor-loaded: the editor as the app opens it, the cut fetched from the API after the first render (the path a fixture never exercises).
       case "editor-loaded":
-        return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" onBack={noop} />;
+        return <ClipBuilder buildId={fx.BUILD_ID} title="The cheese pull, smash to order" onBack={noop} initialPanel={new URLSearchParams(window.location.search).get("music") ? "audio" : undefined} />;
       case "editor": case "editor-text": case "editor-finish": {
         // ?theme=<id> opens the fixture with that theme applied (lib/studioClips/themes), for checking every theme on the sample.
         const data = fx.playerData(thumbs, duration, 0);

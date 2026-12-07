@@ -39,12 +39,12 @@ import { DEFAULT_THEME_ID, LEGACY_THEME_ID, themeById } from "./themes";
 import { keepBriefWords } from "./briefIntent";
 import { asNewCut, keepPersonLines } from "./newCut";
 import { sanitizeSoundtrack } from "@/lib/music/taste";
-import { loadTrack, soundtrackOwned } from "@/lib/music/tracks";
+import { loadTrack, soundtrackOwned, TrackCheckUnavailable } from "@/lib/music/tracks";
 import { mergeVoiceover, ownsVoicePath, sanitizeVoiceover } from "./voiceover";
 import { briefFloorSec, briefText, fillCut, isBriefIdx, nextBriefIdx, opportunityFromBrief, referenceStyle, titleFor, withBrief, type ReferenceBreakdown } from "./reference";
 import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
-import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
+import type { BuildPlayerData, BuildSource, ClipCard, MusicUnserved, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { personalizeEdl, personalizeNote } from "@/lib/editingKnowledge/personalize";
@@ -389,27 +389,29 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));
-  const [music, voice] = await Promise.all([madeTracks(client, row, ownerId, row.project_id), voicePaths.length ? signUrls(client, voicePaths).catch(() => ({})) : Promise.resolve({})]);
+  const [made, voice] = await Promise.all([madeTracks(client, row, ownerId, row.project_id), voicePaths.length ? signUrls(client, voicePaths).catch(() => ({})) : Promise.resolve({})]);
   const build = rowToBuild(row, await clipRows(client, row.project_id, ownerId));
   // The last video made from this cut is a public file in scheduled-media (the draft post plays it): the editor offers it to download.
   if (row.render_path) build.renderUrl = client.storage.from("scheduled-media").getPublicUrl(row.render_path).data.publicUrl;
-  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music, voice };
+  return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music: made.music, voice, ...(made.unserved ? { musicUnserved: made.unserved } : {}) };
 }
 
 /**
- * The cut's soundtrack, playable: its signed link by track id. Empty when the cut has no music, the file is gone, or
- * the stored path can't be shown to be this library's file right now (lib/music/tracks.ts soundtrackOwned): the cut then
- * plays without music this time, and its stored soundtrack is left as it is.
+ * The cut's soundtrack, playable: its signed link by track id. When the stored path can't be shown to be this
+ * library's file (lib/music/tracks.ts soundtrackOwned) it is not signed, and `unserved` says why: `cannot_verify` when
+ * the team couldn't be read (loading again may work), `not_available` when it isn't this account's file. The cut then
+ * plays without music this time; its stored soundtrack is left exactly as it is. A file that is simply gone is neither.
  */
-export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<Record<string, string>> {
+export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<{ music: Record<string, string>; unserved: MusicUnserved | null }> {
   const st = row.edl?.soundtrack;
-  if (!st?.path) return {};
-  if ((await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const)) !== "yes") return {};
+  if (!st?.path) return { music: {}, unserved: null };
+  const owned = await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const);
+  if (owned !== "yes") return { music: {}, unserved: { trackId: st.trackId, reason: owned === "unknown" ? "cannot_verify" : "not_available" } };
   try {
     const urls = await signUrls(client, [st.path]);
-    return urls[st.path] ? { [st.trackId]: urls[st.path] } : {};
+    return { music: urls[st.path] ? { [st.trackId]: urls[st.path] } : {}, unserved: null };
   } catch {
-    return {};
+    return { music: {}, unserved: null };
   }
 }
 
@@ -530,8 +532,10 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The playlist is the server's; the person chooses which of its tracks plays, and the levels.
   // The track stays the cut's own (a save that only moved the levels keeps it); another must be in the playlist.
   const wanted = (edited.soundtrack as { trackId?: unknown } | undefined)?.trackId;
-  const fromPlaylist = typeof wanted === "string" && wanted !== row.edl?.soundtrack?.trackId ? await loadTrack(client, ownerId, wsId, wanted).catch(() => null) : null;
-  const soundtrack = sanitizeSoundtrack(edited.soundtrack, row.edl?.soundtrack, () => (fromPlaylist?.ready ? { name: fromPlaylist.name, path: fromPlaylist.path } : null));
+  // A new pick that can't be checked right now (TrackCheckUnavailable) changes nothing: the stored soundtrack stays.
+  let unchecked = false;
+  const fromPlaylist = typeof wanted === "string" && wanted !== row.edl?.soundtrack?.trackId ? await loadTrack(client, ownerId, wsId, wanted).catch((e) => { unchecked = e instanceof TrackCheckUnavailable; return null; }) : null;
+  const soundtrack = unchecked ? row.edl?.soundtrack ?? null : sanitizeSoundtrack(edited.soundtrack, row.edl?.soundtrack, () => (fromPlaylist?.ready ? { name: fromPlaylist.name, path: fromPlaylist.path } : null));
   if (soundtrack) edl.soundtrack = soundtrack;
   // The voiceover's lines and audio are the server's (only voicing changes them); the person's switch and level come through.
   const stored = sanitizeVoiceover(row.edl?.voiceover, ownsVoicePath(ownerId, row.project_id, buildId));

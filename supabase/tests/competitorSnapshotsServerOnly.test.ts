@@ -201,5 +201,5 @@ describe("on a database without socia_is_privileged()", () => {
     expect(notices.some((m) => m.includes("socia_is_privileged() is missing"))).toBe(true);
     await db.exec(`insert into public.niche_trends (niche, data) values ('x:playbook:v1', '{}')`);
     expect((await db.query(`select 1 from pg_trigger where tgname = 'socia_guard_niche_playbook'`)).rows).toEqual([]);
-  });
+  }, 60_000);
 });

@@ -110,14 +110,16 @@ export async function soundtrackOwned(client: Supa, st: { trackId?: unknown; pat
  * only when a file isn't in the owner's folder. When the team can't be read, tracks outside the owner's folder are in
  * neither list this time: never judged a former member's on a failed read.
  */
-async function sortTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<{ owned: TrackRow[]; former: TrackRow[] }> {
-  if (!rows.length) return { owned: [], former: [] };
+async function sortTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<{ owned: TrackRow[]; former: TrackRow[]; known: boolean }> {
+  if (!rows.length) return { owned: [], former: [], known: true };
   const owner = ownerId.toLowerCase();
   const team = rows.some((r) => trackUploaderOf(r.path) !== owner) ? await trackUploaders(client, ownerId) : { uploaders: new Set([owner]), known: true };
-  return { owned: rows.filter((r) => trackOwnsPath(r, team.uploaders)), former: team.known ? rows.filter((r) => formerTeamTrack(r, team.uploaders)) : [] };
+  return { owned: rows.filter((r) => trackOwnsPath(r, team.uploaders)), former: team.known ? rows.filter((r) => formerTeamTrack(r, team.uploaders)) : [], known: team.known };
 }
-async function ownedTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<TrackRow[]> {
-  return (await sortTracks(client, ownerId, rows)).owned;
+
+/** The team couldn't be read, so whether this sound is the library's can't be told right now: nothing was changed; try again. */
+export class TrackCheckUnavailable extends Error {
+  constructor() { super("This sound couldn't be checked just now. Nothing was changed. Try again."); this.name = "TrackCheckUnavailable"; }
 }
 
 const COLS = "id, user_id, workspace_id, name, source_name, path, duration_s, bytes, ready, created_at, last_used_at";
@@ -192,9 +194,15 @@ export async function listTracks(client: Supa, ownerId: string, wsId: string | n
 }
 
 export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<TrackRow | null> {
-  // A record whose file isn't its own is not found (trackOwnsPath): confirm, rename, delete and the cut's music all start here.
+  // A record whose file isn't its own is not found (trackOwnsPath): confirm, rename, delete and the cut's music all
+  // start here. When the team can't be read, a sound outside the owner's folder can't be told either way: that throws
+  // TrackCheckUnavailable (an error to retry, not "not found"), and nothing is changed.
   const row = await loadTrackRecord(client, ownerId, wsId, id);
-  return row && (await ownedTracks(client, ownerId, [row])).length ? row : null;
+  if (!row) return null;
+  const sorted = await sortTracks(client, ownerId, [row]);
+  if (sorted.owned.length) return row;
+  if (!sorted.known) throw new TrackCheckUnavailable();
+  return null;
 }
 
 async function loadTrackRecord(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<TrackRow | null> {

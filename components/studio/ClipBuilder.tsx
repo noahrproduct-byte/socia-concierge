@@ -238,6 +238,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // When the clips' links were signed (they last an hour: lib/studioClips/storage.ts); refreshed before they run out.
   const signedAt = useRef(Date.now());
   const [loadTry, setLoadTry] = useState(0);
+  /** The cut's music is being loaded again after it couldn't be checked (data.musicUnserved). */
+  const [musicRetry, setMusicRetry] = useState(false);
   // An edit left unsaved when the page closed (lib/studioClips/localDraft.ts), offered back once.
   const [localDraft, setLocalDraft] = useState<Edl | null>(null);
   useEffect(() => {
@@ -293,7 +295,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       return true;
     }
     signedAt.current = Date.now();
-    setData((d) => (d ? { ...d, sources: j.sources, music: j.music, voice: j.voice } : j));
+    setData((d) => (d ? { ...d, sources: j.sources, music: j.music, voice: j.voice, musicUnserved: j.musicUnserved } : j));
     if (j.music) setTrackUrls((u) => ({ ...u, ...j.music }));
     if (j.voice) setVoiceUrls((u) => ({ ...u, ...j.voice }));
     return true;
@@ -1594,6 +1596,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 <b><Music size={14} /> Music in this video</b>
                 {edl.soundtrack ? <p>“{edl.soundtrack.name}” is in this video. Change the levels below, pick another sound from your playlist, or take it out.</p>
                   : <p>No sound in this video yet. Drop one below, or pick one from your playlist.</p>}
+                {/* The stored music wasn't served this time (BuildPlayerData.musicUnserved); the saved cut is unchanged either way. */}
+                {edl.soundtrack && !musicUrl && data.musicUnserved?.trackId === edl.soundtrack.trackId && (data.musicUnserved.reason === "cannot_verify" ? (
+                  <div role="status">
+                    <p>{"This video's music couldn't be loaded just now. Nothing was removed."}</p>
+                    {!fixture && <button type="button" className="ov-btn ghost small" disabled={musicRetry} onClick={async () => { setMusicRetry(true); await refreshSources(); setMusicRetry(false); }}>{musicRetry ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />} Try again</button>}
+                  </div>
+                ) : (
+                  <p role="status">{"This video's music isn't available to this account any more. Your video is unchanged. Pick another sound to replace it."}</p>
+                ))}
                 {theme && theme.audio.mood !== "none" && <small className="sd-fx-note">{theme.name} suits {theme.audio.mood === "lofi" ? "lo-fi" : theme.audio.mood} music.</small>}
               </div>
               <MusicBox
