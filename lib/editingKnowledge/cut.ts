@@ -228,6 +228,13 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
 }
 
 /**
+ * Why a cut has no package: `off` (the master switch, the account list, no brand), `timed_out` (over
+ * CUT_RETRIEVAL_TIMEOUT_MS), `failed` (an error), `empty` (read, with nothing the block would show; the record does
+ * not call that "not read", so it passes no reason for it).
+ */
+export type KnowledgeNotRead = "off" | "timed_out" | "failed" | "empty";
+
+/**
  * Whether the decision step (lib/creativeDecision/decide.ts) makes this cut: CREATIVE_DECISION_ENGINE exactly "1" AND
  * the editing knowledge is on for the brand's owner, by the same function and the same account list as the package
  * (flag.ts editingKnowledgeFor: the master switch EDITING_KNOWLEDGE=1 and the owner listed), read now, no cache. With
@@ -246,25 +253,27 @@ export async function decisionStepFor(a: { ownerId: string; wsId: string | null 
  * in tests; `opts.svc` replaces the service-role client (the account list check,
  * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null } = {}): Promise<CutKnowledge | null> {
-  if (!editingKnowledgeMasterOn()) return null;
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead) => void } = {}): Promise<CutKnowledge | null> {
+  // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead).
+  const none = (why: KnowledgeNotRead): null => { opts.onNull?.(why); return null; };
+  if (!editingKnowledgeMasterOn()) return none("off");
   const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
   const work = (async (): Promise<CutKnowledge | null> => {
     try {
       const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
       // The account that owns the brand decides, from the database; nothing from the request can turn it on.
-      if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return null;
+      if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return none("off");
       const req = cutRequest(a);
       const loaders = deps ?? depsFor(a, svc);
-      if (!req || !loaders) return null;
+      if (!req || !loaders) return none("off");
       const d = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
       const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
-      return block ? { pkg, block, keyWords, blockRecord } : null;
+      return block ? { pkg, block, keyWords, blockRecord } : none("empty");
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
-      return null;
+      return none("failed");
     }
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -273,7 +282,7 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
   clearTimeout(timer);
   if (out === "late") {
     console.error(`[editing-knowledge] retrieval for a cut took longer than ${limit} ms; the cut is made without it.`);
-    return null;
+    return none("timed_out");
   }
   return out;
 }

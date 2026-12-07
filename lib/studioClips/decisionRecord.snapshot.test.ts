@@ -33,8 +33,8 @@ describe("the flag-off snapshot, regenerated for the decision record", () => {
       const record = readDecision(decision);
       expect(record, `row ${i}`).not.toBeNull();
       expect(record!.madeBy).toBe("separate_readers");
-      // EDITING_KNOWLEDGE off: no library was read, and the record does not show that as none.
-      for (const k of ["personal_dna", "professional", "competitive", "capabilities"] as const) expect(record!.inputs[k]).toEqual({ status: "not_read", count: null, unit: null });
+      // EDITING_KNOWLEDGE off: no library was read, the record says why, and it does not show that as none.
+      for (const k of ["personal_dna", "professional", "competitive", "capabilities"] as const) expect(record!.inputs[k]).toEqual({ status: "not_read", count: null, unit: null, notRead: "off" });
       expect(record!.properties).toEqual([]);
     });
   });

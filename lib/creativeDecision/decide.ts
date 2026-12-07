@@ -34,9 +34,10 @@ import type { RawEdl } from "@/lib/studioClips/edl";
 import { pickEmphasis } from "@/lib/studioClips/emphasis";
 import { EDIT_STYLES, GENRE_STYLE, askedSeconds, styleForFootage, type EditStyleId, type StyleBasis, type StylePick } from "@/lib/studioClips/profiles";
 import { captionsForEdl } from "@/lib/studioClips/timeline";
+import { isHouseGenre } from "@/lib/studioClips/houseStyle";
 import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
 import { readAnswer, type Ask, type AskTarget } from "./answer";
-import { decisionRecordFrom } from "./record";
+import { decisionRecordFrom, scrubEditorValue, scrubValue, type DecisionRecordArgs } from "./record";
 import { cutDecisionSchema, rankIndex, type Classification, type CutDecision, type Direction, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
 
 /**
@@ -121,7 +122,7 @@ export function footageForRetrieval(input: Pick<DecideInput, "clips" | "allClipI
 // ---------------------------------------------------------------------------
 
 /** The editing style, who decided it and on what; `note` is the pick the cut's notes are written from (null: no note). */
-export type DecidedStyle = { id: EditStyleId; basis: StyleBasis; by: Reader; note: StylePick | null };
+export type DecidedStyle = { id: EditStyleId; basis: StyleBasis; by: Exclude<Reader, "unknown">; note: StylePick | null };
 
 /** The footage's own reading of speech: styleForFootage with no words and no business type, so only the measurement speaks. */
 function measured(input: Pick<DecideInput, "clips" | "brief">): StylePick {
@@ -178,7 +179,8 @@ export function decideCut(input: DecideInput): Decided {
   const answer = readAnswer((input.answer as { decision?: unknown } | null | undefined)?.decision);
   const said = personSaid(input.brief);
   const typed = has(input.brief?.prompt);
-  const genre = input.answer?.genre ?? null;
+  // Only a genre the editor knows: anything else in the answer is not a classification (and is never recorded).
+  const genre = isHouseGenre(input.answer?.genre) ? input.answer!.genre! : null;
   const seen = genreStyle(genre);
   const m = measured(input);
   const pick = input.readers.pick;
@@ -198,7 +200,7 @@ export function decideCut(input: DecideInput): Decided {
     // A style named in the person's typed words, as the model read them; where the answer gives the rest but not the
     // style, today's reading of the typed words (and only of them) stands in for it.
     const asked: EditStyleId | null = !typed ? null : answer?.style ? (answer.style === "none" ? null : answer.style) : pick.basis === "asked" ? pick.id : null;
-    const askedBy: Reader = answer?.style ? "decision_step" : "pick_style";
+    const askedBy: Exclude<Reader, "unknown"> = answer?.style ? "decision_step" : "pick_style";
     if (asked) style = { id: asked, basis: "asked", by: askedBy, note: { id: asked, why: WHY.asked, basis: "asked" } };
     else if (m.basis === "footage") style = { id: m.id, basis: "footage", by: "decision_step", note: { ...m, why: WHY.footage } };
     else if (seen) style = { id: seen, basis: "footage", by: "model_genre", note: null };
@@ -216,7 +218,7 @@ export function decideCut(input: DecideInput): Decided {
   return {
     style,
     genre: { value: genre, kept: genreKept },
-    direction: { id: style.id, settings: { joins: s.joins, speech: s.speech, text: s.text }, by: style.by },
+    direction: { id: style.id, settings: scrubEditorValue("direction", { joins: s.joins, speech: s.speech, text: s.text }) as Record<string, string>, by: style.by },
     settings: { keyWords, asks, lengthSec: askedSeconds(settingsOf(input.brief ?? { prompt: null })) },
     fromAnswer: { style: Boolean(answer?.style) && typed, asks: Boolean(answer?.asks) && said },
     ignoredAsks,
@@ -347,7 +349,7 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
       const winner = d.winner;
       // The winner is the person's ask (rank 2); its value is the mode and the ask's shape, never the words named.
       properties.push({
-        path, kind: "style", value: { mode: (winner.value as { mode?: string } | null)?.mode ?? null, ...askValue(a) },
+        path, kind: "style", value: { ...(scrubValue(path, { mode: (winner.value as { mode?: string } | null)?.mode ?? "selective" }) as object), ...askValue(a) },
         source: { rank: winner.rank, provenance: winner.provenance }, rule: d.rule,
         // Filled from the package's own entry by decidedRecord.
         losers: [],
@@ -382,7 +384,7 @@ export function executeDecided(edl: Edl, decided: Decided, words: Record<string,
 // The record of a cut made by the decision step
 // ---------------------------------------------------------------------------
 
-const CLASSIFIED_NOTE: Record<Reader, string> = {
+const CLASSIFIED_NOTE: Record<Exclude<Reader, "unknown">, string> = {
   person: "Chosen by the person for this cut.",
   decision_step: "Decided by the decision step: the person's typed words as the editing model read them, else the footage measured, else the plain default; never the business type.",
   model_genre: "Taken from the editing model's genre, its reading of the footage: nothing the person said or the measured speech decided it.",
@@ -412,8 +414,8 @@ function withPackageLosers(p: PropertyDecision, before: PropertyDecision | undef
  * (record.ts decisionRecordFrom), with the step's classification, direction and executions in place of the separate
  * readers'. Checked against the schema.
  */
-export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed }): CutDecision {
-  const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}) });
+export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed } & Pick<DecisionRecordArgs, "block" | "knowledgeNotRead">): CutDecision {
+  const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, ...(a.block ? { block: a.block } : {}), ...(a.knowledgeNotRead ? { knowledgeNotRead: a.knowledgeNotRead } : {}), personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}) });
   const classification: Classification = { scheme: "edit_style", value: decided.style.id, by: decided.style.by, basis: decided.style.basis };
   const others = decided.readers.filter((r) => !(r.scheme === classification.scheme && r.value === classification.value && r.by === classification.by));
   const executedPaths = new Set(a.executed.properties.map((p) => p.path));

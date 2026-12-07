@@ -46,8 +46,8 @@ import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
-import { cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
-import { LENGTH_PATH, personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
+import { cutBrief, decisionStepFor, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type KnowledgeNotRead, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
+import { personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision } from "@/lib/creativeDecision/types";
 import { decideCut, decidedRecord, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
@@ -846,7 +846,8 @@ export async function buildFromBrief(client: Supa, args: {
   // footage, the clips' roles and the account's lessons and playbook. Off, nothing here changes.
   const engine = await decisionStepFor({ ownerId, wsId });
   const offered = usable.filter((r) => opp.clipIds.includes(r.id));
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(engine ? decisionInputs(offered, all, takes, acct) : {}) });
+  let notRead: KnowledgeNotRead | null = null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(engine ? decisionInputs(offered, all, takes, acct) : {}) }, undefined, { onNull: (why) => { notRead = why; } });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
   // A look the person chose for this cut (a reference video, a ready-made style) is kept: the brand's preferences are not applied over it.
   const lookKept = Boolean(reference || args.knowledge?.lookChosen);
@@ -889,9 +890,11 @@ export async function buildFromBrief(client: Supa, args: {
   const executed = decided ? executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null) : null;
   if (executed) replaceCut(edl, executed.edl);
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
-  edl.decision = briefLength(decided && executed
-    ? decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed })
-    : decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) }));
+  // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
+  const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
+  edl.decision = decided && executed
+    ? decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? null, ...read, personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed })
+    : decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? null, ...read, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) });
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;
@@ -1065,6 +1068,9 @@ function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForE
   return { edl: out, done };
 }
 
+/** Why the record says the libraries were not read: off, timed out or failed; read with nothing to show is not "not read". */
+const recordNotRead = (why: KnowledgeNotRead | null): { knowledgeNotRead?: "off" | "timed_out" | "failed" } => (why && why !== "empty" ? { knowledgeNotRead: why } : {});
+
 /** The cut, made what `next` is, in place: fields `next` does not have are removed (Object.assign cannot remove one). */
 function replaceCut(edl: Edl, next: Edl): void {
   for (const k of Object.keys(edl) as (keyof Edl)[]) if (!(k in next)) delete edl[k];
@@ -1090,15 +1096,6 @@ function movedIntoPackage(k: CutKnowledge): Partial<AccountContext> {
   const lessons = k.pkg.parts.brand.some((i) => i.provenance.source === LESSONS_SOURCE) && !left.some((f) => "part" in f && f.part === "brand");
   const playbook = k.pkg.parts.competitive.some((i) => i.provenance.source === PLAYBOOK_SOURCE) && !left.some((f) => "part" in f && f.part === "competitive" && !("entryId" in f && f.entryId));
   return { ...(lessons ? { learned: null } : {}), ...(playbook ? { playbook: null } : {}) };
-}
-
-/**
- * A cut from a brief is never held to the brand's confirmed length (buildOpportunity alone holds it: lengthAim.ts), so
- * where personalizeEdl said the length is held where the cut is shaped, on this cut the model only read it.
- */
-const BRIEF_LENGTH_NOTE = "Not held on a cut made from a brief: the editing model read it as knowledge.";
-function briefLength(r: CutDecision): CutDecision {
-  return { ...r, properties: r.properties.map((p) => (p.path === LENGTH_PATH && p.execution === "elsewhere" ? { ...p, execution: "guidance" as const, notes: [...p.notes, BRIEF_LENGTH_NOTE].slice(0, 10) } : p)) };
 }
 
 /**
@@ -1187,7 +1184,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // kind of video (its `knowledge` takes the pattern scope only). The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
   const engine = await decisionStepFor({ ownerId, wsId });
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(engine ? decisionInputs(used, picked, takes, acct) : {}) });
+  let notRead: KnowledgeNotRead | null = null;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(engine ? decisionInputs(used, picked, takes, acct) : {}) }, undefined, { onNull: (why) => { notRead = why; } });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
   // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from
@@ -1213,9 +1211,10 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
+  const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   edl.decision = decided
-    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? null, personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] } })
-    : decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? null, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)) });
+    ? decidedRecord(decided, { brief: null, pkg: knowledge?.pkg ?? null, ...read, personalized: done, lookKept: false, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] } })
+    : decisionRecordFrom({ brief: null, pkg: knowledge?.pkg ?? null, ...read, personalized: done, lookKept: false, style: pick, genre: edl.genre ?? null, footageClips: used.length, brandRead: Boolean(brandContext(acct.brand)) });
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
   if (wsId) row.workspace_id = wsId;

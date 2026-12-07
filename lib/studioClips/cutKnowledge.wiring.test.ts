@@ -1141,6 +1141,19 @@ describe("the decision record on the saved cut", () => {
 
   const updating = (db: ReturnType<typeof fakeDb>, updates: Row[]) => ({ from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } }) as never;
 
+  it("why no library was read is said: off, or the retrieval that took too long", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(saved(a.tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "off" });
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const slow = deps({ prefs: BRAND_A });
+    h.deps = { ...slow, loadPreferences: () => new Promise((r) => setTimeout(() => r(BRAND_A as never), 2500)) };
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    expect(saved(b.tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "timed_out" });
+  });
+
   it("making a cut again writes what happened there: no library read, nothing personalised again, the style kept with the earlier record's reader, or the person's", async () => {
     const p = projectFor(WS_A);
     const db = fakeDb(p);

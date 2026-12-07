@@ -612,17 +612,20 @@
             "personal_dna": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "professional": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "competitive": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "objective": {
               "status": "unknown",
@@ -637,7 +640,8 @@
             "capabilities": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             }
           },
           "classification": {
@@ -830,17 +834,20 @@
             "personal_dna": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "professional": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "competitive": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             },
             "objective": {
               "status": "unknown",
@@ -855,7 +862,8 @@
             "capabilities": {
               "status": "not_read",
               "count": null,
-              "unit": null
+              "unit": null,
+              "notRead": "off"
             }
           },
           "classification": {
