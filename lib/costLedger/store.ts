@@ -214,12 +214,17 @@ export const settleCost = (id: string | null | undefined, micros: number | null,
 export const releaseCost = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null, timeoutMs?: number): Promise<Moved> =>
   moveTo("socia_cost_release", id, { p_units: units ? cleanUnits(units) : null }, svc, timeoutMs);
 
-/** Release a reservation by its key, for a caller that never learned its id (its reservation call timed out). A key with no row is a no-op. */
+/**
+ * Release a PLACEHOLDER reservation by its key (the Clipper's create route reserves before it knows the job, under
+ * 'reserve:vizard:placeholder:<uuid>', and may never learn the row's id because its reservation call timed out).
+ * Only a placeholder: any other key, or a row that isn't one, is refused by the database and nothing changes
+ * (null here). A key with no row is a no-op.
+ */
 export const releaseByKey = async (key: string | null | undefined, units?: CostUnits, svc: Svc | null = null): Promise<Moved> => {
-  if (!key || !key.startsWith("reserve:")) return null;
+  if (!key || !key.startsWith("reserve:vizard:placeholder:")) return null;
   try {
-    const r = await call<{ entry_id: string | null; entry_status: CostStatus; changed: boolean }>("socia_cost_release_key", { p_key: key, p_units: units ? cleanUnits(units) : null }, svc);
-    if (!("row" in r) || !r.row?.entry_id) return null;
+    const r = await call<{ entry_id: string | null; entry_status: CostStatus; changed: boolean; refused?: string | null }>("socia_cost_release_key", { p_key: key, p_units: units ? cleanUnits(units) : null }, svc);
+    if (!("row" in r) || !r.row?.entry_id || r.row.refused) return null;
     return { id: r.row.entry_id, status: r.row.entry_status, changed: Boolean(r.row.changed) };
   } catch (err) {
     failed(err, Date.now());
@@ -348,6 +353,18 @@ export async function adjustCost(id: string, actualMicros: number, key: string, 
     }, svc, undefined, Math.max(1, timeoutMs));
     if (!("row" in r) || !r.row) return null;
     return { id: r.row.entry_id, created: Boolean(r.row.created), deltaMicros: r.row.delta_micros == null ? null : Number(r.row.delta_micros), refused: r.row.refused };
+  } catch (err) {
+    failed(err, Date.now());
+    return null;
+  }
+}
+
+/** Placeholders still open after 30 minutes released (socia_cost_sweep_placeholders). Null when it couldn't run. */
+export async function sweepPlaceholders(opts: { limit?: number; timeoutMs?: number } = {}, svc: Svc | null = null): Promise<number | null> {
+  try {
+    const r = await call<number>("socia_cost_sweep_placeholders", { p_limit: Math.min(5000, Math.max(1, opts.limit ?? 500)) }, svc, undefined, Math.max(1, opts.timeoutMs ?? WRITE_TIMEOUT_MS));
+    if (!("row" in r)) return null;
+    return Number(r.row ?? 0);
   } catch (err) {
     failed(err, Date.now());
     return null;

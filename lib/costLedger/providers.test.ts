@@ -131,6 +131,30 @@ describe("Vizard from the create route, job not known yet", () => {
   });
 });
 
+describe("Vizard from the create route, a submit that fails", () => {
+  const run = async (fail: () => never) => {
+    const p = withCostRecording({ name: "vizard", submitJob: async () => fail(), getJobStatus: async () => ({ status: "processing" }), getClips: async () => [] });
+    await expect(withCostContext({ ownerId: OWNER, creditsPaid: true, mediaSeconds: 12 * 60 },
+      () => clipCostScope(null, () => p.submitJob({ kind: "youtube", url: "https://u" }, { clipModel: "clip_v2" } as never), { from: () => { throw new Error("no lookup"); } }, { ownerId: OWNER }))).rejects.toThrow();
+  };
+
+  it("after sending (Vizard may have accepted it): the placeholder is released and an uncertain row of its own is kept (item 4)", async () => {
+    await run(() => { throw new Error("socket hang up"); });
+    await vi.waitFor(() => expect(h.log.some((l) => l.startsWith("reserve:vizard:750000:reserve:vizard:request:"))).toBe(true));
+    await vi.waitFor(() => expect(h.log.at(-1)).toBe("uncertain"));
+    expect(h.log.some((l) => l.startsWith("release-key:reserve:vizard:placeholder:"))).toBe(true);
+  });
+
+  it("refused or busy: only the placeholder's release", async () => {
+    const { ClipperError } = await import("@/lib/clipper/provider");
+    await run(() => { throw new ClipperError("busy", "4003", true); });
+    await vi.waitFor(() => expect(h.log.some((l) => l.startsWith("release-key:"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.log.some((l) => l.includes("vizard:request:"))).toBe(false);
+    expect(h.log).not.toContain("uncertain");
+  });
+});
+
 describe("Higgsfield generations", () => {
   const job: GenerationJobRow = {
     id: "00000000-0000-4000-8000-000000000001", user_id: OWNER, workspace_id: null, kind: "text_to_video", model: "kling-3.0-standard", prompt: "a cup",

@@ -24,7 +24,7 @@ const FUNCTIONS = [
   "socia_cost_adjust", "socia_cost_attribute", "socia_cost_bucket", "socia_cost_contrib", "socia_cost_counted", "socia_cost_forget_owner",
   "socia_cost_guard_reserve", "socia_cost_mark_uncertain", "socia_cost_period_start", "socia_cost_period_total", "socia_cost_record",
   "socia_cost_release", "socia_cost_release_key", "socia_cost_scope_name", "socia_cost_scope_strict", "socia_cost_scope_total", "socia_cost_settle",
-  "socia_cost_sweep", "socia_cost_totals_bump", "socia_cost_totals_on_delete", "socia_cost_totals_on_insert", "socia_cost_totals_on_update",
+  "socia_cost_sweep", "socia_cost_sweep_placeholders", "socia_cost_totals_bump", "socia_cost_totals_on_delete", "socia_cost_totals_on_insert", "socia_cost_totals_on_update",
 ];
 // An account deleted before the upgrade: its rows are already without an owner.
 const C = "00000000-0000-0000-0000-00000000e0c3";

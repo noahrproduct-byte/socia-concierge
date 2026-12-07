@@ -8,7 +8,9 @@
 //      attempt (Vizard documents no idempotency key; this is SOCIA's own duplicate prevention). In enforce mode
 //      a duplicate leaves the job queued and a refusal fails it (credits back); in shadow nothing changes.
 //   2. when Vizard answers with a project id, settles that reservation at the job's price; a refused submission
-//      (busy, or a 4xx) is released, anything else is uncertain.
+//      (busy, or a 4xx) is released, anything else is uncertain. Without the job (below) the reservation is a
+//      placeholder: released by its key after Vizard answers, and the project recorded with its job instead; a
+//      submit that failed after sending (Vizard may have accepted it) is kept as an uncertain row of its own.
 //   3. when nothing was reserved (the guard off, the ledger not installed or unreadable), records
 //      `vizard:<projectId>` as before, so no accepted project is lost.
 //
@@ -17,8 +19,9 @@
 // The job comes from a scope its callers open around createClipJob / pollClipJob:
 //   - the poller (lib/aiStudio/runner.ts) knows the job;
 //   - the create route doesn't have it yet (createClipJob makes it), so the wrapper finds the job just saved:
-//     this owner's queued Vizard job for this source (findQueuedJob); without it the reservation has no key
-//     and the minutes aren't known (no estimate), and the project is recorded with the job afterwards;
+//     this owner's queued Vizard job for this source (findQueuedJob, within the guard's budget); without it the
+//     reservation is a placeholder with its own key, at the price bound from the route's minutes (cost context),
+//     and the project is recorded with the job afterwards (recordAccepted);
 //   - a submit outside any scope is still recorded, with owner and cost unknown (stored as unknown, never 0).
 // Ledger only: none of this counts toward ai_spend. Never throws on the ledger's account. Server only.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -109,8 +112,14 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
       // answers even when its reservation call timed out here and committed later; the sweep releases any left.
       const placeholderKey = job ? null : `vizard:placeholder:${randomUUID()}`;
       let ticket: Ticket | null = null;
+      const e = job ? vizardEntry(job, "pending", PRICE) : null;
+      // What an uncertain row for this request reserves, when there is no job (see the submit's failure below).
+      const uncertainSpec = {
+        provider: "vizard" as const, feature: "clipper", model, source: "user" as const,
+        ownerId: scope?.owner.ownerId ?? null, workspaceId: scope?.owner.workspaceId ?? null,
+        estimateMicros: bound, estimateBasis: "route_minutes", creditsPaid: true,
+      };
       try {
-        const e = job ? vizardEntry(job, "pending", PRICE) : null;
         ticket = await reserveFor({
           provider: "vizard", feature: "clipper", model, source: "user",
           ownerId: job?.user_id ?? scope?.owner.ownerId ?? null, workspaceId: job?.workspace_id ?? scope?.owner.workspaceId ?? null,
@@ -134,8 +143,17 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
       } catch (e) {
         const err = e as ClipperError;
         const rule = err?.retryable || classifyFailure(e) === "release" ? "release" : "uncertain";
-        if (placeholderKey) later(() => releaseByKey(reserveKey(placeholderKey), { price_basis: "placeholder" }));
-        else later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
+        if (placeholderKey) {
+          later(async () => {
+            await releaseByKey(reserveKey(placeholderKey), { price_basis: "placeholder" });
+            // Failed after sending: Vizard may have accepted it, and no record will follow. Kept as an uncertain row
+            // under a key of its own for this request, as a timed-out submit with a known job is.
+            if (rule === "uncertain" && guardMode() !== "off") {
+              const t = await reserveFor({ ...uncertainSpec, key: `vizard:request:${randomUUID()}`, note: null }).catch(() => null);
+              if (t) await uncertainTicket(t, { price_basis: "submit_failed_after_sending" });
+            }
+          });
+        } else later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
         throw e;
       }
       try {

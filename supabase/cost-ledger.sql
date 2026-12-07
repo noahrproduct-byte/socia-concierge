@@ -96,7 +96,11 @@
 --     call (socia_cost_attribute's correction is a separate call to
 --     socia_cost_adjust). Checked paths: reserve, record (and its settling of a
 --     reservation by key), settle (and its late correction through adjust),
---     release, release by key, uncertain, adjust, attribute, sweep (its totals clean-up uses SKIP
+--     release, release by key (placeholders only), uncertain, adjust (which
+--     runs its owner-then-row sequence once more if attribute named an owner
+--     in between), attribute, sweep_placeholders, sweep (its first statement
+--     moves rows reserved -> uncertain, which changes no total; its second
+--     settles old ones; its totals clean-up uses SKIP
 --     LOCKED), an account's deletion (it holds the users row, then writes
 --     cost_ledger rows and totals in order; a reservation for that owner
 --     waits on the users row before it holds any totals row, then finds the
@@ -257,6 +261,8 @@ drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, t
 drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, boolean);
 drop function if exists public.socia_cost_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, bigint, bigint, text, timestamptz);
 drop function if exists public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb);
+-- (result changed: refused)
+drop function if exists public.socia_cost_release_key(text, jsonb);
 -- (result changed: needs_adjust)
 drop function if exists public.socia_cost_attribute(uuid, uuid, uuid, text, jsonb, bigint);
 -- (p_attempts added)
@@ -806,26 +812,38 @@ begin
 end;
 $$;
 
--- Release a reservation by its key (reserved or uncertain -> released, cost 0): for a caller that never learned
--- the row's id (its reservation call timed out but may have committed). A key with no row is a no-op.
+-- Release a placeholder reservation by its key (reserved or uncertain -> released, cost 0): for the Clipper's
+-- create route, which reserves before it knows the job (guard_note 'placeholder', key under
+-- 'reserve:vizard:placeholder:') and may never learn the row's id (its reservation call timed out but may have
+-- committed). Only a placeholder: any other key is refused ('not_placeholder') and nothing changes. A key with
+-- no row is a no-op.
 create or replace function public.socia_cost_release_key(p_key text, p_units jsonb default null)
-returns table (entry_id uuid, entry_status text, changed boolean)
+returns table (entry_id uuid, entry_status text, changed boolean, refused text)
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 declare v_row public.cost_ledger%rowtype;
 begin
-  if p_key is null or p_key not like 'reserve:%' then raise exception 'a reservation key starts with reserve:' using errcode = '22023'; end if;
-  update public.cost_ledger
-     set status = 'released', micro_usd = 0, cost_unknown = false, settled_at = now(), units = units || coalesce(p_units, '{}'::jsonb)
-   where idempotency_key = p_key and status in ('reserved', 'uncertain')
-  returning * into v_row;
-  if found then
-    return query select v_row.id, v_row.status, true;
+  if p_key is null or p_key not like 'reserve:vizard:placeholder:%' then
+    return query select null::uuid, null::text, false, 'not_placeholder'::text;
     return;
   end if;
-  return query select l.id, l.status, false from public.cost_ledger l where l.idempotency_key = p_key;
+  select * into v_row from public.cost_ledger where idempotency_key = p_key;
+  if not found then return; end if;
+  if v_row.guard_note is distinct from 'placeholder' then
+    return query select v_row.id, v_row.status, false, 'not_placeholder'::text;
+    return;
+  end if;
+  update public.cost_ledger
+     set status = 'released', micro_usd = 0, cost_unknown = false, settled_at = now(), units = units || coalesce(p_units, '{}'::jsonb)
+   where id = v_row.id and status in ('reserved', 'uncertain')
+  returning * into v_row;
+  if found then
+    return query select v_row.id, v_row.status, true, null::text;
+    return;
+  end if;
+  return query select l.id, l.status, false, null::text from public.cost_ledger l where l.id = v_row.id;
 end;
 $$;
 
@@ -861,7 +879,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare v_row public.cost_ledger%rowtype; v_now bigint; v_delta bigint; v_id uuid; v_old public.cost_ledger%rowtype;
-  v_owner uuid; v_gone boolean := false;
+  v_owner uuid; v_gone boolean := false; v_try integer;
 begin
   if p_key is null or p_key not like 'adjust:%' then raise exception 'an adjustment key starts with adjust:' using errcode = '22023'; end if;
   if p_actual_micros is null or p_actual_micros < 0 then raise exception 'the real cost is a known amount' using errcode = '22023'; end if;
@@ -873,18 +891,34 @@ begin
   -- Lock order (see the top of this file): the table, the owner's users row, then the ledger row.
   lock table public.cost_ledger in row exclusive mode;
   select user_id into v_owner from public.cost_ledger where id = p_id;
-  if v_owner is not null then
-    perform 1 from auth.users where id = v_owner for key share;
-    -- The owner was deleted: the adjustment is written as that deletion leaves every row, without an owner.
-    if not found then v_gone := true; end if;
-  end if;
-  -- One adjustment of a row at a time.
-  select * into v_row from public.cost_ledger where id = p_id for update;
-  if not found or v_row.status <> 'settled' or v_row.adjusts is not null then
+  -- The owner can change between that read and the row lock: to none (a deletion) or from none to an owner
+  -- (socia_cost_attribute). In the second case the row lock is let go (its subtransaction rolled back, which
+  -- releases it) and the sequence runs once more with the owner now known, so a live owner's adjustment is
+  -- never written as a deleted owner's.
+  for v_try in 1..2 loop
+    begin
+      v_gone := false;
+      if v_owner is not null then
+        perform 1 from auth.users where id = v_owner for key share;
+        -- The owner was deleted: the adjustment is written as that deletion leaves every row, without an owner.
+        if not found then v_gone := true; end if;
+      end if;
+      -- One adjustment of a row at a time.
+      select * into v_row from public.cost_ledger where id = p_id for update;
+      if found and v_row.user_id is not null and v_owner is null and v_try = 1 then
+        v_owner := v_row.user_id;
+        raise exception 'socia_cost_owner_changed';
+      end if;
+      exit;
+    exception when raise_exception then
+      if sqlerrm <> 'socia_cost_owner_changed' then raise; end if;
+    end;
+  end loop;
+  if v_row.id is null or v_row.status <> 'settled' or v_row.adjusts is not null then
     return query select null::uuid, false, null::bigint, 'not_settled'::text;
     return;
   end if;
-  -- The owner changed meanwhile (only ever to none, by a deletion): ownerless.
+  -- The owner became none meanwhile (a deletion), or the row is a deleted owner's: ownerless.
   if v_row.user_id is distinct from v_owner then v_gone := true; end if;
   if v_row.owner_deleted then v_gone := true; end if;
   v_now := public.socia_cost_counted(v_row.status, v_row.reserved_micro_usd, v_row.micro_usd, v_row.cost_unknown)
@@ -974,16 +1008,6 @@ set search_path = public, pg_temp
 as $$
 declare v_a integer; v_b integer; v_lim integer := least(greatest(coalesce(p_limit, 500), 1), 5000);
 begin
-  -- Placeholders (guard_note 'placeholder': a reservation made before the job it is for was known) never stand
-  -- for a cost: the exact row is recorded with the job. One still open after 30 minutes is released.
-  with ph as (
-    select id from public.cost_ledger where status in ('reserved', 'uncertain') and guard_note = 'placeholder'
-       and created_at < p_now - interval '30 minutes'
-     order by created_at limit v_lim for update skip locked
-  )
-  update public.cost_ledger l set status = 'released', micro_usd = 0, cost_unknown = false, settled_at = p_now,
-         units = l.units || '{"placeholder_released": true}'::jsonb
-    from ph where l.id = ph.id;
   with due as (
     select id from public.cost_ledger where status = 'reserved' and expires_at is not null and expires_at < p_now
      order by expires_at limit v_lim for update skip locked
@@ -1009,6 +1033,30 @@ begin
 end;
 $$;
 
+-- Placeholders (guard_note 'placeholder': a reservation made before the job it is for was known) never stand
+-- for a cost: the exact row is recorded with the job. One still open after 30 minutes is released. Its own
+-- call (lib/costLedger/sweep.ts), so each call changes the totals in at most one statement.
+create or replace function public.socia_cost_sweep_placeholders(p_now timestamptz default now(), p_limit integer default 500)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare v_n integer; v_lim integer := least(greatest(coalesce(p_limit, 500), 1), 5000);
+begin
+  with ph as (
+    select id from public.cost_ledger where status in ('reserved', 'uncertain') and guard_note = 'placeholder'
+       and created_at < p_now - interval '30 minutes'
+     order by created_at limit v_lim for update skip locked
+  )
+  update public.cost_ledger l set status = 'released', micro_usd = 0, cost_unknown = false, settled_at = p_now,
+         units = l.units || '{"placeholder_released": true}'::jsonb
+    from ph where l.id = ph.id;
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
 revoke all on function public.socia_cost_counted(text, bigint, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.socia_cost_period_start(text, timestamptz) from public, anon, authenticated;
 revoke all on function public.socia_cost_period_total(uuid, boolean, timestamptz) from public, anon, authenticated;
@@ -1018,6 +1066,7 @@ revoke all on function public.socia_cost_settle(uuid, bigint, jsonb, integer) fr
 revoke all on function public.socia_cost_release(uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.socia_cost_mark_uncertain(uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.socia_cost_release_key(text, jsonb) from public, anon, authenticated;
+revoke all on function public.socia_cost_sweep_placeholders(timestamptz, integer) from public, anon, authenticated;
 revoke all on function public.socia_cost_scope_name(text, uuid, text) from public, anon, authenticated;
 revoke all on function public.socia_cost_scope_strict(text, text) from public, anon, authenticated;
 revoke all on function public.socia_cost_bucket(text, timestamptz) from public, anon, authenticated;
@@ -1039,6 +1088,7 @@ grant execute on function public.socia_cost_settle(uuid, bigint, jsonb, integer)
 grant execute on function public.socia_cost_release(uuid, jsonb) to service_role;
 grant execute on function public.socia_cost_mark_uncertain(uuid, jsonb) to service_role;
 grant execute on function public.socia_cost_release_key(text, jsonb) to service_role;
+grant execute on function public.socia_cost_sweep_placeholders(timestamptz, integer) to service_role;
 grant execute on function public.socia_cost_scope_name(text, uuid, text) to service_role;
 grant execute on function public.socia_cost_scope_strict(text, text) to service_role;
 grant execute on function public.socia_cost_bucket(text, timestamptz) to service_role;

@@ -24,7 +24,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { transcriptionMicros } from "@/lib/aiSpend";
 import { CLIP_MODEL_FACTOR, CLIP_SOURCE_USD_PER_MINUTE } from "@/lib/credits/config";
 import { generationEntry, vizardEntry } from "./core";
-import { adjustCost, pendingReservations, releaseCost, settleCost, sweepLedger, type PendingRow } from "./store";
+import { adjustCost, pendingReservations, releaseCost, settleCost, sweepLedger, sweepPlaceholders, type PendingRow } from "./store";
 
 export const RECONCILE_AFTER_MS = 30 * 60_000;
 export const GIVE_UP_MS = 7 * 86_400_000;
@@ -74,7 +74,7 @@ export function jobIdOf(r: Pick<PendingRow, "ref_kind" | "ref_id" | "idempotency
   return m ? m[1] : null;
 }
 
-export type SweepResult = { toUncertain: number; settledUnknown: number; reconciled: { settled: number; released: number; left: number }; corrected: number; outOfTime: boolean } | null;
+export type SweepResult = { toUncertain: number; settledUnknown: number; placeholdersReleased?: number; reconciled: { settled: number; released: number; left: number }; corrected: number; outOfTime: boolean } | null;
 
 /** The sweep, then the reconciliation and corrections. Null when the ledger can't be reached. */
 export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null, budgetMs = SWEEP_BUDGET_MS): Promise<SweepResult> {
@@ -88,7 +88,9 @@ export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null
     // (The store tries a deadlocked call once more by itself, within the time it is given.)
     const swept = await sweepLedger({ timeoutMs: left() }, client);
     if (!swept) return null;
-    const out = { ...swept, reconciled: { settled: 0, released: 0, left: 0 }, corrected: 0, outOfTime: false };
+    // Placeholders, by their own call (one totals-changing statement per call; also tried once more on a deadlock).
+    const placeholders = late() ? 0 : (await sweepPlaceholders({ timeoutMs: left() }, client)) ?? 0;
+    const out = { ...swept, placeholdersReleased: placeholders, reconciled: { settled: 0, released: 0, left: 0 }, corrected: 0, outOfTime: false };
     if (late()) return { ...out, outOfTime: true };
     const rows = await bounded(pendingReservations({ olderThan: new Date(now - RECONCILE_AFTER_MS), limit: 100, providers: ["higgsfield", "vizard"] }, client), left(), [] as PendingRow[]);
     for (const r of rows) {

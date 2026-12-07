@@ -397,14 +397,26 @@ describe("review round 5", () => {
   });
 
   it("releases a placeholder by its key, and the sweep releases one left open after 30 minutes, never settling it (M1-a)", async () => {
-    const r = await guard({ user: A, micros: 750_000, key: "reserve:vizard:placeholder:p1", provider: "vizard" });
-    expect((await q<{ changed: boolean }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:p1')`))[0].changed).toBe(true);
-    expect((await row(r.entry_id!)).status).toBe("released");
+    const placeholder = async (key: string, at = "now()") => (await q<{ entry_id: string }>(`select * from public.socia_cost_guard_reserve($1, null, 'vizard', 'clipper', null, 'user', null, 750000, '{}'::jsonb, null, null, $2, null, '[]'::jsonb, 'shadow', 60, null, ${at}, null, null, 'placeholder')`, [A, key]))[0];
+    const r = await placeholder("reserve:vizard:placeholder:p1");
+    expect((await q<{ changed: boolean; refused: string | null }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:p1')`))[0]).toMatchObject({ changed: true, refused: null });
+    expect((await row(r.entry_id)).status).toBe("released");
     // A key that never committed: nothing happens.
     expect(await q(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:none')`)).toEqual([]);
-    const old = await q<{ entry_id: string }>(`select * from public.socia_cost_guard_reserve($1, null, 'vizard', 'clipper', null, 'user', null, 750000, '{}'::jsonb, null, null, 'reserve:vizard:placeholder:p2', null, '[]'::jsonb, 'shadow', 60, null, now() - interval '1 hour', null, null, 'placeholder')`, [A]);
+    // Only placeholders: a real reservation's key is refused and the row stays reserved, whatever its key looks like.
+    const real = await guard({ user: A, micros: 500, key: "reserve:vizard:clip_job:real-1", provider: "vizard" });
+    expect((await q<{ changed: boolean; refused: string | null }>(`select * from public.socia_cost_release_key('reserve:vizard:clip_job:real-1')`))[0]).toMatchObject({ changed: false, refused: "not_placeholder" });
+    const lookalike = await guard({ user: A, micros: 500, key: "reserve:vizard:placeholder:not-really", provider: "vizard" });
+    expect((await q<{ refused: string | null }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:not-really')`))[0].refused).toBe("not_placeholder");
+    expect((await row(real.entry_id!)).status).toBe("reserved");
+    expect((await row(lookalike.entry_id!)).status).toBe("reserved");
+    // The sweep's placeholder release is its own call; the main sweep never settles a placeholder.
+    const old = await placeholder("reserve:vizard:placeholder:p2", "now() - interval '1 hour'");
     await q(`select * from public.socia_cost_sweep(now(), 500, 60)`);
-    expect(await row(old[0].entry_id)).toMatchObject({ status: "released", cost_unknown: false });
+    expect((await row(old.entry_id)).status).not.toBe("settled");
+    const [n] = await q<{ n: number }>(`select public.socia_cost_sweep_placeholders(now(), 500) n`);
+    expect(n.n).toBeGreaterThanOrEqual(1);
+    expect(await row(old.entry_id)).toMatchObject({ status: "released", cost_unknown: false });
     await totalsMatchRows();
   });
 
@@ -427,6 +439,8 @@ describe("privileges", () => {
       expect((await refused(db, who, `select * from public.socia_cost_sweep()`)).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_attribute(gen_random_uuid(), $1, null, 'x')`, [A])).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_adjust(gen_random_uuid(), 1, null, 'adjust:x')`)).refused).toBe(true);
+      expect((await refused(db, who, `select * from public.socia_cost_release_key('reserve:vizard:placeholder:x')`)).refused).toBe(true);
+      expect((await refused(db, who, `select public.socia_cost_sweep_placeholders()`)).refused).toBe(true);
     }
     const [rls] = await rowsAs<{ on: boolean; pols: number }>(db, svc, `select c.relrowsecurity "on", (select count(*)::int from pg_policies where tablename = 'cost_ledger_totals') pols from pg_class c where c.oid = 'public.cost_ledger_totals'::regclass`);
     expect(rls).toEqual({ on: true, pols: 0 });
