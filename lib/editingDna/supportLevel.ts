@@ -110,7 +110,7 @@ function carriedWords(leaf: string, v: unknown): string {
   const o = (v ?? {}) as Record<string, unknown>;
   if (leaf === "captions.background") return o.kind === "none" ? "captions without a box" : "captions on a box";
   if (leaf === "captions.placement") return o.slot === "middle" ? "captions in the middle" : `captions at the ${String(o.slot)}`;
-  return o.mode === "none" ? "no key words highlighted" : typeof o.color === "string" ? "key words highlighted in the colour that was seen" : "key words highlighted";
+  return o.mode === "none" ? "no key words highlighted" : typeof o.color === "string" ? "key words highlighted in the highlight colour listed here" : "key words highlighted";
 }
 /** How a setting is named where what was seen is not used for it. */
 const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "key words" };

@@ -400,7 +400,7 @@ describe("a captions answer: saved where no word names an editor choice, partly 
   const PART_WORDS = (leaf: string, v: Record<string, unknown>): string =>
     leaf === "captions.background" ? (v.kind === "none" ? "captions without a box" : "captions on a box")
     : leaf === "captions.placement" ? (v.slot === "middle" ? "captions in the middle" : `captions at the ${String(v.slot)}`)
-    : v.mode === "none" ? "no key words highlighted" : v.color ? "key words highlighted in the colour that was seen" : "key words highlighted";
+    : v.mode === "none" ? "no key words highlighted" : v.color ? "key words highlighted in the highlight colour listed here" : "key words highlighted";
   const HELD_NAME: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "key words" };
   const ORDER = ["captions.background", "captions.placement", "captions.highlight"];
   const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

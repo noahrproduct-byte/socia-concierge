@@ -490,3 +490,19 @@ describe("faults found in round two, now fixed", () => {
     expect(pkg.decisions.find((d) => d.path === "captions.placement")?.winner.provenance.entryId).toBe(p.id);
   });
 });
+
+describe("saved settings that could not be read are unknown, not empty: nothing is carried", () => {
+  const answer = () => seenPref(NAMES_ALL);
+  it("the brand's stored style cannot be loaded: all three parts stand aside, and the cut is the brand's without the answer but for saying the style was not read", async () => {
+    const failing = { ...deps({ prefs: [answer()] }), loadBrandDetail: async () => { throw new Error("TEST refused"); } };
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } } as RetrieveInput, failing);
+    expect(d65(pkg)).toEqual([[NOT_CARRIED, 3]]);
+    for (const leaf of SEEN_IN_EDITOR_TERMS["captions.seen"].leaves) expect(pkg.decisions.some((d) => d.path === leaf), leaf).toBe(false);
+    const without = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } } as RetrieveInput, { ...deps({ prefs: [] }), loadBrandDetail: async () => { throw new Error("TEST refused"); } });
+    expect(whole(pkg)).toBe(whole(without));
+  });
+  it("the same answer with the style read and holding nothing about captions is carried (the control)", async () => {
+    const pkg = await ask([answer()]);
+    expect(d65(pkg)).toEqual([[CARRIED, 3]]);
+  });
+});

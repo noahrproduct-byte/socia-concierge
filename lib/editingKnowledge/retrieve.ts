@@ -192,6 +192,8 @@ export type RetrievalDeps = {
 };
 
 const NO_BRAND = "the request context names no brand (workspace and owner)";
+/** How the brand's stored style is named where a library could not be read. */
+const BRAND_STYLE = "The brand's existing style (brand_detail)";
 
 /**
  * A brand's stored style fields (brand_detail), by the brandWorkspace seam of lib/context.ts: a default brand's live
@@ -445,7 +447,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     () => load("Professional Editing Mastery (editing_techniques)", "techniques", deps.loadTechniques),
     () => load(REFERENCES_LIBRARY, "references", deps.loadReferences),
     () => load("Competitive patterns (edit_patterns)", "patterns", deps.loadPatterns, (rows) => rows.filter((p) => p.source !== "study").length),
-    () => load("The brand's existing style (brand_detail)", "brand", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
+    () => load(BRAND_STYLE, "brand", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
   ] as const;
   const loaded: unknown[][] = [];
   if (deps.sequential) for (const f of loaders) loaded.push(await f());
@@ -454,10 +456,12 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Each existing-style preference carries the workspace it was read from; one of another brand is dropped below like any other row.
   // The reader reads stored data of any shape field by field and does not throw (existingStyle.ts). Should it throw all
   // the same, retrieval goes on without the existing style and says so, as for a library that could not be read (D1).
+  let brandUnknown = unread.has(BRAND_STYLE);
   const read = ((): { preferences: ExistingPreference[]; dropped: ExistingDrop[] } => {
     if (!detail[0]) return { preferences: [], dropped: [] };
     try { return readExistingStyle(detail[0].detail, detail[0].workspaceId); } catch (e) {
-      const what = "The brand's existing style (brand_detail)";
+      brandUnknown = true;
+      const what = BRAND_STYLE;
       missing(`${what} could not be read (${(e as Error)?.message ?? "unknown error"}); nothing from it is in this package.`, what);
       tally({ inventory: "D1", stage: "load", library: "brand", what, reason: "the library could not be read", count: null });
       return { preferences: [], dropped: [] };
@@ -500,7 +504,11 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // too. Here it is given what a cut knows: whether the brand's saved video settings speak of captions
   // (existingStyle.ts savedOnCaptions), the places this project's settings speak to (the settings as they are used
   // below: parsed, without what they say was seen; settings the schema refuses are not used, so they hold nothing),
-  // and the brand's active preferences. Counted (D65).
+  // and the brand's active preferences. Where the brand's saved settings could not be read at all (the loader
+  // threw, or the reader did), they are unknown, not empty, and nothing is carried: they may speak of captions.
+  // Known limit: a cut's own loader is given what the cut already read (cut.ts), and the account's profile reader
+  // (lib/profile.ts) answers "nothing" both where nothing is saved and where its read failed. Such a cut is made
+  // without the brand's saved settings at all, as it was before this, and is not told apart here. Counted (D65).
   const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
   const projectUsed = ((): StyleSpec | null => {
     if (!input.projectOverrides || typeof input.projectOverrides !== "object") return null;
@@ -508,7 +516,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     return parsed.success ? withoutSeen(parsed.data).style : null;
   })();
   const carryCtx: CarryContext = {
-    savedCaptions: detail[0]?.workspaceId === brandId && savedOnCaptions(read),
+    savedCaptions: brandUnknown || (detail[0]?.workspaceId === brandId && savedOnCaptions(read)),
     project: new Set(leaves(projectUsed).keys()),
     preferences: active,
   };
