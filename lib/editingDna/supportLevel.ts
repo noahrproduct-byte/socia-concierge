@@ -113,7 +113,7 @@ function carriedWords(leaf: string, v: unknown): string {
   return o.mode === "none" ? "no key words highlighted" : typeof o.color === "string" ? "key words highlighted in the highlight colour listed here" : "key words highlighted";
 }
 /** How a setting is named where what was seen is not used for it. */
-const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "key words" };
+const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "how key words are highlighted" };
 
 /**
  * `value`: the whole style the path is part of, where it is known. `aside`: the settings a cut would not carry it
