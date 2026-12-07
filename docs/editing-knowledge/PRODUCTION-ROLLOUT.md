@@ -238,8 +238,8 @@ What it does to data:
 - Two limits on `reach`. The rollback drops only columns the baseline recorded as added, so on a database
   whose baseline was taken before the `reach` column existed, take a new baseline with the current pack
   before running the seed, or `reach` stays after a rollback. And after the seed has run, do not roll the
-  CODE back to a version from before `reach` while the knowledge switch is on for any account: that code
-  reads the 18 editor rules as ordinary techniques and sends them in the knowledge block. Roll the SQL
+  CODE back to a version from before `reach` and `detail` while the knowledge switch is on for any account: that code
+  reads the editor rules, the staged techniques and the combinations as ordinary techniques and sends them in the knowledge block. Roll the SQL
   back first, or turn the switch off first.
 - It drops whole tables only if this rollout created them. It refuses, stopping with a message and
   changing nothing, while any table it would drop holds a brand's data: any row in

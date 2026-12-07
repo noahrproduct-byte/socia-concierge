@@ -242,7 +242,8 @@ The seed's three are the judgements that, as ordinary entries, changed pinned ca
 send it. The deploy-then-SQL order guarantees that cannot happen only while no older build reads the same database
 after the seed SQL is run: a rolled-back deploy or an older preview pointed at production would send them, exactly as
 it would read an `editor_rule` as text. So: deploy, then run the seed SQL, and do not roll the code back below this
-branch afterwards without first deprecating the staged rows.
+branch afterwards without first deprecating the staged rows, the editor-rule rows and the combination rows: older code
+reads all three as ordinary techniques and would send them in a cut's knowledge block.
 
 ## Library 2 seed
 

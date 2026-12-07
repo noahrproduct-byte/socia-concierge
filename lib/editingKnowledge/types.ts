@@ -665,7 +665,7 @@ export type EditingContextPackage = {
   /**
    * While staged techniques are not released (./stagedFlag.ts), the ids of the staged techniques, and of the
    * combinations with a staged member, that would have been eligible for this request (passed the filters a text
-   * technique passes; a combination: every member would have been eligible, one selected). Ids only, in id order;
+   * technique passes; a combination: every member would have been eligible). Ids only, in id order;
    * present only when there is at least one. Nothing else of them is in the package.
    */
   staged?: string[];
