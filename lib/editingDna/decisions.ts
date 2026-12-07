@@ -211,14 +211,15 @@ async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: 
     let f: SeenFinding | undefined;
     let kind: Finding["kind"];
     if (key !== undefined) {
-      const seen = await brandSeenByKind(ctx, svc);
+      const seen = await brandSeenByKind(ctx, svc, undefined, { heard: "optional" });
       if (!seen.ok) return seen;
       const k = seen.data.kinds.find((x) => x.key === key);
       if (!k) return fail("not_found", DECISION_NOTES.noKind);
       f = k.findings.find((x) => x.path === path);
       kind = { key, whose: k.whose };
     } else {
-      const seen = await brandSeenFindings(ctx, svc);
+      // An answer to a look's finding does not need what was heard; an answer to a heard finding does.
+      const seen = await brandSeenFindings(ctx, svc, undefined, told ? {} : { heard: "optional" });
       if (!seen.ok) return seen;
       f = seen.data.findings.find((x) => x.path === path);
     }

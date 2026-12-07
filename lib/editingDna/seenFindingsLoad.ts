@@ -35,28 +35,38 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
  * `svc`: the service-role client, for the store of what was seen, which no browser session can read. `rows`: the
  * brand's video rows where the caller has read them already. The rows are read once, here or by the caller.
  */
-export async function brandSeenFindings(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenFindings>> {
+/**
+ * Whether what was heard must be read for the answer to stand. "optional": a failed read of the transcripts and
+ * readings is logged and the findings from what a look saw are given without the heard ones (the page; an answer to a
+ * look's finding). Required (the default): the read's failure is the answer (an answer to a heard finding, which
+ * cannot be worked out without them).
+ */
+export type HeardOpts = { heard?: "optional" };
+
+export async function brandSeenFindings(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[], opts: HeardOpts = {}): Promise<StoreResult<SeenFindings>> {
   const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
   if (!all.ok) return all;
   const [text, visual, told] = await Promise.all([brandTextPatterns(ctx, svc, all.data), brandVisualPatterns(ctx, svc, all.data), brandToldPatterns(ctx, svc, all.data)]);
   if (!text.ok) return text;
   if (!visual.ok) return visual;
-  if (!told.ok) return told;
-  return { ok: true, data: seenFindingsFrom(text.data, visual.data, told.data) };
+  if (!told.ok && opts.heard !== "optional") return told;
+  if (!told.ok) console.error("[editing-dna] what was heard not loaded:", told.error);
+  return { ok: true, data: seenFindingsFrom(text.data, visual.data, told.ok ? told.data : undefined) };
 }
 
 /**
  * The brand's findings and each of its own kinds of video's (./seenKindFindings.ts seenByKind), from one reading of
  * what was seen: the same reads brandSeenFindings makes, and no more. `all` is exactly brandSeenFindings's.
  */
-export async function brandSeenByKind(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenByKind>> {
+export async function brandSeenByKind(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[], opts: HeardOpts = {}): Promise<StoreResult<SeenByKind>> {
   const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
   if (!all.ok) return all;
   const [text, visual, told] = await Promise.all([brandTypography(ctx, svc, all.data), brandVisualSeen(ctx, svc, all.data), brandToldPatterns(ctx, svc, all.data)]);
   if (!text.ok) return text;
   if (!visual.ok) return visual;
-  if (!told.ok) return told;
-  return { ok: true, data: seenByKind(all.data, text.data, visual.data, told.data) };
+  if (!told.ok && opts.heard !== "optional") return told;
+  if (!told.ok) console.error("[editing-dna] what was heard not loaded:", told.error);
+  return { ok: true, data: seenByKind(all.data, text.data, visual.data, told.ok ? told.data : undefined) };
 }
 
 /**
@@ -67,7 +77,8 @@ export async function brandSeenByKind(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]
  */
 export async function seenFor(ctx: BrandCtx, rows?: DnaVideo[]): Promise<SeenByKind | null> {
   try {
-    const seen = await brandSeenByKind(ctx, ctx.client as Svc, rows);
+    // A failed read of what was heard leaves what was seen on the page (it is logged); the heard section is then absent.
+    const seen = await brandSeenByKind(ctx, ctx.client as Svc, rows, { heard: "optional" });
     if (seen.ok) return seen.data;
     console.error("[editing-dna] what was seen not loaded:", seen.error);
   } catch (e) {

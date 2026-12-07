@@ -3129,7 +3129,7 @@ still frames).
 **Level.** The editor has no operation for any of it (capability `as_told`), so every finding and every answer, for
 every holder, is "Learned and saved, but not yet supported by the editor", and nothing says the editor uses it. What
 a preference says at the four places, wanted or rejected, is taken out before a cut's knowledge is put together
-(`conflicts.ts` `withoutSeen`, counted as inventory D64), so a cut's package and block are the same, byte for byte,
+(`conflicts.ts` `withoutSeen`, counted as inventory D64), so a cut's block, decisions, constraints and personalised cut are the same, byte for byte (the package's count of what was left out, D64, is the one thing that differs),
 as without it (`seenLeaves.test.ts`).
 
 **Not built**: counting by kind of video; choosing some parts; any use on a cut; showing a customer their own

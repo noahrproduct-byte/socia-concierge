@@ -94,6 +94,9 @@ import { SEEN_CONFIDENCE, SEEN_WHY, choose, valueAt, wholeConfidence, type SeenP
 import { OWN_ORIGINS, type DnaVideo } from "./types";
 import { TOLD_ASK_WORDS, TOLD_END_WORDS, TOLD_NAMES, TOLD_NOTHING_KEPT_WORDS, TOLD_ROLE_WORDS, TOLD_SUBJECT_WORDS, TOLD_THIRD_WORDS } from "./words";
 
+/** The most words a minute the style schema holds for speech (lib/editingKnowledge/style.ts heardAsCounted.wordsPerMin). */
+const WORDS_PER_MIN_MAX = 600;
+
 export const TOLD_RULE = {
   /** The opening, in seconds from the start: words said in it, text on screen in it, the first frame looked at in it. */
   openingSec: 3,
@@ -263,6 +266,8 @@ type Part = {
   kind: "number" | "word" | "sighting";
   value: (v: Heard) => string | number | null;
   scale?: NearScale;
+  /** The highest value the schema holds for a part with no fixed scale: the stated range ends there. No video's value is above it (see the part's `value`), so no video's agreement changes. */
+  cap?: number;
   /** A number's range in words: "between 140 and 180 words a minute". */
   rangeWords?: (r: { min: number; max: number }) => string;
   /** A word as said. */
@@ -281,7 +286,8 @@ const pct = (share: number): string => `${Math.round(share * 100)}%`;
 export const TOLD_PARTS: readonly Part[] = [
   // Counted from the transcript.
   { of: "heard", key: "share", label: "the share of the video with words said", kind: "number", scale: { near: TOLD_RULE.near.share, min: 0, max: 1 }, value: said((v) => nonNegative(v.facts.share)), rangeWords: (r) => `between ${pct(r.min)} and ${pct(r.max)} of its length` },
-  { of: "heard", key: "wordsPerMin", label: "the pace of speech", kind: "number", value: said((v) => nonNegative(v.facts.wordsPerMin)), rangeWords: (r) => `between ${r.min} and ${r.max} words a minute` },
+  // A rate past what the schema holds (600 words a minute: short word timings can push a spoken-time rate that high) is not speech as said: that video has no value for this part, so one such video cannot drop the whole finding.
+  { of: "heard", key: "wordsPerMin", label: "the pace of speech", kind: "number", cap: WORDS_PER_MIN_MAX, value: said((v) => { const w = nonNegative(v.facts.wordsPerMin); return w != null && w <= WORDS_PER_MIN_MAX ? w : null; }), rangeWords: (r) => `between ${Math.round(r.min)} and ${Math.round(r.max)} words a minute` },
   { of: "heard", key: "startsSec", label: "the time of the first word", kind: "number", scale: { near: TOLD_RULE.near.startsSec, min: 0, max: 3600 }, value: said((v) => nonNegative(v.facts.firstWordSec)), rangeWords: (r) => `between ${r.min} and ${r.max} seconds from the start` },
   { of: "heard", key: "pausesPerMin", label: "the number of pauses", kind: "number", scale: { near: TOLD_RULE.near.pausesPerMin, min: 0, max: 600 }, value: said((v) => nonNegative(v.facts.pausesPerMin)), rangeWords: (r) => `between ${r.min} and ${r.max} a minute` },
   // The opening.
@@ -428,7 +434,8 @@ function countPart(part: Part, videos: Heard[], notes: string[]): { pattern: Tol
   if (part.kind === "number") {
     const had: HadNumber[] = videos.flatMap((v) => { const n = part.value(v); return typeof n === "number" ? [{ id: v.id, publishedAt: v.publishedAt, n }] : []; });
     if (had.length < PATTERN_RULE.minVideos) { notes.push(TOLD_NOTES.tooFew(part.of, part.label, had.length, videos.length)); return null; }
-    const c = countNear(had, part.scale);
+    const counted = countNear(had, part.scale);
+    const c = part.cap != null && counted.range.max > part.cap ? { ...counted, range: { ...counted.range, max: part.cap } } : counted;
     const ok = c.usual && c.range.min <= c.range.max;
     const says = ok
       ? `${what} is ${part.rangeWords!(c.range)}, in ${c.agreeing.length} of ${had.length} videos, counted from the transcript.`
@@ -498,7 +505,7 @@ function toldFrom(read: Read): ToldPatterns {
     });
     const path = TOLD_PATH[of];
     const value = valueAt(path, innerOf(of, parts.filter((p) => p.kept)));
-    // Not reachable from what is counted here (every value is from the schema's own lists); if it were, nothing is kept and each part says so.
+    // Every counted part is held inside the schema's own lists and ranges, so this should not happen; if a value were refused all the same, nothing is kept and each part says so.
     if (!value) parts = parts.map((p) => ({ ...p, kept: false, why: p.kept ? TOLD_WHY.refused : p.why }));
     const [count, together] = value ? [chosen.whole.told.length, chosen.whole.agree.length] : [0, 0];
     const keptParts = parts.filter((p) => p.kept);

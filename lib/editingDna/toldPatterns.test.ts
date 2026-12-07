@@ -2,7 +2,7 @@
 // model is called and nothing is read. Every row, transcript, reading and look here is made up ("TEST").
 
 import { describe, expect, it } from "vitest";
-import { TOLD_LEAVES, styleSpec } from "@/lib/editingKnowledge/style";
+import { TOLD_LEAVES, heardAsCounted, styleSpec } from "@/lib/editingKnowledge/style";
 import { speechFacts } from "@/lib/videoObservations/speech";
 import { storyFrom, type StoryAnswer } from "@/lib/videoObservations/story";
 import { TRANSCRIPT_VERSION, type HeardWord, type Transcript } from "@/lib/videoObservations/transcript";
@@ -272,6 +272,16 @@ describe("the whole of a finding", () => {
       expect(styleSpec.safeParse(f.value).success, f.path).toBe(true);
       expect(f.rule).toBe(TOLD_CONFIDENCE[f.confidence]);
     }
+  });
+});
+
+describe("review: a rate past what the schema holds", () => {
+  it("the cap is the schema's own; no value above it is counted, and a stated range ends at it", () => {
+    // The schema refuses a pace of speech above 600 words a minute.
+    expect(heardAsCounted.safeParse({ wordsPerMin: { min: 500, max: 600 } }).success).toBe(true);
+    expect(heardAsCounted.safeParse({ wordsPerMin: { min: 500, max: 600.01 } }).success).toBe(false);
+    const part = TOLD_PARTS.find((x) => x.key === "wordsPerMin")!;
+    expect(part.cap).toBe(600);
   });
 });
 
