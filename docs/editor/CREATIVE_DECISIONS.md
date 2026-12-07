@@ -574,3 +574,47 @@ to inherit the video's selected font where appropriate". That was already built:
 every new cut gets takes the video's font, case and text edge (`lib/studioClips/endCardLook.ts`). The capability
 map still described the card as it was before; it is corrected in the same change as this section
 (`lib/editingKnowledge/capabilities.ts`, `end_card_style`). Nothing further was built for it.
+
+## 17. The decision record
+
+Roadmap item 6a. The one description of the record; the code is `lib/creativeDecision/types.ts` (the type and its
+schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut carries it as `Edl.decision`
+(`lib/studioClips/types.ts`), inside the cut's JSON in `studio_builds.edl`, so it needs no column and no SQL.
+
+**What it holds** (`CutDecision`, version 1):
+
+| Field | What it says |
+|---|---|
+| `version` | 1. A record of any other version reads as nothing |
+| `madeBy` | `separate_readers`: made by today's code, where no one step decides, so the record is partial and says where. `decision_step`: made by the one decision step of section 8, Phase 6 |
+| `inputs` | For each of instruction (the person's words and chosen settings), guidance (SOCIA's), footage, brand, the three libraries, objective, platform and capabilities: present with a count, absent (count 0), not read, or unknown. A count is never given for an input that was not read, so not read is never shown as zero. The unit is items of the editing context package, parts of the brief, or clips |
+| `classification` | The classification that governs the cut (`edit_style`, `house_genre` or `content_format`), its value and its reader (`pick_style`, `model_genre`, `decision_step`, `person`); for `pick_style`, what it rested on (asked, footage, niche, default) |
+| `otherClassifications` | What any other reader said of the same cut. Today the model's genre beside `pickStyle`'s style (R5) |
+| `direction` | A creative direction as ids (`lib/studioClips/editDirection.ts`) and who chose it; null where none was recorded |
+| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say); what the editor did with it (`applied` with the field, before and after; `guidance`, read by the model only; `unsupported`; `not_applied`; `elsewhere`, as the length held where the cut is shaped; `omitted` from the knowledge block by its size; `not_recorded`); and SOCIA's own notes on it |
+| `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
+| `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place |
+
+**What is never stored.** No words: not the person's instruction or chosen settings, not SOCIA's fuller version or its
+guidance, not a transcript, the footage description, a reference's breakdown or the objective. Each input is counted,
+never quoted. A cut's key words are said in its footage, so the record holds how many there are (`{ keyWords: n }`),
+and the words stay in the cut's `emphasis`. The decision's `why` sentence of `conflicts.ts` is not kept: it is built
+from the other fields and from entry names, and what it adds (why each loser lost) is kept as `lost`. What it does
+hold: style values of the shared schema and the editor's own field values, the libraries' provenance (entry ids,
+versions, SOCIA's words for the origin) and SOCIA's fixed sentences for the rules and the skips. `record.test.ts`
+builds records from inputs that carry marker strings in every one of those places and checks no marker is in them.
+
+**Versioning.** `readDecision(raw)` returns the record, or null for a cut with none (every cut made before it was
+written), a malformed one or one of another version. It never throws, and a cut without the field reads exactly as
+before. A change that a reader of version 1 would misread is version 2, with its own reader.
+
+**Who writes it and who reads it.** Nothing writes it yet. Writing it on the two places a cut is saved
+(`buildFromBrief` and `buildOpportunity` in `lib/studioClips/server.ts`) would change what those functions save, which
+`lib/studioClips/cutKnowledge.wiring.test.ts` pins byte for byte, with editing knowledge off and between cuts that
+must save the same cut. That wiring is the decision step's (roadmap 6b to 6e), which also carries the record through
+a person's save (`saveBuildEdl` keeps only the fields it lists, so a record not carried there is dropped on the first
+edit; it is the server's, like `voiceAuto`, and is never taken from the browser). `decisionRecordFrom` builds the
+record today's code can give from the package, what `personalizeEdl` did and which reader classified. The record is
+data about the cut: no screen shows it and no step reads it yet. The learning work (roadmap 7a) joins it to post
+results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills `cost`. Both import
+`lib/creativeDecision/types.ts`, whose imports reach no server code (`lib/creativeDecision/boundary.test.ts`).
