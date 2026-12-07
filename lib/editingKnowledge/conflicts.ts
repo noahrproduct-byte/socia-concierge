@@ -28,6 +28,7 @@
 // wins and the constraint says why.
 
 import { CAPABILITIES, isCapabilityId } from "./capabilities";
+import { hasKindScope } from "./kindScope";
 import { SEEN_LEAVES, STYLE_CAPABILITY, type StyleSpec } from "./style";
 import { CONFLICT_PRIORITY, type ConflictRank, type Constraint, type Provenance, type StyleDecision } from "./types";
 
@@ -177,8 +178,11 @@ export function seenInEditorTerms(style: StyleSpec | null | undefined): Record<s
   return out;
 }
 
-/** A preference as the carry rule reads it. */
-export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string; projectId?: string | null };
+/**
+ * A preference as the carry rule reads it. `formats`: its scope by content format or kind of video (types.ts); absent
+ * is read as brand-wide.
+ */
+export type CarrySource = { id: string; kind: string; confidence: string; value: StyleSpec | null; updatedAt: string; projectId?: string | null; formats?: readonly string[] | null };
 /** What decides, beyond the preference itself, whether a part of what was seen is carried into the editor's settings. */
 export type CarryContext = {
   /** The brand's saved video settings say something about captions, or may: a caption setting, or any note on the style sheet (existingStyle.ts savedOnCaptions). */
@@ -203,7 +207,12 @@ const newerThan = (a: CarrySource, b: CarrySource) => {
   const [x, y] = Number.isFinite(ta) && Number.isFinite(tb) ? [ta, tb] : [a.updatedAt, b.updatedAt];
   return x > y || (x === y && a.id > b.id);
 };
-const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "confirmed";
+/**
+ * Stated and confirmed, and not for one kind of video only (kindScope.ts): a kind-scoped answer about what was seen
+ * is never carried in this slice. (That it never stops a brand-wide carry, as another preference or as a newer
+ * answer, is the `others` filter in carriedFrom.)
+ */
+const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "confirmed" && !hasKindScope(p.formats);
 
 /**
  * The parts of what one preference says was seen that a cut carries into the editor's own settings, and why each
@@ -217,7 +226,9 @@ const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "c
  *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
  *     slot or highlight would override or switch off what was saved. So where there is one, or a note on the style sheet (free words that may be about captions), they stand whole;
  *   - not into a place where the preference itself, this project's settings, or any other active preference of the
- *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something. One
+ *     brand (its own, one SOCIA noticed, a rejection, for any content format or platform) says something. One for
+ *     one of the brand's own kinds of video only (kindScope.ts) does not count: no cut that names no kind reads it,
+ *     and on its kind's cut it is weighed against the carried part by rank (at the same rank it comes first). One
  *     project's preference counts only on a cut for that project: no other cut reads it, so on any other cut there
  *     is nothing of it to compete with;
  *   - where two confirmed answers about what was seen name the same setting, only the one changed last is carried.
@@ -228,7 +239,11 @@ export function carriedFrom(p: CarrySource, ctx: CarryContext): { carried: Recor
   const aside: Record<string, StoodAside> = {};
   if (!carries(p)) return { carried, aside };
   const own = leaves(withoutSeen(p.value).style);
-  const others = ctx.preferences.filter((x) => x.id !== p.id && (x.projectId == null || x.projectId === (ctx.projectId ?? null)));
+  // A preference for one kind of video only is not in the way, as another preference or as a newer answer: it is
+  // used only on a cut that names its kind, where it is weighed against this brand-wide part by rank (at the same
+  // rank it comes first), and a cut that names no kind must be exactly what it would be without it (retrieve.ts,
+  // inventory D66). Without this, a newer kind-scoped captions answer would stop the brand-wide carry on every cut.
+  const others = ctx.preferences.filter((x) => x.id !== p.id && (x.projectId == null || x.projectId === (ctx.projectId ?? null)) && !hasKindScope(x.formats));
   for (const [leaf, value] of Object.entries(seenInEditorTerms(p.value))) {
     if (ctx.savedCaptions) aside[leaf] = "saved_style";
     else if (own.has(leaf)) aside[leaf] = "itself";

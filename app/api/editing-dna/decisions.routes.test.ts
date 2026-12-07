@@ -126,6 +126,24 @@ describe("deciding about a pattern or adding a preference", () => {
     expect(addPreference.mock.calls).toEqual([[STORE, { category: "captions", name: "TEST captions at the top", value }]]);
   });
 
+  it("some of the parts of what was seen: the request names them and nothing else; a no, a value, a count or a kind cannot ride along", async () => {
+    const yes = await decide.POST(req("POST", { confirm: "captions.seen", parts: ["weight", "font.category", "graphics.logo_or_watermark", "palette.main"] }));
+    expect(yes.status).toBe(200);
+    expect(decidePattern.mock.calls).toEqual([[STORE, "captions.seen", "confirm", expect.any(Date), STORE.client, { parts: ["weight", "font.category", "graphics.logo_or_watermark", "palette.main"] }]]);
+    decidePattern.mockClear();
+    for (const body of [
+      { reject: "captions.seen", parts: ["weight"] }, { confirm: "captions.seen", parts: [] }, { confirm: "captions.seen", parts: "weight" }, { confirm: "captions.seen", parts: [5] },
+      { confirm: "captions.seen", parts: ["weight; drop"] }, { confirm: "captions.seen", parts: ["x".repeat(61)] }, { confirm: "captions.seen", parts: Array.from({ length: 41 }, (_, i) => `p${"a".repeat(i % 5)}`) },
+      { confirm: "captions.seen", parts: ["weight"], value: { captions: { seen: { weight: "bold" } } } }, { confirm: "captions.seen", parts: ["weight"], count: 9 },
+      { confirm: "captions.seen", parts: ["weight"], kind: "TEST recipes" }, { confirm: "captions.seen", parts: ["weight"], replacing: ID },
+    ]) {
+      const bad = await decide.POST(req("POST", body));
+      expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
+      expect((await bad.json()).error).toMatch(/^Send one decision: /);
+    }
+    untouched();
+  });
+
   it("a range of the customer's own is asked for by what it is about and two numbers; the request carries no style value, name or kind", async () => {
     // The body is the one the screen builds (lib/editingDna/rangeWords.ts), so the screen and the route cannot name it differently.
     const res = await decide.POST(req("POST", addRangeBody("pacing.durationSec", 15, 25)));

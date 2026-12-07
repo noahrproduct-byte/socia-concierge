@@ -42,6 +42,13 @@ export type PatternAnswer = {
   standing: "stated" | "rejected";
   /** The answer is about the value the pattern has now. False: it was given when the pattern's value was different. */
   matches: boolean;
+  /**
+   * For a finding from what a look saw: the parts a "that is my style" holds, as the finding's property keys in the
+   * finding's order, where it matches and holds only some of the parts the finding keeps (./seenFindings.ts
+   * seenChoice). Absent for an answer to all of them, for a "no" (always to the whole finding) and for every other
+   * finding.
+   */
+  parts?: string[];
 };
 
 type Row = Pick<Preference, "id" | "kind" | "status" | "value" | "formats" | "platforms" | "projectId" | "updatedAt" | "source">;
@@ -73,12 +80,17 @@ export function answerFor<T extends Row>(path: string, preferences: T[]): T | nu
  * The customer's answer to this pattern as it stands now, for the view. Where a brand holds both a stated and a
  * rejected answer for the pattern's present value (two answers that arrived together), the rejection is the one
  * shown: it is the one a cut obeys (lib/editingKnowledge/conflicts.ts).
+ *
+ * `stillGives`: where a "that is my style" can hold some of a finding's parts (a finding from what a look saw), whether
+ * a stated answer's value is still what its parts give, chosen again from the finding as it stands
+ * (./seenFindings.ts seenStillGives). Without it, and for a "no" always, an answer matches only the whole value.
  */
-export function answerTo(pattern: { path: string; value: StyleSpec | null }, preferences: Row[]): PatternAnswer | null {
+export function answerTo(pattern: { path: string; value: StyleSpec | null }, preferences: Row[], stillGives?: (value: StyleSpec) => boolean): PatternAnswer | null {
   const mine = answersAt(pattern.path, preferences);
   if (!mine.length) return null;
   const view = (p: Row, matches: boolean): PatternAnswer => ({ preferenceId: p.id, standing: p.kind === "rejected" ? "rejected" : "stated", matches });
-  const matching = pattern.value ? mine.filter((p) => same(p.value, pattern.value)) : [];
+  const about = (p: Row) => (stillGives && p.kind !== "rejected" ? stillGives(p.value) : same(p.value, pattern.value));
+  const matching = pattern.value ? mine.filter(about) : [];
   if (!matching.length) return view(newest(mine), false);
   const rejected = matching.filter((p) => p.kind === "rejected");
   return view(newest(rejected.length ? rejected : matching), true);

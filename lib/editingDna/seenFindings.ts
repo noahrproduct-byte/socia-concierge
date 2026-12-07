@@ -63,8 +63,12 @@
 //   - `count` and `together` are that M and N for the kept parts. `count` is
 //     what an answer keeps as how many videos stood behind it, as a measured
 //     pattern's M is.
-// The answer is all the kept parts or none: there is no form yet for keeping
-// some and changing others (workstream C, item C4).
+// Which parts are the customer's style (seenChoice, below): an answer of "that
+// is my style" can hold all the kept parts or some of them. Some of them are
+// counted by the same rule as the whole (M, N, stands), so a set of parts that
+// too few videos have together is refused, and a colour that belongs to
+// something is refused without that thing. All the kept parts give exactly the
+// finding's own value, count and line. A "no" is always to the whole finding.
 //
 // What a confirmed finding does on a cut: for eight of the nine, nothing. The
 // editor has no operation that takes a description in a look's words
@@ -78,11 +82,12 @@
 // cut's knowledge is put together (conflicts.ts SEEN_IN_EDITOR_TERMS,
 // carriedFrom); the rest of the captions as seen reaches no cut either.
 
+import { leaves, same } from "@/lib/editingKnowledge/conflicts";
 import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";
 import { ROLE_WORDS, TEXT_PROPERTIES, valueWords, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, KIND_WORDS, SEEN, TECHNIQUES_PROPERTIES, visualValueWords, type VisualPattern, type VisualPatterns } from "./visualPatterns";
-import { SEEN_NOTHING_KEPT } from "./words";
+import { SEEN_CHOICE, SEEN_NOTHING_KEPT } from "./words";
 
 export type SeenOf = (typeof SEEN_LEAVES)[string]["of"];
 /** The place each thing is kept at ("caption" → "captions.seen"). */
@@ -131,6 +136,8 @@ export type SeenPart = {
   kept: boolean;
   /** For a part with a usual value that is not kept: why, in a sentence. Null for a kept part and for one with no usual value. */
   why: string | null;
+  /** For a colour that belongs to something (an outline's, a background's, a highlight's): the property it belongs to ("outline"). It can be in an answer only with that one. Null for every other part. */
+  owner: string | null;
 };
 
 export type SeenFinding = {
@@ -186,7 +193,7 @@ type Counted = Pick<TextPattern | VisualPattern, "property" | "usual" | "value" 
 const isClose = (p: Counted): boolean => p.usual && p.value != null && /^#[0-9a-fA-F]{6}$/.test(p.value) && (p.counts.find((c) => c.value.toLowerCase() === p.value!.toLowerCase())?.videos ?? p.seen) < p.seen;
 const part = (p: Counted, label: string, words: string | null, kept: boolean, why: string | null = null): SeenPart => ({
   property: p.property, label, usual: p.usual, value: p.value, words: words != null && isClose(p) ? `close to ${words}` : words, close: isClose(p), seen: p.seen, of: p.of, confidence: p.confidence, says: p.says,
-  agreeing: p.agreeing, differing: p.differing, recent: p.recent, kept, why: kept ? null : why,
+  agreeing: p.agreeing, differing: p.differing, recent: p.recent, kept, why: kept ? null : why, owner: Object.hasOwn(NEEDS, p.property) ? NEEDS[p.property].parent : null,
 });
 
 /** Why a part with a usual value is not in the answer, as the row says it. */
@@ -245,23 +252,46 @@ function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, strin
 
 type Built = { parts: SeenPart[]; inner: Record<string, unknown>; told: number; together: number };
 
+/** The graphics: each is a property of its own ("graphics.logo_or_watermark"), kept in the value as one list. */
+const SIGHTINGS: ReadonlySet<string> = new Set(TECHNIQUES_PROPERTIES.filter((p) => (p as { sighting?: boolean }).sighting).map((p) => p.key));
+/**
+ * The value of some parts as the schema's place holds it, in the parts' own order: a typeface's kind, width and name
+ * inside `font`, each graphic seen in `graphics`, the main colour as `mainColor`, every other part under its own key.
+ * One builder for the finding's kept parts and for any parts the customer keeps of them (seenChoice), so the two
+ * cannot be put together differently.
+ */
+function innerOf(parts: readonly Pick<SeenPart, "property" | "value">[]): Record<string, unknown> {
+  const inner: Record<string, unknown> = {};
+  const font: Record<string, string> = {};
+  const graphics: string[] = [];
+  for (const { property, value } of parts) {
+    if (value == null) continue;
+    if (property.startsWith("font.")) font[property.slice(5)] = value;
+    else if (SIGHTINGS.has(property)) graphics.push(property.slice("graphics.".length));
+    else if (property === "palette.main") inner.mainColor = value;
+    else inner[property] = value;
+  }
+  if (Object.keys(font).length) inner.font = font;
+  if (graphics.length) inner.graphics = graphics;
+  return inner;
+}
+/** The value at a place, checked by the schema: null where it is empty or the schema would refuse it. */
+function valueAt(path: string, inner: Record<string, unknown>): StyleSpec | null {
+  if (!Object.keys(inner).length) return null;
+  const [section, leaf] = path.split(".");
+  const parsed = styleSpec.safeParse({ [section]: { [leaf]: inner } });
+  return parsed.success ? parsed.data : null;
+}
+
 /** One kind of text: its parts, and the value of the kept ones as the schema's place holds it. */
 function textFinding(of: SeenOf, patterns: TextPattern[]): Built {
   const found = TEXT_PROPERTIES.flatMap((prop) => { const p = patterns.find((x) => x.property === prop.key); return p ? [{ prop, p }] : []; });
   const chosen = choose(found.filter(({ p }) => p.usual && p.value != null).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing, told: [...p.agreeing, ...p.differing] })));
-  const parts: SeenPart[] = [];
-  const inner: Record<string, unknown> = {};
-  const font: Record<string, string> = {};
-  for (const { prop, p } of found) {
+  const parts: SeenPart[] = found.map(({ prop, p }) => {
     const has = p.usual && p.value != null;
-    const kept = chosen.kept.has(prop.key);
-    parts.push(part(p, prop.what, has ? valueWords(p.value!, prop) : null, kept, chosen.why.get(prop.key) ?? null));
-    if (!kept) continue;
-    if (prop.key.startsWith("font.")) font[prop.key.slice(5)] = p.value!;
-    else inner[prop.key] = p.value!;
-  }
-  if (Object.keys(font).length) inner.font = font;
-  return { parts, inner, told: chosen.whole.told.length, together: chosen.whole.agree.length };
+    return part(p, prop.what, has ? valueWords(p.value!, prop) : null, chosen.kept.has(prop.key), chosen.why.get(prop.key) ?? null);
+  });
+  return { parts, inner: innerOf(parts.filter((p) => p.kept)), told: chosen.whole.told.length, together: chosen.whole.agree.length };
 }
 
 /** One of the three things a look says of the picture. */
@@ -270,19 +300,8 @@ function visualFinding(kind: "composition" | "techniques" | "color", patterns: V
   const found = props.flatMap((prop) => { const p = patterns.find((x) => x.property === prop.key); return p ? [{ prop, p }] : []; });
   // A graphic's usual value is "seen" or nothing (./visualPatterns.ts): it can be kept only where it was seen.
   const chosen = choose(found.filter(({ prop, p }) => p.usual && p.value != null && (!prop.sighting || p.value === SEEN)).map(({ prop, p }) => ({ key: prop.key, value: p.value!, agreeing: p.agreeing, told: [...p.agreeing, ...p.differing] })));
-  const parts: SeenPart[] = [];
-  const inner: Record<string, unknown> = {};
-  const graphics: string[] = [];
-  for (const { prop, p } of found) {
-    const kept = chosen.kept.has(prop.key);
-    parts.push(part(p, prop.what, p.usual && p.value != null ? visualValueWords(p.value, prop) : null, kept, chosen.why.get(prop.key) ?? null));
-    if (!kept) continue;
-    if (prop.sighting) graphics.push(prop.key.slice("graphics.".length));
-    else if (prop.key === "palette.main") inner.mainColor = p.value!;
-    else inner[prop.key] = p.value!;
-  }
-  if (graphics.length) inner.graphics = graphics;
-  return { parts, inner, told: chosen.whole.told.length, together: chosen.whole.agree.length };
+  const parts: SeenPart[] = found.map(({ prop, p }) => part(p, prop.what, p.usual && p.value != null ? visualValueWords(p.value, prop) : null, chosen.kept.has(prop.key), chosen.why.get(prop.key) ?? null));
+  return { parts, inner: innerOf(parts.filter((p) => p.kept)), told: chosen.whole.told.length, together: chosen.whole.agree.length };
 }
 
 /** "the weight is bold (5 of 6 videos)"; a graphic: "a logo or watermark was seen (3 of 4 videos)". */
@@ -307,10 +326,8 @@ export function seenSays(name: string, kept: SeenPart[], whole?: { together: num
 function finding(of: SeenOf, built: Built): SeenFinding | null {
   if (!built.parts.length) return null;
   const path = SEEN_PATH[of];
-  const [section, leaf] = path.split(".");
   // The schema has the last word: a value it would refuse is no value, and then nothing can be answered.
-  const parsed = Object.keys(built.inner).length ? styleSpec.safeParse({ [section]: { [leaf]: built.inner } }) : null;
-  const value = parsed?.success ? parsed.data : null;
+  const value = valueAt(path, built.inner);
   // Not reachable from what the counting gives (every value is from the look's own lists, which the schema's places
   // are made of); if it ever were, each part that would have been kept says that it was refused.
   const parts = value ? built.parts : built.parts.map((p) => ({ ...p, kept: false, why: p.kept ? SEEN_WHY.refused : p.why }));
@@ -343,6 +360,76 @@ export function seenFindingsFrom(text: TextPatterns, visual: VisualPatterns): Se
   // Each module's notes are its own words; one said by both is said once.
   const notes = Array.from(new Set([...text.notes, ...visual.notes]));
   return { looked: { text: text.looked, visual: visual.looked }, findings, notes };
+}
+
+// --- Which parts are the customer's style ---------------------------------------------------------------------------
+
+/** Some of a finding's kept parts, as an answer would keep them: the same fields a finding has for its whole. */
+export type SeenChosen = { value: StyleSpec; parts: SeenPart[]; count: number; together: number; confidence: PatternConfidence; rule: string; says: string };
+export type SeenChoice = ({ ok: true } & SeenChosen) | { ok: false; error: string };
+
+/**
+ * The parts the customer says are their style, of the finding as it stands. Pure.
+ *   - at least one, each once, and each a part the finding keeps now (one it no longer keeps, or never had, means what
+ *     was shown has changed: SEEN_CHOICE.moved);
+ *   - a colour that belongs to something only together with that thing, with a value that has a colour;
+ *   - the set is counted as the whole is (M the videos that tell every chosen part, N those that agree on all of them)
+ *     and must stand by the same rule. A set of fewer parts can fail where the whole stands (fewer videos told, but
+ *     a smaller share agreeing), and is then refused: it is not a look SOCIA found;
+ *   - the value holds exactly the chosen parts, in the finding's order, put together by the finding's own builder and
+ *     checked by the schema.
+ * Every kept part gives exactly the finding's own value, count, together, confidence, rule and line.
+ */
+export function seenChoice(f: SeenFinding, properties: readonly string[]): SeenChoice {
+  if (!properties.length) return { ok: false, error: SEEN_CHOICE.none };
+  if (new Set(properties).size !== properties.length) return { ok: false, error: SEEN_CHOICE.twice };
+  const kept = f.parts.filter((p) => p.kept);
+  if (properties.some((x) => !kept.some((p) => p.property === x))) return { ok: false, error: SEEN_CHOICE.moved };
+  const parts = kept.filter((p) => properties.includes(p.property));
+  for (const p of parts) {
+    if (!p.owner) continue;
+    const owner = parts.find((x) => x.property === p.owner);
+    if (!owner || !NEEDS[p.property].when.includes(owner.value ?? "")) return { ok: false, error: SEEN_CHOICE.noOwner(p.property) };
+  }
+  let whole: Whole | null = null;
+  for (const p of parts) whole = withPart(whole, { key: p.property, value: p.value ?? "", agreeing: p.agreeing, told: [...p.agreeing, ...p.differing] });
+  if (!whole || !stands(whole)) return { ok: false, error: SEEN_CHOICE.notTogether };
+  const value = valueAt(f.path, innerOf(parts));
+  if (!value) return { ok: false, error: SEEN_CHOICE.refused };
+  const [count, together] = [whole.told.length, whole.agree.length];
+  const confidence = wholeConfidence(count, together);
+  return { ok: true, value, parts, count, together, confidence, rule: SEEN_CONFIDENCE[confidence], says: seenSays(f.what, parts, { together, count }) };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/**
+ * The parts a stored value at the finding's place holds, as the finding's property keys ("font.category",
+ * "graphics.logo_or_watermark", "palette.main"), in the value's own order. Null where the value says nothing at that
+ * place. A key the finding does not know is given back as it is (choosing it again is then refused). Pure.
+ */
+export function seenAnswerParts(f: Pick<SeenFinding, "path">, value: StyleSpec | null | undefined): string[] | null {
+  const inner = leaves(value).get(f.path);
+  if (!isRecord(inner)) return null;
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(inner)) {
+    if (k === "font" && isRecord(v)) out.push(...Object.keys(v).map((x) => `font.${x}`));
+    else if (k === "graphics" && Array.isArray(v)) out.push(...v.map((g) => `graphics.${String(g)}`));
+    else if (k === "mainColor") out.push("palette.main");
+    else out.push(k);
+  }
+  return out;
+}
+
+/**
+ * Whether a "that is my style" kept for this finding is still about it: its parts, chosen again from the finding as
+ * it stands, give the very value it holds. An answer to all the parts the finding had then is the special case.
+ * (A "no" is about the whole finding: ./answers.ts answerTo compares it with the whole value only.) Pure.
+ */
+export function seenStillGives(f: SeenFinding, value: StyleSpec | null | undefined): boolean {
+  const parts = seenAnswerParts(f, value);
+  if (!parts || !f.usual) return false;
+  const again = seenChoice(f, parts);
+  return again.ok && same(again.value, value);
 }
 
 /** How a kind is named in a sentence about it: "Captions", "Editing techniques". */

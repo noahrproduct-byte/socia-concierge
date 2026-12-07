@@ -1104,6 +1104,28 @@ Not done here: a kind's patterns are not preferences and are tied to no format o
 fixed formats and a brand's own kinds are still two different lists). (When this part was built no screen showed
 them; the My editing style screen now lists them under "By kind of video", where they cannot be answered.)
 
+### A preference for one kind of video (the scope; built, used by nothing yet)
+
+The first step towards answering a kind's patterns: the editing knowledge system can hold and read a preference
+for one of the brand's own kinds of video. Such a preference is an ordinary `editing_preferences` row whose
+`formats` hold exactly one entry `kind:<key>`, the key being the kind's name as `kindKey` writes it
+(`lib/editingKnowledge/kindScope.ts`, where `kindName` and `kindKey` now live; `kindPatterns.ts` re-exports them).
+A cut reads it only when its request names that exact key, and otherwise is exactly what it would be without it
+(inventory D66 in `README.md`, where the rule is written once). The kind's name is never given to the editing model.
+
+What is not there yet: nothing can write a kind entry, and no cut names a kind (`CUTS_NAME_KINDS.brief` is
+false; `CutKnowledgeArgs.kind` is passed by no caller). Writing one through the product is closed: no route takes
+`formats`; the store refuses to write a kind entry unless `EDITING_DNA_KINDS` is exactly `1`
+(`lib/editingKnowledge/kindsFlag.ts` `kindsOn`, read at the moment of use, set nowhere); and the database refuses every kind entry
+until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql` (it replaces one check and
+touches no row). The database's check is the only thing between a kind entry and an owner's own session writing
+straight to the table, which the table's rules allow, so **that file must not be run until the screen words a
+kind row in every place**. The switch is there because the My editing style screen does not yet word such a row everywhere
+it could appear (its staging lines, its remove dialog and the dialogs about a preference in the way were written
+for preferences a cut reads); the row's own line and level are true already (`kindRows.test.ts`). The switch is
+set only once the screen words a kind row in every place. Answering a kind's
+findings on My Editing Style, and a cut that says its kind, follow in the next steps.
+
 ## Speech and music across a brand's videos (built, called by nothing)
 
 `lib/editingDna/audioPatterns.ts` counts, across a brand's own videos, how many the detectors judged likely to have
@@ -2556,7 +2578,44 @@ changed. Their patterns are grouped by place:
 - the finding can be answered when at least one part is kept, and its value is checked against the schema;
 - the number kept with an answer as how many videos stood behind it is the whole's M, as a measured pattern's is.
 
-The answer is all the kept parts or none. There is no form yet for keeping some and changing others (item C4).
+**Which parts are the customer's style** (item C4; `seenFindings.ts` `seenChoice`, `seenAnswerParts`,
+`seenStillGives`). "That is my style" can hold all the kept parts or some of them; nothing can be changed or added,
+only left out. The request names the parts by their keys and nothing else; the value, the count and the line are
+worked out on the server from the looks on record at that moment, as for a whole answer. The choice is refused, and
+nothing is written, unless:
+
+- there is at least one part, each named once, and each is a part the finding keeps now. A part it no longer keeps
+  (or never had) means what was shown has changed: "What SOCIA found here has changed since this was shown. Load the
+  page again and choose again.";
+- a colour that belongs to something is chosen with that thing, at a value that has a colour ("The outline's colour
+  can only be kept with the outline.");
+- the chosen parts stand together by the rule the whole stands by: M the videos that tell every chosen part, N those
+  that agree on all of them, M at least three and N at least three in five of M. Fewer parts are counted over more
+  videos, and a smaller share of those can agree, so a set of some of the parts can fail where all of them stand:
+  "Too few videos have those parts together, so SOCIA did not find them as one look. Keep fewer parts, or all of
+  them." (One part alone always stands: it is kept only where it is usual.)
+
+The value holds exactly the chosen parts, put together by the same builder as the finding's own and checked by the
+schema; the count kept with the answer is that M, and the evidence note is the chosen parts' own line with that N
+and M. Every kept part named gives the finding's own value, count and line, byte for byte, so the answer to the
+whole is the special case and an answer saved before parts could be chosen reads as it did. A "no" is always to the
+whole finding: it holds every kept part, and a request that names parts with a "no" is refused. Everything else is
+as for a whole answer (below): a second answer replaces the first, the customer's own preference in the way refuses
+it, it is staged, its evidence is `inferred`.
+
+An answer with some of the parts is about the finding as it stands while those parts, chosen again from it, give its
+very value (`answers.ts` `answerTo` with `seenStillGives`); the view then carries which parts (`answer.parts`, absent
+for an answer to all of them). A part of it changing value or no longer kept makes it an answer given when what was
+seen was different. A part it does not hold changing does not. A finding that has gained a kept part since a whole
+answer was given reads that answer as one to some of the parts, which it is.
+
+What the editor does with it is whatever the cut's own rule gives for that value (`conflicts.ts` `carriedFrom`): for
+the captions, fewer parts can carry less or nothing (leave out the background and the caption box is not set). So
+the level is never the finding's for some of the parts. On the screen, while some parts are unticked, the whole's
+count is not shown and, for the captions, the level line becomes "With only some parts kept, SOCIA's editor may set
+less than with all of them, or nothing. Once saved, your answer under Your preferences says what it sets." ("may":
+fewer parts can set as much). The notice after the answer is the saved preference's own level and sentence, from the
+route's answer (`preferenceViewLoad.ts`), behind the staging lead where the editing style is not confirmed.
 
 **Answering one** goes through the same decision as a measured pattern (`decisions.ts` `decidePattern`): the
 value is worked out again from the looks on record at that moment and never taken from the request, a second
@@ -2577,6 +2636,11 @@ staged like everything made on the page. Three things differ:
 that counts has been looked at; with none, the view holds nothing about it and the page says nothing. Each row
 lists its kept parts with their counts, the level with its sentence until the customer has said it is their
 style (and not where their own preference stands in the way of saying so), the two answers,
+where more than one part is kept a checkbox for each, all ticked to start ("Which of these are your style?";
+unticking a thing unticks its colour, and a colour cannot be ticked without it; with some unticked the button reads
+"These parts are my style", and a line says that saying it is not your style is about everything listed; once
+answered, "You said these parts are your style: ..." and "Change which parts"; the rules are under "Which parts are
+the customer's style", above),
 and under "Why SOCIA says this" each part's own sentence, its videos, and the parts that are not in the answer.
 The counting modules' notes (what the counts rest on, what could not be counted) are under the section. Where a
 video was looked at and nothing could be counted, the section says only that and where the reasons are. Once a
@@ -2597,7 +2661,9 @@ by the section it is kept in.
 What was seen is asked for only for the brand's own files that were read (`textPatternsLoad.ts` `lookKeys`), so a
 page load asks for as many files as were studied, not for every post on record, and the video rows are read once.
 
-Known limits of the findings: the answer is whole or nothing; a finding by kind of video does not exist (the patterns are
+Known limits of the findings: an answer can leave parts out but not change one, and a "no" is to the whole finding
+only; which parts stand together is not worked out on the screen before the answer is sent (a set too few videos
+share is refused by the server, with its sentence); a finding by kind of video does not exist (the patterns are
 counted for the brand as a whole only); nothing about how text moves, when it appears, cuts or transitions is in
 a look; a captions row can have eighteen parts (the other kinds of text seventeen), which is long, and nothing
 groups them yet; the names and the plain words were not
@@ -2872,7 +2938,7 @@ Noah's word.
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
-style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
+style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
 analysis of it). The acceptance tracker
