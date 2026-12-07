@@ -24,6 +24,7 @@
 // (reasons), what SOCIA had of it (access), a preference's value and a
 // pattern's numbers are the stored ones. A screen words them.
 
+import { hasKindScope } from "@/lib/editingKnowledge/kindScope";
 import type { Preference } from "@/lib/editingKnowledge/types";
 import { carriedFrom, leaves, same, type CarrySource } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, answers, besideMeasured, besideSeen, collidesWith, type PatternAnswer } from "./answers";
@@ -376,7 +377,7 @@ const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.form
 
 /** One stored preference as a person is shown it. Pure. */
 export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false): PreferenceView {
-  const scoped = Boolean(p.formats?.length || p.platforms?.length);
+  const scoped = hasKindScope(p.formats ?? []) ? ("kind" as const) : Boolean(p.formats?.length || p.platforms?.length);
   // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
   // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
   // about what was seen already speaks to, nor anywhere while the brand has a caption setting or a style sheet note saved for its videos.

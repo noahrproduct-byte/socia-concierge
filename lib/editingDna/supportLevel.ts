@@ -104,6 +104,8 @@ export const SAYS = {
   savedRejected: "SOCIA's editor cannot do this, so saying no to it does not change your videos today. It is kept in your editing style.",
   savedNoted: "This is SOCIA's own note, not confirmed by you. SOCIA's editor cannot do this yet, so it does not change your videos today.",
   savedScoped: "No cut reads this today, so it does not change your videos. It is kept in your editing style.",
+  /** For one of the brand's own kinds of video: no cut names a kind, and retrieval leaves it out whole, a "no" included. */
+  savedKind: "No cut names a kind of video today, so no cut reads this and it does not change your videos. It is kept in your editing style.",
 } as const;
 
 const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
@@ -125,8 +127,11 @@ const HELD_NAMES: Record<string, string> = { "captions.background": "the caption
  * place whose parts are carried into the editor's settings (conflicts.ts SEEN_IN_EDITOR_TERMS): the level and the
  * sentence are then about what would really be set.
  */
-export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped = false, value?: StyleSpec | null, aside?: Aside): PathLevel {
+export function pathLevel(path: string, holder: Exclude<Holder, "pattern">, scoped: boolean | "kind" = false, value?: StyleSpec | null, aside?: Aside): PathLevel {
   const mark = supportFor(path, holder, value, aside);
+  // "kind": for one of the brand's own kinds of video. Unlike a rejection for a fixed format or a platform, a "no"
+  // for a kind is told to nobody (lib/editingKnowledge/retrieve.ts, D66), so every holder is at "saved".
+  if (scoped === "kind") return { path, level: "saved", label: LEVEL_LABELS.saved, says: SAYS.savedKind };
   const level: Level = scoped && holder !== "rejected" ? "saved" : levelOfMark(mark);
   const whose = holder === "this_project_only" && level !== "saved" ? PROJECT : "";
   const says = scoped && holder !== "rejected" ? SAYS.savedScoped

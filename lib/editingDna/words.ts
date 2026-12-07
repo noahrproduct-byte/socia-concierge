@@ -1,12 +1,13 @@
 // Words for what the profile view holds as codes (./profileView.ts): why the
 // sample took a video, how sure a pattern is, a pattern's short name, and a
 // stored style value. Pure, and safe to import in the browser: it imports
-// types and two label lists, nothing that reads a database.
+// types, two label lists and one pure helper, nothing that reads a database.
 //
 // Nothing here judges or adds. A value is said as it is stored. Where there is
 // no plain word for a field, the field's own name is shown in words (camel
 // case split), never left out and never guessed at.
 
+import { hasKindScope } from "@/lib/editingKnowledge/kindScope";
 import { CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { PatternConfidence } from "./patterns";
@@ -600,20 +601,28 @@ const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok:
  */
 /** "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. */
 export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
-  const kinds = p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
+  // An entry for one of the brand's own kinds of video (lib/editingKnowledge/kindScope.ts) is a key, not a word to
+  // show: it is said as "one kind of video" (the screen names the kind where it has the brand's rows to name it from).
+  const kinds = hasKindScope(p.formats ?? []) ? "only for one kind of video" : p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
   const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
   return [kinds, where].filter(Boolean).join(" and ");
 }
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string }): string {
-  const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
+  const ofKind = hasKindScope(p.formats ?? []);
+  const kinds = ofKind ? "Only for one kind of video." : p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
   if (!both) return "";
+  // One of the brand's own kinds of video: no cut names a kind today, and retrieval leaves such a preference out
+  // whole, a "no" included (it is never told to the editing model as something to avoid: retrieve.ts, inventory D66).
+  if (ofKind) return `${both} ${KIND_UNREAD}`;
   // A rejection for some kinds of video or platforms is the exception: with no kind or platform named, retrieval
   // still tells the editing model to avoid it, in case the video is one of them (lib/editingKnowledge/retrieve.ts).
   if (p.standing === "rejected") return `${both} SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
   return `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.`;
 }
+/** Said of a preference for one of the brand's own kinds of video, whatever its standing. */
+export const KIND_UNREAD = "No cut names a kind of video today, so no cut reads this and it does not change your videos.";
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 
 export type StyleLine = { path: string; section: string; label: string; words: string };
