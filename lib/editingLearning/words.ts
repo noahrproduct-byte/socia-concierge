@@ -2,6 +2,7 @@
 // app/api/editing-dna/learned). Pure. Sentence case, plain verbs, no dashes as punctuation. A count always comes with
 // the number it is out of; a result is always said as seen together, never as a cause.
 
+import type { FeedbackKind } from "@/lib/editingDna/feedback";
 import { fmtMultiplier } from "@/lib/multiplier";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -10,9 +11,9 @@ const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const LEARNED_WORDS = {
   title: "From your own edits",
-  lead: "SOCIA counts the changes you make by hand to the cuts it makes. A change you make to the same value on at least 3 cuts, and on at least 3 in 5 of the cuts counted, is offered here. Nothing changes until you say yes.",
+  lead: "SOCIA counts the changes you make by hand to the cuts it makes. A change you make to the same value on at least 3 cuts, and on at least 3 in 5 of the cuts counted, is offered here. Nothing changes until you say yes, and a yes is used only once your editing style is confirmed.",
   yes: "Make it my style",
-  no: "Not now",
+  no: "Do not offer this again",
   /** Said once a proposal is dismissed. */
   dismissed: "Dismissed. SOCIA will not offer this change again.",
   /** A proposal that is no longer offered when the answer arrives (the counts moved, or it was answered elsewhere). */
@@ -28,9 +29,26 @@ export const LEARNED_WORDS = {
  */
 export const ownBlocks = (name: string): string => `You already have a preference of your own about this ("${name}"). Change or remove that one first if you want this instead.`;
 
-/** "You changed where the captions sit to the top in 4 of the last 5 cuts you changed by hand." */
-export const proposalSays = (p: { thing: string; toWords: string; cuts: number; of: number }): string =>
-  `You changed ${p.thing} to ${p.toWords} in ${p.cuts} of the last ${plural(p.of, "cut")} you changed by hand.`;
+/**
+ * What a cut must have for a thing to be counted on it (./fromEdits.ts rule 2: lib/editingDna/feedback.ts
+ * FEEDBACK_THINGS `read` is not empty), said after "that had". Every thing with a style path has one.
+ */
+export const HAD_WORDS: Partial<Record<FeedbackKind, string>> = {
+  font: "a style set", text_background: "a style set", brand_colour: "a style set", caption_style: "a style set",
+  caption_position: "a style set", caption_size: "a style set", caption_highlight: "a style set",
+  caption_font: "a font set for the captions", caption_animation: "a way set for the captions to come in",
+  transitions: "more than one shot", length: "at least one shot",
+};
+
+type Counted = { kind: FeedbackKind; thing: string; toWords: string; cuts: number; of: number; everyCut: boolean };
+/** Which cuts were counted: the last ones changed by hand, or (where a newer one was left out for not having the thing) those that had it. */
+const countedCuts = (p: Counted): string => `the last ${plural(p.of, "cut")} you changed by hand${p.everyCut ? "" : ` that had ${HAD_WORDS[p.kind] ?? "this"}`}`;
+
+/**
+ * "You changed where the captions sit to the top in 4 of the last 5 cuts you changed by hand.", or, where the counted
+ * cuts are not simply the last ones changed by hand, "... in 3 of the last 3 cuts you changed by hand that had a style set."
+ */
+export const proposalSays = (p: Counted): string => `You changed ${p.thing} to ${p.toWords} in ${p.cuts} of ${countedCuts(p)}.`;
 
 /** "SOCIA had set it to the bottom on 3 cuts and lower down on 1 cut." Values the cut did not have are said apart. */
 export function proposalFrom(from: readonly { words: string | null; cuts: number }[]): string {
@@ -41,8 +59,8 @@ export function proposalFrom(from: readonly { words: string | null; cuts: number
 }
 
 /** The proposal's name once saved as a preference: what it is, and the counts it rests on. At most 120 characters. */
-export const proposalName = (p: { thing: string; toWords: string; cuts: number; of: number }): string => {
-  const tail = ` (from your own edits, ${p.cuts} of ${p.of} cuts)`;
+export const proposalName = (p: Counted): string => {
+  const tail = ` (${p.cuts} of ${countedCuts(p)})`;
   const head = `${sentenceCase(p.thing.replace(/^the /, ""))}: ${p.toWords}`;
   return `${head.slice(0, 120 - tail.length)}${tail}`;
 };

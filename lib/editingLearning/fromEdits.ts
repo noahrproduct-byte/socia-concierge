@@ -9,12 +9,13 @@
 //
 // THE RULE (EDIT_RULE below; held in ./fromEdits.test.ts):
 //   1. Only the cuts SOCIA made count (cut_by "socia"): a change to the person's own edit is not a change to what
-//      SOCIA made. A cut is one making of one cut (the cut and its round).
+//      SOCIA made. A cut is one cut (its id) however many times SOCIA made it again or it was saved, read in its
+//      latest state: the rows of its latest making only.
 //   2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by
 //      hand (a recorded hand edit of any kind), and that have the thing: a recorded change of it, or the cut as stored
-//      now has it (the font of a cut with a style of its own, a caption position on a cut with captions). A cut whose
-//      stored version cannot be read counts as one it could have been changed on, which can only make a proposal
-//      rarer. A cut nobody changed anything on by hand is not counted: whether it was opened at all is not recorded.
+//      now has it (the font of a cut with a style set, a highlight colour where one is set). A cut whose stored
+//      version cannot be read cannot be checked: where one falls among the cuts that would be counted, nothing is
+//      proposed for that thing (`notProposed`, "unchecked"), so no sentence counts a cut it could not check.
 //   3. For each thing, the last EDIT_RULE.window (10) such cuts, newest first by the person's latest change on each.
 //      Every cut counts once, however many saves changed it and however recent it is: the newest cuts weigh no more
 //      than the old.
@@ -23,8 +24,9 @@
 //   5. Only a value the shared style schema has a place for is proposed (./editValues.ts styleValueOf). A repeated
 //      change with no such value is counted and not proposed (`notProposed`).
 //   6. A proposal the customer dismissed is not offered again for the same value (`dismissed`, by its key).
-// The sentence says the counts and the sample: "You changed where the captions sit to the top in 4 of the last 5
-// cuts you changed by hand."
+// The sentence says the counts and what was counted (./words.ts proposalSays): "You changed where the captions sit to
+// the top in 4 of the last 5 cuts you changed by hand", and where a newer cut changed by hand was left out for not
+// having the thing (`everyCut` false), "... cuts you changed by hand that had a style set".
 
 import type { FeedbackRow } from "@/lib/editingDna/feedbackStore";
 import { FEEDBACK_KINDS, FEEDBACK_THINGS, type FeedbackKind, type FeedbackValue } from "@/lib/editingDna/feedback";
@@ -43,10 +45,12 @@ export const EDIT_RULE = {
 
 /** One cut SOCIA made that the person changed something on by hand, as the rule reads it. */
 export type EditedCut = {
-  key: string; buildId: string; cutRound: number;
-  /** The time of the person's latest recorded change on it. */
+  key: string; buildId: string;
+  /** Its latest making: only its rows are read. */
+  cutRound: number;
+  /** The time of the person's latest recorded change on its latest making. */
   at: string;
-  /** The rows of it, by thing. */
+  /** The rows of its latest making, by thing. */
   rows: Map<FeedbackKind, FeedbackRow>;
 };
 
@@ -64,6 +68,11 @@ export type EditProposal = {
   to: FeedbackValue; toWords: string;
   /** How many of the counted cuts the change was made on, and how many were counted. */
   cuts: number; of: number;
+  /**
+   * True where the counted cuts are simply the last `of` cuts changed by hand (none newer was left out for not having
+   * the thing): the sentence then says "of the last `of` cuts you changed by hand". False: it says which cuts.
+   */
+  everyCut: boolean;
   /** What SOCIA had made on those cuts, each value with how many cuts it was on; null words where the cut had none. */
   from: { words: string | null; cuts: number }[];
   /** The style value it would set, and its category. */
@@ -72,7 +81,7 @@ export type EditProposal = {
   buildIds: string[];
 };
 
-export type NotProposed = { kind: FeedbackKind; key: string; cuts: number; of: number; why: "no_style_value" | "dismissed" };
+export type NotProposed = { kind: FeedbackKind; key: string; cuts: number; of: number; why: "no_style_value" | "dismissed" | "unchecked" };
 
 export type EditCounts = {
   /** Cuts SOCIA made that the person changed something on by hand. */
@@ -86,29 +95,44 @@ export type EditProposals = { proposals: EditProposal[]; notProposed: NotPropose
 /** Whether a change on `cuts` of `of` counted cuts meets the rule. */
 export const meetsRule = (cuts: number, of: number): boolean => cuts >= EDIT_RULE.minCuts && of > 0 && cuts * EDIT_RULE.share.of >= of * EDIT_RULE.share.atLeast;
 
-/** The cuts SOCIA made that were changed by hand, newest first, from a brand's rows. */
+/** The cuts SOCIA made that were changed by hand, one for each cut in its latest making, newest first, from a brand's rows. */
 export function editedCuts(rows: readonly FeedbackRow[]): EditedCut[] {
   const cuts = new Map<string, EditedCut>();
   for (const r of rows) {
     if (r.cutBy !== "socia" || !(FEEDBACK_KINDS as readonly string[]).includes(r.kind)) continue;
-    const key = `${r.buildId}#${r.cutRound}`;
-    const c = cuts.get(key) ?? { key, buildId: r.buildId, cutRound: r.cutRound, at: r.lastAt, rows: new Map() };
+    const c = cuts.get(r.buildId);
+    // A later making replaces what was read of an earlier one; an earlier making's rows are not read.
+    if (!c || r.cutRound > c.cutRound) { cuts.set(r.buildId, { key: r.buildId, buildId: r.buildId, cutRound: r.cutRound, at: r.lastAt, rows: new Map([[r.kind, r]]) }); continue; }
+    if (r.cutRound < c.cutRound) continue;
     if (r.lastAt > c.at) c.at = r.lastAt;
     c.rows.set(r.kind, r);
-    cuts.set(key, c);
   }
   return Array.from(cuts.values()).sort((a, b) => (a.at === b.at ? a.key.localeCompare(b.key) : a.at < b.at ? 1 : -1));
 }
 
 /**
- * Whether a cut has the thing, so it could have been changed on it (rule 2). `stored`: the cut as it is stored now, by
- * its id; absent or null where it could not be read, and then the cut counts.
+ * Whether a cut has the thing, so it could have been changed on it (rule 2): yes, no, or null where it cannot be
+ * checked (no recorded change of it, and the cut as stored, by its id, is absent or cannot be read).
  */
-export function couldChange(cut: EditedCut, kind: FeedbackKind, stored: ReadonlyMap<string, Edl | null>): boolean {
+export function couldChange(cut: EditedCut, kind: FeedbackKind, stored: ReadonlyMap<string, Edl | null>): boolean | null {
   if (cut.rows.has(kind)) return true;
   const edl = stored.get(cut.buildId);
-  if (!edl || !Array.isArray(edl.segments)) return true;
-  try { return FEEDBACK_THINGS[kind].read(edl) !== null; } catch { return true; }
+  if (!edl || !Array.isArray(edl.segments)) return null;
+  try { return FEEDBACK_THINGS[kind].read(edl) !== null; } catch { return null; }
+}
+
+/** The cuts counted for a thing (rules 2 and 3), whether they are simply the last ones changed by hand, and whether a cut that could not be checked stood among them. */
+function countedFor(cuts: readonly EditedCut[], kind: FeedbackKind, stored: ReadonlyMap<string, Edl | null>): { counted: EditedCut[]; everyCut: boolean; unchecked: boolean } {
+  const counted: EditedCut[] = [];
+  let skipped = false;
+  for (const c of cuts) {
+    if (counted.length >= EDIT_RULE.window) break;
+    const can = couldChange(c, kind, stored);
+    if (can === null) return { counted, everyCut: false, unchecked: true };
+    if (can) counted.push(c);
+    else skipped = true;
+  }
+  return { counted, everyCut: !skipped, unchecked: false };
 }
 
 /** The proposals a brand's own edits support now, by the rule in the header. Pure; never throws on rows it can read. */
@@ -120,7 +144,7 @@ export function proposalsFromEdits(rows: readonly FeedbackRow[], stored: Readonl
   for (const kind of FEEDBACK_KINDS) {
     const path = FEEDBACK_THINGS[kind].path;
     if (!path) continue;
-    const counted = cuts.filter((c) => couldChange(c, kind, stored)).slice(0, EDIT_RULE.window);
+    const { counted, everyCut, unchecked } = countedFor(cuts, kind, stored);
     const of = counted.length;
     const byValue = new Map<string, { to: FeedbackValue; rows: FeedbackRow[] }>();
     for (const c of counted) {
@@ -135,6 +159,7 @@ export function proposalsFromEdits(rows: readonly FeedbackRow[], stored: Readonl
       const n = g.rows.length;
       if (!meetsRule(n, of)) continue;
       const key = proposalKey(kind, g.to);
+      if (unchecked) { notProposed.push({ kind, key, cuts: n, of, why: "unchecked" }); continue; }
       if (dismissed.has(key)) { notProposed.push({ kind, key, cuts: n, of, why: "dismissed" }); continue; }
       const value = styleValueOf(kind, g.to);
       const toWords = editValueWords(kind, g.to);
@@ -142,7 +167,7 @@ export function proposalsFromEdits(rows: readonly FeedbackRow[], stored: Readonl
       const from = new Map<string | null, number>();
       for (const r of g.rows) { const w = editValueWords(kind, r.from); from.set(w, (from.get(w) ?? 0) + 1); }
       proposals.push({
-        key, kind, path, thing: thingWords(kind), to: g.to, toWords, cuts: n, of,
+        key, kind, path, thing: thingWords(kind), to: g.to, toWords, cuts: n, of, everyCut,
         from: Array.from(from.entries()).map(([words, n]) => ({ words, cuts: n })).sort((a, b) => b.cuts - a.cuts || String(a.words).localeCompare(String(b.words))),
         value, category: Object.keys(value)[0] as StyleCategory, buildIds: g.rows.map((r) => r.buildId),
       });

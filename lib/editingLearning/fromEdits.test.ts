@@ -2,11 +2,11 @@
 
 import { describe, expect, it } from "vitest";
 import type { FeedbackRow } from "@/lib/editingDna/feedbackStore";
-import type { FeedbackKind, FeedbackValue } from "@/lib/editingDna/feedback";
+import { FEEDBACK_KINDS, FEEDBACK_THINGS, type FeedbackKind, type FeedbackValue } from "@/lib/editingDna/feedback";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { EDIT_RULE, editedCuts, meetsRule, proposalKey, proposalsFromEdits } from "./fromEdits";
-import { proposalFrom, proposalSays } from "./words";
+import { HAD_WORDS, proposalFrom, proposalName, proposalSays } from "./words";
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
 let seq = 0;
@@ -64,13 +64,50 @@ describe("proposals from a brand's rows", () => {
     const rows = [...range(1, 3).map((i) => row(i, "caption_position", "bottom", "top")), ...range(4, 6).map((i) => row(i, "length", 12, 10))];
     const cuts = new Map([...stored([1, 2, 3]), ...stored([4, 5, 6], noStyle)]);
     const p = proposalsFromEdits(rows, cuts).proposals.find((x) => x.kind === "caption_position");
-    expect(p).toMatchObject({ cuts: 3, of: 3 });
+    expect(p).toMatchObject({ cuts: 3, of: 3, everyCut: false });
   });
 
-  it("a cut whose stored version cannot be read counts as one the thing could have been changed on: the rule only gets harder", () => {
+  it("the review's case: 8 cuts changed by hand, captions moved to the top on the 3 oldest, the 5 newest have no style: the sentence and the name say which cuts were counted", () => {
+    const rows = [...range(1, 3).map((i) => row(i, "caption_position", "bottom", "top")), ...range(4, 8).map((i) => row(i, "length", 12, 10))];
+    const cuts = new Map([...stored([1, 2, 3]), ...stored(range(4, 8), noStyle)]);
+    const p = proposalsFromEdits(rows, cuts).proposals.find((x) => x.kind === "caption_position")!;
+    expect(p).toMatchObject({ cuts: 3, of: 3, everyCut: false });
+    expect(proposalSays(p)).toBe("You changed where the captions sit to the top in 3 of the last 3 cuts you changed by hand that had a style set.");
+    expect(proposalName(p)).toBe("Where the captions sit: the top (3 of the last 3 cuts you changed by hand that had a style set)");
+  });
+
+  it("each form is true of the count it carries: plain only where the counted cuts are the last ones changed by hand", () => {
+    // Plain: every one of the last 5 cuts changed by hand has a style.
+    const plain = [...range(1, 3).map((i) => row(i, "caption_position", "bottom", "top")), ...range(4, 5).map((i) => row(i, "length", 12, 10))];
+    const all = editedCuts(plain);
+    const p = proposalsFromEdits(plain, stored(range(1, 5))).proposals.find((x) => x.kind === "caption_position")!;
+    expect(p.everyCut).toBe(true);
+    expect(all.slice(0, p.of).length).toBe(p.of);
+    expect(proposalSays(p)).toBe("You changed where the captions sit to the top in 3 of the last 5 cuts you changed by hand.");
+    // An older cut without a style, outside the newest counted ones, does not make the plain form false: it is never "last".
+    const older = [row(0, "length", 12, 10, 0), ...plain];
+    const q = proposalsFromEdits(older, new Map([...stored(range(1, 5)), ...stored([0], noStyle)])).proposals.find((x) => x.kind === "caption_position")!;
+    expect(q).toMatchObject({ of: 5, everyCut: false });
+    // (It was passed over while looking for a sixth, so the qualified form is used: still true, every counted cut had a style.)
+    expect(proposalSays(q)).toMatch(/that had a style set\.$/);
+    // Every thing with a style path has words for what a cut must have, and they hold against what is read from a cut.
+    const bare = noStyle();
+    const withStyle = styled();
+    for (const [kind, words] of Object.entries(HAD_WORDS)) {
+      const read = FEEDBACK_THINGS[kind as FeedbackKind].read;
+      if (words === "a style set") { expect(read(bare), kind).toBeNull(); expect(read(withStyle), kind).not.toBeNull(); }
+    }
+    for (const k of FEEDBACK_KINDS) if (FEEDBACK_THINGS[k].path) expect(HAD_WORDS[k], k).toBeTruthy();
+  });
+
+  it("a cut whose stored version cannot be read cannot be checked: where one stands among the cuts counted, nothing is proposed for that thing", () => {
     const rows = [...range(1, 3).map((i) => row(i, "caption_position", "bottom", "top")), ...range(4, 6).map((i) => row(i, "length", 12, 10))];
-    // None of 4 to 6 read: they count, and 3 of 6 is not enough.
-    expect(proposalsFromEdits(rows, stored([1, 2, 3])).proposals.find((x) => x.kind === "caption_position")).toBeUndefined();
+    const out = proposalsFromEdits(rows, stored([1, 2, 3]));
+    expect(out.proposals.find((x) => x.kind === "caption_position")).toBeUndefined();
+    // Older than the ten cuts counted, it is never reached; while fewer than ten are counted it is, and blocks.
+    const newer = [...range(2, 7).map((i) => row(i, "caption_position", "bottom", "top")), ...range(8, 11).map((i) => row(i, "font", "inter", "anton")), row(1, "length", 12, 10)];
+    expect(proposalsFromEdits(newer, stored(range(2, 11))).proposals.find((x) => x.kind === "caption_position")).toMatchObject({ cuts: 6, of: 10, everyCut: true });
+    expect(proposalsFromEdits(newer.filter((r) => !["b8", "b9"].includes(r.buildId)), stored(range(2, 11))).notProposed).toContainEqual(expect.objectContaining({ kind: "caption_position", why: "unchecked" }));
   });
 
   it("only the last ten cuts count, each once: the newest weigh no more than the old, however many saves changed them", () => {
@@ -112,9 +149,16 @@ describe("proposals from a brand's rows", () => {
     expect(proposalsFromEdits(middles, stored(range(1, 3)), gone).proposals).toHaveLength(1);
   });
 
-  it("a cut is a making of a cut: the same cut made again is another cut, and is ordered by the person's latest change on it", () => {
-    const rows = [row(1, "font", "inter", "anton", 1), row(1, "font", "inter", "anton", 9, { cutRound: 1 }), row(2, "caption_position", "bottom", "top", 5)];
+  it("a cut is one cut however many times it was made again: read in its latest making only, and ordered by the person's latest change on it", () => {
+    const rows = [row(1, "font", "inter", "anton", 1), row(1, "font", "inter", "anton", 9, { cutRound: 1 }), row(1, "caption_position", "bottom", "top", 2), row(2, "caption_position", "bottom", "top", 5)];
     const cuts = editedCuts(rows);
-    expect(cuts.map((c) => c.key)).toEqual(["b1#1", "b2#0", "b1#0"]);
+    expect(cuts.map((c) => [c.key, c.cutRound, Array.from(c.rows.keys())])).toEqual([["b1", 1, ["font"]], ["b2", 0, ["caption_position"]]]);
+  });
+
+  it("the review's case: one cut made three times with the captions moved to the top each time is one cut, not offered", () => {
+    const rows = [0, 1, 2].map((round) => row(1, "caption_position", "bottom", "top", 1 + round, { cutRound: round }));
+    const out = proposalsFromEdits(rows, stored([1]));
+    expect(out.counts.editedCuts).toBe(1);
+    expect(out.proposals).toEqual([]);
   });
 });

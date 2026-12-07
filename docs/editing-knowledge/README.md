@@ -987,11 +987,13 @@ nothing in it calls a model.
 for each thing a person changed by hand on one making of one cut, from what to what (net rows only). The rule
 (`EDIT_RULE`, held in `fromEdits.test.ts`):
 
-1. Only cuts SOCIA made count (`cut_by` "socia"). A cut is one making of one cut.
+1. Only cuts SOCIA made count (`cut_by` "socia"). A cut is one cut (its id) however many times SOCIA made it again
+   or it was saved, read in its latest state: the rows of its latest making only.
 2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by hand
-   and that have the thing (a recorded change of it, or the cut as stored now has it). A cut whose stored version
-   cannot be read counts, which only makes a proposal rarer. A cut nobody changed anything on is not counted: whether
-   it was opened at all is not recorded.
+   and that have the thing (a recorded change of it, or the cut as stored now has it: a style set, a highlight colour
+   set, more than one shot; `words.ts HAD_WORDS`). A cut whose stored version cannot be read cannot be checked: where
+   one falls among the cuts that would be counted, nothing is proposed for that thing. A cut nobody changed anything
+   on is not counted: whether it was opened at all is not recorded.
 3. For each thing, the last 10 such cuts, newest first by the person's latest change. Each cut counts once, however
    many saves changed it: the newest weigh no more than the old.
 4. The same change (the thing set to the same value) is proposed when it was made on at least 3 of those cuts and on
@@ -1003,12 +1005,15 @@ for each thing a person changed by hand on one making of one cut, from what to w
 6. A dismissed proposal is not offered again for the same value (`editing_learning_dismissed`,
    `supabase/editing-learning.sql`).
 
-The proposal says "You changed where the captions sit to the top in 4 of the last 5 cuts you changed by hand", what
-SOCIA had set, the style value it would set and what the editor would do with it (`supportLevel.ts findingLevel`).
+The proposal says what was counted. Where the counted cuts are simply the last ones changed by hand: "You changed
+where the captions sit to the top in 4 of the last 5 cuts you changed by hand". Where a newer cut changed by hand
+was passed over for not having the thing: "... in 3 of the last 3 cuts you changed by hand that had a style set".
+The saved preference's name carries the same words ("Where the captions sit: the top (4 of the last 5 cuts you
+changed by hand)"). It also says what SOCIA had set, the style value it would set and what the editor would do with it (`supportLevel.ts findingLevel`).
 It is shown on My editing style under "From your own edits" and answered through `app/api/editing-dna/learned`:
 confirm (saved with `decisions.ts addPreference`: owner and Admins only, a Member refused; staged until the profile
 is confirmed like every answer; refused where it would contradict or repeat a preference of the customer's own,
-naming it; the counts are kept in its name) or dismiss. A proposal is worked out again from the rows when it is
+naming it; the counts are kept in its name) or "Do not offer this again", which is permanent for that value. A proposal is worked out again from the rows when it is
 answered: the request names it by key and never carries a value.
 
 **Remember this (7c, `remember.ts`, `app/api/editing-dna/learned/remember`).** The editor calls

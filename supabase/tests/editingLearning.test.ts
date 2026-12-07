@@ -131,7 +131,7 @@ describe("a proposal is shown, never applied, and saved only when the customer c
   it("confirmed: saved as the customer's own, from the rows as they stand, staged until the profile is confirmed; then not offered again", async () => {
     const r = await confirmProposal(ctx(W.W1), proposalKey("caption_position", "top"), new Date("2026-12-07T10:00:00.000Z"));
     if (!r.ok) throw new Error(r.error);
-    expect(r.data).toMatchObject({ kind: "explicit", confidence: "confirmed", category: "captions", value: { captions: { placement: { slot: "top" } } }, source: DECISION_SOURCE.added, name: "Where the captions sit: the top (from your own edits, 3 of 5 cuts)", projectId: null });
+    expect(r.data).toMatchObject({ kind: "explicit", confidence: "confirmed", category: "captions", value: { captions: { placement: { slot: "top" } } }, source: DECISION_SOURCE.added, name: "Where the captions sit: the top (3 of the last 5 cuts you changed by hand)", projectId: null });
     // Made on My editing style: no cut reads it until the customer confirms the profile.
     expect(HELD_UNTIL_CONFIRMED.sources).toContain(r.data.source);
     const after = await currentProposals(ctx(W.W1));

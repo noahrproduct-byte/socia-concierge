@@ -65,7 +65,7 @@ export type LearnedView = {
 const brandOf = (ctx: BrandCtx): { ownerId: string; wsId: string } | null => (ctx.workspace?.id && ctx.ownerId ? { ownerId: ctx.ownerId, wsId: ctx.workspace.id } : null);
 const fail = <T>(code: "invalid" | "not_found" | "db" | "no_brand", error: string): StoreResult<T> => ({ ok: false, code, error });
 
-/** The cuts as stored now, by id, for the brand only. A cut that could not be read is left out (and so counts: ./fromEdits.ts couldChange). */
+/** The cuts as stored now, by id, for the brand only. A cut that could not be read is left out, and cannot be checked (./fromEdits.ts couldChange). */
 export async function storedCuts(ctx: BrandCtx, ids: readonly string[]): Promise<Map<string, Edl | null>> {
   const b = brandOf(ctx);
   const out = new Map<string, Edl | null>();
