@@ -74,7 +74,8 @@ export const COLD_START = {
   styleTitle: "Start from a ready-made style",
   styleLead: "These are the styles the Video editor offers. Picking one saves its choices as your own preferences, the same as adding them by hand. You can change or remove each one afterwards under Your preferences.",
   pick: "Ready-made style",
-  saves: "Saved as your preferences",
+  // Shown above the list BEFORE anything is saved: it names what the button will save, and must not read as already done.
+  saves: "What saving this style adds to your preferences",
   save: "Save as my preferences",
   /** Where the page was not handed the levels: nothing is claimed about what the editor does with it. */
   levelUnknown: "Said under Your preferences once saved",
