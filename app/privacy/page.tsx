@@ -424,6 +424,11 @@ export default function PrivacyPage() {
           Changing to a smaller plan never deletes your data: anything beyond
           the new plan is paused until you upgrade again or choose what to keep.
         </li>
+        <li>
+          After your account is deleted, SOCIA keeps anonymous cost records
+          (what an AI feature cost SOCIA and when), with nothing that
+          identifies your account, your brands or your content.
+        </li>
       </ul>
 
       <h2>Deleting your data</h2>
@@ -437,7 +442,7 @@ export default function PrivacyPage() {
         all associated data, email{" "}
         <a href="mailto:socia.app2026@gmail.com">socia.app2026@gmail.com</a>{" "}
         from the address you signed up with and we will remove it within 30
-        days.
+        days. Only the anonymous cost records described above stay.
       </p>
 
       <h2>Your choices</h2>
