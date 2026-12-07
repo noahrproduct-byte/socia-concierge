@@ -8,6 +8,7 @@
 import { featuredVoices, voiceStyle, type VoiceChoice } from "@/lib/studioClips/voiceover";
 import { voiceMicros } from "@/lib/aiSpend";
 import { elevenLabsFailure, isCostRefused, withCost } from "@/lib/costLedger/guard";
+import { timerOf } from "@/lib/ai/callTimeout";
 
 const API = "https://api.elevenlabs.io";
 export const VOICE_MODEL = () => process.env.ELEVENLABS_VOICE_MODEL?.trim() || "eleven_multilingual_v2";
@@ -84,13 +85,16 @@ export type Alignment = { characters: string[]; character_start_times_seconds: n
  */
 export async function speakLine(args: { text: string; voiceId: string; previous?: string; next?: string; signal?: AbortSignal; ownerId?: string | null }): Promise<{ audio: Uint8Array; alignment: Alignment | null }> {
   const chars = args.text.length;
+  // A callTimeout signal (lib/ai/callTimeout.ts) stands still while the guard reserves: ElevenLabs gets its whole time.
+  const timer = timerOf(args.signal);
+  timer?.pause();
   try {
     return await withCost(
       {
         provider: "elevenlabs", feature: "voiceover", model: VOICE_MODEL(), ownerId: args.ownerId ?? undefined,
         estimateMicros: voiceMicros(chars), estimateBasis: "characters_list_price", units: { characters: chars, purpose: "voice" },
       },
-      () => speakOnce(args),
+      () => { timer?.resume(); return speakOnce(args); },
       () => ({ micros: voiceMicros(chars), units: { characters: chars, price_basis: "list_price" } }),
       // The voice routes record the same call (lib/aiUsage.ts recordVoice): one ledger row for both.
       { onError: elevenLabsFailure, claim: { kind: "voice", amount: chars } },

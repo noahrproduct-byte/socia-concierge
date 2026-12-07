@@ -32,4 +32,18 @@ describe("callTimeout", () => {
     const res = await (c.messages as unknown as { createOnce: (p: unknown, o: unknown) => Promise<unknown> }).createOnce({ model: "claude-sonnet-5-5", max_tokens: 10, messages: [] }, { signal: callTimeout(200) });
     expect(res).toMatchObject({ id: "m" });
   });
+
+  it("gives ElevenLabs its whole time after the reservation too (the voice routes, S4)", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "k");
+    vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init: { signal?: AbortSignal }) => {
+      await new Promise((r) => setTimeout(r, 100));
+      if (init.signal?.aborted) throw new Error("aborted");
+      return Response.json({ audio_base64: Buffer.from("mp3").toString("base64"), alignment: null });
+    }));
+    const { speakLine } = await import("@/lib/voiceover/elevenlabs");
+    const out = await speakLine({ text: "Hi", voiceId: "v", signal: callTimeout(200) });
+    expect(out.audio.byteLength).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 });

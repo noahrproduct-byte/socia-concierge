@@ -109,6 +109,8 @@ export const RESERVE_TIMEOUT_MS = 2000;
 /** How long reservations are skipped after one timed out (per process). */
 export const COOL_DOWN_MS = 30_000;
 let coolUntil = 0;
+/** Whether reservations are being skipped right now (the cool-down after a timeout). */
+export const reserveCooling = (): boolean => Date.now() < coolUntil;
 /**
  * The longest any other ledger write waits (records, settles, releases): none of them is awaited by a caller,
  * but none may queue forever behind a lock either (cost-ledger.sql's totals rebuild, a stuck connection).
@@ -212,13 +214,26 @@ export const settleCost = (id: string | null | undefined, micros: number | null,
 export const releaseCost = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null, timeoutMs?: number): Promise<Moved> =>
   moveTo("socia_cost_release", id, { p_units: units ? cleanUnits(units) : null }, svc, timeoutMs);
 
+/** Release a reservation by its key, for a caller that never learned its id (its reservation call timed out). A key with no row is a no-op. */
+export const releaseByKey = async (key: string | null | undefined, units?: CostUnits, svc: Svc | null = null): Promise<Moved> => {
+  if (!key || !key.startsWith("reserve:")) return null;
+  try {
+    const r = await call<{ entry_id: string | null; entry_status: CostStatus; changed: boolean }>("socia_cost_release_key", { p_key: key, p_units: units ? cleanUnits(units) : null }, svc);
+    if (!("row" in r) || !r.row?.entry_id) return null;
+    return { id: r.row.entry_id, status: r.row.entry_status, changed: Boolean(r.row.changed) };
+  } catch (err) {
+    failed(err, Date.now());
+    return null;
+  }
+};
+
 /** The outcome is unknown (a timeout after sending): the reservation keeps counting until someone settles or releases it. */
 export const markUncertain = (id: string | null | undefined, units?: CostUnits, svc: Svc | null = null): Promise<Moved> =>
   moveTo("socia_cost_mark_uncertain", id, { p_units: units ? cleanUnits(units) : null }, svc);
 
 export type PendingRow = {
   id: string; created_at: string; user_id: string | null; provider: string; feature: string; status: "reserved" | "uncertain";
-  reserved_micro_usd: number; ref_kind: string | null; ref_id: string | null; idempotency_key: string | null;
+  reserved_micro_usd: number; ref_kind: string | null; ref_id: string | null; idempotency_key: string | null; guard_note?: string | null;
 };
 
 /** Reservations still open (reserved or uncertain), oldest first, optionally older than `olderThan`. Empty when unreadable. */
@@ -229,7 +244,7 @@ export async function pendingReservations(opts: { olderThan?: Date; limit?: numb
   if (!client) return [];
   try {
     let q = client.from("cost_ledger")
-      .select("id, created_at, user_id, provider, feature, status, reserved_micro_usd, ref_kind, ref_id, idempotency_key")
+      .select("id, created_at, user_id, provider, feature, status, reserved_micro_usd, ref_kind, ref_id, idempotency_key, guard_note")
       .in("status", ["reserved", "uncertain"]);
     if (opts.olderThan) q = q.lt("created_at", opts.olderThan.toISOString());
     if (opts.providers?.length) q = q.in("provider", opts.providers);
@@ -261,7 +276,7 @@ export type GuardReserved =
  */
 export async function guardReserve(
   e: CostEntry,
-  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null; reservationKey?: string | null; timeoutMs?: number; attempts?: number | null },
+  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null; reservationKey?: string | null; timeoutMs?: number; attempts?: number | null; note?: string | null },
   svc: Svc | null = null,
 ): Promise<GuardReserved> {
   // After a reservation timed out, the database is slow: for COOL_DOWN_MS no reservation is tried (this process),
@@ -277,6 +292,7 @@ export async function guardReserve(
       ...row, p_reserve_micros: micros ?? 0, p_limits: limits, p_mode: o.mode,
       p_ttl_seconds: Math.max(1, Math.round(o.ttlSeconds)), p_flag: o.flag ?? null, p_reservation_key: o.reservationKey ?? null,
       ...(o.attempts ? { p_attempts: Math.max(1, Math.round(o.attempts)) } : {}),
+      ...(o.note ? { p_note: o.note } : {}),
     }, svc, undefined, Math.max(1, Math.min(RESERVE_TIMEOUT_MS, o.timeoutMs ?? RESERVE_TIMEOUT_MS)));
     if (!("row" in r)) {
       if (r.code === "timeout") coolUntil = Date.now() + COOL_DOWN_MS;

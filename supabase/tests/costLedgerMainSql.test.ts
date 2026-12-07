@@ -12,9 +12,18 @@ import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { installLedger } from "./costLedgerInstall";
 
-const h = vi.hoisted(() => ({ db: null as unknown, project: null as string | null }));
+const h = vi.hoisted(() => ({ db: null as unknown, project: null as string | null, slowReserveMs: 0 }));
 vi.mock("@/lib/supabase/service", () => ({
-  createServiceClient: () => (h.db ? pgClient(h.db as Db, { role: "service_role" }) : null),
+  createServiceClient: () => {
+    if (!h.db) return null;
+    const c = pgClient(h.db as Db, { role: "service_role" });
+    // A database that answers a reservation only after the caller gave up (2.3 s), and still commits it.
+    const rpc = c.rpc.bind(c);
+    return { ...c, from: c.from.bind(c), rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "socia_cost_guard_reserve" && h.slowReserveMs) await new Promise((r) => setTimeout(r, h.slowReserveMs));
+      return rpc(fn, args);
+    } };
+  },
   serviceConfigured: () => true,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => { throw new Error("outside a request"); } }));
@@ -170,10 +179,10 @@ describe.each(["main", "branch"] as const)("the Clipper's create route in shadow
     db = await mainDatabase(sql);
   }, 120_000);
 
-  async function route(jobId: string, url: string, project: string, opts: { twin?: boolean; brokenLookup?: boolean } = {}) {
+  async function route(jobId: string, url: string, project: string, opts: { twin?: boolean; brokenLookup?: boolean; mode?: "shadow" | "enforce" } = {}) {
     h.db = db;
     h.project = project;
-    vi.stubEnv("COST_GUARD_MODE", "shadow");
+    vi.stubEnv("COST_GUARD_MODE", opts.mode ?? "shadow");
     resetLedgerState();
     resetGuardState();
     const svc = pgClient(db, svcRole);
@@ -217,6 +226,33 @@ describe.each(["main", "branch"] as const)("the Clipper's create route in shadow
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ idempotency_key: "vizard:vz-route-3" });
     expect(Number(rows[0].micro_usd)).toBe(750_000);
+  });
+
+  it.each([
+    ["shadow", "twin"], ["shadow", "brokenLookup"], ["enforce", "twin"], ["enforce", "brokenLookup"],
+  ] as const)("counts the project once when the reservation answers after the caller gave up (%s, %s), and leaves nothing open after the sweep (M1-a)", { timeout: 30_000 }, async (mode, kind) => {
+    if (sql === "main") return;
+    h.slowReserveMs = 2300;
+    try {
+      const n = `${mode === "shadow" ? 1 : 2}${kind === "twin" ? "a" : "b"}`;
+      const rows = await route(`00000000-0000-4000-8000-00000000e${n}1`, `https://youtu.be/late-${n}`, `vz-late-${n}`, { mode, [kind]: true });
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].micro_usd)).toBe(750_000);
+      // Let the late reservation commit, then age everything past the placeholders' 30 minutes and sweep.
+      await new Promise((r) => setTimeout(r, 2600));
+      const svc = pgClient(db, svcRole);
+      await db.query(`update public.cost_ledger set created_at = created_at - interval '2 hours', expires_at = now() - interval '1 hour' where provider = 'vizard' and status in ('reserved', 'uncertain')`);
+      const { sweepAndReconcile } = await import("@/lib/costLedger/sweep");
+      await sweepAndReconcile(Date.now(), svc);
+      const { data } = await svc.from("cost_ledger").select("status, cost_unknown, micro_usd, guard_note").eq("provider", "vizard");
+      const all = (data ?? []) as Row[];
+      expect(all.filter((r) => r.status === "reserved" || r.status === "uncertain")).toEqual([]);
+      expect(all.filter((r) => r.status === "settled" && r.cost_unknown)).toEqual([]);
+      // And the placeholder of this run is there, released.
+      expect(all.some((r) => r.guard_note === "placeholder" && r.status === "released")).toBe(true);
+    } finally {
+      h.slowReserveMs = 0;
+    }
   });
 
   it("leaves no placeholder counting: every unknown-job reservation is released", async () => {

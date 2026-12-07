@@ -199,6 +199,8 @@ export type GuardSpec = {
   noWait?: boolean;
   /** What is left of RESERVE_BUDGET_MS when the caller already waited for something of its own first. */
   budgetMs?: number;
+  /** A note stored with the reservation (guard_note): 'placeholder' for one made before its job was known. */
+  note?: string | null;
 };
 
 /**
@@ -358,7 +360,7 @@ async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps:
     units: { ...(spec.units ?? {}), ...(spec.estimateBasis ? { estimate_basis: spec.estimateBasis } : {}) },
     ref: spec.ref ?? ctx?.ref ?? null, key, credits: spec.credits ?? null,
   };
-  const opts = () => ({ limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag, reservationKey: key, timeoutMs: left() });
+  const opts = () => ({ limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag, reservationKey: key, timeoutMs: left(), note: spec.note ?? null });
   // Numbered attempts (lib/costLedger/retries.ts): the SQL finds the operation's latest attempt in one read and
   // takes the next number only after the last was released.
   const attempts = spec.attempts && spec.attempts > 0 ? Math.floor(spec.attempts) : 0;
@@ -372,6 +374,14 @@ async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps:
   if (r.ok === null) {
     if (r.failure === "not_installed") return none();
     if (!enforce) return none();
+    // Enforce: the admins hear at once (once an hour), whether this call goes on or not, since background and
+    // free work is refused until the ledger answers (and for the cool-down after a timeout).
+    void deps.alarm({
+      fingerprint: `cost-guard:ledger-down:${hourKey()}`, platform: "spend",
+      title: "Spending guard can't reach the cost ledger",
+      body: "The cost ledger didn't answer in time. Until it does (and for 30 seconds after a timeout), automatic jobs and free features are refused, and customers' actions go ahead without a reservation. Check the database.",
+      detail: `${spec.provider} ${entry.feature}: ${r.failure}`,
+    });
     if (!failOpen) throw new CostRefused("ledger_unavailable");
     void deps.alarm({
       fingerprint: `cost-guard:ledger:${hourKey()}`, platform: "spend",

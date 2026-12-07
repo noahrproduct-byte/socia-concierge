@@ -16,6 +16,7 @@ vi.mock("./store", async (orig) => ({
   }),
   settleCost: vi.fn(async (id: string, micros: number | null) => { h.log.push(`settle:${micros}`); return { id, status: "settled", changed: true }; }),
   releaseCost: vi.fn(async (id: string) => { h.log.push("release"); return { id, status: "released", changed: true }; }),
+  releaseByKey: vi.fn(async (key: string) => { h.log.push(`release-key:${key}`); return { id: "k", status: "released", changed: true }; }),
   markUncertain: vi.fn(async (id: string) => { h.log.push("uncertain"); return { id, status: "uncertain", changed: true }; }),
   adjustCost: vi.fn(async (id: string, actual: number, key: string) => { h.log.push(`adjust:${actual}:${key}`); return { id: "adj", created: true, deltaMicros: 0, refused: null }; }),
   recordCost: vi.fn(async () => { h.log.push("record"); return null; }),
@@ -121,11 +122,12 @@ describe("Vizard from the create route, job not known yet", () => {
     const { accepted } = await withCostContext({ ownerId: OWNER, creditsPaid: true, mediaSeconds: 12 * 60 },
       () => clipCostScope(null, () => p.submitJob({ kind: "youtube", url: "https://u" }, { clipModel: "clip_v2" } as never), { from: () => { throw new Error("no lookup"); } }, { ownerId: OWNER }));
     // 12 minutes of clip_v2 at the placeholder price: $0.75.
-    expect(h.log[0]).toBe("reserve:vizard:750000");
+    expect(h.log[0]).toMatch(/^reserve:vizard:750000:reserve:vizard:placeholder:/);
     expect(h.log[1]).toBe("provider");
     // Not settled by the guard: the route records the exact row, and the placeholder is released.
     expect(accepted).toEqual(["vz-x"]);
-    await vi.waitFor(() => expect(h.log).toContain("release"));
+    // Released by its key, whatever the reservation call answered.
+    await vi.waitFor(() => expect(h.log.some((l) => l.startsWith("release-key:reserve:vizard:placeholder:"))).toBe(true));
   });
 });
 

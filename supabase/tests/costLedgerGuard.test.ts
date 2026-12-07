@@ -370,6 +370,55 @@ describe("review round 4", () => {
   });
 });
 
+describe("review round 5", () => {
+  it("takes the owner's users row before any lock on a cost_ledger row, in every function that writes a row with an owner (M3-a)", async () => {
+    for (const fn of ["socia_cost_guard_reserve", "socia_cost_record", "socia_cost_adjust", "socia_cost_attribute"]) {
+      const src = (await q<{ s: string }>(`select prosrc s from pg_proc where proname = $1`, [fn]))[0].s;
+      const table = src.indexOf("lock table public.cost_ledger in row exclusive mode");
+      const users = src.indexOf("from auth.users where id = ");
+      expect(table, fn).toBeGreaterThan(0);
+      expect(users, fn).toBeGreaterThan(table);
+      // Every row lock or row write on cost_ledger comes after the users row.
+      for (const m of src.matchAll(/for update|insert into public\.cost_ledger |update public\.cost_ledger/g)) expect(m.index!, `${fn}: ${m[0]}`).toBeGreaterThan(users);
+    }
+  });
+
+  it("writes an adjustment of a deleted owner's row without an owner, as the deletion leaves every row (M3-a)", async () => {
+    const gone = "00000000-0000-0000-0000-00000000d5a1";
+    await db.exec(`insert into auth.users (id) values ('${gone}')`);
+    const r = await guard({ user: gone, micros: 500 });
+    await settle(r.entry_id!, 400);
+    await db.query(`delete from auth.users where id = $1`, [gone]);
+    const [a] = await q<{ entry_id: string; created: boolean }>(`select * from public.socia_cost_adjust($1, 450, null, 'adjust:gone:1')`, [r.entry_id]);
+    expect(a.created).toBe(true);
+    expect(await row(a.entry_id)).toMatchObject({ user_id: null, workspace_id: null, ref_id: null, idempotency_key: null, owner_deleted: true });
+    expect(Number((await row(a.entry_id)).micro_usd)).toBe(50);
+    await totalsMatchRows();
+  });
+
+  it("releases a placeholder by its key, and the sweep releases one left open after 30 minutes, never settling it (M1-a)", async () => {
+    const r = await guard({ user: A, micros: 750_000, key: "reserve:vizard:placeholder:p1", provider: "vizard" });
+    expect((await q<{ changed: boolean }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:p1')`))[0].changed).toBe(true);
+    expect((await row(r.entry_id!)).status).toBe("released");
+    // A key that never committed: nothing happens.
+    expect(await q(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:none')`)).toEqual([]);
+    const old = await q<{ entry_id: string }>(`select * from public.socia_cost_guard_reserve($1, null, 'vizard', 'clipper', null, 'user', null, 750000, '{}'::jsonb, null, null, 'reserve:vizard:placeholder:p2', null, '[]'::jsonb, 'shadow', 60, null, now() - interval '1 hour', null, null, 'placeholder')`, [A]);
+    await q(`select * from public.socia_cost_sweep(now(), 500, 60)`);
+    expect(await row(old[0].entry_id)).toMatchObject({ status: "released", cost_unknown: false });
+    await totalsMatchRows();
+  });
+
+  it("has runnable repairs for an interrupted index build (S2)", async () => {
+    const { afterStatements, repairStatements } = await import("./costLedgerInstall");
+    expect(afterStatements()).toHaveLength(10);
+    expect(repairStatements()).toHaveLength(2);
+    for (const st of repairStatements()) await db.exec(st);
+    for (const st of afterStatements().slice(0, 2)) await db.exec(st);
+    const idx = (await q<{ i: string }>(`select indexname i from pg_indexes where tablename = 'cost_ledger'`)).map((x) => x.i);
+    expect(idx).toEqual(expect.arrayContaining(["cost_ledger_source_settled_idx", "cost_ledger_shadow_idx"]));
+  });
+});
+
 describe("privileges", () => {
   it("keeps the new functions and the totals from the browser", async () => {
     for (const who of [{ role: "anon" as const }, { role: "authenticated" as const, uid: A }]) {

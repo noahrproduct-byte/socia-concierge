@@ -173,6 +173,12 @@ describe("enforce", () => {
     expect(reserved[0].opts.mode).toBe("enforce");
   });
 
+  it("raises the admin alarm at once when it refuses work for an unreachable ledger, not only when a call goes ahead (S3)", async () => {
+    const { d } = deps("enforce", [{ ok: null, failure: "error" }]);
+    await expect(reserveFor({ ...spec, source: "background" }, d)).rejects.toMatchObject({ reason: "ledger_unavailable" });
+    expect(d.alarm).toHaveBeenCalledWith(expect.objectContaining({ fingerprint: expect.stringMatching(/^cost-guard:ledger-down:/) }));
+  });
+
   it("fails closed on an erroring ledger for background and free work, and lets user work through with an alarm", async () => {
     for (const source of ["background", "free"] as const) {
       const { d, log } = deps("enforce", [{ ok: null, failure: "error" }]);
