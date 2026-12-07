@@ -1,0 +1,84 @@
+// Every sentence the learning work says to a customer (My editing style, "From your own edits"; and the answers of
+// app/api/editing-dna/learned). Pure. Sentence case, plain verbs, no dashes as punctuation. A count always comes with
+// the number it is out of; a result is always said as seen together, never as a cause.
+
+import { fmtMultiplier } from "@/lib/multiplier";
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const LEARNED_WORDS = {
+  title: "From your own edits",
+  lead: "SOCIA counts the changes you make by hand to the cuts it makes. A change you make to the same value on at least 3 cuts, and on at least 3 in 5 of the cuts counted, is offered here. Nothing changes until you say yes.",
+  yes: "Make it my style",
+  no: "Not now",
+  /** Said once a proposal is dismissed. */
+  dismissed: "Dismissed. SOCIA will not offer this change again.",
+  /** A proposal that is no longer offered when the answer arrives (the counts moved, or it was answered elsewhere). */
+  gone: "This is no longer offered. Load the page again.",
+  resultsTitle: "How your posts did",
+  resultsLead: "Posts made from SOCIA's cuts, by what SOCIA decided on each cut, against this account's usual. These are things seen together on your posts. They do not show that a choice caused a result, and nothing here changes a cut.",
+  why: "What these counts rest on",
+} as const;
+
+/**
+ * Said on a proposal where a preference of the customer's own stands in the way: yes is not offered (the server would
+ * refuse it), and their preference is named. Begins as lib/editingDna/answers.ts ALREADY_YOURS does (./words.test.ts).
+ */
+export const ownBlocks = (name: string): string => `You already have a preference of your own about this ("${name}"). Change or remove that one first if you want this instead.`;
+
+/** "You changed where the captions sit to the top in 4 of the last 5 cuts you changed by hand." */
+export const proposalSays = (p: { thing: string; toWords: string; cuts: number; of: number }): string =>
+  `You changed ${p.thing} to ${p.toWords} in ${p.cuts} of the last ${plural(p.of, "cut")} you changed by hand.`;
+
+/** "SOCIA had set it to the bottom on 3 cuts and lower down on 1 cut." Values the cut did not have are said apart. */
+export function proposalFrom(from: readonly { words: string | null; cuts: number }[]): string {
+  const set = from.filter((f) => f.words !== null);
+  const none = from.filter((f) => f.words === null).reduce((n, f) => n + f.cuts, 0);
+  const parts = [set.length ? `SOCIA had set it to ${listed(set.map((f) => `${f.words} on ${plural(f.cuts, "cut")}`))}` : "", none ? `${plural(none, "cut")} had none set` : ""].filter(Boolean);
+  return `${sentenceCase(parts.join("; "))}.`;
+}
+
+/** The proposal's name once saved as a preference: what it is, and the counts it rests on. At most 120 characters. */
+export const proposalName = (p: { thing: string; toWords: string; cuts: number; of: number }): string => {
+  const tail = ` (from your own edits, ${p.cuts} of ${p.of} cuts)`;
+  const head = `${sentenceCase(p.thing.replace(/^the /, ""))}: ${p.toWords}`;
+  return `${head.slice(0, 120 - tail.length)}${tail}`;
+};
+
+/** A remembered change's name: what it is, as the editor names it. */
+export const rememberedName = (thing: string, words: string): string => `${sentenceCase(thing.replace(/^the /, ""))}: ${words}`.slice(0, 120);
+
+/**
+ * One finding from results, in words: both groups with their numbers and sizes, then how the posts that used it did
+ * against the account's usual, then that this was seen together and does not show a cause.
+ */
+export function resultLine(e: { posts: number; median: number; rest: { posts: number; median: number }; sampleSize: number; direction: "better" | "worse" | "usual"; smallSample: boolean }): { counts: string; direction: string; caution: string } {
+  return {
+    counts: `${plural(e.posts, "post")} whose cut had this did ${fmtMultiplier(e.median)} your usual (the median), against ${fmtMultiplier(e.rest.median)} for the ${plural(e.rest.posts, "post")} whose cut did not. Out of ${plural(e.sampleSize, "settled post")} with a record of how their cut was decided.`,
+    direction: e.direction === "better" ? "These posts did better than usual." : e.direction === "worse" ? "These posts did worse than usual." : "These posts did as well as usual.",
+    caution: `Seen together on your posts; this does not show that the choice caused it.${e.smallSample ? " A small sample: read it as a hint." : ""}`,
+  };
+}
+
+/** What the results rest on, and what was left out: never a zero for something that was not counted. */
+export function resultsNotes(c: { published: number; settled: number; withRecord: number; noRecord: number }): string[] {
+  const out = [`${plural(c.published, "post")} made from SOCIA's cuts ${c.published === 1 ? "has" : "have"} been published; ${c.settled} of them ${c.settled === 1 ? "has" : "have"} results that have settled (3 days after posting, against the account's own median).`];
+  if (c.noRecord > 0) out.push(`${plural(c.noRecord, "settled post")} came from a cut with no record of how it was decided, so ${c.noRecord === 1 ? "it is" : "they are"} not counted.`);
+  out.push("A choice is listed only where at least 2 posts had it and at least 2 did not, and one group's median is at least a quarter higher than the other's.");
+  return out;
+}
+
+/** What "remember this" and the answers say when they refuse. */
+export const REMEMBER_NOTES = {
+  noPlace: (thing: string) => `SOCIA's editing style has no place for ${thing}, so it can't be remembered.`,
+  noValue: (thing: string) => `This cut has no ${thing.replace(/^the /, "")} to remember.`,
+  cannotKeep: (thing: string, words: string) => `SOCIA's editing style can't keep ${thing} as ${words} yet, so nothing was saved.`,
+  noCut: "That cut is not part of this brand.",
+  /** One project's instruction already says something about the same thing. Their own words are named back to them. */
+  projectHas: (name: string) => `This project already has an instruction of your own about this ("${name}"). Remove that one first.`,
+  savedBrand: "Saved as your style. It is in your preferences now.",
+  savedProject: "Saved for this project only. It is in your preferences now.",
+  projectOnly: "It is used for this project's videos only.",
+} as const;

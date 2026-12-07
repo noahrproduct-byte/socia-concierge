@@ -157,6 +157,10 @@ Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing
 Then `editing-knowledge-rollout.sql` (the account list, "Rollout" below), after `editing-knowledge.sql`. Safe to
 re-run; it never touches the list's rows.
 
+`editing-learning.sql` (dismissed proposals, "Learning: from edits and from results" below), after
+`editing-dna.sql`. Safe to re-run. Until it is run, a proposal can be confirmed but dismissing one answers that
+SOCIA couldn't save it.
+
 On a database where `editing-knowledge.sql` was applied before this fix was merged (production is one: it was
 applied by hand before 2026-12-01), also run `editing-knowledge-delete-fix.sql` once. It replaces one function. Before it, a brand or an account with any
 editing preference or reference video could not be deleted: the record of each deleted row named the brand, which
@@ -972,6 +976,73 @@ code before the integration.
   format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the
   brand's niche as industry and its niche scan scope, so the page shows what a cut gets; what the
   admin types goes as `brief.prompt`. Read only, service role after the admin check.
+
+## Learning: from edits and from results
+
+Roadmap items 7a to 7c (`lib/editingLearning/*`). This section is the one description of what they do; the files'
+headers point here. Nothing in it changes a preference or a cut without the customer's own confirmation, and
+nothing in it calls a model.
+
+**From edits (7b, `fromEdits.ts`).** What is counted is what `lib/editingDna/feedbackStore.ts` records today: one row
+for each thing a person changed by hand on one making of one cut, from what to what (net rows only). The rule
+(`EDIT_RULE`, held in `fromEdits.test.ts`):
+
+1. Only cuts SOCIA made count (`cut_by` "socia"). A cut is one making of one cut.
+2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by hand
+   and that have the thing (a recorded change of it, or the cut as stored now has it). A cut whose stored version
+   cannot be read counts, which only makes a proposal rarer. A cut nobody changed anything on is not counted: whether
+   it was opened at all is not recorded.
+3. For each thing, the last 10 such cuts, newest first by the person's latest change. Each cut counts once, however
+   many saves changed it: the newest weigh no more than the old.
+4. The same change (the thing set to the same value) is proposed when it was made on at least 3 of those cuts and on
+   at least 3 in 5 of them.
+5. Only a value the shared style schema has a place for is proposed (`editValues.ts styleValueOf`, the translation
+   `existingStyle.ts` uses for the brand's saved video style and no looser). Not translated: the caption size, the
+   highlight colour, captions placed "lower", captions following the video's font, and every thing with no style
+   path (captions shown, the opening shot, the number of shots).
+6. A dismissed proposal is not offered again for the same value (`editing_learning_dismissed`,
+   `supabase/editing-learning.sql`).
+
+The proposal says "You changed where the captions sit to the top in 4 of the last 5 cuts you changed by hand", what
+SOCIA had set, the style value it would set and what the editor would do with it (`supportLevel.ts findingLevel`).
+It is shown on My editing style under "From your own edits" and answered through `app/api/editing-dna/learned`:
+confirm (saved with `decisions.ts addPreference`: owner and Admins only, a Member refused; staged until the profile
+is confirmed like every answer; refused where it would contradict or repeat a preference of the customer's own,
+naming it; the counts are kept in its name) or dismiss. A proposal is worked out again from the rows when it is
+answered: the request names it by key and never carries a value.
+
+**Remember this (7c, `remember.ts`, `app/api/editing-dna/learned/remember`).** The editor calls
+`POST /api/editing-dna/learned/remember { kind, buildId, scope: "brand" | "project" }` after it has saved the cut.
+The value is read from the cut as stored, for the brand the gate resolved. For the brand: `addPreference`, the same
+rules. For this project only: a project instruction (kind "temporary", the cut's project) under the brand's decision
+lock, refused where an instruction of the customer's own for that project already says something about the same
+thing; it is not checked against the brand's preferences, because a project instruction outranks them on that
+project's cuts by design. Both carry a `DECISION_SOURCE` source, so no cut reads them before the profile is
+confirmed. The answer's `said` gives the true level (`supportLevel.ts`): a field no rule sets from a preference is
+saved and says it is guidance or kept, never "applied". The button in the editor is not built (another workstream
+owns those files).
+
+**From results (7a, `fromResults.ts`).** A published post's result (`lib/postResults.ts`, settled by
+`learn.ts settled`, unchanged) is joined to the decision record of the cut it came from (`edl.decision`, read with
+`readDecision`). A cut with no record, or one that does not read, is skipped and counted as "no record". Until the
+decision step writes records every cut is one of those, and the section says so where it shows anything. The rule
+is the lessons rule of `learn.ts`, unchanged: at least `MIN_SETTLED` (3) settled posts with a record; for one
+decision (a path and a value the record says was applied) at least `MIN_GROUP` (2) posts with it and 2 without;
+the two medians differ by at least `LESSON_RATIO` (1.25 times); under `SMALL_SAMPLE` (8) it is marked a small
+sample. A value holding a free-text marker (`{ text: true, chars }`) or `{ tooLarge: true }` is a value that is not
+kept and is never compared or shown; nor is a decision given as guidance only. The output is evidence with
+`source: "results"` (`PatternSource`) and, through `asEvidence`, a `statistical_association`. The words say these
+posts did better or worse than usual, with both groups' numbers and sizes, and that this does not show the choice
+caused it. It changes no cut. The free-text lessons the cut model is given today (`learnedText`) are untouched.
+
+**Never automatic.** No proposal, result or remembered change sets a preference or changes a cut by itself. A
+preference is made only by the customer's yes (or their "remember this"), and is then staged like every other
+answer. A result is shown, not applied.
+
+**Not built.** Learning that changes a cut without the customer. Anything shown to work on real posts (roadmap 7d):
+it needs settled posts from cuts that carry a decision record, which cannot exist before the decision step is on
+for an account. The editor's "Remember this" button. Results as a pattern in the pattern library (the evidence is
+ready to cite; nothing writes a "results" pattern yet).
 
 ## Open questions for Noah
 
