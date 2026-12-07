@@ -88,7 +88,7 @@ const SECTION_WORDS: Record<string, string> = {
   composition: "Framing", hook: "Opening", storytelling: "Structure", cta: "Call to action", branding: "Branding",
 };
 /** A place whose section's name would misname it: editing techniques are kept beside the framing and are not framing. */
-const SECTION_BY_PATH: Record<string, string> = { "composition.treatmentSeen": "Editing techniques" };
+const SECTION_BY_PATH: Record<string, string> = { "composition.treatmentSeen": "Editing techniques", "hooks.found": "Opening" };
 const LEAF_WORDS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(PATTERN_NAMES).map(([k, v]) => [k, v.toLowerCase()])),
   "typography.font": "font", "typography.background": "text background", "typography.outline": "text outline", "typography.shadow": "text shadow",
@@ -99,6 +99,9 @@ const LEAF_WORDS: Record<string, string> = {
   "captions.seen": "as seen in this brand's videos", "typography.headlineSeen": "headlines, as seen in this brand's videos", "typography.supportingSeen": "supporting text, as seen in this brand's videos",
   "typography.labelSeen": "labels, as seen in this brand's videos", "typography.callToActionSeen": "calls to action, as seen in this brand's videos", "typography.endCardSeen": "end cards, as seen in this brand's videos",
   "composition.seen": "as seen in this brand's videos", "composition.treatmentSeen": "as seen in this brand's videos", "color.seen": "as seen in this brand's videos",
+  // What was heard in them and how they are told (lib/editingKnowledge/style.ts TOLD_LEAVES): "Sound: speech, as counted from this brand's transcripts".
+  "audio.heard": "speech, as counted from this brand's transcripts", "hooks.found": "as found in this brand's videos",
+  "storytelling.found": "as read from this brand's transcripts", "cta.found": "said or shown, as found in this brand's videos",
 };
 /**
  * How a kept value of what was seen is said in words on a preference's row, part by part: "weight: bold, colour:
@@ -137,6 +140,13 @@ const SEEN_VALUE_WORDS: Record<string, Record<string, string>> = {
 };
 const SEEN_TEXT_PATHS: readonly string[] = ["captions.seen", "typography.headlineSeen", "typography.supportingSeen", "typography.labelSeen", "typography.callToActionSeen", "typography.endCardSeen"];
 const SEEN_PATHS: ReadonlySet<string> = new Set([...SEEN_TEXT_PATHS, "composition.seen", "composition.treatmentSeen", "color.seen"]);
+/**
+ * The four places for what was heard (lib/editingKnowledge/style.ts TOLD_LEAVES), written out because this file is read
+ * in the browser; a test holds the list equal to the schema's. Held to what the nine are on a cut, so a row about one
+ * of them is said as a row about what was seen is (FOUND_PATHS).
+ */
+export const TOLD_PATHS: ReadonlySet<string> = new Set(["audio.heard", "hooks.found", "storytelling.found", "cta.found"]);
+const FOUND_PATHS: ReadonlySet<string> = new Set([...SEEN_PATHS, ...TOLD_PATHS]);
 /**
  * One value of one part: a typeface's name as it is written, a listed word in its plain words, and a colour in
  * capitals with "or close to it". A kept colour can stand for a group of colours close to one another (the
@@ -194,6 +204,8 @@ export const SEEN_CHOICE = {
   twice: "Each part can be chosen once.",
   /** Not reachable from what the counting gives; said if the schema ever refused the value of some parts. */
   refused: "Those parts could not be kept together in the form SOCIA keeps what was seen.",
+  /** A finding from what was heard is answered whole (./seenFindings.ts seenChoice). */
+  wholeOnly: "This is answered as a whole, not part by part.",
 } as const;
 /** Asked above the parts of a finding when more than one can be kept. */
 export const SEEN_PARTS_ASK = "Which of these are your style?";
@@ -232,9 +244,10 @@ export function seenPartsSaved(level: { level: string; says: string } | null | u
 /**
  * Said under a finding about what was seen when the brand also holds a preference about the same thing at another
  * place of the style schema (lib/editingKnowledge/style.ts SEEN_LEAVES: a hex colour, a slot, a look, a range). SOCIA does
- * not compare the two. `answered`: the person has already said the finding is their style.
+ * not compare the two. `answered`: the person has already said the finding is their style. `what`: "found" for a
+ * finding from what was heard (lib/editingKnowledge/style.ts TOLD_LEAVES), which was not only seen.
  */
-export function besideSeenWords(names: string[], answered = false, blockedYes = false): string {
+export function besideSeenWords(names: string[], answered = false, blockedYes = false, what: "seen" | "found" = "seen"): string {
   if (!names.length || (blockedYes && !answered)) return "";
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
@@ -243,9 +256,75 @@ export function besideSeenWords(names: string[], answered = false, blockedYes = 
   // kind of text, a measured range of the picture, a caption colour) are ones the editor has no setting for. (Where
   // one of them is a setting a part of the captions as seen would be carried into, the level's own sentence says
   // what was seen is not used for it: ./supportLevel.ts SAYS.partlySeen.)
-  const said = `This brand also has ${one ? "a preference" : "preferences"} about the same thing, said another way: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
+  const said = `This brand also has ${one ? "a preference" : "preferences"} about the same thing, said another way: ${list}. SOCIA does not check whether what was ${what} agrees with ${one ? "it" : "them"}.`;
   return answered ? `${said} ${one ? "Both" : "All"} are kept as they are.` : `${said} If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
 }
+// --- What was heard in the brand's own videos and how they are told (./toldPatterns.ts, heard step 2b) --------------
+// The words for the four findings and for an answer's row, here because this file is read in the browser. The counting
+// (./toldPatterns.ts) uses these same maps, so a finding and the row of its answer say a value the same way. What the
+// four rest on is said once, in docs/editing-knowledge/PERSONAL-DNA.md "Heard in a brand's videos: counted and shown".
+
+type ToldKey = "heard" | "hook" | "story" | "ask";
+/** What each finding from what was heard is called. It becomes the name of the preference an answer makes. */
+export const TOLD_NAMES: Record<ToldKey, string> = {
+  heard: "Speech, as counted from this brand's transcripts",
+  hook: "Openings, as found in this brand's videos",
+  story: "How videos are told, as read from this brand's transcripts",
+  ask: "Calls to action said or shown, as found in this brand's videos",
+};
+/** A part of a video, by the role a reading gave it. */
+export const TOLD_ROLE_WORDS: Record<string, string> = { hook: "hook", setup: "setup", problem: "problem", main_points: "main points", payoff: "payoff", call_to_action: "call to action", sign_off: "sign off", other: "something else" };
+/** The role a video ends on, as it reads after "the last part is". */
+export const TOLD_END_WORDS: Record<string, string> = { hook: "the hook", setup: "the setup", problem: "the problem", main_points: "the main points", payoff: "the payoff", call_to_action: "a call to action", sign_off: "a sign off", other: "something else" };
+/** What a call to action said asks for. */
+export const TOLD_ASK_WORDS: Record<string, string> = { follow: "to follow", comment: "to comment", save: "to save", share: "to share", visit: "to visit", buy: "to buy", book: "to book", dm: "to send a direct message" };
+/** A third of the video. */
+export const TOLD_THIRD_WORDS: Record<string, string> = { start: "the first third", middle: "the middle third", end: "the last third" };
+/** What the first frame is mainly of: a look's own words (SEEN_VALUE_WORDS.subject). */
+export const TOLD_SUBJECT_WORDS: Record<string, string> = SEEN_VALUE_WORDS.subject;
+/** The seconds that are the opening, SOCIA's own choice (./toldPatterns.ts TOLD_RULE.openingSec; a test holds them equal). */
+export const TOLD_OPENING_SEC = 3;
+const OPENS_WITH_WORDS: Record<string, string> = { speech: `words said in the first ${TOLD_OPENING_SEC} seconds`, text_on_screen: `text on screen in the first ${TOLD_OPENING_SEC} seconds` };
+const ASK_HOW_WORDS: Record<string, string> = { said: "said", on_screen: "on screen" };
+/** Each part of a kept value, named on a preference's row. */
+const TOLD_PART_NAMES: Record<string, string> = {
+  share: "share of the video with words said", wordsPerMin: "pace of speech", startsSec: "time of the first word", pausesPerMin: "pauses",
+  opensWith: "opens with", angle: "spoken hook's angle", shows: "what the first frame is mainly of",
+  parts: "order of the parts", ends: "last part",
+  how: "how it reaches the viewer", kind: "what a call to action said asks for", when: "when it comes",
+};
+const TOLD_UNITS: Record<string, (lo: string, hi: string) => string> = {
+  share: (lo, hi) => `between ${Math.round(Number(lo) * 100)}% and ${Math.round(Number(hi) * 100)}% of its length`, wordsPerMin: (lo, hi) => `between ${Math.round(Number(lo))} and ${Math.round(Number(hi))} words a minute`,
+  startsSec: (lo, hi) => `between ${lo} and ${hi} seconds from the start`, pausesPerMin: (lo, hi) => `between ${lo} and ${hi} a minute`,
+};
+const toldValue = (k: string, v: unknown): string => {
+  if (isObj(v) && typeof v.min === "number" && typeof v.max === "number" && TOLD_UNITS[k]) return TOLD_UNITS[k](num(v.min), num(v.max));
+  const list = (xs: unknown[], words: Record<string, string>, join: string) => xs.map((x) => words[String(x)] ?? split(String(x))).join(join);
+  if (Array.isArray(v)) return k === "opensWith" ? list(v, OPENS_WITH_WORDS, " and ") : k === "how" ? list(v, ASK_HOW_WORDS, " and ") : list(v, TOLD_ROLE_WORDS, ", ");
+  const x = String(v);
+  const words: Record<string, Record<string, string>> = { shows: TOLD_SUBJECT_WORDS, ends: TOLD_END_WORDS, kind: TOLD_ASK_WORDS, when: TOLD_THIRD_WORDS };
+  return words[k]?.[x] ?? split(x);
+};
+/** A kept value of what was heard, part by part: "pace of speech: between 140 and 180 words a minute, pauses: between 2 and 4 a minute". */
+const toldWords = (v: Record<string, unknown>): string => Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${TOLD_PART_NAMES[k] ?? split(k)}: ${toldValue(k, x)}`).join(", ");
+
+/**
+ * What stands above the findings from what was heard: what was counted and from what, and what an answer does. `h`:
+ * the brand's own counted videos with a transcript, those counted for anything said, and those whose reading of how
+ * they are told was counted. Never says "measured": these are counts of a recogniser's output and a model's reading.
+ */
+export function toldLead(h: { videos: number; said: number; told: number }, findings = 1): string {
+  const n = (k: number) => `${k} ${k === 1 ? "video" : "videos"}`;
+  const of = `Counted from the transcripts of ${n(h.videos)} of this brand's own: the words a speech recogniser wrote down, with their times.`;
+  // "Counted for anything said": at least 10 words and speech judged likely in the sound (a recogniser writes down sung words too).
+  const said = h.said === h.videos ? `${h.videos === 1 ? "It counts" : "All of them count"} for what is said in them.` : `${h.said === 0 ? "None" : h.said} of them ${h.said === 1 ? "counts" : "count"} for what is said in them: those with at least 10 words and speech judged likely in the sound.`;
+  const told = `A model read how ${h.told === 0 ? "none of them is" : `${n(h.told)} ${h.told === 1 ? "is" : "are"}`} told from the transcript.`;
+  if (!findings) return `${of} ${said} ${told} Nothing in them could be counted across videos; the reasons are below.`;
+  return `${of} ${said} ${told} Text on screen in the opening, what the first frame is of and a call to action on screen are what a model said it saw in still frames. Each part gives how many of the videos counted for it agree. An answer is to the whole finding, not to some of its parts. It is saved in your editing style, and SOCIA's editor cannot use any of it yet, so it does not change your videos today.`;
+}
+/** Said of a finding from what was heard none of whose parts can be kept. */
+export const TOLD_NOTHING_KEPT_WORDS = "Nothing here can be kept as usual across the videos counted.";
+
 /** A style path's short name in words, lower case: "text background" for "typography.background". */
 export const leafName = (path: string): string => LEAF_WORDS[path] ?? split(path.split(".")[1] ?? path);
 /** "avgShotSec" → "avg shot sec": the field's own name, split into words. */
@@ -421,11 +500,11 @@ export function stageWords(p: Pick<Staged, "name" | "stage" | "setAside" | "repl
   // One made on this page that SOCIA's editor cannot use in any part is not waiting for a confirmation to be used:
   // confirming changes nothing for it, and its level's own sentence says it does not change a video today. Saying
   // "not used until you confirm" above that would promise a use that does not come. That holds for something the
-  // customer wants (a cut is told only that it is kept), and for anything about what was SEEN, wanted or not. It does
+  // customer wants (a cut is told only that it is kept), and for anything about what was SEEN or HEARD, wanted or not. It does
   // not hold for a "no" to any other thing the editor cannot do: once the style is confirmed the editing model is
   // told to avoid it, so that one keeps the line.
   const wholeSaved = p.level?.level === "saved" && !p.level.mixed;
-  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
+  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => FOUND_PATHS.has(l.path));
   if (p.stage === "held" && !p.replaces && wholeSaved && (onlySeen || (p.standing !== undefined && p.standing !== "rejected"))) return "";
   const by = !p.setAside?.by ? "another preference" : p.setAside.by === p.name ? "your changed version" : `"${p.setAside.by}"`;
   const earlier = p.replaces === p.name ? "the version in use before it" : `"${p.replaces}"`;
@@ -479,7 +558,7 @@ export function removeAsk(p: Staged & { levels?: readonly { path: string; level?
   // An answer about what was seen that the editor can use in no part (its whole level is "saved") was never read
   // for a cut, so removing it is not said to stop that. One a cut acts on in part (the captions) is said like any other.
   // The same for any preference no cut reads (unread): it is not said to stop being read or used.
-  const onlySeen = (Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path) && (l.level ?? "saved") === "saved")) || unread(p);
+  const onlySeen = (Boolean(p.levels?.length) && p.levels!.every((l) => FOUND_PATHS.has(l.path) && (l.level ?? "saved") === "saved")) || unread(p);
   if (live(p) && unread(p)) {
     const own = p.standing === "stated" || p.standing === "rejected";
     const unless = "unless you have made another preference about the same thing by then.";
@@ -565,6 +644,7 @@ const NESTED_NAMES: Record<string, string> = { avgShotSec: "average shot length"
 /** The values with a name of their own in the editor are said by that name. */
 function known(path: string, v: unknown): string | null {
   if (SEEN_PATHS.has(path) && isObj(v)) return seenWords(path, v);
+  if (TOLD_PATHS.has(path) && isObj(v)) return toldWords(v);
   if (path === "typography.font" && isObj(v)) {
     const label = fontLabel(v.supportedFontId);
     const family = typeof v.family === "string" ? v.family : null;

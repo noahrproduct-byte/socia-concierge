@@ -51,11 +51,12 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { BLOCK_MAX, contextBlock, type ContextBlock } from "./contextBlock";
 import { editingKnowledgeFor, editingKnowledgeMasterOn } from "./flag";
+import { decisionEngineOn } from "@/lib/creativeDecision/decide";
 import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import type { ContentFormat, Platform } from "./style";
-import type { EditingContextPackage } from "./types";
+import type { EditAsset, EditingContextPackage } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -134,6 +135,17 @@ export type CutKnowledgeArgs = {
    * under `inventory`). Null or absent: every preference of the brand is read.
    */
   holdBack?: HeldBack | null;
+  /**
+   * The decision step's inputs (roadmap 6d), passed only by a cut made with CREATIVE_DECISION_ENGINE=1
+   * (lib/creativeDecision/decide.ts footageForRetrieval): a footage summary from the clip cards (counts and what each
+   * clip is, no transcript text), the counts, each clip's role as far as the cut knows it, and the account's lessons and
+   * niche playbook as labelled items instead of free text beside the package. Absent: the request is as it was.
+   */
+  footage?: { summary: string; counts: NonNullable<RetrieveInput["footageCounts"]>; assets: EditAsset[] } | null;
+  lessons?: string | null;
+  playbook?: string | null;
+  /** The decision step makes this cut (decisionStepFor): the block names what the package's budget removed (contextBlock namesBudgetCuts). */
+  decisionStep?: boolean;
 };
 
 /**
@@ -210,7 +222,44 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     objective: a.objective ?? null,
     projectId: a.projectId ?? null,
     maxChars: CUT_LIMITS.packageChars,
+    // Only when a decision step's cut sends them, so every other request is the object it was.
+    ...(a.footage ? { footageSummary: a.footage.summary, footageCounts: a.footage.counts, assets: a.footage.assets } : {}),
+    ...(a.lessons?.trim() ? { lessons: a.lessons } : {}),
+    ...(a.playbook?.trim() ? { playbook: a.playbook } : {}),
   };
+}
+
+/**
+ * Why a cut has no package: `off` (the master switch, the account list, no brand), `timed_out` (over
+ * CUT_RETRIEVAL_TIMEOUT_MS), `failed` (an error), `empty` (read, with nothing the block would show; the record does
+ * not call that "not read", so it passes no reason for it).
+ */
+export type KnowledgeNotRead = "off" | "timed_out" | "failed" | "empty";
+
+/**
+ * Whether the decision step (lib/creativeDecision/decide.ts) makes this cut: CREATIVE_DECISION_ENGINE exactly "1" AND
+ * the editing knowledge is on for the brand's owner, by the same function and the same account list as the package
+ * (flag.ts editingKnowledgeFor: the master switch EDITING_KNOWLEDGE=1 and the owner listed), read now, no cache. With
+ * the setting anything but "1" nothing is read, not even the list. `opts.svc` replaces the service-role client (tests).
+ */
+export async function decisionStepFor(a: { ownerId: string; wsId: string | null }, opts: { svc?: Supa | null; timeoutMs?: number } = {}): Promise<boolean> {
+  if (!decisionEngineOn()) return false;
+  // The same discipline as retrieval: within the time limit or off, and a failure is off; the cut proceeds either way.
+  const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), limit); });
+  const work = (async () => {
+    try {
+      const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
+      return (await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on;
+    } catch (e) {
+      console.error("[creative-decision] the account check failed; the step is off for this cut:", (e as Error)?.message ?? "error");
+      return false;
+    }
+  })();
+  const on = await Promise.race([work, late]);
+  clearTimeout(timer);
+  return on;
 }
 
 /**
@@ -220,25 +269,30 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
  * in tests; `opts.svc` replaces the service-role client (the account list check,
  * and the store when no `deps`). Tests only: production passes neither.
  */
-export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null } = {}): Promise<CutKnowledge | null> {
-  if (!editingKnowledgeMasterOn()) return null;
+export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps | null, opts: { timeoutMs?: number; svc?: Supa | null; onNull?: (why: KnowledgeNotRead, pkg?: EditingContextPackage) => void } = {}): Promise<CutKnowledge | null> {
+  // Why there is no package, for the cut's decision record (lib/creativeDecision/record.ts knowledgeNotRead). The first
+  // reason given is the one kept: retrieval that answers after the time limit has run out changes nothing. A package
+  // read with nothing to show is handed over with its reason, so the record can say it was read.
+  let told = false;
+  const none = (why: KnowledgeNotRead, pkg?: EditingContextPackage): null => { if (!told) { told = true; opts.onNull?.(why, pkg); } return null; };
+  if (!editingKnowledgeMasterOn()) return none("off");
   const limit = opts.timeoutMs ?? CUT_RETRIEVAL_TIMEOUT_MS;
   const work = (async (): Promise<CutKnowledge | null> => {
     try {
       const svc = opts.svc === undefined ? createServiceClient() : opts.svc;
       // The account that owns the brand decides, from the database; nothing from the request can turn it on.
-      if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return null;
+      if (!(await editingKnowledgeFor(svc, { ownerId: a.ownerId, wsId: a.wsId })).on) return none("off");
       const req = cutRequest(a);
       const loaders = deps ?? depsFor(a, svc);
-      if (!req || !loaders) return null;
+      if (!req || !loaders) return none("off");
       const d = a.holdBack ? await holdingBack(loaders, a.holdBack) : loaders;
       const pkg = await retrieveEditingContext(req, d);
       const keyWords = keyWordsRule(a.brief);
-      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars });
-      return block ? { pkg, block, keyWords, blockRecord } : null;
+      const { text: block, ...blockRecord } = contextBlock(pkg, { keyWords, maxChars: CUT_LIMITS.blockChars, ...(a.decisionStep ? { namesBudgetCuts: true } : {}) });
+      return block ? { pkg, block, keyWords, blockRecord } : none("empty", pkg);
     } catch (e) {
       console.error("[editing-knowledge] retrieval for a cut failed; the cut is made without it:", (e as Error)?.message ?? e);
-      return null;
+      return none("failed");
     }
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -247,7 +301,7 @@ export async function knowledgeForCut(a: CutKnowledgeArgs, deps?: RetrievalDeps 
   clearTimeout(timer);
   if (out === "late") {
     console.error(`[editing-knowledge] retrieval for a cut took longer than ${limit} ms; the cut is made without it.`);
-    return null;
+    return none("timed_out");
   }
   return out;
 }

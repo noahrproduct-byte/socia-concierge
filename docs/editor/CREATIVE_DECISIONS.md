@@ -574,3 +574,225 @@ to inherit the video's selected font where appropriate". That was already built:
 every new cut gets takes the video's font, case and text edge (`lib/studioClips/endCardLook.ts`). The capability
 map still described the card as it was before; it is corrected in the same change as this section
 (`lib/editingKnowledge/capabilities.ts`, `end_card_style`). Nothing further was built for it.
+
+## 17. The decision record
+
+Roadmap item 6a. The one description of the record; the code is `lib/creativeDecision/types.ts` (the type and its
+schema) and `lib/creativeDecision/record.ts` (building and reading one). A cut carries it as `Edl.decision`
+(`lib/studioClips/types.ts`), inside the cut's JSON in `studio_builds.edl`, so it needs no column and no SQL.
+
+**What it holds** (`CutDecision`, version 1):
+
+| Field | What it says |
+|---|---|
+| `version` | 1. A record of any other version reads as nothing |
+| `madeBy` | `separate_readers`: made by today's code, where no one step decides, so the record is partial and says where. `decision_step`: made by the one decision step of section 8, Phase 6 |
+| `inputs` | For each of instruction (the person's words and chosen settings), guidance (SOCIA's), footage, brand, the three libraries, objective, platform and capabilities: present with a count, absent (count 0), not read, or unknown. A count is never given for an input that was not read, so not read is never shown as zero. The unit is items of the editing context package, parts of the brief, or clips. `notRead` says why, where it is known: `off` (editing knowledge off for the brand), `timed_out` (retrieval took longer than the cut waits) or `failed` |
+| `classification` | The classification that governs the cut (`edit_style`, `house_genre` or `content_format`), its value and its reader (`pick_style`, `model_genre`, `decision_step`, `person`); for `pick_style`, what it rested on (asked, footage, niche, default) |
+| `otherClassifications` | What any other reader said of the same cut. Today the model's genre beside `pickStyle`'s style (R5) |
+| `direction` | A creative direction as ids (`lib/studioClips/editDirection.ts`) and who chose it; null where none was recorded |
+| `properties` | One entry for each decided property: its `path` in the style schema or a named execution step (`captions.edge`); the value chosen (`{ avoid }` where a rejection decided it); its source with provenance and rank on the ladder of `lib/editingKnowledge/conflicts.ts`; the rule that decided it; every source that said something else, with its rank, value and why it lost (`editor_cannot`, `rejected`, `lower_rank`, `same_rank_order`, or `unknown` where the record cannot say). Why is read from the ranks: a stronger source lost to a rejection, a weaker one to the stronger winner; only for a source at the winner's own rank, in a decision where a rejection struck something, is the decision's sentence read, and where its marks do not line up the answer is `unknown`; what the editor did with it; and SOCIA's own notes on it |
+| `unsupported` | What was asked that the editor cannot do: the path, the capability it lacks, why (`editor_cannot`, `scope`, `no_field`) and who asked, by rank |
+| `cost` | Model calls, tokens in and out, milliseconds. Each is absent until measured (roadmap 8c), never zero in its place |
+| `truncated` | Present only where the record had to be cut down to fit its size limit (below) |
+
+What the editor did with a decision (`execution`): `applied`, only where `personalizeEdl` reports the change (with the
+field, before and after) or reports that the cut already had the value; `guidance`, read by the model only;
+`unsupported`; `not_applied`; `elsewhere` (the brand's length, held where the cut is shaped, only on a post SOCIA suggested; on a cut
+made from a brief it is `guidance`, and where the caller does not say which kind of cut it is, `not_recorded`); `omitted`, left out of what the
+model read by the package's size limit (`pkg.budget.omitted`) or the knowledge block's (`contextBlock.ts` `omitted`:
+the winning entry's own line and, where there were losers, the decision's line); `not_recorded`, where
+`personalizeEdl` ran and said nothing of the path (it passes over `typography.outline`). Each skip sentence
+`personalizeEdl` can write is sorted into one of these in `SKIP_SENTENCES`; `record.test.ts` reads them from
+`personalize.ts` and fails on one that is not sorted. A sentence nobody sorted reads as `not_recorded`.
+
+**What is never stored.**
+
+- No words of the request: not the person's instruction or chosen settings, not SOCIA's fuller version or its
+  guidance, not a transcript, the footage description, a reference's breakdown or the objective. Each input is
+  counted, never quoted.
+- No free text from a style value. Which strings are free text is read from the style schema itself
+  (`lib/editingKnowledge/style.ts`), at any depth and in lists: every string that is not an enumerated word, a literal
+  or a string held to a pattern (a hex colour). In the winner's value, every loser's value and inside `{ avoid }`, such
+  a string is replaced by `{ text: true, chars: n }`. Enumerated words, numbers, booleans, hex colours and the
+  editor's ids stay. A leaf added to the schema later is covered the day it is added.
+- A cut's key words, which are said in its footage: the record holds how many (`{ keyWords: n }`); the words stay in
+  the cut's `emphasis`. Any other editor value that is not a short id-like word is replaced as above.
+- A source in words that is not one of SOCIA's own: `provenance.source` is kept only where it is a fixed source
+  (`FIXED_SOURCES`: `DECISION_SOURCE` of `lib/editingDna/answers.ts`, the request, brand and platform sources of
+  `retrieve.ts`, the saved and read styles of `existingStyle.ts`) or one built from ids and fixed words (a capability,
+  a reference's source kind, a pattern's key, a `brand_detail` field). Any other becomes `source not kept`; a library
+  entry is still found by its `entryId`.
+- The `why` sentence of `conflicts.ts`, which names entries. What it adds, why each loser lost, is kept as `lost`.
+
+`record.test.ts` places a marker at every free-text leaf the schema has, as a preference's, a technique's and a
+reference's value, as a rejected value and in a source, and through real retrieval in a preference, a rejection and a
+competitor's characteristics, and checks that no marker is in the record.
+
+**Bounds.** Each value (`value`, a loser's `value`, `applied.from`, `applied.to`) is at most 2,000 characters of JSON;
+a larger one is stored as `{ tooLarge: true }`. At most 200 properties, 50 losers a property, 10 notes of 600
+characters, 50 unsupported asks with 20 askers each, 5 other classifications, 20 direction settings. A whole record is
+at most 200,000 characters: `decisionRecordFrom` cuts a larger one down (losers first, then properties from the end)
+and marks it `truncated`, and `readDecision` measures a stored record before it parses it, stopping as soon as the
+limit is passed, and reads a larger one as nothing.
+
+**Versioning.** `readDecision(raw)` returns the record, or null for a cut with none (every cut made before it was
+written), one over the size limit, a malformed one or one of another version. It never throws, and a cut without the
+field reads exactly as before. Inside version 1 the lists of words are open: an execution, a reason a loser lost, a
+reader, a scheme, an unsupported reason, a unit, an input status or a not-read reason this code does not know reads as
+`unknown`, and the rest of the record is read. A count that does not fit its status reads as unknown. A change that a
+reader of version 1 would misread is version 2, with its own reader.
+
+**Who writes it and who reads it.** The cut functions write it (section 18 says which, and which two carry none):
+`buildFromBrief`, `buildOpportunity`, `regenerateBuild` and `wholeFromBrief` in `lib/studioClips/server.ts`, and
+`saveBuildEdl` carries it through a person's save and never takes one from the browser. Its builders never throw: a
+value out of range is read tolerantly (an unknown word as `unknown`, a version that is not a whole number left out, a
+string over its length cut), a record that still does not parse is null, and every call site is guarded besides, so a
+cut with no record is saved exactly as it would have been, with one log line that carries nothing of the cut. `decisionRecordFrom` builds the
+record today's code can give from the package, the knowledge block's omissions, what `personalizeEdl` did and which
+reader classified. The record is data about the cut: no screen shows it and no step reads it yet. The learning work
+(roadmap 7a) joins it to post results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills
+`cost`. Both import `lib/creativeDecision/types.ts`, whose imports reach no server code
+(`lib/creativeDecision/boundary.test.ts`).
+
+## 18. The decision step as built
+
+Roadmap items 6b to 6e. The one description of the step; the code is `lib/creativeDecision/decide.ts` (the step) and
+`lib/creativeDecision/answer.ts` (what it takes from the model's answer).
+
+**The record on every saved cut.** `buildFromBrief` and `buildOpportunity` write `Edl.decision` just before the insert,
+from what they did (`personalized()` now returns what `personalizeEdl` changed and skipped). `saveBuildEdl` carries the
+stored record through a person's save, like `voiceAuto`, and never takes one from the browser. A cut made again
+(`regenerateBuild`) gets a record of what happened there: no library read, nothing personalised again, the earlier
+record's classification where the style was kept (none where the earlier cut had no record), the person's where they
+chose another style. The whole video finished as asked (`wholeFromBrief`) gets a record of the style's reader, with no
+model and no library read. The two cuts a person makes by hand in the editor (`manualBuild`, `clipBuild`) carry none:
+no reader decided anything there. On a cut from a brief the brand's confirmed length reads as guidance (the model read it),
+because a brief cut is never held to it; the record works that out itself (section 17, `madeFrom`). Both build paths
+pass the knowledge block's own omissions (`block`) and, where no package came, why: `off`, `timed_out` or `failed`
+(`knowledgeForCut`'s `onNull`); a package read with nothing to show passes no reason.
+
+**The switch.** A cut uses the step only when `CREATIVE_DECISION_ENGINE` is exactly `1` on the server AND the editing
+knowledge rollout is on for the brand's owner: `decisionStepFor` in `lib/editingKnowledge/cut.ts` asks the same function
+the package does (`editingKnowledgeFor` in `flag.ts`: `EDITING_KNOWLEDGE=1` and the owner on
+`public.editing_knowledge_accounts`), read at the moment of use, no cache, no second list. So it can be on for the two
+test accounts alone. With the setting anything but `1` nothing is read for it, not even the list. The check and
+retrieval share one wait of 1.5 s (retrieval gets what the check left): slow or failing, the step is off for that cut
+and the cut proceeds. If `decideCut` throws once the model has answered, the answer is shaped by the switch-off path and
+the record (`madeBy: "separate_readers"`, pickStyle's classification) carries a `decision_step` entry saying the step
+failed. If `executeDecided` throws, the cut was already shaped in the step's classification and personalised: the record
+(`madeBy: "decision_step"`, that classification) says so, with nothing of the asks done and the `decision_step` failure
+entry. Either way the record's classification is the one the cut carries (`editStyle`), and a cut is never lost to the
+step. Set nowhere.
+
+What the parity tests prove, and what rests on the code. `lib/studioClips/cutKnowledgeOn.parity.test.ts` proves, for one
+fixture, that with editing knowledge on for a listed account and the setting off the model is sent main's params byte
+for byte, its expected file written by running the same test in a worktree of main: Brand A's four confirmed
+preferences, eight competitors' references, the lessons and the playbook set, a cut from a brief and a suggested post,
+and a cut from a 2,000-character brief whose references the package's budget all removes (the case that failed with the
+block change before it was put behind the step). The flag-off snapshot and the parity test of the model call prove the
+same with editing knowledge off. For other inputs it rests on the code's structure: every change of this workstream to
+what is sent is behind `decisionStepFor` (the request's new fields, the block's `namesBudgetCuts`, the answer's field,
+the moved lessons and playbook, the style line) and none runs with it off. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
+apart from the record: `lib/studioClips/decisionRecord.snapshot.test.ts` proves every row of the pinned flag-off
+snapshot is the row before plus `edl.decision`, and the parity and key-word identity tests are unchanged.
+
+**Decided in software.** Which style system governs the personal side (`lib/editingDna/cutAuthority.ts`, as before);
+the footage measured (speech with retakes left out: `styleForFootage` with no words and no business type); whose words
+may name a style (typed words only, R1); the order the one classification is taken in: a style the person chose by a
+control, the person's typed words as the model read them, the footage measured as talk, the model's genre (its reading
+of the frames), then the plain default (food and process), never the business type (R9); whether the model's genre
+shapes the cut (`applyHouseStyle` runs on it only where it agrees with that classification or names a shape such as a
+one-take skit and no style); the direction (the decided style's joins, speech and text, `EDIT_STYLES`); the length named
+in the person's words or settings (`askedSeconds`); the rank of each property (`resolveConflicts`, the one ladder; the
+person's words are rank 2, "explicit instruction for this project"); what the editor can execute.
+
+**Taken from the model's answer.** The cut's one `studio_edl` call gains an optional field, sent only with the switch
+on and only for a cut from a brief whose brief holds the person's words or settings: `decision: { style, asks[] }`.
+`style` is the editing style the person's own words name (`process`, `talking`, `demo`, `energetic`, `calm`) or `none`;
+each ask is `{ target, operation, scope, quote, fromSec?, toSec?, amount?, words? }`, with `target` one of captions, key_words,
+graphics, headline, overlays, end_card, animation, typography, capitalisation, pace, transitions, length, other;
+`operation` add, remove, change or keep; `scope` whole, range or element; `quote` the exact words of the person's that
+ask for it. The model is told to read it from the person's own words only. The software does not trust that alone: an
+ask is followed only when it is grounded, that is when its quote is found in the person's own typed words (the brief's
+`prompt` only: never SOCIA's fuller version or guidance, the settings they chose, a transcript, a reference or the
+playbook), compared after case, spacing and punctuation only, as whole words (`groundedIn`). This checks the model's
+own citation; it is not a list of words. An ask with no quote, a paraphrase, or a quote from anywhere else changes
+nothing in the cut and is recorded as `instruction.not_grounded`, with no source (it is not the person's instruction)
+and the quote's length, never its words. A quote must also hold at least two words of the typed prompt: one word grounds
+nothing (Rule B). A grounded quote proves the words are the person's, not that they ask for this; so what a grounded
+ask may do is limited to what main already lets the model's reading do (below). Asks that do not parse are dropped and counted (`instruction.malformed`). A
+style is taken only where the person typed words. Absent or malformed, each
+part reads as not said (`readAnswer`), and today's readers decide it: pickStyle's style and the genre acted on as before
+when the field is missing (so in that fallback the business type can decide the style, as it does today, and the record
+says `pick_style` with its basis, `niche` included), the typed-word reading of pickStyle for the style alone when only the style is missing, and
+today's key-words rule. No call is added, and no customer credit is charged.
+
+**What is done with the asks (6e): never more than main.** What decides each property on main today, for a new cut on
+the server, and what a grounded ask may do with the step on:
+
+| Property | What decides it on main | With the step on, a grounded ask |
+|---|---|---|
+| Captions on or off, whole video | The speech in the cut (`validateEdl` turns captions on when words are spoken; a reference with captions); afterwards only the editor's captions control. The model's answer has no field for it and no server reader reads the person's words for it | Changes nothing: recorded `not_applied` (Rule B) |
+| Captions in part of the video | Nothing: no field | Recorded `unsupported`, `scope` |
+| Key words on, or which words | The model's own marks (`emphasis[]` in its answer), through `pickEmphasis`, which adds numbers and names; a brand's stored "none" applied by `personalizeEdl` where `keyWordsRule` says `enforced` (no words of the person's in the brief), told to the model where it says `stated` | `add`: the cut's marks as they are (the switch-off path's) plus the words named. `change` ("only these"): what main computes had the model marked only the words named (`pickEmphasis`: those words, and the numbers and names main always adds). Over a stored preference (from the libraries, the brand's saved settings, or a rejection) only where `keyWordsRule` says `stated` (Rule A) |
+| Key words off | The editor's highlight switch; a stored "none" with `keyWordsRule` `enforced`. The model cannot (numbers and names are added whatever it returns) | Changes nothing: recorded `not_applied` (Rule B); a stored "none" is acted on by main's rule, as main calls it |
+| Key words in a time range | Nothing: marks are words, matched wherever said | Changes only marks said inside the range and nowhere else; every mark said outside it stays as the switch-off path has it. `add` adds the named words said only inside; `change` keeps inside only the named words and the numbers and names main always adds. A word said on both sides is left as it was. A range wholly past the end is `unsupported`, one past the end is held to it; taking marks off in a range changes nothing |
+| Graphics none | The editor's graphics control (off for a new cut); no model field | Records that the cut has none (a new cut never has graphics) |
+| Graphics some or many | The graphics control, or a style the person chose (in the browser) | Recorded `unsupported`, `no_field` |
+
+Rule A, stored preferences: an ask never overrides a brand's stored preference (confirmed, or a rejection) by itself; it
+does only where main's own rule for that property lets the person's words decide this cut (for key words,
+`keyWordsRule` as `knowledgeForCut` calls it). Otherwise the preference stands, the ask is not applied, the ladder's own
+winner is recorded, and the note says: "Not applied: a stored preference of the brand decides this, and main's own rule
+for this cut does not let the person's words override it." Rule B, nothing stored in the way: an ask is followed only if
+its quote is grounded and holds at least two words of the typed prompt, and only for what main's model answer could
+already set; otherwise: "Not applied: on main the editing model's answer cannot set this on a new cut (only a control or
+SOCIA's own rule does), so a reading of the person's words does not either." The key-words ladder is obeyed: where its
+winner is not the person's ask, the ask is not applied and the record says why. For key words the trust left in the
+model's reading is main's: a grounded ask does only what main's model could do with the same words in its own answer.
+For the classification it is not: with the step on, the answer's `style` (the model's reading of the person's typed
+words) decides `editStyle`, where main uses its own reader of those words (pickStyle). Whether the model reads them
+rightly is what the paid, deferred evaluation cases test (`lib/studioClips/evals/creativeProperties.cases.ts` and the
+decision cases in `lib/studioClips/evals/`), not this code.
+
+Every other ask: captions or anything else over a part, and any ask about one element, is recorded in `unsupported`
+with reason `scope`; typography, capitalisation and animation (G5 to G7) with reason `no_field`; lines, the ending, pace,
+transitions and length as done by the model's own answer (`elsewhere`). The step does not change who acts on a stored
+"no key words" from the model's reading (the S1 rule of section 13 is not built: it would trust the model's reading of
+what the person's words are about).
+
+**What retrieval is given (6d).** With the switch on, both build paths give retrieval a footage summary (counts, and
+each clip's subject from its card; never a word of a transcript), the counts, and each clip's role as far as the cut
+knows one for: `alternative_take` for a repeated take. Every other clip's role is not known and it is given none; no
+clip is said to be `unused` unless something decided it. The account's lessons (`learnedText`) and the niche playbook (`playbookText`) become
+data items of the package with their provenance (`brand` and `competitive` parts), shown under the block's data heading;
+they are no longer sent as free text beside the block, except one the block left out for length, which is still sent as
+before. Inside the block each is shortened: retrieval quotes at most 600 characters of it, and the block's data line
+sends 130 characters of that, or up to 420 where the block has room (`LINE_MAX.data`), where it was sent whole before;
+the record says each moved, with its length (`input.lessons`, `input.playbook`). The footage section of the package is filled from what was read; the classification and execution sections say
+why they are empty (retrieval classifies nothing; what the editor did is on the record). The block names a section as
+"Nothing retrieved" only when nothing was; one whose items the package's budget removed is named as left out for length
+(only on a cut the step makes: off, the block is main's, word for word). A package that was read with nothing to show is
+recorded as read (counts of 0), not as not read; why none came (`off`, `timed_out`, `failed`) is the first reason given,
+and a retrieval that answers after the time limit changes nothing. Retrieval's 1.5 second limit
+stands: if the package does not arrive, the cut is made without it and the record says the libraries were not read.
+
+**What the record says.** Off: `madeBy: "separate_readers"`, the classification by `pick_style` with its basis, the
+model's genre in `otherClassifications`, the package's decisions and what personalisation did with them, no direction.
+On: `madeBy: "decision_step"`; the classification with its reader (`person`, `decision_step`, `model_genre`, or
+`pick_style` where the answer had no reading); every other reader's classification kept in `otherClassifications`; a
+`classification.edit_style` entry saying which rule decided it; a `classification.house_genre` entry saying whether the
+genre shaped the cut; the direction as ids; each ask as an entry with its source (rank 2, the person's words as the
+model read them), its losers from the package, what the editor did, and an `unsupported` entry where it was not done;
+the length asked, as guidance. No words: an ask's words are counted, never stored.
+
+**Not built.** The browser's readers (`recommend` in `lib/studioClips/creative.ts`, `directionFor` in the prompt panel)
+and the brief route's `wholeAsk` run before the cut, as before, with the switch on or off; their output reaches the cut
+as the settings the person chose. The pace and join words read in `finishCut` (`paceAsked`, `decideJoins`) are kept: they
+recognise an explicit instruction in the person's own words (R7). A cut made again does not use the step. Where the classification came from the model's genre, the cut's notes carry no
+style sentence (no new customer-facing text was added; the house-style note says what the genre did). The kind of
+video scopes retrieval only and is not stored in the record. No time range for captions, no static graphics, no
+per-element typography or case. Nothing here has been run against a model: the answer's field, its rules and every
+reading in it are untested until a paid evaluation (docs/editing-knowledge/EVALUATIONS.md), and nobody may claim
+that the step reads instructions correctly before then.

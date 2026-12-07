@@ -9,6 +9,9 @@ import { NICHES } from "@/lib/niches";
 import { requireUsage, recordEvent } from "@/lib/planGuard";
 import { resolveContext, brandWorkspace, can, type Ctx } from "@/lib/context";
 import { updateWorkspace, type WorkspacePatch } from "@/lib/workspaces";
+import { AUDIT_SYSTEM, DESCRIBE_SYSTEM, auditPosts, auditUserPrompt, describeUserPrompt, extractionSchema, parseAuditJson, tidyExtracted, type Extracted, type IgMedia } from "@/lib/accountAudit";
+
+export type { Extracted } from "@/lib/accountAudit";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -20,93 +23,6 @@ export const maxDuration = 120;
 // saved automatically; ambiguous ones come back as candidates for the user to
 // confirm. POST handles the manual paths: describing the niche in plain words
 // or choosing one directly.
-
-const SYSTEM = `You are SOCIA, an AI social media strategist. You are reading a creator's real Instagram profile and recent posts to work out their niche and set up their account.
-
-Rules:
-- Judge the niche from RECURRING PATTERNS in the actual post content. Content beats the bio: if the bio says "Entrepreneur" but the posts are pizza reviews, the niche is food.
-- Never classify from a single post.
-- signals: 3-6 short topic phrases that actually recur in the provided captions/bio. Only list things that are evidenced in the text you were given. Never invent topics.
-- confidence: an honest 0-100 estimate. 85+ only when many posts clearly share one theme. 40-74 when the content points a few directions. Below 40 when you are mostly guessing.
-- When confidence is below 75, provide 2-3 candidates (from the allowed niche list) with a one-line "why" each, most likely first. When confidence is 75+, candidates must be an empty array.
-- sub_niche: a specific phrase like "Pizza / Italian food". content_style: how they create, like "Local food discovery Reels". audience: who it reaches, like "NYC food enthusiasts" — empty string if unclear.
-- Never invent numbers. If the posts are too sparse to judge, say so plainly in the summary.`;
-
-const extractionSchema = {
-  type: "object",
-  properties: {
-    niche: { type: "string", enum: NICHES },
-    sub_niche: { type: "string" },
-    content_style: { type: "string" },
-    audience: { type: "string" },
-    confidence: { type: "integer" },
-    signals: { type: "array", items: { type: "string" } },
-    candidates: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          niche: { type: "string", enum: NICHES },
-          why: { type: "string" },
-        },
-        required: ["niche", "why"],
-        additionalProperties: false,
-      },
-    },
-    brand_name: { type: "string" },
-    goal: { type: "string" },
-    summary: { type: "string" },
-    highlights: { type: "array", items: { type: "string" } },
-    best_format: { type: "string" },
-  },
-  required: [
-    "niche",
-    "sub_niche",
-    "content_style",
-    "audience",
-    "confidence",
-    "signals",
-    "candidates",
-    "brand_name",
-    "goal",
-    "summary",
-    "highlights",
-    "best_format",
-  ],
-  additionalProperties: false,
-} as const;
-
-export type Extracted = {
-  niche: string;
-  sub_niche: string;
-  content_style: string;
-  audience: string;
-  confidence: number;
-  signals: string[];
-  candidates: { niche: string; why: string }[];
-  brand_name: string;
-  goal: string;
-  summary: string;
-  highlights: string[];
-  best_format: string;
-};
-
-function parseJson(text: string): unknown {
-  const cleaned = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const s = cleaned.indexOf("{"), e = cleaned.lastIndexOf("}");
-    if (s !== -1 && e > s) {
-      try {
-        return JSON.parse(cleaned.slice(s, e + 1));
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-}
 
 // Save the niche (and hierarchy detail where the columns exist) onto the
 // workspace owner's profile. The detail columns are additive schema — fall
@@ -158,14 +74,6 @@ function detailOf(x: Extracted) {
     source: "auto" as const,
   };
 }
-
-type IgMedia = {
-  caption?: string;
-  media_type?: string;
-  like_count?: number;
-  comments_count?: number;
-  timestamp?: string;
-};
 
 export async function GET(req: Request) {
   const crossSite = refuseCrossSite(req);
@@ -252,30 +160,16 @@ export async function GET(req: Request) {
   const u = await requireUsage(ctx.client, ctx.ownerId, "account_audit");
   if (u.denied) return u.denied;
 
-  const posts = media.slice(0, 20).map((m) => ({
-    type: m.media_type,
-    likes: m.like_count ?? null,
-    comments: m.comments_count ?? null,
-    caption: (m.caption || "").slice(0, 220),
-  }));
+  const posts = auditPosts(media);
 
-  const userPrompt = `Instagram account to analyze:
-Username: ${account.username ?? "(unknown)"}
-Display name: ${account.name ?? "(none)"}
-Bio: ${(profile.biography as string) || "(none)"}
-Followers: ${account.followers ?? "(unknown)"} · Posts: ${account.media_count ?? "(unknown)"} · Type: ${account.account_type ?? "(unknown)"}
-
-Recent posts (newest first):
-${JSON.stringify(posts, null, 1)}
-
-Allowed niches: ${NICHES.join(", ")}`;
+  const userPrompt = auditUserPrompt(account, profile.biography as string | undefined, posts);
 
   try {
     const model = modelFor("account_audit");
     const params = {
       model,
       max_tokens: TASKS.account_audit.maxTokens,
-      system: SYSTEM,
+      system: AUDIT_SYSTEM,
       output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(model, TASKS.account_audit.effort) },
       messages: [{ role: "user", content: userPrompt }],
     };
@@ -284,16 +178,13 @@ Allowed niches: ${NICHES.join(", ")}`;
     recordAiUsage(ctx.ownerId, "account_audit", res, { task: "account_audit" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
-    const extracted = parseJson(text) as Extracted | null;
+    const extracted = parseAuditJson(text) as Extracted | null;
     if (!extracted) {
       // The model answered but nothing readable came back: the audit did not happen.
       await u.release();
       return NextResponse.json({ connected: true, account, extracted: null });
     }
-    extracted.confidence = Math.max(0, Math.min(100, Math.round(Number(extracted.confidence) || 0)));
-    extracted.signals = (extracted.signals ?? []).slice(0, 6);
-    extracted.candidates = (extracted.candidates ?? []).slice(0, 3);
-    extracted.highlights = (extracted.highlights ?? []).slice(0, 3);
+    tidyExtracted(extracted);
 
     // 4) Save automatically only when the model is genuinely confident — and
     // only when the viewer may change the brand (owner/admin). A Member's audit
@@ -380,16 +271,16 @@ export async function POST(req: Request) {
     const params = {
       model,
       max_tokens: TASKS.niche_describe.maxTokens,
-      system: `You are SOCIA, an AI social media strategist. The creator has described, in their own words, what they plan to post about. Convert it into a structured niche. Pick the closest niche from the allowed list, a specific sub_niche, a content_style, and an audience if implied (empty string otherwise). signals: 3-5 short topic phrases taken from their description. confidence reflects how specific their description was. candidates must be an empty array. brand_name/goal/summary/highlights/best_format: infer briefly from the description; use plain short phrases, and never invent performance numbers (highlights should describe the plan, not results).`,
+      system: DESCRIBE_SYSTEM,
       output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(model, TASKS.niche_describe.effort) },
-      messages: [{ role: "user", content: `What I plan to create content about: ${describe}\n\nAllowed niches: ${NICHES.join(", ")}` }],
+      messages: [{ role: "user", content: describeUserPrompt(describe) }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
     recordAiUsage(ctx.ownerId, "niche_describe", res, { task: "niche_describe" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
-    const extracted = parseJson(text) as Extracted | null;
+    const extracted = parseAuditJson(text) as Extracted | null;
     if (!extracted) {
       await u.release();
       return NextResponse.json({ error: "Couldn't structure that. Try again." }, { status: 502 });
