@@ -369,7 +369,8 @@ describe("reading a video's file", () => {
     expect(m.likelyTextChanges).toHaveLength(1);
     expect(Math.abs(m.likelyTextChanges![0] - 3)).toBeLessThanOrEqual(0.2);
     expect(m.cutTimes!.some((t) => Math.abs(t - 3) < 0.5)).toBe(false);
-    expect(r.data.limitations).toContain(MEASURE_LIMITS.text);
+    // Nothing is said about it where it was done: the notes speak only of what was not.
+    expect(r.data.limitations.some((l) => /on-screen text/.test(l))).toBe(false);
     const at = planFrames(m).frames.find((f) => f.why.includes("text_change"))?.atSec;
     expect(at! > 3 && at! < 3.6).toBe(true);
   });
@@ -1109,10 +1110,10 @@ describe("reading a video's file", () => {
         expect(q.runs.findIndex((x) => textPass(x.args))).toBeGreaterThan(q.runs.findIndex((x) => blendPass(x.args)));
         expect(run.timeout).toBe(READ_LIMITS.scanMs - 5_000);
         expect([run.max > TEXT.maxSec * TEXT.fps * SIZE, run.max < (TEXT.maxSec + 5) * TEXT.fps * SIZE + 2_000_000]).toEqual([true, true]);
-        // One plain picture: looked for, none found, and the reading says what it is.
+        // One plain picture: looked for, none found, and nothing said about it.
         expect(r.measurements.likelyTextChanges).toEqual([]);
         expect(r.measurements.cutTimes).toEqual([2.5, 6]);
-        expect(r.limitations).toContain(MEASURE_LIMITS.text);
+        expect(r.limitations.some((l) => /on-screen text/.test(l))).toBe(false);
         expect(r.status).toBe("completed");
         expect(measurements.safeParse(r.measurements).success).toBe(true);
       });
@@ -1136,7 +1137,6 @@ describe("reading a video's file", () => {
           const r = await data(timed({ text }).read());
           expect([name, r.measurements.cutTimes, r.measurements.blendTimes, "likelyTextChanges" in r.measurements, r.status], name).toEqual([name, [2.5, 6], [], false, "completed"]);
           expect(r.limitations, name).toContain(READ_NOTES.textNotRead);
-          expect(r.limitations, name).not.toContain(MEASURE_LIMITS.text);
         }
       });
 
@@ -1164,6 +1164,12 @@ describe("reading a video's file", () => {
         expect(tight.textRuns().map((x) => x.timeout)).toEqual([15_000]);
       });
 
+      it("a video too short to look at a moment with half a second on each side: nothing is kept about text, not even 'none found', and it says so", async () => {
+        const q = timed({ duration: "00:00:00.80", extent: { out: Buffer.from(packets(0.8)) }, blend: { out: grey(0.8) }, text: { out: plain(0.8) }, look: { out: frames(0.8) }, listen: { out: tone(0.8) } });
+        const r = await data(q.read());
+        expect([q.textRuns().length, "likelyTextChanges" in r.measurements, r.limitations.includes(READ_NOTES.textTooShort)]).toEqual([1, false, true]);
+      });
+
       it("a search that runs past the scan's time is stopped: nothing about text is kept, and it says so", async () => {
         const r = await data(timed({ text: { out: captioned(4) } }, 5_000, true).read());
         expect("likelyTextChanges" in r.measurements).toBe(false);
@@ -1182,8 +1188,9 @@ describe("reading a video's file", () => {
       it("a read takes no longer than it could before, it looks through every video the dissolves are looked through in, and every note it can add fits what a row keeps", () => {
         expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
         expect(TEXT.maxSec).toBeGreaterThanOrEqual(BLEND.maxSec);
-        for (const note of [READ_NOTES.textNotTried, READ_NOTES.textNoSize, READ_NOTES.textNoTime, READ_NOTES.textNotRead, READ_NOTES.textStopped, MEASURE_LIMITS.text, MEASURE_LIMITS.manyText(999)]) {
-          expect(note.length).toBeLessThanOrEqual(300);
+        // These are shown to the customer under each video: short and plain.
+        for (const note of [READ_NOTES.textNotTried, READ_NOTES.textNoSize, READ_NOTES.textNoTime, READ_NOTES.textNotRead, READ_NOTES.textStopped, READ_NOTES.textTooShort, MEASURE_LIMITS.textNoCuts, MEASURE_LIMITS.manyText]) {
+          expect(note.length).toBeLessThanOrEqual(160);
           expect(note).not.toMatch(/—|–/);
         }
       });

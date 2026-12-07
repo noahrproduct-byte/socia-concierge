@@ -45,7 +45,10 @@ export function videos(seed: number, apart: number) {
     const scan = rnd() < 0.15 ? r2(len * rnd()) : null;
     return { durationSec: len, cutTimes: ct, cutScanSec: scan, blendTimes, blendSec };
   };
-  const limits = () => ({ maxFrames: 1 + Math.floor(rnd() * 30), minFrames: 1 + Math.floor(rnd() * 8), minGapSec: 0.1 + rnd() * 1.5, settleSec: rnd() * 0.8 });
+  const limits = () => rnd() < 0.5
+    ? { maxFrames: 1 + Math.floor(rnd() * 30), minFrames: 1 + Math.floor(rnd() * 8), minGapSec: 0.1 + rnd() * 1.5, settleSec: rnd() * 0.8 }
+    // Every limit at random, as the third review set them.
+    : { maxFrames: 1 + Math.floor(rnd() * 30), minFrames: 1 + Math.floor(rnd() * 8), minGapSec: 0.1 + rnd() * 2, settleSec: rnd() * 1, edgeSec: rnd() * 0.5, longShotSec: 1 + rnd() * 8, longShotEverySec: 0.5 + rnd() * 5, openingHoldSec: 0.5 + rnd() * 5 };
   return { video, limits, rnd };
 }
 
@@ -59,20 +62,21 @@ export function compare(m: Video, limits: Parameters<typeof frameLimits>[0] | un
     moreShots: (P.shots.covered ?? 0) > (M.shots.covered ?? 0),
     lostOpening: has(M, "opening") && !has(P, "opening"),
     lostEnding: has(M, "ending") && !has(P, "ending"),
+    fewerFrames: P.frames.length < M.frames.length,
     over: P.frames.length > frameLimits(limits).maxFrames,
   };
 }
 
 describe("the frame plan against the one it replaced, with no change of text", () => {
   for (const [family, apart] of [["any cuts, dissolves that may overlap", 0], ["cuts at least a frame apart (1/30 s), dissolves apart", 0.034], ["cuts at least 0.17 s apart, dissolves apart", 0.17]] as const) {
-    it(`${family}: never fewer shots covered, never without the opening or the ending where it had them, never over the ceiling`, () => {
+    it(`${family}: never fewer shots covered, never fewer frames, never without the opening or the ending where it had them, never over the ceiling`, () => {
       const g = videos(12345 + Math.round(apart * 1000), apart);
       for (let i = 0; i < 4000; i++) {
         const m = g.video();
         const limits = i % 3 === 0 ? g.limits() : undefined;
         const c = compare(m, limits);
         const what = JSON.stringify({ m, limits });
-        expect([c.fewerShots, c.lostOpening, c.lostEnding, c.over], what).toEqual([false, false, false, false]);
+        expect([c.fewerShots, c.lostOpening, c.lostEnding, c.over, c.fewerFrames], what).toEqual([false, false, false, false, false]);
       }
     });
   }
@@ -84,5 +88,9 @@ describe("the frame plan against the one it replaced, with no change of text", (
     // A video with room for one frame keeps one frame with the opening and the ending, as before.
     const tiny = { durationSec: 0.7, cutTimes: [0.3] };
     expect(planFrames(tiny, { limits: { maxFrames: 1 }, textChanges: [] }).frames.map((f) => f.why)).toEqual(mainPlan(tiny, { limits: { maxFrames: 1 }, textChanges: [] }).frames.map((f) => f.why));
+    // The third review's case: the fewest frames asked for are reached as before (8, where the plan had 7).
+    const few = { durationSec: 8.51, cutTimes: [2.98, 3.25, 6.34, 6.78] };
+    const limits = { maxFrames: 28, minFrames: 8, minGapSec: 0.7398409972898662, settleSec: 0.6013723779469728, edgeSec: 0.49979581555817276, longShotSec: 4.360233930870891, longShotEverySec: 3.7554876408539712, openingHoldSec: 4.349674988538027 };
+    expect([mainPlan(few, { limits, textChanges: [] }).frames.length, planFrames(few, { limits, textChanges: [] }).frames.length]).toEqual([8, 8]);
   });
 });

@@ -49,8 +49,8 @@ export const CAPABILITY_WORDS: Record<AnalysisCapability, string> = {
 };
 
 /**
- *   current      on record at today's version
- *   missing      not on record (for audio: not on a reading made at today's version)
+ *   current      on record at today's version (for audio: both judgements on a reading by AUDIO_READER_VERSION or later)
+ *   missing      not on record (for audio: not both judgements on a reading made by AUDIO_READER_VERSION or later)
  *   outdated     done, at an older version of the reader or of the kind's shape (for audio: read by an older
  *                reader, which listened to the sound and did not keep these judgements)
  *   in_progress  being done now

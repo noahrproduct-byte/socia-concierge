@@ -16,7 +16,9 @@
 // the text over the picture likely changes inside a shot, a detector's
 // judgement from small frames of the picture (./textChanges.ts, run in what is
 // left of the scan's time: TEXT_PASS). They are likelihoods, not
-// measurements, and every reading that has them says so.
+// measurements: every reading that has speech and music says so; the changes of
+// text are named as likely in the store and only used to choose frames, so a
+// reading speaks of them only where they were not looked for.
 // Neither has a known accuracy here. The speech detector's own record (set on
 // 57 clips: 30 of 31 voices found, none of 26 others taken for one, a little
 // worse expected on new ones, one quiet voice missed) is of other sound than
@@ -70,7 +72,7 @@ import { VOICE_READ_RATE, readVoiceUntil } from "@/lib/voiceRead";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { BLEND, findBlends } from "./blends";
-import { TEXT, findTextChanges, textFrameSize } from "./textChanges";
+import { TEXT, TEXT_LEAST_FRAMES, findTextChanges, textFrameSize } from "./textChanges";
 import { fingerprintBytes } from "./fingerprint";
 import { LOOK_FPS, lookFrom, loudnessFrom } from "./look";
 import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
@@ -155,11 +157,12 @@ export const READ_NOTES = {
   blendsTooLong: (sec: number) => `Dissolves are looked for only in videos of up to ${sec} seconds and this one is longer, so only cuts were found.`,
   blendsNoTime: "The scan of the picture left too little time to look for dissolves, so only cuts were found.",
   blendsNotRead: "The pass that looks for dissolves did not finish or did not reach the end of the picture, so only cuts were found.",
-  textNotTried: "Text that changes inside a shot is looked for only where dissolves were, so it was not looked for either.",
-  textNoSize: "The file does not state the size of its picture, so text that changes inside a shot was not looked for.",
-  textNoTime: "Looking for cuts and dissolves left too little time to look for text that changes inside a shot.",
-  textNotRead: "The pass that looks for text that changes inside a shot did not finish or did not reach the end of the picture, so nothing about it was kept.",
-  textStopped: "Looking for text that changes inside a shot did not finish in the time the scan has, so nothing about it was kept.",
+  textNotTried: "Changes to on-screen text within a shot were not looked for in this video.",
+  textNoSize: "The file does not state its picture size, so changes to on-screen text within a shot were not looked for.",
+  textNoTime: "Reading this video left too little time to look for changes to on-screen text within a shot.",
+  textNotRead: "Changes to on-screen text within a shot could not be looked for in this video's picture.",
+  textStopped: "Looking for changes to on-screen text within a shot took too long, so none were kept.",
+  textTooShort: "This video is too short to look for changes to on-screen text within a shot.",
   loudNotRead: "How loud the sound is could not be measured.",
   noLoudness: "No loudness was measured: the sound is shorter than the 0.4 seconds a loudness measurement works on, or nothing in it is loud enough.",
 } as const;
@@ -380,6 +383,8 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
             const pic = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${TEXT.fps},scale=${box.width}:${box.height},format=gray`, "-f", "rawvideo", "pipe:1"], L.scanMs - used(), Math.ceil((TEXT.maxSec + 2) * TEXT.fps) * size + 1_000_000);
             const frames = Math.floor(pic.out.length / size);
             if (pic.stopped || pic.code !== 0 || !frames || !covers(frames / TEXT.fps, end)) limitations.push(READ_NOTES.textNotRead);
+            // Too few frames for a stretch on each side of a moment: nothing could have been found, which is not "none found".
+            else if (frames < TEXT_LEAST_FRAMES) limitations.push(READ_NOTES.textTooShort);
             else {
               const found = findTextChanges(new Uint8Array(pic.out.buffer, pic.out.byteOffset, frames * size), { ...box, fps: TEXT.fps, cuts: raw.cutTimes, blends: raw.blends, stop: () => used() >= L.scanMs });
               if (found) raw.textChanges = found;

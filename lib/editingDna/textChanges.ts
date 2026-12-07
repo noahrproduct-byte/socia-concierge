@@ -9,136 +9,79 @@
 // take a frame just after each.
 //
 // What it is: a LIKELIHOOD that the text over the picture changed at a moment,
-// not a measurement of text. Nothing here reads a letter or knows that a shape
-// is a letter. It finds a pattern that edit text usually makes and most of a
-// picture does not, and anything else that makes the same pattern is taken for
-// text too. No accuracy is known for it: it was never run on videos whose
-// changes of text were marked by a person.
+// not a measurement of text. Nothing here reads a letter. No accuracy is known:
+// it was never run on videos whose changes of text a person had marked.
 //
-// The pattern. Text added in an edit is drawn on top of the picture: it holds
-// perfectly still while the picture under it moves or not, and its strokes are
-// sharp, light against dark, packed close together along a line. The frames
-// are small (about 180 by 320 for a 9:16 video), grey, six a second. Over a
-// stretch of three frames (half a second), a pixel is
-//   - still when its grey level moves by no more than 14 (of 255);
-//   - nearly still when it moves by no more than 40 (grain and noise move a
-//     pixel that holds still);
-//   - a still stroke edge when it is still and, in every one of the frames,
-//     its grey level differs from one of its four nearest neighbours' by 90
-//     or more.
-// At a moment, with the stretch before it and the stretch after it:
-//   - a pixel that is nearly still on both sides at about the same average grey
-//     level (within 30) has not changed;
-//   - any other pixel APPEARED when it is a still stroke edge after, and WENT
-//     when it is one before;
-//   - the frame is cut into squares of 10 pixels a side, and a square holds
-//     changed text when a fifth or more of its pixels appeared (or a fifth or
-//     more went): the strokes of a word fill a square that densely; the edges
-//     of a hand, a table, a pizza and a box, on the one real reel this was
-//     tried on, filled at most a fifth;
-//   - a change is kept only when such squares lie side by side along a row,
-//     three or more of them: a line of text, about a sixth of the frame wide in
-//     a 9:16 video, a short word at caption size.
-// What is refused, so that it is not taken for text:
-//   - a change of shot. A change is not given when any of its moments has a
-//     stretch that comes within a tenth of a second of a cut or a dissolve the
-//     reader found, nor when it would be given closer than half a second to a
-//     cut or to any part of a dissolve (from its start to its end, not its
-//     middle). A new caption that comes with a new shot is the shot's, and the
-//     plan already looks just after it;
-//   - a change all over the picture between two pictures that hold still: when
-//     in more than half of the squares a tenth or more of the pixels hold still
-//     on both sides and are not what they were (a cut the reader missed between
-//     two still pictures, the whole picture held darker or lighter);
-//   - a picture that starts or stops moving, or a flash: when the share of the
-//     frame that holds still changes by more than three tenths across a moment,
-//     nothing is taken from that moment;
-//   - the light changing over the whole picture: when a tenth or more of the
-//     frame outside the squares where text may have changed nearly holds still
-//     on both sides, and there its grey levels after follow those before on one
-//     rising straight line (slope 0.3 to 3, missed by no more than 6 on
-//     average) that moves them by 4 or more on average, the moment is the
-//     light's. Grain moves pixels too, but at random, not along a line;
-//   - the light changing over part of the picture: a square is the same
-//     picture lit differently, and holds no changed text, when its pixels that
-//     hold still on both sides and its stroke edges (still on either side),
-//     20 or more, follow the same kind of line, and its background (the
-//     pixels there that are no stroke edge, where it has 10 or more) moved
-//     too. The strokes are always in the fit, so a square whose text really
-//     appeared or went is never read as lit on its background alone (a smooth
-//     picture that pans slowly shifts its background almost evenly). Text
-//     fading into a still background also follows a line, but its background
-//     does not move. With fewer than 10 background pixels the square is
-//     judged on the pixels that hold still on both sides only (a stroke mixing
-//     into a moving picture also follows a line, towards its average grey);
-//   - a change that runs straight on from a change of light on the same
-//     squares: text that appeared, when the moment just before its first was
-//     refused as a change all over the picture or of its light, or had those
-//     squares read as lit on their own strokes; text that went, the same just
-//     after its last. (The moments on the other side mix the two pictures and
-//     can look lit when they are not, so they are not asked.)
-// When: text that appeared is given at the first frame that shows it whole
-// (with grain, up to a third of a second later). Text that went is given at
-// the first frame without it when it goes at once, and when the fade begins
-// when it fades out: a caption fading out over a second is given about five
-// frames (0.8 s) before it is gone. Text that appears as the light over the
-// picture finishes changing is given up to a third of a second late, or not at
-// all (on a busy still picture dimmed over a second, a caption appearing as
-// the dim ended was missed). A change in the first half second is given at
-// half a second, the first moment with a stretch before it. Changes closer
-// together than half a second are one, at the first.
+// The rule, in plain words. Text laid over a picture holds still while the
+// picture under it moves or not, and its strokes are sharp, light against dark,
+// close together along a line. The picture is looked at as small grey frames
+// (about 180 by 320 for 9:16), six a second, over half a second on each side of
+// each moment. Where sharp strokes that held still appear or go, densely enough
+// to fill a fifth of three or more small squares side by side in a row, the
+// moment is a likely change of text. A moment is not taken when it is near a
+// cut or a dissolve the reader found, when more than half the frame's squares
+// changed from one still picture to another, when the share of the frame that
+// holds still jumps (a flash, a picture starting or stopping), or when the
+// still part of the picture, or a square's own pixels, got lighter or darker
+// as one picture does. Every number is in TEXT below.
 //
-// What this does NOT find, and nothing here claims to:
-//   - text that moves with the picture or across it (a sign the camera pans
-//     past, a title that drifts or scrolls, text tracked onto something that
-//     moves): it never holds still;
-//   - text that is on screen for less than half a second, unless part of what
-//     is drawn holds still for longer. Captions that change word by word several
-//     times a second are found as a run of changes no two closer than half a
-//     second, wherever part of what is drawn (often the dark edge round the
-//     letters, where one word overlaps the next) holds still that long; which
-//     words changed, and how many changes there really were, is not known. Where
-//     nothing holds still that long, nothing is found;
-//   - a change closer than half a second to a cut or a dissolve the reader
-//     found, a change while the light over the picture changes (one right after
-//     can be found), and one at the moment the picture starts or stops moving;
-//   - small text (under about three squares of a line), thin or faint text, or
-//     text with little contrast against what is behind it;
-//   - text replaced by text in the same place that shares most of its strokes:
-//     a word in a solid box replaced by one whose strokes differ in about a
-//     quarter to a third of the box was missed in most tries in the review;
-//   - a change of colour, size or style of text that stays where it was: only
-//     where strokes appear or go is seen.
-// What it gets wrong that is known:
-//   - a sign whose light drops to about a fifth of what it was is taken for
-//     text that went (its contrast all but goes, which no light test here
-//     tells from text going).
-// What it cannot tell apart, and so does not try to:
-//   - text added in the edit from text in the scene: a sign, a label, a screen
-//     in the picture that appears, goes or stops moving while the rest of the
-//     picture keeps doing what it did is taken for text that changed, and so is
-//     anything else drawn sharp, light against dark and close together (a
-//     graphic, a logo, a clock, a sticker, a fence or a grille that holds still);
-//   - burned-in subtitles from any other edit text: all of it is text here;
-//   - what goes from what is covered: a band or a box that slides over the
-//     picture makes the picture's own edges go, which can be given as a change
-//     (a lower third that slides in can be given twice, from when it begins to
-//     cover the picture to a third of a second after it comes to rest);
-//   - a change of text from a change of a graphic with fine detail.
-// Grain: on frames made for the tests, grain of 4 to 25 grey levels (one
-// standard deviation, every pixel, every frame) gave no change on a held
-// caption or a still sharp picture; a caption that appeared under grain of up
-// to 12 was found, and under grain of 16 or 20 it was missed. Real camera
-// noise was not tried.
-// Slow movement: over a smooth picture panning 0 to 6 pixels a frame (180
-// wide), a caption at two or three times a small font was found appearing in
-// 36 of 36 cases at every speed tried and going in 36 of 36, but 35 of 36 at 4
-// pixels a frame (the third review's sweep).
-// The thresholds are SOCIA's own. They were set on one real reel (Noah's hand
-// cut, 13 seconds: two captions, an end card, and dissolves) and on frames made
-// for the tests, and changed after an independent review attacked them with
-// frames of its own. They were not tuned on a customer's videos, and how often
-// real footage gives a false change, or misses a real one, is not known.
+// What the tests hold (./textChanges.test.ts, by the names of its cases):
+//   - text appearing on a still or a moving picture, going from one, and a
+//     caption replaced in place, are found at the first frame that shows the
+//     change; a change in the first half second is given at half a second;
+//   - no change is given for: no text, text there all along, a cut or a
+//     dissolve (told or not, on the pictures tested), a change of text closer
+//     than half a second to a cut or any part of a dissolve, a still picture
+//     made brighter, flashed or strobed, a picture that comes to rest or starts
+//     to move, text on screen under half a second;
+//   - on the pictures tested: a missed cut between two soft still pictures; a
+//     still picture dimmed at once or over one or two seconds with a caption
+//     held; a sign's own area dimmed at once; grain of 6 to 12 grey levels on a
+//     held caption or a still sharp picture (and a caption appearing under it
+//     is found);
+//   - a caption over a smooth picture panning 0 to 6 pixels a frame is found
+//     appearing and going; a light flicker of 1 or 2 in 100 does not hide it;
+//   - captions fading in or out over up to a second on a soft, a busy or a
+//     moving picture are found once;
+//   - captions that change word by word give changes no two closer than half a
+//     second;
+//   - a lower third sliding in is given once or twice, from when it begins to
+//     cover the picture to a third of a second after it comes to rest;
+//   - the search stops when told and then keeps nothing.
+//
+// Known to be wrong (from the reviews, with their numbers; (a), (c) and (d) are
+// held as they are today by tests, so a change to them shows up):
+//   (a) over a MOVING picture with a caption held, a dim or a flash of the
+//       whole picture is reported as the caption going: on a busy pan, 9 to
+//       16 of 20 tries at 0.5 to 4 pixels a frame, even a dim to 0.8 over half
+//       a second; a white flash of 1 or 2 frames, 6 of 8. Both light refusals
+//       need part of the frame to hold still. So a fade to black at the end of
+//       a reel over moving footage gives a false change;
+//   (b) a change of light on PART of a still picture is refused only in some
+//       cases: a sign's area dimmed gradually over a third to half a second, or
+//       at once to below about a quarter, is reported;
+//   (c) text that fades in or out over 5 frames or more over a slowly panning
+//       smooth picture is often missed (over 8 frames, as few as 1 of 18 goings
+//       found at 3 pixels a frame); the same caption coming and going at once is found;
+//   (d) a missed cut between two soft pictures that differ in half the squares
+//       or fewer, with a caption in the second, is reported (5 of 6 such pairs);
+//   (e) grain above 12 grey levels misses an appearing caption (16 and 20 were
+//       tried);
+//   (f) timing: text that goes in the last half second of the video is given
+//       early; a fade in over 7 or 8 frames is given a frame before it is
+//       whole; a fade out is given when it begins.
+// Also not found: text that moves with the picture or scrolls; small, thin or
+// faint text; text replaced in place by text sharing most of its strokes; a
+// change of colour or style in place. Not told apart: edit text from text in
+// the scene (a sign, a clock, a fence or a grille that holds still is taken
+// for text), and what goes from what is covered (a band sliding over the
+// picture).
+//
+// What a wrong answer costs. A false change costs at most one frame of the
+// look's plan (./framePlan.ts): changes of text never take more than a quarter
+// of the ceiling ahead of shots, and never a shot's only frame, the opening or
+// the ending where the plan without them covered every shot. A missed change
+// leaves the plan as it was before this pass.
 
 export const TEXT = {
   /** The small grey frames the reader makes for this: about this many pixels each, in the video's own shape (180 by 320 for 9:16). */
@@ -197,6 +140,9 @@ export const TEXT = {
   shotGapSec: 0.5,
 } as const;
 
+/** The fewest frames a moment can be looked at in: a stretch of half a second on each side. */
+export const TEXT_LEAST_FRAMES = 2 * Math.max(2, Math.round(TEXT.fps * TEXT.holdSec));
+
 /** The size of the small frames for a picture of `width` by `height`: about TEXT.area pixels, the same shape, even sides. Null for a size that is not one. */
 export function textFrameSize(width: number | null | undefined, height: number | null | undefined): { width: number; height: number } | null {
   if (typeof width !== "number" || typeof height !== "number" || !(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height)) return null;
@@ -212,8 +158,9 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * shot: the first frame that shows the change. From the video's small grey frames (`frames`: one byte a pixel,
  * `width` x `height` a frame, `fps` frames a second from the video's start). `cuts`: where the reader found the
  * picture change all at once; `blends`: the dissolves it found. No moment is given near either. `stop`: asked
- * between moments; once it says yes, the search ends and null is given (nothing found so far is kept). Never
- * throws; nothing for frames or options that cannot be read as given.
+ * between moments; once it says yes, the search ends and null is given (nothing found so far is kept); a stop that
+ * throws is a stop. Guarded: frames that are not bytes, missing options, sizes, counts and rates that are not
+ * numbers or are out of range, and cut and dissolve lists holding things that are not numbers; each gives no change.
  */
 export function findTextChanges(frames: Uint8Array, a: { width: number; height: number; fps: number; cuts?: readonly number[] | null; blends?: readonly { atSec: number; lengthSec: number }[] | null; stop?: () => boolean }): number[] | null {
   if (!(frames instanceof Uint8Array) || !a || typeof a !== "object") return [];

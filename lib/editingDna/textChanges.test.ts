@@ -3,8 +3,11 @@
 // were set (docs/editing-knowledge/PERSONAL-DNA.md, "Text that changes inside a shot"); the reader's own test puts
 // its frames through the whole pass (./readFile.test.ts).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TEXT, findTextChanges, textFrameSize } from "./textChanges";
+
+// Each case decodes nothing but searches thousands of made-up frames: slow on a busy machine, so a minute each.
+vi.setConfig({ testTimeout: 60_000 });
 
 const [W, H] = [180, 320];
 const N = W * H;
@@ -242,6 +245,58 @@ describe("what the third review found", () => {
       const frames = Array.from({ length: 60 }, (_, i) => { const P = smooth(i, 30, 23).map((v) => Math.round(v * (1 + (i % 2 ? flicker : -flicker)))); return i >= 18 ? big(P, "SALE NOW", 20, 250, 2) : P; });
       expect(find(frames), String(flicker)).toEqual([3]);
     }
+  });
+});
+
+describe("known to be wrong, held as it is today (the header's list): a change here shows up", () => {
+  // Pictures as the third review made them: floating grey levels, a smooth shading with a phase, a fine textured
+  // picture, and captions drawn with a share of their strength (a fade).
+  const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+  const shade = (dx = 0, dy = 0, base = 110, ph = 0) => { const f = new Float32Array(N); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f[y * W + x] = base + 45 * Math.sin((x + dx) / 23 + ph) * Math.cos((y + dy) / 31) + 15 * Math.sin((x + y + dx) / 9 + ph); return f; };
+  const TEX = (() => { const s = 1024; const t = new Float32Array(s * s); let q = 77; const r = () => { q ^= q << 13; q >>>= 0; q ^= q >>> 17; q ^= q << 5; q >>>= 0; return q / 4294967296; }; for (let i = 0; i < s * s; i++) t[i] = r(); const o = new Float32Array(s * s); for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { let a = 0; for (let d = -1; d <= 1; d++) a += t[((y + d) & 1023) * s + x] + t[y * s + ((x + d) & 1023)]; o[y * s + x] = 30 + 190 * (a / 6); } return o; })();
+  const texture = (dx = 0, dy = 0) => { const f = new Float32Array(N); const [ix, iy] = [Math.floor(dx), Math.floor(dy)]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f[y * W + x] = TEX[((y + iy) & 1023) * 1024 + ((x + ix + 4096) & 1023)]; return f; };
+  /** `words` at `size` times the font, with `alpha` of their strength. */
+  const say = (f: Float32Array, words: string, x: number, y: number, size: number, alpha = 1) => {
+    const out = new Float32Array(f);
+    const lit: [number, number][] = [];
+    [...words].forEach((ch, i) => FONT[ch].forEach((row, ry) => [...row].forEach((bit, rx) => { if (bit === "1") for (let u = 0; u < size; u++) for (let v = 0; v < size; v++) lit.push([x + (i * 6 + rx) * size + u, y + ry * size + v]); })));
+    const put = (px: number, py: number, val: number) => { if (px >= 0 && px < W && py >= 0 && py < H) out[py * W + px] = out[py * W + px] * (1 - alpha) + val * alpha; };
+    const edged = new Set<number>();
+    for (const [px, py] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = (py + dy) * 10000 + px + dx; if (!edged.has(k)) { edged.add(k); put(px + dx, py + dy, 16); } }
+    for (const [px, py] of lit) put(px, py, 235);
+    return out;
+  };
+  const run = (frames: Float32Array[]) => { const out = new Uint8Array(frames.length * N); frames.forEach((f, i) => { for (let p = 0; p < N; p++) out[i * N + p] = cl(f[p]); }); return findTextChanges(out, { width: W, height: H, fps: FPS }); };
+  const seq = (n: number, fn: (i: number) => Float32Array) => Array.from({ length: n }, (_, i) => fn(i));
+
+  it("(a) over a moving picture with a caption held, the whole picture dimmed, or one white flash, is reported as a change", () => {
+    // Both light refusals need part of the frame to hold still, and here none does.
+    for (const v of [1, 2, 4]) {
+      const moving = (i: number) => say(texture(i * v, i * v / 2), "SALE NOW", 30, 250, 2);
+      const dimmed = (k: number, n: number) => run(seq(48, (i) => moving(i).map((x) => x * (i < 18 ? 1 : i < 18 + n ? 1 - ((1 - k) * (i - 17)) / n : k)) as Float32Array));
+      expect([dimmed(0.5, 3), dimmed(0.5, 6), dimmed(0.2, 6)], `${v} px a frame`).toEqual([[3], [3, 3.83], [3]]);
+      const flash = run(seq(48, (i) => (i === 18 ? (moving(i).map((x) => x * 0.3 + 180) as Float32Array) : moving(i))));
+      expect(flash, `${v} px a frame`).toEqual([3]);
+    }
+  });
+
+  it("(c) a caption that fades in and out over 8 frames over a smooth picture panning 3 pixels a frame can be missed both ways", () => {
+    const [ang, ph] = [2.177, 0.71];
+    const frames = seq(66, (i) => {
+      const f = shade(i * 3 * Math.cos(ang) + 500, i * 3 * Math.sin(ang) + 500, 110, ph);
+      let a = 0;
+      if (i >= 18) a = Math.min(1, (i - 17) / 8);
+      if (i >= 42) a = Math.max(0, 1 - (i - 41) / 8);
+      return a > 0 ? say(f, "ORDER", 16, 254, 2, a) : f;
+    });
+    expect(run(frames)).toEqual([]);
+    // The same caption coming and going at once is found both ways.
+    const sudden = seq(66, (i) => { const f = shade(i * 3 * Math.cos(ang) + 500, i * 3 * Math.sin(ang) + 500, 110, ph); return i >= 18 && i < 42 ? say(f, "ORDER", 16, 254, 2) : f; });
+    expect(run(sudden)).toEqual([3, 7]);
+  });
+
+  it("(d) a cut the reader missed between two soft pictures that differ in half the squares or fewer, with a caption in the second, is reported", () => {
+    expect(run(seq(48, (i) => (i < 18 ? shade() : say(shade(5, 5, 110, 0.3), "SALE NOW", 30, 250, 1))))).toEqual([3]);
   });
 });
 

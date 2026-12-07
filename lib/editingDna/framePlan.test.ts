@@ -163,6 +163,15 @@ describe("the frames chosen for one video come from what was measured in it", ()
     }
   });
 
+  it("a caller's own 400 changes of text on a ten hour video at the loosest limits are planned in well under two seconds", () => {
+    const cutTimes = Array.from({ length: 2000 }, (_, i) => (i + 1) * 17.9);
+    const limits = { longShotEverySec: FRAME_LIMIT_ENDS.longShotEverySec[0], maxFrames: FRAME_LIMIT_ENDS.maxFrames[1], minGapSec: FRAME_LIMIT_ENDS.minGapSec[0] };
+    const began = Date.now();
+    const p = planFrames({ durationSec: 36_000, cutTimes }, { limits, textChanges: Array.from({ length: 400 }, (_, i) => (i + 1) * 89.3) });
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect(p.frames).toHaveLength(60);
+  });
+
   it("a flood of changes of text over the loosest limits on the longest video is still planned at once", () => {
     const flood = Array.from({ length: 400 }, (_, i) => (i + 1) * 0.45);
     const began = Date.now();

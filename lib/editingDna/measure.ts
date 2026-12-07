@@ -66,11 +66,8 @@ export const MEASURE_LIMITS = {
   oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
   oddHeard: (what: "speech" | "music") => `What the ${what} detector gave is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
-  // As for speech: no figure of how often it is right, because none was measured (nothing was marked by a person to
-  // measure it against). What it misses and what it takes for text follows from its rule (./textChanges.ts).
-  text: "Where the text over the picture changes inside a shot is a detector's likelihood, not a measurement, and how often it is right is not known. Text that moves, is on screen for under half a second or changes near a change of shot can be missed, and text in the scene can be taken for it.",
-  textNoCuts: "The changes of shot were too many to keep one by one, so where the text likely changes was not kept either.",
-  manyText: (n: number) => `${n} likely changes of text were found, more than SOCIA keeps, so none was kept.`,
+  textNoCuts: "This video has too many cuts to keep one by one, so changes to on-screen text were not kept either.",
+  manyText: "More changes to on-screen text were found than can be kept, so none were kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
   // No figure of how often it is right is given, and nothing is said of which way it errs: the detector's own
   // record (lib/voiceRead.ts: 57 clips, one quiet voice missed) is of other sound than a whole video, and the only
@@ -174,8 +171,8 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
     if (Array.isArray(raw.textChanges) && !m.cutTimes) limitations.push(MEASURE_LIMITS.textNoCuts);
     else if (Array.isArray(raw.textChanges)) {
       const text = Array.from(new Set(raw.textChanges.filter((t) => Number.isFinite(t)).map(r2).filter((t) => within(t) && !cuts.includes(t)))).sort((a, b) => a - b);
-      if (text.length <= MAX.textChanges) { m.likelyTextChanges = text; limitations.push(MEASURE_LIMITS.text); }
-      else limitations.push(MEASURE_LIMITS.manyText(text.length));
+      if (text.length <= MAX.textChanges) m.likelyTextChanges = text;
+      else limitations.push(MEASURE_LIMITS.manyText);
     }
     if (scanned != null && scanned > 0) {
       const edges = [0, ...cuts, r2(scanned)];
