@@ -110,7 +110,7 @@ function factsText(f: ClipFacts | null): string {
   return parts.join("; ") || "No measurements available.";
 }
 
-const accountText = (acct: AccountContext): string => [
+export const accountText = (acct: AccountContext): string => [
   acct.niche ? `The account: ${acct.niche}${acct.location ? ` in ${acct.location}` : ""}.` : acct.location ? `The account is in ${acct.location}.` : "",
   acct.goals ? `Its goal: ${acct.goals}` : "",
   brandContext(acct.brand) || "",

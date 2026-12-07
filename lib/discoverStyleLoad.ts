@@ -12,7 +12,7 @@ import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { coverImage } from "@/lib/nicheScan/study";
 import { createServiceClient } from "@/lib/supabase/service";
-import { noteReused, pruneAnalysisCache, publicKey, readAnalysisCache, writeAnalysisCache } from "@/lib/analysisCache";
+import { noteReused, ownerKey, pruneAnalysisCache, readAnalysisCache, subjectOf, writeAnalysisCache } from "@/lib/analysisCache";
 import { createHash } from "node:crypto";
 import { brandKind, fitRules } from "./discoverRules";
 import { accountStyle, isStyle, sanitizeMemory, STYLES, STYLE_MEANS, FIT_VERDICTS, type AccountStyle, type FitVerdict, type Style, type StyleMemory } from "./discoverStyle";
@@ -114,16 +114,19 @@ export async function classifyCovers(ownerId: string, covers: { id: string; thum
 }
 
 // ------------------------------------------------- one read per cover ----
-// A cover's style is a fact about a public Reel's cover image, the same for every brand that meets it, so it is read
-// once and kept by the Reel's short code (lib/analysisCache.ts), not once per brand and again every week. Only the
-// label is kept: nothing about the brand. Which accounts a brand looks at, and what their style means for it, stay
-// in the brand's own memory (brand_detail.discover). The brand's own Reels are not kept here.
+// A cover's style is read once per customer and kept by the post's short code (lib/analysisCache.ts), not again
+// for each of the customer's brands and every week. Kept per owner, never shared across customers: the covers and
+// their links come from the competitor snapshots (lib/igCompetitorData.ts), which SOCIA reads from Instagram but which
+// a customer's own session may also write (supabase/schema.sql, ig_competitor_snapshots policies), so one customer's
+// rows must never answer another's. Only the label is kept: nothing about the brand. Which accounts a brand looks at,
+// and what their style means for it, stay in the brand's own memory (brand_detail.discover). The brand's own Reels
+// are not kept here.
 
-/** Kept as "cover-style:<version>:ig:<code>". The version moves with the instructions and the answer's shape, so a change reads every cover again. */
+/** Kept as "cover-style:<version>:<owner>:ig:<code>". The version moves with the instructions and the answer's shape, so a change reads every cover again. */
 export const COVER_STYLE_PREFIX = "cover-style";
 export const COVER_STYLE_VERSION = `v1-${createHash("sha256").update(SYSTEM).update(JSON.stringify(schema)).digest("hex").slice(0, 10)}`;
-/** As long as SOCIA keeps what it saw in a public Reel (reel_watches, supabase/trend-watch.sql: 45 days). */
-export const COVER_STYLE_MAX_AGE_MS = 45 * 86_400_000;
+/** 30 days, like a kept reference breakdown (lib/studioClips/referenceStore.ts), under the 45 days SOCIA keeps a watched public Reel. */
+export const COVER_STYLE_MAX_AGE_MS = 30 * 86_400_000;
 type KeptCover = { style: Style | "unclear" };
 const keptLabel = (v: unknown): Style | "unclear" | null => {
   const s = (v as KeptCover | null)?.style;
@@ -136,14 +139,14 @@ export const coverStore = { svc: () => createServiceClient() };
 /**
  * Each account's style from its covers, by key; accounts whose covers couldn't be read are left out. `codes`, when
  * given, are the Instagram short codes of the posts the covers belong to, in the same order as `thumbs`: a cover
- * with a code is read from what was kept for it when it was seen before, and kept when it is read now.
+ * with a code is read from what was kept for it when this owner saw it before, and kept when it is read now.
  */
 export async function styleAccounts(ownerId: string, accounts: { key: string; thumbs: (string | null)[]; codes?: (string | null)[] }[], now: Date): Promise<Record<string, AccountStyle>> {
   const perAccount = accounts.map((a) => ({
     key: a.key,
     covers: a.thumbs.map((t, i) => ({ thumb: t, code: a.codes?.[i] ?? null })).filter((c) => Boolean(c.thumb)),
   }));
-  const covers = perAccount.flatMap((a) => a.covers.map((c, i) => ({ id: `${a.key}#${i}`, thumb: c.thumb, key: publicKey(COVER_STYLE_PREFIX, COVER_STYLE_VERSION, c.code) })));
+  const covers = perAccount.flatMap((a) => a.covers.map((c, i) => ({ id: `${a.key}#${i}`, thumb: c.thumb, key: ownerKey(COVER_STYLE_PREFIX, COVER_STYLE_VERSION, ownerId, [], subjectOf({ code: c.code })) })));
   if (!covers.length) return {};
   const svc = covers.some((c) => c.key) ? coverStore.svc() : null;
   const kept = await readAnalysisCache<KeptCover>(svc, covers.map((c) => c.key).filter((k): k is string => Boolean(k)), COVER_STYLE_MAX_AGE_MS, now);

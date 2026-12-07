@@ -21,8 +21,8 @@ export const maxDuration = 300;
 // The video arrives as what the browser measured (lib/studioClips/reference.ts); it is broken down the same way
 // a reference for one cut is. What comes back is what SOCIA saw, in words, with the caption look and the
 // direction the measurements support. No style is saved here: the person reads the sheet and approves it
-// (POST /api/studio/style { action: "sheet" }). The breakdown itself is kept for 30 days by the video's identity,
-// so the same video isn't paid for again (lib/studioClips/referenceStore.ts). Not counted as a video; an hourly
+// (POST /api/studio/style { action: "sheet" }). The breakdown itself is kept for 30 days for this brand only, by the
+// video's identity, so the same video isn't paid for again (lib/studioClips/referenceStore.ts). Not counted as a video; an hourly
 // limit covers the call.
 export async function POST(req: Request) {
   const crossSite = refuseCrossSite(req);
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   if (limited) return limited;
   try {
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-    const { raw } = await breakDownOnce(reference, acct);
+    const { raw } = await breakDownOnce(reference, acct, { workspaceId: ctx.workspace?.id ?? null });
     const b = cleanBreakdown(raw, reference.durationSec);
     if (!b) return NextResponse.json({ error: "SOCIA couldn't break that video down. Try a clearer or shorter one." }, { status: 422 });
     const stats = shotStats(reference);

@@ -97,7 +97,7 @@ export async function readDiscoverAccounts(ctx: Ctx, now: Date): Promise<{ read:
       if (!c.found || !c.media?.length) continue;
       const key = styleKey("instagram", c.handle);
       if (!styleStale(memory.accounts[key], now)) continue;
-      // The posts' short codes: a cover seen before (by any brand) is not read again (lib/discoverStyleLoad.ts).
+      // The posts' short codes: a cover this owner had read before (for any of its brands) is not read again (lib/discoverStyleLoad.ts).
       const media = c.media.slice(0, COVERS_PER_ACCOUNT);
       jobs.push({ key, thumbs: media.map((m) => m.thumbnail), codes: media.map((m) => reelKey(m.permalink)) });
     }

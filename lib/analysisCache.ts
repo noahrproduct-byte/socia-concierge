@@ -9,13 +9,11 @@
 // (supabase/plans-security-fix.sql), and none of these keys do: only the
 // service role reads or writes them.
 //
-// Two kinds of key, built by the caller from content it already holds, never
-// taken from a request as they are:
-//   - public:  "<prefix>:<version>:ig:<short code>", a fact about a public
-//     Instagram post, one row for every brand and customer. Nothing about a
-//     brand may be in it.
-//   - private: "<prefix>:<version>:file:<owner>:<fingerprint>", a customer's
-//     own file. The owner is part of the key, so it is never read for another.
+// Every key belongs to one customer: "<prefix>:<version>:<owner>:<scope...>:<subject>", where the subject is
+// "ig:<short code>" (an Instagram post) or "file:<fingerprint>" (a file). The owner and any scope (a brand) are
+// always taken from the request's signed-in context, never from what a request sends; the subject may come from a
+// request, so it is held to a strict pattern first. A row is therefore only ever read for the customer whose
+// request made it: nothing one customer sends can reach another's answer.
 // The version is part of every key: a changed prompt or shape is a new key, so
 // it is paid for again and the old rows age out.
 //
@@ -33,16 +31,22 @@ const FINGERPRINT = /^[a-f0-9]{16,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PART = /^[a-z0-9_-]{1,40}$/i;
 
-/** A public post's key, or null when the code is not an Instagram short code. */
-export function publicKey(prefix: string, version: string, shortCode: string | null | undefined): string | null {
-  if (!PART.test(prefix) || !PART.test(version) || !shortCode || !SHORT_CODE.test(shortCode)) return null;
-  return `${prefix}:${version}:ig:${shortCode}`;
+/** The subject of a key: an Instagram short code, else a content fingerprint; null when neither is valid. */
+export function subjectOf(v: { code?: unknown; fingerprint?: unknown }): string | null {
+  if (typeof v.code === "string" && SHORT_CODE.test(v.code)) return `ig:${v.code}`;
+  if (typeof v.fingerprint === "string" && FINGERPRINT.test(v.fingerprint)) return `file:${v.fingerprint}`;
+  return null;
 }
 
-/** A customer's own file's key, or null when either part is not what it should be. */
-export function privateKey(prefix: string, version: string, ownerId: string | null | undefined, fingerprint: string | null | undefined): string | null {
-  if (!PART.test(prefix) || !PART.test(version) || !ownerId || !UUID.test(ownerId) || !fingerprint || !FINGERPRINT.test(fingerprint)) return null;
-  return `${prefix}:${version}:file:${ownerId.toLowerCase()}:${fingerprint}`;
+/**
+ * One customer's key: prefix, version, the owner, any scope parts (a brand, a hash), then the subject (subjectOf).
+ * Null when any part is not what it should be, so nothing badly formed is ever asked for or written.
+ */
+export function ownerKey(prefix: string, version: string, ownerId: string | null | undefined, scope: string[], subject: string | null): string | null {
+  if (!PART.test(prefix) || !PART.test(version) || !ownerId || !UUID.test(ownerId) || !subject) return null;
+  if (!scope.every((s) => PART.test(s))) return null;
+  if (!/^(ig:[A-Za-z0-9_-]{5,40}|file:[a-f0-9]{16,128})$/.test(subject)) return null;
+  return [prefix, version, ownerId.toLowerCase(), ...scope, subject].join(":");
 }
 
 /** Read in parts: the keys travel in the request's address. */

@@ -30,22 +30,43 @@ const account = (handle: string, codes: string[]) => ({ key: `instagram:${handle
 describe("Discover cover styles are read once per cover", () => {
   beforeEach(() => { create.mockReset(); events.length = 0; resetPruneClock(); vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
-  it("a second brand meeting the same covers pays nothing and gets the same style", async () => {
+  it("the same customer meeting the same covers again (any brand, a week later) pays nothing and gets the same style", async () => {
     const t = fakeCacheTable();
     coverStore.svc = () => t.svc as never;
     answerAll("animated");
     const first = await styleAccounts(OWNER_A, [account("rival", ["AAAAA1", "AAAAA2", "AAAAA3"])], now);
     expect(create).toHaveBeenCalledTimes(1);
     expect(t.rows.size).toBe(3);
-    expect([...t.rows.keys()][0]).toBe(`${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:ig:AAAAA1`);
+    expect([...t.rows.keys()][0]).toBe(`${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:${OWNER_A}:ig:AAAAA1`);
     // Only the label is kept: nothing about the brand or the account.
     expect([...t.rows.values()][0].data).toEqual({ style: "animated" });
 
     create.mockReset();
-    const second = await styleAccounts(OWNER_B, [account("rival", ["AAAAA1", "AAAAA2", "AAAAA3"])], new Date(now.getTime() + 8 * 86_400_000));
+    const second = await styleAccounts(OWNER_A, [account("rival", ["AAAAA1", "AAAAA2", "AAAAA3"])], new Date(now.getTime() + 8 * 86_400_000));
     expect(create).not.toHaveBeenCalled();
     expect(second["instagram:rival"].style).toBe(first["instagram:rival"].style);
     expect(events).toEqual([{ name: "analysis_reused", props: expect.objectContaining({ reused: true, feature: "discover_styles", items: 3 }) }]);
+  });
+
+  it("another customer meeting the same covers pays for its own read: nothing one customer's covers said reaches another", async () => {
+    const t = fakeCacheTable();
+    coverStore.svc = () => t.svc as never;
+    answerAll("animated");
+    await styleAccounts(OWNER_A, [account("rival", ["AAAAA1"])], now);
+    create.mockReset();
+    answerAll("talking");
+    const b = await styleAccounts(OWNER_B, [account("rival", ["AAAAA1"])], now);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(b["instagram:rival"].style).toBe("talking");
+    expect(t.rows.size).toBe(2);
+  });
+
+  it("a code that is not a short code is never used in a key", async () => {
+    const t = fakeCacheTable();
+    coverStore.svc = () => t.svc as never;
+    answerAll("animated");
+    await styleAccounts(OWNER_A, [account("rival", ["bad:code/x"])], now);
+    expect(t.rows.size).toBe(0);
   });
 
   it("reads only the covers it has not seen before", async () => {
@@ -65,7 +86,7 @@ describe("Discover cover styles are read once per cover", () => {
     const t = fakeCacheTable();
     coverStore.svc = () => t.svc as never;
     // A row kept under an older version of the instructions is not this version's.
-    t.rows.set(`${COVER_STYLE_PREFIX}:v0-old:ig:CCCCC1`, { niche: `${COVER_STYLE_PREFIX}:v0-old:ig:CCCCC1`, data: { style: "slides" }, updated_at: now.toISOString() });
+    t.rows.set(`${COVER_STYLE_PREFIX}:v0-old:${OWNER_A}:ig:CCCCC1`, { niche: `${COVER_STYLE_PREFIX}:v0-old:${OWNER_A}:ig:CCCCC1`, data: { style: "slides" }, updated_at: now.toISOString() });
     answerAll("filmed");
     const r = await styleAccounts(OWNER_A, [account("rival", ["CCCCC1"])], now);
     expect(create).toHaveBeenCalledTimes(1);
@@ -75,8 +96,8 @@ describe("Discover cover styles are read once per cover", () => {
   it("a kept label older than the retention is read again", async () => {
     const t = fakeCacheTable();
     coverStore.svc = () => t.svc as never;
-    const key = `${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:ig:DDDDD1`;
-    t.rows.set(key, { niche: key, data: { style: "slides" }, updated_at: new Date(now.getTime() - 46 * 86_400_000).toISOString() });
+    const key = `${COVER_STYLE_PREFIX}:${COVER_STYLE_VERSION}:${OWNER_A}:ig:DDDDD1`;
+    t.rows.set(key, { niche: key, data: { style: "slides" }, updated_at: new Date(now.getTime() - 31 * 86_400_000).toISOString() });
     answerAll("skit");
     const r = await styleAccounts(OWNER_A, [account("rival", ["DDDDD1"])], now);
     expect(create).toHaveBeenCalledTimes(1);

@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     // A video to copy: broken down once into its structure, pace and text style, in words.
     if (reference) {
       const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
-      const { raw: brokenDown } = await withDeadline(breakDownOnce(reference, acct), deadlineFor(maxDuration));
+      const { raw: brokenDown } = await withDeadline(breakDownOnce(reference, acct, { workspaceId: ctx.workspace?.id ?? null }), deadlineFor(maxDuration));
       const breakdown = cleanBreakdown(brokenDown, reference.durationSec);
       if (!breakdown) {
         await u?.release();
