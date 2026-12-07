@@ -796,7 +796,7 @@ Only data SOCIA already holds. Nothing new is fetched, collected or asked of a m
 
 **Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step. It asks the switch exactly as a cut does
 (`flag.ts` `editingKnowledgeFor`: the server's master setting, then the brand owner on the account list, read at that
-moment; off when anything cannot be read). Off, the scan writes and removes nothing and does what it did before. On,
+moment; off when anything cannot be read). Off, the scan writes and removes no reference and saves its patterns exactly as it did before: a pattern's sources (the Reels it was counted from and the ones that went against it) are stored with it only for an account the switch is on for. On,
 it saves the studied Reels as the brand's references, saves its patterns naming them, then removes the brand's
 earlier scan references. All of this shares one 15 s deadline (`SCAN_REFERENCES.budgetMs`): every database call is
 raced against what is left of it, so the reference work returns by then whatever the database does, and an answer

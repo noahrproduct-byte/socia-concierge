@@ -272,7 +272,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       const refDeadline = deadlineIn(SCAN_REFERENCES.budgetMs);
       const refs = await saveScanReferences(refCtx, watched, state.niche, now, { deadline: refDeadline }).catch(() => null);
       // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step, each naming its references.
-      const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids));
+      const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids), { sourced: Boolean(refs?.on) });
       // Only once the new patterns are saved: no saved pattern then names a removed reference.
       if (refs?.on && patternsSaved) await removeStaleScanReferences(refCtx, refs.keep, refDeadline).catch(() => null);
       state.counts.patterns = patternCount(playbook);

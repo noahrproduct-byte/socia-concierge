@@ -95,10 +95,15 @@ describe("the editing pattern library", () => {
       }),
     });
     const ps = scanPatterns([reel("a", "x"), reel("b", "y"), reel("c", "z")], "food", new Date(), new Map([["https://www.instagram.com/reel/a/", "ref-a"]]));
+    // Only for an account the editing knowledge switch is on for (`sourced`). Otherwise the row is what it was before
+    // sources existed: no reference id and no other Reel's link, handle or numbers are stored with a pattern.
     expect(await saveScanPatterns(fake(false), "scope", ps)).toBe(true);
+    expect(inserted.map((rows) => ["reference_ids" in rows[0], "contradictions" in rows[0]])).toEqual([[false, false]]);
+    inserted.length = 0;
+    expect(await saveScanPatterns(fake(false), "scope", ps, { sourced: true })).toBe(true);
     expect(inserted[0][0]).toMatchObject({ reference_ids: ["ref-a"], contradictions: [] });
     inserted.length = 0;
-    expect(await saveScanPatterns(fake(true), "scope", ps)).toBe(true);
+    expect(await saveScanPatterns(fake(true), "scope", ps, { sourced: true })).toBe(true);
     expect(inserted.map((rows) => "reference_ids" in rows[0])).toEqual([true, false]);
   });
 

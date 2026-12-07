@@ -28,7 +28,7 @@ const isMissingColumn = (e: unknown) => /column .* does not exist|PGRST204|Could
  * from (contradictions, reference_ids: supabase/editing-knowledge.sql) is
  * written with it; before those columns exist the pattern is saved without them.
  */
-export async function saveScanPatterns(svc: Supa, scope: string, patterns: EditPattern[]): Promise<boolean> {
+export async function saveScanPatterns(svc: Supa, scope: string, patterns: EditPattern[], opts: { sourced?: boolean } = {}): Promise<boolean> {
   try {
     const { error: delErr } = await svc.from("edit_patterns").delete().eq("scope", scope).eq("source", "scan");
     if (delErr) throw delErr;
@@ -38,6 +38,14 @@ export async function saveScanPatterns(svc: Supa, scope: string, patterns: EditP
       characteristics: p.characteristics, applies_to: p.appliesTo, evidence: p.evidence, observed: p.observed, confidence: p.confidence, limitations: p.limitations,
       verified_at: p.verifiedAt, updated_at: new Date().toISOString(),
     }));
+    // Where a pattern comes from is stored only for an account the editing knowledge switch is on for (`opts.sourced`,
+    // decided by the scan). For every other account the row is exactly what it was: no other Reel's link, handle or
+    // numbers are added to what is kept.
+    if (!opts.sourced) {
+      const { error: plain } = await svc.from("edit_patterns").insert(rows);
+      if (plain) throw plain;
+      return true;
+    }
     const sourced = rows.map((r, i) => ({ ...r, contradictions: patterns[i].contradictions ?? [], reference_ids: patterns[i].referenceIds ?? [] }));
     const { error } = await svc.from("edit_patterns").insert(sourced);
     if (error && isMissingColumn(error)) {

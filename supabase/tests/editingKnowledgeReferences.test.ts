@@ -131,7 +131,7 @@ describe("a niche scan leaves reference rows for its own brand (5a, 5b)", () => 
   });
 
   it("the patterns name the references they were counted from and what went against them (5c)", async () => {
-    expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(WATCHED_A, "TEST pizza", NOW, ids))).toBe(true);
+    expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(WATCHED_A, "TEST pizza", NOW, ids), { sourced: true })).toBe(true);
     const [p] = (await loadBrandPatterns(svc, SCOPE_A, W.WA)).filter((x) => x.source === "scan");
     // Five did better than usual (one read from its caption only, so not measured; one a YouTube Short, counted as on
     // main but with no reference, so no id); one went against it.
@@ -145,7 +145,7 @@ describe("a niche scan leaves reference rows for its own brand (5a, 5b)", () => 
     const r = await saveScanReferences(jobCtx(U.A, W.WA), second, "TEST pizza", NOW);
     expect([r.created, r.existing]).toEqual([2, 1]);
     // As the scan does it: the new patterns first, then the last scan's references go.
-    expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(second, "TEST pizza", NOW, r.ids))).toBe(true);
+    expect(await saveScanPatterns(batching(svc), SCOPE_A, scanPatterns(second, "TEST pizza", NOW, r.ids), { sourced: true })).toBe(true);
     expect(await removeStaleScanReferences(jobCtx(U.A, W.WA), r.keep)).toEqual({ removed: 4, failed: 0, left: 0 });
     const rows = await refRows(W.WA);
     expect(rows.map((x) => x.content_url)).toEqual(["TESTa00002", "TESTc00001", "TESTc00002"].map((c) => `https://www.instagram.com/reel/${c}/`));
