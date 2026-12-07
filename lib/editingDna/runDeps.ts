@@ -33,7 +33,7 @@ const heardDeps = (svc: Supa, leftMs: () => number): HeardDeps => ({
   // The app's one recogniser (lib/transcribe). Asked with no options: no speaker labels.
   provider: () => {
     const p = getTranscriptionProvider();
-    return p ? { name: p.name, submit: (url) => p.submit(url), poll: (job) => p.poll(job), remove: (job) => (p.remove ? p.remove(job).catch(() => ({ ok: false })) : Promise.resolve({ ok: false })) } : null;
+    return p ? { name: p.name, submit: (url, o) => p.submit(url, { timeoutMs: o.timeoutMs }), poll: (job, o) => p.poll(job, { timeoutMs: o.timeoutMs }), remove: (job) => (p.remove ? p.remove(job).catch(() => ({ ok: false })) : Promise.resolve({ ok: false })) } : null;
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   ...JOB_STORY,

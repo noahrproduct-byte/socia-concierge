@@ -66,8 +66,14 @@ export function storyPrompt(t: Pick<Transcript, "words">): string {
 export const STORY = {
   /** The most one reading may cost by its estimate; one that would cost more is not started. */
   maxUsdPerVideo: 0.02,
-  /** The most the answer may run to; the estimate counts all of it. Twenty parts, the hook and the ask fit well under it. */
-  maxOutputTokens: 700,
+  /**
+   * The most the answer may run to. The model thinks before it answers and its thinking counts against the same
+   * limit (lib/anthropic.ts: it cannot be turned off on the 5 family), so the limit is set for each video as high as
+   * this, or as the ceiling allows once the words sent are counted (storyBudget); the estimate counts all of it.
+   */
+  maxOutputTokens: 4_000,
+  /** A reading whose answer could not have at least this much room under the ceiling is not started: it would likely be cut off. */
+  minOutputTokens: 1_000,
   /** The fixed words sent, counted by the estimate's own rule, with room for the message's framing. */
   promptTokens: Math.ceil(STORY_INSTRUCTIONS.length / TEXT_RULE.charsPerToken) + 50,
   /** The longest the model is waited for. */
@@ -111,10 +117,25 @@ const V = STORY_VERSION;
 const nothing = (status: TellStatus, more: Partial<Told> = {}): Told => ({ status, costMicros: 0, spendMicros: 0, ...more });
 const ceiling = (maxUsd: number | undefined): number => (typeof maxUsd === "number" && Number.isFinite(maxUsd) && maxUsd > 0 && maxUsd < STORY.maxUsdPerVideo ? maxUsd : STORY.maxUsdPerVideo);
 
-/** What one reading of this transcript is expected to cost, priced at `model`. Pure. */
-export function estimateStory(t: Pick<Transcript, "words">, model: string) {
+/**
+ * How much room the answer is given for this transcript, and what the reading is then expected to cost at most: the
+ * largest answer up to STORY.maxOutputTokens whose estimate, with the words sent, stays under the ceiling. Null when
+ * that is under STORY.minOutputTokens (the reading is not started). Pure.
+ */
+export function storyBudget(t: Pick<Transcript, "words">, model: string, maxUsd?: number): { outputTokens: number; estimate: ReturnType<typeof estimateText> } | null {
   const prompt = storyPrompt(t);
-  return estimateText({ model, promptTokens: STORY.promptTokens, chars: prompt.length, segments: segmentsOf(t.words).length, outputTokens: STORY.maxOutputTokens });
+  const at = (outputTokens: number) => estimateText({ model, promptTokens: STORY.promptTokens, chars: prompt.length, segments: segmentsOf(t.words).length, outputTokens });
+  const max = ceiling(maxUsd) * 1_000_000;
+  const perToken = claudeMicros(model, { output_tokens: 1_000_000 }) / 1_000_000;
+  let out = Math.min(STORY.maxOutputTokens, perToken > 0 ? Math.floor((max - at(0).micros) / perToken) : STORY.maxOutputTokens);
+  // The price table rounds to whole millionths: step down until the estimate is under the ceiling.
+  while (out >= STORY.minOutputTokens && !(at(out).micros <= max)) out--;
+  return out >= STORY.minOutputTokens ? { outputTokens: out, estimate: at(out) } : null;
+}
+
+/** What one reading of this transcript is expected to cost at most, at the room it would be given (storyBudget); at the largest room when it would not be started. Pure. */
+export function estimateStory(t: Pick<Transcript, "words">, model: string, maxUsd?: number) {
+  return storyBudget(t, model, maxUsd)?.estimate ?? estimateText({ model, promptTokens: STORY.promptTokens, chars: storyPrompt(t).length, segments: segmentsOf(t.words).length, outputTokens: STORY.maxOutputTokens });
 }
 
 /**
@@ -132,8 +153,9 @@ export async function tellStory(deps: TellDeps, a: { key: string; transcript: Tr
   if (why === "done") { const s = readStory(read.data?.observations); return s ? nothing("already", { story: s }) : nothing("error", { note: STORY_TRY_NOTES.stored }); }
   if (why) return nothing("not_now", { why });
 
-  const estimate = estimateStory(a.transcript, deps.model);
-  if (!(estimate.usd <= ceiling(a.maxUsd))) return nothing("over_budget");
+  const budget = storyBudget(a.transcript, deps.model, a.maxUsd);
+  if (!budget) return nothing("over_budget");
+  const estimate = budget.estimate;
   const ms = Math.min(STORY.askMs, deps.leftMs() - STORY.afterMs);
   if (ms < STORY.minAskMs) return nothing("no_time", { note: STORY_TRY_NOTES.noTime });
   if (!deps.on()) return nothing("off");
@@ -150,7 +172,7 @@ export async function tellStory(deps: TellDeps, a: { key: string; transcript: Tr
   };
 
   let said: Awaited<ReturnType<StoryAsk>>;
-  try { said = await deps.askWithin(ms)(storyPrompt(a.transcript), { maxOutputTokens: STORY.maxOutputTokens }); } catch { return fail(STORY_TRY_NOTES.notAsked, 0, estimate.micros); }
+  try { said = await deps.askWithin(ms)(storyPrompt(a.transcript), { maxOutputTokens: budget.outputTokens }); } catch { return fail(STORY_TRY_NOTES.notAsked, 0, estimate.micros); }
   const cost = claudeMicros(said.model, said.usage);
   // An answer with no account of its use is counted at its estimate for the day: it was paid for.
   const spend = said.usage ? cost : estimate.micros;

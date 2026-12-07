@@ -84,11 +84,23 @@ describe("a recogniser's answer that is not this video's words is refused whole"
     expect(refused(transcriptFrom(raw(2, { durationMs: 10_501 }), { ...AT, videoSec: 10 }))).not.toBe("kept");
   });
 
-  it("the sound heard is not the sound that was sent, each way, when the caller says what was sent", () => {
-    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 30.2 }))).toBe("kept");
-    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 29.4 }))).toBe("kept");
+  it("the sound heard is not the sound that was sent, each way, when the caller says what was sent: a tenth of a second, or the recogniser's rounding, never more than a second", () => {
+    // (Before review: the sound sent was held to the wider rule for a video's length, so 29.4 s sent and 30 s heard was kept.)
+    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 30.1 }))).toBe("kept");
+    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 29.9 }))).toBe("kept");
+    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 30.2 }))).toBe(TRANSCRIPT_REFUSALS.heardNotSent(30, 30.2));
+    expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 29.4 }))).toBe(TRANSCRIPT_REFUSALS.heardNotSent(30, 29.4));
     expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 29.3 }))).toBe(TRANSCRIPT_REFUSALS.heardNotSent(30, 29.3));
     expect(refused(transcriptFrom(raw(2), { ...AT, soundSec: 31 }))).toBe(TRANSCRIPT_REFUSALS.heardNotSent(30, 31));
+    // A recogniser that reports whole seconds: within a second, and no more.
+    for (const [sent, ok] of [[30.6, true], [29.4, true], [31, true], [29, true], [31.01, false], [28.99, false]] as const) {
+      expect([sent, refused(transcriptFrom(raw(2), { ...AT, soundSec: sent, heardStepSec: 1 }))]).toEqual([sent, ok ? "kept" : TRANSCRIPT_REFUSALS.heardNotSent(30, sent)]);
+    }
+    // The reviewer's cases: 12 s sent heard as 13.4 or 10.6; 300 s sent heard as 293 or 307. All refused.
+    const at = (sec: number) => ({ ...AT, videoSec: sec, heardStepSec: 1 });
+    for (const [sent, heardMs] of [[12, 13_400], [12, 10_600], [300, 293_000], [300, 307_000]] as const) {
+      expect(refused(transcriptFrom(raw(2, { durationMs: heardMs }), { ...at(sent), soundSec: sent }))).not.toBe("kept");
+    }
     for (const soundSec of [0, -1, Number.NaN]) expect(refused(transcriptFrom(raw(2), { ...AT, soundSec }))).not.toBe("kept");
   });
 

@@ -11,8 +11,8 @@ import { estimateTranscript } from "@/lib/videoObservations/cost";
 import { OBSERVATION_LIMITS, fileKey, igKey } from "@/lib/videoObservations/keys";
 import { LISTEN_NOTES, TRANSCRIBE, soundPath, transcribeVideo, type ListenDeps, type Recogniser, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { claimObservation, noteTry, readObservation } from "@/lib/videoObservations/store";
-import { copyToRemove } from "@/lib/videoObservations/listen";
-import { STORY, STORY_TRY_NOTES, estimateStory, storyPrompt, tellStory, type StoryAsk, type TellDeps } from "@/lib/videoObservations/tell";
+import { copyToRemove, noteOf } from "@/lib/videoObservations/listen";
+import { STORY, STORY_TRY_NOTES, estimateStory, storyBudget, storyPrompt, tellStory, type StoryAsk, type TellDeps } from "@/lib/videoObservations/tell";
 import { STORY_REFUSALS } from "@/lib/videoObservations/story";
 import type { Transcript } from "@/lib/videoObservations/transcript";
 import type { TranscriptionPoll } from "@/lib/transcribe/types";
@@ -36,21 +36,22 @@ const raw = (count: number, heardSec = VIDEO_SEC, provider = "assemblyai") => ({
 });
 const WAV = new Uint8Array(44 + VIDEO_SEC * 32_000);
 
-type Made = { deps: ListenDeps; put: ReturnType<typeof vi.fn>; sign: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; poll: ReturnType<typeof vi.fn>; drop: ReturnType<typeof vi.fn>; sound: ReturnType<typeof vi.fn>; held: ReturnType<typeof vi.fn>; clock: { at: number } };
+type Made = { addSpend: ReturnType<typeof vi.fn>; deps: ListenDeps; put: ReturnType<typeof vi.fn>; sign: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; poll: ReturnType<typeof vi.fn>; drop: ReturnType<typeof vi.fn>; sound: ReturnType<typeof vi.fn>; held: ReturnType<typeof vi.fn>; clock: { at: number } };
 const make = (over: { mode?: TranscriptMode; held?: unknown; sound?: () => Promise<SoundFor>; poll?: (job: { id: string }) => Promise<TranscriptionPoll>; submit?: () => Promise<{ provider: string; id: string }>; put?: () => Promise<void>; drop?: (job: { id: string }) => Promise<{ ok: boolean }>; leftMs?: () => number; at?: number } = {}): Made => {
   const clock = { at: over.at ?? T0 };
   const put = vi.fn(over.put ?? (async () => undefined));
   const sign = vi.fn(async (_path: string, _sec: number) => SIGNED);
   const remove = vi.fn(async (_path: string) => undefined);
-  const submit = vi.fn(over.submit ?? (async (_url: string) => ({ provider: "assemblyai", id: "TEST-job-1" })));
+  const submit = vi.fn(over.submit ?? (async (_url: string, _o?: { timeoutMs: number }) => ({ provider: "assemblyai", id: "TEST-job-1" })));
   const poll = vi.fn(over.poll ?? (async () => ({ status: "done", transcript: raw(20) }) as TranscriptionPoll));
   // The recogniser's delete of its copy: "drop", to keep it apart from the bucket's remove.
   const drop = vi.fn(over.drop ?? (async (_job: { id: string }) => ({ ok: true })));
   const sound = vi.fn(over.sound ?? (async (): Promise<SoundFor> => ({ ok: true, wav: WAV, seconds: VIDEO_SEC })));
   const held = vi.fn(async (_o: string, _f: string) => over.held ?? null);
+  const addSpend = vi.fn(async (_m: number) => undefined);
   const provider: Recogniser = { name: "assemblyai", submit, poll, remove: drop };
-  const deps: ListenDeps = { svc, now: () => new Date(clock.at), mode: () => over.mode ?? "pay", held, sound, bucket: { put, sign, remove }, provider: () => provider, sleep: async (ms) => { clock.at += ms; }, leftMs: over.leftMs ?? (() => 200_000) };
-  return { deps, put, sign, remove, submit, poll, drop, sound, held, clock };
+  const deps: ListenDeps = { svc, now: () => new Date(clock.at), mode: () => over.mode ?? "pay", held, sound, bucket: { put, sign, remove }, provider: () => provider, addSpend, sleep: async (ms) => { clock.at += ms; }, leftMs: over.leftMs ?? (() => 200_000) };
+  return { deps, put, sign, remove, submit, poll, drop, sound, held, clock, addSpend };
 };
 const row = async (key: string, kind = "transcript", version = 1) => { const r = await readObservation(svc, key, kind as "transcript", version); if (!r.ok) throw new Error(r.error); return r.data; };
 const listen = (m: Made, f: string, over: object = {}) => transcribeVideo(m.deps, { key: keyOf(f), ownerId: OWNER, fingerprint: f, videoSec: VIDEO_SEC, ...over });
@@ -107,7 +108,7 @@ describe("paying the recogniser, once", () => {
     expect(m.put.mock.calls[0][0]).toBe(soundPath(OWNER.toLowerCase(), f));
     expect(m.sign.mock.calls).toEqual([[soundPath(OWNER.toLowerCase(), f), 600]]);
     // The recogniser is given the bucket's signed address and nothing else: never the Instagram address.
-    expect(m.submit.mock.calls).toEqual([[SIGNED]]);
+    expect(m.submit.mock.calls).toEqual([[SIGNED, { timeoutMs: TRANSCRIBE.submitMs }]]);
     expect(JSON.stringify(m.submit.mock.calls)).not.toContain("cdninstagram");
     expect(m.remove.mock.calls).toEqual([[soundPath(OWNER.toLowerCase(), f)]]);
     // What it was made from is kept with it: the sound by its length and the job; the sound itself is gone.
@@ -147,7 +148,7 @@ describe("paying the recogniser, once", () => {
     const k = keyOf(f);
     const c = await claimObservation(svc, k, "transcript", 1, new Date(T0));
     if (!c.claimed) throw new Error("not claimed");
-    await noteTry(svc, k, "transcript", 1, c, { sound: { seconds: VIDEO_SEC }, wavPath: soundPath(OWNER.toLowerCase(), f), job: { provider: "assemblyai", id: "TEST-job-old" } });
+    await noteTry(svc, k, "transcript", 1, c, { sound: { seconds: VIDEO_SEC }, wavPath: soundPath(OWNER.toLowerCase(), f), counted: estimateTranscript(VIDEO_SEC).micros, job: { provider: "assemblyai", id: "TEST-job-old", sentAt: new Date(T0).toISOString() } });
     const m = make({ at: T0 + (OBSERVATION_LIMITS.staleClaimMinutes + 1) * 60_000 });
     const r = await listen(m, f);
     expect([r.status, r.costMicros]).toEqual(["transcribed", transcriptionMicros(VIDEO_SEC)]);
@@ -181,7 +182,8 @@ describe("paying the recogniser, once", () => {
     const k = keyOf(f);
     const m = make({ poll: async () => ({ status: "error", error: `TEST Download error, unable to download ${SIGNED}` }) });
     const r = await listen(m, f);
-    expect([r.status, r.note, r.costMicros, r.spendMicros]).toEqual(["failed", LISTEN_NOTES.recogniserError, 0, 0]);
+    // Its estimate went to the day's total before the send (the total only adds, so it is not taken back).
+    expect([r.status, r.note, r.costMicros, r.spendMicros]).toEqual(["failed", LISTEN_NOTES.recogniserError, 0, estimateTranscript(VIDEO_SEC).micros]);
     expect(m.remove).toHaveBeenCalledTimes(1);
     const after = (await row(k))!;
     expect(after).toMatchObject({ status: "failed", error: LISTEN_NOTES.recogniserError, frames: { job: { ended: "error" } } });
@@ -393,6 +395,145 @@ describe("the recogniser's copy is deleted once the answer is final", () => {
   });
 });
 
+describe("a job already sent is followed to an end (review findings S1 to S3, P4)", () => {
+  const H = 3_600_000;
+
+  it("S1: a job left noted when the row runs out of tries is still collected, its real cost reaches the row once, and its copy is deleted", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    // Try 1: the send throws. Try 2, 7 h later: J1 sent, not answered. Try 3, 7 h later: J1 collected, still not answered.
+    await listen(make({ submit: async () => { throw new Error("TEST"); } }), f);
+    await listen(make({ at: T0 + 7 * H, poll: async () => ({ status: "processing" }) }), f);
+    const t3 = make({ at: T0 + 14 * H, poll: async () => ({ status: "processing" }) });
+    expect((await listen(t3, f)).status).toBe("failed");
+    expect([t3.submit.mock.calls.length, t3.poll.mock.calls.length > 0]).toEqual([0, true]);
+    expect(await row(k)).toMatchObject({ status: "failed", attempts: 3, frames: { job: { id: "TEST-job-1" } } });
+    // A fourth call: out of tries for sending, but the job is collected; nothing is sent.
+    const t4 = make({ at: T0 + 21 * H });
+    const r = await listen(t4, f);
+    expect([r.status, r.costMicros, t4.submit.mock.calls.length, t4.drop.mock.calls.length]).toEqual(["transcribed", transcriptionMicros(VIDEO_SEC), 0, 1]);
+    expect(await row(k)).toMatchObject({ status: "ok", attempts: 4, costMicros: transcriptionMicros(VIDEO_SEC), frames: { job: { id: "TEST-job-1", ended: "answered", removed: "yes" } } });
+  });
+
+  it("S1: a job the recogniser never finishes is collected every two hours at most, given up on a day after it was sent, deleted, and noted as such", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    await listen(make({ poll: async () => ({ status: "processing" }) }), f);
+    // Too soon to collect again.
+    const soon = make({ at: T0 + H, poll: async () => ({ status: "processing" }) });
+    expect(await listen(soon, f)).toMatchObject({ status: "not_now", why: "failed_recently" });
+    expect(soon.poll).not.toHaveBeenCalled();
+    let at = T0;
+    let collections = 0;
+    for (;;) {
+      at += TRANSCRIBE.collectEveryMs + 60_000;
+      const m = make({ at, poll: async () => ({ status: "processing" }) });
+      const r = await listen(m, f);
+      if (r.status === "abandoned") {
+        expect([m.poll.mock.calls.length, m.drop.mock.calls.length, m.submit.mock.calls.length]).toEqual([0, 1, 0]);
+        break;
+      }
+      collections++;
+      expect([r.status, m.submit.mock.calls.length]).toEqual(["failed", 0]);
+    }
+    expect(at - T0).toBeGreaterThanOrEqual(TRANSCRIBE.collectForMs);
+    expect(collections).toBeLessThan(TRANSCRIBE.collectAttempts);
+    const after = (await row(k))!;
+    expect(after).toMatchObject({ status: "failed", costMicros: 0, frames: { job: { ended: "abandoned", removed: "yes" } } });
+    expect(after.attempts).toBeLessThanOrEqual(TRANSCRIBE.collectAttempts);
+    // Given up on, and out of tries for sending: nothing more happens.
+    const later = make({ at: at + 7 * H });
+    expect((await listen(later, f)).status).toBe("not_now");
+    expect([later.submit, later.poll, later.drop].map((x) => x.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+
+  it("S2: under reuse, a job already sent is collected and deleted at no new cost, and an editor clip's transcript does not erase it", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    await listen(make({ poll: async () => ({ status: "processing" }) }), f);
+    const reuse = make({ mode: "reuse", held: raw(20), at: T0 + 7 * H });
+    const r = await listen(reuse, f);
+    expect([r.status, r.transcript?.source, reuse.poll.mock.calls.length, reuse.drop.mock.calls.length, reuse.submit.mock.calls.length, reuse.held.mock.calls.length]).toEqual(["transcribed", "transcribed", 1, 1, 0, 0]);
+    expect(await row(k)).toMatchObject({ status: "ok", costMicros: transcriptionMicros(VIDEO_SEC), frames: { job: { id: "TEST-job-1", ended: "answered", removed: "yes" } } });
+    // An editor copy made after a job that ended keeps that job on the row.
+    const g = fp();
+    await listen(make({ poll: async () => ({ status: "error", error: "TEST" }) }), g);
+    expect((await listen(make({ mode: "reuse", held: raw(20), at: T0 + 7 * H }), g)).status).toBe("copied");
+    expect(noteOf((await row(keyOf(g)))!.frames).job).toMatchObject({ id: "TEST-job-1", ended: "error" });
+  });
+
+  it("S3: a refused answer whose delete fails on the last try is still asked to delete, up to three times in all, whatever the row's tries", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // Tries 1 and 2: the send throws. Try 3: refused, and the delete fails.
+      await listen(make({ submit: async () => { throw new Error("TEST"); } }), f);
+      await listen(make({ at: T0 + 7 * H, submit: async () => { throw new Error("TEST"); } }), f);
+      await listen(make({ at: T0 + 14 * H, poll: async () => ({ status: "done", transcript: raw(20, 20) }), drop: async () => ({ ok: false }) }), f);
+      expect(await row(k)).toMatchObject({ status: "failed", attempts: 3, frames: { job: { ended: "answered", removed: "failed", removeTries: 1 } } });
+      const next = make({ at: T0 + 21 * H, drop: async () => ({ ok: false }) });
+      await listen(next, f);
+      expect([next.drop.mock.calls.length, next.poll.mock.calls.length, next.submit.mock.calls.length]).toEqual([1, 0, 0]);
+      const last = make({ at: T0 + 28 * H });
+      await listen(last, f);
+      expect(last.drop).toHaveBeenCalledTimes(1);
+      expect(await row(k)).toMatchObject({ status: "failed", attempts: 3, frames: { job: { removed: "yes", removeTries: 3 } } });
+      const done = make({ at: T0 + 35 * H });
+      await listen(done, f);
+      expect([done.drop, done.poll, done.submit].map((x) => x.mock.calls.length)).toEqual([0, 0, 0]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("P4: the estimate reaches the day's total before the send, so a send never heard of again is counted; the real cost above it is added when known", async () => {
+    const f = fp();
+    const order: string[] = [];
+    const m = make({ submit: async () => { order.push("send"); throw new Error("TEST"); } });
+    m.addSpend.mockImplementation(async (n: number) => { order.push(`spend:${n}`); });
+    expect((await listen(m, f)).spendMicros).toBe(estimateTranscript(VIDEO_SEC).micros);
+    expect(order).toEqual([`spend:${estimateTranscript(VIDEO_SEC).micros}`, "send"]);
+    // Heard as 12.9 s against 12 s sent: kept (within the second), and the day's total gets what the real cost is above the estimate.
+    const g = fp();
+    const p = make({ poll: async () => ({ status: "done", transcript: raw(20, 12.9) }) });
+    const r = await listen(p, g);
+    expect([r.status, r.costMicros]).toEqual(["transcribed", transcriptionMicros(12.9)]);
+    expect(p.addSpend.mock.calls.map((c) => c[0])).toEqual([estimateTranscript(VIDEO_SEC).micros, transcriptionMicros(12.9) - estimateTranscript(VIDEO_SEC).micros]);
+  });
+
+  it("P4: a send or an ask that hangs is stopped at its limit; the send counts as sent and unknown, and nothing is sent twice in the try", async () => {
+    const f = fp();
+    const hang = make({ submit: () => new Promise(() => undefined) });
+    hang.deps.limits = { submitMs: 50 };
+    expect(await listen(hang, f)).toMatchObject({ status: "failed", note: LISTEN_NOTES.notSent, spendMicros: estimateTranscript(VIDEO_SEC).micros });
+    expect(hang.submit).toHaveBeenCalledTimes(1);
+    const g = fp();
+    let asks = 0;
+    const slow = make({ poll: () => (++asks === 1 ? new Promise(() => undefined) : Promise.resolve({ status: "done", transcript: raw(20) })) });
+    slow.deps.limits = { pollMs: 50 };
+    expect((await listen(slow, g)).status).toBe("transcribed");
+    expect(slow.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("P4: a job whose id cannot be noted is noted once more; if that fails too, the job is deleted at the recogniser at once and the try fails", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    // The note with the job's id is the third note of the try (the sound, the estimate together; then the job).
+    let notes = 0;
+    const real = svc.from.bind(svc);
+    const m = make({ submit: async () => {
+      // From here on, every note of this row fails.
+      svc.from = (t: string) => { const q = real(t); const update = q.update.bind(q); q.update = (v: Record<string, unknown>) => (v.frames && typeof v.frames === "object" && (v.frames as { job?: unknown }).job ? (notes++, { eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: null, error: { message: "TEST down" } }) }) }) }) }) }) }) : update(v)); return q; };
+      return { provider: "assemblyai", id: "TEST-job-lost" };
+    } });
+    let r;
+    try { r = await listen(m, f); } finally { svc.from = real; }
+    expect([r.status, r.note, notes, m.drop.mock.calls, m.poll.mock.calls.length]).toEqual(["failed", LISTEN_NOTES.jobNotNoted, 2, [[{ provider: "assemblyai", id: "TEST-job-lost" }]], 0]);
+    expect(r.spendMicros).toBe(estimateTranscript(VIDEO_SEC).micros);
+    expect(m.remove).toHaveBeenCalledTimes(1);
+    expect(await row(k)).toMatchObject({ status: "failed" });
+  });
+});
+
 describe("spend", () => {
   it("an estimate over the ceiling does not start: nothing is fetched or claimed; a caller's ceiling can only lower it", async () => {
     const f = fp();
@@ -455,7 +596,7 @@ describe("a reading of how a video is told", () => {
     const r = await tell(t, f);
     expect(r.status).toBe("told");
     expect(t.ask).toHaveBeenCalledTimes(1);
-    expect(t.ask.mock.calls[0]).toEqual([storyPrompt(said(20)), { maxOutputTokens: STORY.maxOutputTokens }]);
+    expect(t.ask.mock.calls[0]).toEqual([storyPrompt(said(20)), { maxOutputTokens: storyBudget(said(20), MODEL)!.outputTokens }]);
     expect(t.askWithin.mock.calls[0][0]).toBe(STORY.askMs);
     expect([r.costMicros, r.spendMicros]).toEqual([claudeMicros(MODEL, USAGE), claudeMicros(MODEL, USAGE)]);
     expect(r.story).toMatchObject({ hook: { angle: "curiosity", fromWord: 0, toWord: 4 }, ask: { said: "yes", kind: "follow", fromWord: 15, toWord: 19 } });
@@ -489,13 +630,18 @@ describe("a reading of how a video is told", () => {
   it("over the ceiling, or too little time: nothing is claimed or asked", async () => {
     const f = fp();
     const t = teller();
-    expect((await tell(t, f, { maxUsd: estimateStory(said(20), MODEL).usd / 2 })).status).toBe("over_budget");
+    expect((await tell(t, f, { maxUsd: 0.005 })).status).toBe("over_budget");
     const late = teller({ leftMs: () => STORY.minAskMs + STORY.afterMs - 1 });
     expect((await tell(late, f)).status).toBe("no_time");
     expect([t.ask.mock.calls.length, late.ask.mock.calls.length]).toEqual([0, 0]);
     expect(await row(keyOf(f), "storytelling")).toBeNull();
-    // Five minutes of speech at three words a second still fits under the built-in ceiling at the default model's price.
-    expect(estimateStory(said(900), MODEL).usd).toBeLessThan(STORY.maxUsdPerVideo);
+    // The room the answer is given is as much as the two-cent ceiling allows once the words sent are counted, and the
+    // estimate at that room is still an upper bound under the ceiling.
+    const b = storyBudget(said(20), MODEL)!;
+    expect(b.outputTokens).toBeGreaterThanOrEqual(1500);
+    expect(b.outputTokens).toBeLessThanOrEqual(STORY.maxOutputTokens);
+    expect(b.estimate.usd).toBeLessThanOrEqual(STORY.maxUsdPerVideo);
+    expect(storyBudget(said(20), MODEL, 0.03)!.outputTokens).toBe(b.outputTokens);
   });
 
   it("two requests at once: one call; a public post's key is refused", async () => {

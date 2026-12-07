@@ -30,6 +30,11 @@ export const TRANSCRIPT_LIMITS = {
   maxWordChars: 100,
   /** The most the length the recogniser reports may be rounded by, in seconds (see transcriptFrom's `heardStepSec`). */
   maxHeardStepSec: 1,
+  /**
+   * How far the length the recogniser reports may be from the length of the sound that was sent, when the recogniser
+   * does not round: a tenth of a second, for how a decoder ends a stream. With rounding, the rounding (at most 1 s).
+   */
+  soundSlackSec: 0.1,
 } as const;
 
 /** Where a transcript came from: the recogniser was paid for this video's sound, or an editor clip of the same file already had one. */
@@ -109,7 +114,8 @@ const same = (a: number, b: number, step: number) => covers(a + step, b) && cove
  *     are not in the order they were said (by their starts);
  *   - it does not say how long the sound it heard was, or the video's length is not known;
  *   - the sound it heard is not the length of the video, by the reader's rule, each way; nor, when `soundSec` is
- *     given (the seconds of the sound that was sent), the length of the sound sent;
+ *     given (the seconds of the sound that was sent), within `heardStepSec` of the sound sent (a tenth of a second
+ *     when it does not round; never more than a second);
  *   - a word ends after the video does, by the same rule;
  *   - it has more than 3,000 words.
  * No words at all is a finished transcript, with a note that no words were recognised: that is not the same as no
@@ -129,8 +135,11 @@ export function transcriptFrom(raw: unknown, a: { videoSec: number | null | unde
   const step = Math.min(TRANSCRIPT_LIMITS.maxHeardStepSec, Math.max(0, Number.isFinite(a.heardStepSec) ? a.heardStepSec! : 0));
   const videoSec = r3(a.videoSec);
   const heardSec = r3(t.durationMs / 1000);
+  // The sound sent is known exactly (its own length): what the recogniser heard is within its rounding of it, never
+  // more than a second, and never by the wider rule used for a video's length below.
   if (a.soundSec != null) {
-    if (!(Number.isFinite(a.soundSec) && a.soundSec > 0) || !same(heardSec, a.soundSec, step)) return { ok: false, error: TRANSCRIPT_REFUSALS.heardNotSent(heardSec, r3(Number(a.soundSec) || 0)) };
+    const off = Number.isFinite(a.soundSec) ? Math.abs(heardSec - a.soundSec) : Number.NaN;
+    if (!(Number.isFinite(a.soundSec) && a.soundSec > 0) || !(off <= Math.max(step, TRANSCRIPT_LIMITS.soundSlackSec) + 1e-6)) return { ok: false, error: TRANSCRIPT_REFUSALS.heardNotSent(heardSec, r3(Number(a.soundSec) || 0)) };
   }
   if (!same(heardSec, videoSec, step)) return { ok: false, error: TRANSCRIPT_REFUSALS.heardNotVideo(heardSec, videoSec) };
   if (t.words.length > TRANSCRIPT_LIMITS.maxWords) return { ok: false, error: TRANSCRIPT_REFUSALS.tooMany(t.words.length) };

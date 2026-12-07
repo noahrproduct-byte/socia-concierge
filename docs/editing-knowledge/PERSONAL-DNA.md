@@ -2768,61 +2768,94 @@ its words are taken as said. Only the pass below reads it.
 
 | Setting | Allows | Cost |
 | --- | --- | --- |
-| `EDITING_DNA_TRANSCRIPT=reuse` | copying a transcript an editor clip of the same file, of the same customer, already has | none |
+| `EDITING_DNA_TRANSCRIPT=reuse` | copying a transcript an editor clip of the same file, of the same customer, already has; collecting and deleting a job already sent | none |
 | `EDITING_DNA_TRANSCRIPT=1` | that, and paying the recogniser for the rest | $0.21 an audio hour; at most $0.02 a video by its estimate (`EDITING_DNA_TRANSCRIPT_MAX_USD` can only lower it) |
 | `EDITING_DNA_STORY=1` | one model call a video, on its transcript | at most $0.02 a video by its estimate (`EDITING_DNA_STORY_MAX_USD` can only lower it) |
 
+To stop spending, lower the transcript setting to `reuse`, not off: under `reuse` a job already sent is still collected
+and its copy deleted, at no new cost. With the setting off nothing runs at all, so a job noted on a row stays noted
+(and its copy at the recogniser stays) until `reuse` or `1` is set again.
+
 A transcript of 60 s costs $0.0035 (300 s, the longest heard: $0.0175); a study of 60 one-minute videos, $0.21, at
-worst $1.05. A reading at Sonnet-class prices is about 1,400 tokens in ($0.0028) and at most 700 out ($0.0070), at
-most about $0.01; 60 of them about $0.59. Both, about $0.80 for 60 videos. Every cost goes to the day's total for
-automatic jobs (`addJobSpend`), never to a customer's monthly ceiling or credits.
+worst $1.05. A reading at Sonnet-class prices is about 1,500 tokens in ($0.003) for a minute of speech; its answer is
+given as much room as the two-cent ceiling then allows, up to 4,000 tokens (about 1,700 for a minute of speech),
+because the model's thinking, which cannot be turned off on this model family, counts against the same limit. A
+reading whose answer would get less than 1,000 tokens (about four minutes or more of dense speech) is not started.
+At most $0.02 a reading by its estimate, usually much less. Every cost goes to the day's total for automatic jobs
+(`addJobSpend`), never to a customer's monthly ceiling or credits.
 
 **The pass** (`lib/editingDna/listenAgain.ts`, run by the job after the looks: `runJob.ts` `pickUpListens`, through the
-same pages of brands). For a brand's videos that count, it runs what `heardNeeded` gives, the transcript first and
-then the reading, at most 3 videos a brand a call. Before each step: the setting, the time left in the call (95 s
-for a transcript that may be paid for), and the day's ceiling for automatic jobs (a total that cannot be read counts
-as reached). A brand switched off is passed over; media that could not be loaded, or a fault of this server, writes
-nothing and stops the pass.
+same pages of brands). The job runs every two minutes, and also when a customer starts their brand's run
+(`/api/editing-dna/run` kicks it): then the pass runs for every brand under the same guards, not only the customer's.
+For a brand's videos that count, it runs what `heardNeeded` gives, the transcript first and then the reading, at
+most 3 videos a brand a call; and, whatever a row's state, a job sent and not collected and a copy at the recogniser
+not yet deleted. Before each step: the setting, the time left in the call (95 s for a transcript that may be paid
+for), and the day's ceiling for automatic jobs (a total that cannot be read counts as reached). A brand switched off
+is passed over; media that could not be loaded, or a fault of this server, writes nothing and stops the pass.
 
-**A transcript** (`lib/videoObservations/listen.ts` `transcribeVideo`): (1) the row: one on record is given back; one
-being made, failed in the last six hours or out of tries is left. (2) A recogniser's job an earlier try sent is
-collected, never sent again. (3) An editor clip of the same file (`studio_clips.transcript`, by this customer and
-the fingerprint) is copied at no cost if its length covers the video. (4) Only when paying is allowed: the estimate
-from the video's length; the sound, from the very file that was read (`readFile.ts` `soundOfFile`: the reader's
-addresses, no redirect, its size limit, the fingerprint checked before anything is taken; one channel, 16 kHz, 16-bit
-WAV; refused when it does not cover the video or the video is over 300 s); the estimate again from the sound's own
-length; then the claim. (5) The sound is put in the private bucket at `<owner>/dna/<fingerprint>.wav`, signed for 10
-minutes and sent; the job's id is noted on the try at once; the job is waited for at most 150 s. (6) The answer is
-kept only if its length matches the sound sent and the video. The recogniser reports a whole number of seconds
-(AssemblyAI's `audio_duration` is an integer), so a second's rounding is allowed: to be confirmed against a first
-real answer. The sound is removed from the bucket whatever happens. (7) Once a job's answer is final, kept or refused,
-the recogniser's copy is deleted (`DELETE /v2/transcript/{id}`, once, 15 s, no retry; a 404 counts as gone): after a
-kept transcript is on the row, never before, and never for a job that timed out (it is collected next time) or ended
-in the recogniser's error. This is best effort: a delete that fails fails nothing, costs nothing, is noted on the row
-in one word (`removed: "failed"`) and logged with no content, and a later call asks once more, at most three times in
-all. A job that answered is never asked about again, and a refused answer is never sent again.
+**A transcript** (`lib/videoObservations/listen.ts` `transcribeVideo`):
+
+1. A transcript on record is given back.
+2. A job an earlier try sent and did not collect is always followed to an end, whatever the row's count of tries
+   (that count limits new sends, never the collecting of one already paid for), and under `reuse` too: it is asked
+   about again every two hours at most, and given up on a day after it was sent (or after 18 tries in all), when it
+   is deleted at the recogniser and noted as given up on.
+3. A job that answered is never asked about again, and a refused answer is never sent again.
+4. A new job is sent only when none is noted, or the one noted ended in the recogniser's error or was given up on,
+   and only within the row's three tries (six hours apart).
+5. An editor clip of the same file (`studio_clips.transcript`, by this customer and the fingerprint) is copied at no
+   cost if its length covers the video; a job noted before stays on the row.
+6. Paying: the estimate from the video's length; the sound, from the very file that was read (`readFile.ts`
+   `soundOfFile`: the reader's addresses, no redirect, its size limit, the fingerprint checked before anything is
+   taken; one channel, 16 kHz, 16-bit WAV; refused when it does not cover the video or the video is over 300 s); the
+   estimate again from the sound's own length; the claim; the sound into the private bucket at
+   `<owner>/dna/<fingerprint>.wav`, signed for 10 minutes; the estimate noted on the try and added to the day's total
+   BEFORE the send; the send (20 s at most); the job's id noted at once (a note that fails is tried once more; if it
+   still fails, the job is deleted at the recogniser at once and the try fails); the wait, at most 150 s, each ask
+   15 s at most.
+7. The answer is kept only if the length the recogniser reports is within one second of the sound sent (it reports
+   whole seconds: AssemblyAI's `audio_duration` is an integer; to be confirmed against a first real answer) and the
+   sound covers the video. The row gets the job's real cost once; the day's total gets what it is above the estimate
+   (the total only adds, so an estimate above the real cost is not taken back: at most a second of audio).
+8. Once a job's answer is final, kept or refused, or the job is given up on, the recogniser's copy is deleted
+   (`DELETE /v2/transcript/{id}`, once a try, 15 s, no retry; a 404 counts as gone): after a kept transcript is on
+   the row, never before; not after a wait that ran out (the job is collected later) nor the recogniser's error (it
+   holds no transcript). Best effort: a delete that fails fails nothing and costs nothing; the row says
+   `removed: "failed"`, the log says so with no content, and later calls ask again, three times in all, whatever the
+   row's state. After three failures the copy stays at the recogniser.
+
+The sound is removed from the bucket whatever happens.
 
 **A reading** (`tell.ts` `tellStory`, the call in `askStory.ts`): only where the transcript has at least 10 words and
-the reader judged speech likely; then the estimate, the claim, and exactly one call (`createOnce`, no retries, 30 s,
-model `ANTHROPIC_MODEL_DNA_STORY`, else the look's). The fixed instructions go first and the transcript's numbered
-segments last. An answer cut off or not in the shape asked for is a failed try, paid for, and nothing is asked again.
+the reader judged speech likely; then the room for the answer and the estimate (above), the claim, and exactly one
+call (`createOnce`, no retries, 30 s, effort low, model `ANTHROPIC_MODEL_DNA_STORY`, else the look's). The fixed
+instructions go first and the transcript's numbered segments last. An answer cut off or not in the shape asked for is
+a failed try, paid for, and nothing is asked again.
 
-**Nothing paid twice**: one row per video, kind and version, final once done; the claim before any paid call (of
-two requests, one is sent); a job's id noted as soon as it is sent and collected by the next try; a new job only when
-the one noted ended in the recogniser's own error (a deleted job is never polled, so it is never mistaken for one);
-a job's cost written on the row once; a try waits well under the
-10 minutes after which it could be taken over; one customer's brands share a key, two customers never do. A job sent
-and not answered adds its estimate to the day's total, once.
+**Nothing paid twice**, as built: one row per video, kind and version, final once done; the claim before any paid call
+(of two requests, one is sent); the job's id noted at once, and a job noted is collected, never sent again, whatever
+the row's tries; a job that answered is never polled again; a job's real cost on the row once; a try waits well
+under the 10 minutes after which it could be taken over; one customer's brands share a key, two customers never do.
+What remains possible: the platform can stop the call between the recogniser accepting a send and its id being noted
+(a window of one database write), or a send can time out after the recogniser accepted it. Such a job is not known
+here: it is paid for (at most $0.0175, the 300 s maximum; its estimate is already on the day's total), its copy is
+not deleted, and a later try may send the sound again. The app's AssemblyAI module sets nothing at submit time that
+would let a job be found again, and the repository shows no way to list jobs, so this cannot be closed from here. A
+send that throws is counted the same way; a try that dies before its job was noted leaves the sound in the bucket
+until the next send of the same file overwrites and removes it.
 
 **What goes where**: the recogniser (AssemblyAI, already the editor's) gets a signed address of the WAV, whose path
 holds the customer's id and the file's fingerprint, and the app's usual options (punctuation, language detection, no
 speaker labels); never the Instagram address. The model (Anthropic) gets the fixed instructions and the transcript's
 words in numbered segments: no times, nothing about the brand or the customer. The WAV is removed from the bucket
-after every try, and the recogniser's copy of the transcript as in (7), best effort. The transcript is kept under the customer's own key while the file is in one of their profiles.
-Nothing heard, and no address of the sound, is logged or written in an error.
+after every try, and the recogniser's copy of the transcript as in step 8, best effort. The transcript is kept under
+the customer's own key while the file is in one of their profiles. Nothing heard, and no address of the sound, is
+logged or written in an error.
 
-**Before any setting is set**: a line on the privacy page naming AssemblyAI and Anthropic for this use; one real
-transcript checked against the whole-seconds rule above; and Noah's word.
+**Before any setting is set**: run `supabase/video-observations.sql` (never run on any database a customer uses; it
+makes the store and the constraint that keeps heard rows under a customer's own file); a line on the privacy page
+naming AssemblyAI and Anthropic for this use; one real transcript checked against the whole-seconds rule above; and
+Noah's word.
 
 ## Not built yet
 

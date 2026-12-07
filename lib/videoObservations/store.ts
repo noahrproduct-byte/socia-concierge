@@ -197,6 +197,61 @@ export async function noteDone(svc: Svc, key: string, kind: ObservationKind, ver
   return { ok: true, data: (data ?? []).length === 1 };
 }
 
+/**
+ * Replaces the note (`frames`) of a try that is CLOSED (done or failed), as it was read: the same status and count of
+ * tries, so a row that was claimed since is not written over. For what happens after a try closed that the next one
+ * must know (a transcript: whether the recogniser's copy was deleted, or a job given up on). `data` is whether the
+ * note was written.
+ */
+export async function noteClosed(svc: Svc, key: string, kind: ObservationKind, version: number, was: { status: "ok" | "failed"; attempts: number }, note: unknown): Promise<ObservationResult<boolean>> {
+  if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
+  if (note == null || typeof note !== "object" || Array.isArray(note)) return { ok: false, error: NOT_A_NOTE };
+  if ((was?.status !== "ok" && was?.status !== "failed") || !Number.isInteger(was?.attempts)) return { ok: true, data: false };
+  const { data, error } = await svc.from("video_observations")
+    .update({ frames: note })
+    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("status", was.status).eq("attempts", was.attempts)
+    .select("video_key");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, data: (data ?? []).length === 1 };
+}
+
+/**
+ * Claims a row only to COLLECT what an earlier try already handed to someone else and paid for (a transcript: the
+ * recogniser's job). Unlike claimObservation it is not held to OBSERVATION_LIMITS.maxAttempts or the wait after a
+ * failed try: those limit new paid calls, never the collecting of one already made. It is held to `maxAttempts`
+ * (the caller's own bound, under the table's limit of 20), takes over a failed or abandoned try only as it was read,
+ * and never a row that is done or is being worked on.
+ */
+export async function claimToCollect(svc: Svc, key: string, kind: ObservationKind, version: number, now: Date, maxAttempts: number): Promise<Claim> {
+  if (!named(key, kind, version)) return { claimed: false, why: "error", row: null, error: BAD_KEY };
+  const read = await readObservation(svc, key, kind, version);
+  if (!read.ok) return { claimed: false, why: "error", row: null, error: read.error };
+  const row = read.data;
+  if (!row) return { claimed: false, why: "error", row: null, error: "There is nothing on record to collect." };
+  if (row.status === "ok") return { claimed: false, why: "done", row };
+  if (row.status === "pending" && now.getTime() - Date.parse(row.claimedAt) < OBSERVATION_LIMITS.staleClaimMinutes * 60_000) return { claimed: false, why: "busy", row };
+  if (row.attempts >= Math.min(maxAttempts, 20)) return { claimed: false, why: "out_of_tries", row };
+  const { data, error } = await svc.from("video_observations")
+    .update({ status: "pending", attempts: row.attempts + 1, claimed_at: now.toISOString(), error: null })
+    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("attempts", row.attempts).eq("status", row.status)
+    .select("video_key");
+  if (error) return { claimed: false, why: "error", row, error: error.message };
+  return (data ?? []).length === 1 ? { claimed: true, attempt: row.attempts + 1, priorCostMicros: row.costMicros } : { claimed: false, why: "taken", row };
+}
+
+/** Where one kind stands, with its note, for several videos, whatever its state: for finding work left behind (a job not collected, a copy not deleted). Same rule as readObservations about keys. */
+export async function readNotes(svc: Svc, keys: string[], kind: ObservationKind, version: number): Promise<ObservationResult<Map<string, Pick<ObservationRow, "status" | "attempts" | "claimedAt" | "frames">>>> {
+  if (!isObservationKind(kind) || !Number.isInteger(version) || version < 1) return { ok: false, error: BAD_KEY };
+  const wanted = Array.from(new Set(keys.filter((k) => mayHold(k, kind))));
+  const out = new Map<string, Pick<ObservationRow, "status" | "attempts" | "claimedAt" | "frames">>();
+  for (let i = 0; i < wanted.length; i += READ_MANY_AT_ONCE) {
+    const { data, error } = await svc.from("video_observations").select("video_key, status, attempts, claimed_at, frames").in("video_key", wanted.slice(i, i + READ_MANY_AT_ONCE)).eq("kind", kind).eq("version", version);
+    if (error) return { ok: false, error: error.message };
+    for (const r of (data ?? []) as { video_key: string; status: ObservationRow["status"]; attempts: number; claimed_at: unknown; frames: unknown }[]) out.set(r.video_key, { status: r.status, attempts: r.attempts, claimedAt: iso(r.claimed_at)!, frames: r.frames ?? null });
+  }
+  return { ok: true, data: out };
+}
+
 /** Writes that the claimed try failed. What it cost is counted in the same way, whether or not it is still the try on record. */
 export async function failObservation(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, failed: { error: string; costMicros: number; model?: string | null }): Promise<ObservationResult<boolean>> {
   if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };

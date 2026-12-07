@@ -56,11 +56,11 @@ const studied = async (owner: string, n: number, prefix: string) => {
   throw new Error("the study did not end");
 };
 
-type Over = { drop?: (job: { id: string }) => Promise<{ ok: boolean }>; mode?: TranscriptMode; story?: boolean; held?: unknown; spent?: () => Promise<boolean>; leftMs?: () => number; sound?: ListenAgainDeps["sound"]; fileFor?: ListenAgainDeps["fileFor"]; poll?: () => Promise<TranscriptionPoll> };
+type Over = { drop?: (job: { id: string }) => Promise<{ ok: boolean }>; mode?: TranscriptMode; story?: boolean; held?: unknown; spent?: () => Promise<boolean>; leftMs?: () => number; sound?: ListenAgainDeps["sound"]; fileFor?: ListenAgainDeps["fileFor"]; poll?: (job: { id: string }, o?: { timeoutMs: number }) => Promise<TranscriptionPoll> };
 const again = (n: number, prefix: string, over: Over = {}) => {
   const clock = { at: T0 + 3_600_000 };
-  const submit = vi.fn(async (_url: string) => ({ provider: "assemblyai", id: `TEST-job-${submit.mock.calls.length}` }));
-  const poll = vi.fn(over.poll ?? (async () => ({ status: "done", transcript: raw() }) as TranscriptionPoll));
+  const submit = vi.fn(async (_url: string, _o?: { timeoutMs: number }) => ({ provider: "assemblyai", id: `TEST-job-${submit.mock.calls.length}` }));
+  const poll = vi.fn(over.poll ?? (async (_job: { id: string }, _o?: { timeoutMs: number }) => ({ status: "done", transcript: raw() }) as TranscriptionPoll));
   const put = vi.fn(async (_p: string, _w: Uint8Array) => undefined);
   const remove = vi.fn(async (_p: string) => undefined);
   const held = vi.fn(async (_o: string, _f: string) => over.held ?? null);
@@ -100,7 +100,7 @@ describe("videos that were read before anything was heard", () => {
     expect(LISTEN_AGAIN.videosPerBrand).toBe(3);
     // The sound is asked for by the file that was read; the recogniser is given only the bucket's address.
     expect(A.sound.mock.calls.every(([url, a]) => fingerprintOf(url) === a.fingerprint)).toBe(true);
-    expect(A.submit.mock.calls).toEqual([[SIGNED], [SIGNED], [SIGNED]]);
+    expect(A.submit.mock.calls.map((c) => c[0])).toEqual([SIGNED, SIGNED, SIGNED]);
     expect(A.put.mock.calls.every(([p]) => p.startsWith(`${U.B.toLowerCase()}/dna/`) && p.endsWith(".wav"))).toBe(true);
     expect(A.remove).toHaveBeenCalledTimes(3);
     expect(A.ask).toHaveBeenCalledTimes(3);
@@ -151,6 +151,25 @@ describe("the recogniser's copy", () => {
       const C = again(2, "TEST-hm", { story: false });
       expect([await run(b, C.deps), C.drop.mock.calls.length]).toEqual([{ heard: [], needed: 0 }, 0]);
     } finally { spy.mockRestore(); }
+  });
+});
+
+describe("work left behind is followed up whatever the row's tries (review S1, S3)", () => {
+  it("a row out of tries that still holds a job not collected is collected; one with a refused answer whose copy was not deleted is asked to delete it; nothing is sent", async () => {
+    const b = await studied(U.B, 2, "TEST-hn");
+    const [k0, k1] = [0, 1].map((i) => fileKey(U.B, fingerprintOf(FILE(`TEST-hn0${i}`)))!);
+    const claimed = new Date(T0 + 3_600_000 - 3 * 3_600_000).toISOString();
+    const put = (key: string, frames: object) => db.query(`insert into public.video_observations (video_key, kind, version, owner_id, status, attempts, frames, error, claimed_at) values ($1, 'transcript', 1, $2, 'failed', 3, $3, 'TEST', $4)`, [key, U.B, JSON.stringify(frames), claimed]);
+    await put(k0, { sound: { seconds: SEC }, counted: transcriptionMicros(SEC), job: { provider: "assemblyai", id: "TEST-open", sentAt: claimed } });
+    await put(k1, { sound: { seconds: SEC }, job: { provider: "assemblyai", id: "TEST-refused", ended: "answered", removed: "failed", removeTries: 1 } });
+    const A = again(2, "TEST-hn", { story: false });
+    const r = await run(b, A.deps);
+    expect(r.heard.map((h) => h.status).sort()).toEqual(["not_now:out_of_tries", "transcribed"]);
+    expect([A.submit.mock.calls.length, A.sound.mock.calls.length, A.poll.mock.calls.map((c) => c[0].id), A.drop.mock.calls.map((c) => c[0].id).sort()]).toEqual([0, 0, ["TEST-open"], ["TEST-open", "TEST-refused"]]);
+    expect(await kept(U.B, "TEST-hn", 2)).toEqual({ "TEST-hn00": [`transcript:ok:4:${transcriptionMicros(SEC)}`], "TEST-hn01": ["transcript:failed:3:0"] });
+    // Nothing is left to follow up, so the next call does nothing.
+    const B = again(2, "TEST-hn", { story: false });
+    expect(await run(b, B.deps)).toEqual({ heard: [], needed: 0 });
   });
 });
 

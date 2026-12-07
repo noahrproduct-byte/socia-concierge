@@ -5,7 +5,8 @@
 //
 // OFF unless a server setting turns a step on, read at the moment of use:
 //   EDITING_DNA_TRANSCRIPT=reuse  copies a transcript the editor already has of
-//                                 the same file, of the same customer; no cost
+//                                 the same file, of the same customer, and
+//                                 collects and deletes a job already sent; no cost
 //   EDITING_DNA_TRANSCRIPT=1      that, and pays the recogniser for the rest
 //   EDITING_DNA_STORY=1           one model call a video, on its transcript
 // Any other value is off. No server has any of them set today.
@@ -13,21 +14,24 @@
 // For each of the brand's videos that count (the ones the measured patterns
 // count: each file once, read, not taken out), it runs what is still needed
 // (./capabilities.ts heardNeeded): the transcript first, then the reading of
-// it, a few videos a call, inside the job's time. The guards, in order: the
-// setting, the time left, the day's ceiling for automatic jobs (a total that
-// cannot be read counts as reached), the most one video may cost. What each
-// step really cost is added to the day's total, and its estimate where a call
-// was sent and not answered. Nothing is counted against a customer. Nothing on
-// any customer's request reaches this: only the job (./runJob.ts
-// pickUpListens).
+// it, a few videos a call, inside the job's time; and, whatever a row's state,
+// a job sent and not collected and a copy at the recogniser not yet deleted.
+// The guards, in order: the setting, the time left, the day's ceiling for
+// automatic jobs (a total that cannot be read counts as reached), the most one
+// video may cost. A transcript's estimate is added to the day's total before
+// its send (by transcribeVideo), a reading's real cost after its call (its
+// estimate where the call was sent and not answered). Nothing is counted against a customer. Only the
+// job runs this (./runJob.ts pickUpListens): every two minutes, and also when a
+// customer starts their brand's run (app/api/editing-dna/run kicks the job),
+// when it runs for every brand under the same guards, not only theirs.
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 import { fileKey } from "@/lib/videoObservations/keys";
-import { TRANSCRIBE, copyToRemove, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
+import { TRANSCRIBE, collectDue, copyToRemove, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { restsOnSpeech } from "@/lib/videoObservations/speech";
-import { readObservationStates, readObservations } from "@/lib/videoObservations/store";
+import { readNotes, readObservationStates, readObservations } from "@/lib/videoObservations/store";
 import { STORY, tellStory, type TellDeps, type Told } from "@/lib/videoObservations/tell";
 import { TRANSCRIPT_VERSION, readTranscript, type Transcript } from "@/lib/videoObservations/transcript";
 import { heardNeeded } from "./capabilities";
@@ -63,8 +67,10 @@ export const LISTEN_AGAIN = {
   videosPerBrand: 3,
   /** A transcript that may be paid for is not begun with less than this left: the sound, and a wait for the recogniser. */
   payMs: SOUND_AGAIN_MAX_MS + TRANSCRIBE.minWaitMs + TRANSCRIBE.afterMs,
-  /** A transcript that can only be copied is not begun with less than this left. */
+  /** A transcript that can only be copied, or a copy at the recogniser that is only to be deleted, is not begun with less than this left. */
   reuseMs: 5_000,
+  /** A job already sent is not collected with less than this left: a wait for the recogniser. */
+  collectMs: TRANSCRIBE.minWaitMs + TRANSCRIBE.afterMs,
   /** A reading is not begun with less than this left. */
   storyMs: STORY.minAskMs + STORY.afterMs,
 } as const;
@@ -132,15 +138,23 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
   if (!states.ok) return { ok: false, code: "db", error: `SOCIA couldn't read what was heard in the brand's videos: ${states.error}` };
   const held = await readObservations(svc, keys, "transcript", TRANSCRIPT_VERSION);
   if (!held.ok) return { ok: false, code: "db", error: `SOCIA couldn't read the brand's transcripts: ${held.error}` };
+  // Every transcript row's note, whatever its state: a job sent and not collected, or a copy at the recogniser not yet
+  // deleted, is followed up whatever the row's count of tries.
+  const notes = await readNotes(svc, keys, "transcript", TRANSCRIPT_VERSION);
+  if (!notes.ok) return { ok: false, code: "db", error: `SOCIA couldn't read the brand's transcripts: ${notes.error}` };
   const now = h.now();
   const open = counted.flatMap((c) => {
     const transcript = readTranscript(held.data.get(c.key)?.observations);
     const told = transcript ? { words: transcript.words.length, speechLikely: c.video.measurements?.speechLikely } : undefined;
     const kinds = heardNeeded(c.video, states.data.filter((r) => r.videoKey === c.key), now, told)
       .filter((k) => (k === "transcript" ? h.transcriptMode() !== "off" : h.storyOn()));
-    // A stored transcript whose recogniser's copy could not be deleted before: asked to delete it once more.
-    const removeCopy = Boolean(transcript) && h.transcriptMode() !== "off" && copyToRemove(held.data.get(c.key)?.frames);
-    return kinds.length || removeCopy ? [{ ...c, kinds, transcript, removeCopy }] : [];
+    const row = notes.data.get(c.key);
+    const on = h.transcriptMode() !== "off";
+    // A job sent and not collected, due now; or a copy at the recogniser not yet deleted (a kept transcript, a refused
+    // answer, a job given up on): followed up whatever the row's state.
+    const collecting = on && collectDue(row, row?.frames, now);
+    const removeCopy = on && Boolean(row) && copyToRemove(row?.frames);
+    return kinds.length || collecting || removeCopy ? [{ ...c, kinds, transcript, collecting, removeCopy }] : [];
   });
 
   const heard: HeardAgain[] = [];
@@ -157,8 +171,9 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
     let began = false;
 
     const mode = h.transcriptMode();
-    if ((c.kinds.includes("transcript") || c.removeCopy) && mode !== "off") {
-      if (h.leftMs() < (mode === "pay" ? LISTEN_AGAIN.payMs : LISTEN_AGAIN.reuseMs)) { stopped = "no_time"; break; }
+    if ((c.kinds.includes("transcript") || c.collecting || c.removeCopy) && mode !== "off") {
+      const needs = c.collecting ? LISTEN_AGAIN.collectMs : c.kinds.includes("transcript") && mode === "pay" ? LISTEN_AGAIN.payMs : LISTEN_AGAIN.reuseMs;
+      if (h.leftMs() < needs) { stopped = "no_time"; break; }
       if (await h.spent().catch(() => true)) { stopped = "job_budget"; break; }
       let r: Listened;
       try {
@@ -166,15 +181,15 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
       } catch (e) {
         r = { status: "error", note: (e as Error)?.message ?? String(e), costMicros: 0, spendMicros: 0 };
       }
-      await add(r.spendMicros);
+      // What the transcript cost the day's total was added by transcribeVideo itself (its estimate before the send).
       heard.push({ video: c.video.id, kind: "transcript", status: r.status === "not_now" ? `not_now:${r.why ?? "taken"}` : r.status, ...(r.note ? { note: r.note } : {}), ...usd(r.costMicros) });
       if (r.status === "no_media") { stopped = "no_media"; break; }
       if (r.status === "server") { stopped = "server"; break; }
       if (r.transcript) { transcript = r.transcript; fresh = r.status !== "already"; }
       // A video no editor clip had a transcript for, under "reuse", wrote nothing and cost one read: it does not take
       // one of the call's places, or the same few videos would be asked about at every call and the rest never.
-      // A delete asked again of a transcript already stored ("already") costs nothing and takes no place either.
-      if (r.status !== "nothing_held" && r.status !== "already") began = true;
+      // A delete asked again ("already", "not_now", "abandoned") is one short request, and takes no place either.
+      if (!["nothing_held", "already", "not_now", "abandoned"].includes(r.status)) began = true;
     }
 
     // The reading, once the words are on record and may be taken as said (a recogniser writes down lyrics too).
@@ -211,7 +226,7 @@ function listenDeps(h: HeardDeps, deps: ListenAgainDeps, video: DnaVideo, finger
     if (!s.ok) return { ok: false, why: "unavailable", note: LISTEN_AGAIN_NOTES.sound(s.detail) };
     return { ok: true, wav: s.wav, seconds: s.seconds };
   };
-  return { svc: h.svc, now: h.now, mode: h.transcriptMode, held: h.held, sound, bucket: h.bucket, provider: h.provider, sleep: h.sleep, leftMs: h.leftMs };
+  return { svc: h.svc, now: h.now, mode: h.transcriptMode, held: h.held, sound, bucket: h.bucket, provider: h.provider, addSpend: h.addSpend, sleep: h.sleep, leftMs: h.leftMs };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

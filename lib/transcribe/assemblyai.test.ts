@@ -32,3 +32,16 @@ describe("deleting the provider's copy of a transcript", () => {
     expect(boom).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a time limit on sending and asking", () => {
+  it("is given to the request only when the caller asks for one, so the editor's own calls are as they were", async () => {
+    process.env.ASSEMBLYAI_API_KEY = "TEST-key";
+    const inits: RequestInit[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => { inits.push(init); return new Response(JSON.stringify({ id: "TEST-job", status: "processing" }), { status: 200 }); }));
+    await assemblyAI.submit("https://storage.test/TEST", { timeoutMs: 20_000 });
+    await assemblyAI.poll({ provider: "assemblyai", id: "TEST-job" }, { timeoutMs: 15_000 });
+    await assemblyAI.submit("https://storage.test/TEST");
+    await assemblyAI.poll({ provider: "assemblyai", id: "TEST-job" });
+    expect(inits.map((i) => i.signal instanceof AbortSignal)).toEqual([true, true, false, false]);
+  });
+});
