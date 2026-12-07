@@ -21,8 +21,8 @@ export const maxDuration = 60;
 // read after the gate, for this brand's own files only. If that reading fails
 // the rest of the profile is still shown, without it: the failure is logged,
 // and the page shows nothing about what was seen rather than something that
-// may be wrong. Whether the brand's saved video settings say something about
-// captions (lib/editingDna/savedStyleLoad.ts) is read as one yes or no, only
+// may be wrong. Whether the brand has a caption setting or a style sheet note saved for
+// its videos (lib/editingDna/savedStyleLoad.ts) is read as one yes or no, only
 // where the profile holds something about the captions as seen. What the
 // editor does with such an answer depends on it, so where it cannot be read
 // the profile is not shown in part: the answer is the same "try again" as for

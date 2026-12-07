@@ -113,7 +113,7 @@ describe("the sentences about a captions answer", () => {
 
   it("the lead above the findings promises no brand that the editor will use its answer: it says the most the editor can act on", () => {
     const lead = seenLead({ text: 3, visual: 0 }, 2);
-    expect(lead).toMatch(/SOCIA's editor can act on little of this yet: at most the caption box, where captions sit and whether key words are highlighted\. Anything else does not change your videos today\.$/);
+    expect(lead).toMatch(/SOCIA's editor can act on little of this yet: at most the caption box, where captions sit, and whether and in what colour key words are highlighted\. Anything else does not change your videos today\.$/);
     expect(lead).not.toMatch(/can use part of an answer about captions|Each one says/);
     expect(wellFormed(lead.slice(lead.indexOf("An answer is saved")))).toEqual([]);
   });

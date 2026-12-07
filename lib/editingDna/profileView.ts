@@ -260,8 +260,8 @@ const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { expli
 
 /**
  * The settings a cut would not carry a preference's "as seen" parts into, each with why, by the cut's own rule
- * (lib/editingKnowledge/conflicts.ts carriedFrom). `savedCaptions`: whether the brand's saved video settings say
- * something about captions (./savedStyleLoad.ts; a profile for which that could not be read is not shown). Which
+ * (lib/editingKnowledge/conflicts.ts carriedFrom). `savedCaptions`: whether the brand has a caption setting or a style sheet note
+ * saved for its videos (./savedStyleLoad.ts; a profile for which that could not be read is not shown). Which
  * project a cut is for is not known here, so one project's preferences and settings are not weighed: the
  * sentence says "depending on the cut".
  */
@@ -361,7 +361,7 @@ export function preferenceView(p: Preference, others: Preference[] = [], savedCa
   const scoped = Boolean(p.formats?.length || p.platforms?.length);
   // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
   // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
-  // about what was seen already speaks to, nor anywhere while the brand's saved video settings speak of captions.
+  // about what was seen already speaks to, nor anywhere while the brand has a caption setting or a style sheet note saved for its videos.
   const aside = asideOf(p, others, savedCaptions);
   const marks = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind], aside) : [];
   const levels = marks.map((m) => pathLevel(m.path, STANDING[p.kind], scoped, p.value, aside));

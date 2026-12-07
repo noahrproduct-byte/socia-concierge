@@ -58,7 +58,7 @@ const ONLY_SEEN = "preferences that hold only what was seen in the brand's video
 const USED_WITHOUT = "preferences that also say something else than what was seen in the brand's videos";
 const USED_WITHOUT_REASON = "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used";
 const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting; like any other, a preference for some kinds of video or some platforms is then used only on a cut for them";
-const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), or the brand's saved video settings could not be read and may speak of captions, so what was seen is not used for it";
+const NOT_CARRIED_REASON = "something already speaks to that setting (a caption setting or a style sheet note saved for the brand's videos, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), or the brand's saved video settings could not be read and may speak of captions, so what was seen is not used for it";
 /** The brand's saved video style with these caption fields (box left out unless given). */
 const savedStyle = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
 
@@ -424,7 +424,7 @@ describe("the counts (D64, D65): words and numbers", () => {
       ["project settings", await ask([p], { projectOverrides: { captions: { placement: { slot: "bottom" } } } })],
       ["saved style", await ask([p], {}, savedStyle({ position: "lower" }))],
     ] as [string, Pkg][]) expect([what, d65(pkg), reasons(pkg)[NOT_CARRIED]]).toEqual([what, [[NOT_CARRIED, 1]], NOT_CARRIED_REASON]);
-    expect(NOT_CARRIED_REASON).toMatch(/saved video settings.*the same preference.*another preference.*this project's settings.*a newer answer/);
+    expect(NOT_CARRIED_REASON).toMatch(/a caption setting or a style sheet note saved for the brand's videos.*the same preference.*another preference.*this project's settings.*a newer answer/);
   });
 
   it("D65 'carried' still counts the parts of a preference that the cut then leaves out for its scope; its words now say it is weighed like any confirmed preference, which is true of a scoped one", async () => {

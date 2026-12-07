@@ -168,7 +168,7 @@ export function seenLead(looked: { text: number; visual: number }, findings = 1)
     : `still frames of this brand's own videos (${n(looked.text)} for the text on screen, ${n(looked.visual)} for the picture)`;
   // With nothing counted there are no parts and no answers to speak of: only that, and where the reasons are.
   if (!findings) return `What a model said it saw in ${of}. Nothing in them could be counted across videos; the reasons are below.`;
-  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. An answer is saved in your editing style. SOCIA's editor can act on little of this yet: at most the caption box, where captions sit and whether key words are highlighted. Anything else does not change your videos today.`;
+  return `What a model said it saw in ${of}. Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. An answer is saved in your editing style. SOCIA's editor can act on little of this yet: at most the caption box, where captions sit, and whether and in what colour key words are highlighted. Anything else does not change your videos today.`;
 }
 
 /** Said of a finding none of whose parts can be kept: there is nothing to say yes or no to. */

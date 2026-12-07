@@ -191,7 +191,7 @@ export type CarryContext = {
   preferences: readonly CarrySource[];
 };
 /**
- * Why a part is not carried: the brand's saved video settings speak of captions; the preference itself says
+ * Why a part is not carried: the brand has a caption setting or a style sheet note saved for its videos; the preference itself says
  * something at that setting; this project's settings do; another preference of the brand does; or a newer answer
  * about what was seen names the same setting.
  */
@@ -214,7 +214,7 @@ const carries = (p: CarrySource) => p.kind === "explicit" && p.confidence === "c
  * about that setting:
  *   - nothing while the brand's saved video settings say anything about captions. Not all of those are style values
  *     (a "lower" position, a highlight colour, the caption edge are applied by the editor itself), and a carried box,
- *     slot or highlight would override or switch off what was saved. So where they speak of captions, they stand whole;
+ *     slot or highlight would override or switch off what was saved. So where there is one, or a note on the style sheet (free words that may be about captions), they stand whole;
  *   - not into a place where the preference itself, this project's settings, or any other active preference of the
  *     brand (its own, one SOCIA noticed, a rejection, for any kind of video or platform) says something. One
  *     project's preference counts only on a cut for that project: no other cut reads it, so on any other cut there
