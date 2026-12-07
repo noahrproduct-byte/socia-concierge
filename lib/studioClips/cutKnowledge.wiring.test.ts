@@ -1301,3 +1301,37 @@ describe("the decision step behind the switch (6c)", () => {
     expect(r.inputs.personal_dna).toEqual({ status: "not_read", count: null, unit: null });
   });
 });
+
+// ===========================================================================
+// Roadmap 6e: what the person's words ask, done where the editor has the field, end to end with a stand-in model.
+describe("instruction scope behind the switch (6e)", () => {
+  const reply = (asks: unknown[]) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, decision: { style: "none", asks } }) }], usage: {} });
+  const briefCut = async (prompt: string | null = TYPED, extra: Partial<BriefParts> = {}) => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt, ...extra, reference: null, knowledge: { patternScope: SCOPE } } as never); return saved(tables); };
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); });
+
+  it("captions off for the whole video are off; for a part they are recorded as not done, and the captions stay", async () => {
+    reply([{ target: "captions", operation: "remove", scope: "whole" }]);
+    const off = await briefCut();
+    expect([off.captions, off.captionsOff]).toEqual([null, true]);
+    expect(off.decision!.properties.find((p) => p.path === "captions.shown")).toMatchObject({ execution: "applied" });
+    reply([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2 }]);
+    const part = await briefCut();
+    expect(part.captions).toEqual({ source: "transcript" });
+    expect(part.decision!.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" })]);
+  });
+
+  it("key words off, and graphics asked for: off is done; graphics are recorded as not done by the cut", async () => {
+    reply([{ target: "key_words", operation: "remove", scope: "whole" }, { target: "graphics", operation: "add", scope: "whole", amount: "many" }]);
+    const edl = await briefCut();
+    expect(edl.emphasis).toBeUndefined();
+    expect(edl.scenes).toBeUndefined();
+    expect(edl.decision!.unsupported).toEqual([expect.objectContaining({ path: "graphics.amount", reason: "no_field" })]);
+  });
+
+  it("asks read from SOCIA's text alone are never followed", async () => {
+    reply([{ target: "captions", operation: "remove", scope: "whole" }]);
+    const edl = await briefCut(null, { expanded: "TEST SOCIA brief: no captions" });
+    expect(edl.captions).toEqual({ source: "transcript" });
+    expect(edl.decision!.properties.find((p) => p.path === "instruction.ignored")).toMatchObject({ execution: "not_applied" });
+  });
+});

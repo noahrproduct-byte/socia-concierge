@@ -50,7 +50,7 @@ import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, ty
 import { LENGTH_PATH, personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision } from "@/lib/creativeDecision/types";
-import { decideCut, decidedRecord, decisionEngineOn, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
+import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForRetrieval, personSaid, styleBeforeCut, type DecideClip, type Decided } from "@/lib/creativeDecision/decide";
 import { LESSONS_SOURCE } from "@/lib/editingKnowledge/contextBlock";
 import { PLAYBOOK_SOURCE } from "@/lib/editingKnowledge/retrieve";
 import { brandContext } from "@/lib/prompt";
@@ -884,9 +884,13 @@ export async function buildFromBrief(client: Supa, args: {
   Object.assign(edl, asNewCut(mine, { brief: asked }));
   // Object.assign cannot remove a field: key words the brand's confirmed preferences turned off are removed here.
   if (mine !== themed && !mine.emphasis) delete edl.emphasis;
+  // With the decision step, what the person's words ask of the captions, the key words and the graphics, done where the
+  // editor has the field, over the whole video or (key words) a time range; everything else recorded (decide.ts, 6e).
+  const executed = decided ? executeDecided(edl, decided, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), knowledge?.pkg ?? null) : null;
+  if (executed) replaceCut(edl, executed.edl);
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
-  edl.decision = briefLength(decided
-    ? decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed: { edl, properties: [], unsupported: [] } })
+  edl.decision = briefLength(decided && executed
+    ? decidedRecord(decided, { brief: parts, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)), executed })
     : decisionRecordFrom({ brief, pkg: knowledge?.pkg ?? null, personalized: done, lookKept, style: pick, genre: edl.genre ?? null, footageClips: usable.length, brandRead: Boolean(brandContext(acct.brand)) }));
   const guide = guideFromEdl(edl, forEdl);
   const row: Record<string, unknown> = { project_id: project.id, user_id: ownerId, opportunity_idx: idx, edl, guide, caption: edl.caption || null, model, updated_at: now() };
@@ -1059,6 +1063,12 @@ function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForE
   if (!p.edl.emphasis) delete out.emphasis;
   out.notes = [...out.notes, personalizeNote(p.changes)];
   return { edl: out, done };
+}
+
+/** The cut, made what `next` is, in place: fields `next` does not have are removed (Object.assign cannot remove one). */
+function replaceCut(edl: Edl, next: Edl): void {
+  for (const k of Object.keys(edl) as (keyof Edl)[]) if (!(k in next)) delete edl[k];
+  Object.assign(edl, next);
 }
 
 /** A clip as the decision step reads it (lib/creativeDecision/decide.ts): measured facts and its card. */
