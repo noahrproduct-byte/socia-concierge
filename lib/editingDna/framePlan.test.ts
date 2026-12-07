@@ -3,7 +3,7 @@
 // Noah, 2026-12-05: "Do not simply select a fixed number of evenly spaced frames for every video."
 
 import { describe, expect, it } from "vitest";
-import { FRAME_LIMITS, FRAME_LIMIT_ENDS, FRAME_NOTES, FRAME_WHY, frameLimits, planFrames, type FramePlan } from "./framePlan";
+import { FRAME_LIMITS, FRAME_LIMIT_ENDS, FRAME_NOTES, FRAME_WHY, TEXT_SHARE, frameLimits, planFrames, type FramePlan } from "./framePlan";
 
 const at = (p: FramePlan) => p.frames.map((f) => f.atSec);
 const said = (p: FramePlan) => p.frames.map((f) => `${f.atSec} ${f.why.join("+")}`);
@@ -61,6 +61,60 @@ describe("the frames chosen for one video come from what was measured in it", ()
     expect(small.frames).toHaveLength(4);
     expect(Object.keys(small.dropped)).toEqual(["long_shot"]);
     expect(small.frames.map((f) => f.why[0])).toEqual(["opening", "opening_hold", "shot", "ending"]);
+  });
+
+  it("the reader's likely changes of text are used when the caller has none of its own; a caller's own, even none, comes first", () => {
+    const m = { durationSec: 10, cutTimes: [2.5, 6], likelyTextChanges: [4, 8.5] };
+    expect(said(planFrames(m))).toEqual(["0.2 opening", "2 opening_hold", "2.8 shot", "4.3 text_change", "6.3 shot+ending_start", "8.8 text_change", "9.8 ending"]);
+    expect(planFrames(m).notes).toEqual([]);
+    expect(said(planFrames(m, { textChanges: [4] }))).not.toContain("8.8 text_change");
+    expect(planFrames(m, { textChanges: null }).notes).toEqual([FRAME_NOTES.noText]);
+    // Looked for and none found is not "not looked for".
+    expect(planFrames({ ...m, likelyTextChanges: [] }).notes).toEqual([]);
+  });
+
+  it("a flood of changes of text (captions that change word by word) never crowds out the opening, the shots or the ending", () => {
+    // Sixty seconds, a cut every five seconds, and a change of text about every half second, none within 0.6 seconds
+    // of a cut (the reader gives none closer: ./textChanges.ts): 100 of them.
+    const cutTimes = Array.from({ length: 11 }, (_, i) => (i + 1) * 5);
+    const flood = Array.from({ length: 120 }, (_, i) => Math.round((0.25 + i * 0.5) * 100) / 100).filter((t) => cutTimes.every((c) => Math.abs(t - c) >= 0.6));
+    expect(flood.length).toBeGreaterThan(90);
+    const calm = planFrames({ durationSec: 60, cutTimes }, { textChanges: [] });
+    const p = planFrames({ durationSec: 60, cutTimes, likelyTextChanges: flood });
+    expect(p.frames).toHaveLength(FRAME_LIMITS.maxFrames);
+    expect([p.frames[0].why[0], p.frames.at(-1)!.why.includes("ending")]).toEqual(["opening", true]);
+    // The flood takes no more from the shots than as many changes of text as stand ahead of them would.
+    const share = Math.floor(FRAME_LIMITS.maxFrames * TEXT_SHARE);
+    const few = planFrames({ durationSec: 60, cutTimes, likelyTextChanges: [12, 31, 47, 52.6] });
+    expect(few.frames.filter((f) => f.why.includes("text_change"))).toHaveLength(share);
+    expect(p.dropped.shot ?? 0).toBe(few.dropped.shot ?? 0);
+    expect(p.frames.filter((f) => f.why.includes("shot")).length).toBe(few.frames.filter((f) => f.why.includes("shot")).length);
+    expect(p.frames.filter((f) => f.why.includes("shot")).length).toBeGreaterThanOrEqual(calm.frames.filter((f) => f.why.includes("shot")).length - share);
+    expect(p.shots).toEqual({ known: 12, covered: 12 });
+    // The changes of text that stand ahead are chosen evenly from the whole flood, not its first seconds.
+    // (The first change of text falls on the opening's frame and joins it.)
+    const text = p.frames.filter((f) => f.why.includes("text_change") && !f.why.includes("opening") && !f.why.includes("ending")).map((f) => f.atSec);
+    expect(text).toHaveLength(share);
+    expect(Math.max(...text) - Math.min(...text)).toBeGreaterThan(30);
+    // The rest were left out, and counted (some joined a frame already there and were not chosen on their own).
+    expect(p.dropped.text_change).toBeGreaterThan(flood.length * 0.8);
+    // A ceiling too small for every shot: the rest of the flood goes first, and the opening and the ending stay.
+    const tight = planFrames({ durationSec: 60, cutTimes, likelyTextChanges: flood }, { limits: { maxFrames: 8 } });
+    expect(tight.frames.filter((f) => f.why.includes("text_change") && !f.why.includes("opening") && !f.why.includes("ending"))).toHaveLength(Math.floor(8 * TEXT_SHARE));
+    expect([tight.frames[0].why[0], tight.frames.at(-1)!.why.includes("ending")]).toEqual(["opening", true]);
+    // With room to spare, more of the flood is kept, after every other kind of moment has its frame.
+    const roomy = planFrames({ durationSec: 60, cutTimes, likelyTextChanges: flood }, { limits: { maxFrames: 40 } });
+    expect(roomy.dropped.shot ?? 0).toBe(0);
+    expect(roomy.frames.filter((f) => f.why.includes("text_change")).length).toBeGreaterThan(Math.floor(40 * TEXT_SHARE));
+  });
+
+  it("a flood of changes of text over the loosest limits on the longest video is still planned at once", () => {
+    const flood = Array.from({ length: 400 }, (_, i) => (i + 1) * 0.45);
+    const began = Date.now();
+    const p = planFrames({ durationSec: 180, cutTimes: [60, 120], likelyTextChanges: flood }, { limits: { maxFrames: 60, minGapSec: 0.1, longShotEverySec: 0.5 } });
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect(p.frames).toHaveLength(60);
+    expect(p.shots).toEqual({ known: 3, covered: 3 });
   });
 
   it("a short video with one shot still gets the fewest frames there is room for, spread through it", () => {

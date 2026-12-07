@@ -12,8 +12,11 @@
 // Beside those, and kept apart from them as what they are: whether someone
 // likely speaks and whether music likely plays, the judgements of two existing
 // detectors on the same sound the share of silence is measured from
-// (lib/voiceRead.ts readVoice, lib/audio/features.ts musicLikely). They are
-// likelihoods, not measurements, and every reading that has them says so.
+// (lib/voiceRead.ts readVoice, lib/audio/features.ts musicLikely); and where
+// the text over the picture likely changes inside a shot, a detector's
+// judgement from small frames of the picture (./textChanges.ts, run in what is
+// left of the scan's time: TEXT_PASS). They are likelihoods, not
+// measurements, and every reading that has them says so.
 // Neither has a known accuracy here. The speech detector's own record (set on
 // 57 clips: 30 of 31 voices found, none of 26 others taken for one, a little
 // worse expected on new ones, one quiet voice missed) is of other sound than
@@ -54,7 +57,8 @@
 // Limits, all said in the reading itself when they bite: a file larger than
 // READ_LIMITS.maxBytes is not read; the scan, the look, the listen and the
 // loudness each stop at their time limit (the speech detector runs inside the
-// listen's own time: VOICE_PASS); sound longer than
+// listen's own time: VOICE_PASS; the passes for dissolves and for text inside
+// the scan's: BLEND_PASS, TEXT_PASS); sound longer than
 // READ_LIMITS.listenMaxSec is not measured in part.
 
 import { execFile } from "node:child_process";
@@ -66,6 +70,7 @@ import { VOICE_READ_RATE, readVoiceUntil } from "@/lib/voiceRead";
 import { ffmpeg, readableVideo } from "@/lib/nicheScan/frames";
 import { cutTimes } from "@/lib/videoStyle";
 import { BLEND, findBlends } from "./blends";
+import { TEXT, findTextChanges, textFrameSize } from "./textChanges";
 import { fingerprintBytes } from "./fingerprint";
 import { LOOK_FPS, lookFrom, loudnessFrom } from "./look";
 import { covers, measurementsFrom, wholeReading, type RawMeasure } from "./measure";
@@ -87,6 +92,14 @@ export const READ_MAX_MS = timedMs(READ_LIMITS);
 
 /** The pass that looks for dissolves (./blends.ts): not begun with less than this left of the scan's time, and never at fewer frames a second than this. */
 export const BLEND_PASS = { minMs: 3_000, minFps: 8 } as const;
+
+/**
+ * The pass that looks for text that changes inside a shot (./textChanges.ts): run only after the pass for dissolves
+ * gave its answer (so a dissolve it missed is never the only thing between a change of text and a change of shot it
+ * was not told of), in what is then left of the scan's own time, and not begun with less than `minMs` left. Its
+ * search is stopped when the scan's time is used up, and then nothing about text is kept.
+ */
+export const TEXT_PASS = { minMs: 3_000 } as const;
 
 /**
  * The speech detector (lib/voiceRead.ts) runs on the sound after it is decoded, in what is left of the listen's own
@@ -142,12 +155,17 @@ export const READ_NOTES = {
   blendsTooLong: (sec: number) => `Dissolves are looked for only in videos of up to ${sec} seconds and this one is longer, so only cuts were found.`,
   blendsNoTime: "The scan of the picture left too little time to look for dissolves, so only cuts were found.",
   blendsNotRead: "The pass that looks for dissolves did not finish or did not reach the end of the picture, so only cuts were found.",
+  textNotTried: "Text that changes inside a shot is looked for only where dissolves were, so it was not looked for either.",
+  textNoSize: "The file does not state the size of its picture, so text that changes inside a shot was not looked for.",
+  textNoTime: "Looking for cuts and dissolves left too little time to look for text that changes inside a shot.",
+  textNotRead: "The pass that looks for text that changes inside a shot did not finish or did not reach the end of the picture, so nothing about it was kept.",
+  textStopped: "Looking for text that changes inside a shot did not finish in the time the scan has, so nothing about it was kept.",
   loudNotRead: "How loud the sound is could not be measured.",
   noLoudness: "No loudness was measured: the sound is shorter than the 0.4 seconds a loudness measurement works on, or nothing in it is loud enough.",
 } as const;
 
 /** The version of this reader. Raised when it measures more or measures differently, so rows read by an older one can be found. */
-export const READER_VERSION = 4;
+export const READER_VERSION = 5;
 
 export type FileReading = {
   /** As ./measure.ts wholeReading says of the measurements: completed, or partial when the cuts or the silence are missing or cover only part of the video. */
@@ -344,6 +362,29 @@ export async function readVideoFile(url: string, deps: ReadDeps = {}): Promise<R
           // The frames must reach the end of the picture, as everything else here must: part of a video's blends are not the video's.
           if (grey.stopped || grey.code !== 0 || !frames || !covers(frames / rate, end)) limitations.push(READ_NOTES.blendsNotRead);
           else raw.blends = findBlends(new Uint8Array(grey.out.buffer, grey.out.byteOffset, frames * size), { width: BLEND.width, height: BLEND.height, fps: rate, cuts: raw.cutTimes });
+        }
+        // Text that changes inside a shot: a caption replaced, or text that appears or goes, while the shot goes on,
+        // which no change of shot marks for the frame plan to look at. The picture once more, as small grey frames in
+        // its own shape, a few a second (./textChanges.ts). Only after the dissolves were looked for, and in what is
+        // left of the scan's own time, as they are: a read takes no longer than it could before.
+        if (!raw.blends) limitations.push(READ_NOTES.textNotTried);
+        else {
+          const box = textFrameSize(probe.width, probe.height);
+          // What the scan and the pass for dissolves have used, by the same clock; one that stepped back, or is not a number, has used it all.
+          const used = () => { const t = elapsed() - scanBegan; return Number.isFinite(t) && t >= 0 ? Math.ceil(t) : L.scanMs; };
+          if (!box) limitations.push(READ_NOTES.textNoSize);
+          else if (L.scanMs - used() < TEXT_PASS.minMs) limitations.push(READ_NOTES.textNoTime);
+          else {
+            const size = box.width * box.height;
+            const pic = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", file, "-map", picture, "-an", "-vf", `fps=${TEXT.fps},scale=${box.width}:${box.height},format=gray`, "-f", "rawvideo", "pipe:1"], L.scanMs - used(), Math.ceil((TEXT.maxSec + 2) * TEXT.fps) * size + 1_000_000);
+            const frames = Math.floor(pic.out.length / size);
+            if (pic.stopped || pic.code !== 0 || !frames || !covers(frames / TEXT.fps, end)) limitations.push(READ_NOTES.textNotRead);
+            else {
+              const found = findTextChanges(new Uint8Array(pic.out.buffer, pic.out.byteOffset, frames * size), { ...box, fps: TEXT.fps, cuts: raw.cutTimes, blends: raw.blends, stop: () => used() >= L.scanMs });
+              if (found) raw.textChanges = found;
+              else limitations.push(READ_NOTES.textStopped);
+            }
+          }
         }
       }
     }
