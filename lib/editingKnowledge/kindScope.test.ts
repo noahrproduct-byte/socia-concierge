@@ -62,8 +62,8 @@ describe("kind names and keys", () => {
     expect(hasKindScope(undefined)).toBe(false);
   });
 
-  it("no cut names a kind yet", () => {
-    expect(CUTS_NAME_KINDS).toEqual({ brief: false });
+  it("the brief route names a kind (step 3), and no other place is listed", () => {
+    expect(CUTS_NAME_KINDS).toEqual({ brief: true });
   });
 });
 

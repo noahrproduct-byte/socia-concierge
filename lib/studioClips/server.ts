@@ -49,6 +49,7 @@ import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
 import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { personalizeEdl, personalizeNote } from "@/lib/editingKnowledge/personalize";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
+import { isKindKey } from "@/lib/editingKnowledge/kindScope";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -820,7 +821,12 @@ export async function buildFromBrief(client: Supa, args: {
   // (lib/editingDna/cutAuthority.ts). Until the customer has confirmed their editing profile, what they have set in
   // My Editing Style is not read by the cut, and the package says how much was held back and why.
   const personal = args.knowledge?.personal ?? (await personalStyleFor(() => createServiceClient(), { ownerId, wsId }));
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
+  // The kind of video the person said this cut is (the brief route matched it against the kinds offered:
+  // lib/editingDna/cutKinds.ts). Only where the confirmed profile governs this very cut, and only a well-formed key;
+  // it is kept on the cut's brief as a record and never given to the editing model. Absent, nothing here changes.
+  const kind = personal.governs === "dna" && args.knowledge?.kind && isKindKey(args.knowledge.kind) ? args.knowledge.kind : null;
+  if (kind) brief.kind = kind;
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
@@ -1063,8 +1069,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const forEdl = picked.map(toClipForEdl);
   const footageSec = used.reduce((a, r) => a + (r.duration_s ?? 0), 0);
   const pick = styleFor(used, acct, null);
-  // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval.
-  // The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
+  // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval, and it names no
+  // kind of video (its `knowledge` takes the pattern scope only). The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
   const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
   const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;

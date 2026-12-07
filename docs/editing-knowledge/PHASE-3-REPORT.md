@@ -16,8 +16,8 @@ model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut, except that three parts of a confirmed answer about the captions set the editor's own caption choices, on the conditions given there (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
-model sees or describes (music as a model would describe it, hooks, structure), preferences by kind
-of video, a start from uploads or references, forms to add or change a preference other than a range of
+model sees or describes (music as a model would describe it, hooks, structure), a cut that names a kind
+of video (answers for a kind are built behind a setting that is off: `PERSONAL-DNA.md`, "Patterns by kind of video"), a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
@@ -202,7 +202,7 @@ signed out. The routes behind the actions are tested.
 | The customer can see | Class |
 | --- | --- |
 | Pacing findings, the videos studied, the evidence for each finding, how consistent it is, the last study's date | Built, partly verified (seen from a fixture only) |
-| Kinds of video with their own findings | Partly built: shown (seen from a fixture only), cannot be answered |
+| Kinds of video with their own findings | Partly built: measured and seen findings by kind shown (the seen ones not yet in a browser); answered for one kind only behind `EDITING_DNA_KINDS`, which is off, and used by no cut (`PERSONAL-DNA.md`, "Patterns by kind of video") |
 | Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut, except that three parts of a confirmed answer about the captions (the box, the slot, key words with their colour) set the editor's own caption choices, only where every condition of `PERSONAL-DNA.md`, "The captions as seen, carried into the editor's settings" holds (among them: no other preference of the brand, project setting or newer answer about that setting; no caption setting or style sheet note saved for the brand's videos; a cut that the caption rules run on); where one fails, nothing is set from that part |
 | Music, transitions, hooks | Not built (nothing a customer can see; the screen says what has no pattern) |
 | Visual previews | Not built |
@@ -228,13 +228,14 @@ reads is set aside or replaced by a copy, and the cut reads the difference only 
 chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2; a finding from what a look
 saw has no such choice: the answer their preference stands in the way of is simply not offered); replacing theirs is asked
 first by name, follows the staging rule, and keeps its history. Not built: a form for any other kind of
-preference, "reset everything", and preferences for one kind of video.
+preference, "reset everything", and a three-way choice for one kind of video (answers for a kind are behind a setting: `PERSONAL-DNA.md`, "Patterns by kind of video").
 
 ## 12. Content-format-specific profiles (section 18)
 
 **Partly built.** Patterns are worked out per kind of video, and say on whose word each video is in a kind.
-**Not built:** preferences per kind, answers per kind, and any tie between a brand's own kinds and the style
-schema's ten formats. A cut sends no format, so no preference for one kind reaches it.
+Answers per kind, and a cut from a brief that names a kind the person chose, are built behind a setting that is
+off, so none reaches a cut today (`PERSONAL-DNA.md`, "Patterns by kind of video"). **Not built:** any tie between a
+brand's own kinds and the style schema's ten formats.
 
 ## 13. Editor integration (section 23)
 

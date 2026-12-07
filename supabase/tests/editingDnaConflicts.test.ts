@@ -83,7 +83,7 @@ describe("a finding that conflicts with the customer's own preference is shown w
     const mine = await made(await fromEditor(b, "TEST videos of about a minute", { pacing: { durationSec: { min: 50, max: 70 } } }));
     const f = await finding(b);
     expect(f.value).toEqual(LENGTH);
-    expect(f.own).toEqual({ id: mine.id, version: mine.version, name: "TEST videos of about a minute", blocksYes: true, blocksNo: false, standing: "stated", lines: ["Video length: 50 to 70 seconds"], rest: [], scope: "", agrees: false, also: null, outside: true });
+    expect(f.own).toEqual({ id: mine.id, version: mine.version, name: "TEST videos of about a minute", blocksYes: true, blocksNo: false, standing: "stated", lines: ["Video length: 50 to 70 seconds"], rest: [], scope: "", agrees: false, also: null, outside: true, read: true, kind: null });
     expect([f.found, f.kept, inConflict(f), awaitsAnswer(f)]).toEqual([{ min: 15, max: 25 }, null, true, true]);
     // The plain answer is still refused, as before: nothing is replaced without the customer naming what is replaced.
     expect(await decidePattern(b, "pacing.durationSec", "confirm", NOW)).toEqual({ ok: false, code: "invalid", error: DECISION_NOTES.yoursBlocksYes("TEST videos of about a minute") });

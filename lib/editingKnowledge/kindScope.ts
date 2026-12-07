@@ -11,7 +11,9 @@
 // kind's name and key are never given to the editing model. Nothing reads a kind from words: a kind is only ever
 // an exact key match.
 //
-// Inert in this step: nothing in the product writes a kind entry and no cut names a kind (CUTS_NAME_KINDS).
+// A kind entry is written only by an answer for one kind on My editing style, and a cut names a kind only where the
+// person chose one under "Kind of video" in Make a video your way (CUTS_NAME_KINDS; lib/editingDna/cutKinds.ts). Both
+// are behind the setting EDITING_DNA_KINDS (kindsFlag.ts), which is set nowhere.
 
 /** A kind's name as it is shown: one way of writing each accent, single spaces, none at the ends. */
 export const kindName = (name: string): string => name.normalize("NFC").trim().replace(/\s+/g, " ");
@@ -78,8 +80,9 @@ export function scopedKind(formats: readonly string[] | null | undefined): strin
 }
 
 /**
- * Whether cuts name a kind of video, by where a cut is started. One truth for the screen and the docs: flipped to
- * true in the same change that makes that place pass a kind (step 3: the brief route). Until then no cut names a
- * kind, so a kind-scoped preference changes no video.
+ * Whether cuts name a kind of video, by where a cut is started. One truth for the screen and the docs: true for the
+ * brief route since step 3, which passes the kind the person chose (app/api/studio/projects/[id]/brief,
+ * lib/editingDna/cutKinds.ts), and only while the setting is on (kindsFlag.ts cutsNameKinds) and the brand's confirmed
+ * profile governs its cuts. No other place that starts a cut names one.
  */
-export const CUTS_NAME_KINDS: { readonly brief: boolean } = { brief: false };
+export const CUTS_NAME_KINDS: { readonly brief: boolean } = { brief: true };
