@@ -401,6 +401,8 @@ export async function runAutoDiscovery(svc: Svc, now: Date, budgetMs: number, ga
   const order = autoOrder((data ?? []) as AutoRow[], now);
   const wsIds = [...new Set(order.map((r) => r.brand_key).filter((k) => k !== "default"))];
   const spaces = await workspacesByIds(svc, wsIds);
+  // One batched read of what the rule needs for these brands (their owners' opens, notes, workspaces).
+  await gate.prime(order.map((r) => ({ ownerId: r.owner_id, workspaceId: r.brand_key === "default" ? null : r.brand_key })));
   let brands = 0, watched = 0, skipped = 0;
   for (const r of order) {
     // A brand starts only with time for its reads, its niche check and one batch of watches.

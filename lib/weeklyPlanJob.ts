@@ -18,7 +18,7 @@ import { raiseAdminAlarm } from "./providerAlarm";
 import { rateHit } from "./oauth/runtime";
 import { allRows } from "./supabase/allRows";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getActiveWorkspace, competitorScopeId, type Workspace } from "./workspaces";
+import { getActiveWorkspace, listWorkspaces, competitorScopeId, type Workspace } from "./workspaces";
 import { brandWorkspace } from "./context";
 import { getEntitlements, canUseFeature } from "./entitlements";
 import { requireUsage } from "./planGuard";
@@ -195,8 +195,20 @@ export async function planTryAllowed(ownerId: string, now: Date): Promise<boolea
 }
 
 /** Build and store one owner's plan if it is due (or `force`). Returns a skip reason, "generated", or throws. */
-export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false, gate?: Gate): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+/**
+ * The owner's own brand to plan for: their active workspace when they own it. A person whose active workspace
+ * is one they were invited into (someone else's brand) gets their own default instead: a plan is built from,
+ * charged to and stored for the owner, never into another account's brand. Unpaused only.
+ */
+export async function ownActiveWorkspace(svc: Supa, ownerId: string): Promise<Workspace | null> {
   const ws = await getActiveWorkspace(svc, ownerId);
+  if (!ws || ws.ownerId === ownerId) return ws;
+  const own = (await listWorkspaces(svc, ownerId)).filter((w) => !w.suspended);
+  return own.find((w) => w.isDefault) ?? own[0] ?? null;
+}
+
+export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false, gate?: Gate): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+  const ws = await ownActiveWorkspace(svc, ownerId);
   const wsId = ws?.id ?? null;
   const [tz, last] = await Promise.all([ownerTimeZone(svc, ownerId), lastPlanAt(svc, ownerId, wsId)]);
   if (last === "unreadable") return "already_this_week";

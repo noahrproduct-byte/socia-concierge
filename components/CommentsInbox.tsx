@@ -14,7 +14,7 @@ import type { CommentDraft } from "@/lib/commentDrafts";
 import "./comments.css";
 
 import type { SyncProblem } from "@/lib/commentDrafts";
-import { SUGGEST_SKIP } from "@/lib/commentDraftFlags";
+import { DRAFT_PENDING, SUGGEST_SKIP } from "@/lib/commentDraftFlags";
 
 type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[] };
 
@@ -151,7 +151,7 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
                 <div className="cm-draft">
                   <span className="cm-draft-label"><Sparkles size={12} /> SOCIA&apos;s suggested reply</span>
                   {skipSuggested && <p className="cm-skip">SOCIA suggests not replying: this looks like spam or a bot. Skip it, or write a reply yourself.</p>}
-                  <textarea value={value} onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))} placeholder={skipSuggested ? "Write a reply only if you want to answer this one." : d.draft == null ? "SOCIA couldn't draft a reply for this one. Write yours here." : ""} aria-label="Reply text" />
+                  <textarea value={value} onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))} placeholder={skipSuggested ? "Write a reply only if you want to answer this one." : d.error === DRAFT_PENDING ? "No reply drafted yet. Check for new comments to draft one, or write yours here." : d.draft == null ? "SOCIA couldn't draft a reply for this one. Write yours here." : ""} aria-label="Reply text" />
                   <div className="cm-actions">
                     <button type="button" className="cm-btn primary" disabled={Boolean(b) || !value.trim()} onClick={() => act(d, "send")}>
                       {b === "send" ? <Loader2 size={14} className="cp-spin" /> : <Send size={14} />} Approve &amp; send

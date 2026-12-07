@@ -6,11 +6,16 @@ import type { Decision } from "./backgroundAi/rule";
 import type { CheckOpts, Gate, JobBrand } from "./backgroundAi/load";
 
 const drafted: string[] = [];
+const storedOnly: string[] = [];
 vi.mock("./commentDrafts", () => ({
   AUTO_REPLY_MAX: 120,
   autoSafe: () => true,
   // The paid path: one model call per new comment.
-  syncCommentDrafts: async (_svc: unknown, owner: string, ws: string | null) => { drafted.push(`${owner}:${ws}`); return {}; },
+  // Comments are read and stored on every call; `draft: false` means no model call (only drafting is gated).
+  syncCommentDrafts: async (_svc: unknown, owner: string, ws: string | null, _b: unknown, opts: { draft?: boolean }) => {
+    (opts.draft === false ? storedOnly : drafted).push(`${owner}:${ws}`);
+    return {};
+  },
   sendCommentDraft: async () => ({ ok: true }),
 }));
 vi.mock("./entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }), canUseFeature: () => true }));
@@ -40,6 +45,7 @@ let db: ReturnType<typeof fakeDb>;
 
 beforeEach(() => {
   drafted.length = 0;
+  storedOnly.length = 0;
   db = fakeDb((q: Q) => {
     if (q.table === "comment_auto_settings") return { data: auto, error: null };
     if (q.table === "instagram_connections") return { data: connected, error: null };
@@ -70,19 +76,23 @@ describe("automatic replies and comment drafting", () => {
     expect(drafted).toEqual(["u1:w1"]);
   });
 
-  it("draft for the other brands only when the rule lets them through, and never twice for an automatic brand", async () => {
+  it("read and store every other brand's comments, and draft only where the rule lets them through", async () => {
     const inbox = fakeGate((b) => (b.ownerId === "u3" ? { run: true, why: "in_use" } : { run: false, reason: "switched_off" }));
-    await runAutoReplies(db, NOW, 60_000, { inboxDrafts: inbox.gate });
+    const out = await runAutoReplies(db, NOW, 60_000, { inboxDrafts: inbox.gate });
     // u1 and u2 have automatic replies: the inbox pass leaves them to that switch.
     expect(inbox.asked.map((a) => a.b.ownerId)).toEqual(["u3", "u4"]);
     expect(inbox.asked.every((a) => !a.opts?.promised)).toBe(true);
     expect(drafted).toEqual(["u1:w1", "u2:w2", "u3:w3"]);
+    expect(storedOnly).toEqual(["u4:w4"]);
+    expect(out.inboxesSynced).toBe(2);
   });
 
-  it("make no background drafting call for brands without automatic replies when none is in use", async () => {
-    const no = (): Decision => ({ run: false, reason: "inactive" });
-    const out = await runAutoReplies(db, NOW, 60_000, { inboxDrafts: fakeGate(no).gate });
-    expect(drafted).toEqual(["u1:w1", "u2:w2"]);
-    expect(out.inboxesSynced).toBe(0);
+  it("still read and store comments, with no drafting, when nothing is in use or use can't be read", async () => {
+    for (const reason of ["inactive", "unreadable"] as const) {
+      drafted.length = 0; storedOnly.length = 0;
+      await runAutoReplies(db, NOW, 60_000, { inboxDrafts: fakeGate(() => ({ run: false, reason })).gate });
+      expect(drafted).toEqual(["u1:w1", "u2:w2"]);
+      expect(storedOnly).toEqual(["u3:w3", "u4:w4"]);
+    }
   });
 });

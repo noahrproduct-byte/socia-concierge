@@ -43,7 +43,7 @@ import type { BrandDetail } from "@/lib/profile";
 import type { ProvenReel } from "@/lib/trendSignals";
 import { isPlatformMediaUrl } from "@/lib/fetchGuard";
 import { pauseFor } from "@/lib/backgroundAi/load";
-import { pauseLine } from "@/lib/backgroundAi/rule";
+import { pauseLine, pauseState } from "@/lib/backgroundAi/rule";
 
 
 // Discover (Noah, 2026-11-14): the competitors the person tracks at the top, the
@@ -413,10 +413,9 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
     trendAuto: discovery?.auto === true,
     trendUpdatedAt: discovery?.refreshed_at ?? null,
-    // Automatic discovery paused while nobody used the brand (lib/backgroundAi); not once trends were refreshed since.
-    trendPaused: discovery?.auto === true && trendPause && !(discovery.refreshed_at && Date.parse(discovery.refreshed_at) > Date.parse(trendPause.since))
-      ? pauseLine({ ...trendPause, resultAt: null }, "Automatic trend updates")
-      : null,
+    // Automatic discovery paused while nobody used the brand (lib/backgroundAi): the last run's decision, cleared
+    // when someone opens the brand. The owner's own switch for it is shown beside it; the general one doesn't apply.
+    trendPaused: discovery?.auto === true ? pauseLine(pauseState(null, trendPause, false), { what: "Automatic trend updates" }) : null,
     trendCanManage: can(ctx, "manage_workspace"),
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],

@@ -8,6 +8,7 @@ export type Q = {
   filters: [string, string, unknown][];
   payload?: unknown;
   range?: [number, number];
+  limit?: number;
   single: boolean;
 };
 export type Answer = { data: unknown; error: unknown };
@@ -28,7 +29,7 @@ export function fakeDb(handler: (q: Q) => Answer | undefined): FakeDb {
       update: (p: unknown) => { q.op = "update"; q.payload = p; return b; },
       delete: () => { q.op = "delete"; return b; },
       order: () => b,
-      limit: () => b,
+      limit: (n: number) => { q.limit = n; return b; },
       range: (a: number, z: number) => { q.range = [a, z]; return b; },
       maybeSingle: () => { q.single = true; return run(); },
       single: () => { q.single = true; return run(); },

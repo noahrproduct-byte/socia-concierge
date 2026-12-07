@@ -17,7 +17,13 @@ vi.mock("./backgroundAi/load", () => ({
     finish: async () => { finished(); return { considered: asked.length, ran: 0, skippedInactive: 0, skippedUnchanged: 0, skippedSwitchedOff: 0, skippedPaused: 0, skippedUnreadable: 0 }; },
   }),
 }));
-vi.mock("./workspaces", async (orig) => ({ ...(await orig<typeof import("./workspaces")>()), getActiveWorkspace: async () => ({ id: "w1", ownerId: "u1", isDefault: false, suspended: false }) }));
+// The person's active workspace: their own by default; a test can make it one they were invited into.
+let active: { id: string; ownerId: string; isDefault: boolean; suspended: boolean } = { id: "w1", ownerId: "u1", isDefault: false, suspended: false };
+vi.mock("./workspaces", async (orig) => ({
+  ...(await orig<typeof import("./workspaces")>()),
+  getActiveWorkspace: async () => active,
+  listWorkspaces: async () => [{ id: "w-own-2", ownerId: "u1", isDefault: false, suspended: false }, { id: "w-own-default", ownerId: "u1", isDefault: true, suspended: false }],
+}));
 // Past the rule, the next step reads the plan: a skipped owner never gets that far.
 const entitlementReads: string[] = [];
 vi.mock("./entitlements", () => ({ getEntitlements: async (_c: unknown, owner: string) => { entitlementReads.push(owner); return { plan: "free" }; }, canUseFeature: () => false }));
@@ -34,6 +40,7 @@ beforeEach(() => {
   entitlementReads.length = 0;
   finished.mockClear();
   decision = { run: true, why: "in_use" };
+  active = { id: "w1", ownerId: "u1", isDefault: false, suspended: false };
   db = fakeDb((q: Q) => (q.table === "workspaces" && q.op === "select" ? { data: [{ owner_id: "u1" }], error: null } : undefined));
 });
 
@@ -58,5 +65,11 @@ describe("forced weekly plans", () => {
     await runWeeklyPlans(db, SUNDAY, 280_000, false);
     expect(asked).toEqual([]);
     expect(finished).not.toHaveBeenCalled();
+  });
+
+  it("plan for the owner's own brand when their active workspace is one they were invited into", async () => {
+    active = { id: "w-someone-elses", ownerId: "someone-else", isDefault: false, suspended: false };
+    await runWeeklyPlans(db, SUNDAY, 280_000, true);
+    expect(asked.map((a) => a.b)).toEqual([{ ownerId: "u1", workspaceId: "w-own-default" }]);
   });
 });

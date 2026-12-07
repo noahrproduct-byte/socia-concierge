@@ -24,7 +24,13 @@ async function context(req: Request) {
 export async function GET(req: Request) {
   const c = await context(req);
   if (c.error) return c.error;
-  return NextResponse.json({ on: await automaticAiOn(c.ctx!).catch(() => true) });
+  // Unknown is not "on": a read that fails says so, and the page shows the error instead of a value.
+  try {
+    return NextResponse.json({ on: await automaticAiOn(c.ctx!) });
+  } catch (e) {
+    console.error("[automatic-ai]", (e as Error)?.message ?? e);
+    return NextResponse.json({ error: "SOCIA couldn't read this setting just now." }, { status: 503 });
+  }
 }
 
 export async function POST(req: Request) {

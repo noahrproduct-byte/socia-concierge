@@ -33,6 +33,26 @@ describe("the active-brand rule's reach", () => {
     ]) expect(read(p), p).not.toMatch(/backgroundAi/);
   });
 
+  it("reads notes by exact key, never by scanning niche_trends with a wildcard", () => {
+    expect(read("lib/backgroundAi/load.ts")).not.toMatch(/\.like\(/);
+  });
+
+  it("shows no value for the switch until it is read, and offers a retry when it can't be", () => {
+    // Component tests can't run TSX here: the rendering rules are checked in the source.
+    const src = read("components/settings/AutomaticAiSwitch.tsx");
+    expect(src).toMatch(/useState<boolean \| null>\(null\)/);
+    expect(src).toMatch(/\{on != null && <Switch /);
+    expect(src).toMatch(/Loading this setting\./);
+    expect(src).toMatch(/Try again/);
+    expect(src).not.toMatch(/j\.on !== false/);
+  });
+
+  it("keeps /api/profile from undoing the switch: it merges into the workspace row as saved now", () => {
+    const src = read("app/api/profile/route.ts");
+    expect(src).toMatch(/from\("workspaces"\)\.select\("brand_detail"\)\.eq\("owner_id", ctx\.ownerId\)\.eq\("id", brandWs\.id\)/);
+    expect(src).not.toMatch(/existing = \(brandWs\.brand_detail \?\? \{\}\) as BrandDetail;/);
+  });
+
   it("is told when a person opens a brand", () => {
     expect(read("app/(app)/layout.tsx")).toMatch(/noteBrandOpened\(ctx\)/);
     expect(read("app/api/workspaces/[id]/route.ts")).toMatch(/noteBrandOpened\(/);

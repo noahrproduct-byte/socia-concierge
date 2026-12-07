@@ -10,11 +10,10 @@ import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { Button, Card, CardHeader, CardSource } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import { nothingRead, type Evidence, type Pattern, type Playbook, type TextTemplate } from "@/lib/nicheScan/playbook";
-import { pauseLine } from "@/lib/backgroundAi/rule";
+import { day, pausedLineFor } from "@/lib/nicheScan/cardLines";
 
 const POLL_MS = 5000;
 
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null);
 const basis = (p: { reels: number; accounts: number; medianMultiplier?: number | null }) =>
   `${p.reels} Reels, ${p.accounts} accounts${p.medianMultiplier != null ? `, median ${p.medianMultiplier}× their usual` : ""}`;
 
@@ -176,8 +175,9 @@ export default function NicheScanCard({ compact = false }: { compact?: boolean }
   }
 
   if (view.playbook) {
-    // The weekly refresh is paused for this brand (lib/backgroundAi): the playbook stays, with when it was read and a refresh on demand.
-    const paused = pauseLine(view.paused);
+    // The weekly refresh is off or paused for this brand (lib/backgroundAi): the playbook stays, with when it was
+    // last read (a refresh by hand included) and a refresh on demand. The state comes from the switch as it is now.
+    const paused = pausedLineFor(view);
     return (
       <Card className="s-niche">
         <CardHeader title={`What goes viral in ${niche}`} period={`Read ${day(view.playbookAt ?? view.playbook.builtAt)}`} actions={compact || paused ? undefined : <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research again"}</Button>} />

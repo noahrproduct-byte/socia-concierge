@@ -7,9 +7,10 @@
 // without automatic replies still get their new comments read and drafted on
 // every run (syncAllBrandComments), so the inbox is current when someone opens it.
 // Automatic replies run whether or not anyone opens the brand: a customer turns
-// them on so they work while they are away (Noah, 2026-12-06). Drafting for the
-// other brands is SOCIA's own work, only for brands someone used lately with
-// "Automatic AI analysis" on (lib/backgroundAi).
+// them on so they work while they are away (Noah, 2026-12-06). The other brands'
+// comments are read and stored on every run; drafting them is SOCIA's own work,
+// only for brands someone used lately with "Automatic AI analysis" on
+// (lib/backgroundAi), else at the next "Check for new comments".
 // Only comments made after the switch was turned on, from the last three days,
 // at most HOURLY_CAP replies an hour per brand. Needs supabase/comment-auto.sql.
 //
@@ -159,19 +160,20 @@ async function connectedBrands(svc: Supa): Promise<BrandKey[]> {
 async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<string, Allowed>, deadline: number, gate: Gate): Promise<number> {
   let synced = 0;
   const brands = await connectedBrands(svc);
-  await gate.prime(brands.map((b) => b.workspace_id));
+  await gate.prime(brands.filter((b) => !skip.has(`${b.user_id}:${b.workspace_id ?? NONE}`)).map((b) => ({ ownerId: b.user_id, workspaceId: b.workspace_id })));
   for (const b of brands) {
     if (Date.now() > deadline) break;
     if (skip.has(`${b.user_id}:${b.workspace_id ?? NONE}`)) continue;
     try {
       if ((await allowedFor(svc, b.user_id, plans)) !== "ok") continue;
-      // Drafting is a model call per comment: only for brands in use with "Automatic AI analysis" on. The rest
-      // get their new comments read and drafted when someone opens the inbox.
-      if (!(await gate.check({ ownerId: b.user_id, workspaceId: b.workspace_id })).run) continue;
       const ws = b.workspace_id ? (await workspacesByIds(svc, [b.workspace_id])).get(b.workspace_id) ?? null : null;
       if (ws?.suspended) continue;
+      // Every brand's new comments are read and stored, as before (the inbox, the Today card and the people
+      // lists read them). Only drafting, a model call per comment, waits for a brand in use with "Automatic AI
+      // analysis" on, or for someone to check the inbox (lib/backgroundAi).
+      const draft = (await gate.check({ ownerId: b.user_id, workspaceId: b.workspace_id })).run;
       const profile = await getProfile(svc, b.user_id, ws && !ws.isDefault ? ws : null);
-      await syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true });
+      await syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true, draft });
       synced++;
     } catch (e) {
       console.error("[comment-sync]", (e as Error)?.message ?? e);

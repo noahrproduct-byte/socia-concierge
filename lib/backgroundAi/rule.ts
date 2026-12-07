@@ -146,38 +146,50 @@ export function competitorsChanged(handles: string[], snaps: { handle: string; f
   return allReadSince ? false : null;
 }
 
-/** A job's pause, as kept for the screen that shows its result. */
-export type PauseNote = { reason: "inactive" | "switched_off"; since: string; resultAt: string | null };
+/** A skipped brand's result is looked at again after this long, not on every run of a frequent job. */
+export const RECHECK_MS = 6 * 3_600_000;
+
+/**
+ * A job's last decision that the brand is not in use, kept for the screen that shows its result. Only "not in
+ * use" is kept: the switch is read where it's shown, never copied (so the two can't disagree), and a decision
+ * that found the brand in use, or a person opening it, clears the note.
+ */
+export type PauseNote = { since: string };
 export type PauseNotes = Partial<Record<BackgroundJob, PauseNote>>;
 
 /**
- * The notes after one decision: a pause is noted once (the first time, so "since" stays true), and cleared
- * when the job runs for the brand again. Returns null when nothing changes. Pure.
+ * The notes after one decision. Not in use: noted once (so "since" stays true). In use (it ran, or it was
+ * skipped for the switch or for nothing new, which are only decided for a brand in use): cleared. Paused or
+ * unreadable say nothing about use: left as they are. Returns null when nothing changes. Pure.
  */
-export function nextNotes(prev: PauseNotes, job: BackgroundJob, d: Decision, now: Date, resultAt: string | null): PauseNotes | null {
+export function nextNotes(prev: PauseNotes, job: BackgroundJob, d: Decision, now: Date): PauseNotes | null {
   const had = prev[job];
-  if (d.run) {
-    if (!had) return null;
-    const next = { ...prev };
-    delete next[job];
-    return next;
-  }
-  if (d.reason !== "inactive" && d.reason !== "switched_off") return null;
-  if (had && had.reason === d.reason) return null;
-  return { ...prev, [job]: { reason: d.reason, since: now.toISOString(), resultAt } };
+  if (!d.run && d.reason === "inactive") return had ? null : { ...prev, [job]: { since: now.toISOString() } };
+  if (!d.run && (d.reason === "paused" || d.reason === "unreadable")) return null;
+  if (!had) return null;
+  const next = { ...prev };
+  delete next[job];
+  return next;
 }
 
-const shortDay = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null);
+/** What a screen says about a gated job's result: the brand's switch is off, the brand wasn't in use, or nothing. */
+export type PauseState = "switched_off" | "inactive" | null;
+
+/** The state to show: the switch as read now wins (null when it couldn't be read), then a "not in use" note. Pure. */
+export function pauseState(switchOn: boolean | null, note: PauseNote | null | undefined, switchApplies = true): PauseState {
+  if (switchApplies && switchOn === false) return "switched_off";
+  return note ? "inactive" : null;
+}
 
 /**
- * The one line a screen shows for a paused job: why, and when the result was made. No em dashes, sentence
- * case. Pure.
+ * The one line a screen shows for a paused job: why, and when the result was made (`lastUpdated`, already
+ * formatted by the screen, e.g. "Nov 20"). No em dashes, sentence case. Pure.
  */
-export function pauseLine(note: PauseNote | null | undefined, what = "Automatic updates", next = "the next update"): string | null {
-  if (!note) return null;
-  const last = shortDay(note.resultAt);
-  const tail = last ? ` Last updated ${last}.` : "";
-  return note.reason === "switched_off"
+export function pauseLine(state: PauseState, opts: { what?: string; next?: string; lastUpdated?: string | null } = {}): string | null {
+  if (!state) return null;
+  const what = opts.what ?? "Automatic updates";
+  const tail = opts.lastUpdated ? ` Last updated ${opts.lastUpdated}.` : "";
+  return state === "switched_off"
     ? `${what} are off for this brand, so this updates only when you ask.${tail}`
-    : `${what} were paused because this brand hadn't been used lately. They restart with ${next} now that you're back.${tail}`;
+    : `${what} were paused because this brand hadn't been used lately. They restart with ${opts.next ?? "the next update"} now that you're back.${tail}`;
 }

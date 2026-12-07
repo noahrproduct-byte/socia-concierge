@@ -29,8 +29,8 @@ import {
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
 import { studyBatch, writeTemplates } from "./study";
-import { openGate, pauseFor, type Gate } from "../backgroundAi/load";
-import { competitorsChanged, type PauseNote, type RunCounts } from "../backgroundAi/rule";
+import { automaticAiOn, openGate, pauseFor, type Gate } from "../backgroundAi/load";
+import { competitorsChanged, pauseState, RECHECK_MS, type PauseState, type RunCounts } from "../backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -349,15 +349,39 @@ export async function closeStale(svc: Supa, now: Date): Promise<void> {
     .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).lt("created_at", since);
 }
 
-/** Brands whose playbook is older than a week: up to `limit` from `offset`, oldest first. */
-export async function duePlaybooks(svc: Supa, now: Date, limit = 3, offset = 0): Promise<{ userId: string; workspaceId: string | null; updatedAt: string | null }[]> {
+/** A due playbook as the weekly refresh sees it. */
+export type DuePlaybook = { key: string; userId: string; workspaceId: string | null; updatedAt: string | null };
+
+/**
+ * Brands whose playbook is older than a week, oldest first, up to `limit`, leaving out the ones the refresh
+ * already looked at in the last RECHECK_MS (their playbook carries `checkedAt`), so brands it skipped can never
+ * keep brands in use from being reached.
+ */
+export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<DuePlaybook[]> {
   const cut = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut).order("updated_at", { ascending: true }).range(offset, offset + limit - 1);
+  const recheck = new Date(now.getTime() - RECHECK_MS).toISOString();
+  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut)
+    .or(`data->>checkedAt.is.null,data->>checkedAt.lt.${recheck}`)
+    .order("updated_at", { ascending: true }).limit(limit);
   if (error) return [];
   return ((data ?? []) as { niche: string; updated_at?: string | null }[]).map((r) => {
     const parts = r.niche.replace(/:playbook:v1$/, "").split(":");
-    return { userId: parts[0], workspaceId: parts[1] ?? null, updatedAt: r.updated_at ?? null };
+    return { key: r.niche, userId: parts[0], workspaceId: parts[1] ?? null, updatedAt: r.updated_at ?? null };
   }).filter((b) => /^[0-9a-f-]{36}$/i.test(b.userId));
+}
+
+/**
+ * Note on a due playbook that the refresh looked at it now, so it isn't looked at again for RECHECK_MS. Only
+ * `data.checkedAt` changes: updated_at (the "Read" date screens show) stays, and a playbook rewritten since it
+ * was listed is left alone. A new playbook carries no checkedAt. Best effort.
+ */
+export async function markChecked(svc: Supa, b: DuePlaybook, now: Date): Promise<void> {
+  try {
+    const { data, error } = await svc.from("niche_trends").select("data").eq("niche", b.key).maybeSingle();
+    const current = (data as { data?: Record<string, unknown> } | null)?.data;
+    if (error || !current || !b.updatedAt) return;
+    await svc.from("niche_trends").update({ data: { ...current, checkedAt: now.toISOString() } }).eq("niche", b.key).eq("updated_at", b.updatedAt);
+  } catch { /* looked at again on the next run */ }
 }
 
 /**
@@ -381,22 +405,30 @@ const DUE_PAGES = 10;
 /**
  * The weekly refresh: start up to `limit` scans for brands whose playbook is over a week old, skipping brands
  * nobody has used lately, brands with "Automatic AI analysis" off, and brands where nothing new was posted
- * (lib/backgroundAi). Scans a person starts never come here.
+ * (lib/backgroundAi). Every playbook looked at is stamped, so the next pages (and the next runs, for
+ * RECHECK_MS) reach the ones behind it. Scans a person starts never come here.
  */
-export async function refreshDue(svc: Supa, now: Date, limit = 2, gate: Gate = openGate(svc, "niche_scan", now)): Promise<{ started: number; counts: RunCounts }> {
+export async function refreshDue(
+  svc: Supa, now: Date, limit = 2, gate: Gate = openGate(svc, "niche_scan", now),
+  opts: { pageSize?: number; pages?: number } = {},
+): Promise<{ started: number; counts: RunCounts }> {
+  const pageSize = opts.pageSize ?? DUE_PAGE;
   let started = 0;
-  for (let page = 0; page < DUE_PAGES && started < limit; page++) {
-    const due = await duePlaybooks(svc, now, DUE_PAGE, page * DUE_PAGE);
-    await gate.prime(due.map((b) => b.workspaceId));
+  for (let page = 0; page < (opts.pages ?? DUE_PAGES) && started < limit; page++) {
+    // Always the first page: what this run looked at is stamped and drops out of the list.
+    const due = await duePlaybooks(svc, now, pageSize);
+    if (!due.length) break;
+    await gate.prime(due.map((b) => ({ ownerId: b.userId, workspaceId: b.workspaceId })));
     for (const b of due) {
       if (started >= limit) break;
       const d = await gate.check({ ownerId: b.userId, workspaceId: b.workspaceId }, { resultAt: b.updatedAt, changed: () => competitorsPostedSince(svc, b, b.updatedAt) });
-      // Nothing can run while SOCIA can't see which brands are in use.
+      // Nothing can run while SOCIA can't see which brands are in use; nothing is stamped, so they're looked at again next run.
       if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, stopped: "unreadable" }) };
+      await markChecked(svc, b, now);
       if (!d.run) continue;
       if (await refreshBrand(svc, b)) started++;
     }
-    if (due.length < DUE_PAGE) break;
+    if (due.length < pageSize) break;
   }
   return { started, counts: await gate.finish({ started }) };
 }
@@ -409,8 +441,11 @@ export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: 
 
 export type ScanView = {
   jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null;
-  /** The weekly refresh is paused for this brand (lib/backgroundAi) and the playbook is from before that; null otherwise. */
-  paused?: PauseNote | null;
+  /**
+   * Why the weekly refresh isn't running for this brand (lib/backgroundAi): its "Automatic AI analysis" switch,
+   * read now, is off; or the last run found it not in use (cleared when someone opens it). null otherwise.
+   */
+  paused?: PauseState;
 };
 
 /**
@@ -420,10 +455,11 @@ export type ScanView = {
  */
 export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): Promise<ScanView> {
   const svc = createServiceClient() ?? ctx.client;
-  const [job, stored, note] = await Promise.all([latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx)), pauseFor(ctx, "niche_scan")]);
+  const [job, stored, note, switchOn] = await Promise.all([
+    latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx)),
+    pauseFor(ctx, "niche_scan"), automaticAiOn(ctx).catch(() => null),
+  ]);
   const state = readState(job?.result);
-  // A playbook written after the pause began (a person refreshed it) is current: no pause to mention.
-  const paused = note && !(stored.updatedAt && Date.parse(stored.updatedAt) > Date.parse(note.since)) ? note : null;
   if (job && opts.continueRun !== false && (job.status === "queued" || job.status === "running")) {
     const held = job.started_at && Date.now() - Date.parse(job.started_at) < LEASE_MS;
     if (!held && createServiceClient()) scheduleBackground("niche-scan step", () => runSlice(svc, job.id));
@@ -434,7 +470,7 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
     playbook: stored.playbook,
     playbookAt: stored.updatedAt,
     niche: state?.niche ?? stored.playbook?.niche ?? (await nicheNow(ctx).catch(() => null)),
-    paused,
+    paused: pauseState(switchOn, note),
   };
 }
 

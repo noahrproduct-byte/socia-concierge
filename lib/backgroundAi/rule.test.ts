@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACTIVE_WINDOW_DAYS, activityIndex, competitorsChanged, count, decide, emptyCounts, nextNotes, pauseLine, withinWindow,
+  ACTIVE_WINDOW_DAYS, activityIndex, competitorsChanged, count, decide, emptyCounts, nextNotes, pauseLine, pauseState, withinWindow,
   type BrandActivity, type RuleInput,
 } from "./rule";
 
@@ -121,21 +121,44 @@ describe("counts and pause notes", () => {
     expect(c).toEqual({ considered: 6, ran: 1, skippedInactive: 1, skippedUnchanged: 1, skippedSwitchedOff: 1, skippedPaused: 1, skippedUnreadable: 1 });
   });
 
-  it("notes a pause once, keeps when it began, and clears it when the job runs again", () => {
-    const first = nextNotes({}, "niche_scan", { run: false, reason: "inactive" }, NOW, "2026-11-20T00:00:00Z")!;
-    expect(first.niche_scan).toEqual({ reason: "inactive", since: NOW.toISOString(), resultAt: "2026-11-20T00:00:00Z" });
-    expect(nextNotes(first, "niche_scan", { run: false, reason: "inactive" }, new Date(NOW.getTime() + DAY), null)).toBeNull();
-    expect(nextNotes(first, "niche_scan", { run: true, why: "in_use" }, NOW, null)).toEqual({});
-    expect(nextNotes({}, "niche_scan", { run: true, why: "in_use" }, NOW, null)).toBeNull();
-    // Only pauses a person can act on are noted; "unchanged" leaves a current result.
-    expect(nextNotes({}, "niche_scan", { run: false, reason: "unchanged" }, NOW, null)).toBeNull();
+  it("notes 'not in use' once, keeps when it began, and clears it on any decision that found the brand in use", () => {
+    const first = nextNotes({}, "niche_scan", { run: false, reason: "inactive" }, NOW)!;
+    expect(first.niche_scan).toEqual({ since: NOW.toISOString() });
+    expect(nextNotes(first, "niche_scan", { run: false, reason: "inactive" }, new Date(NOW.getTime() + DAY))).toBeNull();
+    for (const d of [{ run: true, why: "in_use" }, { run: false, reason: "switched_off" }, { run: false, reason: "unchanged" }] as const) {
+      expect(nextNotes(first, "niche_scan", d, NOW)).toEqual({});
+    }
+    // Paused or unreadable say nothing about use: the note stays as it is.
+    expect(nextNotes(first, "niche_scan", { run: false, reason: "paused" }, NOW)).toBeNull();
+    expect(nextNotes(first, "niche_scan", { run: false, reason: "unreadable" }, NOW)).toBeNull();
+    // The switch is never written down: a screen reads it.
+    expect(nextNotes({}, "niche_scan", { run: false, reason: "switched_off" }, NOW)).toBeNull();
+  });
+});
+
+describe("what a screen shows for a gated result", () => {
+  const note = { since: NOW.toISOString() };
+  it("follows the switch as read now, whatever was noted", () => {
+    expect(pauseState(false, null)).toBe("switched_off");
+    expect(pauseState(false, note)).toBe("switched_off");
+    expect(pauseState(true, null)).toBeNull();
+  });
+  it("shows a 'not in use' pause only while the note stands, and never calls an unread switch on or off", () => {
+    expect(pauseState(true, note)).toBe("inactive");
+    expect(pauseState(null, note)).toBe("inactive");
+    expect(pauseState(null, null)).toBeNull();
+  });
+  it("ignores the general switch where the customer's own switch governs the job", () => {
+    expect(pauseState(false, null, false)).toBeNull();
+    expect(pauseState(false, note, false)).toBe("inactive");
   });
 
   it("says why and when in one plain line, without em dashes", () => {
-    const inactive = pauseLine({ reason: "inactive", since: NOW.toISOString(), resultAt: "2026-11-20T09:00:00Z" });
+    const inactive = pauseLine("inactive", { lastUpdated: "Nov 20" });
     expect(inactive).toBe("Automatic updates were paused because this brand hadn't been used lately. They restart with the next update now that you're back. Last updated Nov 20.");
-    expect(pauseLine({ reason: "switched_off", since: NOW.toISOString(), resultAt: null })).toBe("Automatic updates are off for this brand, so this updates only when you ask.");
-    expect(pauseLine(null)).toBeNull();
-    expect(`${inactive}`).not.toMatch(/—/);
+    expect(pauseLine("switched_off", { lastUpdated: "Dec 6" })).toBe("Automatic updates are off for this brand, so this updates only when you ask. Last updated Dec 6.");
+    expect(pauseLine("switched_off")).toBe("Automatic updates are off for this brand, so this updates only when you ask.");
+    expect(pauseLine(null, { lastUpdated: "Dec 6" })).toBeNull();
+    expect(`${inactive}`).not.toMatch(/\u2014/);
   });
 });
