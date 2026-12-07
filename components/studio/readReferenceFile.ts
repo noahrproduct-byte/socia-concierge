@@ -4,7 +4,7 @@
 // never stored (its sound is uploaded for transcription and deleted after).
 import { createClient } from "@/lib/supabase/client";
 import { uploadMedia } from "@/lib/supabase/uploadMedia";
-import { probeClip, ingestClip } from "@/lib/studioClips/ingest";
+import { probeClip, ingestClip, fingerprintFile } from "@/lib/studioClips/ingest";
 import { REF_MAX_SEC, type ReferenceInput } from "@/lib/studioClips/reference";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 
@@ -26,6 +26,8 @@ export async function readReferenceFile(file: File, viewerId: string, onStage: (
     if (probe.durationSec > REF_MAX_SEC) return { ok: false, message: `That video is ${Math.round(probe.durationSec)} seconds. Use one of up to 3 minutes.` };
     const ingest = await ingestClip(file, probe, (stage) => onStage(stage === "frames" ? "Finding its cuts and frames" : "Reading its sound"));
     const frames = await Promise.all(ingest.frames.slice(0, 10).map(async (f) => ({ t: f.t, jpeg: await toBase64(f.blob) })));
+    // What the file is: its words and its breakdown are not paid for again (lib/studioClips/referenceStore.ts).
+    const fingerprint = await fingerprintFile(file).catch(() => null);
     let words: ReferenceInput["words"] = null;
     const notes: string[] = [];
     if (ingest.wav) {
@@ -33,7 +35,7 @@ export async function readReferenceFile(file: File, viewerId: string, onStage: (
       try {
         const path = `${viewerId}/quick/${crypto.randomUUID()}/audio.wav`;
         await uploadMedia(createClient(), STUDIO_BUCKET, path, new File([ingest.wav], "audio.wav", { type: "audio/wav" }));
-        const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "studio" }) });
+        const res = await fetch("/api/studio/transcribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, purpose: "studio", fingerprint }) });
         const j = (await res.json().catch(() => null)) as { transcript?: { words?: ReferenceInput["words"] } | null } | null;
         words = j?.transcript?.words?.length ? j.transcript.words : null;
         if (!j?.transcript) notes.push("SOCIA couldn't transcribe its speech, so it follows the picture and timing only.");
@@ -45,7 +47,7 @@ export async function readReferenceFile(file: File, viewerId: string, onStage: (
     if (!cuts) notes.push("This browser couldn't scan its cuts, so the pace comes from the frames.");
     return {
       ok: true,
-      reference: { name: file.name, durationSec: Math.round(probe.durationSec * 10) / 10, width: probe.width, height: probe.height, cuts, frames, words, audio: ingest.facts.audio ? { hasAudio: ingest.facts.audio.hasAudio, level: ingest.facts.audio.level, audibleRatio: ingest.facts.audio.audibleRatio } : null },
+      reference: { name: file.name, durationSec: Math.round(probe.durationSec * 10) / 10, width: probe.width, height: probe.height, cuts, frames, words, audio: ingest.facts.audio ? { hasAudio: ingest.facts.audio.hasAudio, level: ingest.facts.audio.level, audibleRatio: ingest.facts.audio.audibleRatio } : null, fingerprint },
       note: notes.join(" ") || null,
     };
   } catch (e) {

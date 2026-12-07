@@ -157,6 +157,10 @@ Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing
 Then `editing-knowledge-rollout.sql` (the account list, "Rollout" below), after `editing-knowledge.sql`. Safe to
 re-run; it never touches the list's rows.
 
+`editing-learning.sql` (dismissed proposals, "Learning: from edits and from results" below), after
+`editing-dna.sql`. Safe to re-run. Until it is run, a proposal can be confirmed but dismissing one answers that
+SOCIA couldn't save it.
+
 On a database where `editing-knowledge.sql` was applied before this fix was merged (production is one: it was
 applied by hand before 2026-12-01), also run `editing-knowledge-delete-fix.sql` once. It replaces one function. Before it, a brand or an account with any
 editing preference or reference video could not be deleted: the record of each deleted row named the brand, which
@@ -167,11 +171,17 @@ not need it. Tests: `supabase/tests/editingKnowledgeDelete.test.ts`.
 
 ## Library 2 seed
 
-`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's first 25 techniques, each citing where it
+`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 34 techniques, each citing where it
 comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
 2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
 food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
-Product Reveal example. Nothing in it is new knowledge.
+Product Reveal example. Nothing in it is new knowledge. The 9 added on 2026-12-07 describe the
+house style's genres and the editing styles that belong to one kind of video
+(`lib/studioClips/houseStyle.ts`, `profiles.ts`), each scoped to its format; those files still
+decide the cut. A further 19, the editor's rules with no format to scope them by (most apply to every cut;
+one genre has no format in the schema; two styles are chosen by industry), are written and checked in
+`seed/heldBack.ts` but are not in the seed (the file says why: added, they would change what a cut's
+model reads).
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
 `seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
@@ -183,6 +193,61 @@ version reaches a deprecated technique, its content is updated but its status st
 (the SQL keeps the stored status when it is `deprecated`). Raising an entry's seed version never
 reactivates it; an admin does that through the store. Every overwrite is a new version with the old
 one in the history.
+
+## Professional library: what it covers
+
+Every technique category in `TECHNIQUE_CATEGORIES`, from `techniqueCoverage()`
+(`lib/editingKnowledge/seed/coverage.ts`). Each technique's measurable evaluation lines are checked on a
+finished cut by `checkTechnique` (`lib/editingKnowledge/techniqueChecks.ts`); the others say why a cut
+cannot settle them. A line is met only when what it is about is in the cut and was measured: shots that
+can be measured (at least one, times that are numbers, each longer than 0 s), and as the line needs,
+text lines, the clips given and transcribed, two shots, or a tempo. Anything missing makes the line not
+checkable, with the reason. Only the seven lines in `MET_BY_ABSENCE` can be met by an absence ("at most
+two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 78 evaluation lines,
+23 can be met on a cut, 2 are measured but never judged (a sentence cut into at its start is not
+detected; no source gives a threshold for "shot lengths vary"), and 53 cannot be checked on any cut. Of
+the 37 held-back lines, 29 can be met and 8 cannot be checked.
+
+<!-- technique-coverage:start -->
+<!-- Generated from lib/editingKnowledge/seed/coverage.ts. Do not edit by hand: UPDATE_COVERAGE_DOC=1 npx vitest run lib/editingKnowledge/seed/coverage.test.ts -->
+
+30 categories: 17 covered by 34 seed entries, 4 with sourced entries held back from the seed, 9 with no source yet. 19 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`): No format to scope it by (a rule for every cut, a genre the schema has no format for, or a style chosen by industry): unscoped it would be listed in every cut's knowledge block, scoped to every format it would lend values to every format-named request. Waits for structured reading (workstream D) or the owner's decision.
+
+"No source yet" means no entry has been written from a source in the repository or a recorded decision of the owner's, so there is none and none is invented. It does not mean the editor does nothing there: the sources read so far are the house style, the editing styles, the pacing rules, the cut check and the speech edit; other code (the colour look, motion, music) has not been read for techniques.
+
+| Category | Coverage | Seed entries | Held back |
+| --- | --- | --- | --- |
+| fundamentals | covered (1 entry) | `captions-vs-onscreen-text` |  |
+| media_management | no source yet |  |  |
+| timeline | covered (1 entry) | `change-one-element` |  |
+| cutting | covered (2 entries) | `demo-steps-held`, `sentence-whole-picture-over-voice` | `calm-premium-long-shots`, `cut-on-action`, `energetic-quick-cuts`, `opener-on-the-action`, `short-form-average-cut` |
+| shot_selection | covered (2 entries) | `one-action-shown-whole`, `shot-needs-a-reason` |  |
+| composition | covered (1 entry) | `text-clear-of-captions` |  |
+| typography | covered (3 entries) | `clean-default-text`, `per-line-text-box`, `two-text-moments-at-most` | `short-text-lines`, `text-time-to-read` |
+| captions | covered (3 entries) | `caption-pages-mid-frame`, `caption-style-independent`, `selective-word-emphasis` |  |
+| audio_editing | sourced, held back (1 entry, not in the seed) |  | `speech-pauses-tightened` |
+| music | no source yet |  |  |
+| beat_sync | sourced, held back (1 entry, not in the seed) |  | `cuts-on-the-beat` |
+| sound_design | no source yet |  |  |
+| transitions | covered (1 entry) | `hard-cuts-by-default` | `dissolve-only-without-speech` |
+| animation | no source yet |  |  |
+| cinematography | no source yet |  |  |
+| color_grading | no source yet |  |  |
+| visual_hooks | covered (2 entries) | `hero-shot-first`, `matched-before-after` |  |
+| spoken_hooks | covered (1 entry) | `strongest-line-first` |  |
+| text_hooks | covered (3 entries) | `no-automatic-opening-headline`, `pov-premise-line`, `question-hook` |  |
+| audio_hooks | covered (1 entry) | `sound-of-the-action` |  |
+| storytelling | covered (3 entries) | `process-bookends`, `product-reveal`, `two-act-story` | `end-on-the-payoff`, `ending-room-to-land` |
+| retention | covered (1 entry) | `burst-then-hold` | `fewer-segments-hold-longer`, `no-shot-drags`, `one-hero-hold` |
+| attention | sourced, held back (1 entry, not in the seed) |  | `hook-inside-three-seconds` |
+| emotion | no source yet |  |  |
+| formats | covered (6 entries) | `food-reel-text-led`, `food-reel-two-second-beat`, `one-take-skit`, `product-a-or-b`, `screen-demo-zoom-fade`, `talking-head-one-take` | `sports-montage-build` |
+| social_editing | no source yet |  |  |
+| platform | no source yet |  |  |
+| conversion | covered (1 entry) | `ending-follows-brand` | `ask-in-post-caption` |
+| reference_analysis | covered (2 entries) | `niche-repeated-opening-lines`, `structured-font-matching` |  |
+| quality_control | sourced, held back (1 entry, not in the seed) |  | `clean-cut-no-glitches` |
+<!-- technique-coverage:end -->
 
 ## Capability map
 
@@ -751,6 +816,111 @@ at least `MIN_SAMPLE` (5). Above the usual from 1.3 times, below it under 0.7 (t
 performance line ends with "How a video performed does not show that any editing choice in it caused the
 result."
 
+## Competitive library: where references and patterns come from
+
+Phase 5, items 5a to 5d (2026-12-07). This section is the one explanation; the code comments point here.
+
+### Before the knowledge switch is set for any account
+
+Nothing below is written for an account the editing knowledge switch is off for, which is every account today. Before
+the switch is set for one (`editing_knowledge_accounts`, with `EDITING_KNOWLEDGE=1`), the privacy page must first say
+what is kept about other accounts' Reels; that is the owner's decision, and `app/privacy/page.tsx` is not changed here.
+Today it says "Each new research run replaces the last playbook and patterns", which stays true of the scan with the
+switch off. With the switch on, this is what is kept:
+
+- **What, per competitor Reel** (a `reference_videos` row for the brand whose scan studied it): the public link, the
+  account's handle, the Reel's own code (`source_ref`, "instagram CODE"), when it was published, its published views,
+  likes and comments with the date they were read, its multiple of the account's usual (in a limitation line), the
+  pace ffmpeg measured, and the schema's own enumerated values: a text hook, the kind of ask, whether there were words
+  on screen, each marked "described" (a model's reading). The brand's own niche is the row's `industry`. Never the
+  account's display name, the words on screen, the caption, or any of a model's free-text descriptions: that wording
+  stays only in the playbook, which the next research run replaces.
+- **How long:** until the brand's next niche scan that finishes with the switch on (the weekly refresh starts one for
+  a playbook older than a week). A brand whose scans stop keeps its last scan's references until the brand is
+  deleted. Each scan removes the brand's earlier scan references (source `competitor`) that are not in it, after it
+  has saved its new patterns. If the switch is later turned off for the account, nothing removes what is already
+  there; a scan with the switch off neither writes nor removes.
+- **A copy in the history table.** Every insert and every delete of a `reference_videos` row also writes a full copy
+  of the row to `editing_knowledge_history` (Phase 2's triggers, "Versioning" above). Those copies are not removed with
+  the row and nothing prunes them. Changing that is SQL only the owner runs, and is not part of this work.
+- **YouTube:** no YouTube Short is kept as a reference. YouTube's developer policies have rules on refreshing or
+  deleting other channels' data that nothing in the repo addresses yet; until they are checked, the mapper gives no
+  reference for a Short. (A Short still counts in the scan's patterns, as on main, with no reference id.)
+
+### Sources
+
+Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model.
+`lib/editingKnowledge/references/map.ts` maps each source (pure); `references/save.ts` is the one writer, through
+`store.ts` `saveReference`.
+
+| Source | `source` | What it gives | `availability` |
+|---|---|---|---|
+| Niche scan, a studied Instagram Reel (`WatchedReel`) | `competitor` | Published numbers; pace measured by ffmpeg (when the file was read); hook kind, ask kind and words on screen or not, as a model read them (only when frames inside the video were read) | metadata; thumbnail when a model saw the cover; footage when the pace was measured or frames were read |
+| Trend watch (`reel_watches`, `Watch`) | `discover` | Words on screen or not, and how many people, as a model saw them | footage only (no numbers, no cover) |
+| "Make a video like this" (`ReelSource`) | `user_selected` | Views; nothing seen (the editor reads it in the person's browser) | metadata only, status `pending` |
+
+**Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step. It asks the switch exactly as a cut does
+(`flag.ts` `editingKnowledgeFor`: the server's master setting, then the brand owner on the account list, read at that
+moment; off when anything cannot be read). Off, the scan writes and removes no reference and saves its patterns exactly as it did before: a pattern's sources (the Reels it was counted from and the ones that went against it) are stored with it only for an account the switch is on for. On,
+it saves the studied Reels as the brand's references, saves its patterns naming them, then removes the brand's
+earlier scan references. All of this shares one 15 s deadline (`SCAN_REFERENCES.budgetMs`): every database call is
+raced against what is left of it, so the reference work returns by then whatever the database does, and an answer
+that comes later is ignored, never awaited. The write step is given 70 s (`STEP_MS.write`) for this, a model call and
+its own writes. What the deadline cuts short is done by the next scan. The trend watch and "make a video like this"
+mappers are built and tested but have no caller yet.
+
+**What a reference holds (5b).**
+- Measured, `basis: "measured"`: `pacing.durationSec`, `avgShotSec` (mean over the measured window, at most 30 s),
+  `cutsPerMin`, `openingShotSec` (the first cut), `shotLengthCv`, and one `shot` observation per measured shot. A
+  number that is not usable (not a number, negative, beyond an hour, a first cut after the measured length) drops
+  that value only, never the Reel and its published numbers.
+- A model's reading of frames, marked "described" and said in `limitations`: `hooks.kinds: ["text"]` when the hook's
+  words are words read on screen; `cta.kind` when the ask's words were read on screen (send to = share, tag and comment
+  for = comment, follow, visit, save); a fixed "words on screen" observation. A match needs at least 4 letters or
+  digits and whole words (`map.ts` `wordsOnScreen`), so a hook of emoji or punctuation, or one letter, never counts. A
+  hook or ask from the caption alone is not the video's and is not kept.
+
+**What a reference never holds.** Anything heard (SOCIA gets no audio of other accounts' videos). A visual value
+without footage: a cover-only or caption-only read keeps numbers only, and the database refuses otherwise
+(`reference_videos_metadata_only_check`). A content `format`: a Reel format is not one of the schema's formats, and a
+reference with a format lends its values to cuts in that format (retrieval rule 3), so these references reach a cut
+only as data. A performance class or baseline: these sources keep the multiple but not the account's sample size, so
+`performance` stays `unknown`.
+
+**Brand and isolation.** A reference belongs to the brand whose scan produced it (owner and workspace of the scan's
+job). The job writes with the service role, which the database's workspace guard lets through, so the switch check
+and the writer both check that the workspace is the owner's and save nothing otherwise. A brand with no workspace gets
+none. The same public Reel met by two brands is two rows, one each; one brand's scan never removes another's. Held by
+`supabase/tests/editingKnowledgeReferences.test.ts`.
+
+**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. Which patterns a scan makes is unchanged
+(the playbook's rule: 2 Reels from 2 accounts), because `edit_patterns` are read by live features with no switch. The
+competitive library is stricter: `patternStore.ts` `loadBrandPatterns` (retrieval, behind the knowledge switch) leaves
+out a scan pattern counted from fewer than 3 Reels (`LEND_MIN_REFERENCES`, by `observed.reels`), as too thin to give a
+cut. Every pattern carries:
+- `reference_ids`: the brand's reference ids of the Reels it was counted from, the agreeing ones first, then those
+  that went against it (a Reel with no reference, because the switch is off, it is a Short or its save failed, is
+  counted but has no id);
+- how many agree: `observed.reels`, with `evidence` (top 6) and `observed.medianMultiplier`;
+- `contradictions`: every Reel of the same format that did worse than its account's usual, each with its multiple.
+Relative performance is the multiple on each piece of evidence and contradiction (views or likes against the
+account's own median; `null` without one). `patternStore.ts` reads `reference_ids` onto the pattern for the decision
+step and puts it in no text; a database without the column is read without it. An id has no foreign key: the scan
+removes the last scan's references only after its new patterns are saved, so a saved pattern does not name a removed
+one; if a pattern save fails, the old references stay until a scan saves both. A reader still takes an id with no row
+as a reference that was replaced. Retrieval's pattern line is unchanged except that a pattern with contradictions
+gains its count (" N videos went against it."), as Phase 2 already wrote it. Before `editing-knowledge.sql` has added
+the columns, patterns are saved without them.
+
+**A competitor video's look (5d).** `references/look.ts`. The typography and composition of a public Reel are read
+from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once, by
+whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
+brand. A paid look goes only through the study's guarded path (`lookWithStills`), with the guards fixed in this file:
+`EDITING_DNA_LOOK=1` on the server, today's automatic-job AI ceiling (`lib/jobBudget.ts`), and at most 10 cents a
+video. A caller can only tighten them. One look asks for every look kind still open (typography, composition,
+techniques, colour) in one call, as a study's look does; 5d reads typography and composition. **Real looks are paid
+and deferred:** no job calls it, no server has the setting on, and it has been run only with stand-ins.
+
 ## Conflicts
 
 `lib/editingKnowledge/conflicts.ts`. Every source that carries a style value is a candidate with a rank
@@ -843,6 +1013,7 @@ empty it (`supabase/tests/editingKnowledgeRollout.test.ts`).
 | Disable one account | `delete from public.editing_knowledge_accounts where user_id = '<account id>';` | the next cut |
 | Off for everyone, no redeploy | `delete from public.editing_knowledge_accounts;` | the next cut |
 | Off for everyone, master | remove `EDITING_KNOWLEDGE` (or set it to anything but `1`) in the server's environment and redeploy | after the redeploy, minutes |
+| The creative decision step (roadmap 6b to 6e, `docs/editor/CREATIVE_DECISIONS.md` section 18) | `CREATIVE_DECISION_ENGINE=1` in the server's environment, read at the moment of use (anything else, or unset, is off; set nowhere), and only for an account the editing knowledge is on for: the same master switch and account list as above, through `editingKnowledgeFor` (`lib/editingKnowledge/cut.ts` `decisionStepFor`). Adding or removing an account row turns it on or off for that account's next cut | the setting after a redeploy; an account row on the next cut |
 
 A cut already past the check keeps what it read. The account id is the `auth.users` id (Supabase: Authentication,
 Users, or `select id from auth.users where email = '<email>'`).
@@ -972,6 +1143,78 @@ code before the integration.
   format, platform, objective, prompt). The request is built with the cut's own `cutRequest`, with the
   brand's niche as industry and its niche scan scope, so the page shows what a cut gets; what the
   admin types goes as `brief.prompt`. Read only, service role after the admin check.
+
+## Learning: from edits and from results
+
+Roadmap items 7a to 7c (`lib/editingLearning/*`). This section is the one description of what they do; the files'
+headers point here. Nothing in it changes a preference or a cut without the customer's own confirmation, and
+nothing in it calls a model.
+
+**From edits (7b, `fromEdits.ts`).** What is counted is what `lib/editingDna/feedbackStore.ts` records today: one row
+for each thing a person changed by hand on one making of one cut, from what to what (net rows only). The rule
+(`EDIT_RULE`, held in `fromEdits.test.ts`):
+
+1. Only cuts SOCIA made count (`cut_by` "socia"). A cut is one cut (its id) however many times SOCIA made it again
+   or it was saved, read in its latest state: the rows of the latest making it was changed by hand in.
+2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by hand
+   and that have the thing (a recorded change of it, or the cut as stored now has it: a style set, a highlight colour
+   set, more than one shot; `words.ts HAD_WORDS`). A cut whose stored version cannot be read cannot be checked: where
+   one falls among the cuts that would be counted, nothing is proposed for that thing. A cut nobody changed anything
+   on is not counted: whether it was opened at all is not recorded.
+3. For each thing, the last 10 such cuts, newest first by the person's latest change. Each cut counts once, however
+   many saves changed it: the newest weigh no more than the old.
+4. The same change (the thing set to the same value) is proposed when it was made on at least 3 of those cuts and on
+   at least 3 in 5 of them.
+5. Only a value the shared style schema has a place for is proposed (`editValues.ts styleValueOf`, the translation
+   `existingStyle.ts` uses for the brand's saved video style and no looser). Not translated: the caption size, the
+   highlight colour, captions placed "lower", captions following the video's font, and every thing with no style
+   path (captions shown, the opening shot, the number of shots).
+6. A dismissed proposal is not offered again for the same value (`editing_learning_dismissed`,
+   `supabase/editing-learning.sql`).
+
+The proposal says what was counted. Where the counted cuts are simply the last ones changed by hand: "You changed
+where the captions sit to the top in 4 of the last 5 cuts you changed by hand". Where a newer cut changed by hand
+was passed over for not having the thing: "... in 3 of the last 3 cuts you changed by hand that had a style set".
+The saved preference's name carries the same words ("Where the captions sit: the top (4 of the last 5 cuts you
+changed by hand)"). It also says what SOCIA had set, the style value it would set and what the editor would do with it (`supportLevel.ts findingLevel`).
+It is shown on My editing style under "From your own edits" and answered through `app/api/editing-dna/learned`:
+confirm (saved with `decisions.ts addPreference`: owner and Admins only, a Member refused; staged until the profile
+is confirmed like every answer; refused where it would contradict or repeat a preference of the customer's own,
+naming it; the counts are kept in its name) or "Do not offer this again", which is permanent for that value. A proposal is worked out again from the rows when it is
+answered: the request names it by key and never carries a value.
+
+**Remember this (7c, `remember.ts`, `app/api/editing-dna/learned/remember`).** The editor calls
+`POST /api/editing-dna/learned/remember { kind, buildId, scope: "brand" | "project" }` after it has saved the cut.
+The value is read from the cut as stored, for the brand the gate resolved. For the brand: `addPreference`, the same
+rules. For this project only: a project instruction (kind "temporary", the cut's project) under the brand's decision
+lock, refused where an instruction of the customer's own for that project already says something about the same
+thing; it is not checked against the brand's preferences, because a project instruction outranks them on that
+project's cuts by design. Both carry a `DECISION_SOURCE` source, so no cut reads them before the profile is
+confirmed. The answer's `said` gives the true level (`supportLevel.ts`): a field no rule sets from a preference is
+saved and says it is guidance or kept, never "applied". The button in the editor is not built (another workstream
+owns those files).
+
+**From results (7a, `fromResults.ts`).** A published post's result (`lib/postResults.ts`, settled by
+`learn.ts settled`, unchanged) is joined to the decision record of the cut it came from (`edl.decision`, read with
+`readDecision`). A cut with no record, or one that does not read, is skipped and counted as "no record". Until the
+decision step writes records every cut is one of those, and the section says so where it shows anything. The rule
+is the lessons rule of `learn.ts`, unchanged: at least `MIN_SETTLED` (3) settled posts with a record; for one
+decision (a path and a value the record says was applied) at least `MIN_GROUP` (2) posts with it and 2 without;
+the two medians differ by at least `LESSON_RATIO` (1.25 times); under `SMALL_SAMPLE` (8) it is marked a small
+sample. A value holding a free-text marker (`{ text: true, chars }`) or `{ tooLarge: true }` is a value that is not
+kept and is never compared or shown; nor is a decision given as guidance only. The output is evidence with
+`source: "results"` (`PatternSource`) and, through `asEvidence`, a `statistical_association`. The words say these
+posts did better or worse than usual, with both groups' numbers and sizes, and that this does not show the choice
+caused it. It changes no cut. The free-text lessons the cut model is given today (`learnedText`) are untouched.
+
+**Never automatic.** No proposal, result or remembered change sets a preference or changes a cut by itself. A
+preference is made only by the customer's yes (or their "remember this"), and is then staged like every other
+answer. A result is shown, not applied.
+
+**Not built.** Learning that changes a cut without the customer. Anything shown to work on real posts (roadmap 7d):
+it needs settled posts from cuts that carry a decision record, which cannot exist before the decision step is on
+for an account. The editor's "Remember this" button. Results as a pattern in the pattern library (the evidence is
+ready to cite; nothing writes a "results" pattern yet).
 
 ## Open questions for Noah
 

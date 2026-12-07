@@ -25,6 +25,7 @@ import { readSavedStyle } from "@/lib/videoStyle";
 import { animatedAllowed } from "@/lib/planMixLoad";
 import StrategistSettings from "@/components/StrategistSettings";
 import AnimatedChoice from "@/components/animated/AnimatedChoice";
+import AutomaticAiSwitch from "@/components/settings/AutomaticAiSwitch";
 import IntelligenceCard, { type IntelState } from "@/components/IntelligenceCard";
 import SecurityCard from "@/components/SecurityCard";
 import SettingsNav from "@/components/SettingsNav";
@@ -565,6 +566,7 @@ export default async function SettingsPage({
                 <span className="st2-card-note">What SOCIA has learned from your real content</span>
               </div>
               <IntelligenceCard intel={intel} />
+              <AutomaticAiSwitch canEdit={can(connCtx, "manage_workspace")} />
             </section>
 
             {/* 4 — Competitors & Market */}

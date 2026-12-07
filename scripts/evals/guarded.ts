@@ -80,6 +80,19 @@ export async function plainSender(): Promise<(params: Params) => Promise<unknown
   };
 }
 
+/**
+ * The same sender, streamed: one request sent once and read to its end (a plain SDK client, maxRetries 0, no retry
+ * on a cut-off answer). For requests whose answer limit is too large for a call that isn't streamed (the Content
+ * Plan's 32,000, which the product streams too); the cost evaluation (scripts/evals/cost-efficiency.ts) sends every
+ * request this way. The key comes from ANTHROPIC_API_KEY, read by the SDK; it is never printed.
+ */
+export async function plainStreamSender(): Promise<(params: Params) => Promise<unknown>> {
+  const Anthropic = (await import("@anthropic-ai/sdk")).default;
+  const client = new Anthropic({ maxRetries: 0 });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return async (params) => client.messages.stream(params as any).finalMessage();
+}
+
 /** What is printed before any call: the model, the price and where it comes from, the calls, the estimate, the budget. */
 export function printPlan(o: { model: string; price: Price; warning: string; all: Estimate; pending: Estimate; plan: PlannedJob[] | null; budget: number; spentBefore: number | null; ledger: string | null; priorSpend?: number }): void {
   console.log(`Model the cut uses here: ${o.model} (modelFor("studio_edl"): ANTHROPIC_MODEL_STUDIO_EDL, else ANTHROPIC_MODEL_FAST, else the code's default; the same function the cut calls).`);

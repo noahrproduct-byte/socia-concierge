@@ -112,7 +112,7 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
   return batch.map((r, i) => cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]));
 }
 
-const templateSchema = {
+export const templateSchema = {
   type: "object", additionalProperties: false,
   properties: {
     texts: { type: "array", items: { type: "object", additionalProperties: false, properties: { template: { type: "string" }, reel_ids: { type: "array", items: { type: "string" } } }, required: ["template", "reel_ids"] } },
@@ -121,23 +121,33 @@ const templateSchema = {
   required: ["texts", "hooks"],
 } as const;
 
-const TEMPLATE_SYSTEM = `You turn the on-screen text and opening lines of videos that took off in one niche into reusable templates for a small business in that niche.
+export const TEMPLATE_SYSTEM = `You turn the on-screen text and opening lines of videos that took off in one niche into reusable templates for a small business in that niche.
 Rules:
 - A template keeps the shape of the real lines and puts "___" where the specific thing goes (for example from "send this to someone you'd eat this with" and "send this to the person who owes you a slice": "send this to someone you'd ___ with").
 - Every template cites the ids of the videos whose line has that shape in reel_ids. Only cite a video when its own line really has that shape. A template needs at least two videos from at least two different accounts; leave out anything weaker.
 - texts are built from the on-screen text; hooks from the opening lines. At most six of each. Nothing when nothing repeats.
 - Never add a claim, number or promise the lines don't have. Plain text, lowercase unless the lines use capitals, no em dashes.`;
 
+/**
+ * The template writer's message: the niche and each studied Reel with a line to learn from. null when fewer than two
+ * Reels have one (nothing is sent then). Pure, so the cost evaluation (lib/ai/evals) sends the same message.
+ */
+export function templatesUserMessage(niche: string | null, watched: WatchedReel[]): string | null {
+  const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
+  if (good.length < 2) return null;
+  const list = good.map((w) => `[${w.id}] ${w.handle ? `@${w.handle}` : w.account}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen: ${w.onScreenText ?? "(none)"}\n  opening line: ${w.hook ?? "(none)"}`).join("\n");
+  return `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}`;
+}
+
 /** The text and hook templates the studied Reels support (checked by keepTemplates). */
 export async function writeTemplates(ownerId: string, niche: string | null, watched: WatchedReel[]): Promise<{ texts: TextTemplate[]; hooks: TextTemplate[] }> {
-  const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
-  if (good.length < 2) return { texts: [], hooks: [] };
-  const list = good.map((w) => `[${w.id}] ${w.handle ? `@${w.handle}` : w.account}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen: ${w.onScreenText ?? "(none)"}\n  opening line: ${w.hook ?? "(none)"}`).join("\n");
+  const content = templatesUserMessage(niche, watched);
+  if (!content) return { texts: [], hooks: [] };
   const model = modelFor("niche_scan_templates");
   const res = await anthropic.messages.create({
     model, max_tokens: TASKS.niche_scan_templates.maxTokens, system: TEMPLATE_SYSTEM,
     output_config: { format: { type: "json_schema", schema: templateSchema }, ...effortFor(model, TASKS.niche_scan_templates.effort) },
-    messages: [{ role: "user", content: `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}` }],
+    messages: [{ role: "user", content }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
   recordAiUsage(ownerId, "niche_scan", res, { task: "niche_scan_templates" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";

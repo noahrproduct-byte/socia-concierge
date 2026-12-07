@@ -347,6 +347,41 @@ describe("the evaluation run", () => {
   });
 });
 
+describe("runs across models and with calls held back (the cost evaluation, scripts/evals/cost-efficiency.ts)", () => {
+  const opusJob: EvalJob = { key: "o", caseId: "o", group: "pair", label: "o", params: { ...params("opus"), model: "claude-opus-5-5" } };
+  const sonnetJob: EvalJob = { key: "s", caseId: "s", group: "pair", label: "s", params: params("sonnet") };
+  const opusWorst = worstCaseUsd(sizeOf(opusJob.params), priceOf("claude-opus-5-5"));
+  const sonnetWorst = worstCaseUsd(sizeOf(sonnetJob.params), price);
+
+  it("priceFor prices each call's worst case on its own model; without it every call is priced on the run's price", async () => {
+    const budget = opusWorst + sonnetWorst + 1e-6;
+    const withPrices = await runJobs(base(folder(), standIn().send, { jobs: [opusJob, sonnetJob], budgetUsd: budget, price: priceOf("claude-opus-5-5"), priceFor: priceOf }));
+    expect(withPrices.sent).toHaveLength(2);
+    const opusOnly = await runJobs(base(folder(), standIn().send, { jobs: [opusJob, sonnetJob], budgetUsd: budget, price: priceOf("claude-opus-5-5") }));
+    expect(opusOnly.sent).toHaveLength(0);
+    expect(opusOnly.stopped).toMatch(/Stopped before pair/);
+  });
+
+  it("reserveUsd holds back money for calls made later from a group's answers: a group that fits alone but not with them is not started", async () => {
+    const f = folder();
+    const c = standIn();
+    const r = await runJobs(base(f, c.send, { jobs: [sonnetJob], budgetUsd: sonnetWorst + 0.01, reserveUsd: () => 0.02 }));
+    expect(c.sent).toHaveLength(0);
+    expect(r.stopped).toMatch(/held for the calls made from their answers/);
+    const ok = await runJobs(base(folder(), standIn().send, { jobs: [sonnetJob], budgetUsd: sonnetWorst + 0.03, reserveUsd: () => 0.02 }));
+    expect(ok.sent).toHaveLength(1);
+  });
+
+  it("read lets a run whose answers are plain text record them as answered", async () => {
+    const plain = { ...answered("Thanks, see you Sunday."), stop_reason: "end_turn" };
+    const r = await runJobs(base(folder(), standIn(() => plain).send, { jobs: [sonnetJob], read: (res) => ({ status: "answered", data: (res as { content: { text: string }[] }).content[0].text, error: null }) }));
+    expect(r.sent[0].status).toBe("answered");
+    expect(r.sent[0].data).toBe("Thanks, see you Sunday.");
+    const json = await runJobs(base(folder(), standIn(() => plain).send, { jobs: [sonnetJob] }));
+    expect(json.sent[0].status).toBe("unreadable");
+  });
+});
+
 describe("spend outside the runners (--prior-spend)", () => {
   const priorLines = (f: ReturnType<typeof folder>) => readJsonl<LedgerLine>(f.ledgerPath).entries.filter((e) => e.callId === PRIOR_SPEND_CALL_ID);
 

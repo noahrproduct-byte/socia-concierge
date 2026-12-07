@@ -17,6 +17,8 @@ import type { Principal } from "../oauth/server";
 import { listAccessibleWorkspaces, type Workspace } from "../workspaces";
 import { canUseFeature, consumeUsage, getEntitlements, getLimit, type Entitlements } from "../entitlements";
 import { rateHit } from "../oauth/runtime";
+import { scheduleBackground } from "../background";
+import { noteBrandOpened } from "../backgroundAi/load";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -75,7 +77,11 @@ export async function apiContext(svc: Supa, p: Principal, workspaceId?: string |
     throw new ApiFailure("invalid_input", `Several Brand Workspaces are shared (${ws.map((x) => `"${x.name}"`).join(", ")}). Pass workspace_id; list_workspaces shows the ids.`);
   }
   const isOwner = w.ownerId === p.userId;
-  return { viewerId: p.userId, ownerId: w.ownerId, workspace: w, role: isOwner ? "owner" : w.role === "admin" ? "admin" : "member", client: svc, isOwner };
+  const ctx: Ctx = { viewerId: p.userId, ownerId: w.ownerId, workspace: w, role: isOwner ? "owner" : w.role === "admin" ? "admin" : "member", client: svc, isOwner };
+  // A person working on this brand through their assistant is using it: SOCIA's scheduled AI keeps running for it
+  // (lib/backgroundAi). At most once a day, after the response when there is one.
+  if (!scheduleBackground("brand opened", () => noteBrandOpened(ctx))) void noteBrandOpened(ctx).catch(() => undefined);
+  return ctx;
 }
 
 export type Guarded = { ent: Entitlements; usage: { used: number | null; limit: number } };

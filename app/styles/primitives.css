@@ -1233,6 +1233,13 @@
   font-size: var(--fs-meta);
   line-height: var(--lh-meta);
 }
+/* The weekly refresh is paused for this brand (lib/backgroundAi): the line, then Refresh now. */
+.s-niche-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
 .s-niche-steps {
   display: flex;
   flex-direction: column;

@@ -9,11 +9,13 @@ import { perUserLimit } from "@/lib/rateLimit";
 import { recordTranscription } from "@/lib/aiUsage";
 import { MAX_TRANSCRIBE_SECONDS, isExpectedWav, wavSeconds } from "@/lib/transcribe/limits";
 import { withCredits } from "@/lib/credits/usage";
+import { heldTranscript } from "@/lib/studioClips/transcriptReuse";
+import { noteReused } from "@/lib/analysisCache";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-// POST { path, purpose? } — transcribe the audio of a video being analysed in
+// POST { path, purpose?, fingerprint? } — transcribe the audio of a video being analysed in
 // Quick Analyze (purpose "studio") or captioned in Create post ("caption").
 // The browser uploads a 16 kHz mono WAV of the sound to the private
 // studio-sources bucket under <uid>/quick/; this hands a short-lived signed
@@ -27,7 +29,7 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as { path?: unknown; purpose?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { path?: unknown; purpose?: unknown; fingerprint?: unknown } | null;
   const path = typeof body?.path === "string" ? body.path : "";
   if (!path.startsWith(`${user.id}/quick/`) || path.includes("..")) return NextResponse.json({ error: "That audio file is not yours." }, { status: 403 });
   const purpose = body?.purpose === "caption" ? "caption" : "studio";
@@ -64,6 +66,14 @@ export async function POST(req: Request) {
       .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()).subarray(0, 256) : null))
       .catch(() => null);
     if (!head || !isExpectedWav(head)) return NextResponse.json({ transcript: null, reason: "failed" });
+    // Every check above still applies. Past them, a file the owner's footage already holds (same content fingerprint,
+    // lib/studioClips/ingest.ts fingerprintFile) has its words already: they are given back and nothing is sent or
+    // paid for (lib/studioClips/transcriptReuse.ts). Only the owner's own footage is read.
+    const held = await heldTranscript(ctx.client, ctx.ownerId, body?.fingerprint);
+    if (held) {
+      noteReused(ctx.ownerId, "transcribe", { purpose, seconds: Math.round(seconds) });
+      return NextResponse.json({ transcript: held });
+    }
     if (seconds != null) recordTranscription(ctx.ownerId, purpose, seconds);
     const transcript = await transcribeUrl(provider, url, Date.now() + 75_000, { ownerId: ctx.ownerId, costSeconds: seconds });
     return NextResponse.json(transcript ? { transcript } : { transcript: null, reason: "timeout" });

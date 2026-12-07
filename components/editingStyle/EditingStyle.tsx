@@ -17,6 +17,9 @@ import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, r
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
 import { Preview, PreviewsProvider } from "./Previews";
+import FromYourEdits from "@/components/editingLearning/FromYourEdits";
+import { ColdStart } from "./ColdStart";
+import { COLD_START, coldStart, startSavedWords, startingStyles, type StartingStyle } from "@/lib/editingDna/coldStart";
 import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
@@ -611,11 +614,13 @@ function VideoRow({ v, kinds, busy, notice, onMark }: { v: VideoView; kinds: str
 }
 
 /** `rules`: the rule behind each confidence word (lib/editingDna/patterns.ts PATTERN_CONFIDENCE), handed in by the page. */
-export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string; /** What a range can be set for by hand (lib/editingDna/ownRange.ts rangeThings), handed in by the page. */ things: RangeThing[] }) {
-  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} things={props.things} /></Zone.Provider>;
+export default function EditingStyle(props: { initial: ProfileView; rules: Rules; timeZone: string; /** What a range can be set for by hand (lib/editingDna/ownRange.ts rangeThings), handed in by the page. */ things: RangeThing[];
+  /** The ready-made styles a brand with no videos of its own can start from, each save with its level (lib/editingDna/coldStartLevels.ts), handed in by the page. Without it the styles are shown without their levels. */
+  starting?: StartingStyle[] }) {
+  return <Zone.Provider value={props.timeZone}><Screen initial={props.initial} rules={props.rules} things={props.things} starting={props.starting} /></Zone.Provider>;
 }
 
-function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules; things: RangeThing[] }) {
+function Screen({ initial, rules, things, starting }: { initial: ProfileView; rules: Rules; things: RangeThing[]; starting?: StartingStyle[] }) {
   const day = useDay();
   const [view, setView] = useState<ProfileView>(initial);
   // Set while a study is under way and its progress could not be read: what is shown is then not the latest.
@@ -711,6 +716,29 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   // A video's name as the videos table says it (VideoRow), for the shot rows.
   const nameOf = (id: string) => { const v = videos.get(id); return v?.label || (v?.publishedAt ? `Video from ${day(v.publishedAt)}` : "Untitled video"); };
 
+  /**
+   * A ready-made style saved as the customer's own preferences (lib/editingDna/coldStart.ts): one "add" a preference,
+   * in order, each to the preferences route as it is. One that is refused does not stop the others; what is said at
+   * the end counts only the saves that were answered as made, gives each refusal its own sentence, and is said once
+   * the stored profile is loaded again, so the page shows what is stored.
+   */
+  const startFrom = async (style: StartingStyle) => {
+    setBusy("cold-start"); setNotice(null);
+    let saved = 0;
+    const refused: { choice: string; error: string }[] = [];
+    for (const p of style.saves) {
+      const r = await call("/api/editing-dna/preferences", "POST", { add: p.add });
+      if (r.ok) saved += 1;
+      else refused.push({ choice: p.choice, error: r.error });
+    }
+    const loaded = await reload("cold-start");
+    // What was saved and what was refused is said whether or not the page could be loaded again: the saves were made
+    // (or refused) by then. Everything saved is the "ok" tone; anything refused is not.
+    const words = startSavedWords(style, saved, refused, Boolean((loaded ?? view).confirmedAt));
+    say(saved === style.saves.length ? "ok" : "error", loaded ? words : `${words} ${COLD_START.notReloaded}`, "cold-start");
+    setBusy(null);
+  };
+
   return (
     <PreviewsProvider previews={view.previews} nameOf={nameOf}>
     <div className="es">
@@ -753,6 +781,12 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
             </>
           )}
         </Card>
+      )}
+
+      {/* Only for a brand whose last study found no videos of its own (lib/editingDna/coldStart.ts); nothing else on the page changes. */}
+      {coldStart(view) && (
+        <ColdStart styles={starting ?? startingStyles()} references={view.videos.filter((v) => v.whose === "reference")} nameOf={nameOf} confirmed={confirmed} busy={busy}
+          onStart={(style) => void startFrom(style)} notice={<Note notice={notice} at="cold-start" />} />
       )}
 
       <Tabs defaultValue="found">
@@ -832,6 +866,9 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               )}
             </section>
           )}
+          {/* What SOCIA learned from the person's own edits and from how the brand's posts did (lib/editingLearning): drawn
+              only where there is something to show. */}
+          <FromYourEdits onSaved={() => reload("preferences")} />
           {view.patterns.kinds.length > 0 && (
             <section className="es-section">
               <h2 className="es-h2">By kind of video</h2>

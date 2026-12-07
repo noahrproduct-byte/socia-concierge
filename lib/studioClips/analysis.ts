@@ -18,6 +18,7 @@ import { BREAKDOWN_SCHEMA, shotStats, timedSpeech, type ReferenceInput } from ".
 import { CARD_DETAIL, editFrames } from "./teach";
 import { EDIT_STYLES, type EditStyleId } from "./profiles";
 import { HOUSE_STYLE, HOUSE_GENRES } from "./houseStyle";
+import { DECISION_ANSWER_RULES, DECISION_ANSWER_SCHEMA } from "@/lib/creativeDecision/answer";
 
 export type AccountContext = {
   niche: string | null; location: string | null; goals: string | null; brand: BrandDetail | null;
@@ -120,15 +121,8 @@ type Content = ({ type: "text"; text: string } | { type: "image"; source: { type
 
 // ------------------------------------------------------ reference video ----
 
-/**
- * A reference video broken down from what the browser measured: its frames,
- * its cut times and its speech with times. Structure and style only; the
- * breakdown describes what is seen and heard, it never guesses results.
- */
-export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
-  const stats = shotStats(ref);
-  const speech = timedSpeech(ref.words);
-  const system = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
+/** The breakdown's instructions. Kept whole here: a change to them is a new version of a kept breakdown (lib/studioClips/referenceStore.ts). */
+export const REFERENCE_SYSTEM = `You break down a short-form vertical video (a Reel, TikTok or Short) so an editor can recreate its structure, pacing and on-screen text style with different footage. Describe only what the frames, cut times and speech show; when something can't be seen in the frames given, say "not visible" rather than guess. Never comment on how well it performed.
 - summary: one sentence on what the video is and how it's built.
 - hook: what happens in the first 2 seconds and why it holds attention.
 - pace: how often it cuts and how that changes (use the measured cut times).
@@ -139,19 +133,34 @@ export async function breakDownReference(ref: ReferenceInput, acct: AccountConte
 - transitions: how the shots join, from the frames around the measured cuts: hard cuts, dissolves, a white flash, a warm light-leak wash, slides ("hard cuts; one warm light leak at 12 s").
 - textPattern: "per_shot" when each shot carries its own line, "chapter" when one line stays up across several shots and changes with the section (a title for each part), "none" when there is no text.
 - layout: "grid" when the frame is split into several tiles that each show their own moving clip at the same time (a 2x2, 3x3 or similar wall of clips), with cols and rows counted from the frames and sec the seconds of the video the grid is on screen; otherwise "single" with cols 1, rows 1 and sec 0. A picture-in-picture or a single split screen of the same person is "single".`;
+
+/**
+ * A reference video broken down from what the browser measured: its frames,
+ * its cut times and its speech with times. Structure and style only; the
+ * breakdown describes what is seen and heard, it never guesses results.
+ */
+export async function breakDownReference(ref: ReferenceInput, acct: AccountContext): Promise<{ raw: unknown; model: string }> {
+  const system = REFERENCE_SYSTEM;
   const content: Content = [
-    { type: "text", text: `${accountText(acct)}
+    { type: "text", text: referenceText(ref, acct) },
+    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
+  ];
+  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
+  return { raw: data, model };
+}
+
+/** The breakdown's message before its frames: everything the model is told about the reference and the account. */
+export function referenceText(ref: ReferenceInput, acct: AccountContext): string {
+  const stats = shotStats(ref);
+  const speech = timedSpeech(ref.words);
+  return `${accountText(acct)}
 
 The reference: ${ref.durationSec}s, ${ref.width ?? "?"}×${ref.height ?? "?"}.
 Cuts measured at: ${ref.cuts ? (ref.cuts.length ? ref.cuts.map((c) => `${c}s`).join(", ") : "none found") : "not measured"}${stats.shots ? ` (${stats.shots} shots, median ${stats.medianShotSec}s)` : ""}.
 Sound: ${ref.audio ? `${ref.audio.hasAudio ? `level ${ref.audio.level}` : "no sound"}` : "not measured"}.
 ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 
-The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.` },
-    ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
-  ];
-  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
-  return { raw: data, model };
+The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.`;
 }
 
 /**
@@ -345,7 +354,13 @@ export const BRIEF_CUT_RULES = `How to cut from this brief:
 - Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others. The person's own words (under "The person's own words:") decide each property they mention; for each one they say nothing about, SOCIA's defaults apply.
 - A reference whose text pattern is "chapter" (one small line that stays up through a part of the video) gets chapter lines, not per-shot lines: one per part, on from the part's first frame to its last, in the middle of the frame, short; the part change is a "leak" join when the reference washes to light there.`;
 
-export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId): Promise<{ raw: RawEdl; model: string }> {
+/**
+ * `decisionStep` (CREATIVE_DECISION_ENGINE=1, a cut from a brief only; lib/creativeDecision/decide.ts): the answer may
+ * also carry the reading of the person's own words the decision step needs (lib/creativeDecision/answer.ts), in the same
+ * call. Absent or false, the schema and the text are byte for byte what they were.
+ */
+export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct: AccountContext, variant?: EdlVariant, brief?: string | null, retry?: string | null, style?: EditStyleId, opts: { decisionStep?: boolean } = {}): Promise<{ raw: RawEdl; model: string }> {
+  const decide = Boolean(opts.decisionStep && brief);
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
     ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}`
@@ -384,7 +399,7 @@ The house style above sets the genre, length, pace and text density; the format 
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.\n\n` : ""}${brief ? `${BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 
@@ -401,6 +416,7 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, EDL_SCHEMA, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl" });
+  const schema = decide ? { ...EDL_SCHEMA, properties: { ...EDL_SCHEMA.properties, decision: DECISION_ANSWER_SCHEMA } } : EDL_SCHEMA;
+  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl" });
   return { raw: data, model };
 }
