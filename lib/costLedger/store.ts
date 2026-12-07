@@ -96,29 +96,40 @@ const first = <T>(data: unknown): T | null => (Array.isArray(data) ? ((data[0] a
 type Called<T> = { row: T | null } | { failure: Failure; code?: string };
 
 /** One rpc. `quietCode`: an error code the caller handles itself, so it isn't logged here. */
-async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string): Promise<Called<T>> {
+/** The longest a guard reservation waits for the database before it is treated as a failure ("error"). */
+export const RESERVE_TIMEOUT_MS = 3000;
+
+async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string, timeoutMs?: number): Promise<Called<T>> {
   const now = Date.now();
   if (now < missingUntil) return { failure: "not_installed" };
   const client = svc ?? createServiceClient();
   if (!client) return { failure: "no_service" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data, error } = await client.rpc(fn, args);
+    const sent = client.rpc(fn, args) as Promise<{ data: unknown; error: Err }>;
+    const { data, error } = timeoutMs
+      ? await Promise.race([sent, new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`${fn} took longer than ${timeoutMs} ms`), { code: "timeout" })), timeoutMs); })])
+      : await sent;
     if (error) return { failure: failed(error, now, Boolean(quietCode) && error.code === quietCode), code: error.code };
     if (missingUntil) missingUntil = 0;
     return { row: first<T>(data) };
   } catch (e) {
     return { failure: failed(e, now) };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
 export type Recorded = { id: string; created: boolean } | null;
 
 /** Record a finished provider call (settled). A repeat with the same key adds nothing. Null when it couldn't be recorded. */
-export async function recordCost(e: CostEntry, svc: Svc | null = null): Promise<Recorded> {
+export async function recordCost(e: CostEntry, svc: Svc | null = null, opts: { reservationKey?: string | null } = {}): Promise<Recorded> {
   try {
     const { micros, ...row } = costRow(e);
     type Out = { entry_id: string | null; created: boolean; refused: string | null };
-    let r = await call<Out>("socia_cost_record", { ...row, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
+    // The guard's reservation for this same call (lib/costLedger/guard.ts): settled instead of a second row.
+    const settles = opts.reservationKey ? { p_reservation_key: opts.reservationKey } : {};
+    let r = await call<Out>("socia_cost_record", { ...row, ...settles, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
     // The owner was deleted meanwhile: keep the cost, with nothing that points at the deleted account.
     if (!("row" in r) && r.code === OWNER_GONE && row.p_user) {
       if (row.p_ref_kind && JOB_REFS.has(row.p_ref_kind)) return null;
@@ -141,11 +152,11 @@ export async function recordCost(e: CostEntry, svc: Svc | null = null): Promise<
  * (next/server after), fire and forget outside one (jobs, tests). The same
  * pattern lib/aiUsage.ts uses. Never throws.
  */
-export function recordCostLater(e: CostEntry, svc: Svc | null = null): void {
+export function recordCostLater(e: CostEntry, svc: Svc | null = null, opts: { reservationKey?: string | null } = {}): void {
   try {
-    after(() => recordCost(e, svc));
+    after(() => recordCost(e, svc, opts));
   } catch {
-    void recordCost(e, svc);
+    void recordCost(e, svc, opts);
   }
 }
 
@@ -232,5 +243,103 @@ export async function pendingReservations(opts: { olderThan?: Date; limit?: numb
   } catch (e) {
     failed(e, now);
     return [];
+  }
+}
+
+// ---- The guard's reservations (lib/costLedger/guard.ts) -------------------------------------------
+
+/** One ceiling a guard reservation is checked against (supabase/cost-ledger.sql socia_cost_guard_reserve). */
+export type CostLimit = { scope: "account" | "account_source" | "system" | "system_source"; period: "month" | "day"; micros: number; soft?: boolean };
+
+export type GuardReserved =
+  /** Written (created) or found by its key (created = false: a repeat; status is that row's, maybe settled or released). */
+  | { ok: true; id: string; created: boolean; status: CostStatus; wouldRefuse: string | null; periodMicros: number | null; ceilingMicros: number | null }
+  /** Enforce refused: nothing written. */
+  | { ok: false; refused: string; periodMicros: number | null; ceilingMicros: number | null }
+  /** Not written, nothing checked: the ledger isn't installed, there is no service key, or the call failed. */
+  | { ok: null; failure: Failure };
+
+/**
+ * Reserve through socia_cost_guard_reserve. `e.key` must already be in the reservations' key space
+ * ('reserve:...'). Waits at most RESERVE_TIMEOUT_MS. Never throws.
+ */
+export async function guardReserve(
+  e: CostEntry,
+  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null },
+  svc: Svc | null = null,
+): Promise<GuardReserved> {
+  try {
+    const { micros, ...row } = costRow(e);
+    const limits = o.limits
+      .filter((l) => Number.isFinite(l.micros) && l.micros >= 0)
+      .map((l) => ({ scope: l.scope, period: l.period, micros: Math.round(l.micros), ...(l.soft ? { soft: true } : {}) }));
+    type Out = { entry_id: string | null; entry_status: CostStatus | null; created: boolean; refused: string | null; would_refuse: string | null; period_micros: number | string | null; ceiling_micros: number | string | null };
+    const r = await call<Out>("socia_cost_guard_reserve", {
+      ...row, p_reserve_micros: micros ?? 0, p_limits: limits, p_mode: o.mode,
+      p_ttl_seconds: Math.max(1, Math.round(o.ttlSeconds)), p_flag: o.flag ?? null,
+    }, svc, undefined, RESERVE_TIMEOUT_MS);
+    if (!("row" in r)) return { ok: null, failure: r.failure };
+    const x = r.row;
+    if (!x) return { ok: null, failure: "error" };
+    const num = (v: number | string | null) => (v == null ? null : Number(v));
+    if (x.refused) return { ok: false, refused: x.refused, periodMicros: num(x.period_micros), ceilingMicros: num(x.ceiling_micros) };
+    if (!x.entry_id || !x.entry_status) return { ok: null, failure: "error" };
+    return { ok: true, id: x.entry_id, created: Boolean(x.created), status: x.entry_status, wouldRefuse: x.would_refuse ?? null, periodMicros: num(x.period_micros), ceilingMicros: num(x.ceiling_micros) };
+  } catch (err) {
+    failed(err, Date.now());
+    return { ok: null, failure: "error" };
+  }
+}
+
+/**
+ * Name the owner and feature of a reservation made before they were known (a Claude call reserved by the
+ * shared client). True when the row changed. Never throws; an owner deleted meanwhile is skipped quietly.
+ */
+export async function attributeCost(
+  id: string | null | undefined, ownerId: string | null | undefined, feature: string | null, units?: CostUnits,
+  workspaceId: string | null = null, svc: Svc | null = null,
+): Promise<boolean> {
+  if (!id) return false;
+  try {
+    const { p_user, p_workspace, p_feature } = costRow({ ownerId, workspaceId, provider: "other", feature: feature ?? "", source: "user", micros: 0 });
+    if (!p_user) return false;
+    const r = await call<{ entry_id: string; changed: boolean }>("socia_cost_attribute", {
+      p_id: id, p_user, p_workspace, p_feature: feature ? p_feature : null, p_units: units ? cleanUnits(units) : null,
+    }, svc, OWNER_GONE);
+    return "row" in r && Boolean(r.row?.changed);
+  } catch (err) {
+    failed(err, Date.now());
+    return false;
+  }
+}
+
+export type Adjusted = { id: string | null; created: boolean; deltaMicros: number | null; refused: string | null } | null;
+
+/** Correct a settled row with a new row holding the difference (never an edit). `key` starts with 'adjust:'. Null when it couldn't be written. */
+export async function adjustCost(id: string, actualMicros: number, key: string, units?: CostUnits, svc: Svc | null = null): Promise<Adjusted> {
+  if (!id || !key.startsWith("adjust:") || !Number.isFinite(actualMicros) || actualMicros < 0) return null;
+  try {
+    const r = await call<{ entry_id: string | null; created: boolean; delta_micros: number | string | null; refused: string | null }>("socia_cost_adjust", {
+      p_id: id, p_actual_micros: Math.round(actualMicros), p_units: units ? cleanUnits(units) : null, p_key: key.slice(0, 200),
+    }, svc);
+    if (!("row" in r) || !r.row) return null;
+    return { id: r.row.entry_id, created: Boolean(r.row.created), deltaMicros: r.row.delta_micros == null ? null : Number(r.row.delta_micros), refused: r.row.refused };
+  } catch (err) {
+    failed(err, Date.now());
+    return null;
+  }
+}
+
+/** Overdue reservations to uncertain, old unreadable uncertain rows settled as unknown (socia_cost_sweep). Null when it couldn't run. */
+export async function sweepLedger(opts: { limit?: number; unknownAfterSeconds?: number } = {}, svc: Svc | null = null): Promise<{ toUncertain: number; settledUnknown: number } | null> {
+  try {
+    const r = await call<{ to_uncertain: number; settled_unknown: number }>("socia_cost_sweep", {
+      p_limit: Math.min(5000, Math.max(1, opts.limit ?? 500)), p_unknown_after_seconds: Math.max(60, opts.unknownAfterSeconds ?? 172_800),
+    }, svc);
+    if (!("row" in r) || !r.row) return null;
+    return { toUncertain: Number(r.row.to_uncertain ?? 0), settledUnknown: Number(r.row.settled_unknown ?? 0) };
+  } catch (err) {
+    failed(err, Date.now());
+    return null;
   }
 }

@@ -9,7 +9,7 @@ vi.mock("next/server", () => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => h.service }));
 
-import { LOG_EVERY_MS, MISSING_RETRY_MS, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, reserveCost, resetLedgerState, settleCost } from "./store";
+import { LOG_EVERY_MS, MISSING_RETRY_MS, RESERVE_TIMEOUT_MS, adjustCost, attributeCost, guardReserve, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, reserveCost, resetLedgerState, settleCost, sweepLedger } from "./store";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const entry = { ownerId: OWNER, provider: "vizard" as const, feature: "clipper", source: "user" as const, micros: 600_000, units: { clip_minutes: 12 }, key: "vizard:1" };
@@ -221,5 +221,47 @@ describe("cost ledger store", () => {
     expect(seen).toEqual(["in:reserved,uncertain", "lt:2026-12-06T00:00:00.000Z", "limit:500"]);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await pendingReservations({}, { from: () => { throw new Error("x"); } })).toEqual([]);
+  });
+});
+
+describe("the guard's store calls", () => {
+  it("reserves with limits, mode and expiry, and reads a would-be refusal, a refusal and a repeat", async () => {
+    const svc = fake({ data: [{ entry_id: "g1", entry_status: "reserved", created: true, refused: null, would_refuse: "account_ceiling", period_micros: "900", ceiling_micros: "1000" }] });
+    const r = await guardReserve({ ...entry, key: "reserve:vizard:1" }, { limits: [{ scope: "account", period: "month", micros: 1000.4 }, { scope: "system", period: "day", micros: NaN }], mode: "shadow", ttlSeconds: 60 }, svc);
+    expect(r).toEqual({ ok: true, id: "g1", created: true, status: "reserved", wouldRefuse: "account_ceiling", periodMicros: 900, ceilingMicros: 1000 });
+    expect(svc.calls[0]).toEqual({ fn: "socia_cost_guard_reserve", args: expect.objectContaining({ p_reserve_micros: 600_000, p_mode: "shadow", p_ttl_seconds: 60, p_key: "reserve:vizard:1", p_limits: [{ scope: "account", period: "month", micros: 1000 }] }) });
+    svc.answer.data = [{ entry_id: null, entry_status: null, created: false, refused: "system_ceiling", would_refuse: "system_ceiling", period_micros: 5, ceiling_micros: 6 }];
+    expect(await guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, svc)).toEqual({ ok: false, refused: "system_ceiling", periodMicros: 5, ceilingMicros: 6 });
+    svc.answer.data = [{ entry_id: "g0", entry_status: "settled", created: false, refused: null, would_refuse: null, period_micros: null, ceiling_micros: null }];
+    expect(await guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, svc)).toMatchObject({ ok: true, created: false, status: "settled" });
+  });
+
+  it("says which failure it was, and gives up on a database that doesn't answer in time", async () => {
+    expect(await guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, fake({ error: MISSING }))).toEqual({ ok: null, failure: "not_installed" });
+    resetLedgerState();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, fake({ throws: true }))).toEqual({ ok: null, failure: "error" });
+    vi.useFakeTimers();
+    const hung = { rpc: () => new Promise(() => {}) };
+    const p = guardReserve(entry, { limits: [], mode: "enforce", ttlSeconds: 60 }, hung);
+    await vi.advanceTimersByTimeAsync(RESERVE_TIMEOUT_MS + 1);
+    expect(await p).toEqual({ ok: null, failure: "error" });
+  });
+
+  it("names an owner, adjusts, sweeps, and settles a named reservation through the recorder", async () => {
+    const svc = fake({ data: [{ entry_id: "a1", changed: true }] });
+    expect(await attributeCost("a1", OWNER, "caption", { task: "caption" }, null, svc)).toBe(true);
+    expect(svc.calls[0]).toEqual({ fn: "socia_cost_attribute", args: { p_id: "a1", p_user: OWNER, p_workspace: null, p_feature: "caption", p_units: { task: "caption" } } });
+    expect(await attributeCost("a1", "not-a-uuid", "caption", undefined, null, svc)).toBe(false);
+    const adj = fake({ data: [{ entry_id: "j1", created: true, delta_micros: "-250", refused: null }] });
+    expect(await adjustCost("s1", 700, "adjust:vizard:1", undefined, adj)).toEqual({ id: "j1", created: true, deltaMicros: -250, refused: null });
+    expect(await adjustCost("s1", 700, "bill:1", undefined, adj)).toBeNull();
+    const sw = fake({ data: [{ to_uncertain: 3, settled_unknown: 1 }] });
+    expect(await sweepLedger({}, sw)).toEqual({ toUncertain: 3, settledUnknown: 1 });
+    const rec = fake({ data: [{ entry_id: "r1", entry_status: "settled", created: false, refused: null }] });
+    await recordCost(entry, rec, { reservationKey: "reserve:generation_job:j" });
+    expect(rec.calls[0].args.p_reservation_key).toBe("reserve:generation_job:j");
+    await recordCost(entry, rec);
+    expect(rec.calls[1].args).not.toHaveProperty("p_reservation_key");
   });
 });
