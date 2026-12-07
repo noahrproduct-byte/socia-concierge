@@ -2,11 +2,19 @@
 // role. Every function here is best effort: it never throws into the request
 // or job it describes.
 //
-// Before cost-ledger.sql has run: the first call that finds the table or a
-// function missing says so once, and for the next 10 minutes every call skips
-// the database entirely (no round trip). After that one call checks again, so
-// the ledger starts working within 10 minutes of the SQL being run, with no
-// redeploy.
+// Before cost-ledger.sql has run: a call that finds the table or a function
+// missing (decided by the error CODE only: 42P01, 42883, PGRST202, PGRST205)
+// makes every call for the next 10 minutes skip the database entirely (no
+// round trip). After that one call checks again, so the ledger starts working
+// within 10 minutes of the SQL being run, with no redeploy. Any other error
+// (a constraint, a lost connection) is not cached: the next call tries again.
+//
+// Failures are logged at most once every 10 minutes per error code, so a
+// lasting problem keeps showing up in the logs without flooding them.
+//
+// An owner deleted while their call was in flight (a 23503 on user_id) doesn't
+// lose the row: it is recorded again with no owner and units.owner_gone set to
+// the original id.
 //
 // Reservations (reserveCost, settleCost, releaseCost, markUncertain) are the
 // primitives a later slice will put in front of expensive jobs; nothing calls
@@ -31,40 +39,56 @@ type Svc = any;
 /** How long to skip the database after finding the ledger not installed. */
 export const MISSING_RETRY_MS = 10 * 60_000;
 
-let missingUntil = 0;
-let warnedMissing = false;
-let warnedError = false;
+/** How often the same kind of failure may be logged again. */
+export const LOG_EVERY_MS = 10 * 60_000;
 
-/** The table or a function isn't there yet (cost-ledger.sql not run). */
-export const ledgerMissing = (e: Err) => Boolean(e && (e.code === "42P01" || e.code === "42883" || e.code === "PGRST205" || e.code === "PGRST202" || /cost_ledger|socia_cost_|does not exist|Could not find/i.test(e.message ?? "")));
+let missingUntil = 0;
+const lastLogged = new Map<string, number>();
+
+/** Postgres and PostgREST codes for a missing table or function: cost-ledger.sql hasn't run. Codes only, never message text. */
+const MISSING_CODES = new Set(["42P01", "42883", "PGRST202", "PGRST205"]);
+export const ledgerMissing = (e: Err) => Boolean(e?.code && MISSING_CODES.has(e.code));
+/** A foreign-key violation: the only foreign key is user_id, so the owner no longer exists. */
+const OWNER_GONE = "23503";
 
 /** For tests: forget what this process learned about the ledger. */
-export const resetLedgerState = () => { missingUntil = 0; warnedMissing = false; warnedError = false; };
+export const resetLedgerState = () => { missingUntil = 0; lastLogged.clear(); };
 
 type Failure = "not_installed" | "no_service" | "error";
 
-function failed(e: Err | unknown, now: number): Failure {
+function log(kind: string, now: number, ...args: unknown[]): void {
+  const last = lastLogged.get(kind);
+  if (last !== undefined && now - last < LOG_EVERY_MS) return;
+  lastLogged.set(kind, now);
+  console.error(...args);
+}
+
+function failed(e: Err | unknown, now: number, quiet = false): Failure {
   const err = e as Err;
   if (ledgerMissing(err)) {
     missingUntil = now + MISSING_RETRY_MS;
-    if (!warnedMissing) { warnedMissing = true; console.error("[cost-ledger] not recorded until supabase/cost-ledger.sql has run"); }
+    log("not_installed", now, "[cost-ledger] not recorded until supabase/cost-ledger.sql has run");
     return "not_installed";
   }
-  if (!warnedError) { warnedError = true; console.error("[cost-ledger] not recorded:", err?.message ?? e); }
+  const code = err?.code ?? "unknown";
+  if (!quiet) log(code, now, `[cost-ledger] not recorded (${code}):`, err?.message ?? e);
   return "error";
 }
 
 /** The first row of a set-returning function's answer, however the client shapes it. */
 const first = <T>(data: unknown): T | null => (Array.isArray(data) ? ((data[0] as T) ?? null) : ((data as T) ?? null));
 
-async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null): Promise<{ row: T | null } | { failure: Failure }> {
+type Called<T> = { row: T | null } | { failure: Failure; code?: string };
+
+/** One rpc. `quietCode`: an error code the caller handles itself, so it isn't logged here. */
+async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string): Promise<Called<T>> {
   const now = Date.now();
   if (now < missingUntil) return { failure: "not_installed" };
   const client = svc ?? createServiceClient();
   if (!client) return { failure: "no_service" };
   try {
     const { data, error } = await client.rpc(fn, args);
-    if (error) return { failure: failed(error, now) };
+    if (error) return { failure: failed(error, now, Boolean(quietCode) && error.code === quietCode), code: error.code };
     if (missingUntil) missingUntil = 0;
     return { row: first<T>(data) };
   } catch (e) {
@@ -78,10 +102,15 @@ export type Recorded = { id: string; created: boolean } | null;
 export async function recordCost(e: CostEntry, svc: Svc | null = null): Promise<Recorded> {
   try {
     const { micros, ...row } = costRow(e);
-    const r = await call<{ entry_id: string | null; created: boolean; refused: string | null }>("socia_cost_record", { ...row, p_micros: micros }, svc);
+    type Out = { entry_id: string | null; created: boolean; refused: string | null };
+    let r = await call<Out>("socia_cost_record", { ...row, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
+    // The owner was deleted meanwhile: keep the row, without the owner, saying whose it was.
+    if (!("row" in r) && r.code === OWNER_GONE && row.p_user) {
+      r = await call<Out>("socia_cost_record", { ...row, p_user: null, p_units: { ...row.p_units, owner_gone: row.p_user }, p_micros: micros }, svc);
+    }
     if (!("row" in r) || !r.row) return null;
     if (r.row.refused) {
-      console.error("[cost-ledger] key already used by another owner:", row.p_key);
+      log("key_conflict", Date.now(), "[cost-ledger] key already used by another owner:", row.p_key);
       return null;
     }
     return r.row.entry_id ? { id: r.row.entry_id, created: Boolean(r.row.created) } : null;
@@ -105,7 +134,8 @@ export function recordCostLater(e: CostEntry, svc: Svc | null = null): void {
 }
 
 export type Reservation =
-  | { allowed: true; id: string; created: boolean }
+  /** created = false: the key already had a row, and status is that row's (it may be settled or released, not live). */
+  | { allowed: true; id: string; created: boolean; status: CostStatus }
   /** Not written, nothing was checked (see the reasons at the top of this file). */
   | { allowed: true; id: null; created: false; unrecorded: Failure }
   | { allowed: false; refused: "account_ceiling" | "system_ceiling"; periodMicros: number }
@@ -122,7 +152,7 @@ export async function reserveCost(e: CostEntry, ceilings: CostCeilings = {}, svc
   try {
     const { micros, ...row } = costRow(e);
     const cap = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-    const r = await call<{ entry_id: string | null; created: boolean; refused: string | null; period_micros: number | string | null }>("socia_cost_reserve", {
+    const r = await call<{ entry_id: string | null; entry_status: CostStatus | null; created: boolean; refused: string | null; period_micros: number | string | null }>("socia_cost_reserve", {
       ...row, p_reserve_micros: micros ?? 0,
       p_account_ceiling: cap(ceilings.accountMicros), p_system_ceiling: cap(ceilings.systemMicros), p_period: ceilings.period ?? "month",
     }, svc);
@@ -131,7 +161,7 @@ export async function reserveCost(e: CostEntry, ceilings: CostCeilings = {}, svc
     if (!x) return unrecorded("error");
     if (x.refused === "account_ceiling" || x.refused === "system_ceiling") return { allowed: false, refused: x.refused, periodMicros: Number(x.period_micros ?? 0) };
     if (x.refused === "key_conflict") return { allowed: false, refused: "key_conflict", periodMicros: null };
-    return x.entry_id ? { allowed: true, id: x.entry_id, created: Boolean(x.created) } : unrecorded("error");
+    return x.entry_id && x.entry_status ? { allowed: true, id: x.entry_id, created: Boolean(x.created), status: x.entry_status } : unrecorded("error");
   } catch (err) {
     failed(err, Date.now());
     return unrecorded("error");

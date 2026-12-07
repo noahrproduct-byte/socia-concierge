@@ -22,6 +22,8 @@ export type CostUnits = {
   requests?: number; images?: number; seconds?: number;
   retried?: boolean; estimated?: boolean;
   price_basis?: string; purpose?: string; tier?: string;
+  /** The owner's id when the account was deleted before the row was written (the row keeps no owner). */
+  owner_gone?: string;
 };
 
 /** One provider operation, as the code describing it knows it. */
@@ -51,7 +53,7 @@ export type CostCeilings = { accountMicros?: number | null; systemMicros?: numbe
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUM_UNITS = ["tokens_in", "tokens_out", "cache_read", "cache_write", "web_searches", "audio_seconds", "characters", "clip_minutes", "requests", "images", "seconds"] as const;
 const BOOL_UNITS = ["retried", "estimated"] as const;
-const TEXT_UNITS = ["price_basis", "purpose", "tier"] as const;
+const TEXT_UNITS = ["price_basis", "purpose", "tier", "owner_gone"] as const;
 
 const text = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;
@@ -224,9 +226,9 @@ export function vizardEntry(job: {
  * scopes, lib/clipper/cost.ts): the bill is real but its owner and minutes aren't known here, so the
  * cost is stored as unknown rather than guessed. Pure.
  */
-export function vizardUnknownEntry(providerJobId: string, clipModel: string | null | undefined): CostEntry {
+export function vizardUnknownEntry(providerJobId: string, clipModel: string | null | undefined, owner: { ownerId?: string | null; workspaceId?: string | null } = {}): CostEntry {
   return {
-    ownerId: null, provider: "vizard", feature: "clipper", model: clipModel === "clip_v2" ? "clip_v2" : "clip_v1",
+    ownerId: owner.ownerId ?? null, workspaceId: owner.workspaceId ?? null, provider: "vizard", feature: "clipper", model: clipModel === "clip_v2" ? "clip_v2" : "clip_v1",
     source: "user", micros: null, units: { price_basis: "unknown" }, key: `vizard:${providerJobId}`,
   };
 }

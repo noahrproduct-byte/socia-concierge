@@ -64,15 +64,19 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
 /**
  * Run Clipper work that may submit to Vizard, for `job` (null when the job doesn't exist yet). Returns
  * what `fn` returned and the Vizard projects accepted meanwhile. If `fn` throws after a project was
- * accepted, that project is recorded with its cost unknown before the error goes on.
+ * accepted, that project is recorded before the error goes on: for `owner` (the create route passes
+ * the signed-in owner), with its cost unknown because the job's minutes never came back.
  */
-export async function clipCostScope<T>(job: ClipCostJob | null, fn: () => Promise<T>, svc: unknown = null): Promise<{ value: T; accepted: string[] }> {
+export async function clipCostScope<T>(
+  job: ClipCostJob | null, fn: () => Promise<T>, svc: unknown = null,
+  owner: { ownerId?: string | null; workspaceId?: string | null } = {},
+): Promise<{ value: T; accepted: string[] }> {
   const scope: Scope = { job, accepted: [], svc };
   try {
     const value = await scopes.run(scope, fn);
     return { value, accepted: scope.accepted.map((a) => a.id) };
   } catch (e) {
-    if (!job) for (const a of scope.accepted) recordCostLater(vizardUnknownEntry(a.id, a.clipModel), svc);
+    if (!job) for (const a of scope.accepted) recordCostLater(vizardUnknownEntry(a.id, a.clipModel, owner), svc);
     throw e;
   }
 }

@@ -9,7 +9,7 @@ vi.mock("next/server", () => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => h.service }));
 
-import { MISSING_RETRY_MS, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, reserveCost, resetLedgerState, settleCost } from "./store";
+import { LOG_EVERY_MS, MISSING_RETRY_MS, markUncertain, pendingReservations, recordCost, recordCostLater, releaseCost, reserveCost, resetLedgerState, settleCost } from "./store";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const entry = { ownerId: OWNER, provider: "vizard" as const, feature: "clipper", source: "user" as const, micros: 600_000, units: { clip_minutes: 12 }, key: "vizard:1" };
@@ -78,6 +78,58 @@ describe("cost ledger store", () => {
     expect(svc.calls).toHaveLength(2);
   });
 
+  it("treats only the missing-table and missing-function codes as not installed, never a row error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // A check constraint whose message names cost_ledger and its function: an error, not "not installed".
+    const check = fake({ error: { message: 'new row for relation "cost_ledger" violates check constraint "cost_ledger_cost_known" (socia_cost_record)', code: "23514" } });
+    expect(await reserveCost(entry, {}, check)).toMatchObject({ unrecorded: "error" });
+    expect(await recordCost(entry, check)).toBeNull();
+    // Recording carries on: every call still reaches the database.
+    check.answer.error = null;
+    check.answer.data = [{ entry_id: "e9", entry_status: "settled", created: true, refused: null }];
+    expect(await recordCost(entry, check)).toEqual({ id: "e9", created: true });
+    expect(check.calls).toHaveLength(3);
+    expect(log.mock.calls.some((c) => /cost-ledger\.sql/.test(String(c[0])))).toBe(false);
+    for (const code of ["42P01", "42883", "PGRST202", "PGRST205"]) {
+      resetLedgerState();
+      expect(await reserveCost(entry, {}, fake({ error: { message: "x", code } })), code).toMatchObject({ unrecorded: "not_installed" });
+    }
+  });
+
+  it("keeps the row of an owner deleted mid-flight, without the owner, saying whose it was", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: Record<string, unknown>[] = [];
+    const svc = {
+      rpc: async (_fn: string, args: Record<string, unknown>) => {
+        calls.push(args);
+        if (args.p_user) return { data: null, error: { message: 'insert or update on table "cost_ledger" violates foreign key constraint "cost_ledger_user_id_fkey"', code: "23503" } };
+        return { data: [{ entry_id: "e3", entry_status: "settled", created: true, refused: null }], error: null };
+      },
+    };
+    expect(await recordCost(entry, svc)).toEqual({ id: "e3", created: true });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ p_user: null, p_units: { clip_minutes: 12, owner_gone: OWNER }, p_key: "vizard:1", p_micros: 600_000 });
+    expect(log).not.toHaveBeenCalled(); // handled, not a failure
+    // And the next call goes to the database as usual (nothing was cached as missing).
+    await recordCost(entry, svc);
+    expect(calls).toHaveLength(4);
+  });
+
+  it("logs a lasting failure again every 10 minutes per error code, not once per process", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-06T12:00:00Z") });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const busy = fake({ error: { message: "timeout", code: "57014" } });
+    const other = fake({ error: { message: "deadlock", code: "40P01" } });
+    await recordCost(entry, busy);
+    await recordCost(entry, busy);
+    await recordCost(entry, other); // a different code is its own line
+    expect(log).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(Date.now() + LOG_EVERY_MS + 1);
+    await recordCost(entry, busy);
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(String(log.mock.calls[2][0])).toContain("57014");
+  });
+
   it("never throws into the request, even when the database or network fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const down = fake({ throws: true });
@@ -91,10 +143,10 @@ describe("cost ledger store", () => {
 
   it("reports a reservation, a repeat, a refusal past a ceiling and a key owned by someone else", async () => {
     const ok = fake({ data: [{ entry_id: "r1", entry_status: "reserved", created: true, refused: null, period_micros: "600000" }] });
-    expect(await reserveCost(entry, { accountMicros: 1_000_000.4, period: "day" }, ok)).toEqual({ allowed: true, id: "r1", created: true });
+    expect(await reserveCost(entry, { accountMicros: 1_000_000.4, period: "day" }, ok)).toEqual({ allowed: true, id: "r1", created: true, status: "reserved" });
     expect(ok.calls[0].args).toMatchObject({ p_reserve_micros: 600_000, p_account_ceiling: 1_000_000, p_system_ceiling: null, p_period: "day" });
     const again = fake({ data: [{ entry_id: "r1", entry_status: "reserved", created: false, refused: null, period_micros: null }] });
-    expect(await reserveCost(entry, {}, again)).toEqual({ allowed: true, id: "r1", created: false });
+    expect(await reserveCost(entry, {}, again)).toEqual({ allowed: true, id: "r1", created: false, status: "reserved" });
     const full = fake({ data: [{ entry_id: null, entry_status: null, created: false, refused: "system_ceiling", period_micros: "14900000" }] });
     expect(await reserveCost(entry, { systemMicros: 15_000_000 }, full)).toEqual({ allowed: false, refused: "system_ceiling", periodMicros: 14_900_000 });
     const taken = fake({ data: [{ entry_id: null, entry_status: null, created: false, refused: "key_conflict", period_micros: null }] });

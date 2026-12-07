@@ -32,7 +32,14 @@
 --   - socia_cost_reserve takes the system lock and then the owner's lock, on
 --     every call, for the rest of its transaction. Two reservations therefore
 --     never sum the ledger at the same time, and none can pass an account or
---     a system ceiling because of another reservation.
+--     a system ceiling because of another reservation. The lock is taken even
+--     without a system ceiling, so no caller has to remember to pass one for
+--     the guarantee to hold; the price is that reservations run one at a
+--     time. What they sum under the lock is read through partial indexes
+--     (pending rows; rows settled in the period), not a table scan, but the
+--     system total still reads every row settled in the period. Reservations
+--     are for a few expensive jobs, not every call; if that ever becomes slow,
+--     a running total per period is the next step.
 --   - socia_cost_record takes no lock. It records a cost that has already
 --     happened and can't be refused, so it never waits behind reservations.
 --     A record committed while a reservation is summing is not in that sum:
@@ -47,7 +54,8 @@
 -- Server only: RLS is on with no policies, the browser roles have no grants,
 -- and every function is the service role's. Run after ai-spend.sql. Deploy
 -- first or after, either order works (the code records nothing until this
--- has run). Safe to re-run.
+-- has run). Safe to run again, over itself or over any earlier version of
+-- this file (supabase/tests/costLedgerUpgrade.test.ts installs the first).
 
 begin;
 
@@ -78,19 +86,34 @@ create table if not exists public.cost_ledger (
   ref_id text null check (ref_id is null or char_length(ref_id) <= 120),
   idempotency_key text null unique check (idempotency_key is null or char_length(idempotency_key) between 1 and 200),
   -- credits the customer was charged for this, when known
-  credits integer null check (credits is null or credits >= 0),
-  constraint cost_ledger_cost_known check (
-    (status in ('reserved', 'uncertain') and micro_usd is null and not cost_unknown)
-    or (status = 'released' and micro_usd is not null and not cost_unknown)
-    or (status = 'settled' and (micro_usd is null) = cost_unknown)
-  )
+  credits integer null check (credits is null or credits >= 0)
 );
 
--- Per owner by month (made, settled); per feature per day; what is still pending.
+-- Columns and rules added after the first version of this file, so running it over any earlier
+-- version brings the table to this one.
+alter table public.cost_ledger add column if not exists cost_unknown boolean not null default false;
+alter table public.cost_ledger drop constraint if exists cost_ledger_cost_known;
+alter table public.cost_ledger add constraint cost_ledger_cost_known check (
+  (status in ('reserved', 'uncertain') and micro_usd is null and not cost_unknown)
+  or (status = 'released' and micro_usd is not null and not cost_unknown)
+  or (status = 'settled' and (micro_usd is null) = cost_unknown)
+);
+
+-- Per owner by month; per feature per day. The four sums a ceiling takes each have their own index:
+-- pending rows and rows settled since the period began, for one owner and for everyone.
+-- (cost_ledger_pending_idx was the first version's name; the two pending indexes below replace it.)
+drop index if exists public.cost_ledger_pending_idx;
 create index if not exists cost_ledger_owner_idx on public.cost_ledger (user_id, created_at);
-create index if not exists cost_ledger_owner_settled_idx on public.cost_ledger (user_id, settled_at) where status = 'settled';
 create index if not exists cost_ledger_feature_idx on public.cost_ledger (feature, created_at);
-create index if not exists cost_ledger_pending_idx on public.cost_ledger (user_id, created_at) where status in ('reserved', 'uncertain');
+create index if not exists cost_ledger_owner_settled_idx on public.cost_ledger (user_id, settled_at) where status = 'settled';
+create index if not exists cost_ledger_owner_pending_idx on public.cost_ledger (user_id, created_at) where status in ('reserved', 'uncertain');
+create index if not exists cost_ledger_settled_idx on public.cost_ledger (settled_at) where status = 'settled';
+create index if not exists cost_ledger_all_pending_idx on public.cost_ledger (created_at) where status in ('reserved', 'uncertain');
+
+-- Functions whose arguments or result changed since the first version: dropped by their old exact
+-- signatures so no stray overload is left behind, then created again below.
+drop function if exists public.socia_cost_counted(text, bigint, bigint);
+drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer);
 
 alter table public.cost_ledger enable row level security;
 revoke all on public.cost_ledger from public, anon, authenticated;
@@ -121,17 +144,35 @@ as $$
 $$;
 
 -- What counts toward the period starting `p_from`: every pending row, and the
--- rows settled since p_from. p_all = true sums every owner (the system ceiling).
+-- rows settled since p_from. p_all = true sums every owner (the system
+-- ceiling). Each half reads its own partial index, so neither is a table scan;
+-- the settled half still reads every row settled in the period.
 create or replace function public.socia_cost_period_total(p_user uuid, p_all boolean, p_from timestamptz)
 returns bigint
-language sql
+language plpgsql
 stable
 set search_path = public, pg_temp
 as $$
-  select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0)::bigint
-  from public.cost_ledger
-  where (p_all or user_id is not distinct from p_user)
-    and (status in ('reserved', 'uncertain') or (status = 'settled' and settled_at >= p_from));
+declare v_pending bigint; v_settled bigint;
+begin
+  if p_all then
+    select coalesce(sum(reserved_micro_usd), 0) into v_pending
+      from public.cost_ledger where status in ('reserved', 'uncertain');
+    select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0) into v_settled
+      from public.cost_ledger where status = 'settled' and settled_at >= p_from;
+  elsif p_user is null then
+    select coalesce(sum(reserved_micro_usd), 0) into v_pending
+      from public.cost_ledger where status in ('reserved', 'uncertain') and user_id is null;
+    select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0) into v_settled
+      from public.cost_ledger where status = 'settled' and settled_at >= p_from and user_id is null;
+  else
+    select coalesce(sum(reserved_micro_usd), 0) into v_pending
+      from public.cost_ledger where status in ('reserved', 'uncertain') and user_id = p_user;
+    select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0) into v_settled
+      from public.cost_ledger where status = 'settled' and settled_at >= p_from and user_id = p_user;
+  end if;
+  return v_pending + v_settled;
+end;
 $$;
 
 -- Record a finished call (settled). p_micros null = the cost is unknown

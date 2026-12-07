@@ -65,7 +65,7 @@ export async function POST(req: Request) {
   } else return NextResponse.json({ error: "Choose a YouTube link, a direct video link or an upload." }, { status: 400 });
   try {
     // Vizard projects accepted while the job was made go into the cost ledger with that job (lib/clipper/cost.ts).
-    const { value: job, accepted } = await clipCostScope(null, () => createClipJob(r.ctx, { source, minutes, options, links: r.ent.plan === "scale" }));
+    const { value: job, accepted } = await clipCostScope(null, () => createClipJob(r.ctx, { source, minutes, options, links: r.ent.plan === "scale" }), null, { ownerId: r.ctx.ownerId, workspaceId: r.ctx.workspace?.id ?? null });
     recordAccepted(job, accepted);
     recordEvent(r.ctx.client, r.ctx.ownerId, "ai_usage", { feature: "clipper_job", minutes: job.source_minutes, credits: job.credits_reserved });
     const balance = await creditBalance(r.ctx.ownerId, r.ent).catch(() => null);

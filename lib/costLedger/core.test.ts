@@ -99,7 +99,8 @@ describe("providers outside Claude", () => {
   });
 
   it("stores a Vizard project seen without its job as unknown, keyed by the project", () => {
-    expect(vizardUnknownEntry("42", "clip_v2")).toEqual({ ownerId: null, provider: "vizard", feature: "clipper", model: "clip_v2", source: "user", micros: null, units: { price_basis: "unknown" }, key: "vizard:42" });
+    expect(vizardUnknownEntry("42", "clip_v2", { ownerId: OWNER })).toMatchObject({ ownerId: OWNER, micros: null });
+    expect(vizardUnknownEntry("42", "clip_v2")).toEqual({ ownerId: null, workspaceId: null, provider: "vizard", feature: "clipper", model: "clip_v2", source: "user", micros: null, units: { price_basis: "unknown" }, key: "vizard:42" });
   });
 
   it("prices Vizard by whole source minute with the clip_v2 factor, keyed by Vizard's project", () => {

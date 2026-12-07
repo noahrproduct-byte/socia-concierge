@@ -169,6 +169,20 @@ describe("Vizard in the cost ledger", () => {
   });
 });
 
+describe("an owner deleted mid-flight", () => {
+  it("keeps the row without the owner, and recording carries on", async () => {
+    const { recordCost } = await import("@/lib/costLedger/store");
+    const gone = "00000000-0000-4000-8000-00000000dead";
+    const r = await recordCost({ ownerId: gone, provider: "microlink", feature: "page_capture", source: "user", micros: 1065, units: { requests: 1 }, key: "gone:1" }, svc());
+    expect(r?.created ?? true).toBe(true);
+    const [row] = await settled("gone:1", 1);
+    expect(row).toMatchObject({ user_id: null, units: { requests: 1, owner_gone: gone } });
+    // The foreign-key error was not mistaken for a missing ledger: the next write still lands.
+    await recordCost({ ownerId: OWNER, provider: "microlink", feature: "page_capture", source: "user", micros: 1065, key: "gone:2" }, svc());
+    expect(await settled("gone:2", 1)).toHaveLength(1);
+  });
+});
+
 describe("outside Claude, nothing reaches ai_spend", () => {
   it("leaves the monthly AI counter untouched", async () => {
     expect((await rows("cost_ledger", "id", "provider", "higgsfield")).length).toBe(3);

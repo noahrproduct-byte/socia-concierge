@@ -67,11 +67,12 @@ describe("Vizard submissions in the cost ledger", () => {
 
   it("still records a project when the work after the submit throws", async () => {
     const p = withCostRecording(provider(["vz-5"]));
+    // The create route passes the signed-in owner, so the bill is still theirs.
     await expect(clipCostScope(null, async () => {
       await p.submitJob({ kind: "youtube", url: "u" }, OPTS);
       throw new Error("db down");
-    })).rejects.toThrow("db down");
-    expect(recorded()[0]).toMatchObject({ key: "vizard:vz-5", micros: null });
+    }, null, { ownerId: job.user_id })).rejects.toThrow("db down");
+    expect(recorded()[0]).toMatchObject({ key: "vizard:vz-5", ownerId: job.user_id, micros: null });
   });
 
   it("never touches ai_spend", async () => {

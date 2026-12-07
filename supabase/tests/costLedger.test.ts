@@ -145,6 +145,36 @@ describe("cost-ledger.sql", () => {
     // Even with no ceiling given at all: a caller that passes none still waits behind one that does.
   });
 
+  it("has an index for each sum a ceiling takes, none led by user_id for the system total", async () => {
+    // Checked on the index definitions, not on query plans: on a table this small the planner's choice
+    // varies, so a plan says nothing reliable. Each sum in socia_cost_period_total has a partial index
+    // whose predicate matches its WHERE and whose leading column matches its filter.
+    const defs = Object.fromEntries((await rowsAs<{ i: string; d: string }>(db, svc,
+      `select indexname i, indexdef d from pg_indexes where schemaname = 'public' and tablename = 'cost_ledger'`)).map((r) => [r.i, r.d.replace(/\s+/g, " ")]));
+    const expected: [string, string, RegExp][] = [
+      // Everyone's pending rows (system total): led by created_at, not user_id.
+      ["cost_ledger_all_pending_idx", "(created_at)", /WHERE \(status = ANY \(ARRAY\['reserved'::text, 'uncertain'::text\]\)\)/],
+      // Everyone's rows settled in the period (system total): led by settled_at.
+      ["cost_ledger_settled_idx", "(settled_at)", /WHERE \(status = 'settled'::text\)/],
+      // One owner's pending rows and settled rows.
+      ["cost_ledger_owner_pending_idx", "(user_id, created_at)", /WHERE \(status = ANY \(ARRAY\['reserved'::text, 'uncertain'::text\]\)\)/],
+      ["cost_ledger_owner_settled_idx", "(user_id, settled_at)", /WHERE \(status = 'settled'::text\)/],
+    ];
+    for (const [name, columns, predicate] of expected) {
+      const def = defs[name];
+      expect(def, name).toBeDefined();
+      expect(def, name).toContain(`USING btree ${columns}`);
+      expect(def, name).toMatch(predicate);
+    }
+    // The first version's single pending index is gone.
+    expect(defs.cost_ledger_pending_idx).toBeUndefined();
+    // The function's sums have those shapes (no "is not distinct from", which no index serves).
+    const body = (await rowsAs<{ src: string }>(db, svc, `select prosrc src from pg_proc where proname = 'socia_cost_period_total'`))[0].src;
+    expect(body).not.toMatch(/is not distinct from/);
+    expect(body).toMatch(/where status in \('reserved', 'uncertain'\);/);
+    expect(body).toMatch(/where status = 'settled' and settled_at >= p_from;/);
+  });
+
   it("counts settled costs and pending reservations, not released ones", async () => {
     const owner = "00000000-0000-0000-0000-00000000c0c3";
     await db.exec(`insert into auth.users (id) values ('${owner}')`);
@@ -211,6 +241,8 @@ describe("cost-ledger.sql", () => {
     expect(Number((await row(rel.entry_id!)).micro_usd)).toBe(0);
     expect(await move("settle", rel.entry_id!, 500)).toMatchObject({ entry_status: "released", changed: false });
     expect(await move("mark_uncertain", rel.entry_id!)).toMatchObject({ entry_status: "released", changed: false });
+    // Reserving the same key again says the row is released, not live.
+    expect(await reserve(A, 1000, "move:release")).toMatchObject({ entry_id: rel.entry_id, created: false, entry_status: "released", refused: null });
 
     const u = await reserve(A, 1000, "move:uncertain");
     expect(await move("mark_uncertain", u.entry_id!)).toMatchObject({ entry_status: "uncertain", changed: true });
