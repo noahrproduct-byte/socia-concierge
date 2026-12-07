@@ -12,10 +12,20 @@
 // Failures are logged at most once every 10 minutes per error code, so a
 // lasting problem keeps showing up in the logs without flooding them.
 //
-// An owner deleted while their call was in flight (a 23503 on user_id) doesn't
-// lose the row: it is recorded again with no owner and no workspace, marked
-// units.owner_deleted = true. No id of the deleted account is kept anywhere in
-// the row (the foreign key is on delete set null so that the id goes).
+// After an account is deleted its rows stay as anonymous cost records: the
+// foreign key sets user_id to null and a trigger in cost-ledger.sql clears
+// workspace_id, ref_id and idempotency_key and sets owner_deleted. What is
+// kept is provider, feature, model, source, job name, status, amounts, units
+// and timestamps; no id of the account, its brands or its jobs.
+//
+// A write that arrives for an owner who no longer exists (a 23503 on user_id):
+//   - a job's row (ref kind generation_job or clip_job: Higgsfield, Vizard) is
+//     skipped quietly. Its cost was recorded when the job finished and that
+//     row was made anonymous with the account; this would only be a second
+//     record of it (a late webhook, a second poller).
+//   - any other row (an in-flight Claude, transcription, music, voice or page
+//     call) is written once more as an anonymous row with owner_deleted set,
+//     and no owner, workspace, ref id or key.
 //
 // Reservations (reserveCost, settleCost, releaseCost, markUncertain) are the
 // primitives a later slice will put in front of expensive jobs; nothing calls
@@ -51,6 +61,8 @@ const MISSING_CODES = new Set(["42P01", "42883", "PGRST202", "PGRST205"]);
 export const ledgerMissing = (e: Err) => Boolean(e?.code && MISSING_CODES.has(e.code));
 /** A foreign-key violation: the only foreign key is user_id, so the owner no longer exists. */
 const OWNER_GONE = "23503";
+/** Rows that belong to a job: their cost is recorded once, when the job finishes, so a late one is not written again. */
+const JOB_REFS = new Set(["generation_job", "clip_job"]);
 
 /** For tests: forget what this process learned about the ledger. */
 export const resetLedgerState = () => { missingUntil = 0; lastLogged.clear(); };
@@ -107,7 +119,8 @@ export async function recordCost(e: CostEntry, svc: Svc | null = null): Promise<
     let r = await call<Out>("socia_cost_record", { ...row, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
     // The owner was deleted meanwhile: keep the cost, with nothing that points at the deleted account.
     if (!("row" in r) && r.code === OWNER_GONE && row.p_user) {
-      r = await call<Out>("socia_cost_record", { ...row, p_user: null, p_workspace: null, p_units: { ...row.p_units, owner_deleted: true }, p_micros: micros }, svc);
+      if (row.p_ref_kind && JOB_REFS.has(row.p_ref_kind)) return null;
+      r = await call<Out>("socia_cost_record", { ...row, p_user: null, p_workspace: null, p_ref_id: null, p_key: null, p_owner_deleted: true, p_micros: micros }, svc);
     }
     if (!("row" in r) || !r.row) return null;
     if (r.row.refused) {

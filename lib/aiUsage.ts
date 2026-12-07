@@ -61,11 +61,15 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
   if (job) void addJobSpend(micros);
   // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
   // Measurement only: the ledger stops nothing and never fails the request.
-  const entry = usageEntry(ownerId, props, micros, job, hasListPrice, ledgerUnits);
+  // Building the row is inside the try too, so nothing about the ledger can stop the writes below.
+  let entry: ReturnType<typeof usageEntry> | null = null;
   try {
-    after(() => recordCost(entry));
+    entry = usageEntry(ownerId, props, micros, job, hasListPrice, ledgerUnits);
+    const e = entry;
+    after(() => recordCost(e));
   } catch {
-    void recordCost(entry);
+    // Outside a request scope (jobs, tests): fire and forget, when the row could be built.
+    if (entry) void recordCost(entry);
   }
   if (!ownerId) return;
   // The cost also goes into the owner's month (lib/aiSpend.ts), which every

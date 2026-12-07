@@ -18,6 +18,17 @@
 --                 SOCIA's estimate rather than the provider's bill carries
 --                 units.estimated = true.
 --   idempotency_key   one row per key, so a retried webhook or poll records once.
+--   owner_deleted     the account that paid was deleted. When an account is
+--                 deleted its foreign key sets user_id to null, and a trigger
+--                 (socia_cost_forget_owner) clears with it everything else
+--                 that could tie the row to that account: workspace_id,
+--                 ref_id (the job's id) and idempotency_key (which holds job
+--                 ids). What is left is anonymous: provider, feature, model,
+--                 source, job name, status, amounts, units and timestamps.
+--                 A row whose owner was deleted while its call was in flight
+--                 is written this way from the start (lib/costLedger/store.ts).
+--                 user_id is null on these rows too, so "SOCIA's own system
+--                 work" is user_id is null AND NOT owner_deleted.
 --
 -- What a ceiling counts (socia_cost_counted), the one rule for every sum:
 --   reserved and uncertain rows   their reserved amount, whatever period they
@@ -92,6 +103,12 @@ create table if not exists public.cost_ledger (
 -- Columns and rules added after the first version of this file, so running it over any earlier
 -- version brings the table to this one.
 alter table public.cost_ledger add column if not exists cost_unknown boolean not null default false;
+alter table public.cost_ledger add column if not exists owner_deleted boolean not null default false;
+-- A deleted owner's row keeps nothing that points at the account or its jobs.
+alter table public.cost_ledger drop constraint if exists cost_ledger_owner_deleted_anonymous;
+alter table public.cost_ledger add constraint cost_ledger_owner_deleted_anonymous check (
+  not owner_deleted or (user_id is null and workspace_id is null and ref_id is null and idempotency_key is null)
+);
 alter table public.cost_ledger drop constraint if exists cost_ledger_cost_known;
 alter table public.cost_ledger add constraint cost_ledger_cost_known check (
   (status in ('reserved', 'uncertain') and micro_usd is null and not cost_unknown)
@@ -118,6 +135,28 @@ drop function if exists public.socia_cost_record(uuid, uuid, text, text, text, t
 alter table public.cost_ledger enable row level security;
 revoke all on public.cost_ledger from public, anon, authenticated;
 grant all on public.cost_ledger to service_role;
+
+-- When an account is deleted, the foreign key's ON DELETE SET NULL updates each of its rows (Postgres runs
+-- referential actions as ordinary row updates, so row triggers fire). This trigger clears, in the same update,
+-- everything else that would let the rows be grouped as that account's history, and marks them owner_deleted.
+create or replace function public.socia_cost_forget_owner()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if old.user_id is not null and new.user_id is null then
+    new.workspace_id := null;
+    new.ref_id := null;
+    new.idempotency_key := null;
+    new.owner_deleted := true;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists cost_ledger_forget_owner on public.cost_ledger;
+create trigger cost_ledger_forget_owner before update on public.cost_ledger
+  for each row execute function public.socia_cost_forget_owner();
 
 -- What a row counts toward a ceiling (see the rule at the top). Period
 -- membership is decided by the caller's WHERE; this decides the amount.
@@ -161,10 +200,11 @@ begin
     select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0) into v_settled
       from public.cost_ledger where status = 'settled' and settled_at >= p_from;
   elsif p_user is null then
+    -- SOCIA's own system work: no owner, and not a deleted customer's row.
     select coalesce(sum(reserved_micro_usd), 0) into v_pending
-      from public.cost_ledger where status in ('reserved', 'uncertain') and user_id is null;
+      from public.cost_ledger where status in ('reserved', 'uncertain') and user_id is null and not owner_deleted;
     select coalesce(sum(public.socia_cost_counted(status, reserved_micro_usd, micro_usd, cost_unknown)), 0) into v_settled
-      from public.cost_ledger where status = 'settled' and settled_at >= p_from and user_id is null;
+      from public.cost_ledger where status = 'settled' and settled_at >= p_from and user_id is null and not owner_deleted;
   else
     select coalesce(sum(reserved_micro_usd), 0) into v_pending
       from public.cost_ledger where status in ('reserved', 'uncertain') and user_id = p_user;
@@ -181,19 +221,23 @@ $$;
 -- refused = 'key_conflict'. Takes no lock (see the top of this file).
 create or replace function public.socia_cost_record(
   p_user uuid, p_workspace uuid, p_provider text, p_feature text, p_model text, p_source text, p_job text,
-  p_micros bigint, p_units jsonb, p_ref_kind text, p_ref_id text, p_key text, p_credits integer
+  p_micros bigint, p_units jsonb, p_ref_kind text, p_ref_id text, p_key text, p_credits integer,
+  p_owner_deleted boolean default false
 )
 returns table (entry_id uuid, entry_status text, created boolean, refused text)
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
-declare v_id uuid; v_row public.cost_ledger%rowtype;
+declare v_id uuid; v_row public.cost_ledger%rowtype; v_gone boolean := coalesce(p_owner_deleted, false);
 begin
-  insert into public.cost_ledger (user_id, workspace_id, provider, feature, model, source, job, status, reserved_micro_usd, micro_usd, cost_unknown, settled_at, units, ref_kind, ref_id, idempotency_key, credits)
-  values (p_user, p_workspace, p_provider, p_feature, p_model, p_source, p_job, 'settled', 0,
+  -- p_owner_deleted: the owner was deleted while this call was in flight; the row is written anonymous.
+  insert into public.cost_ledger (user_id, workspace_id, provider, feature, model, source, job, status, reserved_micro_usd, micro_usd, cost_unknown, settled_at, units, ref_kind, ref_id, idempotency_key, credits, owner_deleted)
+  values (case when v_gone then null else p_user end, case when v_gone then null else p_workspace end,
+          p_provider, p_feature, p_model, p_source, p_job, 'settled', 0,
           case when p_micros is null then null else greatest(p_micros, 0) end, p_micros is null, now(),
-          coalesce(p_units, '{}'::jsonb), p_ref_kind, p_ref_id, p_key, p_credits)
+          coalesce(p_units, '{}'::jsonb), p_ref_kind, case when v_gone then null else p_ref_id end,
+          case when v_gone then null else p_key end, p_credits, v_gone)
   on conflict (idempotency_key) do nothing
   returning id into v_id;
   if v_id is not null then
@@ -357,7 +401,8 @@ $$;
 revoke all on function public.socia_cost_counted(text, bigint, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.socia_cost_period_start(text, timestamptz) from public, anon, authenticated;
 revoke all on function public.socia_cost_period_total(uuid, boolean, timestamptz) from public, anon, authenticated;
-revoke all on function public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer) from public, anon, authenticated;
+revoke all on function public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, boolean) from public, anon, authenticated;
+revoke all on function public.socia_cost_forget_owner() from public, anon, authenticated;
 revoke all on function public.socia_cost_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, bigint, bigint, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.socia_cost_settle(uuid, bigint, jsonb, integer) from public, anon, authenticated;
 revoke all on function public.socia_cost_release(uuid, jsonb) from public, anon, authenticated;
@@ -365,7 +410,7 @@ revoke all on function public.socia_cost_mark_uncertain(uuid, jsonb) from public
 grant execute on function public.socia_cost_counted(text, bigint, bigint, boolean) to service_role;
 grant execute on function public.socia_cost_period_start(text, timestamptz) to service_role;
 grant execute on function public.socia_cost_period_total(uuid, boolean, timestamptz) to service_role;
-grant execute on function public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer) to service_role;
+grant execute on function public.socia_cost_record(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, boolean) to service_role;
 grant execute on function public.socia_cost_reserve(uuid, uuid, text, text, text, text, text, bigint, jsonb, text, text, text, integer, bigint, bigint, text, timestamptz) to service_role;
 grant execute on function public.socia_cost_settle(uuid, bigint, jsonb, integer) to service_role;
 grant execute on function public.socia_cost_release(uuid, jsonb) to service_role;

@@ -109,7 +109,9 @@ describe("cost ledger store", () => {
     const WS = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     expect(await recordCost({ ...entry, workspaceId: WS }, svc)).toEqual({ id: "e3", created: true });
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ p_user: null, p_workspace: null, p_units: { clip_minutes: 12, owner_deleted: true }, p_key: "vizard:1", p_micros: 600_000 });
+    // An in-flight call without a job (here a usage-style row): written once more, anonymous, marked in the column.
+    expect(calls[1]).toMatchObject({ p_user: null, p_workspace: null, p_ref_id: null, p_key: null, p_owner_deleted: true, p_units: { clip_minutes: 12 }, p_micros: 600_000 });
+    expect(calls[1].p_units).not.toHaveProperty("owner_deleted");
     // Neither the owner's id nor their workspace's appears anywhere in what is written.
     expect(JSON.stringify(calls[1])).not.toContain(OWNER);
     expect(JSON.stringify(calls[1])).not.toContain(WS);
@@ -117,6 +119,25 @@ describe("cost ledger store", () => {
     // And the next call goes to the database as usual (nothing was cached as missing).
     await recordCost(entry, svc);
     expect(calls).toHaveLength(4);
+  });
+
+  it("skips a job's late second record for a deleted owner quietly: its cost was recorded when the job finished", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: Record<string, unknown>[] = [];
+    const svc = {
+      rpc: async (_fn: string, args: Record<string, unknown>) => {
+        calls.push(args);
+        return args.p_user
+          ? { data: null, error: { message: "violates foreign key constraint", code: "23503" } }
+          : { data: [{ entry_id: "x", entry_status: "settled", created: true, refused: null }], error: null };
+      },
+    };
+    for (const kind of ["generation_job", "clip_job"]) {
+      calls.length = 0;
+      expect(await recordCost({ ...entry, ref: { kind, id: "job-1" }, key: `${kind}:job-1` }, svc)).toBeNull();
+      expect(calls).toHaveLength(1); // no anonymous second row
+    }
+    expect(log).not.toHaveBeenCalled();
   });
 
   it("logs a lasting failure again every 10 minutes per error code, not once per process", async () => {
