@@ -25,17 +25,17 @@
 // pattern's numbers are the stored ones. A screen words them.
 
 import type { Preference } from "@/lib/editingKnowledge/types";
-import { leaves, same } from "@/lib/editingKnowledge/conflicts";
+import { carriedFrom, leaves, same, type CarrySource } from "@/lib/editingKnowledge/conflicts";
 import { DECISION_SOURCE, answerTo, answers, besideMeasured, besideSeen, collidesWith, type PatternAnswer } from "./answers";
 import { patternsByKind } from "./kindPatterns";
-import { MEASURED_LEAVES } from "@/lib/editingKnowledge/style";
+import { MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
 import { PATTERN_NOTES, type ObservedPattern } from "./patterns";
 import type { SeenFinding, SeenFindings } from "./seenFindings";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
 import type { KeptChoice, SetAsideMark } from "./store";
-import { supportFor, supportOf, type SupportMark } from "./support";
+import { supportFor, supportOf, type Aside, type SupportMark } from "./support";
 import { findingLevel, overallLevel, pathLevel, type FindingLevel, type OverallLevel, type PathLevel } from "./supportLevel";
 import { scopeOnly, styleWords } from "./words";
 import { isReference, type DnaProfile, type DnaVideo, type SampleReason } from "./types";
@@ -258,8 +258,20 @@ export type ProfileView = {
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
 const STANDING: Record<Preference["kind"], PreferenceView["standing"]> = { explicit: "stated", rejected: "rejected", observed: "observed", inferred: "inferred", temporary: "this_project_only" };
 
+/**
+ * The settings a cut would not carry a preference's "as seen" parts into, each with why, by the cut's own rule
+ * (lib/editingKnowledge/conflicts.ts carriedFrom). `savedCaptions`: whether the brand has a caption setting or a style sheet note
+ * saved for its videos (./savedStyleLoad.ts; a profile for which that could not be read is not shown). Which
+ * project a cut is for is not known here, so one project's preferences and settings are not weighed: the
+ * sentence says "depending on the cut".
+ */
+const asideOf = (p: CarrySource, others: readonly Preference[], savedCaptions: boolean): Aside => carriedFrom(p, { savedCaptions, preferences: others }).aside;
+
+/** A finding's value as the answer it would become: stated, confirmed, and newer than anything the brand holds (an earlier answer is replaced). */
+const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "explicit", confidence: "confirmed", value, updatedAt: "9999-12-31T23:59:59.999Z" });
+
 /** A seen finding as a person is shown it. `preferences`: the brand's standing ones. */
-function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean): SeenView {
+function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean): SeenView {
   let own: SeenView["own"] = null;
   if (f.usual && f.value) {
     const others = preferences.filter((x) => !answers(x, f.path));
@@ -269,7 +281,7 @@ function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean)
     const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
     if (theirs) own = { name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no), standing: theirs.kind === "rejected" ? "rejected" : "stated", agrees: agreeing(theirs) };
   }
-  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed) };
+  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value, asideOf(asAnswer(f.value), preferences.filter((x) => !answers(x, f.path)), savedCaptions)) };
 }
 
 /**
@@ -345,14 +357,19 @@ const base = (p: ObservedPattern, preferences: Preference[] | null, own: Pattern
 const effectHolds = (p: Preference): boolean => p.kind === "explicit" && !p.formats?.length && !p.platforms?.length;
 
 /** One stored preference as a person is shown it. Pure. */
-export function preferenceView(p: Preference): PreferenceView {
+export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false): PreferenceView {
   const scoped = Boolean(p.formats?.length || p.platforms?.length);
-  const levels = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]).map((m) => pathLevel(m.path, STANDING[p.kind], scoped)) : [];
+  // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
+  // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
+  // about what was seen already speaks to, nor anywhere while the brand has a caption setting or a style sheet note saved for its videos.
+  const aside = asideOf(p, others, savedCaptions);
+  const marks = leaves(p.value).size ? supportOf(p.value, STANDING[p.kind], aside) : [];
+  const levels = marks.map((m) => pathLevel(m.path, STANDING[p.kind], scoped, p.value, aside));
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
-    support: leaves(p.value).size ? supportOf(p.value, STANDING[p.kind]) : [],
+    support: marks,
     levels, level: overallLevel(levels),
     range: p.status === "active" ? changeableRange(p) : null,
     stage: null, setAside: null, replaces: null,
@@ -376,7 +393,7 @@ export function videoView(v: DnaVideo): VideoView {
 }
 
 /** The view of one brand's profile from its stored rows. Pure; never throws. */
-export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null): ProfileView {
+export function profileView(profile: DnaProfile | null, videos: DnaVideo[], preferences: Preference[], marks: SetAsideMark[] = [], kept: KeptChoice[] = [], seen: SeenFindings | null = null, savedCaptions = false): ProfileView {
   const found = patternsByKind(videos);
   const confirmed = Boolean(profile?.confirmedAt);
   const active = preferences.filter((p) => p.status === "active");
@@ -386,7 +403,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   // A preference that is set aside is on its way out: a finding is checked against what stands, as a decision is.
   const standing = active.filter((p) => !inForce.has(p.id));
   const shown = (p: Preference): PreferenceView => {
-    const v = preferenceView(p);
+    const v = preferenceView(p, standing, savedCaptions);
     const mark = inForce.get(p.id);
     return {
       ...v,
@@ -424,7 +441,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       kinds: found.kinds.map((k) => ({ kind: k.kind, videos: k.videos, byCustomer: k.byCustomer, bySocia: k.bySocia, differs: k.differs, patterns: k.patterns.map((p) => withSupport(p, null, [], confirmed)), notes: noted(k.notes) })),
       notes: noted([...found.all.notes, ...found.notes]),
     },
-    seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed)), notes: looked.notes, looked: looked.looked } : null,
+    seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed, savedCaptions)), notes: looked.notes, looked: looked.looked } : null,
     preferences: active.map(shown),
     beside,
   };

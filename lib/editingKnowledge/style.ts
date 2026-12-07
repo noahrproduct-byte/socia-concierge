@@ -43,9 +43,12 @@
 //     video editor... Preserve these preferences so future editing engine
 //     improvements can use them without requiring customers to rebuild their
 //     profiles." The editor has no operation that takes such a description
-//     (capability look_as_seen), nothing of one reaches a cut (retrieve.ts
-//     takes it out first), and a customer is told it is "Learned and saved,
-//     but not yet supported by the editor".
+//     (capability look_as_seen), nothing of one reaches a cut in a look's
+//     words (retrieve.ts takes it out first), and a customer is told it is
+//     "Learned and saved, but not yet supported by the editor". One
+//     exception: three parts of the captions as seen name a choice the editor
+//     already has a rule for, and are carried over into the editor's own
+//     places for a cut (conflicts.ts SEEN_IN_EDITOR_TERMS, carriedFrom).
 // A video's structure stays the sentence in storytelling.structure. An ordered
 // list of beats would be a second place for the same fact, and nothing decides
 // between two places that hold one fact.
@@ -372,7 +375,9 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
  *           has a setting for.
  *           One fact can so be held twice, once as seen and once at another place. Nothing compares the two.
  *           The person is told when they hold both (lib/editingDna/answers.ts besideSeen). A place here reaches no
- *           cut (lib/editingKnowledge/retrieve.ts takes it out first); what the other places do on a cut is theirs.
+ *           cut as it is (lib/editingKnowledge/retrieve.ts takes it out first); what the other places do on a cut
+ *           is theirs. For the captions, the three parts whose word names an editor's choice exactly are carried
+ *           over into those places, and only where nothing else of the brand's speaks there (conflicts.ts carriedFrom).
  */
 export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; beside: readonly string[] }> = {
   "captions.seen": { of: "caption", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },

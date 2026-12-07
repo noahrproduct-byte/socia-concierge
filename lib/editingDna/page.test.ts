@@ -15,14 +15,23 @@ const TOO_MANY_VIDEOS = "TEST more videos than are read at once";
 vi.mock("./store", () => ({ TOO_MANY_VIDEOS, getProfile: (...a: unknown[]) => getProfile(...a), listVideos: (...a: unknown[]) => listVideos(...a), listSetAside: (...a: unknown[]) => listSetAside(...a), listKept: (...a: unknown[]) => listKept(...a) }));
 vi.mock("@/lib/editingKnowledge/store", () => ({ listPreferences: (...a: unknown[]) => listPreferences(...a) }));
 
+// Whether the brand's saved video settings speak of captions: the real question of when to ask, a stand-in for the read.
+const savedCaptionsFor = vi.fn(async (..._a: unknown[]) => ({ ok: true, data: false }) as unknown);
+vi.mock("./savedStyleLoad", async (orig) => ({ ...(await orig<Record<string, unknown>>()), savedCaptionsFor: (...a: unknown[]) => savedCaptionsFor(...a) }));
+
 const svcMade = vi.fn(() => ({ tag: "service" }) as object | null);
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => svcMade() }));
 const enabled = vi.fn(async (..._a: unknown[]) => true);
 vi.mock("./runDeps", () => ({ runDeps: (svc: unknown) => ({ svc, enabled: (...a: unknown[]) => enabled(...a) }) }));
 
 const { editingStylePage, editingStyleLinked } = await import("./page");
+const { SAYS } = await import("./supportLevel");
 const STORE = { client: { tag: "service" }, ownerId: "owner-1", workspace: { id: "ws-1" }, viewerId: "viewer-1" };
 const OK = { state: "ok", ctx: {}, brand: { ownerId: "owner-1", wsId: "ws-1" }, deps: {}, store: STORE };
+const prefRow = (value: unknown) => ({
+  id: "33333333-3333-4333-8333-333333333333", workspaceId: "ws-1", category: "captions", name: "TEST row", kind: "explicit", confidence: "confirmed", status: "active",
+  value, formats: [], platforms: [], projectId: null, source: "Confirmed in My Editing Style", evidence: [], updatedAt: "2026-12-06T10:00:00.000Z", createdAt: "2026-12-06T10:00:00.000Z", version: 1,
+});
 const nothingRead = () => { for (const m of [getProfile, listVideos, listPreferences]) expect(m).not.toHaveBeenCalled(); };
 
 beforeEach(() => { for (const m of [getProfile, listVideos, listPreferences]) m.mockClear(); });
@@ -65,6 +74,33 @@ describe("the My editing style page", () => {
     // A stand-in with no database at all (the other tests here) still gets the screen.
     access.value = OK;
     expect(await editingStylePage()).toMatchObject({ show: "screen", timeZone: "UTC" });
+  });
+
+  it("the saved video settings are read only for a profile that holds something about the captions as seen, and a profile for which they cannot be read is not shown in part", async () => {
+    access.value = OK;
+    savedCaptionsFor.mockClear();
+    // Nothing about the captions as seen: not asked.
+    listPreferences.mockResolvedValueOnce({ ok: true, data: [prefRow({ captions: { placement: { slot: "top" } } })] });
+    expect((await editingStylePage()).show).toBe("screen");
+    expect(savedCaptionsFor).not.toHaveBeenCalled();
+    // An answer about the captions as seen: asked once, for the brand the gate resolved; the row is then told the truth.
+    const seenRow = prefRow({ captions: { seen: { position: "top" } } });
+    listPreferences.mockResolvedValueOnce({ ok: true, data: [seenRow] });
+    savedCaptionsFor.mockResolvedValueOnce({ ok: true, data: true });
+    const told = await editingStylePage();
+    expect(savedCaptionsFor.mock.calls).toEqual([[STORE]]);
+    expect(told.show === "screen" && told.view.preferences[0].level).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
+    listPreferences.mockResolvedValueOnce({ ok: true, data: [seenRow] });
+    const free = await editingStylePage();
+    expect(free.show === "screen" && free.view.preferences[0].level?.level).toBe("partly");
+    // It cannot be read: the page does not guess. The reason goes to the log only.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      listPreferences.mockResolvedValueOnce({ ok: true, data: [seenRow] });
+      savedCaptionsFor.mockResolvedValueOnce({ ok: false, error: "TEST workspaces could not be read" });
+      expect(await editingStylePage()).toEqual({ show: "not_loaded" });
+      expect(String(spy.mock.calls[0])).toContain("TEST workspaces");
+    } finally { spy.mockRestore(); }
   });
 
   it("a brand with more videos than are read at once is told that, not told to load the page again", async () => {
