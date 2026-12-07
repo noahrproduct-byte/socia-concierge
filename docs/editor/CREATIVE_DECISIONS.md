@@ -618,3 +618,85 @@ record today's code can give from the package, what `personalizeEdl` did and whi
 data about the cut: no screen shows it and no step reads it yet. The learning work (roadmap 7a) joins it to post
 results by `properties[].path`; the evaluation work (8b, 8c) asserts on it and fills `cost`. Both import
 `lib/creativeDecision/types.ts`, whose imports reach no server code (`lib/creativeDecision/boundary.test.ts`).
+
+## 18. The decision step as built
+
+Roadmap items 6b to 6e. The one description of the step; the code is `lib/creativeDecision/decide.ts` (the step) and
+`lib/creativeDecision/answer.ts` (what it takes from the model's answer). Where section 17 says nothing writes the
+record yet, this section supersedes it.
+
+**The record on every saved cut.** `buildFromBrief` and `buildOpportunity` write `Edl.decision` just before the insert,
+from what they did (`personalized()` now returns what `personalizeEdl` changed and skipped). `saveBuildEdl` carries the
+stored record through a person's save, like `voiceAuto`, and never takes one from the browser. A cut made again
+(`regenerateBuild`) gets a record of what happened there: no library read, nothing personalised again, the earlier
+record's classification where the style was kept (none where the earlier cut had no record), the person's where they
+chose another style. The whole video finished as asked (`wholeFromBrief`) gets a record of the style's reader, with no
+model and no library read. On a cut from a brief the brand's confirmed length is recorded as guidance (the model read
+it), not as held where the cut is shaped, because a brief cut is never held to it.
+
+**The switch.** `CREATIVE_DECISION_ENGINE`, read on the server at the moment of use (`decisionEngineOn`), on only when it
+is exactly `1`. Set nowhere. Off, a cut's model prompt, its number of model calls and the saved cut are what they were,
+apart from the record: `lib/studioClips/decisionRecord.snapshot.test.ts` proves every row of the pinned flag-off
+snapshot is the row before plus `edl.decision`, and the parity and key-word identity tests are unchanged.
+
+**Decided in software.** Which style system governs the personal side (`lib/editingDna/cutAuthority.ts`, as before);
+the footage measured (speech with retakes left out: `styleForFootage` with no words and no business type); whose words
+may name a style (typed words only, R1); the order the one classification is taken in: a style the person chose by a
+control, the person's typed words as the model read them, the footage measured as talk, the model's genre (its reading
+of the frames), then the plain default (food and process), never the business type (R9); whether the model's genre
+shapes the cut (`applyHouseStyle` runs on it only where it agrees with that classification or names a shape such as a
+one-take skit and no style); the direction (the decided style's joins, speech and text, `EDIT_STYLES`); the length named
+in the person's words or settings (`askedSeconds`); the rank of each property (`resolveConflicts`, the one ladder; the
+person's words are rank 2, "explicit instruction for this project"); what the editor can execute.
+
+**Taken from the model's answer.** The cut's one `studio_edl` call gains an optional field, sent only with the switch
+on and only for a cut from a brief whose brief holds the person's words or settings: `decision: { style, asks[] }`.
+`style` is the editing style the person's own words name (`process`, `talking`, `demo`, `energetic`, `calm`) or `none`;
+each ask is `{ target, operation, scope, fromSec?, toSec?, amount?, words? }`, with `target` one of captions, key_words,
+graphics, headline, overlays, end_card, animation, typography, capitalisation, pace, transitions, length, other;
+`operation` add, remove, change or keep; `scope` whole, range or element. The model is told to read it from the person's
+own words only. The software does not trust that alone: an answer's asks are never followed for a brief with nothing
+of the person's (recorded as `instruction.ignored`), and a style only where they typed words. Absent or malformed, each
+part reads as not said (`readAnswer`), and today's readers decide it: pickStyle's style and the genre acted on as before
+when the field is missing, the typed-word reading of pickStyle for the style alone when only the style is missing, and
+today's key-words rule. No call is added, and no customer credit is charged.
+
+**What is done with the asks (6e).** Captions on or off for the whole video (G1). Key words off, on, or only the words
+named, for the whole video or a time range in seconds of the cut (G8; S1 to S3 as far as the cut can say them): a word
+said both inside and outside a range is left unmarked, because the editor marks a word wherever it is said, and the
+record says so. The key-words decision is resolved by `resolveConflicts` against the package's own sources for
+`captions.highlight`, so the person's words beat a brand's saved "no key words". Graphics none (G4); graphics asked for
+are recorded as not done by the cut (the editor's graphics control makes them after the cut). Captions in part of the
+video, any ask about one element, and every other ask over a part are recorded in `unsupported` with reason `scope`.
+Typography, capitalisation and animation (G5 to G7) are recorded with reason `no_field`. Lines, the ending, pace,
+transitions and length are recorded as done by the model's own answer (`elsewhere`). A brand's saved "no key words"
+stays enforced when the answer says the person's words are about other properties (S1, section 13); it is theirs only
+when their words are about key words.
+
+**What retrieval is given (6d).** With the switch on, both build paths give retrieval a footage summary (counts, and
+each clip's subject from its card; never a word of a transcript), the counts, and each clip's role as far as the cut
+knows it (`alternative_take` for a repeated take; `unused` stands for every other clip, the role being unknown, as the
+request's roles have no "unknown"). The account's lessons (`learnedText`) and the niche playbook (`playbookText`) become
+data items of the package with their provenance (`brand` and `competitive` parts), shown under the block's data heading;
+they are no longer sent as free text beside the block, except one the block left out for length, which is still sent as
+before. The footage section of the package is filled from what was read; the classification and execution sections say
+why they are empty (retrieval classifies nothing; what the editor did is on the record). Retrieval's 1.5 second limit
+stands: if the package does not arrive, the cut is made without it and the record says the libraries were not read.
+
+**What the record says.** Off: `madeBy: "separate_readers"`, the classification by `pick_style` with its basis, the
+model's genre in `otherClassifications`, the package's decisions and what personalisation did with them, no direction.
+On: `madeBy: "decision_step"`; the classification with its reader (`person`, `decision_step`, `model_genre`, or
+`pick_style` where the answer had no reading); every other reader's classification kept in `otherClassifications`; a
+`classification.edit_style` entry saying which rule decided it; a `classification.house_genre` entry saying whether the
+genre shaped the cut; the direction as ids; each ask as an entry with its source (rank 2, the person's words as the
+model read them), its losers from the package, what the editor did, and an `unsupported` entry where it was not done;
+the length asked, as guidance. No words: an ask's words are counted, never stored.
+
+**Not built.** The browser's readers (`recommend` in `lib/studioClips/creative.ts`, `directionFor` in the prompt panel)
+and the brief route's `wholeAsk` run before the cut, as before, with the switch on or off; their output reaches the cut
+as the settings the person chose. The pace and join words read in `finishCut` (`paceAsked`, `decideJoins`) are kept: they
+recognise an explicit instruction in the person's own words (R7). A cut made again does not use the step. The kind of
+video scopes retrieval only and is not stored in the record. No time range for captions, no static graphics, no
+per-element typography or case. Nothing here has been run against a model: the answer's field, its rules and every
+reading in it are untested until a paid evaluation (docs/editing-knowledge/EVALUATIONS.md), and nobody may claim
+that the step reads instructions correctly before then.
