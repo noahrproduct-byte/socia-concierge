@@ -34,6 +34,30 @@ export type RememberOffer = {
 /** The editor's copy of the route's gate, from the cut's own load: `confirmed`, whether the brand's editing style is confirmed. */
 export type RememberGateView = { on: true; confirmed: boolean } | { on: false };
 
+/** The prompt's own words (components/studio/RememberPrompt.tsx); everything else it says is the server's. */
+export const REMEMBER_WORDS = {
+  title: "Remember this change?",
+  brand: "For this brand",
+  project: "For this project only",
+  notNow: "Not now",
+  saving: "Saving",
+  close: "Close",
+} as const;
+
+/**
+ * Where the prompt sits. It appears right after a save, usually of a change made in the open tool panel, so with a
+ * panel open it is drawn first in the panel's own flow, under the panel's head: the panel lies over the page below
+ * 1100px (a sheet from the bottom) and beside it above, so a prompt under the editor's head would be covered or far
+ * from the control. With no panel open it is drawn under the editor's head, where a failed save is said.
+ */
+export const rememberSlot = (panelOpen: boolean): "panel" | "page" => (panelOpen ? "panel" : "page");
+
+/** What the polite live region says: the answer once there is one, else the offer shown now, else nothing. */
+export function rememberAnnouncement(offer: RememberOffer | null, note: { ok: boolean; text: string } | null): string {
+  if (note) return note.ok ? note.text : "";
+  return offer ? `${REMEMBER_WORDS.title} ${offer.name}.` : "";
+}
+
 export type PromptState = { queue: RememberOffer[]; dismissed: string[] };
 export const EMPTY_PROMPT: PromptState = { queue: [], dismissed: [] };
 

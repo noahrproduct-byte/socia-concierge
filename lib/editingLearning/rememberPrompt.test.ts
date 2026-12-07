@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edl } from "@/lib/studioClips/types";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
-import { EMPTY_PROMPT, afterSave, closeOffer, promptLines, readAnswer, shownOffer, type RememberOffer } from "./rememberPrompt";
+import { EMPTY_PROMPT, REMEMBER_WORDS, afterSave, closeOffer, promptLines, readAnswer, rememberAnnouncement, rememberSlot, shownOffer, type RememberOffer } from "./rememberPrompt";
 import OFFERS from "@/components/studio/labRememberOffers.json";
 
 const [TOP, MIDDLE] = OFFERS as unknown as RememberOffer[];
@@ -83,5 +83,18 @@ describe("the route's answer", () => {
     const none = readAnswer(0, null);
     expect(none.ok).toBe(false);
     expect(none).toMatchObject({ final: false });
+  });
+});
+
+describe("where it sits and what is read out", () => {
+  it("in the open tool panel when one is open (the panel lies over or beside the page), else under the editor's head", () => {
+    expect(rememberSlot(true)).toBe("panel");
+    expect(rememberSlot(false)).toBe("page");
+  });
+  it("the offer when it appears, the route's sentence once saved, nothing for a refusal (an alert says it)", () => {
+    expect(rememberAnnouncement(TOP, null)).toBe(`${REMEMBER_WORDS.title} ${TOP.name}.`);
+    expect(rememberAnnouncement(null, null)).toBe("");
+    expect(rememberAnnouncement(TOP, { ok: true, text: "Saved." })).toBe("Saved.");
+    expect(rememberAnnouncement(TOP, { ok: false, text: "No." })).toBe("");
   });
 });

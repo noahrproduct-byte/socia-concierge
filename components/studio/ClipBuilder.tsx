@@ -38,8 +38,8 @@ import { timeline } from "@/lib/studioClips/timeline";
 import { speechShare, speechSpans } from "@/lib/studioClips/musicDuck";
 import { autoLook, wantsAutoLook } from "@/lib/studioClips/autoLook";
 import { KIND, type FeedbackKind } from "@/lib/editingDna/feedback";
-import RememberPrompt from "./RememberPrompt";
-import { EMPTY_PROMPT, afterSave, closeOffer, shownOffer, type PromptState, type RememberOffer } from "@/lib/editingLearning/rememberPrompt";
+import RememberPrompt, { RememberLive, useRemember } from "./RememberPrompt";
+import { EMPTY_PROMPT, afterSave, closeOffer, rememberSlot, shownOffer, type PromptState, type RememberOffer } from "@/lib/editingLearning/rememberPrompt";
 import type { ClipMeasure } from "@/lib/studioClips/measure";
 import { alignToBeats, beatFromStart } from "@/lib/studioClips/beats";
 import { beatOfTrack } from "@/lib/studioClips/beatClient";
@@ -192,6 +192,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // "Remember this" (components/studio/RememberPrompt.tsx): offered after a save that names hand changes the route
   // can keep, only where the cut's load said the person may answer for the brand and the feature is on.
   const [rememberState, setRememberState] = useState<PromptState>(EMPTY_PROMPT);
+  const rememberCtl = useRemember(buildId, (key) => setRememberState((cur) => closeOffer(cur, key)));
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [regen, setRegen] = useState<RegenerateDirective | null>(null);
@@ -1050,6 +1051,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   const busy = Boolean(regen) || saving || (exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error");
   const build = data.build;
+  // "Remember this": one offer, drawn in the open tool panel or under the head (rememberSlot), read out by RememberLive.
+  const rememberOffer = shownOffer(rememberState, Boolean(data.remember?.on));
 
   return (
     <div className="cbb">
@@ -1064,7 +1067,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         </div>
       </div>
       {saveErr && <p className="cbb-err" role="alert"><AlertTriangle size={13} aria-hidden /> {saveErr} <button type="button" className="sd-check-go" onClick={() => void save()}>Save again</button></p>}
-      <RememberPrompt buildId={buildId} gate={data.remember} offer={shownOffer(rememberState, Boolean(data.remember?.on))} onClose={(key) => setRememberState((cur) => closeOffer(cur, key))} />
+      <RememberLive gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />
+      {rememberSlot(Boolean(section)) === "page" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} />}
       {localDraft && (
         <p className="cbb-err sd-draft" role="status"><Info size={13} aria-hidden /> An edit of this video was left unsaved in this browser. <button type="button" className="sd-check-go" onClick={takeLocalDraft}>Bring it back</button> <button type="button" className="sd-check-go" onClick={dropLocalDraft}>Discard it</button></p>
       )}
@@ -1247,6 +1251,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       {section && (
         <div className="sd-tool" role="region" aria-labelledby={`sd-tool-${section}`}>
           <ToolHead id={section} title={SECTIONS.find((x) => x.id === section)!.label} hint={SECTIONS.find((x) => x.id === section)!.hint} onClose={() => setSection(null)} />
+          {rememberSlot(Boolean(section)) === "panel" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} reveal />}
         {section === "ask" && (
           <section className="sd-tool-body" aria-labelledby="sd-tool-ask">
           <AskPanel

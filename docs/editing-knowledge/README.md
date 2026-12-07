@@ -1289,7 +1289,9 @@ owner or an Admin) and whether the editing style is confirmed (`rememberGate.ts`
 `byHand` the hand-edit record uses, so never SOCIA's own changes) is answered with what of them the route can keep
 (`rememberOffer.ts`: the thing changed and `styleValueOf` keeps its value). One quiet prompt at a time names what is
 saved (`rememberedName`), its level and what the route will say it does, for a confirmed style or not, before the
-person chooses "For this brand", "For this project only" or "Not now". Not now, or an answer, is not offered again
+person chooses "For this brand", "For this project only" or "Not now". With a tool panel open it is first in the panel's
+flow under the panel's head, brought into the panel's view (the panel lies over the page below 1100px); with none open
+it is under the editor's head. A polite live region reads it out, and the route's answer. Not now, or an answer, is not offered again
 for that value while the editor is open. A later save that leaves the thing at another value drops or replaces the
 offer, because the route reads the stored value. Nothing is said to be saved until the route answers; its refusal is
 shown in its own words. Built and tested with stand-ins and on the studio lab (`/dev/studio-lab?screen=editor-loaded&remember=1`);

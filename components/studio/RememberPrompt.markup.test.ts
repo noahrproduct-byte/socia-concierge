@@ -3,16 +3,20 @@
 // it draws nothing at all, whatever it is handed, so the editor is exactly what it was. Where it is on, it says what
 // is saved and what the editor does with it before anything is chosen, and every control is a real button.
 
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RememberGateView, RememberOffer } from "@/lib/editingLearning/rememberPrompt";
 import OFFERS from "./labRememberOffers.json";
-import RememberPrompt, { REMEMBER_WORDS } from "./RememberPrompt";
+import RememberPrompt, { REMEMBER_WORDS, RememberLive, type RememberControl } from "./RememberPrompt";
 
 const [TOP] = OFFERS as unknown as RememberOffer[];
-const draw = (gate: RememberGateView | null | undefined, offer: RememberOffer | null = TOP) =>
-  renderToStaticMarkup(createElement(RememberPrompt, { buildId: "b-1", gate, offer, onClose: () => {} }));
+const CTL: RememberControl = { busy: null, note: null, retry: null, choose: async () => {}, notNow: () => {}, clearNote: () => {} };
+const draw = (gate: RememberGateView | null | undefined, offer: RememberOffer | null = TOP, ctl: RememberControl = CTL) =>
+  renderToStaticMarkup(createElement(RememberPrompt, { gate, offer, ctl }));
+const live = (gate: RememberGateView | null | undefined, offer: RememberOffer | null, ctl: RememberControl = CTL) =>
+  renderToStaticMarkup(createElement(RememberLive, { gate, offer, ctl }));
 
 describe("Remember this, drawn", () => {
   it("draws nothing where the feature is off or the person may not answer for the brand, whatever it is handed", () => {
@@ -42,5 +46,36 @@ describe("Remember this, drawn", () => {
       expect(w.slice(1)).toBe(w.slice(1).toLowerCase());
       expect(w).not.toMatch(/[–—]| - /);
     }
+  });
+
+  it("one polite live region says the prompt when it appears, and the route's answer once saved; none where it is off", () => {
+    expect(live({ on: true, confirmed: false }, TOP)).toBe(`<p class="sr-only" aria-live="polite" aria-atomic="true">${REMEMBER_WORDS.title} ${TOP.name}.</p>`);
+    // Drawn, empty, before anything is offered, so what is put in it later is read out.
+    expect(live({ on: true, confirmed: false }, null)).toBe('<p class="sr-only" aria-live="polite" aria-atomic="true"></p>');
+    expect(live({ on: true, confirmed: false }, TOP, { ...CTL, note: { ok: true, text: "Saved as your style." } })).toContain(">Saved as your style.</p>");
+    for (const gate of [undefined, null, { on: false } as const]) expect(live(gate, TOP)).toBe("");
+    // A refusal is an alert of its own, not said twice.
+    expect(draw({ on: true, confirmed: false }, TOP, { ...CTL, note: { ok: false, text: "No." } })).toContain('<p role="alert">No.</p>');
+  });
+});
+
+describe("where the editor draws it (components/studio/ClipBuilder.tsx)", () => {
+  const src = readFileSync(new URL("./ClipBuilder.tsx", import.meta.url), "utf8");
+  it("with a tool panel open, first in the panel's own flow, right under the panel's head, brought into the panel's view", () => {
+    const panel = src.indexOf('<div className="sd-tool" role="region"');
+    const head = src.indexOf("<ToolHead ", panel);
+    const next = src.indexOf("\n", src.indexOf("\n", head) + 1);
+    expect(panel).toBeGreaterThan(0);
+    expect(src.slice(src.indexOf("\n", head) + 1, next).trim()).toBe('{rememberSlot(Boolean(section)) === "panel" && <RememberPrompt gate={data.remember} offer={rememberOffer} ctl={rememberCtl} reveal />}');
+  });
+  it("with no panel open, under the editor's head beside a failed save; the live region always in one place outside both", () => {
+    const head = src.indexOf('<div className="cbb-head">');
+    const page = src.indexOf('{rememberSlot(Boolean(section)) === "page" && <RememberPrompt');
+    const liveAt = src.indexOf("<RememberLive ");
+    const main = src.indexOf('<div className="sd-main">');
+    expect(head).toBeGreaterThan(0);
+    expect([head < liveAt, liveAt < page, page < main]).toEqual([true, true, true]);
+    expect(src.match(/<RememberPrompt /g)).toHaveLength(2);
+    expect(src.match(/<RememberLive /g)).toHaveLength(1);
   });
 });
