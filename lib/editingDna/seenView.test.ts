@@ -368,7 +368,7 @@ describe("a captions answer: saved where no word names an editor choice, partly 
 
   it("naming one (the top): partly everywhere, with a sentence that names exactly that; the held row keeps the staging line, because confirming changes a cut", () => {
     const f = seenOf(TOP);
-    const sentence = "SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part, depending on the cut: captions at the top. Nothing is set where the brand's saved video style has caption settings of its own. The rest is kept and does not change your videos today.";
+    const sentence = "SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part, depending on the cut: captions at the top. Nothing is set where this brand's saved video settings say something about captions. The rest is kept and does not change your videos today.";
     expect(SAYS.partlySeen("captions at the top")).toBe(sentence);
     expect([f.level.level, f.level.says]).toEqual(["partly", `If you say this is your style, once your editing style is confirmed: ${sentence}`]);
     expect(f.level.onConfirm).toEqual(savedLevelWords("partly", LEAD, true));
@@ -393,7 +393,7 @@ describe("a captions answer: saved where no word names an editor choice, partly 
 
   it("the words of D2 have no dash standing in for a pause", () => {
     const only = SEEN_IN_EDITOR_TERMS["captions.seen"].only;
-    for (const x of [SAYS.partlySeen(only), SAYS.partlySeen("captions at the top", ["the caption box", "key words"]), SAYS.savedHeld, only, seenLead({ text: 2, visual: 3 }), besideSeenWords(["A"]), besideSeenWords(["A", "B"], true), ...Object.values(savedLevelWords("partly", LEAD, true)), seenOf(TOP).level.says]) expect(x, x).not.toMatch(/—|–/);
+    for (const x of [SAYS.partlySeen(only), SAYS.partlySeen("captions at the top", ["the caption box", "key words"]), SAYS.savedAside, SAYS.savedByStyle, only, seenLead({ text: 2, visual: 3 }), besideSeenWords(["A"]), besideSeenWords(["A", "B"], true), ...Object.values(savedLevelWords("partly", LEAD, true)), seenOf(TOP).level.says]) expect(x, x).not.toMatch(/—|–/);
   });
 
   // What each part of a carried value is called in the level's sentence, and the name of a setting the brand holds.
@@ -443,11 +443,11 @@ describe("a captions answer: saved where no word names an editor choice, partly 
         expect([tag, row.level!.level, row.level!.says]).toEqual([tag, "partly", sentence]);
         expect([tag, stageWords({ ...row, stage: "held" })]).toEqual([tag, "Not used until you confirm your editing style."]);
       } else {
-        expect([tag, row.level!.level, row.level!.says]).toEqual([tag, "saved", SAYS.savedHeld]);
+        expect([tag, row.level!.level, row.level!.says]).toEqual([tag, "saved", SAYS.savedAside]);
         expect([tag, stageWords({ ...row, stage: "held" })]).toEqual([tag, ""]);
       }
       // The finding of the same value reads the same level against the same preferences.
-      const f = findingLevel("captions.seen", true, answer.value, new Set(others.flatMap((o) => Array.from(leaves(o.value).keys()))));
+      const f = findingLevel("captions.seen", true, answer.value, Object.fromEntries(named.filter((leaf) => others.some((o) => leaves(o.value).has(leaf))).map((leaf) => [leaf, "another" as const])));
       expect([tag, f.level]).toEqual([tag, row.level!.level]);
       n++;
     }
@@ -457,8 +457,9 @@ describe("a captions answer: saved where no word names an editor choice, partly 
   it("the finding on the screen is read against the brand's standing preferences: a slot of the brand's makes 'the top' saved", () => {
     const slot = own({ name: "TEST my slot", value: { captions: { placement: { slot: "bottom" } } } as StyleSpec });
     const f = seenOf(TOP, [slot]);
-    expect([f.level.level, f.level.says]).toEqual(["saved", `If you say this is your style: t${SAYS.savedHeld.slice(1)}`]);
-    expect(f.level.onConfirm).toEqual(savedLevelWords("saved", LEAD));
+    expect([f.level.level, f.level.says]).toEqual(["saved", `If you say this is your style: s${SAYS.savedAside.slice(1)}`]);
+    expect(f.level.onConfirm).toEqual(savedLevelWords("saved", LEAD, true, SAYS.savedAside));
+    expect(f.level.onConfirm.confirmed).toBe(`${LEAD} ${SAYS.savedAside}`);
   });
 
   it("with the person's own words for a video, 'no key words highlighted' is not applied on that cut: the sentence says 'depending on the cut'", async () => {
@@ -471,30 +472,34 @@ describe("a captions answer: saved where no word names an editor choice, partly 
   });
 });
 
-// --- faults that remain after the fixes (it.fails: each asserts what should hold, and fails today) ----------------------
+// --- faults found in round two, fixed in a02132c1 ---------------------------------------------------------------------
 
-describe("FINDINGS after the D2 fixes", () => {
+describe("faults found in round two, now fixed", () => {
   const visual = { looked: 4, kinds: [], patterns: [vp("composition", "framing", "close_up")], notes: [VISUAL_NOTES.basis] };
   const TOP = seenFindingsFrom({ looked: 5, withText: 5, roles: [], patterns: [tp("position", "top")], notes: [TEXT_NOTES.basis] }, visual);
   const topValue = TOP.findings.find((x) => x.path === "captions.seen")!.value!;
   const ask = async (prefs: Preference[], detail?: unknown) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs, ...(detail ? { detail } : {}) }));
 
-  it.fails("FINDING: with a saved video style that has caption settings, nothing is carried, yet the row reads partly and 'Not used until you confirm your editing style.'", async () => {
+  it("with saved video settings that speak of captions, nothing is carried, and the row (told so) reads saved with no staging line; not told (null), it states the condition", async () => {
     const detail = { video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { position: "lower", size: "m", preset: "classic" } }, width: 1080, height: 1920 } } };
     const answer = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: topValue });
     expect((await ask([answer], detail)).decisions.filter((d) => d.winner.provenance.entryId === answer.id)).toEqual([]);
-    const row = profileView(profile(), [], [answer], [], []).preferences.find((p) => p.id === answer.id)!;
+    const row = profileView(profile(), [], [answer], [], [], null, true).preferences.find((p) => p.id === answer.id)!;
+    expect(row.level).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
     expect(stageWords({ ...row, stage: "held" })).toBe("");
+    const unknown = profileView(profile(), [], [answer], [], [], null, null).preferences.find((p) => p.id === answer.id)!;
+    expect(unknown.level).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
+    expect(unknown.level!.says).toContain("Nothing is set where this brand's saved video settings say something about captions.");
   });
 
-  it.fails("FINDING: a captions preference that also says a slot in the editor's terms keeps its own slot on a cut, yet its row says a rule sets the seen one", async () => {
+  it("a captions preference that also says a slot in the editor's terms keeps its own slot on a cut, and its row does not promise the seen one", async () => {
     const p = own({ source: DECISION_SOURCE.confirmed, name: "TEST both", value: { captions: { placement: { slot: "bottom" }, seen: { position: "top" } } } as StyleSpec });
     expect((await ask([p])).decisions.find((d) => d.path === "captions.placement")!.winner.value).toEqual({ slot: "bottom" });
     const row = profileView(profile(), [], [p], [], []).preferences.find((x) => x.id === p.id)!;
     expect(row.levels.find((l) => l.path === "captions.seen")!.says).not.toContain("captions at the top");
   });
 
-  it.fails("FINDING: two confirmed captions answers naming different slots: the older loses on every cut, yet its row says a rule sets its slot", async () => {
+  it("two confirmed captions answers naming different slots: the older is not carried, and its row does not promise its slot", async () => {
     const older = own({ source: DECISION_SOURCE.confirmed, name: "TEST older", value: { captions: { seen: { position: "top" } } } as StyleSpec }, );
     const newer = { ...own({ source: DECISION_SOURCE.confirmed, name: "TEST newer", value: { captions: { seen: { position: "middle" } } } as StyleSpec }), updatedAt: "2026-12-07T00:00:00.000Z" };
     const pkg = await ask([older, newer]);

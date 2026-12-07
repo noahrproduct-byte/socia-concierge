@@ -58,7 +58,7 @@ const ONLY_SEEN = "preferences that hold only what was seen in the brand's video
 const USED_WITHOUT = "preferences that also say something else than what was seen in the brand's videos";
 const USED_WITHOUT_REASON = "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used";
 const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting";
-const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video style on captions, the same preference, another preference of the brand, or this project's settings), and that stands";
+const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen), so what was seen is not used for it";
 /** The brand's saved video style with these caption fields (box left out unless given). */
 const savedStyle = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
 
@@ -304,14 +304,23 @@ describe("it never competes: where the brand holds anything else at a place, not
     expect(d65(await ask([p], { projectOverrides: { captions: { seen: { position: "bottom" } } } as never }))).toEqual([[CARRIED, 3]]);
   });
 
-  it("two confirmed seen answers both naming a slot (the store can hold two): both are carried, they compete, and the newer wins", async () => {
-    const a = seenPref({ position: "top" }, { updatedAt: "2026-11-29T00:00:00.000Z" });
+  it("two confirmed seen answers both naming a slot (the store can hold two): only the one changed last is carried; the other is not weighed at all", async () => {
+    const a = seenPref({ position: "top", background: "box" }, { updatedAt: "2026-11-29T00:00:00.000Z" });
     const b = seenPref({ position: "middle" }, { updatedAt: "2026-11-30T00:00:00.000Z" });
-    const pkg = await ask([a, b]);
-    expect(d65(pkg)).toEqual([[CARRIED, 2]]);
-    const d = pkg.decisions.find((x) => x.path === "captions.placement")!;
-    expect([d.winner.provenance.entryId, d.winner.value]).toEqual([b.id, { slot: "middle" }]);
-    expect(JSON.stringify(d)).toContain(a.id);
+    for (const order of [[a, b], [b, a]]) {
+      const pkg = await ask(order);
+      expect(d65(pkg)).toEqual([[CARRIED, 2], [NOT_CARRIED, 1]]);
+      const d = pkg.decisions.find((x) => x.path === "captions.placement")!;
+      expect([d.winner.provenance.entryId, d.winner.value]).toEqual([b.id, { slot: "middle" }]);
+      expect(JSON.stringify(d)).not.toContain(a.id);
+      // The older one's other part, which the newer does not name, is still carried.
+      expect(pkg.decisions.find((x) => x.path === "captions.background")!.winner.provenance.entryId).toBe(a.id);
+    }
+    // Same time: the higher id wins, the same rule the answers use (lib/editingDna/answers.ts newest).
+    const c = seenPref({ position: "top" }, { updatedAt: "2026-11-30T00:00:00.000Z" });
+    const e = seenPref({ position: "bottom" }, { updatedAt: "2026-11-30T00:00:00.000Z" });
+    const hi = c.id > e.id ? c : e;
+    expect((await ask([c, e])).decisions.find((x) => x.path === "captions.placement")!.winner.provenance.entryId).toBe(hi.id);
   });
 });
 
@@ -406,7 +415,7 @@ describe("the counts (D64, D65): words and numbers", () => {
       ["project settings", await ask([p], { projectOverrides: { captions: { placement: { slot: "bottom" } } } })],
       ["saved style", await ask([p], {}, savedStyle({ position: "lower" }))],
     ] as [string, Pkg][]) expect([what, d65(pkg), reasons(pkg)[NOT_CARRIED]]).toEqual([what, [[NOT_CARRIED, 1]], NOT_CARRIED_REASON]);
-    expect(NOT_CARRIED_REASON).toMatch(/saved video style.*the same preference.*another preference.*this project's settings/);
+    expect(NOT_CARRIED_REASON).toMatch(/saved video settings.*the same preference.*another preference.*this project's settings.*a newer answer/);
   });
 
   it("D65 'carried' still counts the parts of a preference that the cut then leaves out for its scope; its words now say it is weighed like any confirmed preference, which is true of a scoped one", async () => {
@@ -443,14 +452,14 @@ describe("the saved video style's caption settings that are not style leaves sta
   });
 
   const onlyCaptions = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions }, width: 1080, height: 1920 } } });
-  it.fails("FINDING: a saved style whose only caption setting is a highlight colour (or a caption size, animation or font) does not stop the carry: its record's field is the whole style, and only its `fields` name the captions", async () => {
+  it("a saved style whose only caption setting is a highlight colour stops the carry (the D22 record names the captions only in its `fields`): the owner's colour stands", async () => {
     const pkg = await ask([seenPref({ highlight: "color", highlightColor: "#33cc66" })], {}, onlyCaptions({ highlight: "#ff0000" }));
     const e = cut();
     e.style!.captions.highlight = "#ff0000";
     expect(personalizeEdl(e, pkg).edl.style!.captions.highlight).toBe("#ff0000");
   });
   for (const captions of [{ size: "l" }, { highlight: "#ff0000" }, { font: "anton" }]) {
-    it.fails(`FINDING: a saved style whose only caption setting is ${JSON.stringify(captions)} (a confirmed D22 record) does not stop the carry`, async () => {
+    it(`a saved style whose only caption setting is ${JSON.stringify(captions)} (a confirmed D22 record) stops the carry`, async () => {
       const pkg = await ask([seenPref(NAMES_ALL)], {}, onlyCaptions(captions));
       expect(pkg.filtered.items.some((i) => i.inventory === "D22" && i.kind === "confirmed")).toBe(true);
       expect(d65(pkg)).toEqual([[NOT_CARRIED, 3]]);
@@ -473,8 +482,8 @@ describe("the saved video style's caption settings that are not style leaves sta
   });
 });
 
-describe("FINDINGS after the D2 fixes", () => {
-  it.fails("FINDING: project settings the schema refuses (so none of them is used) still stop the seen slot from being carried", async () => {
+describe("faults found in round two, now fixed", () => {
+  it("project settings the schema refuses (so none of them is used) hold nothing: the seen slot is carried", async () => {
     const p = seenPref({ position: "top" });
     const pkg = await ask([p], { projectOverrides: { captions: { placement: { slot: "nowhere" } } } as never });
     expect(pkg.filtered.items.some((i) => i.inventory === "D48")).toBe(true);
