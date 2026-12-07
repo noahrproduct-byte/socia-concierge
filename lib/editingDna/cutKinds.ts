@@ -35,7 +35,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { StyleAuthority } from "./authority";
 import { kindsOf } from "./kinds";
-import { listVideos } from "./store";
+import { listKindRows } from "./store";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -85,7 +85,8 @@ export async function cutKinds(svc: Supa | null, brand: { ownerId: string; wsId:
       if (!prefs.ok) return [];
       // The video rows are read only where a preference for some kind is there to offer.
       if (!prefs.data.some((p) => scopedKind(p.formats))) return [];
-      const videos = await listVideos(store);
+      // Only the columns the kinds are worked out from (./store.ts listKindRows): this runs each time the panel loads.
+      const videos = await listKindRows(store);
       return videos.ok ? chooserKinds(prefs.data, personal.setAside, videos.data) : [];
     } catch {
       return [];

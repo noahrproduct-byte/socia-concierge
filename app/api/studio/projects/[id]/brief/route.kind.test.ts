@@ -34,7 +34,7 @@ vi.mock("@/lib/editingKnowledge/store", async (orig) => ({
 }));
 vi.mock("@/lib/editingDna/store", async (orig) => ({
   ...(await orig<typeof import("@/lib/editingDna/store")>()),
-  listVideos: async (c: { ownerId: string; workspace: { id: string } }) => { db.reads.push(`videos ${c.ownerId} ${c.workspace.id}`); return { ok: true, data: db.videos[c.workspace.id] ?? [] }; },
+  listKindRows: async (c: { ownerId: string; workspace: { id: string } }) => { db.reads.push(`videos ${c.ownerId} ${c.workspace.id}`); return { ok: true, data: db.videos[c.workspace.id] ?? [] }; },
 }));
 
 const { P1, pref, stated } = await import("@/lib/editingKnowledge/testFixtures");

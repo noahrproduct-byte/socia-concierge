@@ -10,10 +10,11 @@ import { typographyFrom } from "@/lib/videoObservations/typography";
 import { DECISION_SOURCE, answerFor, answerTo, answers, answersAt, collidesWith } from "./answers";
 import { KINDS_OFF, KIND_BRAND_ONLY, cutsNameKinds, kindsOn } from "@/lib/editingKnowledge/kindsFlag";
 import { levelScope, preferenceView, profileView } from "./profileView";
+import { chooserKinds } from "./cutKinds";
 import { SEEN_KIND_NOTES, seenByKind } from "./seenKindFindings";
 import { KIND_READ, LEVEL_LABELS, SAYS, findingLevel, pathLevel } from "./supportLevel";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
-import { KIND_GONE, KIND_LEVEL_ALL, KIND_READ_ONLY, sharedKindLevel, sharedKindNotes, kindAnswerSaved, kindDiffersWords, kindsLead, removeAsk, scopeOnly, scopeWords, seenKindLead, stageWords } from "./words";
+import { KIND_GONE, KIND_LEVEL_ALL, KIND_READ_ONLY, savedWords, sharedKindLevel, sharedKindNotes, kindAnswerSaved, kindDiffersWords, kindsLead, removeAsk, scopeOnly, scopeWords, seenKindLead, stageWords } from "./words";
 
 const NOW = "2026-12-06T15:00:00.000Z";
 const profile = (confirmed = false): DnaProfile => ({
@@ -189,6 +190,32 @@ describe("a brand's kinds on the screen (./profileView.ts)", () => {
     // Once cuts can name a kind, a "no" at a place the editing model is told to avoid keeps its line.
     const read = profileView(profile(), rows, [no], [], [], null, false, { cutsNameKinds: true }).preferences[0];
     expect(stageWords({ ...read, stage: "held" })).toBe("Not used until you confirm your editing style.");
+  });
+
+  it("review: a preference for a kind no video has now is read by no cut even where cuts name kinds, and no line says it is in use", () => {
+    const { rows } = brand();
+    const goneRange = kindPref("test tours", { value: { pacing: { cutsPerMin: { min: 20, max: 30 } } } });
+    const hereRange = kindPref("test recipes", { value: { pacing: { cutsPerMin: { min: 20, max: 30 } } } });
+    // The chooser offers only a kind a video has, so no cut can name the other.
+    expect(chooserKinds([goneRange, hereRange], [], rows).map((k) => k.key)).toEqual(["test recipes"]);
+    for (const confirmed of [true, false]) {
+      const v = profileView(profile(confirmed), rows, [goneRange, hereRange], [], [], null, false, { kindAnswers: true, cutsNameKinds: true });
+      const [gone, here] = [v.preferences.find((p) => p.id === goneRange.id)!, v.preferences.find((p) => p.id === hereRange.id)!];
+      expect([gone.read, gone.kind?.known, here.read, here.kind?.known]).toEqual([false, false, true, true]);
+      // Its level is the one for a preference no cut reads, and does not say no cut names a kind at all (some do).
+      expect(gone.level).toMatchObject({ level: "saved", says: SAYS.savedScoped });
+      expect(gone.level!.says).not.toBe(SAYS.savedKind);
+      expect(here.level!.level).not.toBe("saved");
+      expect(scopeWords(gone)).toBe(`Only for your videos of the kind "test tours". ${KIND_GONE}`);
+      // Removing it, or changing its numbers, says nothing about a cut reading or using it.
+      for (const said of [removeAsk(gone, confirmed).body, removeAsk({ ...gone, stage: "held" }, confirmed).body, savedWords("range", gone, confirmed), savedWords("range", gone, confirmed, true), savedWords("remove", gone, confirmed), savedWords("back", gone, confirmed)]) {
+        expect(said, said).not.toMatch(/is used|no longer read|no longer used|stays in use|used again|from the next cut/);
+      }
+      expect(removeAsk(here, true).body).not.toBe(removeAsk(gone, true).body);
+    }
+    // The same for a preference of theirs in the way of an answer: a gone kind's is not said to be read.
+    const v = profileView(profile(true), rows, [goneRange], [], [], null, false, { kindAnswers: true, cutsNameKinds: true });
+    expect(v.preferences[0].read).toBe(false);
   });
 });
 

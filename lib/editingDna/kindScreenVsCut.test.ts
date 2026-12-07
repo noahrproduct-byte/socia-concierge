@@ -24,7 +24,7 @@ import { DECISION_SOURCE } from "./answers";
 import { profileView } from "./profileView";
 import { KIND_READ, SAYS } from "./supportLevel";
 import { SAME_RANK_KIND } from "@/lib/editingKnowledge/conflicts";
-import { freshProgress, type DnaProfile } from "./types";
+import { freshProgress, type DnaProfile, type DnaVideo } from "./types";
 
 const NOW = "2026-12-06T15:00:00.000Z";
 const profile = (confirmed = true): DnaProfile => ({
@@ -57,6 +57,18 @@ const PAIRS: [StyleSpec, StyleSpec][] = [
   [{ transitions: { preferred: ["cut"], frequency: "minimal" } } as StyleSpec, { transitions: { preferred: ["fade"], frequency: "frequent" } } as StyleSpec],
   [{ color: { pictureBrightness: { min: 40, max: 60 } } } as StyleSpec, { color: { pictureBrightness: { min: 70, max: 80 } } } as StyleSpec],
 ];
+/**
+ * One read video of each kind a preference here is for: a cut can name a kind only where a video of the profile has
+ * it (the chooser, ./cutKinds.ts), and the screen says a kind's preference is read only then. A preference for a kind
+ * no video has is held apart in ./kindsScreen.test.ts.
+ */
+const KIND_VIDEOS = KEYS.map((key, i) => ({
+  id: `00000000-0000-4000-8000-00000000900${i}`, userId: "TEST-owner", workspaceId: WS_A, origin: "connected", platform: "instagram", sourceRef: `TEST-kind-${i}`, fingerprint: `${i}`.padStart(64, "e"), permalink: null,
+  publishedAt: NOW, label: `TEST ${key}`, availability: { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false }, access: "audited", sampleReasons: ["recent"], metrics: {}, metricsAt: NOW,
+  performance: "typical", format: key, formatBasis: "customer", analysisStatus: "completed", analysisVersion: 1, analyzedAt: NOW, measurements: { durationSec: 20, cutTimes: [5, 10], cuts: 2, avgShotSec: 6.67, openingShotSec: 5 },
+  characteristics: {}, observations: [], limitations: [], cost: { seconds: 1, bytes: 1 }, isSynthetic: true, excludedAt: null, excludedBy: null, version: 1, createdAt: NOW, updatedAt: NOW,
+})) as unknown as DnaVideo[];
+
 const STANDINGS = ["explicit", "rejected", "observed", "inferred", "temporary"] as const;
 
 function input(kind: (typeof STANDINGS)[number], value: StyleSpec) {
@@ -124,7 +136,7 @@ describe("a kind's preference: the screen against the cut, over made-up brands",
       // Before the confirmation (step 3): no cut of the brand names a kind (the chooser offers none), so a row from
       // outside My editing style is read by none and said so; one made there is held anyway and is said for then.
       {
-        const row = profileView(profile(false), [], all, [], [], null, false, { cutsNameKinds: true, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;
+        const row = profileView(profile(false), KIND_VIDEOS, all, [], [], null, false, { cutsNameKinds: true, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;
         const here = Object.values(DECISION_SOURCE).includes(p.source as never);
         if (row.read !== here) bad.push(`brand ${seed}: unconfirmed ${here ? "made here" : "outside"} row read ${row.read}`);
         if (!here && row.levels.some((l) => l.level !== "saved" || l.says !== SAYS.savedKind)) bad.push(`brand ${seed}: unconfirmed outside row says a cut reads it`);
@@ -132,7 +144,7 @@ describe("a kind's preference: the screen against the cut, over made-up brands",
         reached[here ? "heldHere" : "outsideBefore"]++;
       }
       for (const cutsNameKinds of [false, true]) {
-        const row = profileView(profile(), [], all, [], [], null, false, { cutsNameKinds, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;
+        const row = profileView(profile(), KIND_VIDEOS, all, [], [], null, false, { cutsNameKinds, kindAnswers: true }).preferences.find((x) => x.id === p.id)!;
         if (!row.kind || row.kind.key !== key) bad.push(`brand ${seed}: row kind ${JSON.stringify(row.kind)}`);
         for (const l of row.levels) {
           const here = traces(pkgs.own, p.id).filter((x) => x === `decision ${l.path}`);

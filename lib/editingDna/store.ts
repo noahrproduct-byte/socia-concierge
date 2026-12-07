@@ -645,6 +645,23 @@ export type VideoFilter = { origin?: VideoOrigin };
  * screens and for planning the next sample. To count evidence use
  * `evidenceVideos`, which counts each file once.
  */
+const KIND_COLS = "id, origin, fingerprint, excluded_at, created_at, analysis_status, published_at, format, format_basis";
+/** What grouping a brand's videos by kind needs of a row (./kinds.ts kindsOf), and nothing else. */
+export type KindRow = Pick<DnaVideo, "id" | "origin" | "fingerprint" | "excludedAt" | "createdAt" | "analysisStatus" | "publishedAt" | "format" | "formatBasis" | "measurements">;
+
+/**
+ * Every row of the brand with only the columns its kinds are worked out from: no measurements, observations or
+ * metrics are fetched (`measurements` is empty on each row; the grouping does not look at it). For the brief's
+ * chooser (./cutKinds.ts), which is read each time the panel loads.
+ */
+export async function listKindRows(ctx: BrandCtx): Promise<StoreResult<KindRow[]>> {
+  const b = brand(ctx);
+  if (!b) return fail("no_brand", NO_BRAND);
+  const rows = await everyRow(ctx, b, KIND_COLS);
+  if (!rows.ok) return rows;
+  return { ok: true, data: rows.data.map((r) => ({ id: r.id, origin: r.origin, fingerprint: r.fingerprint ?? null, excludedAt: iso(r.excluded_at), createdAt: iso(r.created_at)!, analysisStatus: r.analysis_status, publishedAt: iso(r.published_at), format: r.format ?? null, formatBasis: r.format_basis, measurements: {} })) };
+}
+
 export async function listVideos(ctx: BrandCtx, filter: VideoFilter = {}): Promise<StoreResult<DnaVideo[]>> {
   const b = brand(ctx);
   if (!b) return fail("no_brand", NO_BRAND);

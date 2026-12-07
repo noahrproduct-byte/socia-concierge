@@ -18,7 +18,7 @@ const personalStyleFor = vi.fn(async (..._a: unknown[]) => DNA as unknown);
 vi.mock("@/lib/editingDna/cutAuthority", async (orig) => ({ ...(await orig<typeof import("@/lib/editingDna/cutAuthority")>()), personalStyleFor: (...a: unknown[]) => personalStyleFor(...a) }));
 const db = { prefs: [] as Preference[], videos: [] as DnaVideo[], reads: 0 };
 vi.mock("@/lib/editingKnowledge/store", async (orig) => ({ ...(await orig<typeof import("@/lib/editingKnowledge/store")>()), listPreferences: async () => { db.reads++; return { ok: true, data: db.prefs }; } }));
-vi.mock("@/lib/editingDna/store", async (orig) => ({ ...(await orig<typeof import("@/lib/editingDna/store")>()), listVideos: async () => { db.reads++; return { ok: true, data: db.videos }; } }));
+vi.mock("@/lib/editingDna/store", async (orig) => ({ ...(await orig<typeof import("@/lib/editingDna/store")>()), listKindRows: async () => { db.reads++; return { ok: true, data: db.videos }; } }));
 
 const { pref, stated } = await import("@/lib/editingKnowledge/testFixtures");
 const LEGACY = { governs: "legacy", reason: "TEST" };

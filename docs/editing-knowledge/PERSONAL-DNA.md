@@ -1211,7 +1211,8 @@ on confirmation while no cut names a kind.
 decides whether a line on a preference may say it is "in use", "read" or "changes the next cut": a preference for
 the whole brand, yes; one for some content formats or platforms, only a rejection (told to avoid "in case"); one
 for a kind of video, only while cuts name a kind and the profile is confirmed (or, for one made on this page, held
-until then anyway), and then on that kind's cuts only; a malformed kind entry, never.
+until then anyway), and then on that kind's cuts only, and only while a video in the profile has that kind
+(otherwise no cut can name it: the chooser offers only kinds a video has); a malformed kind entry, never.
 Where it is false, the staging lines (`stageWords`), the remove dialog (`removeAsk`), what is said after a change
 (`savedWords`), the "now" dialogs (which then say no video changes, and offer "Save now", not "Save and use now")
 and what is said of replacing a preference in the way (`adoptDiscoveredAsk`, `customizeAsk`, `conflictSaved`) say
@@ -1234,7 +1235,9 @@ The person says it; nothing else is read for it: never the brief's words, a titl
   video rows, by shown name) that have at least one preference a cut naming them would read: active, scoped to that
   one kind, not set aside, not one project's or one platform's, and not one that holds only what a look saw. A kind
   no video has now is not offered. Otherwise `GET /api/studio/style` is byte for byte what it was, and nothing more
-  is read.
+  is read. With the setting on, the kinds are read after the profile check (itself 1.5 s at most), within 1.5 s more:
+  the brand's preferences, and, only where one is for a kind, its video rows with the nine columns the grouping needs
+  (`store.ts` `listKindRows`: no measurements, observations or metrics). A read that takes longer offers no kinds.
 - **What a cut does with it.** `POST /api/studio/projects/[id]/brief` takes `kind` (a name or a key). It is honoured
   only where it is one of the kinds offered to that person for that brand at that moment (`chosenKind`: a string of
   at most 400 characters, normalised with `kindKey`, then looked up). Anything else is ignored without a word, the
@@ -1256,7 +1259,8 @@ steps 2 and 3 merged and reviewed; the privacy additions for Personal Editing DN
 on preferences, their history and the cut; and the owner's decision.
 
 Not done here: a "no" to some parts of a kind's finding; a three-way choice for a kind; the chooser anywhere but
-Make a video your way. Not seen in a browser.
+Make a video your way. Seen in a browser from the lab pages with a stand-in for the reads (the by-kind section; the
+chooser shown, a kind sent with the brief, no select where none is offered, phone width); not on a real account.
 
 ## Speech and music across a brand's videos (built, called by nothing)
 

@@ -391,7 +391,8 @@ function ownAt(p: ObservedPattern, preferences: Preference[], key: string | null
     agrees: agreeing(theirs),
     also: other ? { name: other.name, standing: other.kind === "rejected" ? "rejected" : "stated" } : null,
     outside: !MADE_HERE.includes(theirs.source),
-    read: readByCut(theirs, cutsNameKinds && (confirmed || MADE_HERE.includes(theirs.source))),
+    // A kind no video has now is named by no cut (./cutKinds.ts), so its preference is read by none.
+    read: readByCut(theirs, cutsNameKinds && (confirmed || MADE_HERE.includes(theirs.source)) && !(scopedKind(theirs.formats) && kindNames && !kindNames.has(scopedKind(theirs.formats)!))),
     kind: scopedKind(theirs.formats) ? { name: kindNames?.get(scopedKind(theirs.formats)!) ?? scopedKind(theirs.formats)! } : null,
   };
 }
@@ -482,9 +483,15 @@ export function levelScope(p: Pick<Preference, "formats" | "platforms">, cutsNam
 export function preferenceView(p: Preference, others: Preference[] = [], savedCaptions = false, kinds: KindsOpts = {}): PreferenceView {
   // Cuts of this brand name a kind only once its profile is confirmed. One made here is held until then and is said
   // for then (its level, and whether a cut reads it once it is used); any other is said as it is now.
-  const names = Boolean(kinds.cutsNameKinds) && (kinds.confirmed !== false || MADE_HERE.includes(p.source));
-  const scoped = levelScope(p, names);
   const kindKey = scopedKind(p.formats);
+  // A kind no video of the profile has now is offered to no cut (./cutKinds.ts offers only kinds a video has), so no
+  // cut can name it: its preference is read by none, whatever the setting. Null: whether a video has it was not looked at.
+  const known = kindKey && kinds.kindNames ? kinds.kindNames.has(kindKey) : null;
+  const named = Boolean(kinds.cutsNameKinds) && (kinds.confirmed !== false || MADE_HERE.includes(p.source));
+  const names = named && known !== false;
+  // Where cuts do name kinds but never this one, the level's sentence is the one for a preference no cut reads
+  // ("kind_never"), not the one that says no cut names a kind at all.
+  const scoped = named && known === false ? "kind_never" : levelScope(p, names);
   // `others`: the brand's standing preferences, where the caller has them (the profile view does): a part of the
   // captions as seen is not carried into a setting that the preference itself, one of them, or a newer answer
   // about what was seen already speaks to, nor anywhere while the brand has a caption setting or a style sheet note saved for its videos.
@@ -493,7 +500,7 @@ export function preferenceView(p: Preference, others: Preference[] = [], savedCa
   const levels = marks.map((m) => pathLevel(m.path, STANDING[p.kind], scoped, p.value, aside));
   return {
     id: p.id, category: p.category, name: p.name, standing: STANDING[p.kind], value: p.value, formats: p.formats, platforms: p.platforms,
-    kind: kindKey ? { key: kindKey, name: kinds.kindNames?.get(kindKey) ?? kindKey, known: kinds.kindNames ? kinds.kindNames.has(kindKey) : null } : null,
+    kind: kindKey ? { key: kindKey, name: kinds.kindNames?.get(kindKey) ?? kindKey, known } : null,
     read: readByCut(p, names),
     source: p.source, madeHere: MADE_HERE.includes(p.source), confidence: p.confidence, updatedAt: p.updatedAt,
     evidence: p.evidence.map((e) => ({ kind: e.kind, source: e.source, note: e.note, observedAt: e.observedAt ?? null })),
