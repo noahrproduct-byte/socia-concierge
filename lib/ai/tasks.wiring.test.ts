@@ -29,8 +29,10 @@ const read = (f: string) => readFileSync(join(root, f), "utf8");
 /**
  * The calls outside the registry: the clipper's pick (lib/clipper/socia.ts, pinned byte for byte by
  * lib/studioClips/keyWordIdentity.test.ts; its model does come from modelFor), the Editing DNA look (Phase 3,
- * lib/videoObservations/askModel.ts) and the evaluation recorder (scripts/evals/guarded.ts), which replaces the
- * client's create for a measured run and passes on the request it was given.
+ * lib/videoObservations/askModel.ts) and the evaluation tooling (scripts/evals/guarded.ts): its recorder replaces the
+ * client's create for a measured run, and its two once-only senders (plainSender, and plainStreamSender for the cost
+ * evaluation, scripts/evals/cost-efficiency.ts) pass on the request they are given; the model, effort and limit come
+ * from the request, built elsewhere from the registry (lib/ai/evals/costEval.ts armsFor).
  */
 // lib/videoObservations/askStory.ts is the second Editing DNA look (Phase 3, merged the same day as this test): like
 // askModel.ts it picks its own model and limit and is cost-estimated before it runs.

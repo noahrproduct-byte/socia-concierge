@@ -271,6 +271,20 @@ export type RunOptions = {
   maxCalls?: number;
   /** Provider cost spent outside the runners, in dollars (--prior-spend): recorded once in the ledger (priorSpend). */
   priorSpendUsd?: number | null;
+  /**
+   * The price of a request's model, when a run sends to more than one model (scripts/evals/cost-efficiency.ts). Each
+   * call's worst case is then priced on its own model; without it every call is priced on `price`.
+   */
+  priceFor?: (model: string) => Price;
+  /**
+   * Dollars that must still be left after a group's worst case for the group to start: the calls a later run will make
+   * from this group's answers (the cost evaluation's judge), so the budget can't be spent before they are made.
+   */
+  reserveUsd?: (group: string) => number;
+  /** How a request is sized for its worst case (default sizeOf); the cost evaluation gives strictSizeOf. */
+  sizeFor?: (params: Params) => RequestSize;
+  /** How an answer is read into a status (default readAnswer: JSON). A run whose answers are plain text gives its own. */
+  read?: (res: unknown) => ReturnType<typeof readAnswer>;
   log?: (line: string) => void;
   now?: () => string;
 };
@@ -342,20 +356,22 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
   const skipped = plan.filter((p) => p.state === "done").length;
   if (skipped) log(`${skipped} call(s) already answered in ${o.journalPath}: kept, not sent again.`);
 
+  const priceOfJob = (job: EvalJob): Price => (o.priceFor ? o.priceFor(String(job.params.model ?? "")) : o.price);
   const sent: JournalEntry[] = [];
   let stopped: string | null = null;
   const groups = [...new Set(plan.map((p) => p.job.group))];
   for (const g of groups) {
     const pending = plan.filter((p) => p.job.group === g && (p.state === "new" || p.state === "rerun"));
     if (!pending.length) continue;
-    const sizes = pending.map((p) => sizeOf(p.job.params));
+    const sizes = pending.map((p) => (o.sizeFor ?? sizeOf)(p.job.params));
     // A group (a pair) is started only when all its pending calls fit, under the budget and under --max-calls: half a
     // pair says nothing.
     if (o.maxCalls != null && sent.length + pending.length > o.maxCalls) {
       stopped = `Stopped before ${g}: its ${pending.length} call(s) would take this run past --max-calls ${o.maxCalls} (${sent.length} sent), and a pair is never split.`;
       break;
     }
-    const fit = guard.allows(sizes);
+    const prices = pending.map((p) => priceOfJob(p.job));
+    const fit = guard.allows(sizes, prices, o.reserveUsd?.(g) ?? 0);
     if (!fit.ok) { stopped = `Stopped before ${g}: ${fit.reason}`; break; }
     for (const [i, p] of pending.entries()) {
       const size: RequestSize = sizes[i];
@@ -364,7 +380,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
         v: 1 as const, callId, runner: o.runner, key: p.job.key, caseId: p.job.caseId, group: p.job.group, label: p.job.label, hash: p.hash,
         rerun: p.state === "rerun", model: String(p.job.params.model ?? ""), request: p.job.params,
       };
-      const reserved = worstCaseUsd(size, o.price);
+      const reserved = worstCaseUsd(size, prices[i]);
       const sending: JournalEntry = { ...base, at: now(), status: "sending", response: null, data: null, usage: null, usd: reserved, basis: "reserved worst case (no answer recorded yet)", stopReason: null, error: null };
       appendDurable(o.journalPath, sending);
       appendDurable(o.ledgerPath, ledgerLine(sending));
@@ -374,7 +390,7 @@ async function runLocked(o: RunOptions): Promise<RunReport> {
         const r = (res ?? {}) as Response;
         const model = r.model ?? base.model;
         const cost = guard.record(model, r.usage ?? null, size);
-        const read = readAnswer(res);
+        const read = (o.read ?? readAnswer)(res);
         entry = { ...base, model, at: now(), status: read.status, response: res, data: read.data, usage: r.usage ?? null, usd: cost.usd, basis: cost.basis, stopReason: r.stop_reason ?? null, error: read.error };
       } catch (e) {
         // A refusal with an HTTP status came back before any answer was made: not billed. Anything else (a dropped
