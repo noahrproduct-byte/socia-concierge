@@ -1,6 +1,7 @@
 // The nine places in the style schema that hold what a look at the brand's own videos SAW, in the look's own words
-// (style.ts SEEN_LEAVES, Phase 3 workstreams B and C): what they accept and refuse, the registry, the capability they
-// map to, and that a confirmed value at any of them is kept and never given to the editing model. Pure; no model
+// (style.ts SEEN_LEAVES, Phase 3 workstreams B and C), and the four that hold what was HEARD in them and how they are
+// told (style.ts TOLD_LEAVES, heard step 2b, at the end): what they accept and refuse, the registry, the capability
+// they map to, and that a confirmed value at any of them is kept and never given to the editing model. Pure; no model
 // call. Every preference is synthetic ("TEST").
 
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,7 @@ import { blockedPath, rejectedWords, seenInEditorTerms, withoutSeen } from "./co
 import { contextBlock } from "./contextBlock";
 import { personalizeEdl } from "./personalize";
 import { retrieveEditingContext } from "./retrieve";
-import { SEEN_LEAVES, STYLE_CAPABILITY, styleSpec, type StyleCategory, type StyleSpec } from "./style";
+import { FOUND_LEAVES, SEEN_LEAVES, STYLE_CAPABILITY, TOLD_LEAVES, isFoundPath, styleSpec, type StyleCategory, type StyleSpec } from "./style";
 import { WS_A, deps, pref, stated } from "./testFixtures";
 import { schemaPaths, supportFor, supportOfPath } from "@/lib/editingDna/support";
 import { findingLevel, pathLevel } from "@/lib/editingDna/supportLevel";
@@ -138,7 +139,7 @@ describe("a value at any of the nine is saved, and nothing on a cut changes", ()
       expect([path, block === contextBlock(without).text, block.includes(path), block.includes(`TEST seen ${path}`)]).toEqual([path, true, false, false]);
       // Everything the package decided is the same too; what differs is the count of what was left out, and why.
       expect([path, JSON.stringify(pkg.decisions) === JSON.stringify(without.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(without.constraints), JSON.stringify(pkg.parts) === JSON.stringify(without.parts)]).toEqual([path, true, true, true]);
-      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given a description in a look's words, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: 1 }]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen or heard in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given what was seen or heard in the words it was found in, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: 1 }]);
       expect(without.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([]);
       // The whole block is the same, character for character, whatever value the place holds: nothing of it is given.
       const other = styleSpec.parse(at(path, path.startsWith("composition.treatment") ? { effect: "vignette" } : path === "composition.seen" ? { framing: "wide" } : path === "color.seen" ? { grade: "pastel" } : { weight: "thin" })) as StyleSpec;
@@ -281,7 +282,7 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(JSON.stringify(a.parts)).toBe(JSON.stringify(b.parts));
     expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
     expect(JSON.stringify(a)).not.toMatch(/#abcdef|captions\.seen/);
-    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
+    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen or heard in the brand's videos", reason: "what they say was seen or heard is not given to a cut in the words it was found in (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
   });
 
   it("a project's own settings in a request are treated the same way: what they say was seen is given to no cut, the rest is used", async () => {
@@ -309,5 +310,115 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(withoutSeen({ ...all, captions: { ...(all.captions as object), style: "subtitle" }, pacing: plain.pacing } as StyleSpec)).toEqual({ style: plain, seen: 9 });
     // A place named like one of the nine in another section is not one of them.
     expect(withoutSeen({ pacing: { seen: 1 } } as never)).toEqual({ style: { pacing: { seen: 1 } }, seen: 0 });
+  });
+});
+
+// --- heard step 2b: the four places for what was heard and how videos are told (style.ts TOLD_LEAVES) -----------------
+
+describe("the four places for what was heard: held to everything the nine are held to on a cut", () => {
+  const FOUR = ["audio.heard", "hooks.found", "storytelling.found", "cta.found"];
+  /** One accepted value of every part each place holds, and a second, different one. */
+  const TOLD_ONE: Record<string, Record<string, unknown>> = {
+    "audio.heard": { share: { min: 0.4, max: 0.7 }, wordsPerMin: { min: 140, max: 180 }, startsSec: { min: 0, max: 0.7 }, pausesPerMin: { min: 4, max: 8 } },
+    "hooks.found": { opensWith: ["speech", "text_on_screen"], angle: "curiosity", shows: "person_to_camera" },
+    "storytelling.found": { parts: ["hook", "main_points", "call_to_action"], ends: "call_to_action" },
+    "cta.found": { how: ["said", "on_screen"], kind: "follow", when: "end" },
+  };
+  const TOLD_OTHER: Record<string, Record<string, unknown>> = {
+    "audio.heard": { wordsPerMin: { min: 90, max: 110 } },
+    "hooks.found": { angle: "problem" },
+    "storytelling.found": { ends: "sign_off" },
+    "cta.found": { kind: "comment", when: "middle" },
+  };
+  const ask = (prefs: ReturnType<typeof pref>[]) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
+  const own = [
+    pref(WS_A, { ...stated, kind: "rejected", category: "transitions", name: "TEST no whip pans", value: { transitions: { preferred: ["whip"] } } as StyleSpec }),
+    pref(WS_A, { ...stated, category: "captions", name: "TEST subtitle captions", value: { captions: { style: "subtitle" } } as StyleSpec }),
+    pref(WS_A, { ...stated, category: "cta", name: "TEST follow at the end", value: { cta: { kind: "follow", timing: "end" } } as StyleSpec }),
+  ];
+
+  it("TOLD_LEAVES has exactly the four, from what they were found in, each mapped to as_told, a capability the editor does not have; FOUND_LEAVES is both lists", () => {
+    expect(Object.keys(TOLD_LEAVES).sort()).toEqual([...FOUR].sort());
+    expect(Object.fromEntries(Object.entries(TOLD_LEAVES).map(([p, v]) => [p, v.from]))).toEqual({ "audio.heard": "transcript", "hooks.found": "both", "storytelling.found": "transcript", "cta.found": "both" });
+    expect(Object.values(SEEN_LEAVES).map((v) => v.from)).toEqual(NINE.map(() => "look"));
+    expect(Object.keys(FOUND_LEAVES).sort()).toEqual([...NINE, ...FOUR].sort());
+    for (const path of FOUR) expect([path, STYLE_CAPABILITY[path], isFoundPath(path)]).toEqual([path, "as_told", true]);
+    expect(Object.entries(STYLE_CAPABILITY).filter(([, c]) => c === "as_told").map(([p]) => p).sort()).toEqual([...FOUR].sort());
+    expect([CAPABILITIES.as_told.status, CAPABILITIES.as_told.editorFields]).toEqual(["none", []]);
+    for (const p of ["toString", "__proto__", "audio", "hooks.kinds", "cta.kind"]) expect([p, isFoundPath(p)]).toEqual([p, false]);
+    const paths = schemaPaths();
+    for (const [path, { beside }] of Object.entries(TOLD_LEAVES)) {
+      expect(paths, path).toContain(path);
+      for (const b of beside) { expect(paths, `${path} beside ${b}`).toContain(b); expect(isFoundPath(b), `${path} beside ${b}`).toBe(false); }
+    }
+  });
+
+  it("what each place accepts and refuses", () => {
+    for (const path of FOUR) {
+      expect(parses(path, TOLD_ONE[path]), path).toBe(true);
+      expect(parses(path, TOLD_OTHER[path]), path).toBe(true);
+      for (const [k, v] of Object.entries(TOLD_ONE[path])) expect(parses(path, { [k]: v }), `${path} ${k}`).toBe(true);
+      expect(parses(path, {}), `${path} empty`).toBe(false);
+      expect(parses(path, { ...TOLD_ONE[path], TEST: "x" }), `${path} unknown key`).toBe(false);
+    }
+    // Words not in the lists, "cannot tell", "more than one", "no call to action", "not seen".
+    for (const [path, bad] of [["hooks.found", { angle: "cannot_tell" }], ["hooks.found", { opensWith: ["music"] }], ["hooks.found", { opensWith: [] }], ["hooks.found", { opensWith: ["speech", "speech"] }],
+      ["storytelling.found", { ends: "more_than_one" }], ["storytelling.found", { parts: ["hook", "hook"] }], ["storytelling.found", { parts: [] }], ["cta.found", { kind: "none" }], ["cta.found", { how: ["not_seen"] }], ["cta.found", { when: "late" }],
+      ["audio.heard", { share: { min: 0.5, max: 1.2 } }], ["audio.heard", { startsSec: { min: 2, max: 1 } }], ["audio.heard", { wordsPerMin: 150 }]] as const) {
+      expect([path, bad, parses(path, bad)]).toEqual([path, bad, false]);
+    }
+  });
+
+  it("a confirmed or rejected value at each: unsupported for every holder, level saved, and the package and the block are byte for byte those of the brand without it", async () => {
+    const base = await ask(own);
+    const baseBlock = contextBlock(base);
+    expect(baseBlock.text).toContain("TEST no whip pans");
+    for (const path of FOUR) {
+      const value = styleSpec.parse(at(path, TOLD_ONE[path])) as StyleSpec;
+      expect(blockedPath(path)?.id, path).toBe("as_told");
+      expect(supportOfPath(path), path).toMatchObject({ level: "unsupported", capability: "as_told" });
+      for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred", "pattern"] as const) expect([path, holder, supportFor(path, holder, value).level]).toEqual([path, holder, "unsupported"]);
+      // Every holder a level is given for (a pattern has none of its own: it is a finding, below).
+      for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred"] as const) {
+        expect([path, holder, pathLevel(path, holder, false, value).level, pathLevel(path, holder, true, value).level]).toEqual([path, holder, "saved", "saved"]);
+      }
+      for (const confirmed of [false, true]) expect([path, findingLevel(path, confirmed, value).level, findingLevel(path, confirmed).level]).toEqual([path, "saved", "saved"]);
+      expect(rejectedWords(value), path).toBeNull();
+      expect(withoutSeen(value), path).toEqual({ style: null, seen: 1 });
+      for (const kind of ["explicit", "rejected"] as const) {
+        const p0 = pref(WS_A, { ...stated, kind, category: path.split(".")[0] as StyleCategory, name: `TEST found ${path}`, value });
+        const pkg = await ask([...own, p0]);
+        const block = contextBlock(pkg);
+        expect([path, kind, block.text === baseBlock.text, JSON.stringify(block.omitted) === JSON.stringify(baseBlock.omitted)]).toEqual([path, kind, true, true]);
+        expect([path, kind, JSON.stringify(pkg.parts) === JSON.stringify(base.parts), JSON.stringify(pkg.decisions) === JSON.stringify(base.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(base.constraints)]).toEqual([path, kind, true, true, true]);
+        expect([path, kind, block.text.includes(path), block.text.includes(`TEST found ${path}`)]).toEqual([path, kind, false, false]);
+        const done = personalizeEdl(cut(), pkg);
+        expect([path, kind, JSON.stringify(done.edl) === JSON.stringify(personalizeEdl(cut(), base).edl), done.changes.filter((c) => c.path === path), done.skipped.filter((s) => s.path === path)]).toEqual([path, kind, true, [], []]);
+        // Whatever the value holds: a different one changes nothing either.
+        const other = await ask([...own, { ...p0, value: styleSpec.parse(at(path, TOLD_OTHER[path])) as StyleSpec }]);
+        expect([path, kind, contextBlock(other).text === baseBlock.text]).toEqual([path, kind, true]);
+      }
+    }
+    // All four at once, confirmed, and all four rejected.
+    for (const kind of ["explicit", "rejected"] as const) {
+      const pkg = await ask([...own, ...FOUR.map((path) => pref(WS_A, { ...stated, kind, category: path.split(".")[0] as StyleCategory, name: `TEST found ${path}`, value: styleSpec.parse(at(path, TOLD_ONE[path])) as StyleSpec }))]);
+      expect([kind, contextBlock(pkg).text === baseBlock.text, JSON.stringify(pkg.parts) === JSON.stringify(base.parts), JSON.stringify(pkg.decisions) === JSON.stringify(base.decisions)]).toEqual([kind, true, true, true]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => c.count)).toEqual([4]);
+      // The count's own words are true of what was heard too: never "a look's words" for these.
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.what, c.reason])).toEqual([["preferences that hold only what was seen or heard in the brand's videos, with no part of it carried into the editor's settings", "kept in the profile; no cut is given what was seen or heard in the words it was found in, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)"]]);
+    }
+    // A project's own settings that say something about what was heard are counted in the same words.
+    const req = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" }, projectOverrides: { cta: { found: { kind: "comment" } } } } as never, deps({ prefs: own }));
+    expect(contextBlock(req).text).toBe(baseBlock.text);
+    expect(req.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.library, c.what])).toEqual([["request", "this project's settings, for what they say was seen or heard in the brand's videos"]]);
+  });
+
+  it("beside what the brand says at the same section, a found value takes nothing from it: the rest of a preference is used as it was", async () => {
+    const mixed = pref(WS_A, { ...stated, category: "cta", name: "TEST mixed cta", value: { cta: { kind: "follow", found: { kind: "comment", when: "start" } } } as StyleSpec });
+    const plain = { ...mixed, value: { cta: { kind: "follow" } } as StyleSpec };
+    const [a, b] = [await ask([mixed]), await ask([plain])];
+    expect(contextBlock(a).text).toBe(contextBlock(b).text);
+    expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
+    expect(JSON.stringify(a)).not.toMatch(/cta\.found|"comment"/);
   });
 });

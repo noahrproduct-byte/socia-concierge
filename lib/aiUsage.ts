@@ -1,9 +1,11 @@
 import { after } from "next/server";
 import { trackEvent } from "./events";
-import { addSpend, claudeMicros, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
+import { addSpend, claudeMicros, hasListPrice, musicMicros, transcriptionMicros, voiceMicros } from "./aiSpend";
 import { addJobSpend, currentJob } from "./jobBudget";
 import { callMeta } from "./ai/callMeta";
 import type { TaskId } from "./ai/tasks";
+import { cacheWriteSplit, usageEntry, type CostUnits } from "./costLedger/core";
+import { recordCost } from "./costLedger/store";
 
 // What each AI call actually cost, from the response's own usage numbers, so
 // plan allowances can be set from real data instead of estimates. One
@@ -53,9 +55,22 @@ export function usageProps(feature: AiFeature, res: unknown, meta?: UsageMeta): 
   };
 }
 
-function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0): void {
+function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0, ledgerUnits: CostUnits = {}): void {
   // Inside an automatic job the cost also counts toward the jobs' daily ceiling (lib/jobBudget.ts).
-  if (currentJob()) void addJobSpend(micros);
+  const job = currentJob();
+  if (job) void addJobSpend(micros);
+  // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
+  // Measurement only: the ledger stops nothing and never fails the request.
+  // Building the row is inside the try too, so nothing about the ledger can stop the writes below.
+  let entry: ReturnType<typeof usageEntry> | null = null;
+  try {
+    entry = usageEntry(ownerId, props, micros, job, hasListPrice, ledgerUnits);
+    const e = entry;
+    after(() => recordCost(e));
+  } catch {
+    // Outside a request scope (jobs, tests): fire and forget, when the row could be built.
+    if (entry) void recordCost(entry);
+  }
   if (!ownerId) return;
   // The cost also goes into the owner's month (lib/aiSpend.ts), which every
   // later AI action checks against the plan's ceiling.
@@ -72,7 +87,8 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
 export function recordAiUsage(ownerId: string | null | undefined, feature: AiFeature, res: unknown, meta?: UsageMeta): void {
   const props = usageProps(feature, res, meta);
   const r = res as { model?: string; usage?: Parameters<typeof claudeMicros>[1] } | null;
-  if (props) write(ownerId, props, claudeMicros(r?.model, r?.usage));
+  // The ledger also keeps the cache write's 5-minute / 1-hour split (product_events props stay as they are).
+  if (props) write(ownerId, props, claudeMicros(r?.model, r?.usage), cacheWriteSplit(r?.usage));
 }
 
 /** Record seconds of audio sent for transcription (billed by audio length). */
