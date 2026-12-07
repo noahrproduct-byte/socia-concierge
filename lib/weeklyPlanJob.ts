@@ -18,7 +18,7 @@ import { raiseAdminAlarm } from "./providerAlarm";
 import { rateHit } from "./oauth/runtime";
 import { allRows } from "./supabase/allRows";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getActiveWorkspace, competitorScopeId, type Workspace } from "./workspaces";
+import { getActiveWorkspace, listWorkspaces, competitorScopeId, type Workspace } from "./workspaces";
 import { brandWorkspace } from "./context";
 import { getEntitlements, canUseFeature } from "./entitlements";
 import { requireUsage } from "./planGuard";
@@ -34,6 +34,8 @@ import { planReadyAlert, planReminderAlert } from "./alertDetectors";
 import type { GenerateInput } from "./schema";
 import { startingMix } from "./planMixLoad";
 import { primaryPlatform } from "./planPlatform";
+import { openGate, type Gate } from "./backgroundAi/load";
+import type { RunCounts } from "./backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -53,8 +55,10 @@ export type WeeklyPlanRun = {
   generated: number;
   /** Owners sent the Sunday reminder to plan their week (plans are built by hand now). */
   reminded: number;
-  skipped: Record<"not_due" | "not_entitled" | "already_this_week" | "no_account" | "too_few_posts" | "no_credit" | "over_budget" | "out_of_time" | "gave_up" | "job_budget", number>;
+  skipped: Record<"not_due" | "not_entitled" | "already_this_week" | "no_account" | "too_few_posts" | "no_credit" | "over_budget" | "out_of_time" | "gave_up" | "job_budget" | "not_in_use", number>;
   errors: number;
+  /** A forced run's pass through the active-brand rule (lib/backgroundAi); why each "not_in_use" was skipped. */
+  gated?: RunCounts;
 };
 
 // ---------------------------------------------------------------------------
@@ -191,12 +195,26 @@ export async function planTryAllowed(ownerId: string, now: Date): Promise<boolea
 }
 
 /** Build and store one owner's plan if it is due (or `force`). Returns a skip reason, "generated", or throws. */
-export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+/**
+ * The owner's own brand to plan for: their active workspace when they own it. A person whose active workspace
+ * is one they were invited into (someone else's brand) gets their own default instead: a plan is built from,
+ * charged to and stored for the owner, never into another account's brand. Unpaused only.
+ */
+export async function ownActiveWorkspace(svc: Supa, ownerId: string): Promise<Workspace | null> {
   const ws = await getActiveWorkspace(svc, ownerId);
+  if (!ws || ws.ownerId === ownerId) return ws;
+  const own = (await listWorkspaces(svc, ownerId)).filter((w) => !w.suspended);
+  return own.find((w) => w.isDefault) ?? own[0] ?? null;
+}
+
+export async function generateWeeklyPlanFor(svc: Supa, ownerId: string, now: Date, force = false, gate?: Gate): Promise<keyof WeeklyPlanRun["skipped"] | "generated"> {
+  const ws = await ownActiveWorkspace(svc, ownerId);
   const wsId = ws?.id ?? null;
   const [tz, last] = await Promise.all([ownerTimeZone(svc, ownerId), lastPlanAt(svc, ownerId, wsId)]);
   if (last === "unreadable") return "already_this_week";
   if (!force && !sundayPlanDue(now, tz, last)) return "not_due";
+  // Nobody asked for this plan: only for a brand someone used lately, with "Automatic niche research" on (lib/backgroundAi).
+  if (gate && !(await gate.check({ ownerId, workspaceId: wsId })).run) return "not_in_use";
 
   const ent = await getEntitlements(svc, ownerId);
   // Free has one plan a month to use by hand; the automatic plan is for paid plans.
@@ -261,7 +279,9 @@ export async function remindWeeklyPlanFor(svc: Supa, ownerId: string, now: Date)
 
 /** One cron call: every owner whose Sunday plan is due now. `force` builds for everyone eligible, on any day (manual trigger). */
 export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs = 280_000, force = false): Promise<WeeklyPlanRun> {
-  const run: WeeklyPlanRun = { owners: 0, due: 0, generated: 0, skipped: { not_due: 0, not_entitled: 0, already_this_week: 0, no_account: 0, too_few_posts: 0, no_credit: 0, over_budget: 0, out_of_time: 0, gave_up: 0, job_budget: 0 }, reminded: 0, errors: 0 };
+  const run: WeeklyPlanRun = { owners: 0, due: 0, generated: 0, skipped: { not_due: 0, not_entitled: 0, already_this_week: 0, no_account: 0, too_few_posts: 0, no_credit: 0, over_budget: 0, out_of_time: 0, gave_up: 0, job_budget: 0, not_in_use: 0 }, reminded: 0, errors: 0 };
+  // Reminders cost no AI; only a forced run builds plans, and only for brands in use.
+  const gate = force ? openGate(svc, "weekly_plan", now) : null;
   const deadline = Date.now() + budgetMs;
   const ids = await owners(svc);
   run.owners = ids.length;
@@ -278,7 +298,7 @@ export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs
         else run.skipped[r]++;
         continue;
       }
-      const r = await generateWeeklyPlanFor(svc, ownerId, now, force);
+      const r = await generateWeeklyPlanFor(svc, ownerId, now, force, gate ?? undefined);
       if (r !== "not_due") run.due++;
       if (r === "generated") run.generated++;
       else run.skipped[r]++;
@@ -287,5 +307,6 @@ export async function runWeeklyPlans(svc: Supa, now: Date = new Date(), budgetMs
       console.error(`[weekly-plan] ${ownerId}:`, e instanceof Error ? e.message : e);
     }
   }
+  if (gate) run.gated = await gate.finish({ generated: run.generated });
   return run;
 }

@@ -55,6 +55,8 @@ export type DiscoverData = {
   trendAuto: boolean;
   /** When this brand's trends were last refreshed (manually or automatically); null before the first time. */
   trendUpdatedAt: string | null;
+  /** The line saying automatic discovery is paused for this brand (lib/backgroundAi), or null. */
+  trendPaused?: string | null;
   /** Whether the viewer may turn automatic trend discovery on or off (owner or admin). */
   trendCanManage: boolean;
   /** Reels with a saved adaptation for the business as it is now (their keys): reopening one is free. */

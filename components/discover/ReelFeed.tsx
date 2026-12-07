@@ -30,6 +30,8 @@ type Props = {
   /** Automatic trend discovery for this brand, when its trends were last updated, and who may change the setting. */
   trendAuto: boolean;
   trendUpdatedAt: string | null;
+  /** Automatic discovery paused for this brand because nobody used it lately (lib/backgroundAi): the line to show, or null. */
+  trendPaused?: string | null;
   trendCanManage: boolean;
   /** Reels with a saved adaptation for the current business profile (their keys). */
   adapted: string[];
@@ -151,7 +153,7 @@ function updatedLine(iso: string | null, now: Date): string {
 }
 
 /** Trending's own controls: automatic discovery On / Off, when trends were last updated, and Refresh. */
-function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow, onRefreshed }: { auto: boolean; updatedAt: string | null; canManage: boolean; now: Date; onRefreshed: () => void }) {
+function TrendControls({ auto: firstAuto, updatedAt, paused, canManage, now: serverNow, onRefreshed }: { auto: boolean; updatedAt: string | null; paused?: string | null; canManage: boolean; now: Date; onRefreshed: () => void }) {
   const router = useRouter();
   // "Updated ... ago" follows the viewer's clock, so a tab left open doesn't keep saying "just now".
   const [now, setNow] = useState(serverNow);
@@ -203,12 +205,13 @@ function TrendControls({ auto: firstAuto, updatedAt, canManage, now: serverNow, 
       )}
       {(refreshing || updatedAt) && <small id="rf-auto-note" className="rf-updated">{refreshing ? "Refreshing trends. This can take a minute." : updatedLine(updatedAt, now)}</small>}
       <Button size="sm" variant="ghost" busy={refreshing} disabled={refreshing} onClick={refresh}><RefreshCw size={13} aria-hidden /> Refresh</Button>
+      {paused && auto && !refreshing && !note && <p className="rf-note">{paused}</p>}
       {note && <p className={note.error ? "rf-error" : "rf-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
     </div>
   );
 }
 
-export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, trendingWaiting, trendAuto, trendUpdatedAt, trendCanManage, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
+export default function ReelFeed({ recommended, trending: firstTrending, trendingNext, trendingWaiting, trendAuto, trendUpdatedAt, trendPaused, trendCanManage, adapted, now: nowIso, nicheAccess, nicheUpgrade, emptyWhy }: Props) {
   const router = useRouter();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const [shown, setShown] = useState(FEED_PAGE);
@@ -350,7 +353,7 @@ export default function ReelFeed({ recommended, trending: firstTrending, trendin
         <div className="cx2-card-head">
           <h2 id="rf-trend"><TrendingUp size={14} aria-hidden /> Trending Reels</h2>
         </div>
-        {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} canManage={trendCanManage} now={now} onRefreshed={() => { resetOnData.current = true; }} />}
+        {nicheAccess && <TrendControls auto={trendAuto} updatedAt={trendUpdatedAt} paused={trendPaused} canManage={trendCanManage} now={now} onRefreshed={() => { resetOnData.current = true; }} />}
         <p className="rf-lead">Reels in your niche taking off now: early trends first, then ones already crowded or slowing. Instagram Reels from the accounts SOCIA reads; TikTok can&apos;t be searched.</p>
         {trending.length === 0 ? (
           <p className="rf-empty">{trendingWaiting > 0
