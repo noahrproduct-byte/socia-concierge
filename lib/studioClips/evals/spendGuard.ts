@@ -108,12 +108,17 @@ export class SpendGuard {
   get spentUsd(): number { return this.spent; }
   get remainingUsd(): number { return Math.max(0, this.budgetUsd - this.spent); }
 
-  /** Whether these requests can all be sent without the worst case passing the budget. */
-  allows(sizes: RequestSize[]): { ok: boolean; worstUsd: number; reason: string | null } {
-    const worstUsd = sizes.reduce((a, s) => a + worstCaseUsd(s, this.price), 0);
+  /**
+   * Whether these requests can all be sent without the worst case passing the budget. `prices` (one per request)
+   * prices each on its own model, else the guard's price; `reserveUsd` must still be left afterwards (calls a later
+   * step makes from these answers).
+   */
+  allows(sizes: RequestSize[], prices?: Price[], reserveUsd = 0): { ok: boolean; worstUsd: number; reason: string | null } {
+    const worstUsd = sizes.reduce((a, s, i) => a + worstCaseUsd(s, prices?.[i] ?? this.price), 0);
     if (sizes.some((s) => !s.maxTokens)) return { ok: false, worstUsd, reason: "A request has no max_tokens, so its cost has no ceiling." };
-    if (this.spent + worstUsd > this.budgetUsd) {
-      return { ok: false, worstUsd, reason: `Spent $${this.spent.toFixed(4)} of $${this.budgetUsd.toFixed(2)}; the next ${sizes.length === 1 ? "call" : `${sizes.length} calls`} could cost up to $${worstUsd.toFixed(4)}, which would pass the budget.` };
+    if (this.spent + worstUsd + Math.max(0, reserveUsd) > this.budgetUsd) {
+      const held = reserveUsd > 0 ? `, with $${reserveUsd.toFixed(4)} held for the calls made from their answers` : "";
+      return { ok: false, worstUsd, reason: `Spent $${this.spent.toFixed(4)} of $${this.budgetUsd.toFixed(2)}; the next ${sizes.length === 1 ? "call" : `${sizes.length} calls`} could cost up to $${worstUsd.toFixed(4)}${held}, which would pass the budget.` };
     }
     return { ok: true, worstUsd, reason: null };
   }
