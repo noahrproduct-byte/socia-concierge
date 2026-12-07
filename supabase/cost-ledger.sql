@@ -823,7 +823,7 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
-declare v_row public.cost_ledger%rowtype;
+declare v_row public.cost_ledger%rowtype; v_id uuid;
 begin
   if p_key is null or p_key not like 'reserve:vizard:placeholder:%' then
     return query select null::uuid, null::text, false, 'not_placeholder'::text;
@@ -835,15 +835,18 @@ begin
     return query select v_row.id, v_row.status, false, 'not_placeholder'::text;
     return;
   end if;
+  -- Kept apart from v_row: an update that matches nothing leaves v_row all nulls.
+  v_id := v_row.id;
   update public.cost_ledger
      set status = 'released', micro_usd = 0, cost_unknown = false, settled_at = now(), units = units || coalesce(p_units, '{}'::jsonb)
-   where id = v_row.id and status in ('reserved', 'uncertain')
+   where id = v_id and status in ('reserved', 'uncertain')
   returning * into v_row;
   if found then
     return query select v_row.id, v_row.status, true, null::text;
     return;
   end if;
-  return query select l.id, l.status, false, null::text from public.cost_ledger l where l.id = v_row.id;
+  -- Already released (a repeat): the row as it stands, changed = false.
+  return query select l.id, l.status, false, null::text from public.cost_ledger l where l.id = v_id;
 end;
 $$;
 

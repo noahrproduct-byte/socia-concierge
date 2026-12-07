@@ -95,7 +95,7 @@ export async function sweepAndReconcile(now = Date.now(), svc: Svc | null = null
     const rows = await bounded(pendingReservations({ olderThan: new Date(now - RECONCILE_AFTER_MS), limit: 100, providers: ["higgsfield", "vizard"] }, client), left(), [] as PendingRow[]);
     for (const r of rows) {
       if (late()) { out.outOfTime = true; break; }
-      // A placeholder (made before its job was known) never stands for a cost: socia_cost_sweep releases it.
+      // A placeholder (made before its job was known) never stands for a cost: socia_cost_sweep_placeholders releases it.
       if (r.guard_note === "placeholder") { out.reconciled.left++; continue; }
       const id = jobIdOf(r);
       const age = now - new Date(r.created_at).getTime();

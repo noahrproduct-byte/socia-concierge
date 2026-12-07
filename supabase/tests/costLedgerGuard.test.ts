@@ -402,6 +402,8 @@ describe("review round 5", () => {
     expect((await q<{ changed: boolean; refused: string | null }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:p1')`))[0]).toMatchObject({ changed: true, refused: null });
     expect((await row(r.entry_id)).status).toBe("released");
     // A key that never committed: nothing happens.
+    // A repeat answers with the row as it stands, not as "no such key".
+    expect((await q<{ changed: boolean; entry_status: string; refused: string | null }>(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:p1')`))[0]).toMatchObject({ changed: false, refused: null });
     expect(await q(`select * from public.socia_cost_release_key('reserve:vizard:placeholder:none')`)).toEqual([]);
     // Only placeholders: a real reservation's key is refused and the row stays reserved, whatever its key looks like.
     const real = await guard({ user: A, micros: 500, key: "reserve:vizard:clip_job:real-1", provider: "vizard" });
