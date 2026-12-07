@@ -12,11 +12,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ExternalLink, Star } from "lucide-react";
-import { Button, Card, CardHeader, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
+import { Button, Card, CardHeader, Checkbox, ConfirmDialog, Empty, Field, Input, PageTitle, Select, StatusPill, Tab, TabList, TabPanel, TableWrap, Tabs } from "@/components/system";
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -231,8 +231,15 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under 
 /**
  * One thing a look at the brand's own videos saw (lib/editingDna/seenFindings.ts): its parts, each with its own
  * count, and one answer for the parts that are kept (a part with a usual value can still be left out; it then says why). Every number is the view's own, and so is each part's own sentence; the short lines that put a part's words and count together, and the sentences about the customer's answer, are this component's.
+ *
+ * Where more than one part is kept, "that is my style" asks which of them (seenChoice): every part starts ticked;
+ * unticking a thing unticks its colour, and a colour cannot be ticked without it; with some unticked the button says
+ * "These parts are my style", the whole's count and (where what the editor sets depends on the parts) the whole's
+ * level are not shown, and the request names the ticked parts only. The server refuses a set too few videos share,
+ * with a sentence. "Not my style" is always to the whole finding, and says so. After a yes with some of the parts,
+ * the notice is the saved answer's own level (the route's answer), not the finding's.
  */
-function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; onAnswer: (path: string, answer: "confirm" | "reject") => void }) {
+function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; /** `parts`: some of the kept parts, by their keys; absent for all of them and for a "no". */ onAnswer: (path: string, answer: "confirm" | "reject", parts?: string[]) => Promise<boolean> }) {
   const stated = Boolean(f.answer?.matches) && f.answer?.standing === "stated";
   const rejected = Boolean(f.answer?.matches) && f.answer?.standing === "rejected";
   const earlier = f.answer && !f.answer.matches ? f.answer.standing : null;
@@ -240,29 +247,73 @@ function SeenRow({ f, videos, busy, notice, onAnswer }: { f: SeenView; videos: M
   const rest = f.parts.filter((p) => !p.kept);
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const beside = besideSeenWords(f.beside, stated, Boolean(f.own?.blocksYes));
+  // The parts of a stated answer that holds only some of them (the view's own list); null where it holds all of them.
+  const answered = stated && f.answer?.parts ? f.answer.parts : null;
+  // Which parts are the customer's style: asked where "that is my style" is offered and there is more than one part
+  // to choose from. Once they have said yes it is asked again only when they choose to change which parts.
+  const canChoose = f.usual && !f.own?.blocksYes && kept.length > 1;
+  const [changing, setChanging] = useState(false);
+  const shownParts = answered ?? kept.map((p) => p.property);
+  const [ticked, setTicked] = useState<string[]>(shownParts);
+  // When the stored profile comes back different (another answer, the finding changed), the ticks start from it again.
+  const keptNow = kept.map((p) => `${p.property}=${p.value}`).join("|");
+  const startFrom = shownParts.join(",");
+  const answerId = f.answer?.preferenceId ?? "";
+  useEffect(() => { setTicked(startFrom ? startFrom.split(",") : []); setChanging(false); }, [keptNow, startFrom, answerId]);
+  const choosing = canChoose && (!stated || changing);
+  const some = choosing && ticked.length < kept.length;
+  const toggle = (property: string, on: boolean) => setTicked((t) => {
+    // Unticking a thing unticks its colour: the colour is kept only with it.
+    const next = on ? [...t, property] : t.filter((x) => x !== property && kept.find((p) => p.property === x)?.owner !== property);
+    return kept.map((p) => p.property).filter((x) => next.includes(x));
+  });
+  const yes = () => void onAnswer(f.path, "confirm", some ? ticked : undefined).then((saved) => { if (saved) setChanging(false); });
+  const labelOf = (property: string) => kept.find((p) => p.property === property)?.label ?? property;
   return (
     <li className="es-item">
       <div className="es-item-head">
         <h3>{f.what}</h3>
         {f.usual && <span className="es-item-meta"><StatusPill tone={f.confidence === "high" ? "positive" : f.confidence === "medium" ? "neutral" : "outline"}>{SEEN_CONFIDENCE_WORDS[f.confidence]}</StatusPill></span>}
       </div>
-      {kept.length > 0 ? (
+      {choosing ? (
+        <fieldset className="es-parts">
+          <legend className="es-parts-ask">{SEEN_PARTS_ASK}</legend>
+          {kept.map((p) => {
+            const ownerOff = Boolean(p.owner) && !ticked.includes(p.owner!);
+            const ownerLabel = p.owner ? kept.find((x) => x.property === p.owner)?.label ?? p.owner : null;
+            return (
+              <Checkbox key={p.property} className="es-part" checked={ticked.includes(p.property)} disabled={busy != null || ownerOff}
+                onChange={(e) => toggle(p.property, e.target.checked)}
+                label={<>{cap(p.label)}: {p.words ?? ""}, in {p.seen} of {count(p.of, "video")}{ownerOff && ownerLabel ? <span className="es-part-note"> Kept only with {ownerLabel}.</span> : null}</>} />
+            );
+          })}
+        </fieldset>
+      ) : kept.length > 0 ? (
         <dl className="es-facts es-facts--open">
           {kept.map((p) => (<div key={p.property}><dt>{cap(p.label)}</dt><dd>{cap(p.words ?? "")}, in {p.seen} of {count(p.of, "video")}</dd></div>))}
         </dl>
       ) : <p className="es-says">{SEEN_NOTHING_KEPT}</p>}
-      {kept.length > 1 && <p className="es-note">{f.together} of the {count(f.count, "video")} that tell every part listed here agree on all of them.</p>}
-      {f.usual && !stated && !f.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>}
+      {/* The whole's count is about every part listed; with some unticked it is not the count of what would be kept, so it is not shown. */}
+      {kept.length > 1 && !some && <p className="es-note">{f.together} of the {count(f.count, "video")} that tell every part listed here agree on all of them.</p>}
+      {/* The level is the whole finding's. Where what the editor sets depends on the parts kept, it is not said of some of them. */}
+      {f.usual && (!stated || changing) && !f.own?.blocksYes && (some && SEEN_SET_BY_VALUE.has(f.path)
+        ? <p className="es-note es-level-line">{SEEN_SOME_PARTS_LEVEL}</p>
+        : <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>)}
       {f.usual && beside && <p className="es-note">{beside}</p>}
       {f.usual && (
         <div className="es-answer">
-          {stated && <span className="es-answered">You said this is your style.</span>}
+          {stated && !answered && <span className="es-answered">You said this is your style.</span>}
+          {answered && <span className="es-answered es-answered--earlier">{seenPartsAnswered(answered.map(labelOf))}</span>}
           {rejected && <span className="es-answered">You said this is not your style.</span>}
           {earlier && <span className="es-answered es-answered--earlier">You said {earlier === "stated" ? "yes" : "no"} to this when what was seen was different. That answer is in your preferences; answering now replaces it.</span>}
           {f.own && ownAgrees(f.own) && <span className="es-answered">{ownAgreesWords(f.own)}</span>}
           {f.own && !ownAgrees(f.own) && ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null) && <span className="es-answered es-answered--earlier">{ownBlocksWords(f.own, stated ? "stated" : rejected ? "rejected" : null)}</span>}
-          {!stated && !f.own?.blocksYes && <Button size="sm" busy={busy === `confirm:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "confirm")}>{rejected ? "It is my style after all" : "That is my style"}</Button>}
-          {!rejected && !f.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${f.path}`} disabled={busy != null} onClick={() => onAnswer(f.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
+          {choosing && ticked.length === 0 && <span className="es-answered es-answered--earlier">{SEEN_NO_PART}</span>}
+          {(!stated || changing) && !f.own?.blocksYes && (!choosing || ticked.length > 0) && <Button size="sm" busy={busy === `confirm:${f.path}`} disabled={busy != null} onClick={yes}>{some ? "These parts are my style" : rejected ? "It is my style after all" : "That is my style"}</Button>}
+          {stated && canChoose && !changing && <Button size="sm" variant="secondary" disabled={busy != null} onClick={() => setChanging(true)}>Change which parts</Button>}
+          {changing && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => { setChanging(false); setTicked(shownParts); }}>Cancel</Button>}
+          {!rejected && !f.own?.blocksNo && <Button size="sm" variant="ghost" busy={busy === `reject:${f.path}`} disabled={busy != null} onClick={() => void onAnswer(f.path, "reject")}>{stated ? "It is not my style after all" : "Not my style"}</Button>}
+          {!rejected && !f.own?.blocksNo && (some || answered) && <span className="es-answered es-answered--earlier">{SEEN_NO_IS_WHOLE}</span>}
         </div>
       )}
       <Note notice={notice} at={`pattern:${f.path}`} />
@@ -524,13 +575,17 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
     return loaded;
   }, [say]);
 
-  /** One change: the request, then the stored profile again. `done` is said, beside the control at `at`, only once both have worked. */
-  const change = useCallback(async (key: string, at: string, request: () => Promise<Call>, done: string) => {
+  /**
+   * One change: the request, then the stored profile again. `done` is said, beside the control at `at`, only once both
+   * have worked. Where what is said depends on what was saved (an answer with some of a finding's parts: what the
+   * editor does with it is the saved preference's own level), `done` is worked out from the route's answer.
+   */
+  const change = useCallback(async (key: string, at: string, request: () => Promise<Call>, done: string | ((body: Record<string, unknown>) => string)) => {
     setBusy(key); setNotice(null);
     const r = await request();
     if (!r.ok) { say("error", r.error, at); setBusy(null); return false; }
     const loaded = Boolean(await reload(at));
-    if (loaded) say("ok", done, at);
+    if (loaded) say("ok", typeof done === "string" ? done : done(r.body), at);
     setBusy(null);
     return loaded;
   }, [reload, say]);
@@ -673,7 +728,12 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
               <p className="es-lead">{seenLead(view.seen.looked, view.seen.findings.length)}</p>
               {view.seen.findings.length > 0 && (
                 <ul className="es-list">
-                  {view.seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} onAnswer={(path, answer) => void change(`${answer}:${path}`, `pattern:${path}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path }), answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
+                  {view.seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} onAnswer={(path, answer, parts) => change(`${answer}:${path}`, `pattern:${path}`,
+                    // Some of the parts: the request names them and nothing else; the server works out the value.
+                    () => call("/api/editing-dna/preferences", "POST", parts ? { confirm: path, parts } : { [answer]: path }),
+                    // What the editor does with some of the parts is the saved answer's own level, not the whole finding's.
+                    parts ? (body) => seenPartsSaved((body.preference as PreferenceView | undefined)?.level, confirmed)
+                      : answer === "confirm" ? f.level.onConfirm[confirmed ? "confirmed" : "notConfirmed"] : "Saved as not your style. It is in your preferences now.")} />)}
                 </ul>
               )}
               {view.seen.notes.length > 0 && (

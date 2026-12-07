@@ -1,12 +1,13 @@
 // Words for what the profile view holds as codes (./profileView.ts): why the
 // sample took a video, how sure a pattern is, a pattern's short name, and a
 // stored style value. Pure, and safe to import in the browser: it imports
-// types and two label lists, nothing that reads a database.
+// types, two label lists and one pure helper, nothing that reads a database.
 //
 // Nothing here judges or adds. A value is said as it is stored. Where there is
 // no plain word for a field, the field's own name is shown in words (camel
 // case split), never left out and never guessed at.
 
+import { hasKindScope } from "@/lib/editingKnowledge/kindScope";
 import { CAPTION_STYLES, FONTS } from "@/lib/studioClips/style";
 import type { StyleSpec } from "@/lib/editingKnowledge/style";
 import type { PatternConfidence } from "./patterns";
@@ -173,6 +174,60 @@ export function seenLead(looked: { text: number; visual: number }, findings = 1)
 
 /** Said of a finding none of whose parts can be kept: there is nothing to say yes or no to. */
 export const SEEN_NOTHING_KEPT = "Nothing here can be kept as a usual look across the videos counted.";
+
+// --- Which parts of a finding from what a look saw are the customer's style (./seenFindings.ts seenChoice) ----------
+
+/** The colour that belongs to something, and that thing, in the words the finding's own rows use. */
+const OWNED_COLOUR: Record<string, string> = {
+  outlineColor: "The outline's colour can only be kept with the outline.",
+  backgroundColor: "The background's colour can only be kept with the background.",
+  highlightColor: "The highlight's colour can only be kept with what makes key words stand out.",
+};
+/** Why a choice of parts is refused. Each is a sentence for a person; `moved` is also what a decision says (./decisions.ts CONFLICT_NOTES.foundMoved). */
+export const SEEN_CHOICE = {
+  /** The chosen parts are not a look SOCIA found: too few videos have all of them, or too few of those agree on all of them. */
+  notTogether: "Too few videos have those parts together, so SOCIA did not find them as one look. Keep fewer parts, or all of them.",
+  noOwner: (property: string): string => OWNED_COLOUR[property] ?? "A colour that belongs to something can only be kept with that thing.",
+  /** A part named is not one the finding keeps now: what was on the screen is not what SOCIA finds any more. */
+  moved: "What SOCIA found here has changed since this was shown. Load the page again and choose again.",
+  none: "Choose at least one of the parts to say it is your style.",
+  twice: "Each part can be chosen once.",
+  /** Not reachable from what the counting gives; said if the schema ever refused the value of some parts. */
+  refused: "Those parts could not be kept together in the form SOCIA keeps what was seen.",
+} as const;
+/** Asked above the parts of a finding when more than one can be kept. */
+export const SEEN_PARTS_ASK = "Which of these are your style?";
+/**
+ * The places where which parts are kept changes what SOCIA's editor sets (lib/editingKnowledge/conflicts.ts
+ * SEEN_IN_EDITOR_TERMS; a test holds the two lists equal). Written out here because this file is read in the browser.
+ */
+export const SEEN_SET_BY_VALUE: ReadonlySet<string> = new Set(["captions.seen"]);
+/**
+ * Said in place of a finding's level while some of its parts are not ticked, at a place where what the editor sets
+ * depends on the parts kept: the finding's own level is about all of them. "May": fewer parts can set as much, less
+ * or nothing, and which is not worked out on the screen. The saved answer's row says what it is.
+ */
+export const SEEN_SOME_PARTS_LEVEL = "With only some parts kept, SOCIA's editor may set less than with all of them, or nothing. Once saved, your answer under Your preferences says what it sets.";
+/** Said while no part is ticked: the button that says yes is not offered until one is. */
+export const SEEN_NO_PART = "Tick at least one part to say it is your style.";
+/** Said where some parts are not ticked, or the answer holds only some: a "no" is about the whole finding. */
+export const SEEN_NO_IS_WHOLE = "Saying it is not your style is about everything listed here, not only some of the parts.";
+/** "the weight, the size and the position". */
+const listedAnd = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** Said on the row of a finding the customer has said some of the parts of are their style. `labels`: those parts, as the finding's rows name them ("the weight"). */
+export const seenPartsAnswered = (labels: readonly string[]): string => `You said these parts are your style: ${listedAnd(labels)}.`;
+/**
+ * Said once an answer with some of the parts is saved and read back. What the editor does with it is the SAVED
+ * preference's own level (the route's answer: ./preferenceViewLoad.ts), not the finding's: for the captions, fewer
+ * parts can set less or nothing. It is said as the preference's row says it (levelSays): behind the staging lead
+ * where the editing style is not confirmed, except at level "saved". Where the level could not be worked out, the
+ * row under Your preferences is pointed to (the page loads the whole profile again after every change).
+ */
+export function seenPartsSaved(level: { level: string; says: string } | null | undefined, confirmed: boolean): string {
+  const lead = "Saved as your style, with the parts you kept. It is in your preferences now.";
+  if (!level) return `${lead} What SOCIA's editor does with it is said on it under Your preferences.`;
+  return `${lead} ${levelSays(level, { notUsedYet: !confirmed })}`;
+}
 
 /**
  * Said under a finding about what was seen when the brand also holds a preference about the same thing at another
@@ -546,20 +601,28 @@ const PLATFORM_WORDS: Record<string, string> = { instagram: "Instagram", tiktok:
  */
 /** "only for these kinds of video: educational and only on TikTok", or "" for the whole brand. */
 export function scopeOnly(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null }): string {
-  const kinds = p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
+  // An entry for one of the brand's own kinds of video (lib/editingKnowledge/kindScope.ts) is a key, not a word to
+  // show: it is said as "one kind of video" (the screen names the kind where it has the brand's rows to name it from).
+  const kinds = hasKindScope(p.formats ?? []) ? "only for one kind of video" : p.formats?.length ? `only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}` : "";
   const where = p.platforms?.length ? `only on ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}` : "";
   return [kinds, where].filter(Boolean).join(" and ");
 }
 export function scopeWords(p: { formats?: readonly string[] | null; platforms?: readonly string[] | null; standing?: string }): string {
-  const kinds = p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
+  const ofKind = hasKindScope(p.formats ?? []);
+  const kinds = ofKind ? "Only for one kind of video." : p.formats?.length ? `Only for these kinds of video: ${p.formats.map((x) => split(x)).join(", ")}.` : "";
   const where = p.platforms?.length ? `Only on: ${p.platforms.map((x) => PLATFORM_WORDS[x] ?? split(x)).join(", ")}.` : "";
   const both = [kinds, where].filter(Boolean).join(" ");
   if (!both) return "";
+  // One of the brand's own kinds of video: no cut names a kind today, and retrieval leaves such a preference out
+  // whole, a "no" included (it is never told to the editing model as something to avoid: retrieve.ts, inventory D66).
+  if (ofKind) return `${both} ${KIND_UNREAD}`;
   // A rejection for some kinds of video or platforms is the exception: with no kind or platform named, retrieval
   // still tells the editing model to avoid it, in case the video is one of them (lib/editingKnowledge/retrieve.ts).
   if (p.standing === "rejected") return `${both} SOCIA's cuts do not name a kind of video or a platform, so the editing model is told to avoid this on a new cut in case the video is one of them.`;
   return `${both} SOCIA's cuts do not name a kind of video or a platform, so no cut reads this today.`;
 }
+/** Said of a preference for one of the brand's own kinds of video, whatever its standing. */
+export const KIND_UNREAD = "No cut names a kind of video today, so no cut reads this and it does not change your videos.";
 export const NOT_USED_YET = "Not used yet: nothing made on this page is used until you confirm your editing style. Once you have:";
 
 export type StyleLine = { path: string; section: string; label: string; words: string };

@@ -41,15 +41,14 @@
 //     there. That is the only comparison made.
 // Nothing is stored, and nothing here reaches a cut.
 
+import { kindKey, kindName } from "@/lib/editingKnowledge/kindScope";
 import { patternsFrom, patternsOf, measuredVideos, type BrandPatterns, type MeasuredVideo } from "./patterns";
 import { OWN_ORIGINS, type DnaVideo } from "./types";
 
 type Row = Parameters<typeof measuredVideos>[0][number] & Pick<DnaVideo, "format" | "formatBasis">;
 
-/** A kind's name as it is shown: one way of writing each accent, single spaces, none at the ends. */
-export const kindName = (name: string): string => name.normalize("NFC").trim().replace(/\s+/g, " ");
-/** What makes two names one kind: the shown name, whatever its capitals. */
-export const kindKey = (name: string): string => kindName(name).toLowerCase();
+/** A kind's name and key live with the kind scope of a preference (lib/editingKnowledge/kindScope.ts), so a cut and the profile use one rule. */
+export { kindKey, kindName };
 
 export const KIND_NOTES = {
   suggested: "Every video of this kind was put there by SOCIA's read, not by you. The grouping is a suggestion.",
