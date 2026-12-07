@@ -29,6 +29,12 @@ export type RawMeasure = {
    * absent when they were not looked for. Counted among the changes of shot only when the cuts are known.
    */
   blends?: { atSec: number; lengthSec: number }[] | null;
+  /**
+   * Where the text over the picture likely changes inside a shot (./textChanges.ts): a detector's likelihood, not a
+   * measurement. Null or absent when it was not looked for. Kept only beside cut times that were kept one by one
+   * (without them nothing could say a change of text is not at a change of shot).
+   */
+  textChanges?: number[] | null;
   /** How many seconds from the start the cut scan covered; absent = the whole picture. */
   scanSec?: number | null;
   /** Where the picture in the file ends, seconds, when that was read from the file itself; absent = taken to be the file's length. Shot lengths are measured to here. */
@@ -60,6 +66,8 @@ export const MEASURE_LIMITS = {
   oddMeasured: (what: string) => `The ${what} that was measured is outside what SOCIA records, so it was left out.`,
   oddHeard: (what: "speech" | "music") => `What the ${what} detector gave is outside what SOCIA records, so it was left out.`,
   unrecorded: "These measurements did not fit what SOCIA records, so none was kept.",
+  textNoCuts: "This video has too many cuts to keep one by one, so changes to on-screen text were not kept either.",
+  manyText: "More changes to on-screen text were found than can be kept, so none were kept.",
   look: "Brightness, contrast, saturation and warmth are averages over frames taken twice a second through the video. They say how the picture measures, not which grade or filter was used.",
   // No figure of how often it is right is given, and nothing is said of which way it errs: the detector's own
   // record (lib/voiceRead.ts: 57 clips, one quiet voice missed) is of other sound than a whole video, and the only
@@ -71,7 +79,7 @@ export const MEASURE_LIMITS = {
 } as const;
 
 /** The limits of lib/editingDna/types.ts `measurements`. A value outside them is left out and said so; it never stops the others. */
-const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000, blendSec: 10 } as const;
+const MAX = { seconds: 36_000, side: 16_384, fpsMin: 1, fpsMax: 240, cutTimes: 2000, blendSec: 10, textChanges: 400 } as const;
 
 /**
  * Whether a track that runs for `have` seconds covers a video of `length`
@@ -159,6 +167,13 @@ export function measurementsFrom(raw: RawMeasure): { measurements: Measurements;
       m.cutTimes = cuts;
       if (looked) { m.blendTimes = cuts.filter((t) => blends.has(t)); m.blendSec = m.blendTimes.map((t) => blends.get(t)!); }
     } else limitations.push(MEASURE_LIMITS.manyCuts(cuts.length));
+    // Where the text likely changes, where that was looked for: inside the scanned part, never at a change of shot.
+    if (Array.isArray(raw.textChanges) && !m.cutTimes) limitations.push(MEASURE_LIMITS.textNoCuts);
+    else if (Array.isArray(raw.textChanges)) {
+      const text = Array.from(new Set(raw.textChanges.filter((t) => Number.isFinite(t)).map(r2).filter((t) => within(t) && !cuts.includes(t)))).sort((a, b) => a - b);
+      if (text.length <= MAX.textChanges) m.likelyTextChanges = text;
+      else limitations.push(MEASURE_LIMITS.manyText);
+    }
     if (scanned != null && scanned > 0) {
       const edges = [0, ...cuts, r2(scanned)];
       const shots = edges.slice(1).map((t, i) => r2(t - edges[i])).filter((s) => s > 0);

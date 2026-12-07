@@ -195,8 +195,9 @@ export async function updatePreference(
 ): Promise<StoreResult<Preference>> {
   const p = preferencePatch.safeParse(patch);
   if (!p.success) return fail("invalid", zodMessage(p.error));
-  // Nor is an existing preference given a kind scope while that is off. (One that already has one can still have its
-  // name or value changed, and be removed: the patch names no formats then.)
+  // Nor is an existing preference given a kind scope while that is off. (A patch that names no formats is not
+  // stopped here, so one that already has a kind scope can be renamed or removed. A change that is made by writing a
+  // copy of it, as My Editing Style does for a preference from outside the profile, is a new write and is refused.)
   if (hasKindScope(p.data.formats) && !kindsOn()) return fail("invalid", KINDS_NOT_ON);
   const cur = await getPreference(ctx, id);
   if (!cur.ok) return cur;

@@ -21,8 +21,11 @@
 // the study again.
 //
 // Audio is whether speech and music are likely: two detectors' judgements that
-// the reader keeps on the video's row from reader version 4 (./readFile.ts),
-// so audio is worked out from that row as the technical measurements are. No
+// the reader keeps on the video's row from reader version 4 (./readFile.ts,
+// AUDIO_READER_VERSION), so audio is worked out from that row as the technical
+// measurements are. A later reader that changed something else (version 5 added
+// where text likely changes inside a shot) leaves audio as it was: a row read at
+// version 4 holds the same judgements as one read today. No
 // look, no model and nothing paid is behind it, and nothing runs it by itself:
 // it comes with a reading of the file.
 // Storytelling has no analyser yet. It is in the list so that nothing reads its
@@ -46,8 +49,8 @@ export const CAPABILITY_WORDS: Record<AnalysisCapability, string> = {
 };
 
 /**
- *   current      on record at today's version
- *   missing      not on record (for audio: not on a reading made at today's version)
+ *   current      on record at today's version (for audio: both judgements on a reading by AUDIO_READER_VERSION or later)
+ *   missing      not on record (for audio: not both judgements on a reading made by AUDIO_READER_VERSION or later)
  *   outdated     done, at an older version of the reader or of the kind's shape (for audio: read by an older
  *                reader, which listened to the sound and did not keep these judgements)
  *   in_progress  being done now
@@ -63,6 +66,9 @@ export type VideoCapabilities = Record<AnalysisCapability, CapabilityStanding>;
 
 type Video = Pick<DnaVideo, "analysisStatus" | "analysisVersion" | "analyzedAt" | "fingerprint" | "availability"> & { measurements?: DnaVideo["measurements"] };
 
+/** The first version of the reader that keeps whether speech and music are likely. */
+export const AUDIO_READER_VERSION = 4;
+
 /** Where the technical measurements of a video stand. */
 function technicalOf(v: Video): CapabilityStanding {
   const at = v.analyzedAt ?? null;
@@ -77,9 +83,9 @@ function technicalOf(v: Video): CapabilityStanding {
 /**
  * Where the audio (whether speech and whether music are likely) stands, from the video's own reading:
  *   not_possible  the video was not read (no reading to have them), or its file has no sound track;
- *   outdated      read by a reader older than the one that keeps them (they are not on the row);
- *   current       the reading at today's version holds both;
- *   missing       the reading at today's version holds one or neither. Why is in the reading's own notes, not in this
+ *   outdated      read by a reader older than the one that keeps them (AUDIO_READER_VERSION: they are not on the row);
+ *   current       a reading by that reader or a later one holds both;
+ *   missing       a reading by that reader or a later one holds one or neither. Why is in the reading's own notes, not in this
  *                 state: among the reasons, its sound did not cover the video, was longer than is heard at once, was
  *                 too short for the speech detector or could not be read, the video's length is not known, the
  *                 speech detector ran out of time, or a detector gave something outside what is recorded. Some of
@@ -90,7 +96,7 @@ function audioOf(v: Video): CapabilityStanding {
   const m = v.measurements ?? {};
   if (m.hasAudio === false) return { state: "not_possible", version: null, at: null };
   const at = v.analyzedAt ?? null;
-  if (v.analysisVersion < READER_VERSION) return { state: "outdated", version: v.analysisVersion, at };
+  if (v.analysisVersion < AUDIO_READER_VERSION) return { state: "outdated", version: v.analysisVersion, at };
   if (m.speechLikely != null && m.musicLikely != null) return { state: "current", version: v.analysisVersion, at };
   return { state: "missing", version: null, at: null };
 }
