@@ -63,8 +63,11 @@ export async function POST(req: Request) {
   const done = "keepMine" in d ? await keepMine(who.store, d.keepMine.path, d.keepMine.preference, d.keepMine.shown)
     : "customize" in d ? await customizeOver(who.store, d.customize.path, d.customize.replacing, { min: d.customize.min, max: d.customize.max }, new Date(), d.customize.shown)
     : "confirm" in d && "replacing" in d ? await adoptDiscovered(who.store, d.confirm, d.replacing, new Date(), d.shown)
-    : "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm")
-    : "reject" in d ? await decidePattern(who.store, d.reject, "reject")
+    // The gate's own reader (lib/editingDna/routeGate.ts: the server's, used for this brand only) is handed on for
+    // one more thing: answering what was seen in this brand's own videos, which is kept where no browser session
+    // can read it (lib/editingDna/seenFindingsLoad.ts).
+    : "confirm" in d ? await decidePattern(who.store, d.confirm, "confirm", new Date(), who.store.client)
+    : "reject" in d ? await decidePattern(who.store, d.reject, "reject", new Date(), who.store.client)
     : "addRange" in d ? await addRange(who.store, d.addRange)
     : await addPreference(who.store, d.add);
   if (!done.ok) return storeFailure("decision not saved", done);

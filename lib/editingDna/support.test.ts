@@ -55,7 +55,7 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.map((m) => m.path)).toEqual(schemaPaths());
     // These numbers are quoted in docs/editing-knowledge/PERSONAL-DNA.md. They change when the schema, the capability
     // map or the rules change, and the document changes with them.
-    expect([marks.length, supportCounts(marks)]).toEqual([84, { set_by_rule: 9, editor_only: 20, unsupported: 7, not_recorded: 48 }]);
+    expect([marks.length, supportCounts(marks)]).toEqual([93, { set_by_rule: 9, editor_only: 20, unsupported: 16, not_recorded: 48 }]);
     // The five added for what a file reading measures of the picture and the sound: the editor has no setting that
     // aims at a measured value, so none is recorded for them.
     for (const path of ["color.pictureBrightness", "color.pictureContrast", "color.pictureSaturation", "color.pictureWarmth", "audio.loudnessLufs"]) expect(supportOfPath(path).level, path).toBe("not_recorded");
@@ -67,6 +67,10 @@ describe("every path the profile can hold has one mark", () => {
     expect(marks.filter((m) => m.level === "unsupported").map((m) => [m.path, m.capability])).toEqual([
       ["typography.position", "text_free_position"], ["typography.headline", "text_look_per_purpose"], ["typography.supporting", "text_look_per_purpose"], ["typography.label", "text_look_per_purpose"],
       ["typography.callToAction", "text_look_per_purpose"], ["typography.endCard", "text_look_per_purpose"], ["typography.animated", "text_look_per_purpose"],
+      // What a look at the brand's own videos saw, in its own words (style.ts SEEN_LEAVES): the editor has no operation that takes it.
+      ["typography.headlineSeen", "look_as_seen"], ["typography.supportingSeen", "look_as_seen"], ["typography.labelSeen", "look_as_seen"],
+      ["typography.callToActionSeen", "look_as_seen"], ["typography.endCardSeen", "look_as_seen"], ["captions.seen", "look_as_seen"],
+      ["composition.seen", "look_as_seen"], ["composition.treatmentSeen", "look_as_seen"], ["color.seen", "look_as_seen"],
     ]);
   });
 

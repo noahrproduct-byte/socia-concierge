@@ -1,6 +1,6 @@
 // What the text on screen in a brand's own videos has in common, with the
 // evidence for it (Phase 3, part 14e, first half). Pure: nothing is read or
-// stored here, no model is called, and nothing calls this yet.
+// stored here and no model is called.
 //
 // The evidence is what a model said it saw in still frames of each video
 // (lib/videoObservations/typography.ts): for each kind of text (captions,
@@ -68,7 +68,8 @@
 // such thing is kept from a look), and anything about a video that was not
 // looked at. A kind of text that was not seen in a video's frames may still
 // be in the video: the frames are a sample, and the count says "seen in".
-// No pattern here suggests a preference or reaches a cut. The thresholds are
+// No pattern here reaches a cut; what a customer can answer is made from
+// these patterns in ./seenFindings.ts, which changes no count. The thresholds are
 // SOCIA's own and are stated; none was tuned on a real account, and no real
 // answer from a model has been seen yet.
 
@@ -145,7 +146,7 @@ export const TEXT_NOTES = {
   roleUnsure: (role: TextRole, seen: number, sure: number) => `${ROLE_WORDS[role]} ${were(role)} seen in ${seen} videos, and the reading of ${them(role)} counts in ${sure === 0 ? "none" : sure === 1 ? "only 1" : `only ${sure}`} (the model marked the rest as unsure), so no pattern is stated for ${them(role)}.`,
   tooFew: (role: TextRole, what: string, n: number, of: number) => `${ROLE_WORDS[role]}: ${what} has a value in ${n === 0 ? "none" : n === 1 ? "only 1" : `only ${n}`} of the ${of} videos counted, so no pattern is stated for it.`,
   unsure: (n: number) => `${n} ${n === 1 ? "time" : "times"} the model marked as unsure what it saw of a kind of text in a video, and that video was not counted for it.`,
-  basis: `These counts come from what a model said it saw in still frames of each video. A video is counted by the treatment seen in the most frames. Colours within ${TEXT_RULE.colorNear} of each other on red, green and blue are counted together. A kind of text not seen in a video's frames may still be in the video. Nothing here says how text moves or when it appears, and nothing here suggests a preference or changes a cut.`,
+  basis: `These counts come from what a model said it saw in still frames of each video. A video is counted by the treatment seen in the most frames. Colours within ${TEXT_RULE.colorNear} of each other on red, green and blue are counted together. A kind of text not seen in a video's frames may still be in the video. Nothing here says how text moves or when it appears, and nothing here changes a cut.`,
 } as const;
 
 export type TextPattern = {
@@ -154,7 +155,7 @@ export type TextPattern = {
   property: string;
   /** In words: "Captions: the weight". */
   what: string;
-  /** Observed, and not confirmed by anyone: it reaches no cut and suggests no preference. */
+  /** Observed, and not confirmed by anyone: it reaches no cut. */
   status: "observed";
   /** There is a usual value: at least three in five of the videos counted share it. */
   usual: boolean;

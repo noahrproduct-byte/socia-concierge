@@ -398,13 +398,15 @@ describe("which videos are counted", () => {
 });
 
 describe("what a pattern never is", () => {
-  it("it never says how text moves, never suggests a preference, and says where the counts come from", () => {
+  it("it never says how text moves, never claims to change a cut, and says where the counts come from", () => {
     const p = textPatternsFrom(captions(["bold", "bold", "bold"]));
     expect(TEXT_PROPERTIES.map((x) => x.key)).not.toContain("animation");
     expect(JSON.stringify(p)).not.toMatch(/animation|recommend|should|—|–/i);
     for (const x of p.patterns) { expect(x.status).toBe("observed"); expect(Object.keys(x)).not.toContain("preference"); }
     expect(p.notes.at(-1)).toBe(TEXT_NOTES.basis);
-    expect(TEXT_NOTES.basis).toContain("nothing here suggests a preference or changes a cut");
+    expect(TEXT_NOTES.basis).toContain("Nothing here says how text moves or when it appears, and nothing here changes a cut.");
+    // What a customer can answer is made from these patterns (./seenFindings.ts): the note no longer says no preference is suggested.
+    expect(TEXT_NOTES.basis).not.toMatch(/suggests? a preference/);
   });
 
   it("the same videos in any order give the same patterns, and nothing on a row that is not in the shape a look keeps is counted or makes it throw", () => {

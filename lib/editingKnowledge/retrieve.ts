@@ -103,7 +103,7 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, resolveConflicts, type Candidate, type Rejection } from "./conflicts";
+import { hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
 import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
@@ -480,9 +480,16 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences of another brand", reason: "not this brand's", count: libPrefs.filter((p) => p.workspaceId !== brandId).length });
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences that are not active", reason: "deprecated, superseded or removed: no longer the brand's preference (the history keeps them)", count: libPrefs.filter((p) => p.workspaceId === brandId && p.status !== "active").length });
   tally({ inventory: "D33", stage: "filter", library: "brand", what: "existing-style preferences of another brand", reason: "read from a workspace that is not this request's brand", count: existing.filter((p) => p.workspaceId !== brandId).length });
+  // What was SEEN in the brand's own videos (style.ts SEEN_LEAVES) is kept in the profile and used by no cut yet. It
+  // is taken out here, before anything is weighed, so that it costs a cut nothing: no item, no decision, no
+  // constraint, no room in the package or the block. A preference that says only that is not used at all; one that
+  // also says something else is used for the rest. Counted, never named (D64).
+  const mine = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active").map((p) => ({ p, rest: withoutSeen(p.value) }));
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style !== null).length });
   const prefs: Pref[] = [
-    ...libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active").map((p): Pref => ({
-      id: p.id, origin: "library", name: p.name, category: p.category, value: p.value, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
+    ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
+      id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
       confidence: p.confidence, source: p.source, evidence: p.evidence, projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
     })),
     ...existing.filter((p) => p.workspaceId === brandId).map((p): Pref => ({
@@ -515,6 +522,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       if (!asked) {
         scopeLeftOut[dim].set(kind, (scopeLeftOut[dim].get(kind) ?? 0) + 1);
         if (p.kind === "rejected") {
+          // What a rejection says of what was seen in the brand's videos never comes this far: it was taken out
+          // before the preferences were listed (withoutSeen, above), and one that said only that is not here at all.
           const what = Array.from(leaves(p.value), ([path, v]) => `${path} ${JSON.stringify(v)}`).join(", ");
           constraints.push({ kind: "avoid", text: `The customer rejected, for ${nice(scope)} only: ${p.name}${what ? ` (${what})` : ""}. The request named no ${dim}, so this decided no style path; it applies if the video is for ${nice(scope)}.`, provenance: { library: lib, entryId: p.id, source: p.source, evidence: "confirmed_preference", confidence: p.confidence } });
         }
@@ -721,8 +730,14 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   if (chosen) mandatoryUnit(item("customer_instructions", "customer_instruction", requestProv("settings the person chose for this video", "confirmed_preference", "confirmed"), `Settings the person chose for this video: ${quoteWhole(chosen)}`), 1);
   if (input.projectOverrides && Object.keys(input.projectOverrides).length) {
     const parsed = styleSpec.safeParse(input.projectOverrides);
-    if (parsed.success) {
-      const overrides = parsed.data;
+    // What a project's settings say of what was SEEN in a brand's videos is not an instruction the editor has any use
+    // for, and is given to no cut, like a preference's (withoutSeen). Counted (D64); the rest is used as before.
+    const rest = parsed.success ? withoutSeen(parsed.data) : null;
+    if (rest?.seen) tally({ inventory: "D64", stage: "filter", library: "request", what: "this project's settings, for what they say was seen in the brand's videos", reason: "SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: 1 });
+    if (parsed.success && rest && !rest.style) {
+      // Nothing else was said: there is no instruction to carry.
+    } else if (parsed.success) {
+      const overrides = rest?.style ?? parsed.data;
       mandatoryUnit(
         item("customer_instructions", "customer_instruction", requestProv("explicit instruction for this project, structured by the caller", "confirmed_preference", "confirmed"), `For this project only: ${pathsText(overrides)}`, { style: overrides, why: "explicit instruction for this project" }),
         2, { rank: "project_instruction", label: "This project's instruction" },

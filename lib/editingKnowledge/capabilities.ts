@@ -101,6 +101,13 @@ export const CAPABILITIES = {
     // Read at 1d1ef7f3 (2026-12-02), for Phase 3's typography by purpose; the file's other entries were read at ce233cce.
     ref: "lib/studioClips/types.ts:303 (a text line stores its words, timing, role, preset and slot, and no field of its look); lib/textPresets.ts:115 (the presets a line's look is picked from); lib/studioClips/types.ts:467 (the end card's look is one of two)",
   },
+  look_as_seen: {
+    status: "none",
+    what: "Setting a cut's text, framing, treatment or colour from how the brand's own videos look, described in the words a look at their frames uses (bold, large, lower middle, close up, a warm film look). The editor's settings are its own fonts, presets, slots and adjustments, and nothing turns one of these descriptions into them.",
+    editorFields: [],
+    // Read at 85972294 (2026-12-06), for Phase 3's findings from what a look saw.
+    ref: "lib/editingKnowledge/style.ts:377 (SEEN_LEAVES: the places that hold such a description); lib/editingKnowledge/personalize.ts:256 (RULE_PATHS: no rule reads one of them)",
+  },
   brand_accent: {
     status: "full",
     what: "A brand colour for the call-to-action line and accent text boxes.",

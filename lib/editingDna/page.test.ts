@@ -39,8 +39,9 @@ describe("the My editing style page", () => {
   it("the owner or an Admin gets the profile, read for the brand the gate resolved and nothing else", async () => {
     access.value = OK;
     const page = await editingStylePage();
+    // The video rows are read once: the reader of what a look saw is handed the same rows (./seenFindingsLoad.ts).
     for (const m of [getProfile, listVideos, listPreferences]) expect(m.mock.calls).toEqual([[STORE]]);
-    expect(page).toMatchObject({ show: "screen", view: { run: { status: "none" }, confirmedAt: null, videos: [], preferences: [], counts: { counted: 0 } } });
+    expect(page).toMatchObject({ show: "screen", view: { run: { status: "none" }, confirmedAt: null, videos: [], preferences: [], counts: { counted: 0 }, seen: null } });
   });
 
   it("every date on the screen is said in one time zone: the reader's own as their browser last reported it, or UTC, and reading it never fails the page", async () => {

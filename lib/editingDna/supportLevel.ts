@@ -23,7 +23,10 @@
 //             not give its value (contextBlock.ts cannotText). So nothing on a cut acts on the value: it is kept,
 //             and it does not change a video today. (A REJECTION at such a path is told to the model as "Avoid",
 //             with its value: it is told to stay away from something the editor cannot do anyway, which changes
-//             no video either, and that is all its sentence says.) Also saved: a preference for some kinds of
+//             no video either, and that is all its sentence says.) At the nine places that hold what a look saw
+//             (lib/editingKnowledge/style.ts SEEN_LEAVES) there is less still: what a preference says there is
+//             taken out before a cut's knowledge is put together (retrieve.ts, conflicts.ts withoutSeen), wanted
+//             or rejected, so the path has no decision, no line and no "Avoid". Also saved: a preference for some kinds of
 //             video or some platforms (not a rejection), which no cut reads today, because no cut names a kind of
 //             video or a platform (retrieve.ts leaves it out; lib/studioClips/server.ts names neither).
 // Who holds a value changes its level as it changes its mark (./support.ts supportFor): a rule sets a cut only from
@@ -127,7 +130,9 @@ export function findingLevel(path: string, confirmed = false): FindingLevel {
   const after = stated.says.startsWith("SOCIA") ? stated.says : stated.says.charAt(0).toLowerCase() + stated.says.slice(1);
   // An answer is made on My Editing Style, so no cut reads it before the editing style is confirmed (./staging.ts).
   // On a profile that is confirmed the answer is used from the next new cut, so nothing is said about confirming.
-  return { ...stated, says: `${confirmed ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
+  // At level "saved" nothing changes on a cut before or after the editing style is confirmed, so the "if" does not
+  // wait for a confirmation either.
+  return { ...stated, says: `${confirmed || stated.level === "saved" ? "If you say this is your style:" : "If you say this is your style, once your editing style is confirmed:"} ${after}`, onConfirm: savedLevelWords(stated.level, "Saved as your style. It is in your preferences now.") };
 }
 
 /**

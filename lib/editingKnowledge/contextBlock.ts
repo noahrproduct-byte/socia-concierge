@@ -224,7 +224,8 @@ export const CANNOT_LEAD = "kept, not for this edit (SOCIA's editor cannot do it
  * reads as something to follow, and the separate line saying the editor cannot set it is of low priority and is
  * left out when the block is full. So what a customer is told about such a preference holds: it is kept, and it
  * does not change a video today. "" when there is none. (A REJECTION at such a path is another line, "Avoid: ...",
- * which does name the value: it tells the model to stay away from something the editor cannot do anyway.)
+ * which does name the value: it tells the model to stay away from something the editor cannot do anyway. Not so for
+ * a rejection of what was SEEN in the brand's videos: no line is written for it at all, conflicts.ts rejectedWords.)
  */
 const cannotText = (style: NonNullable<PackageItem["style"]>): string => {
   const paths = Object.entries(style).flatMap(([sec, v]) => Object.keys(v ?? {}).map((leaf) => `${sec}.${leaf}`)).filter((p) => blockedPath(p));

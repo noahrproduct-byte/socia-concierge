@@ -1,6 +1,7 @@
 // A brand's composition, editing technique and colour patterns from the rows as
-// they stand (Phase 3, workstream B, item B1). Server only. Nothing calls this
-// yet: no route, no screen.
+// they stand (Phase 3, workstream B, item B1). Server only. Read by
+// ./seenFindingsLoad.ts, for the My editing style screen and for an answer to
+// what was seen.
 //
 // The same reading as the text on screen (./textPatternsLoad.ts): the brand's
 // videos are read as that brand's (lib/editingDna/store.ts), and what was seen
@@ -13,10 +14,11 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
-import { fileKey } from "@/lib/videoObservations/keys";
 import { readObservations } from "@/lib/videoObservations/store";
 import { COLOR_VERSION, COMPOSITION_VERSION, TECHNIQUES_VERSION } from "@/lib/videoObservations/visual";
 import { listVideos } from "./store";
+import { lookKeys } from "./textPatternsLoad";
+import type { DnaVideo } from "./types";
 import { VISUAL_KINDS, visualPatternsOf, type VisualKind, type VisualPatterns, type VisualSeenByFile } from "./visualPatterns";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
@@ -28,16 +30,11 @@ const VERSIONS: Record<VisualKind, number> = { composition: COMPOSITION_VERSION,
  * (./visualPatterns.ts). `svc`: the service-role client, for the store of what was seen, which no browser session
  * can read.
  */
-export async function brandVisualPatterns(ctx: BrandCtx, svc: Svc): Promise<StoreResult<VisualPatterns>> {
-  const all = await listVideos(ctx);
+export async function brandVisualPatterns(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<VisualPatterns>> {
+  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
   if (!all.ok) return all;
-  // Every key is built from the brand's owner and a file one of this brand's own rows holds, so nothing that was
-  // seen for another customer, or under a public post's key, can be asked for here.
-  const byKey = new Map<string, string>();
-  for (const v of all.data) {
-    const k = fileKey(ctx.ownerId, v.fingerprint);
-    if (k && v.fingerprint) byKey.set(k, v.fingerprint);
-  }
+  // The keys are the brand's own read files under this customer's own key (./textPatternsLoad.ts lookKeys).
+  const byKey = lookKeys(ctx.ownerId, all.data);
   const keys = Array.from(byKey.keys());
   const seen: VisualSeenByFile = { composition: new Map(), techniques: new Map(), color: new Map() };
   for (const kind of VISUAL_KINDS) {

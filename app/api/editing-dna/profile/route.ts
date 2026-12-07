@@ -3,6 +3,7 @@ import { listPreferences } from "@/lib/editingKnowledge/store";
 import { perUserLimit } from "@/lib/rateLimit";
 import { profileView } from "@/lib/editingDna/profileView";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
+import { seenFor } from "@/lib/editingDna/seenFindingsLoad";
 import { TOO_MANY_VIDEOS, getProfile, listKept, listSetAside, listVideos } from "@/lib/editingDna/store";
 
 export const runtime = "nodejs";
@@ -14,6 +15,12 @@ export const maxDuration = 60;
 // brand holds. Read only: nothing is written, no file is fetched and no model
 // is called. Who may ask, and what everyone else is told, is
 // lib/editingDna/routeGate.ts. Nothing in the request chooses the brand.
+//
+// What a look at the brand's videos saw (lib/editingDna/seenFindingsLoad.ts) is
+// read after the gate, for this brand's own files only. If that reading fails
+// the rest of the profile is still shown, without it: the failure is logged,
+// and the page shows nothing about what was seen rather than something that
+// may be wrong.
 
 const MEMBER = "Only the workspace owner or an admin can see this brand's editing style.";
 const NOT_LOADED = () => NextResponse.json({ error: "SOCIA couldn't load this just now. Try again in a minute." }, { status: 502 });
@@ -31,5 +38,5 @@ export async function GET() {
     console.error("[editing-dna] profile not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
     return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
   }
-  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data) });
+  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)) });
 }
