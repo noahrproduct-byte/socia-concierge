@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { LIMITS, clip, clipList } from "@/lib/inputLimits";
-import { anthropic, MODEL, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/profile";
@@ -78,15 +79,16 @@ export async function POST(req: Request) {
   ].filter(Boolean).join("\n");
 
   try {
+    const model = modelFor("niche_opportunity");
     const params = {
-      model: MODEL, max_tokens: 700,
+      model, max_tokens: TASKS.niche_opportunity.maxTokens,
       system: `You are SOCIA's content strategist. Adapt an observed pattern to this specific business. concept: one filmable idea in under 40 words, concrete (what is on screen from the first second to the last). hook: the spoken or on-screen first line, under 12 words. shots: 3 to 4 short shot descriptions. Never predict views, never invent facts about the business, never mention algorithms. Plain text, no markdown, no em dashes.`,
-      output_config: { format: { type: "json_schema", schema }, ...effortFor(MODEL) },
+      output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS.niche_opportunity.effort) },
       messages: [{ role: "user", content: brief }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "niche_opportunity", res);
+    recordAiUsage(ctx.ownerId, "niche_opportunity", res, { task: "niche_opportunity" });
     const block = res.content.find((b) => b.type === "text");
     const raw = block && "text" in block ? (JSON.parse(block.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as OpportunityConcept) : null;
     if (!raw?.concept) throw new Error("empty");

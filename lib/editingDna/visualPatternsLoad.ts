@@ -26,15 +26,15 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 const VERSIONS: Record<VisualKind, number> = { composition: COMPOSITION_VERSION, techniques: TECHNIQUES_VERSION, color: COLOR_VERSION };
 
 /**
- * What the composition, editing techniques and colour of the brand's own videos have in common
- * (./visualPatterns.ts). `svc`: the service-role client, for the store of what was seen, which no browser session
- * can read.
+ * What was seen of the composition, editing techniques and colour in the brand's own files, by each file's
+ * fingerprint: the read, apart from the count, so one reading can be counted for the brand as a whole and for each
+ * kind of video (./seenFindingsLoad.ts). One read of the store of what was seen for each of the three (each asked in
+ * parts of READ_MANY_AT_ONCE keys). `svc`: the service-role client, for that store, which no browser session can
+ * read. `rows`: the brand's own video rows, already read.
  */
-export async function brandVisualPatterns(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<VisualPatterns>> {
-  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
-  if (!all.ok) return all;
+export async function brandVisualSeen(ctx: Pick<BrandCtx, "ownerId">, svc: Svc, rows: DnaVideo[]): Promise<StoreResult<VisualSeenByFile>> {
   // The keys are the brand's own read files under this customer's own key (./textPatternsLoad.ts lookKeys).
-  const byKey = lookKeys(ctx.ownerId, all.data);
+  const byKey = lookKeys(ctx.ownerId, rows);
   const keys = Array.from(byKey.keys());
   const seen: VisualSeenByFile = { composition: new Map(), techniques: new Map(), color: new Map() };
   for (const kind of VISUAL_KINDS) {
@@ -44,5 +44,18 @@ export async function brandVisualPatterns(ctx: BrandCtx, svc: Svc, rows?: DnaVid
     // What is on a row is handed on as it is: ./visualPatterns.ts passes over anything that is not in the shape a look keeps.
     for (const [key, row] of got.data) { const fp = byKey.get(key); if (fp) into.set(fp, row.observations); }
   }
-  return { ok: true, data: visualPatternsOf(all.data, seen) };
+  return { ok: true, data: seen };
+}
+
+/**
+ * What the composition, editing techniques and colour of the brand's own videos have in common
+ * (./visualPatterns.ts). `svc`: the service-role client, for the store of what was seen, which no browser session
+ * can read.
+ */
+export async function brandVisualPatterns(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<VisualPatterns>> {
+  const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
+  if (!all.ok) return all;
+  const seen = await brandVisualSeen(ctx, svc, all.data);
+  if (!seen.ok) return seen;
+  return { ok: true, data: visualPatternsOf(all.data, seen.data) };
 }

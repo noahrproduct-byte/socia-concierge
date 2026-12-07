@@ -22,7 +22,7 @@ import type { createServiceClient } from "@/lib/supabase/service";
 import { claudeMicros } from "@/lib/aiSpend";
 import { planFrames, type FrameLimits, type Planned, type PlannedFrame } from "@/lib/editingDna/framePlan";
 import { estimateLook, type CostEstimate } from "./cost";
-import { notNow, type NotNow, type ObservationKind } from "./keys";
+import { notNow, type NotNow, type LookKind } from "./keys";
 import { claimObservation, failObservation, finishObservation, readObservation } from "./store";
 import { TYPOGRAPHY_ASK, TYPOGRAPHY_NOTES, TYPOGRAPHY_VERSION, framesLine, typographyFrom, typographyPrompt, type Typography } from "./typography";
 import { COLOR_VERSION, COMPOSITION_VERSION, TECHNIQUES_VERSION, VISUAL_ASK, nothingKept, colorFrom, compositionFrom, techniquesFrom } from "./visual";
@@ -67,28 +67,28 @@ export const LOOK_NOTES = {
  * answer may run to). The text on screen carries the words every look sends (the frames and the general rules).
  */
 /** `failed`: why what was kept of an answer is a failed try (nothing could be read, or nothing sent was described), or null. */
-const KINDS: Record<ObservationKind, { version: number; from: (answer: unknown, frames: { atSec: number }[]) => { notes: string[] }; failed: (kept: { notes: string[] }) => string | null; promptTokens: number; outputTokens: number }> = {
+const KINDS: Record<LookKind, { version: number; from: (answer: unknown, frames: { atSec: number }[]) => { notes: string[] }; failed: (kept: { notes: string[] }) => string | null; promptTokens: number; outputTokens: number }> = {
   typography: { version: TYPOGRAPHY_VERSION, from: typographyFrom, failed: (k) => (k.notes.includes(TYPOGRAPHY_NOTES.unreadable) ? TYPOGRAPHY_NOTES.unreadable : null), promptTokens: 800, outputTokens: LOOK.maxOutputTokens },
   composition: { version: COMPOSITION_VERSION, from: compositionFrom, failed: nothingKept, promptTokens: 350, outputTokens: 1100 },
   techniques: { version: TECHNIQUES_VERSION, from: techniquesFrom, failed: nothingKept, promptTokens: 350, outputTokens: 900 },
   color: { version: COLOR_VERSION, from: colorFrom, failed: nothingKept, promptTokens: 200, outputTokens: 400 },
 };
 /** The version of each kind's shape that a look writes today. A row at another version is another row. */
-export const LOOK_VERSION: Record<ObservationKind, number> = { typography: KINDS.typography.version, composition: KINDS.composition.version, techniques: KINDS.techniques.version, color: KINDS.color.version };
+export const LOOK_VERSION: Record<LookKind, number> = { typography: KINDS.typography.version, composition: KINDS.composition.version, techniques: KINDS.techniques.version, color: KINDS.color.version };
 /** The words every look sends whatever it asks about: the frames, and the rules that hold for every kind. */
 const BASE_PROMPT_TOKENS = 400;
 
 /** What a look at these kinds together is counted as before it is made: the words sent and the most the answer may run to. */
-export function lookBudget(kinds: readonly ObservationKind[]): { promptTokens: number; outputTokens: number } {
+export function lookBudget(kinds: readonly LookKind[]): { promptTokens: number; outputTokens: number } {
   const each = Array.from(new Set(kinds));
   return { promptTokens: BASE_PROMPT_TOKENS + each.reduce((n, k) => n + KINDS[k].promptTokens, 0), outputTokens: each.reduce((n, k) => n + KINDS[k].outputTokens, 0) };
 }
 
 /** The words sent with the frames for several kinds at once: one JSON object with one key for each kind asked for. */
-export function lookPrompt(frames: { atSec: number }[], kinds: readonly ObservationKind[]): string {
-  const each = (Object.keys(KINDS) as ObservationKind[]).filter((k) => kinds.includes(k));
-  const shape = (k: ObservationKind) => (k === "typography" ? `"typography": ${TYPOGRAPHY_ASK.shape}` : VISUAL_ASK[k].shape);
-  const rules = (k: ObservationKind) => (k === "typography" ? `For "typography": ${TYPOGRAPHY_ASK.what} ${TYPOGRAPHY_ASK.rules}` : VISUAL_ASK[k].rules);
+export function lookPrompt(frames: { atSec: number }[], kinds: readonly LookKind[]): string {
+  const each = (Object.keys(KINDS) as LookKind[]).filter((k) => kinds.includes(k));
+  const shape = (k: LookKind) => (k === "typography" ? `"typography": ${TYPOGRAPHY_ASK.shape}` : VISUAL_ASK[k].shape);
+  const rules = (k: LookKind) => (k === "typography" ? `For "typography": ${TYPOGRAPHY_ASK.what} ${TYPOGRAPHY_ASK.rules}` : VISUAL_ASK[k].rules);
   return [
     framesLine(frames),
     `Answer with one JSON object and nothing else, with exactly ${each.length === 1 ? "this key" : "these keys"}: ${each.map((k) => `"${k}"`).join(", ")}. In exactly this shape:`,
@@ -118,7 +118,7 @@ export type VideoLook =
    * Each kind asked for has an outcome. `asked`: the kinds the model was really asked about (none when everything
    * was already on record or could not be started). `costMicros`: what the one call really cost, all kinds together.
    */
-  | { status: "looked"; kinds: Partial<Record<ObservationKind, KindLook>>; asked: ObservationKind[]; frames: PlannedFrame[]; costMicros: number; estimate: CostEstimate | null };
+  | { status: "looked"; kinds: Partial<Record<LookKind, KindLook>>; asked: LookKind[]; frames: PlannedFrame[]; costMicros: number; estimate: CostEstimate | null };
 
 type LookInput = { key: string; measurements: Planned; textChanges?: number[] | null; limits?: Partial<FrameLimits>; maxUsd: number };
 
@@ -139,16 +139,16 @@ type LookInput = { key: string; measurements: Planned; textChanges?: number[] | 
  * `alone`: ask about the text on screen by itself in its own words (the answer is that object, not an object with
  * a key for it). Only for the one kind.
  */
-export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readonly ObservationKind[]; alone?: boolean }): Promise<VideoLook> {
+export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readonly LookKind[]; alone?: boolean }): Promise<VideoLook> {
   const plan = planFrames(a.measurements, { limits: a.limits, textChanges: a.textChanges });
   if (!plan.frames.length) return { status: "nothing_to_look_at", notes: plan.notes };
-  const wanted = (Object.keys(KINDS) as ObservationKind[]).filter((k) => a.kinds.includes(k));
+  const wanted = (Object.keys(KINDS) as LookKind[]).filter((k) => a.kinds.includes(k));
   const alone = Boolean(a.alone) && wanted.length === 1 && wanted[0] === "typography";
-  const kinds: Partial<Record<ObservationKind, KindLook>> = {};
+  const kinds: Partial<Record<LookKind, KindLook>> = {};
   const none = (): VideoLook => ({ status: "looked", kinds, asked: [], frames: [], costMicros: 0, estimate: null });
 
   // What is already on record, and what may not be tried now.
-  const open: ObservationKind[] = [];
+  const open: LookKind[] = [];
   for (const k of wanted) {
     const row = await readObservation(deps.svc, a.key, k, KINDS[k].version);
     if (!row.ok) { kinds[k] = { status: "failed", error: row.error, costMicros: 0 }; continue; }
@@ -163,7 +163,7 @@ export async function lookAtVideo(deps: LookDeps, a: LookInput & { kinds: readon
   const estimate = estimateLook({ frames: plan.frames.length, model: deps.model, ...budget });
   if (!(estimate.usd <= a.maxUsd)) return { status: "over_budget", estimate, maxUsd: a.maxUsd };
 
-  const claimed: { kind: ObservationKind; claim: { attempt: number } }[] = [];
+  const claimed: { kind: LookKind; claim: { attempt: number } }[] = [];
   for (const k of open) {
     const claim = await claimObservation(deps.svc, a.key, k, KINDS[k].version, deps.now());
     if (claim.claimed) { claimed.push({ kind: k, claim }); continue; }

@@ -20,7 +20,7 @@ import { instagramFiles, runSlice, startRun, type RunDeps } from "@/lib/editingD
 import { JOB, pickUpLooks, studiedBrands, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
 import { STUDY_LOOK, type StudyLookDeps } from "@/lib/editingDna/studyLook";
-import { OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, OBSERVATION_LIMITS, fileKey, type LookKind } from "@/lib/videoObservations/keys";
 import { lookAtTypography, lookBudget, type TakenFrame } from "@/lib/videoObservations/look";
 
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }) } }, createOnce: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }), FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -33,7 +33,7 @@ const at = (ms: number) => new Date(T0 + ms);
 const MODEL = "claude-sonnet-5-5";
 const USAGE = { input_tokens: 7000, output_tokens: 400 };
 const PAID = claudeMicros(MODEL, USAGE);
-const ALL = [...OBSERVATION_KINDS];
+const ALL = [...LOOK_KINDS];
 const FILE = (id: string) => `https://scontent.cdninstagram.com/v/${id}.mp4`;
 const media = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({
   id: `${prefix}${String(i).padStart(2, "0")}`, media_type: "VIDEO", media_product_type: "REELS", timestamp: new Date(Date.UTC(2026, 10, 1) - i * 86_400_000).toISOString(),
@@ -47,7 +47,7 @@ const caption = { role: "caption", frames: [1, 2], font: { category: "sans", wid
 const kindsIn = (prompt: string) => ALL.filter((k) => prompt.includes(`"${k}":`));
 const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
   const each = frames.map((_, i) => i);
-  const whole: Record<ObservationKind, unknown> = {
+  const whole: Record<LookKind, unknown> = {
     typography: { hasText: true, elements: [caption] },
     composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
     techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },
@@ -55,12 +55,13 @@ const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
   };
   return Object.fromEntries(kindsIn(prompt).map((k) => [k, whole[k]]));
 };
-/** A reader with no look: the brand's study as it runs with the setting off. */
-const read: RunDeps["read"] = async (url) => ({ ok: true, data: { status: "completed", fingerprint: fingerprintOf(url), had: { footage: true, audio: true }, measurements: MEASURED, limitations: ["TEST"], cost: { seconds: 1.5, bytes: 1000 } } as FileReading } as ReadResult);
+/** A reader with no look: the brand's study as it runs with the setting off. Every file measures `measurements`. */
+const reading = (measurements: FileReading["measurements"]): RunDeps["read"] => async (url) => ({ ok: true, data: { status: "completed", fingerprint: fingerprintOf(url), had: { footage: true, audio: true }, measurements, limitations: ["TEST"], cost: { seconds: 1.5, bytes: 1000 } } as FileReading } as ReadResult);
+const read = reading(MEASURED);
 const brand = (owner: string, ws: string): BrandCtx => ({ client: svc, ownerId: owner, workspace: { id: ws }, viewerId: owner });
 let made = 0;
 /** A brand whose study has ended with every file read and nothing looked at. */
-const studied = async (owner: string, n: number, prefix: string) => {
+const studied = async (owner: string, n: number, prefix: string, read: RunDeps["read"] = reading(MEASURED)) => {
   const id = `99999999-7777-4000-8000-${String(++made).padStart(12, "0")}`;
   await db.query(`insert into public.workspaces (id, owner_id, name, is_default) values ($1, $2, 'TEST look again', false)`, [id, owner]);
   const b = brand(owner, id);
@@ -334,5 +335,20 @@ describe("the pass in the job", () => {
     // The first brand with work reports the ceiling, and no brand after it is opened.
     const withWork = r.filter((x) => x.needed);
     expect([withWork.length, withWork[0]?.stopped, r.at(-1)?.stopped, A.stills.mock.calls.length]).toEqual([1, "job_budget", "job_budget", 0]);
+  });
+});
+
+// Last, so the brand it adds is not among the ones the job's tests above count.
+describe("a video read with where its text likely changes", () => {
+  it("is looked at again with a frame just after each change, from the measurements on record", async () => {
+    const withText = { ...MEASURED, likelyTextChanges: [5] };
+    const plan = planFrames(withText).frames.map((f) => f.atSec);
+    expect([plan.includes(5.3), PLAN.includes(5.3)]).toEqual([true, false]);
+    const b = await studied(U.B, 1, "TEST-lt", reading(withText));
+    const A = again(1, "TEST-lt");
+    const r = await run(b, A.deps);
+    expect(r.looked.map((l) => l.status)).toEqual(["seen"]);
+    expect(A.stills.mock.calls.map((c) => c[1].times)).toEqual([plan]);
+    expect(A.ask.mock.calls.map((c) => c[1].map((f) => f.atSec))).toEqual([plan]);
   });
 });

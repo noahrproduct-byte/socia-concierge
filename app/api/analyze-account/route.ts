@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { refuseCrossSite } from "@/lib/crossSite";
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveConnection } from "@/lib/instagramSync";
@@ -270,16 +271,17 @@ ${JSON.stringify(posts, null, 1)}
 Allowed niches: ${NICHES.join(", ")}`;
 
   try {
+    const model = modelFor("account_audit");
     const params = {
-      model: MODEL,
-      max_tokens: 1400,
+      model,
+      max_tokens: TASKS.account_audit.maxTokens,
       system: SYSTEM,
-      output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(MODEL) },
+      output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(model, TASKS.account_audit.effort) },
       messages: [{ role: "user", content: userPrompt }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "account_audit", res);
+    recordAiUsage(ctx.ownerId, "account_audit", res, { task: "account_audit" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
     const extracted = parseJson(text) as Extracted | null;
@@ -374,16 +376,17 @@ export async function POST(req: Request) {
   if (u.denied) return u.denied;
 
   try {
+    const model = modelFor("niche_describe");
     const params = {
-      model: MODEL,
-      max_tokens: 900,
+      model,
+      max_tokens: TASKS.niche_describe.maxTokens,
       system: `You are SOCIA, an AI social media strategist. The creator has described, in their own words, what they plan to post about. Convert it into a structured niche. Pick the closest niche from the allowed list, a specific sub_niche, a content_style, and an audience if implied (empty string otherwise). signals: 3-5 short topic phrases taken from their description. confidence reflects how specific their description was. candidates must be an empty array. brand_name/goal/summary/highlights/best_format: infer briefly from the description; use plain short phrases, and never invent performance numbers (highlights should describe the plan, not results).`,
-      output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(MODEL) },
+      output_config: { format: { type: "json_schema", schema: extractionSchema }, ...effortFor(model, TASKS.niche_describe.effort) },
       messages: [{ role: "user", content: `What I plan to create content about: ${describe}\n\nAllowed niches: ${NICHES.join(", ")}` }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "niche_describe", res);
+    recordAiUsage(ctx.ownerId, "niche_describe", res, { task: "niche_describe" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
     const extracted = parseJson(text) as Extracted | null;

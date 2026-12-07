@@ -15,7 +15,8 @@ import { brandKind, competitorWords, researchRules, viralSource } from "./discov
 import { isSocialContentUrl } from "./fetchGuard";
 import { getActiveConnection } from "./instagramSync";
 import { isOwnAccount, ownAccounts, type OwnAccounts } from "./ownAccounts";
-import { anthropic, MODEL, effortFor, type AiUnavailable, aiFailure } from "./anthropic";
+import { anthropic, modelFor, effortFor, type AiUnavailable, aiFailure } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { brandWorkspace, type Ctx } from "./context";
 import { competitorsScopedEnabled, ensureDefaultWorkspace } from "./workspaces";
@@ -33,7 +34,6 @@ import { youtubeRecentUploads } from "./youtubeData";
 import { listTracked } from "./trackedCompetitors";
 import { checkNiche, type NicheCheckItem } from "./nicheCheck";
 
-const SEARCH_MODEL = process.env.ANTHROPIC_SEARCH_MODEL ?? MODEL;
 
 export type IntelSources = {
   youtube: "ok" | "not_configured" | "failed" | "skipped";
@@ -319,17 +319,19 @@ Output ONLY this JSON, no other text:
     try {
       type MsgParam = { role: "user" | "assistant"; content: unknown };
       const messages: MsgParam[] = [{ role: "user", content: prompt }];
+      // ANTHROPIC_SEARCH_MODEL, else the main model (lib/ai/tasks.ts competitor_search).
+      const searchModel = modelFor("competitor_search");
       let text = "";
       for (let i = 0; i < 3; i++) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const res: any = await (anthropic.messages.create as any)({
-          model: SEARCH_MODEL,
-          max_tokens: 4000,
-          output_config: effortFor(SEARCH_MODEL),
+          model: searchModel,
+          max_tokens: TASKS.competitor_search.maxTokens,
+          output_config: effortFor(searchModel, TASKS.competitor_search.effort),
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }],
           messages,
         });
-        recordAiUsage(ctx.ownerId, "competitor_research", res);
+        recordAiUsage(ctx.ownerId, "competitor_research", res, { task: "competitor_search" });
         text = res.content
           .filter((b: { type: string }) => b.type === "text")
           .map((b: { text: string }) => b.text)

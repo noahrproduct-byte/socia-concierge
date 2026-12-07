@@ -1,8 +1,8 @@
 // What looking at a video's frames is expected to cost (lib/videoObservations/cost.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { claudeMicros } from "@/lib/aiSpend";
-import { FRAME_SIZE, IMAGE_RULE, estimateLook, estimateStudy, imageTokens } from "./cost";
+import { TRANSCRIBE_USD_PER_HOUR, claudeMicros, transcriptionMicros } from "@/lib/aiSpend";
+import { FRAME_SIZE, IMAGE_RULE, TEXT_RULE, countedChars, estimateLook, estimateStudy, estimateText, estimateTranscript, imageTokens } from "./cost";
 
 describe("an image is counted by the documented rule", () => {
   it("one token for each 28 by 28 patch, rounded up each way", () => {
@@ -49,5 +49,46 @@ describe("the estimate for a look, before any call is made", () => {
     expect(estimateStudy([], per)).toMatchObject({ videos: 0, frames: 0, micros: 0, usd: 0, dearestUsd: 0 });
     // Sixty videos at the frame ceiling of sixteen, on the faster model: the most one whole study could cost.
     expect(estimateStudy(Array.from({ length: 60 }, () => ({ frames: 16 })), per).usd).toBeCloseTo(60 * (16 * 1196 + 1500) * 2e-6 + 60 * 2000 * 10e-6, 3);
+  });
+});
+
+describe("the estimate for hearing a video, before any call is made", () => {
+  it("a transcript is the recogniser's price for the seconds sent: 60 s, 30 s, the 300 s most; nothing for nothing, never negative", () => {
+    expect(TRANSCRIBE_USD_PER_HOUR).toBe(0.21);
+    expect(estimateTranscript(60)).toEqual({ seconds: 60, micros: 3500, usd: 0.0035 });
+    expect(estimateTranscript(30).micros).toBe(1750);
+    expect(estimateTranscript(300).usd).toBeCloseTo(0.0175, 6);
+    expect(estimateTranscript(37.3).micros).toBe(transcriptionMicros(37.3));
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect([bad, estimateTranscript(bad)]).toEqual([bad, { seconds: 0, micros: 0, usd: 0 }]);
+    // The per-video ceiling the plan sets ($0.02) holds every video the reader can hear (300 s at most).
+    expect(estimateTranscript(300).usd).toBeLessThan(0.02);
+  });
+
+  it("text that is not plain Latin is counted at one token for each of its bytes; plain Latin text at its length", () => {
+    expect(countedChars("")).toBe(0);
+    expect(countedChars("Three words here.")).toBe(17);
+    // Three bytes each in UTF-8: nine tokens by the rule, one for each byte.
+    expect(countedChars("\u65e5\u672c\u8a9e") / TEXT_RULE.charsPerToken).toBe(9);
+    // Two bytes (an accented letter), four bytes (an emoji, one character though two units long in a string).
+    expect(countedChars("\u00e9") / TEXT_RULE.charsPerToken).toBe(2);
+    expect(countedChars("\u{1F600}") / TEXT_RULE.charsPerToken).toBe(4);
+    expect(countedChars("ok \u65e5")).toBe(3 + 3 * TEXT_RULE.charsPerToken);
+    // Never fewer tokens than the bytes of the part that is not plain Latin.
+    const mixed = "caf\u00e9 \u3053\u3093\u306b\u3061\u306f";
+    expect(Math.ceil(countedChars(mixed) / TEXT_RULE.charsPerToken)).toBeGreaterThanOrEqual(new TextEncoder().encode(mixed.replace(/[\x00-\x7f]/g, "")).length);
+  });
+
+  it("text alone is the prompt, the text at one token for 3 characters, a few tokens a segment, and the whole of the answer's ceiling", () => {
+    expect(TEXT_RULE).toEqual({ charsPerToken: 3, tokensPerSegment: 4 });
+    const e = estimateText({ model: "claude-sonnet-5-5", promptTokens: 900, chars: 1000, segments: 20, outputTokens: 700 });
+    expect(e).toMatchObject({ inputTokens: 900 + 334 + 80, outputTokens: 700 });
+    expect(e.micros).toBe(claudeMicros("claude-sonnet-5-5", { input_tokens: 1314, output_tokens: 700 }));
+    expect(e.usd).toBeCloseTo(1314 * 2e-6 + 700 * 10e-6, 6);
+    // The plan's worst story call (about 1,400 in, 700 out on the faster model) is under its $0.02 ceiling.
+    expect(estimateText({ model: "claude-sonnet-5-5", promptTokens: 1400, chars: 0, segments: 0, outputTokens: 700 }).usd).toBeCloseTo(0.0098, 6);
+    // A model nobody priced is never free; nothing sent and nothing asked costs nothing; nothing is negative.
+    expect(estimateText({ model: "something-new", promptTokens: 900, chars: 1000, segments: 20, outputTokens: 700 }).micros).toBeGreaterThan(e.micros);
+    expect(estimateText({ model: "claude-sonnet-5-5", promptTokens: 0, chars: 0, segments: 0, outputTokens: 0 })).toEqual({ inputTokens: 0, outputTokens: 0, micros: 0, usd: 0 });
+    expect(estimateText({ model: "claude-sonnet-5-5", promptTokens: -5, chars: -10, segments: -2, outputTokens: Number.NaN })).toEqual({ inputTokens: 0, outputTokens: 0, micros: 0, usd: 0 });
   });
 });

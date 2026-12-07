@@ -33,7 +33,7 @@
 
 import type { z } from "zod";
 import { CAPABILITIES, isCapabilityId, type CapabilityId, type CapabilityStatus } from "@/lib/editingKnowledge/capabilities";
-import { blockedPath, leaves } from "@/lib/editingKnowledge/conflicts";
+import { SEEN_IN_EDITOR_TERMS, blockedPath, leaves, seenInEditorTerms, type StoodAside } from "@/lib/editingKnowledge/conflicts";
 import { INSIDE_SUPPORTED_PART, RULE_PATHS, RULE_PATHS_READ_WITH, RULE_SETS_ONLY } from "@/lib/editingKnowledge/personalize";
 import { STYLE_CAPABILITY, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
 
@@ -44,7 +44,7 @@ export type SupportMark = {
   /** "typography.headline" */
   path: string;
   level: SupportLevel;
-  /** The capability the mark was read from; null when the map names none for the path. */
+  /** The capability the mark was read from; null when the map names none for the path, and for a place whose parts are carried into several other places' rules (conflicts.ts SEEN_IN_EDITOR_TERMS), where no one capability stands for it. */
   capability: CapabilityId | null;
   status: CapabilityStatus | null;
   /** What happens to this part of a profile on a cut, in words. */
@@ -71,6 +71,16 @@ const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 
 /** The mark for one style path ("section.leaf"). Pure. */
 export function supportOfPath(path: string): SupportMark {
+  // A place for what was seen that the editor acts on in part (conflicts.ts SEEN_IN_EDITOR_TERMS): the parts a look's
+  // word names exactly are carried over into the editor's own places when a cut's knowledge is put together, and
+  // the rules for those places set them. No one capability stands for it, so none is named.
+  const carried = own(SEEN_IN_EDITOR_TERMS, path);
+  if (carried) return { path, level: "set_by_rule", capability: null, status: null, says: `A rule sets part of this on a cut from a confirmed preference: ${carried.only}.`, rule: { kind: "part", part: carried.only } };
+  return markOfPath(path);
+}
+
+/** The mark of a path from the rules, the resolver and the capability map alone. */
+function markOfPath(path: string): SupportMark {
   const ruleCap = own(RULE_PATHS, path);
   if (ruleCap) {
     const status = CAPABILITIES[ruleCap].status;
@@ -117,14 +127,27 @@ export const ONE_PROJECT_ONLY = "This one is an instruction for one project, so 
 /** The same limit, at a path no rule sets. */
 export const ONE_PROJECT_READ = "This one is an instruction for one project, so it is read for that project's cuts only.";
 
+/** The settings a cut would not carry a part of what was seen into, each with why (conflicts.ts carriedFrom). */
+export type Aside = Readonly<Record<string, StoodAside>>;
+
 /**
  * The mark for one style path as one holder holds it. Pure. Where the path has a rule: a rule runs from what the
  * customer stated or confirmed, for the brand or for one project, and from nothing else, so a value held any other
  * way is never marked as set by rule. One project's instruction says, at every path, that it is that project's only.
- * Otherwise the mark is the path's own.
+ * Otherwise the mark is the path's own. One path is the exception to all of this: what was seen of the captions
+ * (below), where only a stated value any of which would be carried is marked as set by rule.
  */
-export function supportFor(path: string, holder: Holder): SupportMark {
-  const m = supportOfPath(path);
+export function supportFor(path: string, holder: Holder, value?: StyleSpec | null, aside?: Aside): SupportMark {
+  // What was seen is carried into the editor's settings only from what the customer stated and confirmed
+  // (lib/editingKnowledge/retrieve.ts). Held any other way (rejected, noticed by SOCIA, one project's) it reaches no
+  // cut at all, in any form, so its mark is the place's own: the editor cannot do it. The same where the value is
+  // given and nothing of it would be carried: none of its words names a choice the editor has (`value`: the whole
+  // style it is part of), or every setting it names is one a cut would not carry it into (`aside`: those settings,
+  // each with why, as the cut's own rule gives them: conflicts.ts carriedFrom). Saying "partly" of it would promise
+  // a change that cannot come.
+  const carried = own(SEEN_IN_EDITOR_TERMS, path);
+  const nothingToCarry = Boolean(carried) && value != null && !Object.keys(seenInEditorTerms(value)).some((leaf) => carried!.leaves.includes(leaf) && !(aside && Object.hasOwn(aside, leaf)));
+  const m = carried && (holder !== "stated" || nothingToCarry) ? markOfPath(path) : supportOfPath(path);
   if (holder === "stated") return m;
   if (holder === "this_project_only") return { ...m, says: `${m.says} ${m.level === "set_by_rule" ? ONE_PROJECT_ONLY : ONE_PROJECT_READ}` };
   if (m.level !== "set_by_rule") return m;
@@ -132,8 +155,8 @@ export function supportFor(path: string, holder: Holder): SupportMark {
 }
 
 /** One mark for each path a style speaks to, in path order. With a holder, the marks are that holder's. Pure. */
-export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated"): SupportMark[] {
-  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder));
+export function supportOf(style: StyleSpec | null | undefined, holder: Holder = "stated", aside?: Aside): SupportMark[] {
+  return Array.from(leaves(style).keys()).sort().map((path) => supportFor(path, holder, style, aside));
 }
 
 /** How many of the marks are at each level. Pure. */

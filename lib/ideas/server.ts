@@ -1,7 +1,8 @@
 // Writing video ideas from what SOCIA holds about the brand: its own posts and
 // their real results, what it said yes and no to in past plans, the formats
 // and trends leading in its niche, and its saved brand voice. Server only.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import { FILMING_DIRECTION_RULE } from "@/lib/place";
@@ -52,13 +53,14 @@ export async function writeIdeas(ctx: Ctx, args: { styles: IdeaStyle[]; about: s
   const ev = evidence ? [evidence.postsBlock, evidence.provenBlock ? `Proven Reels in the niche (build on these):\n${evidence.provenBlock}` : "", evidence.formatsBlock, evidence.playbookBlock ?? "", evidence.trendsBlock ? `Trending in the niche now:\n${evidence.trendsBlock}` : "", evidence.decisionsBlock, evidence.outcomesBlock].filter(Boolean).join("\n\n") : "";
   const task = `Write ${IDEA_COUNT} video ideas in these styles, spread across them: ${styles.map((s) => STYLE_NOTE[s]).join("; ")}.${args.about ? `\nThe person wants them to be about: ${args.about}` : ""}`;
 
+  const model = modelFor("video_ideas");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 10000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: IDEAS_SCHEMA }, ...effortFor(MODEL) },
+    model, max_tokens: TASKS.video_ideas.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: IDEAS_SCHEMA }, ...effortFor(model, TASKS.video_ideas.effort) },
     messages: [{ role: "user", content: [brand, ev ? `# What SOCIA holds about this account\n${ev}` : "# What SOCIA holds about this account\nNo synced posts yet.", `# Task\n${task}`].join("\n\n") }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, "video_ideas", res);
+  recordAiUsage(ctx.ownerId, "video_ideas", res, { task: "video_ideas" });
   if (res.stop_reason === "refusal") throw Object.assign(new Error("SOCIA declined this one. Try a different topic."), { status: 422 });
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";

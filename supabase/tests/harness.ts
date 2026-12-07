@@ -73,6 +73,7 @@ export const MIGRATIONS = [
   "editing-dna-feedback.sql",
   "editing-dna-staging.sql",
   "video-observations.sql",
+  "editing-dna-kinds.sql",
 ];
 
 const SUPABASE_STANDIN = `

@@ -25,12 +25,18 @@
 //     yet, so today it is null and no format is assumed; the brand's niche is
 //     passed as its industry, which only orders what is listed and never sets
 //     the format (R9).
+//   - the brand's own kind of video: only on a cut made from a brief where the
+//     person chose one ("Kind of video", lib/editingDna/cutKinds.ts) and the
+//     confirmed profile governs; buildOpportunity and every other cut name none.
 //   - the pattern scope: the brand's niche scan scope (lib/context.ts
 //     nicheScopeId), so the brand's own scan patterns are read
 //     (patternStore.ts loadBrandPatterns); without it only the study patterns.
 //   - the brand's existing style: the brand_detail the cut already read
 //     (accountContext, which reads the profile for a default brand and the
-//     workspace for the others), so no second read and no wrong row.
+//     workspace for the others), so no wrong row. It is read a second time
+//     from the store in one case only: that read gave nothing and a part of
+//     the captions as seen would otherwise be carried into the editor's
+//     settings (retrieve.ts confirmNoBrandDetail).
 // The admin page builds its debug request with cutRequest too, so it shows
 // what a cut gets.
 //
@@ -84,6 +90,12 @@ export type CutKnowledgeInputs = {
    * (lib/editingDna/cutAuthority.ts). Absent: decided where the cut is built.
    */
   personal?: { governs: "legacy" | "dna"; reason: string };
+  /**
+   * The kind of video the person said this cut is, as a key, already matched by the brief route against the kinds
+   * offered (lib/editingDna/cutKinds.ts chosenKind). Read only where the confirmed profile governs the cut; absent on
+   * every other way a cut is made.
+   */
+  kind?: string | null;
 };
 
 /**
@@ -108,6 +120,12 @@ export type CutKnowledgeArgs = {
   patternScope?: string | null;
   /** Only when the request names them. */
   format?: ContentFormat | null;
+  /**
+   * The brand's own kind of video this cut is, as a key (kindScope.ts kindKey), only where the person said it
+   * (RetrieveInput.kind). Passed by buildFromBrief alone, from the brief route's "Kind of video" (kindScope.ts
+   * CUTS_NAME_KINDS); no other caller names one.
+   */
+  kind?: string | null;
   platform?: Platform | null;
   objective?: string | null;
   projectId?: string | null;
@@ -150,7 +168,10 @@ export function cutBrief(parts: BriefParts | null | undefined, reference: boolea
 function depsFor(a: CutKnowledgeArgs, svc: Supa | null): RetrievalDeps | null {
   if (!svc || !a.wsId) return null;
   const base = storeDeps({ client: a.client, ownerId: a.ownerId, workspace: { id: a.wsId } }, svc, { patternScope: a.patternScope ?? null });
-  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null) };
+  // `brandDetail` is what the cut read, and that read answers "nothing" both where nothing is saved and where it
+  // failed (lib/profile.ts). So where it is empty, retrieval may ask the store's own loader once more before it
+  // carries a part of the captions as seen into the editor's settings (retrieve.ts confirmNoBrandDetail).
+  return { ...base, loadBrandDetail: async () => (a.brandDetail ? { workspaceId: a.wsId!, detail: a.brandDetail } : null), confirmNoBrandDetail: base.loadBrandDetail };
 }
 
 /**
@@ -184,6 +205,7 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     brief: a.brief ?? null,
     industry: a.industry ?? null,
     format: a.format ?? null,
+    kind: a.kind ?? null,
     platform: a.platform ?? null,
     objective: a.objective ?? null,
     projectId: a.projectId ?? null,

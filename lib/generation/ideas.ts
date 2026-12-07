@@ -1,7 +1,8 @@
 // Content ideas for AI Studio, written from what SOCIA already holds about the
 // brand (niche, brand voice, goals): each one a hook, a concept, a shot
 // description the generator can render, and a caption. Server only.
-import { anthropic, MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { getProfile } from "@/lib/profile";
 import { brandWorkspace, type Ctx } from "@/lib/context";
@@ -71,13 +72,14 @@ Rules you never break:
 export async function writeStudioIdeas(ctx: Ctx, args: { about: string | null; count?: number; context?: IdeaContext }): Promise<StudioIdea[]> {
   const profile = await getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null);
   const n = Math.min(8, Math.max(1, args.count ?? IDEA_COUNT));
+  const model = modelFor("studio_ideas");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 6000, system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(MODEL, "medium") },
+    model, max_tokens: TASKS.studio_ideas.maxTokens, system: SYSTEM,
+    output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.studio_ideas.effort) },
     messages: [{ role: "user", content: ideaPrompt(brandLine(profile), n, args.about, args.context) }],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
-  recordAiUsage(ctx.ownerId, "studio_ideas", res);
+  recordAiUsage(ctx.ownerId, "studio_ideas", res, { task: "studio_ideas" });
   if (res.stop_reason === "refusal") throw Object.assign(new Error("SOCIA declined this one. Try a different topic."), { status: 422 });
   const block = res.content.find((b: { type: string }) => b.type === "text");
   const text = block && "text" in block ? (block as { text: string }).text : "";

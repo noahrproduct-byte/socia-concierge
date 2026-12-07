@@ -8,7 +8,8 @@
 
 import type { Ctx } from "../context";
 import { brandWorkspace } from "../context";
-import { anthropic, MODEL, effortFor } from "../anthropic";
+import { anthropic, modelFor, effortFor } from "../anthropic";
+import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { requireUsage } from "../planGuard";
 import { loadSources } from "../api/sources";
@@ -90,11 +91,12 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
       await saveUnderstanding(ctx, facts);
       return { status: "too_little", posts: sample.posts.length, understanding: facts };
     }
+    const model = modelFor("brand_understanding");
     const params = {
-      model: MODEL,
-      max_tokens: 1600,
+      model,
+      max_tokens: TASKS.brand_understanding.maxTokens,
       system: UNDERSTAND_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: understandingSchema }, ...effortFor(MODEL) },
+      output_config: { format: { type: "json_schema", schema: understandingSchema }, ...effortFor(model, TASKS.brand_understanding.effort) },
       messages: [{ role: "user", content: understandPrompt(sample) }],
     };
     // Watching the Reels runs beside the caption read; if it fails, the caption read still stands.
@@ -115,7 +117,7 @@ export async function runUnderstanding(ctx: Ctx, emit: (e: ReadEvent) => void = 
     emit({ type: "stage", id: "profile", state: "start" });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(ctx.ownerId, "account_audit", res);
+    recordAiUsage(ctx.ownerId, "account_audit", res, { task: "brand_understanding" });
     const block = res.content.find((b: { type: string }) => b.type === "text");
     const text = block && "text" in block ? (block as { text: string }).text : "";
     let raw: unknown = null;

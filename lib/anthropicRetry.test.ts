@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropic, createOnce, retryOnMaxTokens, RETRY_MAX_TOKENS } from "./anthropic";
+import { callMeta } from "./ai/callMeta";
+import { usageProps } from "./aiUsage";
 
 const reply = (stop: string, out = 10) => ({ stop_reason: stop, content: [{ type: "text", text: "{}" }], usage: { input_tokens: 100, output_tokens: out } });
 
@@ -19,6 +21,36 @@ describe("an answer cut off at max_tokens", () => {
     const res = await c.messages.create({ model: "m", max_tokens: 6000, messages: [] } as never);
     expect(create.mock.calls.map((x) => (x[0] as { max_tokens: number }).max_tokens)).toEqual([6000, 15000]);
     expect((res as unknown as { stop_reason: string; usage: { input_tokens: number; output_tokens: number } })).toMatchObject({ stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 15000 } });
+  });
+
+  it("carries a marker that it was asked twice, with cache reads and writes added up like the rest", async () => {
+    const cached = (stop: string, out: number, read: number, write: number) => ({ ...reply(stop, out), usage: { input_tokens: 100, output_tokens: out, cache_read_input_tokens: read, cache_creation_input_tokens: write, cache_creation: { ephemeral_5m_input_tokens: write, ephemeral_1h_input_tokens: 0 } } });
+    const create = vi.fn().mockResolvedValueOnce(cached("max_tokens", 6000, 0, 900)).mockResolvedValueOnce(cached("end_turn", 9000, 900, 0));
+    const res = await fakeClient(create).messages.create({ model: "m", max_tokens: 6000, messages: [] } as never);
+    expect(callMeta(res)).toMatchObject({ retried: true });
+    expect(typeof callMeta(res)?.ms).toBe("number");
+    expect((res as unknown as { usage: unknown }).usage).toMatchObject({
+      input_tokens: 200, output_tokens: 15000, cache_read_input_tokens: 900, cache_creation_input_tokens: 900,
+      cache_creation: { ephemeral_5m_input_tokens: 900, ephemeral_1h_input_tokens: 0 },
+    });
+    // The marker is not part of the message: nothing that serialises or compares it sees it.
+    expect(Object.keys(res as object)).not.toContain("__socia_call");
+    expect(JSON.stringify(res)).not.toContain("socia");
+    // And it reaches the usage row.
+    expect(usageProps("clip_card", res, { task: "studio_clip" })).toMatchObject({ task: "studio_clip", retried: true, stop_reason: "end_turn", input_tokens: 200 });
+  });
+
+  it("a call that finished the first time is marked with its time only, never as retried", async () => {
+    const create = vi.fn().mockResolvedValue(reply("end_turn"));
+    const res = await fakeClient(create).messages.create({ model: "m", max_tokens: 100, messages: [] } as never);
+    expect(callMeta(res)?.retried).toBeUndefined();
+    const props = usageProps("ask", res, { task: "ask" });
+    expect(props).toMatchObject({ task: "ask", stop_reason: "end_turn" });
+    expect(props).not.toHaveProperty("retried");
+    expect(typeof props?.duration_ms).toBe("number");
+    // A streamed call has no marker; its call site gives the time.
+    expect(usageProps("ask", reply("end_turn"), { task: "ask", ms: 1234.4 })).toMatchObject({ duration_ms: 1234 });
+    expect(usageProps("ask", reply("end_turn"))).not.toHaveProperty("duration_ms");
   });
 
   it("is left alone when it finished, when streaming, or when already at the ceiling", async () => {

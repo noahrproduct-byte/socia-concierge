@@ -20,7 +20,7 @@ import { JOB, pickUpRuns, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
 import { STUDY_LOOK, STUDY_LOOK_NOTES, lookMaxUsd, studyKey, studyLook, studyLookOn, type StudyLookDeps } from "@/lib/editingDna/studyLook";
 import { estimateLook } from "@/lib/videoObservations/cost";
-import { OBSERVATION_KINDS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, type LookKind } from "@/lib/videoObservations/keys";
 import { lookBudget } from "@/lib/videoObservations/look";
 import { fileKey } from "@/lib/videoObservations/keys";
 import type { TakenFrame } from "@/lib/videoObservations/look";
@@ -71,13 +71,13 @@ const reader = (o: { measurements?: FileReading["measurements"]; during?: (url: 
   };
   return { read, calls };
 };
-const ALL = [...OBSERVATION_KINDS];
+const ALL = [...LOOK_KINDS];
 /** The kinds a prompt asks about, by the keys it names. */
 const kindsIn = (prompt: string) => ALL.filter((k) => prompt.includes(`"${k}":`));
 /** A made-up answer with a part for each kind the words ask about, describing each frame that was sent. */
 const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
   const each = frames.map((_, i) => i);
-  const whole: Record<ObservationKind, unknown> = {
+  const whole: Record<LookKind, unknown> = {
     typography: { hasText: true, elements: [caption] },
     composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
     techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },
@@ -567,5 +567,21 @@ describe("nothing is counted against the customer", () => {
     // The stand-in for the job's total was told; nothing in the database's own counters moved.
     expect(L.addSpend).toHaveBeenCalledTimes(2);
     expect(await counts()).toEqual(before);
+  });
+});
+
+// Last, so the rows it leaves under the customer are not counted by the tests above.
+describe("a study that looks, where the text likely changes inside a shot", () => {
+  it("where the reader found the text likely changes inside a shot, the stills and the look take a frame just after it", async () => {
+    const withText = { ...MEASURED, likelyTextChanges: [5] };
+    const plan = planFrames(withText).frames.map((f) => f.atSec);
+    expect(plan).toContain(5.3);
+    expect(PLAN).not.toContain(5.3);
+    const b = await started(U.B, 1, "TEST-text");
+    const r = reader({ measurements: withText });
+    const L = looking();
+    await slice(b, 1, "TEST-text", r, studyLook(L.d));
+    expect(r.calls.map((c) => c.times)).toEqual([plan]);
+    expect(L.ask.mock.calls.map((c) => c[1].map((f) => f.atSec))).toEqual([plan]);
   });
 });

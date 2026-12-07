@@ -5,7 +5,8 @@
 // (lib/nicheScan/playbook.ts). Server only.
 
 import { measureEditing } from "./editing";
-import { anthropic, FAST_MODEL, MODEL, effortFor } from "../anthropic";
+import { anthropic, modelFor, effortFor } from "../anthropic";
+import { TASKS } from "../ai/tasks";
 import { recordAiUsage } from "../aiUsage";
 import { cleanWatched, keepTemplates, REEL_FORMATS, CTA_KINDS, type RawTemplate, type TextTemplate, type WatchedReel } from "./playbook";
 import type { ScanReel } from "./plan";
@@ -92,12 +93,13 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
       content.push({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } });
     }
   });
+  const model = modelFor("niche_scan_study");
   const res = await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 3500, system: WATCH_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: watchSchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.niche_scan_study.maxTokens, system: WATCH_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: watchSchema }, ...effortFor(model, TASKS.niche_scan_study.effort) },
     messages: [{ role: "user", content }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ownerId, "niche_scan", res);
+  recordAiUsage(ownerId, "niche_scan", res, { task: "niche_scan_study" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   let rows: Record<string, unknown>[] = [];
   try {
@@ -131,12 +133,13 @@ export async function writeTemplates(ownerId: string, niche: string | null, watc
   const good = watched.filter((w) => !w.weak && (w.onScreenText || w.hook));
   if (good.length < 2) return { texts: [], hooks: [] };
   const list = good.map((w) => `[${w.id}] ${w.handle ? `@${w.handle}` : w.account}${w.multiplier != null ? `, ${w.multiplier}× usual` : ""}\n  on-screen: ${w.onScreenText ?? "(none)"}\n  opening line: ${w.hook ?? "(none)"}`).join("\n");
+  const model = modelFor("niche_scan_templates");
   const res = await anthropic.messages.create({
-    model: MODEL, max_tokens: 2500, system: TEMPLATE_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: templateSchema }, ...effortFor(MODEL, "medium") },
+    model, max_tokens: TASKS.niche_scan_templates.maxTokens, system: TEMPLATE_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: templateSchema }, ...effortFor(model, TASKS.niche_scan_templates.effort) },
     messages: [{ role: "user", content: `Niche: ${niche ?? "not set"}.\n\nVideos that took off:\n${list}` }],
   } as never) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ownerId, "niche_scan", res);
+  recordAiUsage(ownerId, "niche_scan", res, { task: "niche_scan_templates" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   let parsed: { texts?: RawTemplate[]; hooks?: RawTemplate[] } = {};
   try { parsed = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { parsed = {}; }

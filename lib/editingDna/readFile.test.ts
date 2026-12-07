@@ -12,8 +12,9 @@ import { fingerprintBytes } from "./fingerprint";
 import { MEASURE_LIMITS } from "./measure";
 import { box, join as glue, moov, openBox, wholeMp4, wholeMp4DescribedLast, zeros } from "./mp4Fixture";
 import { BLEND } from "./blends";
+import { TEXT, textFrameSize } from "./textChanges";
 import { planFrames } from "./framePlan";
-import { BLEND_PASS, READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, VOICE_PASS, readVideoFile, readingInput, stillsOfFile } from "./readFile";
+import { BLEND_PASS, TEXT_PASS, READER_VERSION, READ_LIMITS, READ_MAX_MS, READ_NOTES, READ_STILLS, STILLS_AGAIN_MAX_MS, STILLS_NOTES, VOICE_PASS, readVideoFile, readingInput, stillsOfFile } from "./readFile";
 import { VOICE_READ_RATE } from "@/lib/voiceRead";
 import { STILL_LIMITS, wholeJpeg } from "@/lib/videoObservations/stills";
 import { dnaVideoInput } from "./types";
@@ -43,6 +44,9 @@ beforeAll(() => {
   make("cut.mp4", [...picture, "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]apad=whole_dur=4[a]", "-map", "[v]", "-map", "[a]", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
   // Two different pictures, the first mixed into the second over half a second from 2 s: no frame where the picture changes all at once.
   make("dissolve.mp4", ["-f", "lavfi", "-i", "testsrc2=s=180x320:r=30:d=2.5", "-f", "lavfi", "-i", "smptebars=s=180x320:r=30:d=2.5", "-filter_complex", "[0:v][1:v]xfade=transition=fade:duration=0.5:offset=2[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+  // A busy moving test pattern with a line of light and dark strokes laid over it from 3 s: made-up text that
+  // appears inside a shot (the pattern's own clock in its corner changes too, faster than text is looked for).
+  make("caption.mp4", ["-f", "lavfi", "-i", "testsrc2=s=360x640:r=30:d=8", "-f", "lavfi", "-i", "color=c=black:s=240x24:r=30:d=8", "-filter_complex", "[1:v]format=gray,geq=lum='if(lt(mod(X\\,8)\\,3)\\,235\\,16)'[s];[0:v][s]overlay=60:500:enable='gte(t,3)'[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   make("silent.mp4", [...picture, "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p"]);
   make("tone.m4a", ["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac"]);
   // The same picture with a sound track that stops after 0.3 s.
@@ -358,6 +362,19 @@ describe("reading a video's file", () => {
     expect(tempFolders()).toBe(before);
   }, 60_000);
 
+  withFfmpeg("real text laid over a moving picture inside a shot: found where it appears, not counted as a change of shot, and the frame plan looks just after it", async () => {
+    const r = await readVideoFile(URL_OK, { fetchImpl: serve(made["caption.mp4"]), bin });
+    if (!r.ok) throw new Error(r.detail);
+    const m = r.data.measurements;
+    expect(m.likelyTextChanges).toHaveLength(1);
+    expect(Math.abs(m.likelyTextChanges![0] - 3)).toBeLessThanOrEqual(0.2);
+    expect(m.cutTimes!.some((t) => Math.abs(t - 3) < 0.5)).toBe(false);
+    // Nothing is said about it where it was done: the notes speak only of what was not.
+    expect(r.data.limitations.some((l) => /on-screen text/.test(l))).toBe(false);
+    const at = planFrames(m).frames.find((f) => f.why.includes("text_change"))?.atSec;
+    expect(at! > 3 && at! < 3.6).toBe(true);
+  });
+
   it("fetches only from an address it may read, and never follows a redirect", async () => {
     let calls = 0;
     const counting = (async () => { calls++; return new Response(new Uint8Array(10)); }) as unknown as typeof fetch;
@@ -470,12 +487,20 @@ describe("reading a video's file", () => {
       return Buffer.from(Array.from({ length: Math.round(sec * 2) }, (_, i) => `frame:${i}    pts:${i}       pts_time:${i / 2}\n${Object.entries(stats).map(([k, x]) => `lavfi.signalstats.${k}=${x}`).join("\n")}\nlavfi.signalstats.YMIN=16\n`).join(""));
     };
     const SUMMARY = "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -16.3 LUFS\n    Threshold: -26.3 LUFS\n\n  Loudness range:\n    LRA:         4.2 LU\n    Threshold: -36.3 LUFS\n    LRA low:   -19.0 LUFS\n    LRA high:  -14.8 LUFS\n\n  True peak:\n    Peak:       -1.1 dBFS\n";
-    /** A tool that answers the opening of the file, the scan, the packet list, the look, the listen and the loudness as told. */
     /** Small grey frames of one flat picture for `sec` seconds: nothing in them blends into anything. */
     const grey = (sec: number, fps = 30) => Buffer.alloc(Math.ceil(sec * fps) * BLEND.width * BLEND.height, 128);
-    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; look?: Step; listen?: Step; loud?: Step; blend?: Step }): Exec => async (_bin, args) => {
+    /** The size of the frames the pass for text asks for, for the 1080 by 1920 picture the stand-in's header states. */
+    const BOX = textFrameSize(1080, 1920)!;
+    /** Small grey frames for the pass for text: one flat picture for `sec` seconds, with no text in it. */
+    const plain = (sec: number) => Buffer.alloc(Math.ceil(sec * TEXT.fps) * BOX.width * BOX.height, 128);
+    /** Whether a run of the tool is the pass for text (./textChanges.ts) rather than the one for dissolves: by the size of its frames. */
+    const textPass = (args: string[]) => args.includes("rawvideo") && args.some((a) => a.includes(`scale=${BOX.width}:${BOX.height}`));
+    const blendPass = (args: string[]) => args.includes("rawvideo") && !textPass(args);
+    /** A tool that answers the opening of the file, the scan, the packet list, the two passes of small grey frames, the look, the listen and the loudness as told. */
+    const tool = (o: { duration?: string; open?: Step; scan?: Step; extent?: Step; look?: Step; listen?: Step; loud?: Step; blend?: Step; text?: Step }): Exec => async (_bin, args) => {
       seen.push(args);
       const step = (s: Step | undefined, d: Step) => ({ out: Buffer.alloc(0), err: "", code: 0, stopped: false, ...d, ...(s ?? {}) });
+      if (textPass(args)) return step(o.text, { out: plain(10) });
       if (args.includes("rawvideo")) return step(o.blend, { out: grey(10) });
       if (args.includes("f32le")) return step(o.listen, { out: tone(10) });
       if (args.includes("framecrc")) return step(o.extent, { out: Buffer.from(packets(10)) });
@@ -530,8 +555,8 @@ describe("reading a video's file", () => {
       expect(new Set(r.limitations).size).toBe(r.limitations.length);
       // The listen is told to stop at the most it may hear, and listens to the first sound stream.
       expect(seen.some((a) => a.includes("f32le") && a[a.indexOf("-t") + 1] === "20" && a[a.indexOf("-map") + 1] === "0:a:0")).toBe(true);
-      // The scan, the packet list, the pass for dissolves and the look are all of the picture the size and rate were read from.
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0", "0:0", "0:0"]);
+      // The scan, the packet list, the passes for dissolves and for text, and the look are all of the picture the size and rate were read from.
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:0", "0:0", "0:0", "0:0", "0:0"]);
       // The loudness is of the same sound stream the listen hears.
       expect(seen.filter((a) => a.includes("-af")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:a:0"]);
     });
@@ -541,7 +566,8 @@ describe("reading a video's file", () => {
       seen.length = 0;
       const r = await ok({ open: { err: second, code: 1 } });
       expect(r.status).toBe("completed");
-      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2", "0:2", "0:2"]);
+      // The scan, the packet list, the passes for dissolves and for text, and the look.
+      expect(seen.filter((a) => a.includes("-vf") || a.includes("framecrc")).map((a) => a[a.indexOf("-map") + 1])).toEqual(["0:2", "0:2", "0:2", "0:2", "0:2"]);
     });
 
     it("a file that will not open in time, or a tool that cannot be run, is said to be that, not 'no picture'", async () => {
@@ -753,8 +779,9 @@ describe("reading a video's file", () => {
         expect(r.limitations).toContain(MEASURE_LIMITS.look);
         expect(r.status).toBe("completed");
         // A reading carries the reader's version. The second version added these; the third counts dissolves among the
-        // changes of shot; the fourth keeps whether speech and music are likely.
-        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([4, 4]);
+        // changes of shot; the fourth keeps whether speech and music are likely; the fifth, where text likely changes
+        // inside a shot.
+        expect([READER_VERSION, readingInput(r, "2026-12-04T10:00:00.000Z").analysisVersion]).toEqual([5, 5]);
         // The look is asked for at two frames a second (a picture shorter than that gap still gives its one frame),
         // small, in the broadcast range and the BT.709 matrix, 8 bits deep; an error in decoding ends the pass.
         const look = seen.filter((a) => a.some((x) => x.includes("signalstats"))).at(-1)!;
@@ -932,7 +959,7 @@ describe("reading a video's file", () => {
           if (args.some((x) => x.includes("showinfo"))) clock += scanMs;
           return inner(b, args, timeout, max);
         };
-        const blendRuns = () => runs.filter((r) => r.args.includes("rawvideo"));
+        const blendRuns = () => runs.filter((r) => blendPass(r.args));
         return { blendRuns, read: (limits: NonNullable<Parameters<typeof readVideoFile>[1]>["limits"] = {}) => readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now: () => clock, limits: { listenMaxSec: 20, ...limits } }) };
       };
       const data = async (r: ReturnType<ReturnType<typeof timed>["read"]>) => { const x = await r; if (!x.ok) throw new Error(`${x.reason}: ${x.detail}`); return x.data; };
@@ -1000,7 +1027,7 @@ describe("reading a video's file", () => {
           const runs: number[] = [];
           const inner = tool({});
           const exec: Exec = async (b, args, timeout, max) => {
-            if (args.includes("rawvideo")) runs.push(timeout);
+            if (blendPass(args)) runs.push(timeout);
             if (args.some((x) => x.includes("showinfo"))) clock += jump;
             return inner(b, args, timeout, max);
           };
@@ -1015,7 +1042,7 @@ describe("reading a video's file", () => {
       it("with no clock handed in, the pass is given a whole number of milliseconds, never more than the scan's time (a time limit that is not a whole number is refused by the system)", async () => {
         const limits: number[] = [];
         const inner = tool({});
-        const exec: Exec = async (b, args, timeout, max) => { if (args.includes("rawvideo")) limits.push(timeout); return inner(b, args, timeout, max); };
+        const exec: Exec = async (b, args, timeout, max) => { if (blendPass(args)) limits.push(timeout); return inner(b, args, timeout, max); };
         const r = await readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, limits: { listenMaxSec: 20 } });
         expect(r.ok).toBe(true);
         expect(limits).toHaveLength(1);
@@ -1033,6 +1060,139 @@ describe("reading a video's file", () => {
       it("a read takes no longer than it could before: every note it can add fits what a row keeps", () => {
         expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
         for (const note of [READ_NOTES.blendsTooLong(BLEND.maxSec), READ_NOTES.blendsNoTime, READ_NOTES.blendsNotRead]) expect(note.length).toBeLessThanOrEqual(300);
+      });
+    });
+
+    describe("the pass that looks for text that changes inside a shot", () => {
+      const SIZE = BOX.width * BOX.height;
+      /**
+       * Ten seconds of small grey frames for the pass for text: one plain picture, with a line of made-up strokes (light
+       * and dark columns, as caption letters with their dark edge are at this size) laid over it from `from` seconds.
+       */
+      const captioned = (from: number) => {
+        const frames: Buffer[] = [];
+        for (let f = 0; f < 10 * TEXT.fps; f++) {
+          const b = Buffer.alloc(SIZE, 128);
+          if (f >= from * TEXT.fps) for (let y = 220; y < 230; y++) for (let x = 40; x < 140; x++) b[y * BOX.width + x] = (x + Math.floor(y / 3)) % 3 === 0 ? 235 : 16;
+          frames.push(b);
+        }
+        return Buffer.concat(frames);
+      };
+      /**
+       * The stand-in tool with a clock: the scan takes `scanMs` of it and the pass for dissolves `blendMs`, and the
+       * search for text is told the time is up when `late`.
+       */
+      const timed = (o: Parameters<typeof tool>[0], scanMs = 5_000, late = false, blendMs = 0) => {
+        let clock = 0;
+        const runs: { args: string[]; timeout: number; max: number }[] = [];
+        const inner = tool(o);
+        const exec: Exec = async (b, args, timeout, max) => {
+          runs.push({ args, timeout, max });
+          if (args.some((x) => x.includes("showinfo"))) clock += scanMs;
+          if (blendPass(args)) clock += blendMs;
+          if (late && textPass(args)) clock += READ_LIMITS.scanMs;
+          return inner(b, args, timeout, max);
+        };
+        const textRuns = () => runs.filter((r) => textPass(r.args));
+        return { textRuns, runs, read: (limits: NonNullable<Parameters<typeof readVideoFile>[1]>["limits"] = {}) => readVideoFile(URL_OK, { fetchImpl: serve(mp4), bin: "/TEST/fake", exec, now: () => clock, limits: { listenMaxSec: 20, ...limits } }) };
+      };
+      const data = async (r: ReturnType<ReturnType<typeof timed>["read"]>) => { const x = await r; if (!x.ok) throw new Error(`${x.reason}: ${x.detail}`); return x.data; };
+
+      it("is of the picture that was scanned, after the dissolves, small and grey in the picture's own shape, in what is left of the scan's time", async () => {
+        const q = timed({});
+        const r = await data(q.read());
+        expect(q.textRuns()).toHaveLength(1);
+        const [run] = q.textRuns();
+        expect(run.args[run.args.indexOf("-map") + 1]).toBe("0:0");
+        expect(run.args[run.args.indexOf("-vf") + 1]).toBe(`fps=${TEXT.fps},scale=180:320,format=gray`);
+        expect(run.args).toEqual(expect.arrayContaining(["-xerror", "-an", "rawvideo", "pipe:1"]));
+        // After the pass for dissolves, with what is left of the scan's time, and room for the longest video it looks through.
+        expect(q.runs.findIndex((x) => textPass(x.args))).toBeGreaterThan(q.runs.findIndex((x) => blendPass(x.args)));
+        expect(run.timeout).toBe(READ_LIMITS.scanMs - 5_000);
+        expect([run.max > TEXT.maxSec * TEXT.fps * SIZE, run.max < (TEXT.maxSec + 5) * TEXT.fps * SIZE + 2_000_000]).toEqual([true, true]);
+        // One plain picture: looked for, none found, and nothing said about it.
+        expect(r.measurements.likelyTextChanges).toEqual([]);
+        expect(r.measurements.cutTimes).toEqual([2.5, 6]);
+        expect(r.limitations.some((l) => /on-screen text/.test(l))).toBe(false);
+        expect(r.status).toBe("completed");
+        expect(measurements.safeParse(r.measurements).success).toBe(true);
+      });
+
+      it("a caption that appears inside a shot is kept as a likely change of text, and the frame plan looks just after it", async () => {
+        const r = await data(timed({ text: { out: captioned(4) } }).read());
+        expect(r.measurements.likelyTextChanges).toEqual([4]);
+        // It is not a change of shot: the cuts and the shot lengths are what they were.
+        expect([r.measurements.cutTimes, r.measurements.cuts, r.measurements.avgShotSec]).toEqual([[2.5, 6], 2, 3.33]);
+        expect(planFrames(r.measurements).frames.find((f) => f.why.includes("text_change"))?.atSec).toBe(4.3);
+        expect(measurements.safeParse(r.measurements).success).toBe(true);
+      });
+
+      it("a caption that comes with a cut is the cut's: no change of text is kept there", async () => {
+        const r = await data(timed({ text: { out: captioned(6) } }).read());
+        expect(r.measurements.likelyTextChanges).toEqual([]);
+      });
+
+      it("that did not finish, failed, gave nothing or stopped short of the picture's end: nothing about text is kept, and it says so", async () => {
+        for (const [name, text] of [["stopped", { stopped: true, code: null }], ["failed", { code: 1 }], ["nothing", { out: Buffer.alloc(0) }], ["short", { out: plain(8) }], ["not a whole frame", { out: Buffer.alloc(SIZE - 1, 128) }]] as [string, Step][]) {
+          const r = await data(timed({ text }).read());
+          expect([name, r.measurements.cutTimes, r.measurements.blendTimes, "likelyTextChanges" in r.measurements, r.status], name).toEqual([name, [2.5, 6], [], false, "completed"]);
+          expect(r.limitations, name).toContain(READ_NOTES.textNotRead);
+        }
+      });
+
+      it("is not begun where dissolves were not looked for, for a picture of no stated size, or when too little time is left, and says which", async () => {
+        for (const o of [{ blend: { code: 1 } as Step }, { duration: "00:03:20.00", extent: { out: Buffer.from(packets(200)) }, look: { out: frames(200) }, listen: { out: tone(20) } }]) {
+          const q = timed(o);
+          const r = await data(q.read());
+          expect([q.textRuns().length, "likelyTextChanges" in r.measurements]).toEqual([0, false]);
+          expect(r.limitations).toContain(READ_NOTES.textNotTried);
+        }
+        const unsized = timed({ open: { err: header("00:00:10.00").replace("1080x1920, ", ""), code: 1 } });
+        const u = await data(unsized.read());
+        expect([unsized.textRuns().length, u.limitations.includes(READ_NOTES.textNoSize)]).toEqual([0, true]);
+        // The scan and the dissolves together leave too little: the dissolves are kept, the text is not looked for.
+        const slow = timed({}, 5_000, false, READ_LIMITS.scanMs - 5_000 - TEXT_PASS.minMs + 1);
+        const s2 = await data(slow.read());
+        expect([slow.textRuns().length, s2.measurements.blendTimes, "likelyTextChanges" in s2.measurements, s2.limitations.includes(READ_NOTES.textNoTime)]).toEqual([0, [], false, true]);
+        // Just enough: it runs, with exactly what is left.
+        const just = timed({}, 5_000, false, READ_LIMITS.scanMs - 5_000 - TEXT_PASS.minMs);
+        await data(just.read());
+        expect(just.textRuns().map((x) => x.timeout)).toEqual([TEXT_PASS.minMs]);
+        // A caller with a tighter limit on the scan has that much less for this pass too.
+        const tight = timed({}, 5_000);
+        await data(tight.read({ scanMs: 20_000 }));
+        expect(tight.textRuns().map((x) => x.timeout)).toEqual([15_000]);
+      });
+
+      it("a video too short to look at a moment with half a second on each side: nothing is kept about text, not even 'none found', and it says so", async () => {
+        const q = timed({ duration: "00:00:00.80", extent: { out: Buffer.from(packets(0.8)) }, blend: { out: grey(0.8) }, text: { out: plain(0.8) }, look: { out: frames(0.8) }, listen: { out: tone(0.8) } });
+        const r = await data(q.read());
+        expect([q.textRuns().length, "likelyTextChanges" in r.measurements, r.limitations.includes(READ_NOTES.textTooShort)]).toEqual([1, false, true]);
+      });
+
+      it("a search that runs past the scan's time is stopped: nothing about text is kept, and it says so", async () => {
+        const r = await data(timed({ text: { out: captioned(4) } }, 5_000, true).read());
+        expect("likelyTextChanges" in r.measurements).toBe(false);
+        expect(r.limitations).toContain(READ_NOTES.textStopped);
+        expect(r.status).toBe("completed");
+      });
+
+      it("a scan that was stopped, or a picture whose end could not be read, is not looked through for text either, and says so", async () => {
+        for (const o of [{ scan: { stopped: true, code: null } as Step }, { extent: { code: 1 } as Step }]) {
+          const q = timed(o);
+          const r = await data(q.read());
+          expect([q.textRuns().length, "likelyTextChanges" in r.measurements, r.limitations.includes(READ_NOTES.textNotTried)]).toEqual([0, false, true]);
+        }
+      });
+
+      it("a read takes no longer than it could before, it looks through every video the dissolves are looked through in, and every note it can add fits what a row keeps", () => {
+        expect(READ_MAX_MS).toBe(READ_LIMITS.fetchMs + READ_LIMITS.extentMs * 2 + READ_LIMITS.scanMs + READ_LIMITS.lookMs + READ_LIMITS.listenMs + READ_LIMITS.loudMs);
+        expect(TEXT.maxSec).toBeGreaterThanOrEqual(BLEND.maxSec);
+        // These are shown to the customer under each video: short and plain.
+        for (const note of [READ_NOTES.textNotTried, READ_NOTES.textNoSize, READ_NOTES.textNoTime, READ_NOTES.textNotRead, READ_NOTES.textStopped, READ_NOTES.textTooShort, MEASURE_LIMITS.textNoCuts, MEASURE_LIMITS.manyText]) {
+          expect(note.length).toBeLessThanOrEqual(160);
+          expect(note).not.toMatch(/—|–/);
+        }
       });
     });
 

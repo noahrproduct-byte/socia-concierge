@@ -374,3 +374,54 @@ describe("dissolves among the changes of shot", () => {
     for (const s of [MEASURE_LIMITS.joins, MEASURE_LIMITS.joinsAndBlends]) expect(s.length).toBeLessThanOrEqual(300);
   });
 });
+
+describe("where the text over the picture likely changes", () => {
+  it("is kept as a likelihood under a name that says so, in order, each once, with the sentence that says what it is", () => {
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 13.2, cutTimes: [], blends: [{ atSec: 9.7, lengthSec: 0.43 }], textChanges: [9.333, 0.5, 4, 4, 4.5] });
+    expect(m.likelyTextChanges).toEqual([0.5, 4, 4.5, 9.33]);
+    // No standing sentence about it rides on every reading: only where it was not done is anything said.
+    expect(limitations).toEqual([MEASURE_LIMITS.joinsAndBlends]);
+    expect(measurements.safeParse(m).success).toBe(true);
+    // Its note gives no figure of how often it is right: none was measured.
+  });
+
+  it("looked for and none found is an empty list; not looked for is left out, with no sentence about it", () => {
+    const none = measurementsFrom({ durationSec: 10, cutTimes: [4], blends: [], textChanges: [] });
+    expect([none.measurements.likelyTextChanges, none.limitations]).toEqual([[], [MEASURE_LIMITS.joinsAndBlends]]);
+    for (const textChanges of [null, undefined]) {
+      const not = measurementsFrom({ durationSec: 10, cutTimes: [4], blends: [], ...(textChanges === null ? { textChanges } : {}) });
+      expect(["likelyTextChanges" in not.measurements, not.limitations]).toEqual([false, [MEASURE_LIMITS.joinsAndBlends]]);
+    }
+    // With no picture scanned, nothing about text is kept.
+    const noScan = measurementsFrom({ durationSec: 10, cutTimes: null, textChanges: [3] });
+    expect("likelyTextChanges" in noScan.measurements).toBe(false);
+  });
+
+  it("never at a change of shot, never outside the scanned part, never what is not a number", () => {
+    const { measurements: m } = measurementsFrom({ durationSec: 20, scanSec: 15, cutTimes: [5], blends: [{ atSec: 8, lengthSec: 0.4 }], textChanges: [5.001, 8, 0, -1, 15, 17, Number.NaN, Infinity, 6.5] });
+    expect(m.likelyTextChanges).toEqual([6.5]);
+    expect(measurements.safeParse(m).success).toBe(true);
+  });
+
+  it("more than are kept: none is kept, and the reading says how many there were", () => {
+    const textChanges = Array.from({ length: 401 }, (_, i) => 1 + i * 0.5);
+    const { measurements: m, limitations } = measurementsFrom({ durationSec: 300, cutTimes: [], blends: [], textChanges });
+    expect("likelyTextChanges" in m).toBe(false);
+    expect(limitations).toContain(MEASURE_LIMITS.manyText);
+  });
+
+  it("what the store accepts: in order, each once, only beside a scanned picture, never at a change of shot", () => {
+    const ok = { durationSec: 10, cutTimes: [2, 5], cuts: 2, likelyTextChanges: [3.5, 7] };
+    expect(measurements.safeParse(ok).success).toBe(true);
+    expect(measurements.safeParse({ ...ok, likelyTextChanges: [] }).success).toBe(true);
+    for (const bad of [{ likelyTextChanges: [7, 3.5] }, { likelyTextChanges: [3.5, 3.5] }, { likelyTextChanges: [5] }, { likelyTextChanges: [-1] }, { cutTimes: undefined, cuts: undefined }, { likelyTextChanges: Array.from({ length: 401 }, (_, i) => i) }]) {
+      expect(measurements.safeParse({ ...ok, ...bad }).success, JSON.stringify(bad).slice(0, 80)).toBe(false);
+    }
+    // Cuts counted but too many to keep one by one: nothing could check a change of text against them, so none is kept.
+    expect(measurements.safeParse({ durationSec: 10, cuts: 3000, likelyTextChanges: [3] }).success).toBe(false);
+    const many = measurementsFrom({ durationSec: 3000, cutTimes: Array.from({ length: 2500 }, (_, i) => i + 1), blends: [], textChanges: [1.5] });
+    expect(["likelyTextChanges" in many.measurements, many.limitations.includes(MEASURE_LIMITS.textNoCuts)]).toEqual([false, true]);
+    expect(measurements.safeParse(many.measurements).success).toBe(true);
+    for (const s of [MEASURE_LIMITS.manyText, MEASURE_LIMITS.textNoCuts]) expect(s.length).toBeLessThanOrEqual(160);
+  });
+});
