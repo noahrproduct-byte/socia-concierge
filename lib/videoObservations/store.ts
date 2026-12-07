@@ -4,7 +4,10 @@
 // The order that keeps a video from being paid for twice:
 //   1. claimObservation, BEFORE the paid call. Of two requests for the same
 //      video, kind and version, one gets the claim; the other is told why not.
-//   2. the paid call (not here).
+//   2. the paid call (not here). A try that hands work to someone else and
+//      waits for it (a transcript: the sound is sent, then collected) notes
+//      what it sent on its own try with noteTry, so a try that is abandoned
+//      can be collected by the next one and is never paid for twice.
 //   3. finishObservation or failObservation, naming the try that was claimed,
 //      so a try that was taken over meanwhile cannot write over its successor.
 //      What a try cost is added to the row either way: a late try's result is
@@ -14,7 +17,7 @@
 // video, never taken from a request).
 
 import type { createServiceClient } from "@/lib/supabase/service";
-import { OBSERVATION_LIMITS, isObservationKind, isVideoKey, notNow, ownerOfKey, type NotNow, type ObservationKind } from "./keys";
+import { OBSERVATION_LIMITS, isObservationKind, isVideoKey, mayHold, notNow, ownerOfKey, type NotNow, type ObservationKind } from "./keys";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
@@ -42,7 +45,8 @@ const toRow = (r: any): ObservationRow => ({
   model: r.model ?? null, costMicros: Number(r.cost_micros ?? 0), error: r.error ?? null, claimedAt: iso(r.claimed_at)!, observedAt: iso(r.observed_at),
 });
 const BAD_KEY = "That is not a video SOCIA keeps observations for.";
-const named = (key: string, kind: string, version: number): boolean => isVideoKey(key) && isObservationKind(kind) && Number.isInteger(version) && version >= 1 && version <= 9999;
+// A key, a kind and a version that a row may be kept under: a heard kind only under a customer's own file (./keys.ts mayHold).
+const named = (key: string, kind: string, version: number): boolean => mayHold(key, kind) && Number.isInteger(version) && version >= 1 && version <= 9999;
 
 /** What is on record for one video, kind and version; null when nothing is. */
 export async function readObservation(svc: Svc, key: string, kind: ObservationKind, version: number): Promise<ObservationResult<ObservationRow | null>> {
@@ -64,7 +68,8 @@ export async function readObservation(svc: Svc, key: string, kind: ObservationKi
 export const READ_MANY_AT_ONCE = 25;
 export async function readObservations(svc: Svc, keys: string[], kind: ObservationKind, version: number): Promise<ObservationResult<Map<string, ObservationRow>>> {
   if (!isObservationKind(kind) || !Number.isInteger(version) || version < 1) return { ok: false, error: BAD_KEY };
-  const wanted = Array.from(new Set(keys.filter(isVideoKey)));
+  // A key this kind may not be kept under (a heard kind under a public post) is not asked about: it has no row.
+  const wanted = Array.from(new Set(keys.filter((k) => mayHold(k, kind))));
   const out = new Map<string, ObservationRow>();
   // A few at a time: the keys travel in the address of the request, and a file's key can be up to about 170
   // characters (usually about 106), so 25 of them keep the address under five thousand characters.
@@ -91,7 +96,8 @@ export async function readObservationStates(svc: Svc, keys: string[]): Promise<O
     const { data, error } = await svc.from("video_observations").select("video_key, kind, version, status, attempts, claimed_at, observed_at").in("video_key", wanted.slice(i, i + READ_MANY_AT_ONCE));
     if (error) return { ok: false, error: error.message };
     for (const r of (data ?? []) as { video_key: string; kind: string; version: number; status: ObservationState["status"]; attempts: number; claimed_at: unknown; observed_at: unknown }[]) {
-      if (isObservationKind(r.kind)) out.push({ videoKey: r.video_key, kind: r.kind, version: r.version, status: r.status, attempts: r.attempts, claimedAt: iso(r.claimed_at)!, observedAt: iso(r.observed_at) });
+      // A heard kind under a public post cannot be written here (named, above); one found there is not taken as on record.
+      if (isObservationKind(r.kind) && mayHold(r.video_key, r.kind)) out.push({ videoKey: r.video_key, kind: r.kind, version: r.version, status: r.status, attempts: r.attempts, claimedAt: iso(r.claimed_at)!, observedAt: iso(r.observed_at) });
     }
   }
   return { ok: true, data: out };
@@ -149,6 +155,30 @@ export async function finishObservation(svc: Svc, key: string, kind: Observation
     return { ok: false, error: closed.ok ? NOT_AN_OBSERVATION : `${NOT_AN_OBSERVATION} ${closed.error}` };
   }
   return close(svc, key, kind, version, claim.attempt, { ok: true, observations: done.observations, frames: done.frames ?? null, model: done.model, error: null, costMicros: done.costMicros, at: now });
+}
+
+export const NOT_A_NOTE = "A note on a try is an object; nothing was written.";
+
+/**
+ * Notes, on the try that was claimed and while it is still the try on record (the same attempt, still pending),
+ * what it is being made from, in the row's `frames` column: for a look, nothing (the frames are written when it
+ * closes); for a transcript, the sound sent and the provider's job (`{ sound: { seconds }, wavPath, job: { provider,
+ * id } }`), so that a try that is abandoned after the job was sent leaves the job's id behind and the next try
+ * collects that job instead of paying for another. `note` replaces what is there whole: pass everything the try has
+ * noted so far. Nothing is written when the try is no longer the one on record. A failed try keeps its note when it
+ * closes; a finished one has `frames` replaced by what it finished with (supabase/video-observations.sql).
+ * `data` is whether the note was written.
+ */
+export async function noteTry(svc: Svc, key: string, kind: ObservationKind, version: number, claim: { attempt: number }, note: unknown): Promise<ObservationResult<boolean>> {
+  if (!named(key, kind, version)) return { ok: false, error: BAD_KEY };
+  if (note == null || typeof note !== "object" || Array.isArray(note)) return { ok: false, error: NOT_A_NOTE };
+  if (!Number.isInteger(claim?.attempt) || claim.attempt < 1) return { ok: true, data: false };
+  const { data, error } = await svc.from("video_observations")
+    .update({ frames: note })
+    .eq("video_key", key).eq("kind", kind).eq("version", version).eq("attempts", claim.attempt).eq("status", "pending")
+    .select("video_key");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, data: (data ?? []).length === 1 };
 }
 
 /** Writes that the claimed try failed. What it cost is counted in the same way, whether or not it is still the try on record. */

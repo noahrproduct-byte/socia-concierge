@@ -8,7 +8,7 @@
 // An estimate, never a bill: what a call really cost is read from the call's
 // own usage and written on the observation's row (./store.ts cost_micros).
 
-import { claudeMicros } from "@/lib/aiSpend";
+import { claudeMicros, transcriptionMicros } from "@/lib/aiSpend";
 
 /**
  * How an image is counted, from Anthropic's vision documentation
@@ -73,4 +73,36 @@ export function estimateStudy(videos: { frames: number }[], per: Omit<Parameters
   const each = videos.map((v) => estimateLook({ ...per, frames: v.frames }));
   const micros = each.reduce((n, e) => n + e.micros, 0);
   return { videos: each.length, frames: each.reduce((n, e) => n + e.frames, 0), micros, usd: micros / 1_000_000, dearestUsd: Math.max(0, ...each.map((e) => e.usd)) };
+}
+
+// What hearing a video is expected to cost: its transcript, and one reading of that transcript (./transcript.ts,
+// ./story.ts). Estimates, never bills, as above.
+
+/** What transcribing this many seconds of sound is expected to cost, at the app's own price for the recogniser (lib/aiSpend.ts). */
+export function estimateTranscript(seconds: number): { seconds: number; micros: number; usd: number } {
+  const s = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const micros = transcriptionMicros(s);
+  return { seconds: s, micros, usd: micros / 1_000_000 };
+}
+
+/**
+ * How words sent as text are counted for an estimate: SOCIA's own generous rule, not a documented one. Text is
+ * counted at one token for every 3 characters (English runs nearer 4), and each numbered segment adds a few tokens
+ * for its number and line, so the estimate errs high.
+ */
+export const TEXT_RULE = { charsPerToken: 3, tokensPerSegment: 4 } as const;
+
+export type TextEstimate = { inputTokens: number; outputTokens: number; micros: number; usd: number };
+
+/**
+ * What one call that sends text alone is expected to cost: the fixed words of the prompt (`promptTokens`), the text
+ * sent (`chars` characters, in `segments` numbered lines), and the most the answer may run to (`outputTokens`, all
+ * of it counted), at the app's own prices for that model.
+ */
+export function estimateText(a: { model: string; promptTokens: number; chars: number; segments: number; outputTokens: number }): TextEstimate {
+  const n = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
+  const inputTokens = Math.round(n(a.promptTokens)) + Math.ceil(n(a.chars) / TEXT_RULE.charsPerToken) + Math.floor(n(a.segments)) * TEXT_RULE.tokensPerSegment;
+  const outputTokens = Math.round(n(a.outputTokens));
+  const micros = claudeMicros(a.model, { input_tokens: inputTokens, output_tokens: outputTokens });
+  return { inputTokens, outputTokens, micros, usd: micros / 1_000_000 };
 }

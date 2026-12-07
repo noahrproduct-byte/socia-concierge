@@ -5,9 +5,11 @@
 // requested analysis."
 
 import { describe, expect, it } from "vitest";
-import { ANALYSIS_CAPABILITIES, CAPABILITY_STATES, CAPABILITY_WORDS, LOOKED_CAPABILITIES, capabilitiesOf, looksNeeded } from "./capabilities";
+import { ANALYSIS_CAPABILITIES, CAPABILITY_STATES, CAPABILITY_WORDS, HEARD_CAPABILITIES, HEARD_VERSION, LOOKED_CAPABILITIES, capabilitiesOf, heardNeeded, looksNeeded } from "./capabilities";
 import { READER_VERSION } from "./readFile";
-import { OBSERVATION_KINDS, OBSERVATION_LIMITS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { HEARD_KINDS, LOOK_KINDS, OBSERVATION_LIMITS, type HeardKind, type LookKind } from "@/lib/videoObservations/keys";
+import { STORY_VERSION } from "@/lib/videoObservations/story";
+import { TRANSCRIPT_VERSION } from "@/lib/videoObservations/transcript";
 import { LOOK_VERSION } from "@/lib/videoObservations/look";
 import type { ObservationState } from "@/lib/videoObservations/store";
 
@@ -16,27 +18,29 @@ const HEARD = { hasAudio: true, silenceShare: 0.1, speechLikely: true, speechGli
 const NOW = new Date("2026-12-06T12:00:00.000Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
 const video = (over: Record<string, unknown> = {}) => ({ analysisStatus: "completed" as const, analysisVersion: READER_VERSION, analyzedAt: ago(600), fingerprint: "a".repeat(64), availability: { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false }, measurements: HEARD, ...over });
-const row = (kind: ObservationKind, over: Partial<ObservationState> = {}): ObservationState => ({ videoKey: "file:TEST", kind, version: LOOK_VERSION[kind], status: "ok", attempts: 1, claimedAt: ago(60), observedAt: ago(59), ...over });
+const row = (kind: LookKind, over: Partial<ObservationState> = {}): ObservationState => ({ videoKey: "file:TEST", kind, version: LOOK_VERSION[kind], status: "ok", attempts: 1, claimedAt: ago(60), observedAt: ago(59), ...over });
 const states = (v: ReturnType<typeof video>, rows: ObservationState[]) => Object.fromEntries(Object.entries(capabilitiesOf(v as never, rows, NOW)).map(([k, s]) => [k, s.state]));
 
 describe("each capability stands on its own", () => {
-  it("names the seven Noah listed, and the four a look gives are the kinds of observation", () => {
-    expect([...ANALYSIS_CAPABILITIES]).toEqual(["technical", "typography", "composition", "techniques", "color", "audio", "storytelling"]);
-    expect([...LOOKED_CAPABILITIES]).toEqual([...OBSERVATION_KINDS]);
+  it("names the seven Noah listed and the transcript, and the four a look gives are the look kinds of observation", () => {
+    // (Until the heard slice this list held the seven alone; the transcript is the eighth, which storytelling rests on.)
+    expect([...ANALYSIS_CAPABILITIES]).toEqual(["technical", "typography", "composition", "techniques", "color", "audio", "transcript", "storytelling"]);
+    expect([...LOOKED_CAPABILITIES]).toEqual([...LOOK_KINDS]);
     expect(Object.keys(CAPABILITY_WORDS).sort()).toEqual([...ANALYSIS_CAPABILITIES].sort());
     expect(CAPABILITY_WORDS).toMatchObject({ typography: "Typography and captions", color: "Colour and aesthetics" });
   });
 
   it("a video that was read and never looked at: its measurements are current and every look is missing, so each can still be run", () => {
     const v = video();
-    expect(states(v, [])).toEqual({ technical: "current", typography: "missing", composition: "missing", techniques: "missing", color: "missing", audio: "current", storytelling: "not_built" });
-    expect(looksNeeded(v as never, [], NOW)).toEqual([...OBSERVATION_KINDS]);
+    // (The reading here keeps no length, so nothing says its sound covered the video: the heard kinds are not possible.)
+    expect(states(v, [])).toEqual({ technical: "current", typography: "missing", composition: "missing", techniques: "missing", color: "missing", audio: "current", transcript: "not_possible", storytelling: "not_possible" });
+    expect(looksNeeded(v as never, [], NOW)).toEqual([...LOOK_KINDS]);
     // One kind on record: the others are still open, and that one is not run again.
     const rows = [row("typography")];
     expect(states(v, rows)).toMatchObject({ typography: "current", composition: "missing", techniques: "missing", color: "missing" });
     expect(capabilitiesOf(v as never, rows, NOW).typography).toEqual({ state: "current", version: LOOK_VERSION.typography, at: ago(59) });
     expect(looksNeeded(v as never, rows, NOW)).toEqual(["composition", "techniques", "color"]);
-    expect(looksNeeded(v as never, OBSERVATION_KINDS.map((k) => row(k)), NOW)).toEqual([]);
+    expect(looksNeeded(v as never, LOOK_KINDS.map((k) => row(k)), NOW)).toEqual([]);
   });
 
   it("looked at when a kind's shape was another: outdated, and run again; a row of another video's kind says nothing here", () => {
@@ -81,12 +85,14 @@ describe("each capability stands on its own", () => {
     }
   });
 
-  it("storytelling has no analyser yet and says so: never done, never needed, whatever is on record", () => {
-    // (Until reader version 4 this test held audio to "not built" too; audio now stands on the reading, below.)
-    const v = video();
-    const caps = capabilitiesOf(v as never, OBSERVATION_KINDS.map((k) => row(k)), NOW);
-    expect(caps.storytelling).toEqual({ state: "not_built", version: null, at: null });
+  it("storytelling is never done because the looks are: a video with every look on record has no storytelling on record", () => {
+    // (Until the heard slice storytelling had no analyser and this test held it to "not built"; it now stands on its
+    // own rows, below. Until reader version 4 the test held audio to "not built" too.)
+    const caps = capabilitiesOf(video({ measurements: { ...HEARD, durationSec: 30 } }) as never, LOOK_KINDS.map((k) => row(k)), NOW);
+    expect(caps.storytelling).toEqual({ state: "missing", version: null, at: null });
+    expect(caps.transcript).toEqual({ state: "missing", version: null, at: null });
     expect(CAPABILITY_STATES).toContain("not_built");
+    expect(Object.values(caps).map((c) => c.state)).not.toContain("not_built");
   });
 
   it("audio stands on the video's own reading: whether speech and music are likely, at today's reader version", () => {
@@ -112,9 +118,122 @@ describe("each capability stands on its own", () => {
     for (const measurements of [HEARD, {}, { hasAudio: false }, { hasAudio: true }]) {
       for (const analysisVersion of [READER_VERSION, READER_VERSION - 1]) {
         const needed = looksNeeded(video({ measurements, analysisVersion }) as never, [], NOW);
-        expect(needed).toEqual([...OBSERVATION_KINDS]);
+        expect(needed).toEqual([...LOOK_KINDS]);
         expect(needed as string[]).not.toContain("audio");
       }
     }
+  });
+});
+
+describe("what is heard in a video: the transcript, then the reading of how it is told", () => {
+  /** A reading whose sound covered a 30 s video. */
+  const SOUND = { ...HEARD, durationSec: 30 };
+  const heard = (over: Record<string, unknown> = {}) => video({ measurements: SOUND, ...over });
+  const hrow = (kind: HeardKind, over: Partial<ObservationState> = {}): ObservationState => ({ videoKey: "file:TEST", kind, version: HEARD_VERSION[kind], status: "ok", attempts: 1, claimedAt: ago(60), observedAt: ago(59), ...over });
+  const SAID = { words: 40, speechLikely: true };
+
+  it("the heard kinds are the store's heard kinds, at the versions their shapes are written at, and none of them is a look", () => {
+    expect([...HEARD_CAPABILITIES]).toEqual([...HEARD_KINDS]);
+    expect(HEARD_VERSION).toEqual({ transcript: TRANSCRIPT_VERSION, storytelling: STORY_VERSION });
+    expect((LOOKED_CAPABILITIES as string[]).some((k) => (HEARD_KINDS as readonly string[]).includes(k))).toBe(false);
+    expect(CAPABILITY_WORDS).toMatchObject({ transcript: "Transcript", storytelling: "Storytelling" });
+  });
+
+  it("the transcript is not possible without the file SOCIA read, a sound track heard over the whole video, or for a video over 300 s; unknown is never possible", () => {
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["a reading whose sound covered the video", {}, "missing"],
+      ["exactly 300 s", { measurements: { ...SOUND, durationSec: 300 } }, "missing"],
+      ["over 300 s", { measurements: { ...SOUND, durationSec: 300.01 } }, "not_possible"],
+      ["no length", { measurements: { ...HEARD } }, "not_possible"],
+      ["a length of 0", { measurements: { ...SOUND, durationSec: 0 } }, "not_possible"],
+      ["no sound track", { measurements: { hasAudio: false, durationSec: 30 } }, "not_possible"],
+      ["sound track not known", { measurements: { durationSec: 30 } }, "not_possible"],
+      ["sound that did not cover the video (the reader kept neither its silence nor its music)", { measurements: { hasAudio: true, durationSec: 30 } }, "not_possible"],
+      ["only the silence kept", { measurements: { hasAudio: true, durationSec: 30, silenceShare: 0.2 } }, "missing"],
+      ["never read", { analysisStatus: "pending" }, "not_possible"],
+      ["being read", { analysisStatus: "processing" }, "not_possible"],
+      ["read failed", { analysisStatus: "failed" }, "not_possible"],
+      ["no fingerprint", { fingerprint: null }, "not_possible"],
+      ["no footage", { availability: { metadata: true, thumbnail: true, footage: false, audio: true, transcript: false } }, "not_possible"],
+      ["no measurements on the row", { measurements: undefined }, "not_possible"],
+    ];
+    for (const [what, over, state] of cases) {
+      const v = heard(over);
+      expect([what, states(v, []).transcript]).toEqual([what, state]);
+      // Whatever the transcript's state, the storytelling is not possible when it is.
+      if (state === "not_possible") {
+        expect([what, capabilitiesOf(v as never, [hrow("transcript"), hrow("storytelling")], NOW, SAID).storytelling.state]).toEqual([what, "not_possible"]);
+        expect([what, heardNeeded(v as never, [], NOW, SAID)]).toEqual([what, []]);
+      }
+    }
+  });
+
+  it("each heard kind stands on its own rows exactly as a look does: current, outdated, in progress, failed, given up", () => {
+    const v = heard();
+    for (const kind of HEARD_KINDS) {
+      const at = (r: ObservationState[]) => capabilitiesOf(v as never, r, NOW, SAID)[kind];
+      expect(at([hrow(kind)])).toEqual({ state: "current", version: HEARD_VERSION[kind], at: ago(59) });
+      expect(at([hrow(kind, { version: HEARD_VERSION[kind] + 1 })]).state).toBe("missing");
+      expect(at([hrow(kind, { version: 0 })])).toEqual({ state: "outdated", version: 0, at: ago(59) });
+      expect(at([hrow(kind, { status: "pending", observedAt: null, claimedAt: ago(OBSERVATION_LIMITS.staleClaimMinutes - 1) })]).state).toBe("in_progress");
+      expect(at([hrow(kind, { status: "pending", observedAt: null, claimedAt: ago(OBSERVATION_LIMITS.staleClaimMinutes + 1) })]).state).toBe("failed");
+      expect(at([hrow(kind, { status: "failed", observedAt: null, claimedAt: ago(5) })]).state).toBe("failed");
+      expect(at([hrow(kind, { status: "failed", observedAt: null, attempts: OBSERVATION_LIMITS.maxAttempts, claimedAt: ago(100_000) })]).state).toBe("gave_up");
+      // The other heard kind's row, and a look's row, say nothing about this one.
+      const other = HEARD_KINDS.find((k) => k !== kind)!;
+      expect(at([hrow(other), ...LOOK_KINDS.map((k) => row(k))]).state).toBe("missing");
+    }
+  });
+
+  it("the storytelling is not possible when the transcript's words are not taken as said: fewer than 10, or speech not judged likely (a song's words)", () => {
+    const v = heard();
+    const rows = [hrow("transcript")];
+    const story = (told?: { words: number; speechLikely: boolean | null | undefined }) => capabilitiesOf(v as never, rows, NOW, told).storytelling.state;
+    expect(story()).toBe("missing");
+    expect(story({ words: 10, speechLikely: true })).toBe("missing");
+    for (const told of [{ words: 9, speechLikely: true }, { words: 0, speechLikely: true }, { words: 500, speechLikely: false }, { words: 500, speechLikely: null }, { words: 500, speechLikely: undefined }]) {
+      expect([told, story(told)]).toEqual([told, "not_possible"]);
+      expect([told, heardNeeded(v as never, rows, NOW, told)]).toEqual([told, []]);
+    }
+  });
+
+  it("what is needed: the transcript first; the storytelling only once the transcript is current and its words are taken as said", () => {
+    const v = heard();
+    const need = (rows: ObservationState[], told?: { words: number; speechLikely: boolean | null }) => heardNeeded(v as never, rows, NOW, told);
+    expect(need([])).toEqual(["transcript"]);
+    // Asked with what the words rest on before there are any words: still only the transcript.
+    expect(need([], SAID)).toEqual(["transcript"]);
+    expect(need([hrow("transcript")])).toEqual([]);
+    expect(need([hrow("transcript")], SAID)).toEqual(["storytelling"]);
+    expect(need([hrow("transcript"), hrow("storytelling")], SAID)).toEqual([]);
+    // An outdated transcript is made again first; the reading waits for it.
+    expect(need([hrow("transcript", { version: 0 })], SAID)).toEqual(["transcript"]);
+    expect(need([hrow("transcript"), hrow("storytelling", { version: 0 })], SAID)).toEqual(["storytelling"]);
+    // Being made, failed a short while ago, or given up on: not now. Failed a while ago: again.
+    const busy = { status: "pending" as const, observedAt: null, claimedAt: ago(1) };
+    const failedNow = { status: "failed" as const, observedAt: null, claimedAt: ago(5) };
+    const failedLongAgo = { status: "failed" as const, observedAt: null, claimedAt: ago(OBSERVATION_LIMITS.retryAfterHours * 60 + 1) };
+    const spent = { status: "failed" as const, observedAt: null, attempts: OBSERVATION_LIMITS.maxAttempts, claimedAt: ago(100_000) };
+    expect([need([hrow("transcript", busy)], SAID), need([hrow("transcript", failedNow)], SAID), need([hrow("transcript", spent)], SAID)]).toEqual([[], [], []]);
+    expect(need([hrow("transcript", failedLongAgo)], SAID)).toEqual(["transcript"]);
+    expect([need([hrow("transcript"), hrow("storytelling", busy)], SAID), need([hrow("transcript"), hrow("storytelling", failedNow)], SAID), need([hrow("transcript"), hrow("storytelling", spent)], SAID)]).toEqual([[], [], []]);
+    expect(need([hrow("transcript"), hrow("storytelling", failedLongAgo)], SAID)).toEqual(["storytelling"]);
+  });
+
+  it("the four looks stand and are asked for exactly as before, whatever is heard; nothing heard is ever asked of a look", () => {
+    const v = heard();
+    const lookRows = [row("typography"), row("color", { version: LOOK_VERSION.color - 1 }), row("composition", { status: "failed", observedAt: null, claimedAt: ago(5) })];
+    const looks = (rows: ObservationState[]) => Object.fromEntries(LOOK_KINDS.map((k) => [k, capabilitiesOf(v as never, rows, NOW)[k]]));
+    const before = looks(lookRows);
+    const neededBefore = looksNeeded(v as never, lookRows, NOW);
+    expect(neededBefore).toEqual(["techniques", "color"]);
+    const heardStates: Partial<ObservationState>[] = [{}, { status: "pending", observedAt: null, claimedAt: ago(1) }, { status: "failed", observedAt: null, claimedAt: ago(5) }, { version: 0 }];
+    for (const h of heardStates) {
+      const rows = [...lookRows, hrow("transcript", h), hrow("storytelling", h)];
+      expect(looks(rows)).toEqual(before);
+      expect(looksNeeded(v as never, rows, NOW)).toEqual(neededBefore);
+    }
+    // A video with no sound is looked at all the same.
+    expect(looksNeeded(heard({ measurements: { hasAudio: false } }) as never, [], NOW)).toEqual([...LOOK_KINDS]);
   });
 });

@@ -20,7 +20,7 @@ import { JOB, pickUpRuns, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
 import { STUDY_LOOK, STUDY_LOOK_NOTES, lookMaxUsd, studyKey, studyLook, studyLookOn, type StudyLookDeps } from "@/lib/editingDna/studyLook";
 import { estimateLook } from "@/lib/videoObservations/cost";
-import { OBSERVATION_KINDS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, type LookKind } from "@/lib/videoObservations/keys";
 import { lookBudget } from "@/lib/videoObservations/look";
 import { fileKey } from "@/lib/videoObservations/keys";
 import type { TakenFrame } from "@/lib/videoObservations/look";
@@ -71,13 +71,13 @@ const reader = (o: { measurements?: FileReading["measurements"]; during?: (url: 
   };
   return { read, calls };
 };
-const ALL = [...OBSERVATION_KINDS];
+const ALL = [...LOOK_KINDS];
 /** The kinds a prompt asks about, by the keys it names. */
 const kindsIn = (prompt: string) => ALL.filter((k) => prompt.includes(`"${k}":`));
 /** A made-up answer with a part for each kind the words ask about, describing each frame that was sent. */
 const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
   const each = frames.map((_, i) => i);
-  const whole: Record<ObservationKind, unknown> = {
+  const whole: Record<LookKind, unknown> = {
     typography: { hasText: true, elements: [caption] },
     composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
     techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },

@@ -8,11 +8,22 @@
 /**
  * What can be observed. A kind is added here, with its own shape and version, never as free text. Each is its own
  * row for a video, so one can be looked at, or looked at again, without the others (Noah, 2026-12-05: "Track
- * analysis capabilities independently"). All four are read from the same still frames (./look.ts).
+ * analysis capabilities independently").
+ *
+ * The four a look gives are read from the same still frames (./look.ts). The two heard kinds are read from the
+ * video's sound: the words a speech recogniser wrote down with their times (./transcript.ts), and a model's reading
+ * of those words for how the video is told (./story.ts). A heard kind is held only under a customer's own file
+ * (mayHold, below): the words said in a video are the customer's, so they are never kept under a public post's key.
  */
-export const OBSERVATION_KINDS = ["typography", "composition", "techniques", "color"] as const;
+export const LOOK_KINDS = ["typography", "composition", "techniques", "color"] as const;
+export type LookKind = (typeof LOOK_KINDS)[number];
+export const HEARD_KINDS = ["transcript", "storytelling"] as const;
+export type HeardKind = (typeof HEARD_KINDS)[number];
+export const OBSERVATION_KINDS = [...LOOK_KINDS, ...HEARD_KINDS] as const;
 export type ObservationKind = (typeof OBSERVATION_KINDS)[number];
 export const isObservationKind = (v: unknown): v is ObservationKind => OBSERVATION_KINDS.includes(v as ObservationKind);
+export const isLookKind = (v: unknown): v is LookKind => LOOK_KINDS.includes(v as LookKind);
+export const isHeardKind = (v: unknown): v is HeardKind => HEARD_KINDS.includes(v as HeardKind);
 
 const SHORT_CODE = /^[A-Za-z0-9_-]{5,40}$/;
 const FINGERPRINT = /^[a-f0-9]{16,128}$/;
@@ -36,6 +47,17 @@ export function ownerOfKey(key: string): string | null {
   return m ? m[1] : null;
 }
 export const isVideoKey = (key: string): boolean => (key.startsWith("ig:") ? SHORT_CODE.test(key.slice(3)) : ownerOfKey(key) !== null);
+
+/**
+ * Whether a row of this kind may be kept under this key: the key is a video's, the kind is one, and a heard kind
+ * (a transcript, or a reading of one) is under a customer's own file, never under a public post. The store asks
+ * this before every claim, read, note and close (./store.ts), so a heard kind under a public post's key is refused
+ * before the database is asked anything.
+ */
+export function mayHold(key: string, kind: string): boolean {
+  if (typeof key !== "string" || !isVideoKey(key) || !isObservationKind(kind)) return false;
+  return isHeardKind(kind) ? ownerOfKey(key) !== null : true;
+}
 
 export const OBSERVATION_LIMITS = {
   /** A video is tried this many times in all; after that its row says it failed and is left. */

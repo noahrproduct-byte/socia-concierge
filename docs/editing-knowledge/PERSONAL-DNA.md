@@ -2548,7 +2548,7 @@ once on 2026-12-05 and refused before any work, because the account behind the k
 billed and it was not tried again. So what a real answer looks like is still not known. All of it sits behind
 `EDITING_DNA_LOOK`, which no server sets.
 
-**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `OBSERVATION_KINDS`). Beside
+**Three more kinds of observation** (`lib/videoObservations/visual.ts`, `keys.ts` `LOOK_KINDS`). Beside
 the text on screen, a look can now keep, each as its own row of the store with its own version:
 
 - `composition`, frame by frame: how the subject is framed, what the subject is, the camera's angle, where the
@@ -2585,17 +2585,18 @@ another time (`openKinds`). On the larger model at 16 frames not even the text a
 
 **Where each kind of analysis stands for one video** (`lib/editingDna/capabilities.ts`). No new table: a
 capability's state is worked out, when asked, from the video's own row (technical measurements) and the store's
-rows for the video (the four looked kinds). The states: current, missing, outdated (done at an older version of
-the reader or of the kind's shape), in progress, failed, gave up, not possible (there is no file SOCIA read), and
-not built. Audio is whether speech and music are likely, from the video's own reading: not possible when the video
+rows for the video (the four looked kinds, and the transcript and storytelling: "Heard in a brand's videos",
+below). The states: current, missing, outdated (done at an older version of the reader or of the kind's shape), in
+progress, failed, gave up, not possible (there is no file SOCIA read), and not built (no capability is in it
+today). Audio is whether speech and music are likely, from the video's own reading: not possible when the video
 was not read or its file has no sound track; outdated when it was read by a reader older than version 4, which
 listened to the sound and did not keep these; current when a version 4 reading holds both; missing when it holds
 one or neither. Why is in the reading's notes, not in the state: among the reasons, the sound did not cover the
 video, was longer than 300 seconds, was too short for the speech detector or could not be read, the video's
 length is not known, the speech detector ran out of time, or a detector gave something outside what is recorded.
 Some of these can never change for the same file, so "missing" is not a promise that a later reading has it. Nothing runs audio by itself; it
-comes with a reading, and no reading is made again because the reader changed. Storytelling has no analyser yet
-and says "not built", so nothing reads its absence as done. `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
+comes with a reading, and no reading is made again because the reader changed. The transcript and storytelling
+stand on their own rows ("Heard in a brand's videos", below). `looksNeeded` gives the kinds to run: missing, outdated, or failed with its wait over.
 Not the ones that are current, being done, given up on or not possible. Nothing shows these states to a customer
 yet.
 
@@ -2639,9 +2640,60 @@ Limits of this pass, as built:
 - only Instagram videos have a file that can be fetched again (the same as the study);
 - past 500 studied brands a call stops looking for work, newest first.
 
+## Heard in a brand's videos: transcripts and storytelling (built in part, not switched on)
+
+The words said in a customer's own videos, and a model's reading of those words for how each video is told, on the
+shared store of what is known about a video. Step 1 holds the shapes only: nothing calls them yet, nothing is
+transcribed, no model is asked, nothing is paid for and nothing is shown.
+
+**Two heard kinds** (`lib/videoObservations/keys.ts`). `LOOK_KINDS` are the four a look gives, unchanged;
+`HEARD_KINDS` are `transcript` and `storytelling`; `OBSERVATION_KINDS` is both. A heard kind is held only under a
+customer's own file (`mayHold`): the store refuses it under a public post's key in claim, read, note, finish and
+fail, and `supabase/video-observations.sql` refuses such a row by itself (`video_observations_heard_owned`).
+`noteTry` (`store.ts`) notes on the try that is still on record what it was made from, so a try abandoned after its
+sound was sent leaves the recogniser's job behind for the next try to collect.
+
+**A transcript** (`transcript.ts`, version 1): each word with its start and end in seconds and the recogniser's
+confidence, the recogniser's name, the language it gave, how long the sound it heard was and how long the video is,
+and where it came from (`transcribed`, or `editor_clip` for an editor clip of the same file). No speaker labels, no
+second copy of the text. `transcriptFrom` keeps nothing, and the try fails, when the answer is not in the shape a
+recogniser's answer comes in, a word has no text or ends before it starts, the words are not in the order they
+were said, no length is given for the sound or the video, the sound heard is not the video's length (nor, when
+given, the length of the sound sent) by the reader's own rule each way, a word ends after the video, or there are
+more than 3,000 words. No words is a finished transcript that says no words were recognised, never that nobody
+speaks.
+
+**What is counted from it** (`speech.ts`, never stored): `segmentsOf` cuts the words into numbered segments at a
+sentence's closing mark, a gap of 0.6 s or more, or 14 words. `speechFacts` counts the words, when the first starts
+and the last ends, the spoken time (gaps under 0.3 s joined), its share of the video, words a minute of spoken time
+(not given under 10 words or 3 s), and pauses (gaps of 0.7 s or more) a minute and the longest. These thresholds
+are SOCIA's own. Each number is counted from the transcript, never measured. A recogniser writes down sung words
+too, so the words are taken as said (`restsOnSpeech`) only with at least 10 of them and the reader's speech
+detector judging speech likely.
+
+**A reading of how it is told** (`story.ts`, version 1): the model is sent the numbered segments and answers in
+segment numbers and fixed lists' words only (`vocab.ts`: `HOOK_ANGLES`, the eight hook kinds of the style schema
+that say what a hook does; `STORY_ROLES`; `ASK_KINDS`, the schema's call to action kinds but none). An answer not
+exactly in that shape is a failed try. `storyFrom` works out every time from the words' own times and keeps word
+positions and seconds, never a segment number, a time the model gave, or free text. It drops, with a note, a hook
+or part or call to action in a segment that was not sent, a part that ends before it begins or overlaps or comes
+before the part before it, a hook ending after the first third of the video, and a call to action said with no
+segment; an answer of which nothing can be placed is a failed try. A reading is a likelihood, never a measurement.
+
+**Cost** (`cost.ts`): `estimateTranscript` at the recogniser's price ($0.21 an audio hour), `estimateText` at one
+token for every 3 characters plus a few a segment, with the whole of the answer's ceiling.
+
+**Where each stands** (`lib/editingDna/capabilities.ts`): the transcript is an eighth capability, not possible when
+the video was not read, has no fingerprint or footage, has no sound track, is over 300 s, or its sound did not cover
+the video (the reading keeps neither its silence nor its music); otherwise worked out from its rows as a look is.
+Storytelling is worked out from its rows the same way, and is not possible when the transcript is, or, given what
+the words rest on, when they are not taken as said. `heardNeeded` gives the transcript when it is missing,
+outdated or failed with its wait over, and the storytelling the same way only once the transcript is current and
+its words are taken as said. Nothing calls it, and no job reads these two states.
+
 ## Not built yet
 
-Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript, no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript: its shapes are built and nothing makes one, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules
