@@ -2754,7 +2754,11 @@ before the part before it, a hook ending after the first third of the video, and
 segment; an answer of which nothing can be placed is a failed try. A reading is a likelihood, never a measurement.
 
 **Cost** (`cost.ts`): `estimateTranscript` at the recogniser's price ($0.21 an audio hour), `estimateText` at one
-token for every 3 characters plus a few a segment, with the whole of the answer's ceiling.
+token for every 3 characters plus a few a segment, with the whole of the answer's ceiling. A reading counts its
+text with `countedChars`: a character of plain Latin text as one, any other character (Japanese, Chinese, Korean,
+Arabic, an accented letter, an emoji) at one token for each of its bytes in UTF-8, which a token is never shorter
+than, so that part of the count cannot run low. The 3-character rule for plain Latin text is SOCIA's own generous
+rule, not a documented bound.
 
 **Where each stands** (`lib/editingDna/capabilities.ts`): the transcript is an eighth capability, not possible when
 the video was not read, has no fingerprint or footage, has no sound track, is over 300 s, or its sound did not cover
@@ -2780,7 +2784,9 @@ A transcript of 60 s costs $0.0035 (300 s, the longest heard: $0.0175); a study 
 worst $1.05. A reading at Sonnet-class prices is about 1,500 tokens in ($0.003) for a minute of speech; its answer is
 given as much room as the two-cent ceiling then allows, up to 4,000 tokens (about 1,700 for a minute of speech),
 because the model's thinking, which cannot be turned off on this model family, counts against the same limit. A
-reading whose answer would get less than 1,000 tokens (about four minutes or more of dense speech) is not started.
+reading whose answer would get less than 1,000 tokens is not started: about four minutes or more of dense speech in
+plain Latin letters, and much less in a script counted by its bytes (past about 1,200 Japanese or Chinese characters
+at Sonnet-class prices).
 At most $0.02 a reading by its estimate, usually much less. Every cost goes to the day's total for automatic jobs
 (`addJobSpend`), never to a customer's monthly ceiling or credits.
 
@@ -2811,7 +2817,8 @@ is passed over; media that could not be loaded, or a fault of this server, write
    estimate again from the sound's own length; the claim; the sound into the private bucket at
    `<owner>/dna/<fingerprint>.wav`, signed for 10 minutes; the estimate noted on the try and added to the day's total
    BEFORE the send; the send (20 s at most); the job's id noted at once (a note that fails is tried once more; if it
-   still fails, the job is deleted at the recogniser at once and the try fails); the wait, at most 150 s, each ask
+   still fails, SOCIA asks the recogniser to delete the job, up to three times in that try, and the try fails; if no
+   delete works, the job is not known here, as in the limits below); the wait, at most 150 s, each ask
    15 s at most.
 7. The answer is kept only if the length the recogniser reports is within one second of the sound sent (it reports
    whole seconds: AssemblyAI's `audio_duration` is an integer; to be confirmed against a first real answer) and the
@@ -2837,12 +2844,16 @@ a failed try, paid for, and nothing is asked again.
 the row's tries; a job that answered is never polled again; a job's real cost on the row once; a try waits well
 under the 10 minutes after which it could be taken over; one customer's brands share a key, two customers never do.
 What remains possible: the platform can stop the call between the recogniser accepting a send and its id being noted
-(a window of one database write), or a send can time out after the recogniser accepted it. Such a job is not known
+(a window of one database write, or two failed writes of the job's id followed by three failed deletes), or a send
+can time out after the recogniser accepted it. Such a job is not known
 here: it is paid for (at most $0.0175, the 300 s maximum; its estimate is already on the day's total), its copy is
 not deleted, and a later try may send the sound again. The app's AssemblyAI module sets nothing at submit time that
 would let a job be found again, and the repository shows no way to list jobs, so this cannot be closed from here. A
 send that throws is counted the same way; a try that dies before its job was noted leaves the sound in the bucket
-until the next send of the same file overwrites and removes it.
+until the next send of the same file overwrites and removes it. Where that try was the video's last, there is no
+next send: once its claim is 10 minutes old (no call can still be working on it), the next pass over the brand with
+the setting at `reuse` or `1` removes the file and closes the try at no cost (`soundLeft`). With the setting off no
+pass runs, and the file stays until it is set again.
 
 **What goes where**: the recogniser (AssemblyAI, already the editor's) gets a signed address of the WAV, whose path
 holds the customer's id and the file's fingerprint, and the app's usual options (punctuation, language detection, no

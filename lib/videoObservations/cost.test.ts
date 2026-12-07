@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { TRANSCRIBE_USD_PER_HOUR, claudeMicros, transcriptionMicros } from "@/lib/aiSpend";
-import { FRAME_SIZE, IMAGE_RULE, TEXT_RULE, estimateLook, estimateStudy, estimateText, estimateTranscript, imageTokens } from "./cost";
+import { FRAME_SIZE, IMAGE_RULE, TEXT_RULE, countedChars, estimateLook, estimateStudy, estimateText, estimateTranscript, imageTokens } from "./cost";
 
 describe("an image is counted by the documented rule", () => {
   it("one token for each 28 by 28 patch, rounded up each way", () => {
@@ -62,6 +62,20 @@ describe("the estimate for hearing a video, before any call is made", () => {
     for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect([bad, estimateTranscript(bad)]).toEqual([bad, { seconds: 0, micros: 0, usd: 0 }]);
     // The per-video ceiling the plan sets ($0.02) holds every video the reader can hear (300 s at most).
     expect(estimateTranscript(300).usd).toBeLessThan(0.02);
+  });
+
+  it("text that is not plain Latin is counted at one token for each of its bytes; plain Latin text at its length", () => {
+    expect(countedChars("")).toBe(0);
+    expect(countedChars("Three words here.")).toBe(17);
+    // Three bytes each in UTF-8: nine tokens by the rule, one for each byte.
+    expect(countedChars("\u65e5\u672c\u8a9e") / TEXT_RULE.charsPerToken).toBe(9);
+    // Two bytes (an accented letter), four bytes (an emoji, one character though two units long in a string).
+    expect(countedChars("\u00e9") / TEXT_RULE.charsPerToken).toBe(2);
+    expect(countedChars("\u{1F600}") / TEXT_RULE.charsPerToken).toBe(4);
+    expect(countedChars("ok \u65e5")).toBe(3 + 3 * TEXT_RULE.charsPerToken);
+    // Never fewer tokens than the bytes of the part that is not plain Latin.
+    const mixed = "caf\u00e9 \u3053\u3093\u306b\u3061\u306f";
+    expect(Math.ceil(countedChars(mixed) / TEXT_RULE.charsPerToken)).toBeGreaterThanOrEqual(new TextEncoder().encode(mixed.replace(/[\x00-\x7f]/g, "")).length);
   });
 
   it("text alone is the prompt, the text at one token for 3 characters, a few tokens a segment, and the whole of the answer's ceiling", () => {

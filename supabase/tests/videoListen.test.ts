@@ -11,7 +11,7 @@ import { estimateTranscript } from "@/lib/videoObservations/cost";
 import { OBSERVATION_LIMITS, fileKey, igKey } from "@/lib/videoObservations/keys";
 import { LISTEN_NOTES, TRANSCRIBE, soundPath, transcribeVideo, type ListenDeps, type Recogniser, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { claimObservation, noteTry, readObservation } from "@/lib/videoObservations/store";
-import { copyToRemove, noteOf } from "@/lib/videoObservations/listen";
+import { copyToRemove, noteOf, soundLeft } from "@/lib/videoObservations/listen";
 import { STORY, STORY_TRY_NOTES, estimateStory, storyBudget, storyPrompt, tellStory, type StoryAsk, type TellDeps } from "@/lib/videoObservations/tell";
 import { STORY_REFUSALS } from "@/lib/videoObservations/story";
 import type { Transcript } from "@/lib/videoObservations/transcript";
@@ -532,6 +532,55 @@ describe("a job already sent is followed to an end (review findings S1 to S3, P4
     expect(m.remove).toHaveBeenCalledTimes(1);
     expect(await row(k)).toMatchObject({ status: "failed" });
   });
+
+  it("second check: a job whose id cannot be noted and whose delete fails is asked to be deleted three times in the try, since nothing on record could ask later", async () => {
+    const f = fp();
+    const real = svc.from.bind(svc);
+    const m = make({ drop: async () => ({ ok: false }), submit: async () => {
+      svc.from = (t: string) => { const q = real(t); const update = q.update.bind(q); q.update = (v: Record<string, unknown>) => (v.frames && typeof v.frames === "object" && (v.frames as { job?: unknown }).job ? { eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: null, error: { message: "TEST down" } }) }) }) }) }) }) } : update(v)); return q; };
+      return { provider: "assemblyai", id: "TEST-job-lost-2" };
+    } });
+    let r;
+    try { r = await listen(m, f); } finally { svc.from = real; }
+    expect([r.status, r.note, m.drop.mock.calls.length]).toEqual(["failed", LISTEN_NOTES.jobNotNoted, TRANSCRIBE.removeTries]);
+    // A delete that works the second time is not asked a third.
+    const g = fp();
+    let asked = 0;
+    const n = make({ drop: async () => ({ ok: ++asked >= 2 }), submit: async () => {
+      svc.from = (t: string) => { const q = real(t); const update = q.update.bind(q); q.update = (v: Record<string, unknown>) => (v.frames && typeof v.frames === "object" && (v.frames as { job?: unknown }).job ? { eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: null, error: { message: "TEST down" } }) }) }) }) }) }) } : update(v)); return q; };
+      return { provider: "assemblyai", id: "TEST-job-lost-3" };
+    } });
+    try { await listen(n, g); } finally { svc.from = real; }
+    expect(n.drop.mock.calls.length).toBe(2);
+  });
+
+  it("second check: a last try that stopped before it ended leaves no sound file behind: once its claim is old, the file is removed and the try closed, once", async () => {
+    const f = fp();
+    const k = keyOf(f);
+    // Tries 1 and 2: the send throws. Try 3: claimed and never closed, as a call that died after putting the sound leaves it.
+    await listen(make({ submit: async () => { throw new Error("TEST"); } }), f);
+    await listen(make({ at: T0 + 7 * H, submit: async () => { throw new Error("TEST"); } }), f);
+    expect((await claimObservation(svc, k, "transcript", 1, new Date(T0 + 14 * H))).claimed).toBe(true);
+    expect(await row(k)).toMatchObject({ status: "pending", attempts: 3 });
+    const stale = OBSERVATION_LIMITS.staleClaimMinutes * 60_000;
+    // While that call could still be working, nothing is touched.
+    const soon = make({ at: T0 + 14 * H + stale - 1000 });
+    expect(soundLeft((await row(k))!, (await row(k))!.frames, new Date(T0 + 14 * H + stale - 1000))).toBe(false);
+    expect([(await listen(soon, f)).why, soon.remove.mock.calls.length]).toEqual(["out_of_tries", 0]);
+    expect(await row(k)).toMatchObject({ status: "pending", attempts: 3 });
+    // Once it cannot be: the file is removed, the try is closed at no cost, nothing is sent.
+    const later = make({ at: T0 + 14 * H + stale });
+    const r = await listen(later, f);
+    expect([r.status, r.why, later.remove.mock.calls, later.submit.mock.calls.length, later.put.mock.calls.length]).toEqual(["not_now", "out_of_tries", [[soundPath(OWNER, f)]], 0, 0]);
+    expect(await row(k)).toMatchObject({ status: "failed", attempts: 3, error: LISTEN_NOTES.leftUnfinished, costMicros: 0 });
+    // And never again.
+    const again = make({ at: T0 + 40 * H });
+    expect([(await listen(again, f)).why, again.remove.mock.calls.length, again.submit.mock.calls.length]).toEqual(["out_of_tries", 0, 0]);
+    // A job noted and still open is not this case (it is collected, step 2); a row with tries left is not either.
+    expect(soundLeft({ status: "pending", attempts: 3, claimedAt: new Date(T0).toISOString() }, { job: { provider: "assemblyai", id: "J" } }, new Date(T0 + stale))).toBe(false);
+    expect(soundLeft({ status: "pending", attempts: 2, claimedAt: new Date(T0).toISOString() }, null, new Date(T0 + stale))).toBe(false);
+    expect(soundLeft({ status: "failed", attempts: 3, claimedAt: new Date(T0).toISOString() }, null, new Date(T0 + stale))).toBe(false);
+  });
 });
 
 describe("spend", () => {
@@ -642,6 +691,14 @@ describe("a reading of how a video is told", () => {
     expect(b.outputTokens).toBeLessThanOrEqual(STORY.maxOutputTokens);
     expect(b.estimate.usd).toBeLessThanOrEqual(STORY.maxUsdPerVideo);
     expect(storyBudget(said(20), MODEL, 0.03)!.outputTokens).toBe(b.outputTokens);
+    // Speech not in plain Latin letters is counted at one token for each of its bytes, which a token is never shorter
+    // than: the estimate cannot run low for it. Where the answer would then have too little room, nothing starts.
+    const japanese = (words: number): Pick<Transcript, "words"> => ({ words: Array.from({ length: words }, (_, i) => ({ t: "\u3053\u3093\u306b\u3061\u306f\u4e16\u754c", s: i * 0.4, e: i * 0.4 + 0.3, c: 0.9 })) });
+    const short = storyBudget(japanese(40), MODEL)!;
+    expect(short.estimate.inputTokens).toBeGreaterThanOrEqual(40 * 7 * 3);
+    expect(short.estimate.usd).toBeLessThanOrEqual(STORY.maxUsdPerVideo);
+    expect(short.outputTokens).toBeGreaterThanOrEqual(STORY.minOutputTokens);
+    expect(storyBudget(japanese(900), MODEL)).toBeNull();
   });
 
   it("two requests at once: one call; a public post's key is refused", async () => {

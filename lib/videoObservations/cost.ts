@@ -92,6 +92,23 @@ export function estimateTranscript(seconds: number): { seconds: number; micros: 
  */
 export const TEXT_RULE = { charsPerToken: 3, tokensPerSegment: 4 } as const;
 
+/**
+ * The length a text is counted at for an estimate, in the rule's own characters. A character of plain Latin text
+ * counts as one. Any other character (Japanese, Chinese, Korean, Arabic, an emoji, an accented letter) counts as
+ * its bytes in UTF-8 times TEXT_RULE.charsPerToken, so the rule then counts one token for each of its bytes: a
+ * token is never shorter than one byte, so that part of the count cannot run low. Pure.
+ */
+export function countedChars(text: string): number {
+  let plain = 0;
+  let bytes = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c < 0x80) plain += 1;
+    else bytes += c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return plain + bytes * TEXT_RULE.charsPerToken;
+}
+
 export type TextEstimate = { inputTokens: number; outputTokens: number; micros: number; usd: number };
 
 /**

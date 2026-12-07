@@ -29,7 +29,7 @@ import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 import { fileKey } from "@/lib/videoObservations/keys";
-import { TRANSCRIBE, collectDue, copyToRemove, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
+import { TRANSCRIBE, collectDue, copyToRemove, soundLeft, transcribeVideo, type ListenDeps, type Listened, type SoundFor, type TranscriptMode } from "@/lib/videoObservations/listen";
 import { restsOnSpeech } from "@/lib/videoObservations/speech";
 import { readNotes, readObservationStates, readObservations } from "@/lib/videoObservations/store";
 import { STORY, tellStory, type TellDeps, type Told } from "@/lib/videoObservations/tell";
@@ -154,7 +154,9 @@ export async function listenToReadVideos(ctx: BrandCtx, deps: ListenAgainDeps, o
     // answer, a job given up on): followed up whatever the row's state.
     const collecting = on && collectDue(row, row?.frames, now);
     const removeCopy = on && Boolean(row) && copyToRemove(row?.frames);
-    return kinds.length || collecting || removeCopy ? [{ ...c, kinds, transcript, collecting, removeCopy }] : [];
+    // A last try that stopped before it ended: its sound file may still be in the bucket, with no later send to remove it.
+    const left = on && soundLeft(row, row?.frames, now);
+    return kinds.length || collecting || removeCopy || left ? [{ ...c, kinds, transcript, collecting, removeCopy: removeCopy || left }] : [];
   });
 
   const heard: HeardAgain[] = [];

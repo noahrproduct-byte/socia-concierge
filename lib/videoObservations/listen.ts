@@ -36,8 +36,9 @@
 //      claim; the sound in the private bucket; the estimate noted on the try
 //      and added to the day's total BEFORE the send; the send, held to a time
 //      limit; the job's id noted at once (a note that cannot be written is
-//      tried once more, and if it still cannot, the job is deleted at the
-//      recogniser now and the try fails); the wait, within the call's time;
+//      tried once more, and if it still cannot, the recogniser is asked to
+//      delete the job, up to TRANSCRIBE.removeTries times, and the try
+//      fails); the wait, within the call's time;
 //   7. the answer is kept only if it is this sound's (./transcript.ts
 //      transcriptFrom); the row gets the job's real cost once, and the day's
 //      total what the real cost is above the estimate;
@@ -127,7 +128,8 @@ export const LISTEN_NOTES = {
   notNoted: "What this try was about to send could not be noted on the video, so nothing was sent.",
   takenOver: "Another try took this video over before the sound was sent, so this one sent nothing.",
   notSent: "The sound could not be sent to the recogniser. Whether it was received is not known; its estimate is on the day's total.",
-  jobNotNoted: "The recogniser's job could not be noted on the video, so it was deleted at the recogniser at once and this try failed; its estimate is on the day's total.",
+  jobNotNoted: "The recogniser's job could not be noted on the video, so the recogniser was asked to delete it at once and this try failed; its estimate is on the day's total.",
+  leftUnfinished: "The last try for this video stopped before it ended. Its sound file was removed from SOCIA's storage and the video is not sent again.",
   recogniserError: "The recogniser could not transcribe the sound.",
   notAnswered: "The recogniser did not answer in the time this call had. Its job is noted on the video, so a later try collects it and sends nothing.",
   lateWrite: "The transcript was made, but this try was no longer the one on record, so it was not kept; what it cost is counted.",
@@ -177,6 +179,18 @@ export function noteOf(frames: unknown): TryNote {
 
 /** A job noted on the row that has not ended: it must be collected, never sent again. Pure. */
 export const openJob = (frames: unknown): boolean => { const j = noteOf(frames).job; return Boolean(j && !j.ended); };
+
+/**
+ * Whether a row's last try stopped before it ended with no later send to come: still pending, out of tries, its claim
+ * old enough that no call can still be working on it, and no job noted that is still to be collected. Its sound file
+ * may then still be in the bucket (the try's own removal never ran). Pure.
+ */
+export function soundLeft(row: Pick<ObservationRow, "status" | "attempts" | "claimedAt"> | null | undefined, frames: unknown, now: Date): boolean {
+  if (!row || row.status !== "pending" || row.attempts < OBSERVATION_LIMITS.maxAttempts) return false;
+  const job = noteOf(frames).job;
+  if (job && !job.ended) return false;
+  return now.getTime() - Date.parse(row.claimedAt) >= OBSERVATION_LIMITS.staleClaimMinutes * 60_000;
+}
 
 /**
  * Whether the recogniser's copy of this note's job is still to be deleted: the job answered or was given up on, its
@@ -361,8 +375,14 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     await noteClosed(deps.svc, a.key, "transcript", V, { status: "failed", attempts: row.attempts }, after).catch(() => undefined);
   }
 
-  // 5. The row's count of tries, and its wait after a failed try, limit new sends (and copies).
+  // 5. The row's count of tries, and its wait after a failed try, limit new sends (and copies). A last try that
+  //    stopped before it ended may have left its sound file behind with no later send to remove it: the file is
+  //    removed and the try closed, once.
   const why = notNow(row, now);
+  if (why === "out_of_tries" && row && soundLeft(row, before, now)) {
+    await deps.bucket.remove(soundPath(owner, a.fingerprint)).catch(() => undefined);
+    await failObservation(deps.svc, a.key, "transcript", V, { attempt: row.attempts }, { error: LISTEN_NOTES.leftUnfinished, costMicros: 0 }).catch(() => undefined);
+  }
   if (why) return nothing("not_now", { why });
 
   // 6. An editor clip of the same file, of the same customer, already has a transcript: copied at no cost, if it
@@ -433,14 +453,17 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     }
     const sent: JobNote = { ...note, job: { provider: provider.name, id: job.id, sentAt: deps.now().toISOString() } };
     // Noted at once, so a try that dies from here leaves the job for the next one to collect. A note that cannot be
-    // written is tried once more; if it still cannot, the job is deleted now rather than left unknown.
+    // written is tried once more; if it still cannot, the recogniser is asked to delete the job now rather than leave
+    // it unknown.
     let jobNoted = false;
     for (let i = 0; i < 2 && !jobNoted; i++) {
       const r = await noteTry(deps.svc, a.key, "transcript", V, claim, sent).catch(() => null);
       jobNoted = Boolean(r?.ok && r.data);
     }
     if (!jobNoted) {
-      await removeCopy(deps, provider, sent);
+      // Nothing on record can ask again later, so the delete is asked here up to TRANSCRIBE.removeTries times.
+      let gone: JobNote = sent;
+      for (let i = 0; i < TRANSCRIBE.removeTries && gone.job.removed !== "yes"; i++) gone = await removeCopy(deps, provider, gone);
       return await fail(LISTEN_NOTES.jobNotNoted);
     }
     const out = await collect(deps, a, claim, provider, sent);

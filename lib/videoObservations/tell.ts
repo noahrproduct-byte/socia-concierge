@@ -23,7 +23,7 @@
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { claudeMicros } from "@/lib/aiSpend";
-import { TEXT_RULE, estimateText } from "./cost";
+import { TEXT_RULE, countedChars, estimateText } from "./cost";
 import { mayHold, notNow, type NotNow } from "./keys";
 import { restsOnSpeech, segmentsOf } from "./speech";
 import { STORY_VERSION, readStory, storyFrom, type Story } from "./story";
@@ -124,7 +124,7 @@ const ceiling = (maxUsd: number | undefined): number => (typeof maxUsd === "numb
  */
 export function storyBudget(t: Pick<Transcript, "words">, model: string, maxUsd?: number): { outputTokens: number; estimate: ReturnType<typeof estimateText> } | null {
   const prompt = storyPrompt(t);
-  const at = (outputTokens: number) => estimateText({ model, promptTokens: STORY.promptTokens, chars: prompt.length, segments: segmentsOf(t.words).length, outputTokens });
+  const at = (outputTokens: number) => estimateText({ model, promptTokens: STORY.promptTokens, chars: countedChars(prompt), segments: segmentsOf(t.words).length, outputTokens });
   const max = ceiling(maxUsd) * 1_000_000;
   const perToken = claudeMicros(model, { output_tokens: 1_000_000 }) / 1_000_000;
   let out = Math.min(STORY.maxOutputTokens, perToken > 0 ? Math.floor((max - at(0).micros) / perToken) : STORY.maxOutputTokens);
@@ -135,7 +135,7 @@ export function storyBudget(t: Pick<Transcript, "words">, model: string, maxUsd?
 
 /** What one reading of this transcript is expected to cost at most, at the room it would be given (storyBudget); at the largest room when it would not be started. Pure. */
 export function estimateStory(t: Pick<Transcript, "words">, model: string, maxUsd?: number) {
-  return storyBudget(t, model, maxUsd)?.estimate ?? estimateText({ model, promptTokens: STORY.promptTokens, chars: storyPrompt(t).length, segments: segmentsOf(t.words).length, outputTokens: STORY.maxOutputTokens });
+  return storyBudget(t, model, maxUsd)?.estimate ?? estimateText({ model, promptTokens: STORY.promptTokens, chars: countedChars(storyPrompt(t)), segments: segmentsOf(t.words).length, outputTokens: STORY.maxOutputTokens });
 }
 
 /**

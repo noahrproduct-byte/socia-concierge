@@ -14,7 +14,7 @@ import { instagramFiles, runSlice, startRun, type RunDeps } from "@/lib/editingD
 import { JOB, pickUpListens, type JobDeps } from "@/lib/editingDna/runJob";
 import { listVideos } from "@/lib/editingDna/store";
 import { fileKey } from "@/lib/videoObservations/keys";
-import type { TranscriptMode } from "@/lib/videoObservations/listen";
+import { soundPath, type TranscriptMode } from "@/lib/videoObservations/listen";
 import type { StoryAsk } from "@/lib/videoObservations/tell";
 import type { TranscriptionPoll } from "@/lib/transcribe/types";
 
@@ -170,6 +170,22 @@ describe("work left behind is followed up whatever the row's tries (review S1, S
     // Nothing is left to follow up, so the next call does nothing.
     const B = again(2, "TEST-hn", { story: false });
     expect(await run(b, B.deps)).toEqual({ heard: [], needed: 0 });
+  });
+
+  it("second check: a last try that stopped before it ended is found by the pass: its sound file is removed, the try closed, and the next call does nothing", async () => {
+    const b = await studied(U.B, 1, "TEST-ho");
+    const fp = fingerprintOf(FILE("TEST-ho00"));
+    const k = fileKey(U.B, fp)!;
+    // Claimed for the third time three hours before the pass and never closed.
+    await db.query(`insert into public.video_observations (video_key, kind, version, owner_id, status, attempts, frames, claimed_at) values ($1, 'transcript', 1, $2, 'pending', 3, $3, $4)`, [k, U.B, JSON.stringify({ sound: { seconds: SEC }, wavPath: soundPath(U.B, fp) }), new Date(T0 - 2 * 3_600_000).toISOString()]);
+    const A = again(1, "TEST-ho", { story: false });
+    const r = await run(b, A.deps);
+    expect(r.heard.map((h) => h.status)).toEqual(["not_now:out_of_tries"]);
+    expect([A.remove.mock.calls, A.submit.mock.calls.length, A.put.mock.calls.length, A.sound.mock.calls.length]).toEqual([[[soundPath(U.B, fp)]], 0, 0, 0]);
+    expect(await kept(U.B, "TEST-ho", 1)).toEqual({ "TEST-ho00": ["transcript:failed:3:0"] });
+    const B = again(1, "TEST-ho", { story: false });
+    expect(await run(b, B.deps)).toEqual({ heard: [], needed: 0 });
+    expect(B.remove.mock.calls.length).toBe(0);
   });
 });
 
