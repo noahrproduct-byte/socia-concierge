@@ -174,8 +174,8 @@ export function seenLead(looked: { text: number; visual: number }, findings = 1)
 export const SEEN_NOTHING_KEPT = "Nothing here can be kept as a usual look across the videos counted.";
 
 /**
- * Said under a finding about what was seen, and on the row of an answer to one, when the brand also holds a
- * preference about the same thing in the editor's own terms (lib/editingKnowledge/style.ts SEEN_LEAVES). SOCIA does
+ * Said under a finding about what was seen when the brand also holds a preference about the same thing at another
+ * place of the style schema (lib/editingKnowledge/style.ts SEEN_LEAVES: a hex colour, a slot, a look, a range). SOCIA does
  * not compare the two. `answered`: the person has already said the finding is their style.
  */
 export function besideSeenWords(names: string[], answered = false, blockedYes = false): string {
@@ -183,7 +183,9 @@ export function besideSeenWords(names: string[], answered = false, blockedYes = 
   const quoted = names.map((n) => `"${n}"`);
   const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
   const one = names.length === 1;
-  const said = `This brand also has ${one ? "a preference" : "preferences"} about this in the editor's own settings: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
+  // "Said another way", not "in the editor's settings": several of the places beside what was seen (a look for one
+  // kind of text, a measured range of the picture, a caption colour) are ones the editor has no setting for.
+  const said = `This brand also has ${one ? "a preference" : "preferences"} about the same thing, said another way: ${list}. SOCIA does not check whether what was seen agrees with ${one ? "it" : "them"}.`;
   return answered ? `${said} ${one ? "Both" : "All"} are kept as they are.` : `${said} If you say this is your style, ${one ? "both" : "all"} are kept as they are.`;
 }
 /** A style path's short name in words, lower case: "text background" for "typography.background". */

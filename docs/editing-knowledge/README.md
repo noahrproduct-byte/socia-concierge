@@ -391,7 +391,8 @@ Noah's rule: from the moment an item is loaded, it either reaches the package or
 which stage dropped it and why. `package.filtered` (`FilterReport` in `types.ts`) is that record, the
 sibling of `budget.omitted` (which starts at removal, after the conflicts):
 
-- `filtered.items`: `FilteredItem`, one per item of this brand that the person stated, chose, named or
+- `filtered.items`: `FilteredItem` (the three Personal Editing DNA inventories D62, D63 and D64 are counted in
+  `filtered.counts` and never named here), one per item of this brand that the person stated, chose, named or
   confirmed (explicit, temporary for this project and confirmed preferences and the style sheet's notes,
   rejections, `projectOverrides`, chosen references, named techniques, the approved or confirmed existing
   style), and every ranked preference SOCIA holds (observed, inferred) that a scope or category filter
@@ -417,7 +418,9 @@ Choices made here (each says why):
   R10 forbids. The "format is unknown" constraint now counts every kind it left out (techniques, each
   preference kind, rejections), and a "platform is unknown" constraint does the same for platforms. A
   rejection left out because the request named no format (or platform) still stands as an `avoid`
-  constraint with its scope stated, because the video may be one of those formats; it decides no path. A
+  constraint with its scope stated, because the video may be one of those formats; it decides no path. (What a
+  rejection says at one of the nine places for what a look saw is not part of that constraint: it was taken out
+  in stage 1, D64.) A
   rejection scoped to a format other than the request's known one only has its record: it does not apply.
 - **Category filters (D37, D40)** drop the person's preference or named technique with a record (and, for a
   named technique, a constraint): the caller asked for other sections.

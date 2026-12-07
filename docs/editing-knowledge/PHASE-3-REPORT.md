@@ -16,7 +16,7 @@ model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
 confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
-model sees or describes (composition, music, colour, hooks, structure), preferences by kind
+model sees or describes (music as a model would describe it, hooks, structure), preferences by kind
 of video, a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
@@ -203,7 +203,8 @@ signed out. The routes behind the actions are tested.
 | --- | --- |
 | Pacing findings, the videos studied, the evidence for each finding, how consistent it is, the last study's date | Built, partly verified (seen from a fixture only) |
 | Kinds of video with their own findings | Partly built: shown (seen from a fixture only), cannot be answered |
-| Typography, captions, visuals, music, transitions, hooks | Not built (nothing measures them; the screen says so) |
+| Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut |
+| Music, transitions, hooks | Not built (nothing a customer can see; the screen says what has no pattern) |
 | Visual previews | Not built |
 
 | The customer can | Class |
@@ -223,8 +224,9 @@ preference written in the editor.
 A range of numbers can be added by hand, and the numbers of any preference that holds one range can be
 changed. Nothing done on the screen changes a cut before the profile is confirmed: a preference a cut already
 reads is set aside or replaced by a copy, and the cut reads the difference only once the profile governs (part
-13a). Where what SOCIA found conflicts with a preference of the customer's own, both are shown and the customer
-chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2); replacing theirs is asked
+13a). Where a measured finding conflicts with a preference of the customer's own, both are shown and the customer
+chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2; a finding from what a look
+saw has no such choice: the answer their preference stands in the way of is simply not offered); replacing theirs is asked
 first by name, follows the staging rule, and keeps its history. Not built: a form for any other kind of
 preference, "reset everything", and preferences for one kind of video.
 
@@ -305,7 +307,7 @@ they say the editor has the operation and nothing in it aims at a number.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
 3. A preference added, or one whose value is changed, with a value of any shape (requests that have no form;
-   the forms on the screen only make ranges, which no rule sets but the video's length) can name any style path. If it names one of the eight above, then once the profile is confirmed Phase 2's
+   the forms on the screen only make ranges, which no rule sets but the video's length) can name any style path but the nine for what a look saw. If it names one of the eight above, then once the profile is confirmed Phase 2's
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
@@ -370,8 +372,9 @@ Not done: a security review by a person; any check on production.
 
 - With part 12a (merged) a video's row holds how its picture measures (brightness, contrast, colour) and how
   loud its sound is, and with part 12b (merged) a profile says what a brand's
-  videos have in common in them. That is all it says about look and sound: nothing
-  about typography, captions, composition, music or what the colours are. No rule sets an editor field from any
+  videos have in common in them. From the file, that is all it says about look and sound. Typography, captions, composition and the colours in
+  words come only from a model's look, which is built, switched off and has never run on a real video; music beyond
+  "likely or not" is not there at all. No rule sets an editor field from any
   of it.
 - Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
   confirming can still move one).

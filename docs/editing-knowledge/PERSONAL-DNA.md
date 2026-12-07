@@ -702,11 +702,16 @@ one is the general answer and the other the answer for one kind.
 What the schema still has no place for, by brief section: how long a caption stays and whether captions show over
 B-roll, the number of caption lines, and whether a brand uses captions at all (10); pauses, and when B-roll, zooms
 and emphasis fall against the speech (11); negative space, visual balance and split-screen layouts as a stored
-choice (12); where in a video a transition is used (13); whether music is present at all, as a field, and
-ambience (14: the schema holds music's genres, tempo, energy, level and whether it ducks under speech); dominant colours other than the brand's own, as a field (15: colour is held as brand colours, a
-grade in words and three adjustments); a hook's opening movement, opening captions and opening music, as fields
+choice in the editor's terms (12; a split-screen layout that was seen can be kept in a look's words, see the end
+of this paragraph); where in a video a transition is used (13); whether music is present at all, as a field, and
+ambience (14: the schema holds music's genres, tempo, energy, level and whether it ducks under speech); dominant colours other than the brand's own, as a field in the editor's terms (15: colour is held as brand
+colours, a grade in words and three adjustments); a hook's opening movement, opening captions and opening music, as fields
 (16: hooks are held as kinds and styles, and the first shot's length under pacing). Key-word highlighting exists
-for captions only, not for other on-screen text (9).
+for captions only, not for other on-screen text (9). Since the nine places for what a look saw were added, three
+of these can be kept in a look's own words there and nowhere else: a layout that was seen
+(`composition.treatmentSeen`), the picture's main colour (`color.seen`), and how key words stand out in each
+kind of text (`typography.headlineSeen` and the rest). No cut uses those places (see "Findings from what a look
+saw").
 
 **What the editor does with each piece (`lib/editingDna/support.ts`).** One mark for each path of the schema, read
 from what the decision system already does, never kept beside it: the rules that set a cut
@@ -839,10 +844,13 @@ your editing style, ..." or "From the next new cut on, ...", and at `saved`, tha
 
 Confirming is never refused for the level. Nothing in `decisions.ts` or `answers.ts` reads the capability map,
 the support marks or `blockedPath`: a decision is refused only for a missing person, a finding with no usual
-value, a preference of the customer's own that it would contradict or repeat (`collidesWith`), staging, the
-decision lock, or a range outside the schema. The database test adds and confirms a preference at each level on
+value (for a finding from what a look saw: nothing that can be kept, or looks that could not be read), a
+preference of the customer's own that it would contradict or repeat (`collidesWith`), staging, the decision lock,
+a range outside the schema, and, at the nine places for what a look saw, a value written by hand or the three-way
+choice (those places are written only by answering a finding, with yes or no). The database test adds and confirms a preference at each level on
 My Editing Style, with its history, and removes and adds one at `saved` again. The add-a-preference route
-(`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes; the screen offers it only for
+(`app/api/editing-dna/preferences`, `add`) takes any value the style schema takes but one at those nine places;
+the screen offers it only for
 ranges of the measured things, which are all at `guidance` but the video's length, at `partly`. A finding or a
 range at `applied` cannot be made from the screen today, because no finding and no measured range sits at such a
 path. At `saved` the screen makes one where a finding from what a look saw is answered, and nowhere else.
@@ -1096,6 +1104,10 @@ What is shown:
 - The patterns in the brand's own videos, as a whole and by kind, each marked observed, with its count, the videos
   that agree and differ, and what the editor does with that part of a profile today. A pattern is never marked
   as set by rule: it is not a preference and reaches no cut.
+- What a look at the brand's own videos saw, where a video that counts has been looked at (`seen`; absent
+  otherwise): one finding for each kind of text and for the framing, the editing techniques and the colour, each
+  with its parts, their counts and sentences, the whole's count and consistency word, the customer's answer, and
+  the level an answer would have (see "Findings from what a look saw").
 - The preferences the brand holds (Phase 2's rows that are active), kept apart by standing: stated by the
   customer, rejected by the customer, observed or inferred by SOCIA, or for one project only. Each carries what the
   editor does with each part of it today as that preference: only what the customer stated, for the brand or for one project, is marked as set by
@@ -1108,7 +1120,8 @@ SOCIA.
 Known limits of the view and its route:
 
 - It holds codes as well as words. Why the sample took a video, what SOCIA had of it, a preference's value and a
-  pattern's numbers are the stored ones; only a video's state has a label. The screen has to word the rest.
+  pattern's numbers are the stored ones; of those, only a video's state has a label, and the screen has to word
+  the rest. (A finding from what a look saw comes with its sentences already made.)
 - A brand with more than 10,000 video rows is not shown in part: the route answers 422 and does not say to try
   again. Any other failed load is 502 with a fixed sentence; the reason goes to the server log only.
 - The brand's preferences are read in one query without paging (Phase 2's `listPreferences`), so a brand with
@@ -2274,8 +2287,9 @@ in the look's own vocabulary (`lib/videoObservations/vocab.ts`, `visual.ts`), ea
 "Cannot tell" and "more than one treatment" are not values and the schema refuses them. They sit inside the
 schema's twelve sections, so the database's rule on a preference's category is unchanged and no SQL is added.
 
-One fact can now be held twice: once as seen ("captions: upper case") and once in the editor's terms
-(`captions.case`). The registry names, for each place, the editor's places **beside** it, and nothing compares
+One fact can now be held twice: once as seen ("captions: upper case") and once at another place of the schema
+(`captions.case`). The registry names, for each place, the other places **beside** it (not all of them places
+the editor has a setting for), and nothing compares
 the two. The person is told when they hold both, under the finding and after answering (`answers.ts`
 `besideSeen`, `words.ts` `besideSeenWords`).
 

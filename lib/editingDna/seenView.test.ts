@@ -239,10 +239,10 @@ describe("the words", () => {
   it("besideSeenWords: one and several names, answered or not, and nothing where the yes is blocked and not answered", () => {
     expect(besideSeenWords([])).toBe("");
     expect(besideSeenWords(["A"], false, true)).toBe("");
-    expect(besideSeenWords(["A"])).toBe(`This brand also has a preference about this in the editor's own settings: "A". SOCIA does not check whether what was seen agrees with it. If you say this is your style, both are kept as they are.`);
-    expect(besideSeenWords(["A", "B", "C"])).toBe(`This brand also has preferences about this in the editor's own settings: "A", "B" and "C". SOCIA does not check whether what was seen agrees with them. If you say this is your style, all are kept as they are.`);
-    expect(besideSeenWords(["A"], true)).toBe(`This brand also has a preference about this in the editor's own settings: "A". SOCIA does not check whether what was seen agrees with it. Both are kept as they are.`);
-    expect(besideSeenWords(["A", "B"], true, true)).toBe(`This brand also has preferences about this in the editor's own settings: "A" and "B". SOCIA does not check whether what was seen agrees with them. All are kept as they are.`);
+    expect(besideSeenWords(["A"])).toBe(`This brand also has a preference about the same thing, said another way: "A". SOCIA does not check whether what was seen agrees with it. If you say this is your style, both are kept as they are.`);
+    expect(besideSeenWords(["A", "B", "C"])).toBe(`This brand also has preferences about the same thing, said another way: "A", "B" and "C". SOCIA does not check whether what was seen agrees with them. If you say this is your style, all are kept as they are.`);
+    expect(besideSeenWords(["A"], true)).toBe(`This brand also has a preference about the same thing, said another way: "A". SOCIA does not check whether what was seen agrees with it. Both are kept as they are.`);
+    expect(besideSeenWords(["A", "B"], true, true)).toBe(`This brand also has preferences about the same thing, said another way: "A" and "B". SOCIA does not check whether what was seen agrees with them. All are kept as they are.`);
   });
 
   it("findingLevel at saved: the same \"if\" confirmed or not, and nothing about confirming", () => {

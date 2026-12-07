@@ -367,7 +367,9 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
  * The places that hold what a look at the brand's own videos saw, in the look's own words. Each has:
  *   of      what it is about: one kind of text (a look's role), or one of the three things a look says of the
  *           picture;
- *   beside  the places that can say the same thing in the editor's terms (a hex colour, a slot, a font, a grade).
+ *   beside  the other places of this schema that can say the same thing another way (a hex colour, a slot, a
+ *           font, a grade, a look for one kind of text, a measured range). Not all of them are places the editor
+ *           has a setting for.
  *           One fact can so be held twice, once as seen and once as set. Nothing compares the two: a look says
  *           "lower middle" and the editor has three slots, and no rule maps one onto the other yet. The person is
  *           told when they hold both (lib/editingDna/answers.ts besideSeen). Today only the editor's own places
