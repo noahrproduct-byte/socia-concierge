@@ -1709,11 +1709,14 @@ How it behaves:
   the brand's preferences; making an existing cut again does not (see "One style system for a cut").
 
 Not done here: forms to add or change a preference of any other shape than a range (see "A range set by hand");
-anything about music, transitions or hooks (nothing measures them; typography, captions, framing, techniques and
-colour have findings from what a look saw, where a video has been looked at); visual previews; answers by kind of video while `EDITING_DNA_KINDS` is off; a cold start from uploads
-or chosen references; a link from the video editor. Checked in a browser from a fixture only (five states, 1440 and
-375 wide, light and dark, keyboard, a refused action); never signed in on a real account, so no action has been
-seen to succeed in a browser. The screen has no rendering test.
+anything about music or transitions (nothing measures them; typography, captions, framing, techniques and colour
+have findings from what a look saw, and speech, openings, how videos are told and calls to action findings from
+what was heard, where a video has them); answers by kind of video while `EDITING_DNA_KINDS` is off; adding a
+reference video (see "A start without videos of the brand's own"); a link from the video editor. Checked in a
+browser from a fixture only (five states, 1440 and 375 wide, light and dark, keyboard, a refused action); never
+signed in on a real account, so no action has been seen to succeed in a browser. What the server first draws is
+tested for the previews (`components/editingStyle/Previews.test.ts`) and for the start without videos and the
+page of a brand with videos (`components/editingStyle/ColdStart.test.ts`); nothing tests the page after a click.
 
 ## One style system for a cut
 
@@ -3173,11 +3176,44 @@ rows the page already loads.
   page change, which is the owner's decision. The brand's saved video style as the "before" picture: what a cut
   starts from depends on the cut, so no single "today" picture is true.
 
+## A start without videos of the brand's own
+
+The brief's test 17 ("uploaded references and chosen styles, kept apart from observed patterns"), as far as what
+exists allows. `lib/editingDna/coldStart.ts` holds the rule and every sentence; `components/editingStyle/ColdStart.tsx`
+draws it.
+
+- **When.** Only where the last study ended having found no published video of the brand's own (its first step,
+  retrieving, done with none: no account connected, or one with no posts), nothing is under way, and no video of the
+  brand's own is listed from an earlier study. A brand never studied does not see it (a study is what finds out), and
+  a brand with any video of its own never does; for those the page is drawn exactly as before
+  (`components/editingStyle/ColdStart.test.ts` compares it with the page at the commit before this one).
+- **A ready-made style.** The Video editor's own ready-made styles (`lib/studioClips/styleTemplates.ts`
+  `STYLE_TEMPLATES`). Picking one saves, through the preferences route's existing `add`, one preference for each of
+  its choices the schema has a place for: pace, captions, animation, transitions and look, by the one fixed
+  translation of the editor's choices that the approved style sheet also goes through
+  (`lib/editingKnowledge/directionStyle.ts`). Each is therefore a preference the customer added by hand: stated,
+  theirs, made in My editing style, so it is staged until the profile is confirmed ("Staged until the profile is
+  confirmed"), removable, with Phase 2's history, and refused where it would contradict or repeat one of the
+  customer's own ("The customer's decisions"). Music mood, what leads and the style's written notes have no place
+  in the schema; the screen names them as not saved before anything is saved. The requests are sent one at a time;
+  one that is refused does not stop the others, and the sentence afterwards counts only those answered as saved and
+  gives each refusal its own sentence. What the editor does with each is said beside it before it is saved, by the level a preference added
+  by hand has at its place (`lib/editingDna/coldStartLevels.ts`, worked out on the server), and on its row once
+  saved ("The four levels a customer is told"). Of the places these reach, only key words highlighted or not (`captions.highlight`,
+  from "Clean lines" and "Bold key words") is one a rule sets on a cut (`lib/editingKnowledge/personalize.ts`).
+- **References.** A reference is stored apart from the brand's own videos and never counted as its evidence ("Own
+  videos, uploads and references are kept apart"). No route adds one and nothing stores an upload, so the screen
+  lists the references the brand has and says that adding one from the page is not built yet. A reference given to
+  the Video editor is used for that video and not kept (`components/studio/BriefPanel.tsx`). No finding is made from
+  a reference.
+- **Not built.** Adding a reference (a link or an upload: it needs a route, stored media and a privacy page change);
+  a start for a brand never studied; reading a reference.
+
 ## Not built yet
 
 Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
-how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); a cut that names a kind of video in use (patterns, findings, answers by kind and the brief's "Kind of video" chooser exist, behind a setting that is off: "Patterns by kind of video"), the rest of the My editing
-style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews beyond the three in "Visual previews on My editing style", a cold start from uploads), confirmed preferences setting
+how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour, and from what was heard, are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely on its own is built and shown nowhere); a cut that names a kind of video in use (patterns, findings, answers by kind and the brief's "Kind of video" chooser exist, behind a setting that is off: "Patterns by kind of video"), the rest of the My editing
+style screen (forms for anything other than a range's numbers or which parts of what a look saw are kept, previews beyond the three in "Visual previews on My editing style", adding a reference video: "A start without videos of the brand's own"), confirmed preferences setting
 more of a cut than Phase 2's rules
 already set, and anything that reads the feedback kept from hand edits ("remember this", a view of it, any
 analysis of it). The acceptance tracker
