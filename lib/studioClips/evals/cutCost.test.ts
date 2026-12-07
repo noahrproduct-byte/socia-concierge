@@ -79,6 +79,39 @@ describe("the report over many cuts", () => {
     expect(costReportText(cutCostReport([]))).toContain("Model calls: not measured on any cut");
   });
 
+  it("prices a call only when its input and output tokens are both given: never in part, never as $0", () => {
+    const outputOnly = edl({ output_tokens: 16_000 }, { ms: 1 });
+    const empty = edl({}, { ms: 1 });
+    expect(readCall(outputOnly)).toMatchObject({ tokensIn: null, tokensOut: 16_000, micros: null });
+    expect(readCall(empty)).toMatchObject({ tokensIn: null, tokensOut: null, micros: null });
+    for (const calls of [[outputOnly], [empty]]) {
+      const r = cutCostReport([{ id: "a", decision: rec(calls), calls }]);
+      expect(r.perCut.usd).toBeNull();
+      expect(r.byTask[0]).toMatchObject({ usd: null, read: 1, priced: 0, pricedUsd: 0 });
+      expect(r.pricing).toEqual({ read: 1, priced: 0, pricedUsd: 0 });
+      const text = costReportText(r);
+      expect(text).toContain("Estimated cost not known: 1 of 1 calls could not be priced");
+      expect(text).toContain("No call could be priced.");
+      expect(text).not.toMatch(/\$0\.0000/);
+    }
+  });
+
+  it("a mixed set: the priced part is said as the priced part, and no total or figure a cut is given", () => {
+    const priced = cutA;
+    const unpriced = [edl({ output_tokens: 16_000 }, { ms: 1 })];
+    const r = cutCostReport([{ id: "a", decision: rec(priced), calls: priced }, { id: "b", decision: rec(unpriced), calls: unpriced }]);
+    const usdA = claudeMicros("claude-sonnet-5-5", { input_tokens: 20_000, output_tokens: 6000 }) / 1e6;
+    expect(r.pricing).toEqual({ read: 2, priced: 1, pricedUsd: usdA });
+    expect(r.byTask[0]).toMatchObject({ task: "studio_edl", usd: null, read: 2, priced: 1 });
+    // Only cut a is priced; the cut that could not be is not counted as $0.
+    expect(r.perCut.usd).toEqual({ n: 1, mean: usdA, median: usdA, max: usdA });
+    const text = costReportText(r);
+    expect(text).toContain("for the 1 of 2 calls that could be priced");
+    expect(text).toContain("1 of 2 calls could not be priced");
+    expect(text).not.toContain("in all");
+    expect(text).toContain("(1 of 2 cuts measured)");
+  });
+
   it("says where a record's cost disagrees with the calls kept beside it", () => {
     const r = cutCostReport([{ id: "a", decision: rec(cutB), calls: cutA }]);
     expect(r.mismatches).toEqual(expect.arrayContaining(["a: modelCalls is 3 on the record and 1 from its calls"]));

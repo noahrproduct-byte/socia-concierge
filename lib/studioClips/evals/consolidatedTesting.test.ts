@@ -15,7 +15,7 @@ describe("the consolidated testing runbook", () => {
     const total = dollars(/\*\*At most (\$[\d.,]+) in all, by estimate\.\*\*/.exec(doc)![1]);
     const table = doc.slice(doc.indexOf("| Part |"), doc.indexOf("Steps 1, 12 and 13"));
     const parts = [...table.matchAll(/^\|[^|]+\|[^|]+\| (\$[\d.,]+) \|/gm)].map((m) => dollars(m[1]));
-    expect(parts).toHaveLength(4);
+    expect(parts).toHaveLength(7);
     expect(cents(parts.reduce((a, n) => a + n, 0))).toBe(cents(total));
     expect(doc.indexOf("**At most")).toBeLessThan(doc.indexOf("## The steps"));
   });
@@ -29,7 +29,9 @@ describe("the consolidated testing runbook", () => {
     const runner = [2, 3, 4, 5, 6].reduce((a, n) => a + step(n), 0);
     const live = [9, 10, 11].reduce((a, n) => a + step(n), 0);
     expect(cents(runner)).toBe(cents(14.25));
-    expect(cents(live)).toBe(cents(15.4));
+    // Every paid call a live cut can make: the cut's call, graphics, the fuller brief, new footage, the voiceover.
+    expect(cents(live)).toBe(cents(15.4 + 3.63 + 4.33 + 0.17));
+    expect(cents(11 * (1.4 + 0.25 + 0.08))).toBe(cents(15.4 + 3.63));
     expect(doc).toContain("`--budget 14.25`");
     // Nothing in it is written as run or passed.
     expect(doc).toMatch(/NOT run\. Nothing below has been done\./);

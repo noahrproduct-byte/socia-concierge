@@ -1,12 +1,12 @@
 // The decision evaluation cases (decisions.ts, decisions.cases.ts), checked with no model: every case is well formed;
-// the record the real path makes for it (retrieval, the ladder, personalizeEdl, decisionRecordFrom, from a stand-in
-// answer) passes, with the person's reading given as this project's instruction; every statement fails on a record
+// the record made for it (the real retrieval, ladder, personalizeEdl and decisionRecordFrom, with cutAndRecord's copy of
+// buildFromBrief's steps and a stand-in answer) passes, and the cut carries what the record says was applied, with the person's reading given as this project's instruction; every statement fails on a record
 // changed to break only it; and, from the words alone, exactly the cases whose words ask for something fail today,
 // because nothing on main reads words into the record (the decision step, workstream D, is to).
 import { describe, expect, it } from "vitest";
 import { cutDecisionSchema } from "@/lib/creativeDecision/types";
 import { DECISION_CASES } from "./decisions.cases";
-import { STAND_IN_ANSWER, cutAndRecord, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
+import { STAND_IN_ANSWER, cutAndRecord, cutDisagrees, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
 import { requestHash } from "./evalRun";
 import { LEVELS } from "./levels";
 
@@ -32,12 +32,29 @@ describe("the decision cases", () => {
     expect(DECISION_CASES.some((c) => c.footage === "asks" && c.mustNot.some((s) => s.check.kind === "decidedAt" && s.check.rank === "project_instruction"))).toBe(true);
   });
 
-  it("each pass on the record the real path makes once the person's words are read (given as this project's instruction)", async () => {
+  it("each pass on the record made once the person's words are read (given as this project's instruction), with the cut agreeing with it", async () => {
+    let compared = 0;
     for (const c of DECISION_CASES) {
-      const rec = await recordFor(c, "structured");
+      const { decision: rec, edl } = cutAndRecord(await decisionRequest(c, "structured"), STAND_IN_ANSWER);
       expect(cutDecisionSchema.safeParse(rec).success, c.id).toBe(true);
-      expect(scoreDecision(c, rec), c.id).toEqual({ result: "pass", failed: [] });
+      expect(scoreDecision(c, rec, edl), c.id).toEqual({ result: "pass", failed: [] });
+      compared += rec.properties.filter((p) => p.execution === "applied" && p.applied && !p.applied.field.includes(",") && p.applied.field !== "emphasis").length;
     }
+    // The comparison is not empty: applied fields were compared with the cut.
+    expect(compared).toBeGreaterThan(5);
+  });
+
+  it("fail when the cut does not carry what the record says won, whichever of the two is wrong", async () => {
+    const c = DECISION_CASES.find((x) => x.id === "instruction-beats-preference-text-box")!;
+    const { decision: rec, edl } = cutAndRecord(await decisionRequest(c, "structured"), STAND_IN_ANSWER);
+    expect(edl.style!.textBox).toBe("dark");
+    // The cut carries the brand's light box while the record says the instruction's dark box was applied.
+    const wrongCut = { ...edl, style: { ...edl.style!, textBox: "light" as const } };
+    expect(cutDisagrees(wrongCut, rec)).toEqual([expect.stringMatching(/^typography\.background: the record says style\.textBox was set to "dark", the cut has "light"$/)]);
+    expect(scoreDecision(c, rec, wrongCut).failed).toEqual([expect.stringMatching(/^the cut: typography\.background/)]);
+    // The record says the caption box was applied off while the cut has it on.
+    const wrongRec = { ...rec, properties: rec.properties.map((p) => (p.path === "captions.background" && p.applied ? { ...p, applied: { ...p.applied, to: false } } : p)) };
+    expect(scoreDecision(DECISION_CASES[1], wrongRec, edl).failed).toEqual(expect.arrayContaining([expect.stringMatching(/^the cut: captions\.background/)]));
   });
 
   it("fail on a record changed to break any one statement, and name that statement", async () => {

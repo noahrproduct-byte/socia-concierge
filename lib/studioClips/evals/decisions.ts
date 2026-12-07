@@ -8,9 +8,11 @@
 // scoring of a record. It never calls a model. The cases are in decisions.cases.ts; the runner that calls the model,
 // only when asked, under the shared spending guard and ledger (evalRun.ts), is scripts/evals/decision-cases.ts.
 //
-// The scorer reads only the record's structure: paths, ranks, libraries, losers and why they lost, executions, the
-// unsupported list and the inputs' status. It never reads a style value, so the cases hold when the record replaces
-// free-text values by a marker (the record's own rule, docs/editor/CREATIVE_DECISIONS.md section 17).
+// The statements read only the record's structure: paths, ranks, libraries, losers and why they lost, executions, the
+// unsupported list and the inputs' status. They never read a style value, so the cases hold when the record replaces
+// free-text values by a marker (the record's own rule, docs/editor/CREATIVE_DECISIONS.md section 17). Given the cut,
+// scoreDecision also checks the cut carries what the record says was applied (cutDisagrees), the one place a value is
+// read: the editor's own field value against the record's `applied.to`.
 //
 // Two ways a case's record is made, and why (`Mode`):
 //   - "structured": what the person's words ask (`reading`) is given to retrieval as this project's instruction
@@ -277,12 +279,32 @@ export function holdsOn(check: DecisionCheck, rec: CutDecision): boolean {
 export type DecisionScore = { result: "pass" | "fail"; failed: string[] };
 
 /** One record scored: every expected statement holds and no mustNot statement does. Pure. */
-export function scoreDecision(c: DecisionCase, rec: CutDecision): DecisionScore {
+export function scoreDecision(c: DecisionCase, rec: CutDecision, cut?: Edl): DecisionScore {
   const failed = [
     ...c.expected.filter((s) => !holdsOn(s.check, rec)).map((s) => `expected: ${s.says}`),
     ...c.mustNot.filter((s) => holdsOn(s.check, rec)).map((s) => `must not: ${s.says}`),
+    ...(cut ? cutDisagrees(cut, rec).map((d) => `the cut: ${d}`) : []),
   ];
   return { result: failed.length ? "fail" : "pass", failed };
+}
+
+/**
+ * Where the cut does not carry what its record says the editor applied: for each property the record marks
+ * `applied`, the cut's own field (`applied.field`, a path into the cut) must hold `applied.to`. The statements above
+ * read the record alone; this ties the record to the cut it describes, so a record that says the preference won while
+ * the cut carries something else fails. Fields the record cannot compare are left out and said so by name: one entry
+ * setting several fields ("emphasis, style.captions.highlight") and the key words (the record keeps their count, never
+ * the words). Pure.
+ */
+export function cutDisagrees(cut: Edl, rec: CutDecision): string[] {
+  const out: string[] = [];
+  for (const p of rec.properties) {
+    const a = p.applied;
+    if (p.execution !== "applied" || !a || a.field.includes(",") || a.field === "emphasis") continue;
+    const got = a.field.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), cut);
+    if (JSON.stringify(got ?? null) !== JSON.stringify(a.to ?? null)) out.push(`${p.path}: the record says ${a.field} was set to ${JSON.stringify(a.to)}, the cut has ${JSON.stringify(got ?? null)}`);
+  }
+  return out;
 }
 
 /** What is wrong with a case's shape, in words; [] when it is well formed. Pure. */

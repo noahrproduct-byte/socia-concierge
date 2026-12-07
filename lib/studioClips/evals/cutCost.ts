@@ -21,6 +21,13 @@
 // Not wired. Workstream D owns the save path (lib/studioClips/server.ts); what must call this is written in
 // docs/editing-knowledge/EVALUATIONS.md, "Cost and time on the record", the one description of it.
 //
+// The pricing rule: a call is priced only when every token figure its price is made from is present, the prompt's
+// input tokens and the answer's output tokens (the cache fields are absent on a call that used no cache, which the
+// provider reports as no cache tokens, so their absence counts as zero). A call without them is "not known", never $0
+// and never priced on the part that is there. A total (a cut's, a task's) is given only when every call it covers was
+// priced; otherwise the report gives the priced part labelled as the priced part ("for the N of M calls that could be
+// priced") and says how many calls could not be priced.
+//
 // The report (cutCostReport) prices each call with SOCIA's own table (lib/aiSpend.ts claudeMicros, the function every
 // AI call's cost is recorded with, so the report and the app's own spend figures agree). It is an estimate from a
 // copy of the provider's list prices: a model the table does not know is priced as the dearest, and is named.
@@ -44,7 +51,7 @@ export type CallRead = {
   tokensIn: number | null;
   tokensOut: number | null;
   ms: number | null;
-  /** Millionths of a dollar by SOCIA's table (claudeMicros); null when the response carried no usage. */
+  /** Millionths of a dollar by SOCIA's table (claudeMicros); null when the input or output tokens are not given (the pricing rule). */
   micros: number | null;
 };
 
@@ -67,7 +74,7 @@ export function readCall(c: UsageCall): CallRead {
     tokensIn,
     tokensOut: count(u?.output_tokens),
     ms: ms === null ? null : Math.round(ms),
-    micros: u ? claudeMicros(typeof r?.model === "string" ? r.model : null, u) : null,
+    micros: u && tokensIn !== null && count(u.output_tokens) !== null ? claudeMicros(typeof r?.model === "string" ? r.model : null, u) : null,
   };
 }
 
@@ -113,14 +120,20 @@ export type TaskRow = {
   tokensIn: number | null;
   tokensOut: number | null;
   ms: number | null;
-  /** Estimated dollars, all of this task's calls; null when a call carried no usage. */
+  /** Estimated dollars, all of this task's calls; null when any of them could not be priced (the pricing rule). */
   usd: number | null;
+  /** Calls read (one per recordAiUsage call), how many of them could be priced, and the dollars of those. */
+  read: number;
+  priced: number;
+  pricedUsd: number;
 };
 
 export type CutCostReport = {
   cuts: number;
   /** Cuts whose record holds each figure; a cut without it is counted here as not measured, never as zero. */
   measured: { modelCalls: number; tokensIn: number; tokensOut: number; ms: number; usd: number };
+  /** Every call kept with the cuts: how many were read, how many could be priced, and the dollars of the priced ones. */
+  pricing: { read: number; priced: number; pricedUsd: number };
   /** Per cut, over the cuts that have the figure. Dollars only from calls: a record holds no model, so no price. */
   perCut: { modelCalls: Spread; tokensIn: Spread; tokensOut: Spread; ms: Spread; usd: Spread };
   byTask: TaskRow[];
@@ -162,10 +175,12 @@ export function cutCostReport(cuts: CutCostInput[]): CutCostReport {
   }
   const byTask: TaskRow[] = [...tasks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([task, t]) => {
     const micros = sumAll(t.micros);
-    return { task, models: [...t.models].sort(), calls: t.calls, cuts: t.cuts.size, tokensIn: sumAll(t.tokensIn), tokensOut: sumAll(t.tokensOut), ms: sumAll(t.ms), usd: micros === null ? null : micros / 1_000_000 };
+    const known = t.micros.filter((m): m is number => m !== null);
+    return { task, models: [...t.models].sort(), calls: t.calls, cuts: t.cuts.size, tokensIn: sumAll(t.tokensIn), tokensOut: sumAll(t.tokensOut), ms: sumAll(t.ms), usd: micros === null ? null : micros / 1_000_000, read: t.micros.length, priced: known.length, pricedUsd: known.reduce((a, m) => a + m, 0) / 1_000_000 };
   });
   return {
     cuts: cuts.length,
+    pricing: { read: byTask.reduce((a, t) => a + t.read, 0), priced: byTask.reduce((a, t) => a + t.priced, 0), pricedUsd: byTask.reduce((a, t) => a + t.pricedUsd, 0) },
     measured: { modelCalls: of("modelCalls").length, tokensIn: of("tokensIn").length, tokensOut: of("tokensOut").length, ms: of("ms").length, usd: usdPerCut.length },
     perCut: { modelCalls: spread(of("modelCalls")), tokensIn: spread(of("tokensIn")), tokensOut: spread(of("tokensOut")), ms: spread(of("ms")), usd: spread(usdPerCut) },
     byTask,
@@ -180,6 +195,15 @@ const num = (n: number, digits = 0) => n.toLocaleString("en-US", { maximumFracti
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 const line = (name: string, s: Spread, f: (n: number) => string, of: number) => (s ? `${name}: ${f(s.mean)} a cut on average, median ${f(s.median)}, at most ${f(s.max)} (${s.n} of ${of} cuts measured)` : `${name}: not measured on any cut`);
 
+/**
+ * The priced part of a set of calls, said as the priced part and never as a total when a call could not be priced.
+ * Pure.
+ */
+export function pricedPart(p: { read: number; priced: number; pricedUsd: number }): string {
+  if (p.priced === p.read) return `Estimated: ${usd(p.pricedUsd)} for all ${p.read} call${p.read === 1 ? "" : "s"}.`;
+  return `Estimated cost not known: ${p.read - p.priced} of ${p.read} calls could not be priced (no input or output tokens given). ${p.priced ? `${usd(p.pricedUsd)} for the ${p.priced} of ${p.read} calls that could be priced; the rest is not in it.` : "No call could be priced."}`;
+}
+
 /** The report as lines a person reads. Every figure says how many cuts it rests on. Pure. */
 export function costReportText(r: CutCostReport): string {
   const out = [
@@ -191,7 +215,8 @@ export function costReportText(r: CutCostReport): string {
     line("Estimated cost", r.perCut.usd, usd, r.cuts),
     "",
     "By task (from the calls kept with the cuts):",
-    ...(r.byTask.length ? r.byTask.map((t) => `- ${t.task} (${t.models.join(", ") || "model not given"}): ${t.calls} call${t.calls === 1 ? "" : "s"} over ${t.cuts} cut${t.cuts === 1 ? "" : "s"}; tokens in ${t.tokensIn === null ? "not given" : num(t.tokensIn)}, out ${t.tokensOut === null ? "not given" : num(t.tokensOut)}; time ${t.ms === null ? "not given" : `${num(t.ms / 1000, 1)} s`}; estimated ${t.usd === null ? "not priced (no usage)" : `${usd(t.usd)}, ${usd(t.usd / t.cuts)} a cut`}`) : ["- no calls were kept with these cuts"]),
+    ...(r.byTask.length ? r.byTask.map((t) => `- ${t.task} (${t.models.join(", ") || "model not given"}): ${t.calls} call${t.calls === 1 ? "" : "s"} over ${t.cuts} cut${t.cuts === 1 ? "" : "s"}; tokens in ${t.tokensIn === null ? "not given" : num(t.tokensIn)}, out ${t.tokensOut === null ? "not given" : num(t.tokensOut)}; time ${t.ms === null ? "not given" : `${num(t.ms / 1000, 1)} s`}; estimated ${t.usd !== null ? `${usd(t.usd)}, ${usd(t.usd / t.cuts)} a cut` : t.priced ? `not known: ${usd(t.pricedUsd)} for the ${t.priced} of ${t.read} calls that could be priced` : "not known: no call could be priced"}`) : ["- no calls were kept with these cuts"]),
+    ...(r.pricing.read && r.pricing.priced < r.pricing.read ? ["", pricedPart(r.pricing)] : []),
     "",
     `Prices: ${r.priceSource}. An estimate, not a bill. ${r.priceWarning}`,
   ];

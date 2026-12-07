@@ -10,7 +10,7 @@ ordered list. Each step says what it needs, its command, the most it can cost by
 
 ## The most it can cost
 
-**At most $36.25 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
+**At most $44.38 in all, by estimate.** Every figure is an estimate from token ceilings and prices in SOCIA's own
 table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider's price page before step 2.
 
 | Part | Paid as | At most (estimate) | Basis |
@@ -18,16 +18,34 @@ table (`lib/aiSpend.ts`), not a measured cost and not a bill. Check the provider
 | Evaluation levels 1 to 6, the decision cases (steps 2 to 6) | API money, through the guarded runners | $14.25 | `EVALUATIONS.md`, "Cost: measured without a model": 78 calls, every one at its worst case, no retry |
 | Phase 3 on the two test brands' own videos (step 7) | API money, through the study's own limits | $5.60 | 40 videos (a study samples at most 20 a brand): a look at most $0.10 a video, a transcript at most $0.02, a reading at most $0.02 (`PERSONAL-DNA.md`) |
 | A competitor video's look (step 8, only if workstream C is merged) | API money, through the look's own limit | $1.00 | 10 Reels at most $0.10 each |
-| Cuts made on the live site (steps 9 to 11) | SOCIA credits on the test accounts; API money behind them | $15.40 | 11 cuts at about $1.40 each at worst (below) |
+| The cut's own model call, 11 live cuts (steps 9 to 11) | SOCIA credits on the test accounts; API money behind them | $15.40 | `studio_edl`, $1.40 a cut at worst (below) |
+| Graphics and SOCIA's fuller version, 11 live cuts | as above | $3.63 | `studio_visuals` $0.25 and `brief_enhance` $0.08 a cut at worst (below) |
+| Watching the new footage of the two brands (step 9) | as above | $4.33 | 12 clips of `studio_clip` at $0.27, 2 clip sets of `studio_batch` at $0.44, at most one hour of transcription at $0.21 (below) |
+| One voiceover (step 9) | as above | $0.17 | `voiceover_script` $0.05 and at most 1,500 characters of speech at $0.08 a 1,000 (below) |
 
 Steps 1, 12 and 13 cost nothing.
 
-A cut made on the live site, at worst, by estimate: the brief cut's model call sends up to 24 frames (about 1,600
-tokens each), its text (counted at 2 characters a token) and may write 16,000 answer tokens, about $0.26 on
-`claude-sonnet-5-5`; an answer cut off at its limit is asked for once more with up to 32,000 (`lib/anthropic.ts`),
-about $0.68 for the two; a cut far too short is asked for once more (`edlWithFloor`), so about $1.40 for one cut. Most
-cuts make one call and cost far less. The screen shows each cut's price in credits before the button is pressed;
-write it down before each press (the plans below ask for it). If the cut is pointed at an Opus model, double it.
+Every paid call a live cut can make, at worst, by estimate. The answer limits are `lib/ai/tasks.ts`'s; prices are
+`lib/aiSpend.ts`'s ($2 and $10 per million tokens in and out on `claude-sonnet-5-5`, the fast model; $4 and $20 on
+`claude-opus-5-5`, the main one); an answer cut off at its limit is asked for once more with 2.5 times the room, at
+most 32,000 tokens (`lib/anthropic.ts`), and its prompt is paid again. The prompt sizes are assumptions, said for each.
+
+| Task | Where | Model | At worst | How |
+| --- | --- | --- | --- | --- |
+| `studio_edl` (brief cut) | every cut | fast | $1.40 a cut | prompt up to 24 frames at about 1,600 tokens and its text at 2 characters a token, about 50,000 tokens; 16,000 answer tokens, then 32,000 on the retry: about $0.68; a cut far too short is asked for once more (`edlWithFloor`), so twice that |
+| `studio_visuals` | a cut with animated graphics (`app/api/studio/builds/[id]/visuals`) | fast | $0.25 a cut | prompt up to 10,000 tokens (assumed); 6,000 answer tokens, then 15,000 on the retry |
+| `brief_enhance` | SOCIA's fuller version of the brief | fast | $0.08 a cut | prompt up to 5,000 tokens (assumed); 1,500 answer tokens, then 3,750 |
+| `studio_clip` | watching each new clip, once | fast | $0.27 a clip | prompt up to 40,000 tokens of frames and text (assumed); 3,000 answer tokens, then 7,500 |
+| `studio_batch` | grouping a clip set, once | main | $0.44 a set | prompt up to 20,000 tokens (assumed); 4,000 answer tokens, then 10,000 |
+| transcription | each new clip with sound, once | AssemblyAI | $0.21 an hour | at most an hour of new footage in all |
+| `voiceover_script` and the voice | the one voiceover | fast; ElevenLabs | $0.17 | prompt up to 4,000 tokens, 900 answer tokens then 2,250: $0.05; at most 1,500 characters at $0.08 a 1,000: $0.12 |
+| `studio_instruct` | the editor's chat, one call a message | fast | $0.08 a message | prompt up to 5,000 tokens; 1,500 answer tokens, then 3,750. No step below sends one; a message sent is extra, at this |
+
+Not made by any step below, so not in the total: `reference_breakdown` (a reference video), the rater, a second study.
+Every figure doubles if its task is pointed at the main model. Most cuts make one call and cost far less. The screen
+shows each cut's price in credits before the button is pressed; write it down before each press (the plans below
+ask for it). The new footage is an assumption from the two-brand plan (about four clips for Keybits, five or six for
+Salvo's Pizza); more clips cost $0.27 each.
 
 ## The ceiling to give the runner
 
@@ -53,6 +71,7 @@ rest.
 | Test preferences for each brand (`editing-knowledge-test-preferences.sql`, placeholders filled by Noah) | 9 | `PRODUCTION-ROLLOUT.md`, "Later, optional: test preferences" |
 | Footage for each brand, authorised by Noah, already uploaded and watched where possible | 9 to 11 | `docs/plans/phase-2-end-to-end-test.md` |
 | Workstream D's decision step merged | 5, 12 | `EVALUATIONS.md`, "Decision cases" |
+| SOCIA credits on the two test accounts, about 146 by estimate: 11 AI-made videos at 3 credits, 2 footage analyses at 51, one voiceover at 11 (`lib/credits/config.ts` `ACTION_USD`, prices not yet confirmed there). Nothing in this runbook tops them up: the accounts must hold them before steps 9 to 11 | 9 to 11 | `docs/plans/phase-2-end-to-end-test.md`, "Before anything is run", item 6 |
 
 The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
 
@@ -129,7 +148,8 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
 
 - Needs: the SQL pack, `EDITING_KNOWLEDGE=1`, both accounts listed, test preferences, footage.
 - How: `docs/plans/phase-2-end-to-end-test.md`, every step for Keybits and Salvo's Pizza and the checks across them.
-  About 6 cuts: at most $8.40 by the estimate above, shown on screen in credits before each press.
+  About 6 cuts at $1.73 each, the new footage watched once ($4.33) and one voiceover ($0.17): at most $14.88 by the
+  estimate above, shown on screen in credits before each press.
 - Passed: every row of that plan's tables "pass", each under the kind of evidence that produced it (deterministic,
   live model, rendered). Differences in styling are not called personalised editing intelligence.
 - Written: tracker Phase 2 "Personal preferences change a cut" and "Two-brand end-to-end with a rendered video";
@@ -137,8 +157,8 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
 
 ### 10. Rendered comparison, and the preview against the export
 
-- How: `docs/plans/editor-439-end-to-end-test.md`, parts 2, 3 and 4 (2 cuts, at most $2.80; part 3 renders on this
-  computer at no cost). For each cut of step 9 with a confirmed preference, compare the export with the preview at
+- How: `docs/plans/editor-439-end-to-end-test.md`, parts 2, 3 and 4 (2 cuts on clips already watched, at most $3.46; part
+  3 renders on this computer at no cost). For each cut of step 9 with a confirmed preference, compare the export with the preview at
   the same frame times as well: the first second, a caption, the ending.
 - Passed: the same text, font, edge, box and position in the file as in the preview at each time; any difference
   written with its frame time.
@@ -147,7 +167,7 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
 
 ### 11. Three instructions on the live site
 
-- How: `docs/plans/editor-439-end-to-end-test.md`, part 5b (3 cuts, at most $4.20).
+- How: `docs/plans/editor-439-end-to-end-test.md`, part 5b (3 cuts on clips already watched, at most $5.19).
 - Passed: the table of part 5b; "Lots of graphics but no animations" is a known gap, recorded, not failed.
 - Written: tracker Phase 1 "Natural-language creative instructions", live model.
 
@@ -159,8 +179,12 @@ The test businesses are Keybits and Salvo's Pizza, on separate SOCIA accounts.
   order by created_at;` saved as JSON; and, for dollars by task, the `props` of the two accounts' `ai_usage`
   product events over the same time.
 - Command: `npx tsx scripts/evals/cut-cost.ts --cuts <cuts.json> --usage <usage.json>`.
-- Passed: every cut of steps 9 to 11 has a record with its calls, tokens and time; the report's dollars a cut are
-  at or under the $1.40 estimate. A slow or dear cut is written down with its task, not explained away.
+- Passed: every cut of steps 9 to 11 has a record with its calls, tokens and time; every call could be priced (the
+  report says how many could not; a part is never read as the whole); and, task by task, the dollars a cut are at or
+  under that task's line above: `studio_edl` at most $1.40 a cut, `studio_visuals` $0.25, `brief_enhance` $0.08,
+  `studio_clip` $0.27 a clip, `studio_batch` $0.44 a set. The window of the `ai_usage` export holds steps 9 to 11
+  only, so a study's calls (step 7) are not in it. A slow or dear cut is written down with its task, not explained
+  away.
 - Written: tracker Phase 8 row 8c (live), with the figures a cut.
 
 ### 13. After the steps

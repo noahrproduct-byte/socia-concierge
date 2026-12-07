@@ -89,7 +89,7 @@ async function main(): Promise<number> {
     const e = rec.get(`decision:${c.id}`) ?? null;
     if (e?.status !== "answered" || !e.data) return { id: c.id, level: c.level, status: e?.status ?? "not sent", usd: e?.usd ?? 0, record: null, score: null, request: e?.request ?? null, response: e?.response ?? null, error: e?.error ?? null };
     const made = cutAndRecord(r, e.data as RawEdl, decisionCostFrom([{ feature: "clip_edl", res: e.response, meta: { task: "studio_edl" } }]));
-    return { id: c.id, level: c.level, status: e.status, usd: e.usd, record: made.decision, score: scoreDecision(c, made.decision), request: e.request, response: e.response, error: null };
+    return { id: c.id, level: c.level, status: e.status, usd: e.usd, record: made.decision, score: scoreDecision(c, made.decision, made.edl), request: e.request, response: e.response, error: null };
   });
   for (const x of rows) console.log(`${x.id}: ${x.score ? (x.score.result === "pass" ? "pass" : `FAIL: ${x.score.failed.join("; ")}`) : x.status}`);
   const scored = rows.filter((x) => x.score);

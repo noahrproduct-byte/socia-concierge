@@ -18,7 +18,7 @@ async function main(): Promise<number> {
   const cutsPath = value("--cuts");
   if (!cutsPath) { console.error("Give the cuts: --cuts <cuts.json> (see the header of this file). Nothing was read."); return 2; }
   const { readDecision } = await import("../../lib/creativeDecision/record");
-  const { costReportText, cutCostReport } = await import("../../lib/studioClips/evals/cutCost");
+  const { costReportText, cutCostReport, pricedPart } = await import("../../lib/studioClips/evals/cutCost");
   type UsageCall = import("../../lib/studioClips/evals/cutCost").UsageCall;
 
   const raw = JSON.parse(readFileSync(resolve(cutsPath), "utf8")) as { id?: string; decision?: unknown; edl?: { decision?: unknown } }[];
@@ -35,11 +35,13 @@ async function main(): Promise<number> {
       meta: { ...(typeof p.task === "string" ? { task: p.task as never } : {}), ...(typeof p.duration_ms === "number" ? { ms: p.duration_ms } : {}) },
     }));
     const pooled = cutCostReport([{ id: "every call in the window", decision: null, calls }]);
-    const usd = pooled.byTask.reduce((a, t) => a + (t.usd ?? 0), 0);
-    const unpriced = pooled.byTask.filter((t) => t.usd === null).map((t) => t.task);
+    const p = pooled.pricing;
     console.log(`\nEvery AI call of these accounts in the window (${calls.length} events), by task:`);
-    for (const t of pooled.byTask) console.log(`- ${t.task} (${t.models.join(", ") || "model not given"}): ${t.calls} calls, ${t.usd === null ? "not priced" : `$${t.usd.toFixed(4)}`}`);
-    console.log(`Estimated: $${usd.toFixed(4)} in all${cuts.length ? `, $${(usd / cuts.length).toFixed(4)} a cut over ${cuts.length} cuts` : ""}. Calls of other work in the window (a study, a caption) are in it too: read the tasks.${unpriced.length ? ` Not priced (no usage): ${unpriced.join(", ")}.` : ""}`);
+    for (const t of pooled.byTask) console.log(`- ${t.task} (${t.models.join(", ") || "model not given"}): ${t.calls} calls, ${t.usd !== null ? `$${t.usd.toFixed(4)}` : `not known (${t.priced} of ${t.read} priced, $${t.pricedUsd.toFixed(4)} for those)`}`);
+    console.log(pricedPart(p));
+    // A figure a cut only when every call was priced: a part divided by the cuts would read as the whole.
+    if (p.priced === p.read && cuts.length) console.log(`Estimated $${(p.pricedUsd / cuts.length).toFixed(4)} a cut over ${cuts.length} cuts, every task. Calls of other work in the window (a study, a caption) are in it too: read the tasks.`);
+    else if (cuts.length) console.log("No figure a cut: not every call could be priced.");
   }
   return 0;
 }

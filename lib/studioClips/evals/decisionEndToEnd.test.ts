@@ -1,10 +1,13 @@
 // One cut, end to end, with no key and no network (roadmap 8b). Fixtures for all three libraries (TEST Brand A's
 // confirmed preferences, the seed technique clean-default-text, a competitor Reel the person chose), footage whose
 // owner says to camera what reads like an order, SOCIA's own guidance, and the person's instruction for this video.
-// Then the real path: retrieval (retrieveEditingContext) and its conflict ladder (conflicts.ts), the knowledge block
-// (contextBlock), the cut's model request (opportunityEdl) answered by a stand-in, the cut made from the answer
+// Then the real functions: retrieval (retrieveEditingContext) and its conflict ladder (conflicts.ts), the knowledge
+// block (contextBlock), the cut's model request (opportunityEdl) answered by a stand-in, the cut made from the answer
 // (shaped, the default theme, personalizeEdl, asNewCut), and its record (decisionRecordFrom), with the cost filled
-// from what recordAiUsage was given (cutCost.ts). Asserted on the cut and on the record: the instruction beats the
+// from what recordAiUsage was given (cutCost.ts). Stand-ins: the Anthropic client, recordAiUsage, in-memory loaders,
+// the instruction given already structured, and cutAndRecord, a copy of buildFromBrief's step order (no fillCut, no
+// knowledgeForCut, no save), not a call to it: a change to that order in server.ts is not noticed here
+// (docs/editing-knowledge/EVALUATIONS.md, "The end-to-end test, with no key"). Asserted on the cut and on the record: the instruction beats the
 // preference, the preference beats the technique, the technique beats the competitor's Reel, and every loser is named.
 //
 // Today no step reads the person's words into a style value, so the instruction is given to retrieval already
