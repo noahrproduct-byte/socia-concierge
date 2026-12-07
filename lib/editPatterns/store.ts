@@ -20,9 +20,13 @@ const toPattern = (r: any): EditPattern => ({
 
 const isMissingTable = (e: unknown) => /relation .* does not exist|PGRST205|Could not find the table/i.test((e as Error)?.message ?? String(e));
 
+const isMissingColumn = (e: unknown) => /column .* does not exist|PGRST204|Could not find the .* column/i.test((e as Error)?.message ?? String(e));
+
 /**
  * Replaces a brand's scan patterns with this scan's. Best effort: before the
- * table exists, nothing is saved and the scan carries on.
+ * table exists, nothing is saved and the scan carries on. Where a pattern comes
+ * from (contradictions, reference_ids: supabase/editing-knowledge.sql) is
+ * written with it; before those columns exist the pattern is saved without them.
  */
 export async function saveScanPatterns(svc: Supa, scope: string, patterns: EditPattern[]): Promise<boolean> {
   try {
@@ -34,7 +38,13 @@ export async function saveScanPatterns(svc: Supa, scope: string, patterns: EditP
       characteristics: p.characteristics, applies_to: p.appliesTo, evidence: p.evidence, observed: p.observed, confidence: p.confidence, limitations: p.limitations,
       verified_at: p.verifiedAt, updated_at: new Date().toISOString(),
     }));
-    const { error } = await svc.from("edit_patterns").insert(rows);
+    const sourced = rows.map((r, i) => ({ ...r, contradictions: patterns[i].contradictions ?? [], reference_ids: patterns[i].referenceIds ?? [] }));
+    const { error } = await svc.from("edit_patterns").insert(sourced);
+    if (error && isMissingColumn(error)) {
+      const { error: again } = await svc.from("edit_patterns").insert(rows);
+      if (again) throw again;
+      return true;
+    }
     if (error) throw error;
     return true;
   } catch (e) {

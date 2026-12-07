@@ -65,4 +65,12 @@ export type EditPattern = {
   limitations: string[];
   /** When the evidence was last checked, ISO. */
   verifiedAt: string;
+  /**
+   * Where a scan pattern comes from (Phase 5, item 5c; docs/editing-knowledge/README.md, "Competitive library").
+   * The brand's reference video ids of the Reels it was counted from, agreeing ones first; and the Reels of its
+   * kind that went against it (did worse than their account's usual), each with its multiple. How many agree is
+   * observed.reels. Absent on a study pattern and on a row saved before this was kept.
+   */
+  referenceIds?: string[];
+  contradictions?: PatternEvidence[];
 };

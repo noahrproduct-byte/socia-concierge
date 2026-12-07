@@ -6,6 +6,7 @@
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
+import { saveScanReferences } from "../editingKnowledge/references/save";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
 import { workspacesByIds, scopeToWorkspace } from "../workspaces";
@@ -262,8 +263,14 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       playbook.scanned.reels = state.counts.reelsRead;
       await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
       await storeInsights(ctx, ["niche_scan"], playbookInsights(playbook), now).catch(() => null);
-      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step.
-      await saveScanPatterns(createServiceClient() ?? ctx.client, nicheScopeId(ctx), scanPatterns(watched, state.niche, now));
+      // The studied Reels as the brand's reference videos (Library 3; docs/editing-knowledge/README.md, "Competitive
+      // library"). Best effort: a reference that can't be saved never fails the scan or changes what it returns.
+      const svc = createServiceClient() ?? ctx.client;
+      const refs = watched.length
+        ? await saveScanReferences({ client: svc, ownerId: ctx.ownerId, workspace: ctx.workspace ? { id: ctx.workspace.id } : null }, watched, state.niche, now).catch(() => null)
+        : null;
+      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step, each naming its references.
+      await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids));
       state.counts.patterns = patternCount(playbook);
       state.phase = "done";
       return state;

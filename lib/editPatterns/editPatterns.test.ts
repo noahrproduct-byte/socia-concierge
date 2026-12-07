@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { studyPatterns } from "./seed";
 import { scanPatterns } from "./fromScan";
 import { relevantPatterns } from "./select";
+import { saveScanPatterns } from "./store";
 import type { WatchedReel } from "@/lib/nicheScan/playbook";
 
 const reel = (id: string, handle: string, over: Partial<WatchedReel> = {}): WatchedReel => ({
@@ -46,7 +47,7 @@ describe("the editing pattern library", () => {
 
   it("never makes a pattern from Reels that did worse than usual, or that it couldn't measure, says so", () => {
     expect(scanPatterns([reel("a", "x", { weak: true, proven: false, multiplier: 0.3 }), reel("b", "y", { weak: true, proven: false, multiplier: 0.2 })], "food")).toEqual([]);
-    const unmeasured = scanPatterns([reel("a", "x", { editing: null }), reel("b", "y", { editing: null })], "food");
+    const unmeasured = scanPatterns([reel("a", "x", { editing: null }), reel("b", "y", { editing: null }), reel("c", "z", { editing: null })], "food");
     expect(unmeasured[0].characteristics.cutsPer10s).toBeNull();
     expect(unmeasured[0].limitations[0]).toMatch(/videos could be read, so its rhythm isn't measured/);
     expect(unmeasured[0].confidence).toBe("low");
@@ -61,8 +62,47 @@ describe("the editing pattern library", () => {
   });
 
   it("puts the brand's own measured niche pattern ahead of a study pattern for the same request", () => {
-    const scan = scanPatterns([reel("a", "x"), reel("b", "y")], "Pizza restaurant");
+    const scan = scanPatterns([reel("a", "x"), reel("b", "y"), reel("c", "z")], "Pizza restaurant");
     const top = relevantPatterns([...studyPatterns(), ...scan], { niche: "Pizza restaurant", category: "process" }, 2);
     expect(top[0].source).toBe("scan");
+  });
+
+  it("a pattern from fewer than three Reels is not a pattern (5c)", () => {
+    expect(scanPatterns([reel("a", "x"), reel("b", "y")], "food")).toEqual([]);
+  });
+
+  it("names the references it was counted from, and the Reels that went against it (5c)", () => {
+    const watched = [
+      reel("a", "one"), reel("b", "two"), reel("c", "three"),
+      reel("d", "slow", { weak: true, proven: false, multiplier: 0.5 }), reel("e", "slower", { weak: true, proven: false, multiplier: 0.3, editing: null }),
+      reel("f", "other", { weak: true, proven: false, multiplier: 0.2, format: "pov" }),
+    ];
+    const ids = new Map(["a", "b", "d", "e"].map((x) => [`https://www.instagram.com/reel/${x}/`, `ref-${x}`]));
+    const [p] = scanPatterns(watched, "food", new Date("2026-12-07T00:00:00Z"), ids);
+    // Agreeing first, then against; Reel c was not saved as a reference, so it has no id but is still counted.
+    expect(p.referenceIds).toEqual(["ref-a", "ref-b", "ref-d", "ref-e"]);
+    expect(p.observed.reels).toBe(3);
+    expect(p.contradictions?.map((c) => [c.account, c.multiplier])).toEqual([["@slower", 0.3], ["@slow", 0.5]]);
+    // Without saved references a pattern still says what went against it.
+    expect(scanPatterns(watched, "food")[0].referenceIds).toEqual([]);
+  });
+
+  it("saves where a pattern comes from, and saves the pattern without it before those columns exist (5c)", async () => {
+    const inserted: Record<string, unknown>[][] = [];
+    const fake = (missing: boolean) => ({
+      from: () => ({
+        delete: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+        insert: async (rows: Record<string, unknown>[]) => {
+          inserted.push(rows);
+          return { error: missing && "reference_ids" in rows[0] ? { message: 'column "reference_ids" of relation "edit_patterns" does not exist' } : null };
+        },
+      }),
+    });
+    const ps = scanPatterns([reel("a", "x"), reel("b", "y"), reel("c", "z")], "food", new Date(), new Map([["https://www.instagram.com/reel/a/", "ref-a"]]));
+    expect(await saveScanPatterns(fake(false), "scope", ps)).toBe(true);
+    expect(inserted[0][0]).toMatchObject({ reference_ids: ["ref-a"], contradictions: [] });
+    inserted.length = 0;
+    expect(await saveScanPatterns(fake(true), "scope", ps)).toBe(true);
+    expect(inserted.map((rows) => "reference_ids" in rows[0])).toEqual([true, false]);
   });
 });

@@ -751,6 +751,70 @@ at least `MIN_SAMPLE` (5). Above the usual from 1.3 times, below it under 0.7 (t
 performance line ends with "How a video performed does not show that any editing choice in it caused the
 result."
 
+## Competitive library: where references and patterns come from
+
+Phase 5, items 5a to 5d (2026-12-07). This section is the one explanation; the code comments point here.
+
+**Sources.** Only data SOCIA already holds. Nothing new is fetched, collected or asked of a model.
+`lib/editingKnowledge/references/map.ts` maps each source (pure); `references/save.ts` is the one writer, through
+`store.ts` `saveReference`.
+
+| Source | `source` | What it gives | `availability` |
+|---|---|---|---|
+| Niche scan, a studied Reel (`WatchedReel`) | `competitor` | Published numbers; pace measured by ffmpeg (when the file was read); hook kind, ask and on-screen words a model read (only when frames inside the video were read) | metadata; thumbnail when a model saw the cover; footage when the pace was measured or frames were read |
+| Trend watch (`reel_watches`, `Watch`) | `discover` | A model's words about a few frames: opening, editing, format, on-screen words, people | footage only (no numbers, no cover) |
+| "Make a video like this" (`ReelSource`) | `user_selected` | Views; nothing seen (the editor reads it in the person's browser) | metadata only, status `pending` |
+
+**Wired.** Only the niche scan: `lib/nicheScan/run.ts`, in its write step, saves the studied Reels as the brand's
+references just before it saves its patterns. Best effort: at most 30 s, four at a time; a save that fails is
+counted and skipped, and the scan's result is the same with or without them. The trend watch and "make a video like
+this" mappers are built and tested but have no caller yet (their writers live in `lib/trendWatchServer.ts` and the
+editor, outside this workstream).
+
+**What a reference holds (5b).**
+- Measured, `basis: "measured"`: `pacing.durationSec`, `avgShotSec` (mean over the measured window, at most 30 s),
+  `cutsPerMin`, `openingShotSec` (the first cut), `shotLengthCv`, and one `shot` observation per measured shot.
+- A model's reading of frames, `basis: "described"` in the observations and said in `limitations`:
+  `hooks.kinds: ["text"]` when the hook's words are the words read on screen; `cta.kind` when the ask's words were
+  read on screen (send to = share, tag and comment for = comment, follow, visit, save); `shots.opening` for a trend
+  watch. A hook or ask from the caption alone is not the video's and is not kept.
+- `limitations`: how the pace was measured, what a model read and from what, the result against the account's
+  usual as a multiple when there is one, no sound, no format.
+
+**What a reference never holds.** Anything heard (SOCIA gets no audio of other accounts' videos). A visual value
+without footage: a cover-only or caption-only read keeps numbers only, and the database refuses otherwise
+(`reference_videos_metadata_only_check`). A content `format`: a Reel format is not one of the schema's formats,
+and a reference with a format lends its values to cuts in that format (retrieval rule 3), so these references reach
+a cut only as data (when the knowledge switch is on for the account). A performance class or baseline: these
+sources keep the multiple but not the account's sample size, so `performance` stays `unknown`.
+
+**Brand and isolation.** A reference belongs to the brand whose scan produced it (owner and workspace of the scan's
+job). The job writes with the service role, which the database's workspace guard lets through, so the writer first
+checks that the workspace is the owner's and saves nothing otherwise. A brand with no workspace gets none. The same
+public Reel met by two brands is two rows, one each; a re-scan returns the existing row and writes nothing.
+Isolation is held by `supabase/tests/editingKnowledgeReferences.test.ts`.
+
+**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. A scan pattern needs at least 3
+studied Reels (`PATTERN_MIN_REFERENCES`) from at least 2 accounts; fewer is not a pattern. Each carries:
+- `reference_ids`: the brand's reference ids of the Reels it was counted from, the agreeing ones first, then those
+  that went against it (a Reel whose reference could not be saved is counted but has no id);
+- how many agree: `observed.reels`, with `evidence` (top 6) and `observed.medianMultiplier`;
+- `contradictions`: every Reel of the same format that did worse than its account's usual, each with its multiple.
+Relative performance is the multiple on each piece of evidence and contradiction (views or likes against the
+account's own median; `null` without one). `patternStore.ts` reads `reference_ids` onto the pattern for the
+decision step and puts it in no text. Retrieval's pattern line is unchanged except that a pattern with
+contradictions gains its count (" N videos went against it."), as Phase 2 already wrote it. Before
+`editing-knowledge.sql` has added the columns, patterns are saved without them.
+
+**A competitor video's look (5d).** `references/look.ts`. The typography and composition of a public Reel are read
+from the shared per-video store (`lib/videoObservations`) under its public key `ig:<short code>`: looked at once,
+by whichever brand meets it first, and read by every brand after; the row holds what was seen and nothing about any
+brand. A paid look goes only through the study's guarded path (`lookWithStills`), with the guards fixed in this file:
+`EDITING_DNA_LOOK=1` on the server, today's automatic-job AI ceiling (`lib/jobBudget.ts`), and at most 10 cents a
+video. A caller can only tighten them. One look asks for every look kind still open (typography, composition,
+techniques, colour) in one call, as a study's look does; 5d reads typography and composition. **Real looks are
+paid and deferred:** no job calls it, no server has the setting on, and it has been run only with stand-ins.
+
 ## Conflicts
 
 `lib/editingKnowledge/conflicts.ts`. Every source that carries a style value is a candidate with a rank

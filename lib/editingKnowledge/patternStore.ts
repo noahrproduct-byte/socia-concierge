@@ -5,8 +5,10 @@
 // a scan carries on. Retrieval needs more, so it has its own reader here and
 // that one is left exactly as it is:
 //   - the columns Phase 2 added (id, workspace_id, contradictions,
-//     explanation, explanation_basis), so the explanations and counts reach
-//     the package;
+//     explanation, explanation_basis, reference_ids), so the explanations and
+//     counts reach the package. reference_ids (Phase 5, 5c: the brand's
+//     reference videos a scan pattern was counted from) is carried on the
+//     pattern for the decision step to read and is not put into any text;
 //   - only this brand's rows: a scope (owner, or owner:workspace) can hold a
 //     row stored for another of the owner's brands, so a row with a
 //     workspace_id other than this brand's is dropped here (never named);
@@ -25,9 +27,9 @@ import type { PatternRecord } from "./types";
 type Supa = any;
 
 /** `evidenceLeftOut`: for a study pattern, how many study Reels of its niches are not listed as its evidence (only the top 5 by likes are, lib/editPatterns/seed.ts). */
-export type BrandPattern = EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis">> & { evidenceLeftOut?: number };
+export type BrandPattern = EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis" | "referenceIds">> & { evidenceLeftOut?: number };
 
-const COLS = "id, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations, verified_at, contradictions, explanation, explanation_basis";
+const COLS = "id, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations, verified_at, contradictions, explanation, explanation_basis, reference_ids";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toPattern = (r: any): BrandPattern => ({
@@ -39,6 +41,7 @@ const toPattern = (r: any): BrandPattern => ({
   contradictions: (Array.isArray(r.contradictions) ? r.contradictions : []) as PatternEvidence[],
   explanation: r.explanation ?? null,
   explanationBasis: r.explanation_basis ?? "hypothesis",
+  referenceIds: Array.isArray(r.reference_ids) ? (r.reference_ids as unknown[]).map(String) : [],
 });
 
 /**
