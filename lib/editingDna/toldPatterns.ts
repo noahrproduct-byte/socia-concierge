@@ -275,9 +275,12 @@ const said = (f: (v: Heard) => number | null) => (v: Heard) => (v.said ? f(v) : 
 const nonNegative = (n: number | null) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null);
 const secs = (n: number) => (n === 1 ? "1 second" : `${n} seconds`);
 
+/** A share (0 to 1) as a whole percentage: "25%". */
+const pct = (share: number): string => `${Math.round(share * 100)}%`;
+
 export const TOLD_PARTS: readonly Part[] = [
   // Counted from the transcript.
-  { of: "heard", key: "share", label: "the share of the video with words said", kind: "number", scale: { near: TOLD_RULE.near.share, min: 0, max: 1 }, value: said((v) => nonNegative(v.facts.share)), rangeWords: (r) => `between ${r.min} and ${r.max} of its length` },
+  { of: "heard", key: "share", label: "the share of the video with words said", kind: "number", scale: { near: TOLD_RULE.near.share, min: 0, max: 1 }, value: said((v) => nonNegative(v.facts.share)), rangeWords: (r) => `between ${pct(r.min)} and ${pct(r.max)} of its length` },
   { of: "heard", key: "wordsPerMin", label: "the pace of speech", kind: "number", value: said((v) => nonNegative(v.facts.wordsPerMin)), rangeWords: (r) => `between ${r.min} and ${r.max} words a minute` },
   { of: "heard", key: "startsSec", label: "the time of the first word", kind: "number", scale: { near: TOLD_RULE.near.startsSec, min: 0, max: 3600 }, value: said((v) => nonNegative(v.facts.firstWordSec)), rangeWords: (r) => `between ${r.min} and ${r.max} seconds from the start` },
   { of: "heard", key: "pausesPerMin", label: "the number of pauses", kind: "number", scale: { near: TOLD_RULE.near.pausesPerMin, min: 0, max: 600 }, value: said((v) => nonNegative(v.facts.pausesPerMin)), rangeWords: (r) => `between ${r.min} and ${r.max} a minute` },

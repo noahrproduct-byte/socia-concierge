@@ -294,7 +294,7 @@ const TOLD_PART_NAMES: Record<string, string> = {
   how: "how it reaches the viewer", kind: "what a call to action said asks for", when: "when it comes",
 };
 const TOLD_UNITS: Record<string, (lo: string, hi: string) => string> = {
-  share: (lo, hi) => `between ${lo} and ${hi} of its length`, wordsPerMin: (lo, hi) => `between ${lo} and ${hi} words a minute`,
+  share: (lo, hi) => `between ${Math.round(Number(lo) * 100)}% and ${Math.round(Number(hi) * 100)}% of its length`, wordsPerMin: (lo, hi) => `between ${lo} and ${hi} words a minute`,
   startsSec: (lo, hi) => `between ${lo} and ${hi} seconds from the start`, pausesPerMin: (lo, hi) => `between ${lo} and ${hi} a minute`,
 };
 const toldValue = (k: string, v: unknown): string => {

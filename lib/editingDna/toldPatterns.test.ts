@@ -294,7 +294,8 @@ describe("honesty of every sentence", () => {
     expect(all.length).toBeGreaterThan(30);
     for (const s of all) {
       expect(s, s).not.toMatch(/measur/i);
-      expect(s, s).not.toMatch(/accura|precis|\d+ ?%|per ?cent/i);
+      // The one percentage allowed is a share of the video's own length ("between 19% and 48% of its length"): never an accuracy.
+      expect(s.replace(/between \d+% and \d+% of its length/g, ""), s).not.toMatch(/accura|precis|\d+ ?%|per ?cent/i);
       expect(s, s).not.toMatch(/no speech|without speech/i);
       expect(s, s).not.toMatch(/—|–/);
       expect(s, s).not.toMatch(/editor will|will be used|SOCIA will/i);

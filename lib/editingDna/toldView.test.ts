@@ -222,7 +222,8 @@ describe("the words", () => {
     for (const s of sentences) {
       expect([s, whole(s)]).toEqual([s, true]);
       expect(s).not.toMatch(/—|–| - /);
-      expect(s).not.toMatch(/measured|accuracy|accurate|\d+ ?%/i);
+      // The one percentage allowed is a share of the video's own length: never an accuracy.
+      expect(s.replace(/between \d+% and \d+% of its length/g, "")).not.toMatch(/measured|accuracy|accurate|\d+ ?%/i);
       expect(s).not.toMatch(/no speech/i);
     }
     // The notes about the measured patterns (the length, pace, picture and loudness) say "measured" of those, truly: form only.
