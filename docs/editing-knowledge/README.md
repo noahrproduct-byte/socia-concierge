@@ -167,11 +167,16 @@ not need it. Tests: `supabase/tests/editingKnowledgeDelete.test.ts`.
 
 ## Library 2 seed
 
-`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's first 25 techniques, each citing where it
+`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 34 techniques, each citing where it
 comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
 2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
 food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
-Product Reveal example. Nothing in it is new knowledge.
+Product Reveal example. Nothing in it is new knowledge. The 9 added on 2026-12-07 describe the
+house style's genres and the editing styles that belong to one kind of video
+(`lib/studioClips/houseStyle.ts`, `profiles.ts`), each scoped to its format; those files still
+decide the cut. A further 19, the rules the editor applies to every cut, are written and checked in
+`seed/heldBack.ts` but are not in the seed (the file says why: added, they would change what a cut's
+model reads).
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
 `seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
@@ -183,6 +188,54 @@ version reaches a deprecated technique, its content is updated but its status st
 (the SQL keeps the stored status when it is `deprecated`). Raising an entry's seed version never
 reactivates it; an admin does that through the store. Every overwrite is a new version with the old
 one in the history.
+
+## Professional library: what it covers
+
+Every technique category in `TECHNIQUE_CATEGORIES`, from `techniqueCoverage()`
+(`lib/editingKnowledge/seed/coverage.ts`). Each technique's measurable evaluation lines are checked on a
+finished cut by `checkTechnique` (`lib/editingKnowledge/techniqueChecks.ts`); the others say why a cut
+cannot settle them.
+
+<!-- technique-coverage:start -->
+<!-- Generated from lib/editingKnowledge/seed/coverage.ts. Do not edit by hand: UPDATE_COVERAGE_DOC=1 npx vitest run lib/editingKnowledge/seed/coverage.test.ts -->
+
+30 categories: 17 covered by 34 seed entries, 4 with sourced entries held back from the seed, 9 with no source yet. 19 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`): Applies to every cut: unscoped it would be listed in every cut's knowledge block, scoped to every format it would lend values to every format-named request. Waits for structured reading (workstream D) or the owner's decision.
+
+"No source yet" means no entry has been written from a source in the repository or a recorded decision of the owner's, so there is none and none is invented. It does not mean the editor does nothing there: the sources read so far are the house style, the editing styles, the pacing rules, the cut check and the speech edit; other code (the colour look, motion, music) has not been read for techniques.
+
+| Category | Coverage | Seed entries | Held back |
+| --- | --- | --- | --- |
+| fundamentals | covered (1 entry) | `captions-vs-onscreen-text` |  |
+| media_management | no source yet |  |  |
+| timeline | covered (1 entry) | `change-one-element` |  |
+| cutting | covered (2 entries) | `demo-steps-held`, `sentence-whole-picture-over-voice` | `calm-premium-long-shots`, `cut-on-action`, `energetic-quick-cuts`, `opener-on-the-action`, `short-form-average-cut` |
+| shot_selection | covered (2 entries) | `one-action-shown-whole`, `shot-needs-a-reason` |  |
+| composition | covered (1 entry) | `text-clear-of-captions` |  |
+| typography | covered (3 entries) | `clean-default-text`, `per-line-text-box`, `two-text-moments-at-most` | `short-text-lines`, `text-time-to-read` |
+| captions | covered (3 entries) | `caption-pages-mid-frame`, `caption-style-independent`, `selective-word-emphasis` |  |
+| audio_editing | sourced, held back (1 entry, not in the seed) |  | `speech-pauses-tightened` |
+| music | no source yet |  |  |
+| beat_sync | sourced, held back (1 entry, not in the seed) |  | `cuts-on-the-beat` |
+| sound_design | no source yet |  |  |
+| transitions | covered (1 entry) | `hard-cuts-by-default` | `dissolve-only-without-speech` |
+| animation | no source yet |  |  |
+| cinematography | no source yet |  |  |
+| color_grading | no source yet |  |  |
+| visual_hooks | covered (2 entries) | `hero-shot-first`, `matched-before-after` |  |
+| spoken_hooks | covered (1 entry) | `strongest-line-first` |  |
+| text_hooks | covered (3 entries) | `no-automatic-opening-headline`, `pov-premise-line`, `question-hook` |  |
+| audio_hooks | covered (1 entry) | `sound-of-the-action` |  |
+| storytelling | covered (3 entries) | `process-bookends`, `product-reveal`, `two-act-story` | `end-on-the-payoff`, `ending-room-to-land` |
+| retention | covered (1 entry) | `burst-then-hold` | `fewer-segments-hold-longer`, `no-shot-drags`, `one-hero-hold` |
+| attention | sourced, held back (1 entry, not in the seed) |  | `hook-inside-three-seconds` |
+| emotion | no source yet |  |  |
+| formats | covered (6 entries) | `food-reel-text-led`, `food-reel-two-second-beat`, `one-take-skit`, `product-a-or-b`, `screen-demo-zoom-fade`, `talking-head-one-take` | `sports-montage-build` |
+| social_editing | no source yet |  |  |
+| platform | no source yet |  |  |
+| conversion | covered (1 entry) | `ending-follows-brand` | `ask-in-post-caption` |
+| reference_analysis | covered (2 entries) | `niche-repeated-opening-lines`, `structured-font-matching` |  |
+| quality_control | sourced, held back (1 entry, not in the seed) |  | `clean-cut-no-glitches` |
+<!-- technique-coverage:end -->
 
 ## Capability map
 
