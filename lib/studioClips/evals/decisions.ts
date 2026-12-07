@@ -246,6 +246,8 @@ export function cutAndRecord(r: DecisionRequest, raw: RawEdl, cost?: DecisionCos
     brief: r.parts, pkg: r.pkg, personalized, style: { id: r.pick.id, ...(r.pick.basis ? { basis: r.pick.basis } : {}) },
     genre: out.genre ?? null, footageClips: r.clips.length, ...(cost ? { cost } : {}),
   });
+  // decisionRecordFrom gives null for a record it cannot make (a cut is then saved without one); an evaluation needs one.
+  if (!decision) throw new Error("The decision record could not be made for this case.");
   return { edl: out, personalized, decision };
 }
 

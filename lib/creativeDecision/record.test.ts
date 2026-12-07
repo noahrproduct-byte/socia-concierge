@@ -21,6 +21,9 @@ import {
   APPLIED_RANKS, decidedByRejection, decisionRecordFrom, FIXED_SOURCES, keptSource, lostBecause, RANK_WORDS, readDecision, scrubValue,
   SKIP_SENTENCES, skipExecution, SOURCE_NOT_KEPT, UNCHANGED,
 } from "./record";
+
+/** decisionRecordFrom, which is null only for a record that cannot be made (tested in recordSafety.test.ts). */
+const made = (a: Parameters<typeof decisionRecordFrom>[0]) => decisionRecordFrom(a)!;
 import { cutDecisionSchema, DECISION_INPUTS, jsonChars, RANKS, RECORD_MAX_CHARS, type CutDecision } from "./types";
 
 const { CAPTION_EDGE_STEP, KEY_WORDS_STATED, LENGTH_HELD_ELSEWHERE, REJECTION_SETS_NOTHING, keyWordsRule, personalizeEdl } = P;
@@ -53,7 +56,7 @@ async function pkgFor(ws: string, prefs = ws === WS_A ? brandAPrefs() : brandBPr
 async function recordFor(ws: string) {
   const pkg = await pkgFor(ws);
   const p = personalizeEdl(cut(), pkg, { words: { "clip-a": words }, keyWords: keyWordsRule(BRIEF) });
-  const rec = decisionRecordFrom({ brief: BRIEF, pkg, personalized: p, style: { id: "talking", basis: "footage" }, genre: "talking_head_reel", footageClips: 1 });
+  const rec = made({ brief: BRIEF, pkg, personalized: p, style: { id: "talking", basis: "footage" }, genre: "talking_head_reel", footageClips: 1 });
   return { pkg, p, rec };
 }
 
@@ -105,13 +108,13 @@ describe("the decision record's schema", () => {
   });
 
   it("says nothing of an input it did not read: not read is not zero, and why where it is known", () => {
-    const rec = decisionRecordFrom({});
+    const rec = made({});
     for (const k of DECISION_INPUTS) expect(rec.inputs[k].count, k).toBeNull();
     expect(rec).toMatchObject({ madeBy: "separate_readers", classification: null, direction: null, properties: [], unsupported: [], cost: {} });
     expect(readDecision(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
-    const late = decisionRecordFrom({ brief: BRIEF, knowledgeNotRead: "timed_out" });
+    const late = made({ brief: BRIEF, knowledgeNotRead: "timed_out" });
     expect(late.inputs.personal_dna).toEqual({ status: "not_read", count: null, unit: null, notRead: "timed_out" });
-    expect(decisionRecordFrom({ knowledgeNotRead: "off" }).inputs.competitive.notRead).toBe("off");
+    expect(made({ knowledgeNotRead: "off" }).inputs.competitive.notRead).toBe("off");
   });
 });
 
@@ -181,7 +184,7 @@ describe("what a record never holds", () => {
       );
       const decisions = [...r.decisions, ...rejected.decisions];
       expect(JSON.stringify(decisions), leaf).toContain(mark);
-      const rec = decisionRecordFrom({ pkg: { decisions, constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
+      const rec = made({ pkg: { decisions, constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
       expect(rec.properties.length, leaf).toBeGreaterThan(0);
       expect(JSON.stringify(rec), leaf).not.toContain("ZQLEAF");
       expect(readDecision(JSON.parse(JSON.stringify(rec))), leaf).toEqual(rec);
@@ -200,7 +203,7 @@ describe("what a record never holds", () => {
     const pkg = await pkgFor(WS_A, [mine, grade, no], { refs: [comp] }, [comp.id]);
     const given = JSON.stringify(pkg.decisions);
     for (const m of ["ZQREAL1", "ZQREAL2", "ZQREAL3", "ZQREAL4", "ZQREAL5", "ZQSRC1"]) expect(given, m).toContain(m);
-    const rec = decisionRecordFrom({ brief: BRIEF, pkg, personalized: personalizeEdl(cut(), pkg, { keyWords: "stated" }) });
+    const rec = made({ brief: BRIEF, pkg, personalized: personalizeEdl(cut(), pkg, { keyWords: "stated" }) });
     const stored = JSON.stringify(rec);
     expect(stored).not.toMatch(/ZQREAL|ZQSRC|Rosa|@handle|croissant/);
     const opening = rec.properties.find((x) => x.path === "storytelling.opening")!;
@@ -232,7 +235,7 @@ describe("a cut made today maps into the record", () => {
     const extra = pref(WS_A, { ...stated, category: "captions", name: "TEST older caption slot", value: { captions: { placement: { slot: "bottom" } } } }, { updatedAt: "2020-01-01T00:00:00.000Z" });
     const pkg = await pkgFor(WS_A, [...brandAPrefs(), extra]);
     const p = personalizeEdl(cut(), pkg, { words: { "clip-a": words } });
-    const rec = decisionRecordFrom({ brief: BRIEF, pkg, personalized: p });
+    const rec = made({ brief: BRIEF, pkg, personalized: p });
     expect(pkg.decisions.length).toBeGreaterThan(3);
     expect(pkg.decisions.some((d) => d.losers.length)).toBe(true);
     for (const d of pkg.decisions) {
@@ -285,10 +288,10 @@ describe("a cut made today maps into the record", () => {
       const p = personalizeEdl(cut(style), pkg, { keyWords: "stated" });
       expect(p.changes.some((c) => c.path === "typography.outline")).toBe(false);
       expect(p.skipped.some((s) => s.path === "typography.outline")).toBe(false);
-      const rec = decisionRecordFrom({ pkg, personalized: p });
+      const rec = made({ pkg, personalized: p });
       expect(rec.properties.find((x) => x.path === "typography.outline")!.execution).toBe("not_recorded");
       // Applied without a change only where personalizeEdl reports the cut already had it, and only at its ranks.
-      const said = decisionRecordFrom({ pkg, personalized: p, unchanged: ["typography.outline"] }).properties.find((x) => x.path === "typography.outline")!;
+      const said = made({ pkg, personalized: p, unchanged: ["typography.outline"] }).properties.find((x) => x.path === "typography.outline")!;
       expect([said.execution, said.notes]).toEqual(["applied", [UNCHANGED]]);
     }
     expect([...APPLIED_RANKS]).toEqual([...P.APPLIED_RANKS]);
@@ -301,8 +304,8 @@ describe("a cut made today maps into the record", () => {
     const tight = contextBlock(pkg, { maxChars: 400, keyWords: "stated" });
     expect(roomy.omitted).toEqual([]);
     expect(tight.omitted.length).toBeGreaterThan(0);
-    const wide = decisionRecordFrom({ ...look, block: roomy });
-    const small = decisionRecordFrom({ ...look, block: tight });
+    const wide = made({ ...look, block: roomy });
+    const small = made({ ...look, block: tight });
     const rhythm = (r: CutDecision) => r.properties.find((x) => x.path === "pacing.rhythm")!.execution;
     expect(rhythm(wide)).toBe("guidance");
     expect(rhythm(small)).toBe("omitted");
@@ -313,12 +316,12 @@ describe("a cut made today maps into the record", () => {
     }
     // With personalizeEdl run, guidance from a skip is omitted the same way.
     const p = personalizeEdl(cut(), pkg, { keyWords: "stated" });
-    expect(decisionRecordFrom({ pkg, personalized: p, block: tight }).properties.find((x) => x.path === "pacing.rhythm")!.execution).toBe("omitted");
+    expect(made({ pkg, personalized: p, block: tight }).properties.find((x) => x.path === "pacing.rhythm")!.execution).toBe("omitted");
   });
 
   it("the saved caption edge, a step with no path on the ladder, is an execution entry", () => {
     const prov: Provenance = { library: "brand", entryId: "x", source: "brand video style", evidence: "confirmed_preference", confidence: "confirmed" };
-    const rec = decisionRecordFrom({ personalized: { changes: [{ path: CAPTION_EDGE_STEP, field: "style.captions.textBox", from: null, to: "outline", capability: "text_background_video_wide", rank: "confirmed_preference", provenance: prov, what: "caption edge Outline" }], skipped: [] }, pkg: { decisions: [], constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
+    const rec = made({ personalized: { changes: [{ path: CAPTION_EDGE_STEP, field: "style.captions.textBox", from: null, to: "outline", capability: "text_background_video_wide", rank: "confirmed_preference", provenance: prov, what: "caption edge Outline" }], skipped: [] }, pkg: { decisions: [], constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
     expect(rec.properties).toEqual([expect.objectContaining({ path: CAPTION_EDGE_STEP, kind: "execution", execution: "applied", value: "outline", losers: [] })]);
   });
 
@@ -334,17 +337,17 @@ describe("a cut made today maps into the record", () => {
   });
 
   it("a cut with editing knowledge off: the brief's parts are counted, the libraries were not read", () => {
-    const rec = decisionRecordFrom({ brief: { prompt: BRIEF.prompt, guide: BRIEF.guide }, style: { id: "process", basis: "default" } });
+    const rec = made({ brief: { prompt: BRIEF.prompt, guide: BRIEF.guide }, style: { id: "process", basis: "default" } });
     expect(rec.inputs.instruction).toEqual({ status: "present", count: 1, unit: "parts" });
     expect(rec.inputs.guidance).toEqual({ status: "present", count: 1, unit: "parts" });
     for (const k of ["personal_dna", "professional", "competitive", "capabilities"] as const) expect(rec.inputs[k].status).toBe("not_read");
     expect(rec.inputs.footage.status).toBe("unknown");
-    expect(decisionRecordFrom({ brief: null }).inputs.instruction).toEqual({ status: "absent", count: 0, unit: "parts" });
+    expect(made({ brief: null }).inputs.instruction).toEqual({ status: "absent", count: 0, unit: "parts" });
   });
 
   it("a look the person chose: the package's decisions are guidance, with the reason", async () => {
     const pkg = await pkgFor(WS_A);
-    const rec = decisionRecordFrom({ brief: BRIEF, pkg, personalized: null, lookKept: true });
+    const rec = made({ brief: BRIEF, pkg, personalized: null, lookKept: true });
     const font = rec.properties.find((x) => x.path === "typography.font")!;
     expect(font.execution).toBe("guidance");
     expect(font.notes[0]).toMatch(/chose this cut's look/);
@@ -372,7 +375,7 @@ describe("bounds", () => {
       path: `pacing.p${i}`, winner: { rank: "professional_principle" as const, provenance: prov(i), value: { a: Array.from({ length: 40 }, (_, j) => j) } },
       losers: Array.from({ length: 60 }, (_, j) => ({ rank: "hypothesis" as const, provenance: prov(j), value: { b: Array.from({ length: 40 }, (_, k) => k) } })), rule: "r", why: "w",
     }));
-    const rec = decisionRecordFrom({ pkg: { decisions, constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
+    const rec = made({ pkg: { decisions, constraints: [], parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
     expect(jsonChars(rec, RECORD_MAX_CHARS)).toBeLessThanOrEqual(RECORD_MAX_CHARS);
     expect(rec.truncated).toBe(true);
     expect(readDecision(JSON.parse(JSON.stringify(rec)))).toEqual(rec);
@@ -399,7 +402,7 @@ describe("why a loser lost, from the ladder itself", () => {
     const pos = r.decisions.find((d) => d.path === "typography.position")!;
     expect(pos.winner.rank).toBe("capability_or_security");
     expect(lostBecause(pos)).toEqual(["editor_cannot"]);
-    const rec = decisionRecordFrom({ pkg: { decisions: r.decisions, constraints: r.constraints, parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
+    const rec = made({ pkg: { decisions: r.decisions, constraints: r.constraints, parts: {}, budget: { omitted: [] } } as unknown as EditingContextPackage });
     expect(rec.unsupported).toEqual([{ path: "typography.position", capability: "text_free_position", reason: "editor_cannot", by: [{ rank: "confirmed_preference", provenance: { ...prov("pos"), source: SOURCE_NOT_KEPT } }] }]);
     expect(rec.properties.find((x) => x.path === "typography.position")!.execution).toBe("unsupported");
   });
@@ -495,11 +498,11 @@ describe("every skip sentence personalize.ts can write is sorted on purpose", ()
     const pkg = await pkgFor(WS_A, [length]);
     const p = personalizeEdl(cut(), pkg, { keyWords: "stated" });
     expect(p.skipped.find((s) => s.path === "pacing.durationSec")!.reason).toBe(LENGTH_HELD_ELSEWHERE);
-    const at = (a: Parameters<typeof decisionRecordFrom>[0]) => decisionRecordFrom({ pkg, personalized: p, ...a }).properties.find((x) => x.path === "pacing.durationSec")!.execution;
+    const at = (a: Parameters<typeof decisionRecordFrom>[0]) => made({ pkg, personalized: p, ...a }).properties.find((x) => x.path === "pacing.durationSec")!.execution;
     expect([at({ brief: null }), at({ brief: BRIEF }), at({}), at({ brief: BRIEF, madeFrom: "suggested" })]).toEqual(["elsewhere", "guidance", "not_recorded", "elsewhere"]);
   });
 });
 
 // The type itself, for the workstreams that import it: a record is assignable from its schema's output.
-const _typed: CutDecision = decisionRecordFrom({});
+const _typed: CutDecision = made({});
 void _typed;
