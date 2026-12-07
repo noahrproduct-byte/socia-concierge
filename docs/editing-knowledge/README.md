@@ -794,8 +794,11 @@ checks that the workspace is the owner's and saves nothing otherwise. A brand wi
 public Reel met by two brands is two rows, one each; a re-scan returns the existing row and writes nothing.
 Isolation is held by `supabase/tests/editingKnowledgeReferences.test.ts`.
 
-**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. A scan pattern needs at least 3
-studied Reels (`PATTERN_MIN_REFERENCES`) from at least 2 accounts; fewer is not a pattern. Each carries:
+**Patterns say where they come from (5c).** `lib/editPatterns/fromScan.ts`. Which patterns a scan makes is
+unchanged (the playbook's rule: 2 Reels from 2 accounts), because `edit_patterns` are read by live features with no
+switch. The competitive library is stricter: `patternStore.ts` `loadBrandPatterns` (retrieval, behind the knowledge
+switch) leaves out a scan pattern counted from fewer than 3 Reels (`LEND_MIN_REFERENCES`, by `observed.reels`; each
+Reel is a reference where it could be saved), as too thin to give a cut. Every pattern carries:
 - `reference_ids`: the brand's reference ids of the Reels it was counted from, the agreeing ones first, then those
   that went against it (a Reel whose reference could not be saved is counted but has no id);
 - how many agree: `observed.reels`, with `evidence` (top 6) and `observed.medianMultiplier`;

@@ -1,21 +1,18 @@
 // Editing patterns from a niche scan (lib/nicheScan): the Reels SOCIA studied
 // in this niche, grouped by format, keeping only the ones that did better than
-// their own account's usual, and only a format that repeats in at least
-// PATTERN_MIN_REFERENCES Reels across at least two accounts (the playbook's
-// account rule, PATTERN_MIN_ACCOUNTS). Its numbers come from the
+// their own account's usual, and only a format that repeats across at least two
+// accounts (the playbook's rule, PATTERN_MIN_*). Its numbers come from the
 // Reels whose video SOCIA could read and measure (lib/nicheScan/editing.ts);
 // the hooks, on-screen lines and asks are the real words the scan read. A
 // format the scan only saw doing worse than usual is not a pattern. Each
 // pattern says where it comes from (Phase 5, item 5c): the brand's reference
 // ids of the Reels it was counted from, and the Reels of its format that did
 // worse than their usual (its contradictions, with their multiples). Pure.
-import { CTA_LABEL, FORMAT_LABEL, PATTERN_MIN_ACCOUNTS, type ReelFormat, type WatchedReel } from "@/lib/nicheScan/playbook";
+import { CTA_LABEL, FORMAT_LABEL, PATTERN_MIN_ACCOUNTS, PATTERN_MIN_REELS, type ReelFormat, type WatchedReel } from "@/lib/nicheScan/playbook";
 import type { Confidence, EditPattern, PatternEvidence } from "./types";
 
 /** Did better than the account's usual: the scan's own "took off", or at least this many times its median. */
 const ABOVE_USUAL = 1.3;
-/** A pattern is counted from at least this many Reels (each one a reference video); fewer is not a pattern. */
-export const PATTERN_MIN_REFERENCES = 3;
 const SCAN_LIMITS = [
   "Measured from the first 30 s of each video through Instagram's official data; dissolves and whips count as cuts, and a fast camera move can read as one.",
   "Only Reels SOCIA could reach: tracked competitors and the niche accounts it found.",
@@ -65,7 +62,7 @@ export function scanPatterns(watched: WatchedReel[], niche: string | null, now: 
   const out: EditPattern[] = [];
   for (const [format, reels] of byFormat) {
     const accounts = new Set(reels.map(accountKey)).size;
-    if (reels.length < PATTERN_MIN_REFERENCES || accounts < PATTERN_MIN_ACCOUNTS) continue;
+    if (reels.length < PATTERN_MIN_REELS || accounts < PATTERN_MIN_ACCOUNTS) continue;
     const measured = reels.filter((r) => r.editing);
     const ed = measured.map((r) => r.editing!);
     const lengths = ed.map((e) => e.durationSec).filter((d): d is number => d != null);

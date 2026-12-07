@@ -3,7 +3,7 @@ import { studyPatterns } from "./seed";
 import { scanPatterns } from "./fromScan";
 import { relevantPatterns } from "./select";
 import { saveScanPatterns } from "./store";
-import type { WatchedReel } from "@/lib/nicheScan/playbook";
+import { PATTERN_MIN_ACCOUNTS, PATTERN_MIN_REELS, REEL_FORMATS, type WatchedReel } from "@/lib/nicheScan/playbook";
 
 const reel = (id: string, handle: string, over: Partial<WatchedReel> = {}): WatchedReel => ({
   id, url: `https://www.instagram.com/reel/${id}/`, platform: "instagram", account: handle, handle, thumb: null, caption: null, publishedAt: null,
@@ -47,7 +47,7 @@ describe("the editing pattern library", () => {
 
   it("never makes a pattern from Reels that did worse than usual, or that it couldn't measure, says so", () => {
     expect(scanPatterns([reel("a", "x", { weak: true, proven: false, multiplier: 0.3 }), reel("b", "y", { weak: true, proven: false, multiplier: 0.2 })], "food")).toEqual([]);
-    const unmeasured = scanPatterns([reel("a", "x", { editing: null }), reel("b", "y", { editing: null }), reel("c", "z", { editing: null })], "food");
+    const unmeasured = scanPatterns([reel("a", "x", { editing: null }), reel("b", "y", { editing: null })], "food");
     expect(unmeasured[0].characteristics.cutsPer10s).toBeNull();
     expect(unmeasured[0].limitations[0]).toMatch(/videos could be read, so its rhythm isn't measured/);
     expect(unmeasured[0].confidence).toBe("low");
@@ -62,13 +62,9 @@ describe("the editing pattern library", () => {
   });
 
   it("puts the brand's own measured niche pattern ahead of a study pattern for the same request", () => {
-    const scan = scanPatterns([reel("a", "x"), reel("b", "y"), reel("c", "z")], "Pizza restaurant");
+    const scan = scanPatterns([reel("a", "x"), reel("b", "y")], "Pizza restaurant");
     const top = relevantPatterns([...studyPatterns(), ...scan], { niche: "Pizza restaurant", category: "process" }, 2);
     expect(top[0].source).toBe("scan");
-  });
-
-  it("a pattern from fewer than three Reels is not a pattern (5c)", () => {
-    expect(scanPatterns([reel("a", "x"), reel("b", "y")], "food")).toEqual([]);
   });
 
   it("names the references it was counted from, and the Reels that went against it (5c)", () => {
@@ -104,5 +100,33 @@ describe("the editing pattern library", () => {
     inserted.length = 0;
     expect(await saveScanPatterns(fake(true), "scope", ps)).toBe(true);
     expect(inserted.map((rows) => "reference_ids" in rows[0])).toEqual([true, false]);
+  });
+
+  it("the scan's patterns are main's for any input: main's rule picks the same set, and the new fields change nothing else", () => {
+    // A seeded generator, so the 300 scans are the same on every run.
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
+    const strip = (ps: ReturnType<typeof scanPatterns>) => ps.map(({ referenceIds: _r, contradictions: _c, ...p }) => p);
+    for (let n = 0; n < 300; n++) {
+      const watched = Array.from({ length: 1 + Math.floor(rand() * 14) }, (_, i) => {
+        const weak = rand() < 0.25;
+        return reel(`s${n}r${i}`, pick(["a", "b", "c", "d"]), {
+          format: pick(REEL_FORMATS), weak, proven: !weak && rand() < 0.6, multiplier: rand() < 0.2 ? null : Math.round(rand() * 40) / 10,
+          editing: rand() < 0.3 ? null : { durationSec: 10, measuredSec: 10, cuts: [2, 5], cutsPer10s: 2, medianShotSec: 3, firstCutSec: rand() < 0.2 ? null : 2 },
+        });
+      });
+      const now = new Date("2026-12-07T00:00:00Z");
+      const ids = new Map(watched.filter(() => rand() < 0.5).map((r) => [r.url, `ref-${r.id}`]));
+      const got = scanPatterns(watched, "food", now, ids);
+      // main's rule: formats other than "other" whose better-than-usual Reels number PATTERN_MIN_REELS from PATTERN_MIN_ACCOUNTS accounts.
+      const good = watched.filter((r) => !r.weak && (r.proven || (r.multiplier ?? 0) >= 1.3) && r.format !== "other");
+      const expected = REEL_FORMATS.filter((f) => {
+        const rs = good.filter((r) => r.format === f);
+        return rs.length >= PATTERN_MIN_REELS && new Set(rs.map((r) => r.handle)).size >= PATTERN_MIN_ACCOUNTS;
+      }).map((f) => `scan:${f}`).sort();
+      expect(got.map((p) => p.key).sort()).toEqual(expected);
+      expect(strip(got)).toEqual(strip(scanPatterns(watched, "food", now)));
+    }
   });
 });

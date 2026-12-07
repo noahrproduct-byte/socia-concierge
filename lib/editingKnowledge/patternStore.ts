@@ -17,6 +17,11 @@
 //     patterns, in the one order, on the record (inventory D16);
 //   - errors are thrown, never swallowed, so retrieval can say the library
 //     could not be read (retrieve.ts load()).
+//   - a scan pattern counted from fewer than LEND_MIN_REFERENCES Reels (each
+//     one a reference video) is left out: too thin for the competitive
+//     library to give a cut (Phase 5, 5c; docs/editing-knowledge/README.md,
+//     "Competitive library"). The niche scan keeps it, and lib/editPatterns/
+//     store.ts loadPatterns still serves it to its own callers.
 // The study patterns ship with the code and are always added.
 
 import { studyEvidenceLeftOut, studyPatterns } from "@/lib/editPatterns/seed";
@@ -28,6 +33,9 @@ type Supa = any;
 
 /** `evidenceLeftOut`: for a study pattern, how many study Reels of its niches are not listed as its evidence (only the top 5 by likes are, lib/editPatterns/seed.ts). */
 export type BrandPattern = EditPattern & Partial<Pick<PatternRecord, "id" | "workspaceId" | "contradictions" | "explanation" | "explanationBasis" | "referenceIds">> & { evidenceLeftOut?: number };
+
+/** The fewest Reels a scan pattern must be counted from before retrieval gives it to a cut. */
+export const LEND_MIN_REFERENCES = 3;
 
 const COLS = "id, workspace_id, key, source, niche, category, platform, technique, summary, characteristics, applies_to, evidence, observed, confidence, limitations, verified_at, contradictions, explanation, explanation_basis, reference_ids";
 
@@ -46,8 +54,9 @@ const toPattern = (r: any): BrandPattern => ({
 
 /**
  * One brand's patterns: its scan patterns in the scope (rows stored for no
- * brand, or for this brand; never another brand's), newest first, all of them,
- * then the study patterns. Throws when the table cannot be read.
+ * brand, or for this brand; never another brand's) counted from at least
+ * LEND_MIN_REFERENCES Reels, newest first, all of them, then the study
+ * patterns. Throws when the table cannot be read.
  */
 export async function loadBrandPatterns(svc: Supa, scope: string | null, brandId: string | null): Promise<BrandPattern[]> {
   let scanned: BrandPattern[] = [];
@@ -55,7 +64,8 @@ export async function loadBrandPatterns(svc: Supa, scope: string | null, brandId
     const { data, error } = await svc.from("edit_patterns").select(COLS).eq("scope", scope).order("verified_at", { ascending: false });
     if (error) throw new Error(error.message ?? String(error));
     scanned = ((data ?? []) as unknown[]).map(toPattern)
-      .filter((p) => !p.workspaceId || (brandId !== null && p.workspaceId === brandId));
+      .filter((p) => !p.workspaceId || (brandId !== null && p.workspaceId === brandId))
+      .filter((p) => (p.observed?.reels ?? 0) >= LEND_MIN_REFERENCES);
   }
   const left = studyEvidenceLeftOut();
   return [...scanned, ...studyPatterns().map((p): BrandPattern => ({ ...p, evidenceLeftOut: left[p.key] ?? 0 }))];

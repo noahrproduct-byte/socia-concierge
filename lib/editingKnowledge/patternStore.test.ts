@@ -11,7 +11,7 @@ const THEIRS = "bbbbbbbb-1111-4000-8000-000000000002";
 const row = (i: number, workspaceId: string | null) => ({
   id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, workspace_id: workspaceId, key: `test-${i}`, source: "scan", niche: "restaurant",
   category: "pacing", platform: "instagram", technique: "TEST", summary: "TEST", characteristics: {}, applies_to: ["any"], evidence: [],
-  observed: { reels: 1, accounts: 1, measured: 0, medianMultiplier: null }, confidence: "low", limitations: [], verified_at: "2026-11-29T00:00:00.000Z",
+  observed: { reels: 3, accounts: 2, measured: 0, medianMultiplier: null }, confidence: "low", limitations: [], verified_at: "2026-11-29T00:00:00.000Z",
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +25,13 @@ describe("loadBrandPatterns", () => {
     const scanned = got.slice(0, got.length - studyPatterns().length);
     expect(scanned).toHaveLength(45);
     expect(scanned.every((p) => p.workspaceId !== THEIRS)).toBe(true);
+  });
+
+  it("leaves out a scan pattern counted from fewer than three Reels: too thin to give a cut", async () => {
+    const thin = { ...row(1, MINE), observed: { reels: 2, accounts: 2, measured: 2, medianMultiplier: 2 } };
+    const got = await loadBrandPatterns(fakeSvc([thin, row(2, MINE)]), "owner", MINE);
+    expect(got.filter((p) => p.source === "scan").map((p) => p.key)).toEqual(["test-2"]);
+    expect(got.filter((p) => p.source === "study")).toHaveLength(studyPatterns().length);
   });
 
   it("throws when the table cannot be read", async () => {
