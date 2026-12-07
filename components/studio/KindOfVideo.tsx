@@ -12,7 +12,7 @@ export type KindChoice = { name: string; key: string };
 
 export const KIND_LABEL = "Kind of video";
 export const KIND_NOT_SAYING = "Not saying";
-export const KIND_HINT = "Your editing style has preferences for these kinds of video. Choose one and this video also reads that kind's. Not saying: your brand's preferences only. SOCIA never guesses the kind.";
+export const KIND_HINT = "Your editing style has preferences for these kinds of video. Choose one and SOCIA also reads that kind's preferences when it makes this video. With Not saying, it reads your brand's preferences only. SOCIA never guesses the kind.";
 
 /** The kinds as the style route sent them, kept only where well formed; anything else is no kinds. */
 export function kindChoices(raw: unknown): KindChoice[] {
@@ -23,7 +23,9 @@ export function kindChoices(raw: unknown): KindChoice[] {
 export default function KindOfVideo({ kinds, value, disabled, onChange }: { kinds: readonly KindChoice[]; value: string; disabled?: boolean; onChange: (key: string) => void }) {
   if (!kinds.length) return null;
   return (
-    <Field label={KIND_LABEL} hint={KIND_HINT}>
+    // The label is set in the panel's own small label style (as "Change style" above it), inside the system's field so
+    // it stays tied to the select.
+    <Field label={<span className="cbr-ref-label">{KIND_LABEL}</span>} hint={KIND_HINT}>
       <Select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">{KIND_NOT_SAYING}</option>
         {kinds.map((k) => <option key={k.key} value={k.key}>{k.name}</option>)}

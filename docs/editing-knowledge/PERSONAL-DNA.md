@@ -1224,9 +1224,8 @@ preference that is not a rejection, which no cut reads either. Where a kind row 
 The person says it; nothing else is read for it: never the brief's words, a title, a reference or a plan post.
 
 - **The chooser.** "Kind of video" in Make a video your way (`components/studio/KindOfVideo.tsx`, in
-  `BriefPanel.tsx` under Editing style), a select whose first choice, and the default, is "Not saying", with "Your
-  editing style has preferences for these kinds of video. Choose one and this video also reads that kind's. Not
-  saying: your brand's preferences only. SOCIA never guesses the kind." It is drawn only where `GET
+  `BriefPanel.tsx` under Editing style), a select whose first choice, and the default, is "Not saying", with a
+  helper line under it (`KIND_HINT`). It is drawn only where `GET
   /api/studio/style` sends `kinds` (name and key); otherwise the panel's markup is exactly what it was
   (`BriefPanel.markup.test.ts`, against the base commit's own panel).
 - **Who sees it, and which kinds** (`lib/editingDna/cutKinds.ts`). Only where the setting is on, the brand's

@@ -17,7 +17,7 @@ describe("Kind of video", () => {
     const html = draw([{ name: "TEST Recipes", key: "test recipes" }, { name: "TEST <Vlogs> & \"more\"", key: "test <vlogs> & \"more\"" }]);
     const id = /<select id="([^"]+)"/.exec(html)?.[1];
     expect(id).toBeTruthy();
-    expect(html).toContain(`<label class="s-label" for="${id}">${KIND_LABEL}</label>`);
+    expect(html).toContain(`<label class="s-label" for="${id}"><span class="cbr-ref-label">${KIND_LABEL}</span></label>`);
     expect(html).toMatch(new RegExp(`<select id="${id}" aria-describedby="${id}-hint" class="s-select">`));
     expect(html).toContain(`<div id="${id}-hint" class="s-hint">${KIND_HINT.replace(/'/g, "&#x27;")}</div>`);
     const options = Array.from(html.matchAll(/<option value="([^"]*)"( selected="")?>([^<]*)<\/option>/g)).map((m) => [m[1], Boolean(m[2]), m[3]]);
@@ -26,8 +26,8 @@ describe("Kind of video", () => {
     expect(draw([{ name: "TEST Recipes", key: "test recipes" }], "test recipes")).toContain('<option value="test recipes" selected="">TEST Recipes</option>');
   });
 
-  it("the words are the plan's, in sentence case, with no dash", () => {
-    expect([KIND_LABEL, KIND_NOT_SAYING, KIND_HINT]).toEqual(["Kind of video", "Not saying", "Your editing style has preferences for these kinds of video. Choose one and this video also reads that kind's. Not saying: your brand's preferences only. SOCIA never guesses the kind."]);
+  it("the words, in sentence case, with no dash", () => {
+    expect([KIND_LABEL, KIND_NOT_SAYING, KIND_HINT]).toEqual(["Kind of video", "Not saying", "Your editing style has preferences for these kinds of video. Choose one and SOCIA also reads that kind's preferences when it makes this video. With Not saying, it reads your brand's preferences only. SOCIA never guesses the kind."]);
     for (const s of [KIND_LABEL, KIND_NOT_SAYING, KIND_HINT]) expect(s).not.toMatch(/[—–]/);
   });
 
