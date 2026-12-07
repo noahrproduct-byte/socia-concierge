@@ -17,6 +17,7 @@ import { MIN_SAMPLE } from "@/lib/postResults";
 import type { EditPattern, PatternEvidence } from "@/lib/editPatterns/types";
 import { FORMATS, PLATFORMS, STYLE_CATEGORIES, styleSpec, type ContentFormat, type Platform, type StyleCategory, type StyleSpec } from "./style";
 import { confidence, evidence, evidenceKind, type Confidence, type Evidence, type EvidenceKind } from "./evidence";
+import { KIND_PREFIX, kindOfScope } from "./kindScope";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const iso = z.string().datetime({ offset: true });
@@ -44,12 +45,29 @@ export type ChangeKind = (typeof CHANGE_KINDS)[number];
 /** The changes a caller names on an update; create, deprecate and remove have their own calls. */
 export const UPDATE_CHANGES = ["update", "correct", "override"] as const;
 
+/**
+ * A preference's scope by kind of video: the fixed content formats (style.ts FORMATS), or exactly one entry
+ * `kind:<key>` for a brand's own kind of video (kindScope.ts), never both and never two kinds. The database checks
+ * the same (supabase/editing-dna-kinds.sql; before it runs, the database refuses every kind entry). The store
+ * refuses to WRITE one while ./kindsFlag.ts kindsOn() is off (it is set nowhere), so nothing can write one yet.
+ */
+export type ScopeEntry = ContentFormat | `kind:${string}`;
+const scopeEntry = z.custom<ScopeEntry>((f) => typeof f === "string" && ((FORMATS as readonly string[]).includes(f) || kindOfScope(f) !== null), {
+  message: `Each entry is one of the content formats, or a kind of video written ${KIND_PREFIX}<key> with a key of 1 to 160 characters as kindKey writes it.`,
+});
+const preferenceFormats = z.array(scopeEntry).max(FORMATS.length).superRefine((fs, ctx) => {
+  const kinds = fs.filter((f) => f.startsWith(KIND_PREFIX)).length;
+  if (kinds > 1) ctx.addIssue({ code: "custom", message: "A preference is for at most one kind of video." });
+  if (kinds && kinds !== fs.length) ctx.addIssue({ code: "custom", message: "A preference for a kind of video names no content format beside it." });
+});
+
 export const preferenceInput = z.object({
   category: z.enum(STYLE_CATEGORIES as [StyleCategory, ...StyleCategory[]]),
   name: text(120),
   /** A StyleSpec fragment holding only this preference's category. */
   value: styleSpec,
-  formats: z.array(z.enum(FORMATS)).max(FORMATS.length).default([]),
+  /** Fixed content formats, or one kind of video (preferenceFormats). Empty: every kind of video. */
+  formats: preferenceFormats.default([]),
   platforms: z.array(z.enum(PLATFORMS)).max(PLATFORMS.length).default([]),
   kind: z.enum(Object.keys(PREFERENCE_KINDS) as [PreferenceKind, ...PreferenceKind[]]),
   /** Where it came from, in words: "customer instruction in the editor, 2026-11-29". */
@@ -87,7 +105,7 @@ export type Preference = z.output<typeof preferenceInput> & {
 export const preferencePatch = z.object({
   name: text(120).optional(),
   value: styleSpec.optional(),
-  formats: z.array(z.enum(FORMATS)).max(FORMATS.length).optional(),
+  formats: preferenceFormats.optional(),
   platforms: z.array(z.enum(PLATFORMS)).max(PLATFORMS.length).optional(),
   kind: z.enum(Object.keys(PREFERENCE_KINDS) as [PreferenceKind, ...PreferenceKind[]]).optional(),
   source: text(200).optional(),
@@ -303,6 +321,12 @@ export type EditingContextRequest = {
   platform?: Platform | null;
   /** From the request or from footage understanding; never inferred from the brand's industry. */
   format?: ContentFormat | null;
+  /**
+   * The brand's own kind of video this cut is, as a key (kindScope.ts kindKey), only where the person said it. Never
+   * read from words or guessed. Matched exactly against a preference's kind entry; null or absent: no kind, and no
+   * kind-scoped preference is used (inventory D66). No caller passes one yet.
+   */
+  kind?: string | null;
   footageSummary?: string | null;
   referenceIds?: string[];
   projectId?: string | null;

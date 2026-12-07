@@ -12,6 +12,16 @@ describe("the spending guard", () => {
     expect(DEFAULT_BUDGET_USD).toBe(10);
   });
 
+  it("prices Haiku 5.5 on its usual card, and on its long-prompt card only when the request passes 100,000 tokens", () => {
+    const haiku = priceOf("claude-haiku-5-5");
+    expect(haiku).toMatchObject({ inputPerM: 0.1, outputPerM: 0.5, long: { inputPerM: 0.5, outputPerM: 2.5, fromTokens: 100_000 } });
+    expect(sonnet.long).toBeUndefined();
+    // 100,000 characters is 50,000 guard tokens: the usual card.
+    expect(worstCaseUsd({ chars: 100_000, maxTokens: 1_000, images: 0 }, haiku)).toBeCloseTo((50_000 * 0.1 + 1_000 * 0.5) / 1e6, 12);
+    // 300,000 characters is 150,000 guard tokens: past the line, the long card for the whole request.
+    expect(worstCaseUsd({ chars: 300_000, maxTokens: 1_000, images: 0 }, haiku)).toBeCloseTo((150_000 * 0.5 + 1_000 * 2.5) / 1e6, 12);
+  });
+
   it("measures a request as sent: system, text, the answer format; counts images", () => {
     const s = sizeOf({ system: "abcd", max_tokens: 16000, output_config: { format: { type: "json_schema" } }, messages: [{ content: [{ type: "text", text: "12345" }, { type: "image" }, { type: "text", text: "67" }] }] });
     expect(s).toEqual({ chars: 4 + 5 + 2 + JSON.stringify({ format: { type: "json_schema" } }).length, maxTokens: 16000, images: 1 });

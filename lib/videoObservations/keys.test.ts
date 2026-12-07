@@ -1,7 +1,7 @@
 // Which video an observation is about, and when it may be paid for (lib/videoObservations/keys.ts). Pure.
 
 import { describe, expect, it } from "vitest";
-import { OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, igKey, isObservationKind, isVideoKey, notNow, ownerOfKey } from "./keys";
+import { HEARD_KINDS, LOOK_KINDS, OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, igKey, isHeardKind, isLookKind, isObservationKind, isVideoKey, mayHold, notNow, ownerOfKey } from "./keys";
 
 const A = "aaaaaaaa-1111-4000-8000-000000000001", B = "bbbbbbbb-1111-4000-8000-000000000002";
 const FP = "c".repeat(64);
@@ -37,5 +37,26 @@ describe("when a video may be paid for", () => {
     // Out of tries is final, whether the last try failed or never finished, however long ago.
     for (const status of ["failed", "pending"] as const) expect(notNow({ status, attempts: OBSERVATION_LIMITS.maxAttempts, claimedAt: ago(100_000) }, now)).toBe("out_of_tries");
     expect(OBSERVATION_LIMITS.maxAttempts).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("the kinds, and which key may hold which", () => {
+  it("the four a look gives are exactly the four they were; the two heard kinds are new; every kind is one of the two lists and fits the table's check", () => {
+    expect([...LOOK_KINDS]).toEqual(["typography", "composition", "techniques", "color"]);
+    expect([...HEARD_KINDS]).toEqual(["transcript", "storytelling"]);
+    expect([...OBSERVATION_KINDS]).toEqual([...LOOK_KINDS, ...HEARD_KINDS]);
+    expect(OBSERVATION_KINDS.every((k) => /^[a-z_]{3,40}$/.test(k))).toBe(true);
+    for (const k of LOOK_KINDS) expect([k, isLookKind(k), isHeardKind(k), isObservationKind(k)]).toEqual([k, true, false, true]);
+    for (const k of HEARD_KINDS) expect([k, isLookKind(k), isHeardKind(k), isObservationKind(k)]).toEqual([k, false, true, true]);
+    for (const k of ["audio", "speech", "Transcript", "", null, undefined, 3]) expect([k, isLookKind(k), isHeardKind(k), isObservationKind(k)]).toEqual([k, false, false, false]);
+  });
+
+  it("a heard kind is held only under a customer's own file, never under a public post; a look's kinds are held under either", () => {
+    const [post, file] = [igKey("DAbc_123-xy")!, fileKey(A, FP)!];
+    for (const k of LOOK_KINDS) expect([k, mayHold(post, k), mayHold(file, k)]).toEqual([k, true, true]);
+    for (const k of HEARD_KINDS) expect([k, mayHold(post, k), mayHold(file, k)]).toEqual([k, false, true]);
+    // Nothing that is not a key or not a kind, whatever the other is.
+    for (const bad of ["", "ig:", `file:${A}`, `file:${FP}`, `upload:${FP}`, `file:${A}:${FP}:x`, null as never]) for (const k of OBSERVATION_KINDS) expect([bad, k, mayHold(bad, k)]).toEqual([bad, k, false]);
+    for (const k of ["vibes", "", "TRANSCRIPT", null as never]) expect([k, mayHold(file, k), mayHold(post, k)]).toEqual([k, false, false]);
   });
 });

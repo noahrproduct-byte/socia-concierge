@@ -13,12 +13,20 @@
 // to. So answering a pattern never replaces it, and it is never shown as "you
 // confirmed what SOCIA found".
 //
+// For one of the brand's own kinds of video (slice "kinds"), an answer is the
+// same with one difference: its `formats` hold exactly that kind's entry
+// (lib/editingKnowledge/kindScope.ts). Every function below that finds answers
+// takes the kind's key as `scope`; with none (the default) it finds the
+// brand-wide answer only, as it always did, so a kind's answer is never taken for
+// the brand's, nor one kind's for another's.
+//
 // An answer was given about the value the pattern had then. A brand's videos
 // change, so the answer and the pattern as it stands now can differ: the view
 // says whether they still match (answerTo) and never shows an old answer as
 // an answer to a new value.
 
 import { hasRejected, leaves, same } from "@/lib/editingKnowledge/conflicts";
+import { KIND_PREFIX } from "@/lib/editingKnowledge/kindScope";
 import { MEASURED_LEAVES, SEEN_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import type { Preference } from "@/lib/editingKnowledge/types";
 
@@ -42,6 +50,13 @@ export type PatternAnswer = {
   standing: "stated" | "rejected";
   /** The answer is about the value the pattern has now. False: it was given when the pattern's value was different. */
   matches: boolean;
+  /**
+   * For a finding from what a look saw: the parts a "that is my style" holds, as the finding's property keys in the
+   * finding's order, where it matches and holds only some of the parts the finding keeps (./seenFindings.ts
+   * seenChoice). Absent for an answer to all of them, for a "no" (always to the whole finding) and for every other
+   * finding.
+   */
+  parts?: string[];
 };
 
 type Row = Pick<Preference, "id" | "kind" | "status" | "value" | "formats" | "platforms" | "projectId" | "updatedAt" | "source">;
@@ -51,9 +66,18 @@ export function ownBrandWide(p: Omit<Row, "source" | "id" | "updatedAt" | "value
   return p.status === "active" && (p.kind === "explicit" || p.kind === "rejected") && !p.formats.length && !p.platforms.length && p.projectId == null;
 }
 
-/** Whether this preference is an answer the customer gave to the pattern at exactly this path. */
-export function answers(p: Row, path: string): boolean {
-  if (!ownBrandWide(p) || !ANSWER_SOURCES.includes(p.source)) return false;
+/**
+ * The customer's own preference for exactly this scope: stated or rejected by them, active, for no platform and no
+ * project, and for the whole brand (`scope` null) or for exactly one kind of video, the one whose key is `scope`.
+ */
+export function ownFor(p: Omit<Row, "source" | "id" | "updatedAt" | "value">, scope: string | null = null): boolean {
+  if (scope === null) return ownBrandWide(p);
+  return p.status === "active" && (p.kind === "explicit" || p.kind === "rejected") && p.formats.length === 1 && p.formats[0] === `${KIND_PREFIX}${scope}` && !p.platforms.length && p.projectId == null;
+}
+
+/** Whether this preference is an answer the customer gave to the pattern at exactly this path, for the whole brand or (`scope`, a kind's key) for that kind. */
+export function answers(p: Row, path: string, scope: string | null = null): boolean {
+  if (!ownFor(p, scope) || !ANSWER_SOURCES.includes(p.source)) return false;
   const paths = Array.from(leaves(p.value).keys());
   return paths.length === 1 && paths[0] === path;
 }
@@ -61,11 +85,11 @@ export function answers(p: Row, path: string): boolean {
 const newest = <T extends Row>(rows: T[]): T => rows.reduce((a, b) => (b.updatedAt > a.updatedAt || (b.updatedAt === a.updatedAt && b.id > a.id) ? b : a));
 
 /** Every answer the customer has given to the pattern at this path. More than one only when two answers arrived together. */
-export const answersAt = <T extends Row>(path: string, preferences: T[]): T[] => preferences.filter((p) => answers(p, path));
+export const answersAt = <T extends Row>(path: string, preferences: T[], scope: string | null = null): T[] => preferences.filter((p) => answers(p, path, scope));
 
 /** The answer a new answer replaces: the one changed last. */
-export function answerFor<T extends Row>(path: string, preferences: T[]): T | null {
-  const mine = answersAt(path, preferences);
+export function answerFor<T extends Row>(path: string, preferences: T[], scope: string | null = null): T | null {
+  const mine = answersAt(path, preferences, scope);
   return mine.length ? newest(mine) : null;
 }
 
@@ -73,12 +97,18 @@ export function answerFor<T extends Row>(path: string, preferences: T[]): T | nu
  * The customer's answer to this pattern as it stands now, for the view. Where a brand holds both a stated and a
  * rejected answer for the pattern's present value (two answers that arrived together), the rejection is the one
  * shown: it is the one a cut obeys (lib/editingKnowledge/conflicts.ts).
+ *
+ * `stillGives`: where a "that is my style" can hold some of a finding's parts (a finding from what a look saw), whether
+ * a stated answer's value is still what its parts give, chosen again from the finding as it stands
+ * (./seenFindings.ts seenStillGives). Without it, and for a "no" always, an answer matches only the whole value.
+ * `scope`: a kind's key, for the answer for that kind of video; null for the brand's.
  */
-export function answerTo(pattern: { path: string; value: StyleSpec | null }, preferences: Row[]): PatternAnswer | null {
-  const mine = answersAt(pattern.path, preferences);
+export function answerTo(pattern: { path: string; value: StyleSpec | null }, preferences: Row[], stillGives?: (value: StyleSpec) => boolean, scope: string | null = null): PatternAnswer | null {
+  const mine = answersAt(pattern.path, preferences, scope);
   if (!mine.length) return null;
   const view = (p: Row, matches: boolean): PatternAnswer => ({ preferenceId: p.id, standing: p.kind === "rejected" ? "rejected" : "stated", matches });
-  const matching = pattern.value ? mine.filter((p) => same(p.value, pattern.value)) : [];
+  const about = (p: Row) => (stillGives && p.kind !== "rejected" ? stillGives(p.value) : same(p.value, pattern.value));
+  const matching = pattern.value ? mine.filter(about) : [];
   if (!matching.length) return view(newest(mine), false);
   const rejected = matching.filter((p) => p.kind === "rejected");
   return view(newest(rejected.length ? rejected : matching), true);
@@ -122,7 +152,12 @@ type Scope = Pick<Row, "formats" | "platforms">;
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 /** The two are for exactly the same videos. */
 const sameScope = (a: Scope, b: Scope) => sameSet(a.formats, b.formats) && sameSet(a.platforms, b.platforms);
-/** Some video is covered by both: on each of format and platform, one of them covers all or they name one in common. */
+/**
+ * Some video is covered by both: on each of format and platform, one of them covers all or they name one in common.
+ * A kind entry and a fixed format never name one in common, so a kind-scoped preference and one for a fixed format
+ * are taken never to meet, although one video could be both: nothing in the product writes a preference for a fixed
+ * format, and a brand's own kinds and the ten fixed formats are tied by nothing (decided in slice "kinds").
+ */
 const overlap = (a: readonly string[], b: readonly string[]) => !a.length || !b.length || a.some((x) => b.includes(x));
 const meets = (a: Scope, b: Scope) => overlap(a.formats, b.formats) && overlap(a.platforms, b.platforms);
 

@@ -11,8 +11,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { freshDatabase, refused, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 import { seed, U, W } from "./seed";
-import { fileKey, igKey, OBSERVATION_LIMITS } from "@/lib/videoObservations/keys";
-import { NOT_AN_OBSERVATION, OBSERVATION_GONE, claimObservation, failObservation, finishObservation, readObservation } from "@/lib/videoObservations/store";
+import { HEARD_KINDS, LOOK_KINDS, fileKey, igKey, OBSERVATION_LIMITS } from "@/lib/videoObservations/keys";
+import { NOT_AN_OBSERVATION, NOT_A_NOTE, OBSERVATION_GONE, claimObservation, failObservation, finishObservation, noteTry, readObservation, readObservationStates, readObservations } from "@/lib/videoObservations/store";
 import { removeVideo, saveVideo } from "@/lib/editingDna/store";
 import type { BrandCtx } from "@/lib/editingKnowledge/store";
 
@@ -298,5 +298,102 @@ describe("a customer's file that leaves their editing profiles takes what was se
     const before = JSON.stringify((await db.query(`select * from public.video_observations order by video_key, kind, version`)).rows);
     await db.exec(readFileSync(join(process.cwd(), "supabase", "video-observations.sql"), "utf8"));
     expect(JSON.stringify((await db.query(`select * from public.video_observations order by video_key, kind, version`)).rows)).toBe(before);
+  });
+});
+
+describe("what is heard in a video is the customer's: never kept under a public post", () => {
+  const post = igKey("TESTheard0001")!;
+  const BAD = "That is not a video SOCIA keeps observations for.";
+  const WORDS = { version: 1, source: "transcribed", provider: "TEST", language: "en", heardSec: 30, videoSec: 30, words: [{ t: "TEST", s: 0.5, e: 0.8, c: null }], notes: [] };
+  const rows = async (key: string) => (await db.query(`select kind from public.video_observations where video_key = $1`, [key])).rows;
+
+  it("a heard kind under a public post's key is refused by claim, read, read many, note, finish and fail, before the database is asked; a look's kind is not", async () => {
+    for (const kind of HEARD_KINDS) {
+      expect(await claimObservation(svc, post, kind, 1, T0)).toEqual({ claimed: false, why: "error", row: null, error: BAD });
+      expect(await readObservation(svc, post, kind, 1)).toEqual({ ok: false, error: BAD });
+      expect(await noteTry(svc, post, kind, 1, { attempt: 1 }, { wavPath: "TEST" })).toEqual({ ok: false, error: BAD });
+      expect(await finishObservation(svc, post, kind, 1, { attempt: 1 }, { observations: WORDS, frames: null, model: "TEST", costMicros: 5 }, T0)).toEqual({ ok: false, error: BAD });
+      expect(await failObservation(svc, post, kind, 1, { attempt: 1 }, { error: "TEST", costMicros: 5 })).toEqual({ ok: false, error: BAD });
+      const many = await readObservations(svc, [post], kind, 1);
+      expect(many.ok && many.data.size).toBe(0);
+    }
+    expect(await rows(post)).toEqual([]);
+    // The same post may still be looked at.
+    for (const kind of LOOK_KINDS) expect(await claimObservation(svc, post, kind, 1, T0)).toEqual({ claimed: true, attempt: 1, priorCostMicros: 0 });
+    expect((await rows(post)).length).toBe(LOOK_KINDS.length);
+  });
+
+  it("the table refuses a heard row with no owner by itself, whoever writes it; a heard row under a customer's file is kept", async () => {
+    for (const kind of HEARD_KINDS) {
+      await expect(db.query(`insert into public.video_observations (video_key, kind, version, owner_id) values ($1, $2, 1, null)`, ["ig:TESTheard0002", kind])).rejects.toThrow(/video_observations_heard_owned/);
+    }
+    await db.query(`insert into public.video_observations (video_key, kind, version, owner_id) values ($1, 'transcript', 9, $2)`, [fileKey(U.O, "9".repeat(64)), U.O]);
+    await db.query(`delete from public.video_observations where video_key = $1`, [fileKey(U.O, "9".repeat(64))]);
+    // The table's list of heard kinds is the code's.
+    const sql = readFileSync(join(process.cwd(), "supabase", "video-observations.sql"), "utf8");
+    const listed = /check \(kind not in \(([^)]*)\) or owner_id is not null\)/.exec(sql)?.[1].split(",").map((k) => k.trim().replace(/'/g, ""));
+    expect(listed).toEqual([...HEARD_KINDS]);
+  });
+
+  it("a try notes what it was made from while it is the try on record; the note outlives a failed try and is there for the try that takes over", async () => {
+    const key = fileKey(U.O, "7".repeat(64))!;
+    const c = await claimObservation(svc, key, "transcript", 1, T0);
+    if (!c.claimed) throw new Error("not claimed");
+    const sent = { sound: { seconds: 30.02 }, wavPath: `${U.O}/dna/TEST.wav` };
+    expect(await noteTry(svc, key, "transcript", 1, c, sent)).toEqual({ ok: true, data: true });
+    const job = { ...sent, job: { provider: "TEST", id: "TEST-job-1" } };
+    expect(await noteTry(svc, key, "transcript", 1, c, job)).toEqual({ ok: true, data: true });
+    // A note that is not an object, or from a try that is not the one on record, writes nothing.
+    for (const bad of [null, "TEST", [job], 3]) expect(await noteTry(svc, key, "transcript", 1, c, bad)).toEqual({ ok: false, error: NOT_A_NOTE });
+    expect(await noteTry(svc, key, "transcript", 1, { attempt: 2 }, { TEST: "other" })).toEqual({ ok: true, data: false });
+    expect(await noteTry(svc, key, "transcript", 1, { attempt: 0 }, { TEST: "other" })).toEqual({ ok: true, data: false });
+    let row = await readObservation(svc, key, "transcript", 1);
+    expect(row.ok && [row.data!.status, row.data!.frames, row.data!.observations, row.data!.costMicros]).toEqual(["pending", job, null, 0]);
+    // The try fails: its note stays, so the job it sent is known.
+    expect(await failObservation(svc, key, "transcript", 1, c, { error: "TEST the request died", costMicros: 0 })).toEqual({ ok: true, data: true });
+    expect(await noteTry(svc, key, "transcript", 1, c, { TEST: "late" })).toEqual({ ok: true, data: false });
+    row = await readObservation(svc, key, "transcript", 1);
+    expect(row.ok && [row.data!.status, row.data!.frames]).toEqual(["failed", job]);
+    // The next try takes over and finds the job; finishing writes what it finished with.
+    const next = await claimObservation(svc, key, "transcript", 1, later(OBSERVATION_LIMITS.retryAfterHours * 60 + 1));
+    if (!next.claimed) throw new Error("not claimed again");
+    row = await readObservation(svc, key, "transcript", 1);
+    expect(row.ok && [row.data!.status, row.data!.attempts, row.data!.frames]).toEqual(["pending", 2, job]);
+    expect(await noteTry(svc, key, "transcript", 1, c, { TEST: "the first try, late" })).toEqual({ ok: true, data: false });
+    expect(await finishObservation(svc, key, "transcript", 1, next, { observations: WORDS, frames: job, model: "TEST", costMicros: 1750 }, later(OBSERVATION_LIMITS.retryAfterHours * 60 + 2))).toEqual({ ok: true, data: true });
+    expect(await noteTry(svc, key, "transcript", 1, next, { TEST: "after it closed" })).toEqual({ ok: true, data: false });
+    row = await readObservation(svc, key, "transcript", 1);
+    expect(row.ok && [row.data!.status, row.data!.frames, row.data!.observations, row.data!.costMicros]).toEqual(["ok", job, WORDS, 1750]);
+    const states = await readObservationStates(svc, [key, post]);
+    expect(states.ok && states.data.filter((s) => s.videoKey === key).map((s) => [s.kind, s.status])).toEqual([["transcript", "ok"]]);
+  });
+
+  it("two customers with the same file have two transcripts; neither reads the other's", async () => {
+    const fp = "6".repeat(64);
+    const [mine, theirs] = [fileKey(U.O, fp)!, fileKey(U.A, fp)!];
+    const c = await claimObservation(svc, mine, "transcript", 1, T0);
+    if (!c.claimed) throw new Error("not claimed");
+    await finishObservation(svc, mine, "transcript", 1, c, { observations: WORDS, frames: null, model: "TEST", costMicros: 1 }, T0);
+    const other = await readObservation(svc, theirs, "transcript", 1);
+    expect(other).toEqual({ ok: true, data: null });
+    const many = await readObservations(svc, [theirs], "transcript", 1);
+    expect(many.ok && many.data.size).toBe(0);
+    expect(await claimObservation(svc, theirs, "transcript", 1, T0)).toEqual({ claimed: true, attempt: 1, priorCostMicros: 0 });
+  });
+
+  it("a customer's file that leaves their profiles takes its transcript and its reading with it", async () => {
+    const fp = "5".repeat(64);
+    const key = fileKey(U.O, fp)!;
+    const brand: BrandCtx = { client: svc, ownerId: U.O, workspace: { id: W.W1 }, viewerId: U.O };
+    const v = await saveVideo(brand, { origin: "connected", platform: "instagram", sourceRef: "TEST-heard-gone", fingerprint: fp, label: "TEST heard", isSynthetic: true, availability: { metadata: true, thumbnail: true, footage: true, audio: true, transcript: false }, analysisStatus: "pending", analysisVersion: 1 });
+    if (!v.ok) throw new Error(v.error);
+    for (const kind of HEARD_KINDS) {
+      const c = await claimObservation(svc, key, kind, 1, T0);
+      if (!c.claimed) throw new Error("not claimed");
+      await finishObservation(svc, key, kind, 1, c, { observations: { TEST: kind }, frames: null, model: "TEST", costMicros: 1 }, T0);
+    }
+    expect((await rows(key)).length).toBe(2);
+    await removeVideo(brand, v.data.id);
+    expect(await rows(key)).toEqual([]);
   });
 });

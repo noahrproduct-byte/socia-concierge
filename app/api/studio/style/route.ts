@@ -8,6 +8,7 @@ import { sheetFromVideoStyle } from "@/lib/studioClips/styleTemplates";
 import { savedVideoStyle } from "@/lib/videoStyleLoad";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ownLookFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
+import { kindsForRequest } from "@/lib/editingDna/cutKinds";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,11 @@ export async function GET() {
   ]);
   // `profileGoverns`: the customer's confirmed editing profile governs their cuts, so the panel can say that instead of
   // a sentence about the account's own style that would no longer be true.
-  return NextResponse.json({ ...presets, auto: presets.sheet ? null : sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}) });
+  // `kinds`: the kinds of video the person may say a cut is (lib/editingDna/cutKinds.ts), only where the confirmed
+  // profile governs, the setting EDITING_DNA_KINDS is on, the person is the owner or an Admin and the brand has a
+  // preference for at least one kind in use. Otherwise nothing more is read and the answer is exactly as before.
+  const kinds = personal.governs === "dna" ? await kindsForRequest(r.ctx, personal) : [];
+  return NextResponse.json({ ...presets, auto: presets.sheet ? null : sheetFromVideoStyle(ownLookFor(personal, read)), ...(personal.governs === "dna" ? { profileGoverns: true } : {}), ...(kinds.length ? { kinds: kinds.map((k) => ({ name: k.name, key: k.key })) } : {}) });
 }
 
 export async function POST(req: Request) {

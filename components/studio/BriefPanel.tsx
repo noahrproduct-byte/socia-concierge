@@ -29,6 +29,7 @@ import { CUT_PAUSES_LINE } from "@/lib/studioClips/storyboard";
 import { STYLE_TEMPLATES, templateById } from "@/lib/studioClips/styleTemplates";
 import { afterSaveRead, myStyleLabel, styleInForceLine } from "@/lib/studioClips/styleInForce";
 import StyleAutoRead from "@/components/StyleAutoRead";
+import KindOfVideo, { kindChoices, type KindChoice } from "./KindOfVideo";
 import type { StyleSheet, VideoPresets } from "@/lib/studioClips/style";
 
 type Reference = {
@@ -292,6 +293,10 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
   const [auto, setAuto] = useState<StyleSheet | null>(null);
   // The customer's confirmed editing profile governs their cuts (GET /api/studio/style, lib/editingDna/cutAuthority.ts).
   const [profileGoverns, setProfileGoverns] = useState(false);
+  // The brand's own kinds of video this cut may name (GET /api/studio/style `kinds`, sent only where they change what
+  // the cut reads), and the one chosen: "" is "Not saying", the default. Never set by SOCIA.
+  const [kinds, setKinds] = useState<KindChoice[]>([]);
+  const [kind, setKind] = useState("");
   const directionOf = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([k, v]) => DIRECTION_OPTIONS[k as DirectionKey]?.options.some((o) => o[0] === v))) as Partial<EditDirection>;
   const pickTemplate = (id: string | null) => {
     setTemplate(id);
@@ -299,11 +304,17 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
     const t = templateById(id);
     setDirection((d) => ({ ...d, ...(t ? t.direction : directionOf((sheet ?? auto)?.direction ?? {})) }));
   };
-  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null; profileGoverns?: boolean }) | null) => {
+  const applySheet = (p: (VideoPresets & { auto?: StyleSheet | null; profileGoverns?: boolean; kinds?: unknown }) | null) => {
     const next = p?.sheet ?? null;
     setAuto(p?.auto ?? null);
     // Only the read of the style says so (it carries `auto`); a save's answer does not, and leaves it as it was.
-    if (p && "auto" in p) setProfileGoverns(p.profileGoverns === true);
+    if (p && "auto" in p) {
+      setProfileGoverns(p.profileGoverns === true);
+      const offered = kindChoices(p.kinds);
+      setKinds(offered);
+      // A kind no longer offered is not kept chosen.
+      setKind((k) => (offered.some((x) => x.key === k) ? k : ""));
+    }
     setSheet(next);
     let saved: string | null = null;
     try { saved = localStorage.getItem("socia.editor.style"); } catch { /* storage may be off */ }
@@ -358,7 +369,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
         }
         setStep(null);
       }
-      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs: directionOwners({ direction, touched: touchedKeys.current, sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
+      const res = await fetch(`/api/studio/projects/${projectId}/brief`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...panelBrief({ typed: brief, improved: improvedFrom != null ? { before: improvedFrom } : null, direction, theirs: directionOwners({ direction, touched: touchedKeys.current, sources: [templateById(template)?.direction, template ? null : sheet?.direction, styleDirection(initialStyle)] }), cutPausesLine: cutPauses ? CUT_PAUSES_LINE : null }), hasDirection: true, styleTemplate: template, reference: ref, ...(kind && kinds.some((k) => k.key === kind) ? { kind } : {}), ...(voiceOn ? { voiceover: { on: true, notes: voiceNotes.trim() || null, ...(voiceId ? { voiceId } : {}), ...(voiceApproved && voiceNotes.trim() ? { approved: true } : {}) } } : {}) }) });
       const j = (await res.json().catch(() => null)) as { build?: StudioBuild; error?: string } | null;
       if (!res.ok || !j?.build) { setError(j?.error ?? "SOCIA couldn't make that cut. Try again."); return; }
       void loadPast();
@@ -430,6 +441,7 @@ export default function BriefPanel({ projectId, viewerId, canMake, onOpen, befor
             </div>
             <StyleAutoRead />
             <label className="cbp-muted"><input type="checkbox" checked={cutPauses} disabled={busy} onChange={(e) => setCutPauses(e.target.checked)} /> Cut every pause longer than 0.1 seconds</label>
+            <KindOfVideo kinds={kinds} value={kind} disabled={busy} onChange={setKind} />
           </div>
 
           <div className="cbr-dir">

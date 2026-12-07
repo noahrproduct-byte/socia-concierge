@@ -8,14 +8,12 @@
 import { can, type Ctx } from "@/lib/context";
 import { CUT_RETRIEVAL_TIMEOUT_MS } from "@/lib/editingKnowledge/cut";
 import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
-import { listPreferences } from "@/lib/editingKnowledge/store";
 import { createServiceClient } from "@/lib/supabase/service";
-import { profileView, type ProfileView } from "./profileView";
-import { seenFor } from "./seenFindingsLoad";
+import { loadProfileView } from "./profileLoad";
+import type { ProfileView } from "./profileView";
 import { dnaAccess } from "./routeGate";
 import { runDeps } from "./runDeps";
 import { safeZone } from "@/lib/postingStreak";
-import { TOO_MANY_VIDEOS, getProfile, listKept, listVideos, listSetAside } from "./store";
 
 export type EditingStylePage =
   /** Not signed in: sent to sign in. */
@@ -50,13 +48,10 @@ export async function editingStylePage(): Promise<EditingStylePage> {
   if (who.state === "signed_out") return { show: "sign_in" };
   if (who.state === "off") return { show: "not_found" };
   if (who.state === "member") return { show: "member" };
-  const [profile, videos, preferences, marks, kept, timeZone] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), listSetAside(who.store), listKept(who.store), readerZone(who.store)]);
-  if (!videos.ok && videos.error === TOO_MANY_VIDEOS) return { show: "too_many" };
-  if (!profile.ok || !videos.ok || !preferences.ok || !marks.ok || !kept.ok) {
-    console.error("[editing-dna] editing style page not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
-    return { show: "not_loaded" };
-  }
-  return { show: "screen", view: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)), timeZone };
+  // The profile is read by the one loader the route shares (./profileLoad.ts); the reader's time zone beside it.
+  const [loaded, timeZone] = await Promise.all([loadProfileView(who.store, "editing style page"), readerZone(who.store)]);
+  if (!loaded.ok) return { show: loaded.reason };
+  return { show: "screen", view: loaded.view, timeZone };
 }
 
 /**

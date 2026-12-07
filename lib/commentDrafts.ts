@@ -12,6 +12,7 @@
 // next sync. Server only (uses the Anthropic SDK).
 
 import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { fetchFacebookComments, fetchInstagramComments, replyToComment, type CommentPlatform, type CommentRead, type SocialComment } from "./comments";
 import { getFbSnapshot } from "./facebookSync";
@@ -132,14 +133,14 @@ ${comment.text.slice(0, 600).replace(/<<<|>>>/g, "")}
     const model = modelFor("comment_reply");
     const params = {
       model,
-      max_tokens: 1024,
+      max_tokens: TASKS.comment_reply.maxTokens,
       system,
-      output_config: effortFor(model, "low"),
+      output_config: effortFor(model, TASKS.comment_reply.effort),
       messages: [{ role: "user", content: user }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any);
-    recordAiUsage(input.ownerId, "comment_reply", res);
+    recordAiUsage(input.ownerId, "comment_reply", res, { task: "comment_reply" });
     const out = readDraft(res.content.map((b) => ("text" in b ? b.text : "")).join(""), input.classify);
     return out.auto && steersModel(comment.text) ? { ...out, auto: false } : out;
   } catch {

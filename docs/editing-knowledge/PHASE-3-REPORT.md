@@ -15,9 +15,9 @@ file with ffmpeg (length, cuts, silence, and since part 12a how the picture look
 model), and say what the brand's own videos have in common in length
 and pace, with counts. The owner can see that on a screen, say yes or no to each finding, mark videos, and
 confirm the profile; a cut then reads what they set, through Phase 2's one resolver. Before the profile is
-confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
-model sees or describes (music as a model would describe it, hooks, structure), preferences by kind
-of video, a start from uploads or references, forms to add or change a preference other than a range of
+confirmed a cut is made as before: what is changed or removed on the screen is staged until then (section 13). **Built and not switched on, never run on a real video:** a model's look at the text on screen in a video's frames (typography and captions) and at its composition, editing techniques and colour, the counting of what each has in common across a brand's videos, and findings made from those counts that the customer can confirm or reject on My editing style, kept in the look's own words and used by no cut, except that three parts of a confirmed answer about the captions set the editor's own caption choices, on the conditions given there (sections 9, 10, 12 and 15 below; `PERSONAL-DNA.md`, "Looking at a video's frames" and "Findings from what a look saw"). **Not built:** anything else a
+model sees or describes (music as a model would describe it, hooks, structure), a cut that names a kind
+of video (answers for a kind are built behind a setting that is off: `PERSONAL-DNA.md`, "Patterns by kind of video"), a start from uploads or references, forms to add or change a preference other than a range of
 numbers, and previews. **Verified by
 nothing but automated tests and independent reviews:** all of it, and less than that for three things no test
 draws: the My editing style screen (seen once in a browser from a made-up fixture, signed out), the editor's
@@ -163,7 +163,7 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 | --- | --- | --- |
 | Length; cuts a minute; average shot; first shot; pace of each third; how even the cutting is | Built, partly verified | Eight measures. A change of shot is a cut (the picture changes all at once) or, since 2026-12-05, a dissolve (one picture mixed into the next, found from small grey frames with no model): on the one real edit tried, 0 cuts became 3 changes of shot, with more still missed. A wipe, a slide or a whip is not found; a fast pan or a flash can read as a cut. Not checked against a customer's Reels |
 | Silence share | Built, partly verified | Stored per video. No pattern is made from it yet |
-| Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called. A study can take the look, only on a server where `EDITING_DNA_LOOK` is 1, which none is. What was seen is counted across a brand's videos and shown on My editing style as one finding for each kind of text, which the customer can confirm or reject; a confirmed one is saved and reaches no cut (`PERSONAL-DNA.md`, "Looking at a video's frames", "Findings from what a look saw") |
+| Typography (section 9) | Built in part, never run | Part 14: what is asked and kept is written and tested with made-up answers; no model has been called. A study can take the look, only on a server where `EDITING_DNA_LOOK` is 1, which none is. What was seen is counted across a brand's videos and shown on My editing style as one finding for each kind of text, which the customer can confirm or reject; a confirmed one is saved and reaches no cut, but for the captions: where what was seen names one of the editor's own choices exactly (the box on or off, top, middle or bottom, key words highlighted or not, in the answer's highlight colour where it holds one), that part is set on a cut, only where every condition of `PERSONAL-DNA.md`, "The captions as seen, carried into the editor's settings" holds (among them: no other preference of the brand, project setting or newer answer about that setting; no caption setting or style sheet note saved for the brand's videos; a cut that the caption rules run on); where one fails, nothing is set from that part (`PERSONAL-DNA.md`, "Looking at a video's frames", "Findings from what a look saw", "The captions as seen, carried into the editor's settings"). The frames looked at include one after each likely change of on-screen text inside a shot, found from the file with no model (`PERSONAL-DNA.md`, "Text that changes inside a shot") |
 | Captions (10) | Built in part, never run | Part 14, with typography: position, size, words on screen together, highlighting, background, outline and shadow are asked for each caption treatment. Caption timing and animation are not recognised: no burst of frames is taken, and nothing a model says about movement is kept. Counted and shown as the captions' finding, as typography is |
 | Composition, framing (12) | Built in part, never run | The same look can keep, frame by frame, the framing, what the frame is mainly of, the camera's angle, where the subject sits and how many people are seen; counted across a brand's videos and shown as a finding the customer can confirm or reject, saved and used by no cut. Movement is not kept: stills do not show it |
 | Transitions and effects (13) | Partly built | Dissolves are found from the file with no model and counted as changes of shot (reader version 3); wipes, slides, whips and a dissolve between two moving shots are not found, and a cut's kind is otherwise not told apart. The look can keep the layout, graphics, background treatment and picture effect seen in stills (never run), counted and shown as the editing techniques' finding |
@@ -176,8 +176,8 @@ Nothing described or interpreted reaches a customer. A study as it runs today lo
 A profile is not one stored document. It is the profile row, the video rows, the patterns worked out from them
 when asked, and the brand's Phase 2 preferences. **Class: Partly built** (it can hold far more than anything
 fills in: see sections 5 and 6). The schema can hold 93 style paths (79 before part 12b, 84 before the nine places for what a look saw).
-What the editor does with them today: set by a rule 9 (the ninth, the video's length, since workstream D's item
-D1), the editor has the operation but no rule sets it 20, the editor cannot 16 (the nine places for what a look saw
+What the editor does with them today: set by a rule 10 (the ninth, the video's length, since workstream D's item
+D1; the tenth, the captions as seen, in three of its parts, since item D2), the editor has the operation but no rule sets it 20, the editor cannot 15 (eight of the nine places for what a look saw
 among them), not recorded in the capability map 48.
 
 ## 8. Evidence and confidence
@@ -202,8 +202,8 @@ signed out. The routes behind the actions are tested.
 | The customer can see | Class |
 | --- | --- |
 | Pacing findings, the videos studied, the evidence for each finding, how consistent it is, the last study's date | Built, partly verified (seen from a fixture only) |
-| Kinds of video with their own findings | Partly built: shown (seen from a fixture only), cannot be answered |
-| Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut |
+| Kinds of video with their own findings | Partly built: measured and seen findings by kind shown (the seen ones not yet in a browser); answered for one kind only behind `EDITING_DNA_KINDS`, which is off, and used by no cut (`PERSONAL-DNA.md`, "Patterns by kind of video") |
+| Typography, captions, framing, editing techniques, colour in words | Built, not switched on (no look runs), seen from a fixture only: where a video has been looked at, the screen has one finding for each, with its parts and counts, that can be confirmed or rejected; a confirmed one is saved and used by no cut, except that three parts of a confirmed answer about the captions (the box, the slot, key words with their colour) set the editor's own caption choices, only where every condition of `PERSONAL-DNA.md`, "The captions as seen, carried into the editor's settings" holds (among them: no other preference of the brand, project setting or newer answer about that setting; no caption setting or style sheet note saved for the brand's videos; a cut that the caption rules run on); where one fails, nothing is set from that part |
 | Music, transitions, hooks | Not built (nothing a customer can see; the screen says what has no pattern) |
 | Visual previews | Not built |
 
@@ -228,13 +228,14 @@ reads is set aside or replaced by a copy, and the cut reads the difference only 
 chooses: keep mine, use discovered style, or customize (part 13b, Noah's decision 2; a finding from what a look
 saw has no such choice: the answer their preference stands in the way of is simply not offered); replacing theirs is asked
 first by name, follows the staging rule, and keeps its history. Not built: a form for any other kind of
-preference, "reset everything", and preferences for one kind of video.
+preference, "reset everything", and a three-way choice for one kind of video (answers for a kind are behind a setting: `PERSONAL-DNA.md`, "Patterns by kind of video").
 
 ## 12. Content-format-specific profiles (section 18)
 
 **Partly built.** Patterns are worked out per kind of video, and say on whose word each video is in a kind.
-**Not built:** preferences per kind, answers per kind, and any tie between a brand's own kinds and the style
-schema's ten formats. A cut sends no format, so no preference for one kind reaches it.
+Answers per kind, and a cut from a brief that names a kind the person chose, are built behind a setting that is
+off, so none reaches a cut today (`PERSONAL-DNA.md`, "Patterns by kind of video"). **Not built:** any tie between a
+brand's own kinds and the style schema's ten formats.
 
 ## 13. Editor integration (section 23)
 
@@ -259,7 +260,7 @@ verifying the preview and the render. "Make it again" reads no stored preference
 
 ## 14 and 15. Supported and unsupported editing operations
 
-Eight style paths have a Phase 2 rule behind them (`support.ts`, on `personalize.ts`): the font, the text
+Eight style paths have a Phase 2 rule behind them (`personalize.ts`; `support.ts` now marks ten as set by rule, with the video's length and the captions as seen): the font, the text
 background, the text outline, the text shadow, the caption style, the caption position, the caption background
 and the key-word highlight. That is not eight things always set:
 
@@ -274,8 +275,8 @@ and the key-word highlight. That is not eight things always set:
   only on a cut the person typed nothing for; "every word" sets nothing;
 - the shadow depends on the cut's own text background.
 
-Everything Phase 3 can find so far (length and pace, and with part 12b how the picture measures and how loud
-the sound is) is **not** among the eight: a confirmed pace, or a confirmed measured range of the picture or the
+Everything Phase 3 can measure from a file so far (length and pace, and with part 12b how the picture measures and how loud
+the sound is) is **not** among the eight (three parts of what a model's look saw of the captions are carried into three of the eight since item D2; no look has run): a confirmed pace, or a confirmed measured range of the picture or the
 sound, reaches the editing model as guidance and no editor setting is made from it. The same holds for a range
 the customer types by hand for any of the thirteen things, with one exception since workstream D's item D1: a
 confirmed range for the video's length also holds the length of a post SOCIA suggests from the footage: a longer
@@ -299,28 +300,28 @@ they say the editor has the operation and nothing in it aims at a number.
 
 **What confirming a profile changes on a cut today:**
 
-1. The answers the customer gave on the screen, and any range they typed by hand (about length and pace and,
+1. The answers the customer gave on the screen to what SOCIA measured, and any range they typed by hand (about length and pace and,
    with part 12b, about how the picture measures and how loud the sound is) start reaching the editing model as
-   guidance. No editor setting is made
-   from them, except that a range for the video's length also holds the length of a post SOCIA suggests (since item D1). A measured range of the picture is not compared with a colour preference said another way; the
+   guidance. (An answer about what a look saw reaches the model in no form of a look's words.) No editor setting is made
+   from them, except that a range for the video's length also holds the length of a post SOCIA suggests (since item D1), and that a confirmed answer about the captions as seen sets the caption box, slot and key words where its words name one of the editor's choices, only where every condition of `PERSONAL-DNA.md`, "The captions as seen, carried into the editor's settings" holds (among them: no other preference of the brand, project setting or newer answer about that setting; no caption setting or style sheet note saved for the brand's videos; a cut that the caption rules run on); where one fails, nothing is set from that part (since item D2; no look has run, so no such answer exists yet). A measured range of the picture is not compared with a colour preference said another way; the
    line the model is given says so.
 2. A look SOCIA read from the account's Reels that nobody saved is no longer handed to the cut. That read is the
    cut's starting look, so confirming can change how a cut looks by taking it away.
 3. A preference added, or one whose value is changed, with a value of any shape (requests that have no form;
-   the forms on the screen only make ranges, which no rule sets but the video's length) can name any style path but the nine for what a look saw. If it names one of the eight above, then once the profile is confirmed Phase 2's
+   the forms on the screen only make ranges, which no rule sets but the video's length) can name any style path but the nine for what a look saw (an answer to the captions' finding is the one way to a value there, and three of its parts can then be set on a cut). If it names one of the eight above, then once the profile is confirmed Phase 2's
    rules can set it on a cut, on the conditions listed above and only where nothing that ranks higher (an
    instruction typed for that video, for one) decides the same thing.
 
-So through the screen as built, the one thing the customer confirms that changes a cut by rule is the video's
-length (since item D1); otherwise 2 and 3 are the only ways confirming moves a setting, and neither is the customer's own measured style being applied. One
+So through the screen as built, the things the customer confirms that change a cut by rule are the video's
+length (since item D1) and three parts of the captions as seen (since item D2, once a look has run); otherwise 2 and 3 are the only ways confirming moves a setting, and neither is the customer's own measured style being applied. One
 measure held on a cut, with the rest of pace still guidance only, is not yet personalization in the brief's sense
 (section 23). **Class of "confirmed preferences become editor settings or
 timeline operations" (tracker 20): Partly built.**
 
-**Class: Editor cannot**, for sixteen of the profile's 93 paths: placing text freely (the editor has three slots),
+**Class: Editor cannot**, for fifteen of the profile's 93 paths: placing text freely (the editor has three slots),
 setting the look of one kind of on-screen text field by field (headline, supporting text, label, call to
 action, end card, animated text), and acting on a description of how the brand's own videos look in the words a
-look at their frames uses (nine places, added with the findings from what a look saw). A preference for any of
+look at their frames uses (eight places, added with the findings from what a look saw; the ninth, the captions as seen, is acted on in three of its parts and is counted with the paths a rule sets). A preference for any of
 them is stored and reported as unsupported, never applied. The wider list of what the editor lacks, including Noah's ten, is in
 `EDITOR-CAPABILITY-BACKLOG.md`.
 
@@ -375,9 +376,11 @@ Not done: a security review by a person; any check on production.
   videos have in common in them. From the file, that is all it says about look and sound. Typography, captions, composition and the colours in
   words come only from a model's look, which is built, switched off and has never run on a real video; music beyond
   "likely or not" is not there at all. No rule sets an editor field from any
-  of it.
-- Nothing the customer confirms on the screen becomes an editor setting (see 14 and 15 for the two ways
-  confirming can still move one).
+  of it, with one exception since item D2: three parts of a confirmed answer about the captions as seen (the box,
+  the slot, key words), only where every condition of `PERSONAL-DNA.md`, "The captions as seen, carried into the editor's settings" holds (among them: no other preference of the brand, project setting or newer answer about that setting; no caption setting or style sheet note saved for the brand's videos; a cut that the caption rules run on); where one fails, nothing is set from that part.
+- Two things the customer confirms on the screen become editor settings: a range for the video's length (item
+  D1) and three parts of an answer about the captions as seen (item D2, once a look has run). Nothing else does
+  (see 14 and 15 for the two other ways confirming can still move one).
 - With the server's switch on, every save from the video editor that carries a list of hand changes waits on a
   read of the account list (up to 1.5 seconds) and can make up to 14 writes, and nothing limits how often. Not
   measured under load.
@@ -455,8 +458,9 @@ Before Phase 4, in this order:
    not load". Not looked at so far: `PERSONAL-DNA.md`, known limits of the run's routes);
    `supabase/editing-dna-cron.sql` run with the cron secret filled in; `supabase/editing-dna-feedback.sql` run too, since switching an account on also switches on the
    recording of hand edits for it; `supabase/editing-dna-staging.sql` run too, before the account is listed (the My editing style screen does not load without it); the privacy policy brought up to date; and item 2 done first.
-4. Decide whether the next work is the editor setting pace from a confirmed preference (the smallest step that
-   makes what a customer confirms change a cut), or recognising typography and captions with a model (the larger
+4. Decide whether the next work is the editor setting pace from a confirmed preference (when this was written,
+   the smallest step that would make what a customer confirms change a cut; a confirmed length, item D1, and
+   three parts of the captions as seen, item D2, now do), or recognising typography and captions with a model (the larger
    part of the brief, with a real cost per video).
 
 ## Questions for Noah

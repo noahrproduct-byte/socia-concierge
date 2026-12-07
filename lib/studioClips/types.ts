@@ -486,6 +486,12 @@ export type EdlBrief = {
   guide?: string;
   /** The person turned on "Add a voiceover" when making it, with what it should say (Noah, 2026-11-12). */
   voiceover?: VoiceoverAsk;
+  /**
+   * The kind of video the person said this cut is ("Kind of video" in Make a video your way), as its key
+   * (lib/editingKnowledge/kindScope.ts kindKey), on a cut whose request named one (lib/editingDna/cutKinds.ts). A
+   * record of what this cut read: nothing reads it back, and it is never given to the editing model.
+   */
+  kind?: string;
 };
 
 /** A voiceover the person asked for: on, and their notes on what it should say (the business, the offer, the story, the tone). */

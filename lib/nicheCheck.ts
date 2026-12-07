@@ -8,7 +8,8 @@
 //
 // It fails closed: when the check cannot run, nothing unchecked is kept.
 
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 
 export type NicheCheckItem = {
@@ -61,13 +62,14 @@ export async function checkNiche(ownerId: string, facts: string, items: NicheChe
   if (!items.length) return new Set();
   if (!process.env.ANTHROPIC_API_KEY) return null;
   try {
+    const model = modelFor("niche_check");
     const res = await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 2000, system: SYSTEM,
-      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(FAST_MODEL) },
+      model, max_tokens: TASKS.niche_check.maxTokens, system: SYSTEM,
+      output_config: { format: { type: "json_schema", schema: SCHEMA }, ...effortFor(model, TASKS.niche_check.effort) },
       messages: [{ role: "user", content: nicheCheckPrompt(facts, items) }],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
-    recordAiUsage(ownerId, "competitor_research", res);
+    recordAiUsage(ownerId, "competitor_research", res, { task: "niche_check" });
     if (res.stop_reason === "refusal") return null;
     const block = res.content.find((b) => b.type === "text");
     return parseNicheVerdict(block && "text" in block ? block.text : "", items);

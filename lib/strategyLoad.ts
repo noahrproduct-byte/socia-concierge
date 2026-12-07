@@ -15,7 +15,8 @@ import { currentDetail } from "./intel/understandLoad";
 import { listGoals } from "./growthStore";
 import { getProfile, type BrandDetail } from "./profile";
 import { GOAL_PLATFORM_NAME, farGoalForAi, formatGoalValue, goalMetric, growthLines } from "./growth";
-import { anthropic, FAST_MODEL, effortFor } from "./anthropic";
+import { anthropic, modelFor, effortFor } from "./anthropic";
+import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import type { TtVideo } from "./tiktokAuth";
 import { STRATEGY_SYSTEM, factLines, normalizeStrategy, strategySchema, type GrowthStrategy, type StrategyFacts } from "./strategy";
@@ -95,12 +96,13 @@ export async function generateStrategy(ctx: Ctx, now = new Date()): Promise<Grow
   const { facts, goalLine } = await strategyFacts(ctx);
   const { prompt, basedOn } = factLines(facts);
   const who = growthLines(facts.growth).join("\n");
+  const model = modelFor("growth_strategy");
   const res = (await anthropic.messages.create({
-    model: FAST_MODEL, max_tokens: 3000, system: STRATEGY_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: strategySchema }, ...effortFor(FAST_MODEL, "medium") },
+    model, max_tokens: TASKS.growth_strategy.maxTokens, system: STRATEGY_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: strategySchema }, ...effortFor(model, TASKS.growth_strategy.effort) },
     messages: [{ role: "user", content: `# Their Growth Profile\n${who || "(not filled in yet)"}\n\n# Main goal\n${goalLine ?? "not set"}\n\n# Facts SOCIA holds\n${prompt}\n\nWrite the strategy. Today is ${now.toISOString().slice(0, 10)}.` }],
   } as never)) as unknown as { content: { type: string; text?: string }[] };
-  recordAiUsage(ctx.ownerId, "growth_strategy", res);
+  recordAiUsage(ctx.ownerId, "growth_strategy", res, { task: "growth_strategy" });
   const text = res.content.find((b) => b.type === "text")?.text ?? "{}";
   const raw = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as Record<string, unknown>;
   return normalizeStrategy(raw, { growth: facts.growth, goalLine, basedOn, now, readiness: facts.readiness, nicheSeen: facts.nicheSeen });

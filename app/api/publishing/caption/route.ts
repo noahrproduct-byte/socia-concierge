@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { anthropic, modelFor, effortFor, aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getSupabaseUrl } from "@/lib/supabase/env";
@@ -103,13 +104,13 @@ type Img = { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; 
 async function callModel(system: string, content: (Img | { type: "text"; text: string })[], targets: string[], ownerId: string): Promise<{ out: ModelOut | null; refused: boolean }> {
   const model = modelFor("caption");
   const params = {
-    model, max_tokens: 3000, system,
-    output_config: { format: { type: "json_schema", schema: schemaFor(targets) }, ...effortFor(model) },
+    model, max_tokens: TASKS.caption.maxTokens, system,
+    output_config: { format: { type: "json_schema", schema: schemaFor(targets) }, ...effortFor(model, TASKS.caption.effort) },
     messages: [{ role: "user", content }],
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(ownerId, "caption", res);
+  recordAiUsage(ownerId, "caption", res, { task: "caption" });
   if (res.stop_reason === "refusal") return { out: null, refused: true };
   const block = res.content.find((b) => b.type === "text");
   try {

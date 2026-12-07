@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { listPreferences } from "@/lib/editingKnowledge/store";
 import { perUserLimit } from "@/lib/rateLimit";
-import { profileView } from "@/lib/editingDna/profileView";
+import { loadProfileView } from "@/lib/editingDna/profileLoad";
 import { dnaRequest } from "@/lib/editingDna/routeGate";
-import { seenFor } from "@/lib/editingDna/seenFindingsLoad";
-import { TOO_MANY_VIDEOS, getProfile, listKept, listSetAside, listVideos } from "@/lib/editingDna/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,7 +17,13 @@ export const maxDuration = 60;
 // read after the gate, for this brand's own files only. If that reading fails
 // the rest of the profile is still shown, without it: the failure is logged,
 // and the page shows nothing about what was seen rather than something that
-// may be wrong.
+// may be wrong. Whether the brand has a caption setting or a style sheet note saved for
+// its videos (lib/editingDna/savedStyleLoad.ts) is read as one yes or no, only
+// where the profile holds something about the captions as seen. What the
+// editor does with such an answer depends on it, so where it cannot be read
+// the profile is not shown in part: the answer is the same "try again" as for
+// any other row that could not be loaded. The reading is lib/editingDna/profileLoad.ts,
+// the page's own, so the two cannot differ.
 
 const MEMBER = "Only the workspace owner or an admin can see this brand's editing style.";
 const NOT_LOADED = () => NextResponse.json({ error: "SOCIA couldn't load this just now. Try again in a minute." }, { status: 502 });
@@ -33,10 +36,8 @@ export async function GET() {
   // One call reads every video row of the brand, so it is limited like the routes that write.
   const limited = await perUserLimit(who.ctx.viewerId, "editing_dna_profile", 600, "loading your editing style", who.ctx.ownerId);
   if (limited) return limited;
-  const [profile, videos, preferences, marks, kept] = await Promise.all([getProfile(who.store), listVideos(who.store), listPreferences(who.store), listSetAside(who.store), listKept(who.store)]);
-  if (!profile.ok || !videos.ok || !preferences.ok || !marks.ok || !kept.ok) {
-    console.error("[editing-dna] profile not loaded:", [profile, videos, preferences, marks, kept].map((r) => (r.ok ? "ok" : r.error)).join(" | "));
-    return !videos.ok && videos.error === TOO_MANY_VIDEOS ? TOO_MANY() : NOT_LOADED();
-  }
-  return NextResponse.json({ profile: profileView(profile.data, videos.data, preferences.data, marks.data, kept.data, await seenFor(who.store, videos.data)) });
+  // The one loader the page shares (lib/editingDna/profileLoad.ts).
+  const loaded = await loadProfileView(who.store, "profile");
+  if (!loaded.ok) return loaded.reason === "too_many" ? TOO_MANY() : NOT_LOADED();
+  return NextResponse.json({ profile: loaded.view });
 }

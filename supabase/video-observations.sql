@@ -15,6 +15,18 @@
 -- fonts.) What a brand makes of an observation stays in that brand's own
 -- tables.
 --
+-- Two kinds are heard in a video's sound rather than seen in its frames
+-- (lib/videoObservations/keys.ts HEARD_KINDS). A 'transcript' row holds the
+-- words said in the video as a speech recogniser wrote them down, each with
+-- its start and end in seconds and the recogniser's confidence (no speaker
+-- labels, no second copy of the text; lib/videoObservations/transcript.ts),
+-- and, in frames, what the try was made from (the sound's length, where the
+-- sound was put, and the recogniser's job). A 'storytelling' row holds a
+-- model's reading of those words: fixed lists' words, word positions and
+-- seconds, no free text (lib/videoObservations/story.ts). The words said are
+-- the customer's: these two kinds are held only under a customer's own file,
+-- never under a public post (video_observations_heard_owned, below).
+--
 -- Which video a row is about (video_key):
 --   ig:<short code>            a public Instagram post. Shared by everyone who
 --                              meets that post: owner_id is null.
@@ -46,7 +58,7 @@
 
 create table if not exists public.video_observations (
   video_key text not null check (char_length(video_key) between 8 and 200),
-  -- What was observed: 'typography' (lib/videoObservations/keys.ts OBSERVATION_KINDS).
+  -- What was observed: 'typography', 'composition', 'techniques', 'color', 'transcript', 'storytelling' (lib/videoObservations/keys.ts OBSERVATION_KINDS).
   kind text not null check (kind ~ '^[a-z_]{3,40}$'),
   -- The version of that kind's shape; a new shape is a new row, never a rewrite.
   version integer not null check (version between 1 and 9999),
@@ -71,6 +83,14 @@ create table if not exists public.video_observations (
   constraint video_observations_done check ((status = 'ok') = (observations is not null and observed_at is not null))
 );
 alter table public.video_observations add column if not exists costed integer[] not null default '{}';
+-- A transcript, and a reading of one, are held only under a customer's own file (a row with an owner; see
+-- video_observations_whose for which keys have one). Added only where it is missing, so a re-run changes nothing.
+do $blk$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'video_observations_heard_owned' and conrelid = 'public.video_observations'::regclass) then
+    alter table public.video_observations add constraint video_observations_heard_owned check (kind not in ('transcript', 'storytelling') or owner_id is not null);
+  end if;
+end $blk$;
 create index if not exists video_observations_owner_idx on public.video_observations (owner_id) where owner_id is not null;
 create index if not exists video_observations_claimed_idx on public.video_observations (claimed_at desc);
 

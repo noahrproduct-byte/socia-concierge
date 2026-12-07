@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES } from "./capabilities";
-import { blockedPath, rejectedWords, withoutSeen } from "./conflicts";
+import { blockedPath, rejectedWords, seenInEditorTerms, withoutSeen } from "./conflicts";
 import { contextBlock } from "./contextBlock";
 import { personalizeEdl } from "./personalize";
 import { retrieveEditingContext } from "./retrieve";
@@ -112,13 +112,19 @@ describe("the nine places", () => {
 
 describe("a value at any of the nine is saved, and nothing on a cut changes", () => {
   it("a confirmed preference holding a real value: unsupported for every holder, level saved, and it costs a cut nothing: no decision, no item, no constraint, and the block is the one a brand without it gets", async () => {
+    // For captions.seen, ONE's value names no choice the editor has (per_line, lower_middle, highlight by background):
+    // nothing of it is carried (conflicts.ts seenInEditorTerms), so it is held to the same as the other eight. The
+    // positive case (a value that names the editor's choices) is below and in seenCarried.test.ts.
+    expect(seenInEditorTerms(styleSpec.parse(at("captions.seen", ONE["captions.seen"])) as StyleSpec)).toEqual({});
     for (const path of NINE) {
-      expect(blockedPath(path)?.id, path).toBe("look_as_seen");
-      expect(supportOfPath(path)).toMatchObject({ level: "unsupported", capability: "look_as_seen" });
-      for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred", "pattern"] as const) expect([path, holder, supportFor(path, holder).level]).toEqual([path, holder, "unsupported"]);
-      expect(pathLevel(path, "stated").level, path).toBe("saved");
-      expect(findingLevel(path).level, path).toBe("saved");
       const value = styleSpec.parse(at(path, ONE[path])) as StyleSpec;
+      expect(blockedPath(path)?.id, path).toBe("look_as_seen");
+      // Without a value, the place's own mark: captions.seen is set by rule in part (for a value that names a choice).
+      if (path === "captions.seen") expect(supportOfPath(path)).toMatchObject({ level: "set_by_rule", capability: null, rule: { kind: "part" } });
+      else expect(supportOfPath(path)).toMatchObject({ level: "unsupported", capability: "look_as_seen" });
+      for (const holder of ["stated", "this_project_only", "rejected", "observed", "inferred", "pattern"] as const) expect([path, holder, supportFor(path, holder, value).level]).toEqual([path, holder, "unsupported"]);
+      expect(pathLevel(path, "stated", false, value).level, path).toBe("saved");
+      expect(findingLevel(path, false, value).level, path).toBe("saved");
       const category = path.split(".")[0] as StyleCategory;
       const p0 = pref(WS_A, { ...stated, category, name: `TEST seen ${path}`, value });
       const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p0] }));
@@ -132,13 +138,30 @@ describe("a value at any of the nine is saved, and nothing on a cut changes", ()
       expect([path, block === contextBlock(without).text, block.includes(path), block.includes(`TEST seen ${path}`)]).toEqual([path, true, false, false]);
       // Everything the package decided is the same too; what differs is the count of what was left out, and why.
       expect([path, JSON.stringify(pkg.decisions) === JSON.stringify(without.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(without.constraints), JSON.stringify(pkg.parts) === JSON.stringify(without.parts)]).toEqual([path, true, true, true]);
-      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: 1 }]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given a description in a look's words, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: 1 }]);
       expect(without.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([]);
       // The whole block is the same, character for character, whatever value the place holds: nothing of it is given.
       const other = styleSpec.parse(at(path, path.startsWith("composition.treatment") ? { effect: "vignette" } : path === "composition.seen" ? { framing: "wide" } : path === "color.seen" ? { grade: "pastel" } : { weight: "thin" })) as StyleSpec;
       const pkg2 = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [{ ...p0, value: other }] }));
       expect([path, contextBlock(pkg2).text === block]).toEqual([path, true]);
     }
+  });
+
+  it("the one exception: a captions value that names the editor's choices is partly supported for what the customer stated, and the cut is changed from it", async () => {
+    const value = styleSpec.parse(at("captions.seen", { ...TEXT_ONE, background: "box", position: "top", highlight: "none" })) as StyleSpec;
+    expect(Object.keys(seenInEditorTerms(value)).sort()).toEqual(["captions.background", "captions.highlight", "captions.placement"]);
+    expect(supportFor("captions.seen", "stated", value)).toMatchObject({ level: "set_by_rule", rule: { kind: "part" } });
+    for (const holder of ["this_project_only", "rejected", "observed", "inferred"] as const) expect([holder, supportFor("captions.seen", holder, value).level]).toEqual([holder, "unsupported"]);
+    expect([pathLevel("captions.seen", "stated", false, value).level, findingLevel("captions.seen", false, value).level]).toEqual(["partly", "partly"]);
+    const p0 = pref(WS_A, { ...stated, category: "captions", name: "TEST seen captions answer", value });
+    const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p0] }));
+    const without = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [] }));
+    expect(pkg.decisions.filter((d) => d.winner.provenance.entryId === p0.id).map((d) => d.path).sort()).toEqual(["captions.background", "captions.highlight", "captions.placement"]);
+    const done = personalizeEdl(cut(), pkg);
+    expect(JSON.stringify(done.edl) === JSON.stringify(personalizeEdl(cut(), without).edl)).toBe(false);
+    expect(done.changes.map((c) => c.path).sort()).toEqual(["captions.background", "captions.highlight", "captions.placement"]);
+    // Nothing else of the look: not its weight, colour, typeface or place in the look's words.
+    expect(contextBlock(pkg).text).not.toMatch(/captions\.seen|Playfair|#112233|#ffd400|lower_middle|per_line/);
   });
 });
 
@@ -258,7 +281,7 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(JSON.stringify(a.parts)).toBe(JSON.stringify(b.parts));
     expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
     expect(JSON.stringify(a)).not.toMatch(/#abcdef|captions\.seen/);
-    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: 1 }]);
+    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
   });
 
   it("a project's own settings in a request are treated the same way: what they say was seen is given to no cut, the rest is used", async () => {

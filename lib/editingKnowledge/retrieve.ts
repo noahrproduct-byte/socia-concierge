@@ -6,8 +6,10 @@
 // One pipeline, in this order (Noah, 2026-11-30):
 //   1. Retrieve. Structured filters alone decide what is retrieved: the brand
 //      (workspace id) on every per-brand row, status, the content format, the
-//      platform, the categories asked for, what the person chose or named, and
-//      for temporary preferences the project. Nothing is capped or cut here,
+//      brand's own kind of video (an exact key, only where the request names
+//      one; kindScope.ts, inventory D66), the platform, the categories asked
+//      for, what the person chose or named, and for temporary preferences the
+//      project. Nothing is capped or cut here,
 //      and no free-text word lets anything in or keeps anything out.
 //   2. Resolve conflicts (conflicts.ts) over everything retrieved.
 //   3. Order every unit (an item with the notes that travel with it) in one
@@ -103,9 +105,10 @@ import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
 import { canExecute, type Executability } from "./capabilities";
-import { hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type Rejection } from "./conflicts";
+import { hasKindScope, scopedKind } from "./kindScope";
+import { carriedFrom, hasRejected, leaves, rankIndex, resolveConflicts, withoutSeen, type Candidate, type CarryContext, type Rejection } from "./conflicts";
 import type { Confidence, Evidence } from "./evidence";
-import { patternForLibrary3, readExistingStyle, type ExistingDrop, type ExistingPreference } from "./existingStyle";
+import { patternForLibrary3, readExistingStyle, savedOnCaptions, type ExistingDrop, type ExistingPreference } from "./existingStyle";
 import { performanceLine, readPerformance } from "./performance";
 import { levelOf, removeFromBottom, SUPPORT_LEVEL, type RemovalUnit } from "./removal";
 import { styleSpec, VISUAL_SECTIONS, type StyleCategory, type StyleSpec } from "./style";
@@ -179,6 +182,14 @@ export type RetrievalDeps = {
    */
   loadBrandDetail: () => Promise<{ workspaceId: string; detail: unknown } | null>;
   /**
+   * Asked only where loadBrandDetail gave no detail and a part of the captions as seen would otherwise be carried
+   * into the editor's settings: the brand's stored detail, read again by a loader that tells "nothing saved" (null
+   * detail) from "could not be read" (it throws). A cut's own loader is handed what the cut read earlier
+   * (cut.ts), and that read answers "nothing" for both, while the editor reads the saved style by itself and
+   * may have it. Not given: what loadBrandDetail said stands.
+   */
+  confirmNoBrandDetail?: () => Promise<{ workspaceId: string; detail: unknown } | null>;
+  /**
    * What the loaders are known to leave out before they run (a pattern scope that was not given, inventory D13),
    * recorded in package.filtered.counts.
    */
@@ -190,6 +201,32 @@ export type RetrievalDeps = {
   /** For the age of reference numbers. */
   today?: () => Date;
 };
+
+const NO_BRAND = "the request context names no brand (workspace and owner)";
+/** In the package's record of evidence, in place of the note kept with a preference that says what was seen in the brand's videos. */
+const SEEN_EVIDENCE_NOTE = "An answer about what was seen in the brand's own videos. Only the parts that are in this preference's value here are given to a cut.";
+/** How the brand's stored style is named where a library could not be read. */
+const BRAND_STYLE = "The brand's existing style (brand_detail)";
+
+/**
+ * A brand's stored style fields (brand_detail), by the brandWorkspace seam of lib/context.ts: a default brand's live
+ * on the owner's profiles row, a second brand's on its workspace row. Throws where the context names no brand, the
+ * workspace is not its owner's, or the database refuses; null detail where nothing is stored.
+ */
+export async function loadBrandDetail(ctx: BrandCtx): Promise<{ workspaceId: string; detail: unknown }> {
+  const ws = ctx.workspace?.id;
+  if (!ws || !ctx.ownerId) throw new Error(NO_BRAND);
+  const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
+  // Inventory D11: the brand's workspace is not this owner's, so its style cannot be read; said, not silent.
+  if (!row) throw new Error("the brand's workspace was not found for its owner");
+  if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
+  // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
+  const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
+  if (prof.error) throw new Error(prof.error.message);
+  return { workspaceId: row.id, detail: (prof.data as { brand_detail?: unknown } | null)?.brand_detail ?? null };
+}
 
 /**
  * Loaders over the store for one brand. Per-brand reads use the brand context
@@ -211,7 +248,6 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
   // No brand in the context: the store would answer with nothing and no error (inventory D2, D5, D10), so each
   // per-brand loader throws instead and the package says the library could not be read.
   const noBrand = !ctx.workspace?.id || !ctx.ownerId;
-  const NO_BRAND = "the request context names no brand (workspace and owner)";
   return {
     loadPreferences: () => { if (noBrand) throw new Error(NO_BRAND); return unwrap(listPreferences(ctx)); },
     // Deprecated techniques too: retrieval drops them itself, so one the person names is recorded (inventory D8, D39).
@@ -223,20 +259,7 @@ export function storeDeps(ctx: BrandCtx, svc: any, opts: { patternScope: string 
       inventory: "D13", stage: "load", library: "patterns", what: "the brand's scan patterns", count: null,
       reason: "no niche scan scope was given, so the brand's scan patterns were not read (SOCIA's study patterns were)",
     }],
-    loadBrandDetail: async () => {
-      const ws = ctx.workspace?.id;
-      if (!ws || !ctx.ownerId) throw new Error(NO_BRAND);
-      const { data, error } = await ctx.client.from("workspaces").select("id, is_default, brand_detail").eq("id", ws).eq("owner_id", ctx.ownerId).maybeSingle();
-      if (error) throw new Error(error.message);
-      const row = data as { id: string; is_default?: boolean | null; brand_detail?: unknown } | null;
-      // Inventory D11: the brand's workspace is not this owner's, so its style cannot be read; said, not silent.
-      if (!row) throw new Error("the brand's workspace was not found for its owner");
-      if (!row.is_default) return { workspaceId: row.id, detail: row.brand_detail ?? null };
-      // The default brand: its brand fields are the owner's profile's, whatever the workspace row holds.
-      const prof = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
-      if (prof.error) throw new Error(prof.error.message);
-      return { workspaceId: row.id, detail: (prof.data as { brand_detail?: unknown } | null)?.brand_detail ?? null };
-    },
+    loadBrandDetail: () => loadBrandDetail(ctx),
   };
 }
 
@@ -331,7 +354,7 @@ type Pref = {
  */
 type Unit = RemovalUnit & {
   item: PackageItem; attached: PackageItem[]; chosen?: boolean; tier: number; sub: number;
-  candidate?: { rank: ConflictRank; label: string };
+  candidate?: { rank: ConflictRank; label: string; forKind?: true };
   constraints?: Constraint[]; evidence?: Evidence[];
 };
 
@@ -376,6 +399,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const t0 = clock();
   const brandId = input.brandId;
   const format = input.format ?? null;
+  // The brand's own kind of video this cut is, only where the request names it (a key, matched exactly).
+  const kindAsked = input.kind || null;
   const platform = input.platform ?? null;
   const industry = clean(input.industry);
   const projectId = input.projectId ?? null;
@@ -437,7 +462,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     () => load("Professional Editing Mastery (editing_techniques)", "techniques", deps.loadTechniques),
     () => load(REFERENCES_LIBRARY, "references", deps.loadReferences),
     () => load("Competitive patterns (edit_patterns)", "patterns", deps.loadPatterns, (rows) => rows.filter((p) => p.source !== "study").length),
-    () => load("The brand's existing style (brand_detail)", "brand", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
+    () => load(BRAND_STYLE, "brand", async () => { const d = await deps.loadBrandDetail(); return d ? [d] : []; }),
   ] as const;
   const loaded: unknown[][] = [];
   if (deps.sequential) for (const f of loaders) loaded.push(await f());
@@ -446,10 +471,12 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // Each existing-style preference carries the workspace it was read from; one of another brand is dropped below like any other row.
   // The reader reads stored data of any shape field by field and does not throw (existingStyle.ts). Should it throw all
   // the same, retrieval goes on without the existing style and says so, as for a library that could not be read (D1).
+  let brandUnknown = unread.has(BRAND_STYLE);
   const read = ((): { preferences: ExistingPreference[]; dropped: ExistingDrop[] } => {
     if (!detail[0]) return { preferences: [], dropped: [] };
     try { return readExistingStyle(detail[0].detail, detail[0].workspaceId); } catch (e) {
-      const what = "The brand's existing style (brand_detail)";
+      brandUnknown = true;
+      const what = BRAND_STYLE;
       missing(`${what} could not be read (${(e as Error)?.message ?? "unknown error"}); nothing from it is in this package.`, what);
       tally({ inventory: "D1", stage: "load", library: "brand", what, reason: "the library could not be read", count: null });
       return { preferences: [], dropped: [] };
@@ -480,17 +507,72 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences of another brand", reason: "not this brand's", count: libPrefs.filter((p) => p.workspaceId !== brandId).length });
   tally({ inventory: "D32", stage: "filter", library: "preferences", what: "preferences that are not active", reason: "deprecated, superseded or removed: no longer the brand's preference (the history keeps them)", count: libPrefs.filter((p) => p.workspaceId === brandId && p.status !== "active").length });
   tally({ inventory: "D33", stage: "filter", library: "brand", what: "existing-style preferences of another brand", reason: "read from a workspace that is not this request's brand", count: existing.filter((p) => p.workspaceId !== brandId).length });
-  // What was SEEN in the brand's own videos (style.ts SEEN_LEAVES) is kept in the profile and used by no cut yet. It
-  // is taken out here, before anything is weighed, so that it costs a cut nothing: no item, no decision, no
-  // constraint, no room in the package or the block. A preference that says only that is not used at all; one that
-  // also says something else is used for the rest. Counted, never named (D64).
-  const mine = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active").map((p) => ({ p, rest: withoutSeen(p.value) }));
-  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos", reason: "kept in the profile; SOCIA's editor has no use yet for a description in a look's words, so no cut is given it", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
-  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style !== null).length });
+  // What was SEEN in the brand's own videos (style.ts SEEN_LEAVES) is kept in the profile in a look's own words. It
+  // is taken out here, before anything is weighed, so that what the editor has no use for costs a cut nothing: no
+  // item, no decision, no constraint, no room in the package or the block. A preference that says only that is not
+  // used at all; one that also says something else is used for the rest. Counted, never named (D64).
+  //
+  // One part of it the editor does have rules for (conflicts.ts SEEN_IN_EDITOR_TERMS: the caption box, the caption
+  // slot, key words). For a preference the customer stated and confirmed, that part is carried over into the editor's
+  // own places, where it is weighed and acted on like any confirmed preference for that setting. It never replaces
+  // another preference of the brand, this project's settings, a newer answer or what the brand saved for its
+  // captions (a technique's or a reference's value it outranks, like any confirmed preference); the one rule for that is conflicts.ts carriedFrom, which the profile's screen asks
+  // too. Here it is given what a cut knows: whether the brand has a caption setting or a style sheet note saved for its videos
+  // (existingStyle.ts savedOnCaptions), the places this project's settings speak to (the settings as they are used
+  // below: parsed, without what they say was seen; settings the schema refuses are not used, so they hold nothing),
+  // and the brand's active preferences. Where the brand's saved settings could not be read at all (the loader
+  // threw, or the reader did), they are unknown, not empty, and nothing is carried: they may speak of captions.
+  // A loader that gave no detail is asked once more, through deps.confirmNoBrandDetail where there is one, before
+  // anything is carried: "nothing saved" and "the read failed" look the same from a cut's own loader, and the
+  // editor reads the brand's saved style by itself, so a part carried on a failed read could replace a setting
+  // the editor had just applied. Counted (D65).
+  const active = libPrefs.filter((p) => p.workspaceId === brandId && p.status === "active");
+  const projectUsed = ((): StyleSpec | null => {
+    if (!input.projectOverrides || typeof input.projectOverrides !== "object") return null;
+    const parsed = styleSpec.safeParse(input.projectOverrides);
+    return parsed.success ? withoutSeen(parsed.data).style : null;
+  })();
+  const carryWith = (savedCaptions: boolean): CarryContext => ({ savedCaptions, project: new Set(leaves(projectUsed).keys()), projectId: input.projectId ?? null, preferences: active });
+  // Detail a loader gave for another brand is not this brand's answer either way: unknown.
+  let savedCaptions = brandUnknown || (detail[0] ? detail[0].workspaceId !== brandId || savedOnCaptions(read) : false);
+  if (!savedCaptions && !detail[0] && deps.confirmNoBrandDetail && active.some((p) => Object.keys(carriedFrom(p, carryWith(false)).carried).length)) {
+    try {
+      const again = await deps.confirmNoBrandDetail();
+      // Detail that is there after all: another brand's is not this brand's answer, so it is unknown.
+      if (again && again.detail != null) savedCaptions = again.workspaceId !== brandId || savedOnCaptions(readExistingStyle(again.detail, again.workspaceId));
+    } catch { savedCaptions = true; }
+  }
+  const carryCtx = carryWith(savedCaptions);
+  let carried = 0;
+  let stoodAside = 0;
+  const mine = active.map((p) => {
+    const rest = withoutSeen(p.value);
+    if (!rest.seen) return { p, rest };
+    const from = carriedFrom(p, carryCtx);
+    carried += Object.keys(from.carried).length;
+    stoodAside += Object.keys(from.aside).length;
+    if (!Object.keys(from.carried).length) return { p, rest };
+    const merged: Record<string, Record<string, unknown>> = { ...(rest.style as Record<string, Record<string, unknown>> | null ?? {}) };
+    for (const [path, value] of Object.entries(from.carried)) {
+      const [section, leaf] = path.split(".");
+      merged[section] = { ...(merged[section] ?? {}), [leaf]: value };
+    }
+    return { p, rest: { style: merged as StyleSpec, seen: rest.seen } };
+  });
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given a description in a look's words, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: mine.filter((x) => x.rest.seen > 0 && x.rest.style === null).length });
+  tally({ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: mine.filter((x) => x.rest.seen > 0 && withoutSeen(x.p.value).style !== null).length });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of a stated, confirmed answer about the captions that name an editor's choice, carried over into the editor's own settings", reason: "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting; like any other, a preference for some kinds of video or some platforms is then used only on a cut for them, and only where the request's style categories take it", count: carried });
+  tally({ inventory: "D65", stage: "filter", library: "preferences", what: "parts of a stated, confirmed answer about the captions that name an editor's choice, not carried over", reason: "one of three things: something already speaks to that setting (the same preference, another preference of the brand, this project's settings, or a newer answer about what was seen); the brand has a caption setting or any note on its approved style sheet saved for its videos (a note stops every part, whatever it is about, because nothing reads its words); or what the brand saved could not be read, or was not this brand's. So what was seen is not used for it", count: stoodAside });
   const prefs: Pref[] = [
     ...mine.filter((x) => !(x.rest.seen > 0 && x.rest.style === null)).map(({ p, rest }): Pref => ({
       id: p.id, origin: "library", name: p.name, category: p.category, value: rest.style, text: null, formats: p.formats, platforms: p.platforms, kind: p.kind,
-      confidence: p.confidence, source: p.source, evidence: p.evidence, projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
+      confidence: p.confidence, source: p.source,
+      // The note kept with an answer about what was seen lists every part in the look's own words; only the carried
+      // parts are for a cut, so the package's record of evidence does not hold the rest either. Only for a
+      // preference that says nothing but what was seen (an answer): one that also holds a setting of its own keeps
+      // its evidence as it is, as before.
+      evidence: rest.seen && withoutSeen(p.value).style === null ? p.evidence.map((e) => ({ ...e, note: SEEN_EVIDENCE_NOTE })) : p.evidence,
+      projectId: p.projectId, updatedAt: p.updatedAt, version: p.version,
     })),
     ...existing.filter((p) => p.workspaceId === brandId).map((p): Pref => ({
       id: p.id, origin: "existing", name: p.name, category: p.category, value: p.value, text: p.text, formats: p.formats, platforms: p.platforms, kind: p.kind,
@@ -530,8 +612,22 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       }
       return false;
     };
+    // A preference for one of the brand's own kinds of video (kindScope.ts) applies only when the request names that
+    // exact kind. Otherwise it is left out with a record (D66) and nothing else: unlike D35, no "avoid" constraint for
+    // a rejection and no "unknown" constraint, so a cut that names no kind, or another, is exactly what it would be
+    // without it. Checked before the format and platform scopes, so neither of those can make a constraint of it. A
+    // malformed or mixed kind scope never applies. Neither the kind's name nor its key is written here.
+    if (hasKindScope(p.formats)) {
+      const key = scopedKind(p.formats);
+      if (!key || !kindAsked || key !== kindAsked) {
+        drop({ inventory: "D66", stage: "filter", library: lib, kind: prefKind(p), entryId: p.id, name: p.name, rank: prefRecordRank(p),
+          reason: !key ? "its kind of video scope is not one well-formed kind, so it applies to no cut"
+            : kindAsked ? "it applies to one kind of video only and this cut is of another kind"
+            : "it applies to one kind of video only and this cut names no kind of video" });
+        return false;
+      }
     // A preference scoped to formats or platforms applies only when the request names one of them (R10).
-    if (p.formats.length && (!format || !p.formats.includes(format))) return scoped("D35", "format", p.formats, format);
+    } else if (p.formats.length && (!format || !p.formats.includes(format))) return scoped("D35", "format", p.formats, format);
     if (p.platforms.length && (!platform || !p.platforms.includes(platform))) return scoped("D36", "platform", p.platforms, platform);
     if (input.styleCategories?.length && p.category && !input.styleCategories.includes(p.category)) {
       drop({ inventory: "D37", stage: "filter", library: lib, kind: prefKind(p), entryId: p.id, name: p.name, rank: prefRecordRank(p), reason: `it is about ${p.category} and the request asked only for ${input.styleCategories.join(", ")}` });
@@ -764,16 +860,18 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   retrievedPrefs.forEach((p, i) => {
     const rank = prefRank(p, projectId);
     const prov: Provenance = { library: p.origin === "library" ? "preferences" : "brand", entryId: p.id, ...(p.version ? { version: p.version } : {}), source: p.source, evidence: p.confidence === "confirmed" ? "confirmed_preference" : p.evidence[0]?.kind ?? (p.kind === "inferred" ? "inferred" : "measured"), confidence: p.confidence };
-    const scope = [p.formats.length ? ` (for ${p.formats.join(", ")})` : "", p.platforms.length ? ` (on ${nice(p.platforms)})` : ""].join("");
+    // A kind of video is said as this cut's kind, never by its name or key (the kind's name is never given to the model).
+    const forKind = hasKindScope(p.formats);
+    const scope = [forKind ? " (for this cut's kind of video)" : p.formats.length ? ` (for ${p.formats.join(", ")})` : "", p.platforms.length ? ` (on ${nice(p.platforms)})` : ""].join("");
     const label = `${p.kind === "temporary" ? "This project's preference" : "Preference"} "${p.name}"`;
     // Every preference ranks, so its text (a style sheet's notes too) is kept whole: only removal may take it, on the record.
     const text = `${p.kind === "temporary" ? "For this project only: " : ""}${p.name}${scope}, ${p.kind}, ${p.confidence}${p.value ? `: ${pathsText(p.value)}` : ""}${p.text ? `. ${p.text}` : ""}`;
     // This project's temporary preferences are this video's instructions: mandatory, like projectOverrides.
     const isProject = rank === "project_instruction";
     unit({
-      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
+      item: item("personal_dna", "preference", prov, text, { ...(p.value ? { style: p.value } : {}), why: forKind ? "scoped to this cut's kind of video" : p.formats.length ? `scoped to the ${format} format` : isProject ? "temporary for this project" : "applies to every format" }),
       rank, mandatory: isProject, tier: isProject ? TIER.request : TIER.preference, sub: isProject ? 100 + i : i,
-      ...(p.value ? { candidate: { rank, label } } : {}), evidence: p.evidence,
+      ...(p.value ? { candidate: { rank, label, ...(forKind ? { forKind: true as const } : {}) } } : {}), evidence: p.evidence,
     });
   });
 
@@ -876,7 +974,8 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   // place in the total order, so conflicts and removal rank and break ties the same way: a winner comes before what it beat.
   // =====================================================================================
   const valued = order.filter((u) => u.candidate && u.item.style);
-  const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u) }));
+  // A kind's own entry is marked, so the same-rank rule says what put it first (conflicts.ts SAME_RANK_KIND); nothing else is.
+  const candidates: Candidate[] = valued.map((u) => ({ rank: u.candidate!.rank, provenance: u.item.provenance, style: u.item.style!, label: u.candidate!.label, order: order.indexOf(u), ...(u.candidate!.forKind ? { forKind: true as const } : {}) }));
   const resolution = resolveConflicts(candidates, rejections);
   // The paths each unit's value won (a decision's winner carries the item's own provenance object).
   const wins = new Map<Unit, string[]>();

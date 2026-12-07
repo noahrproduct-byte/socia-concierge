@@ -13,7 +13,8 @@ import { CONFLICT_NOTES, DECISION_NOTES, SEEN_EVIDENCE_SOURCE } from "./decision
 import { PATTERN_NOTES } from "./patterns";
 import { MEASURED_ONLY, preferenceView, profileView } from "./profileView";
 import { SEEN_NAMES, seenFindingsFrom, type SeenFindings } from "./seenFindings";
-import { findingLevel, pathLevel, SAYS } from "./supportLevel";
+import { findingLevel, pathLevel, savedLevelWords, SAYS } from "./supportLevel";
+import { SEEN_IN_EDITOR_TERMS, leaves } from "@/lib/editingKnowledge/conflicts";
 import { TEXT_NOTES, TEXT_PROPERTIES, valueWords, type TextPattern } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualValueWords, type VisualPattern } from "./visualPatterns";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
@@ -211,7 +212,7 @@ describe("the words", () => {
   });
 
   it("seenLead: the videos looked at for the text and for the picture are given apart whenever both were, even when the numbers are equal", () => {
-    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. SOCIA's editor cannot use these yet, so an answer is saved and does not change your videos today.";
+    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. An answer is saved in your editing style. SOCIA's editor can act on little of this yet: at most the caption box, where captions sit, and whether and in what colour key words are highlighted. Anything else does not change your videos today.";
     expect(seenLead({ text: 1, visual: 1 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 1 video for the picture). ${tail}`);
     expect(seenLead({ text: 4, visual: 4 })).toBe(`What a model said it saw in still frames of this brand's own videos (4 videos for the text on screen, 4 videos for the picture). ${tail}`);
     expect(seenLead({ text: 1, visual: 3 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 3 videos for the picture). ${tail}`);
@@ -258,7 +259,8 @@ describe("the words", () => {
   it("findingLevel at saved: the same \"if\" confirmed or not, and nothing about confirming", () => {
     for (const path of NINE) {
       for (const confirmed of [false, true]) {
-        const f = findingLevel(path, confirmed);
+        // captions.seen with the value it is shown with: one whose words name no editor choice (D2: one that names one is partly, below).
+        const f = findingLevel(path, confirmed, path === "captions.seen" ? CAPTIONS_VALUE : undefined);
         expect(f.level).toBe("saved");
         expect(f.says, path).toBe(`If you say this is your style: ${SAYS.saved}`);
         expect(f.says).not.toMatch(/once your editing style is confirmed/);
@@ -341,5 +343,181 @@ describe("the words", () => {
       TEXT_NOTES.basis, VISUAL_NOTES.basis,
     ];
     for (const s of sentences) expect(s, s).not.toMatch(/—|–/);
+  });
+});
+
+// --- D2: the level of a captions answer is the level of what its value can do on a cut ---------------------------------
+
+describe("a captions answer: saved where no word names an editor choice, partly where one does", () => {
+  const visual = { looked: 4, kinds: [], patterns: [vp("composition", "framing", "close_up")], notes: [VISUAL_NOTES.basis] };
+  const findingsOf = (patterns: TextPattern[]): SeenFindings => seenFindingsFrom({ looked: 5, withText: 5, roles: [], patterns, notes: [TEXT_NOTES.basis] }, visual);
+  const NONE = findingsOf([tp("position", "lower_middle"), tp("background", "per_line"), tp("highlight", "weight"), tp("weight", "bold")]);
+  const TOP = findingsOf([tp("position", "top"), tp("weight", "bold")]);
+  const valueOf = (f: SeenFindings) => f.findings.find((x) => x.path === "captions.seen")!.value!;
+  const HELD = "Not used until you confirm your editing style.";
+  const LEAD = "Saved as your style. It is in your preferences now.";
+  const seenOf = (f: SeenFindings, prefs: Preference[] = [], confirmed = false) => profileView(profile(confirmed ? { confirmedAt: NOW, confirmedBy: "TEST" } : {}), [], prefs, [], [], f).seen!.findings.find((x) => x.path === "captions.seen")!;
+
+  it("the values are what the test means them to be", () => {
+    expect(valueOf(NONE)).toEqual({ captions: { seen: { position: "lower_middle", background: "per_line", highlight: "weight", weight: "bold" } } });
+    expect(valueOf(TOP)).toEqual({ captions: { seen: { position: "top", weight: "bold" } } });
+  });
+
+  it("naming none: the finding's line, what is said once answered, the row and each of its parts are at saved; the held row has no staging line", () => {
+    for (const confirmed of [false, true]) {
+      const f = seenOf(NONE, [], confirmed);
+      expect([confirmed, f.level.level, f.level.says]).toEqual([confirmed, "saved", `If you say this is your style: ${SAYS.saved}`]);
+      expect(f.level.onConfirm).toEqual({ confirmed: `${LEAD} ${SAYS.saved}`, notConfirmed: `${LEAD} ${SAYS.saved}` });
+    }
+    const row = preferenceView(own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: valueOf(NONE) }));
+    expect(row.level).toMatchObject({ level: "saved", mixed: false, says: SAYS.saved });
+    expect(row.levels.map((l) => [l.path, l.level])).toEqual([["captions.seen", "saved"]]);
+    expect(row.support.map((m) => [m.path, m.level])).toEqual([["captions.seen", "unsupported"]]);
+    expect(stageWords({ ...row, stage: "held" })).toBe("");
+  });
+
+  it("naming one (the top): partly everywhere, with a sentence that names exactly that; the held row keeps the staging line, because confirming changes a cut", () => {
+    const f = seenOf(TOP);
+    const sentence = "SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part, depending on the cut: captions at the top. Nothing is set while this brand has caption settings or style sheet notes saved for its videos. Anything else in it is kept and does not change your videos today.";
+    expect(SAYS.partlySeen("captions at the top")).toBe(sentence);
+    expect([f.level.level, f.level.says]).toEqual(["partly", `If you say this is your style, once your editing style is confirmed: ${sentence}`]);
+    expect(f.level.onConfirm).toEqual(savedLevelWords("partly", LEAD, true));
+    expect(seenOf(TOP, [], true).level.says).toBe(`If you say this is your style: ${sentence}`);
+    const row = preferenceView(own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: valueOf(TOP) }));
+    expect(row.level).toMatchObject({ level: "partly", mixed: false, says: sentence });
+    expect(row.levels.map((l) => [l.path, l.level])).toEqual([["captions.seen", "partly"]]);
+    expect(stageWords({ ...row, stage: "held" })).toBe(HELD);
+    // A "no" to the same value is saved, and has no staging line: it reaches no cut either way.
+    const no = preferenceView(own({ source: DECISION_SOURCE.rejected, kind: "rejected", value: valueOf(TOP) }));
+    expect(no.level).toMatchObject({ level: "saved", says: SAYS.savedRejected });
+    expect(stageWords({ ...no, stage: "held" })).toBe("");
+  });
+
+  it("what partly promises is what a cut does: confirmed, the top is set; the answer naming none sets nothing", async () => {
+    const ask = async (prefs: Preference[]) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
+    const top = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: valueOf(TOP) });
+    expect((await ask([top])).decisions.find((d) => d.path === "captions.placement")).toMatchObject({ winner: { rank: "confirmed_preference", value: { slot: "top" }, provenance: { entryId: top.id } } });
+    const none = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: valueOf(NONE) });
+    expect(JSON.stringify((await ask([none])).decisions)).toBe(JSON.stringify((await ask([])).decisions));
+  });
+
+  it("the words of D2 have no dash standing in for a pause", () => {
+    const only = SEEN_IN_EDITOR_TERMS["captions.seen"].only;
+    for (const x of [SAYS.partlySeen(only), SAYS.partlySeen("captions at the top", ["the caption box", "key words"]), SAYS.savedAside, SAYS.savedByStyle, only, seenLead({ text: 2, visual: 3 }), besideSeenWords(["A"]), besideSeenWords(["A", "B"], true), ...Object.values(savedLevelWords("partly", LEAD, true)), seenOf(TOP).level.says]) expect(x, x).not.toMatch(/—|–/);
+  });
+
+  // What each part of a carried value is called in the level's sentence, and the name of a setting the brand holds.
+  const PART_WORDS = (leaf: string, v: Record<string, unknown>): string =>
+    leaf === "captions.background" ? (v.kind === "none" ? "captions without a box" : "captions on a box")
+    : leaf === "captions.placement" ? (v.slot === "middle" ? "captions in the middle" : `captions at the ${String(v.slot)}`)
+    : v.mode === "none" ? "no key words highlighted" : v.color ? "key words highlighted in the highlight colour listed here" : "key words highlighted";
+  const HELD_NAME: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "how key words are highlighted" };
+  const ORDER = ["captions.background", "captions.placement", "captions.highlight"];
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const cutOf = async (prefs: Preference[]) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs }));
+  const other = (kind: string, value: StyleSpec): Preference =>
+    kind === "explicit" ? own({ name: `TEST ${kind}`, value })
+    : kind === "rejected" ? own({ name: `TEST ${kind}`, kind: "rejected", value })
+    : kind === "observed" ? own({ name: `TEST ${kind}`, kind: "observed", confidence: "high", source: "TEST scan", value })
+    : kind === "inferred" ? own({ name: `TEST ${kind}`, kind: "inferred", confidence: "medium", source: "TEST guess", value })
+    : kind === "temporary" ? own({ name: `TEST ${kind}`, kind: "temporary", projectId: "11111111-5555-4000-8000-000000000001", value })
+    : own({ name: `TEST ${kind}`, platforms: ["tiktok"], value });
+  const SEEN_VALUES: Record<string, Record<string, unknown>> = {
+    top: { position: "top" },
+    "top, box": { position: "top", background: "box" },
+    "middle, no box, no key words": { position: "middle", background: "none", highlight: "none" },
+    "bottom, pill, colour": { position: "bottom", background: "pill", highlight: "color", highlightColor: "#33cc66" },
+    "colour, no hex": { highlight: "color" },
+  };
+  const HOLDS: Record<string, StyleSpec | null> = {
+    nothing: null,
+    slot: { captions: { placement: { slot: "bottom" } } },
+    box: { captions: { background: { kind: "box" } } },
+    "slot and key words": { captions: { placement: { slot: "bottom" }, highlight: { mode: "selective" } } },
+    "all three": { captions: { placement: { slot: "bottom" }, background: { kind: "none" }, highlight: { mode: "none" } } },
+  };
+
+  it("for every value, every set of settings the brand already holds and every kind of holder: the row's level and sentence name exactly what the cut takes from the answer", async () => {
+    let n = 0;
+    for (const [vname, inner] of Object.entries(SEEN_VALUES)) for (const [hname, hv] of Object.entries(HOLDS)) for (const kind of hv ? ["explicit", "rejected", "observed", "inferred", "temporary", "scoped"] : ["none"]) {
+      const answer = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: { captions: { seen: inner } } as StyleSpec });
+      const others = hv ? [other(kind, hv)] : [];
+      // One project's preference speaks only on that project's cuts, so it holds nothing here (conflicts.ts carriedFrom).
+      const holding = others.filter((o) => o.projectId == null);
+      const row = profileView(profile({ confirmedAt: NOW, confirmedBy: "TEST" }), [], [...others, answer], [], []).preferences.find((p) => p.id === answer.id)!;
+      const pkg = await cutOf([...others, answer]);
+      const won = pkg.decisions.filter((d) => d.winner.provenance.entryId === answer.id).sort((a, b) => ORDER.indexOf(a.path) - ORDER.indexOf(b.path));
+      const named = ORDER.filter((leaf) => (leaf === "captions.background" ? inner.background : leaf === "captions.placement" ? inner.position : inner.highlight) !== undefined);
+      const heldNames = named.filter((leaf) => holding.some((o) => leaves(o.value).has(leaf))).map((leaf) => HELD_NAME[leaf]);
+      const tag = `${vname} / ${hname} / ${kind}`;
+      if (won.length) {
+        const sentence = SAYS.partlySeen(list(won.map((d) => PART_WORDS(d.path, d.winner.value as Record<string, unknown>))), heldNames);
+        expect([tag, row.level!.level, row.level!.says]).toEqual([tag, "partly", sentence]);
+        expect([tag, stageWords({ ...row, stage: "held" })]).toEqual([tag, "Not used until you confirm your editing style."]);
+      } else {
+        expect([tag, row.level!.level, row.level!.says]).toEqual([tag, "saved", SAYS.savedAside]);
+        expect([tag, stageWords({ ...row, stage: "held" })]).toEqual([tag, ""]);
+      }
+      // The finding of the same value reads the same level against the same preferences.
+      const f = findingLevel("captions.seen", true, answer.value, Object.fromEntries(named.filter((leaf) => holding.some((o) => leaves(o.value).has(leaf))).map((leaf) => [leaf, "another" as const])));
+      expect([tag, f.level]).toEqual([tag, row.level!.level]);
+      n++;
+    }
+    expect(n).toBe(5 * (1 + 4 * 6));
+  });
+
+  it("the finding on the screen is read against the brand's standing preferences: a slot of the brand's makes 'the top' saved", () => {
+    const slot = own({ name: "TEST my slot", value: { captions: { placement: { slot: "bottom" } } } as StyleSpec });
+    const f = seenOf(TOP, [slot]);
+    expect([f.level.level, f.level.says]).toEqual(["saved", `If you say this is your style: ${SAYS.savedAside.charAt(0).toLowerCase()}${SAYS.savedAside.slice(1)}`]);
+    expect(f.level.onConfirm).toEqual(savedLevelWords("saved", LEAD, true, SAYS.savedAside));
+    expect(f.level.onConfirm.confirmed).toBe(`${LEAD} ${SAYS.savedAside}`);
+  });
+
+  it("with the person's own words for a video, 'no key words highlighted' is not applied on that cut: the sentence says 'depending on the cut'", async () => {
+    const answer = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: { captions: { seen: { highlight: "none" } } } as StyleSpec });
+    const pkg = await cutOf([answer]);
+    const { personalizeEdl } = await import("@/lib/editingKnowledge/personalize");
+    expect(personalizeEdl({ segments: [], text: [], style: undefined } as never, pkg, { keyWords: "stated" }).changes).toEqual([]);
+    expect(preferenceView(answer).level!.says).toBe(SAYS.partlySeen("no key words highlighted"));
+    expect(SAYS.partlySeen("x")).toContain("depending on the cut");
+  });
+});
+
+// --- faults found in round two, fixed in a02132c1 ---------------------------------------------------------------------
+
+describe("faults found in round two, now fixed", () => {
+  const visual = { looked: 4, kinds: [], patterns: [vp("composition", "framing", "close_up")], notes: [VISUAL_NOTES.basis] };
+  const TOP = seenFindingsFrom({ looked: 5, withText: 5, roles: [], patterns: [tp("position", "top")], notes: [TEXT_NOTES.basis] }, visual);
+  const topValue = TOP.findings.find((x) => x.path === "captions.seen")!.value!;
+  const ask = async (prefs: Preference[], detail?: unknown) => retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs, ...(detail ? { detail } : {}) }));
+
+  it("with saved video settings that speak of captions, nothing is carried, and the row (told so) reads saved with no staging line; not told (null), it states the condition", async () => {
+    const detail = { video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { position: "lower", size: "m", preset: "classic" } }, width: 1080, height: 1920 } } };
+    const answer = own({ source: DECISION_SOURCE.confirmed, name: SEEN_NAMES.caption, value: topValue });
+    expect((await ask([answer], detail)).decisions.filter((d) => d.winner.provenance.entryId === answer.id)).toEqual([]);
+    const row = profileView(profile(), [], [answer], [], [], null, true).preferences.find((p) => p.id === answer.id)!;
+    expect(row.level).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
+    expect(stageWords({ ...row, stage: "held" })).toBe("");
+    // The same answer for a brand whose saved settings say nothing about captions: partly, and the condition is still said.
+    const free = profileView(profile(), [], [answer], [], [], null, false).preferences.find((p) => p.id === answer.id)!;
+    expect(free.level).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
+    expect(free.level!.says).toContain("Nothing is set while this brand has caption settings or style sheet notes saved for its videos.");
+  });
+
+  it("a captions preference that also says a slot in the editor's terms keeps its own slot on a cut, and its row does not promise the seen one", async () => {
+    const p = own({ source: DECISION_SOURCE.confirmed, name: "TEST both", value: { captions: { placement: { slot: "bottom" }, seen: { position: "top" } } } as StyleSpec });
+    expect((await ask([p])).decisions.find((d) => d.path === "captions.placement")!.winner.value).toEqual({ slot: "bottom" });
+    const row = profileView(profile(), [], [p], [], []).preferences.find((x) => x.id === p.id)!;
+    expect(row.levels.find((l) => l.path === "captions.seen")!.says).not.toContain("captions at the top");
+  });
+
+  it("two confirmed captions answers naming different slots: the older is not carried, and its row does not promise its slot", async () => {
+    const older = own({ source: DECISION_SOURCE.confirmed, name: "TEST older", value: { captions: { seen: { position: "top" } } } as StyleSpec }, );
+    const newer = { ...own({ source: DECISION_SOURCE.confirmed, name: "TEST newer", value: { captions: { seen: { position: "middle" } } } as StyleSpec }), updatedAt: "2026-12-07T00:00:00.000Z" };
+    const pkg = await ask([older, newer]);
+    expect(pkg.decisions.find((d) => d.path === "captions.placement")!.winner.provenance.entryId).toBe(newer.id);
+    const row = profileView(profile(), [], [older, newer], [], []).preferences.find((p) => p.id === older.id)!;
+    expect(row.level!.says).not.toContain("captions at the top");
   });
 });
