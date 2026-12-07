@@ -230,7 +230,7 @@ const MAPPINGS: Record<string, Mapping> = {
 };
 
 /** The caption edge the person saved in the brand video style: its confirmed record in the package (existingStyle.ts BRAND_CAPTION_EDGE_ID), by entry id. */
-function savedCaptionEdge(pkg: EditingContextPackage): Ctx["captionEdge"] {
+function savedCaptionEdge(pkg: CutKnowledge): Ctx["captionEdge"] {
   const r = pkg.filtered?.items.find((i) => i.entryId === BRAND_CAPTION_EDGE_ID && i.kind === "confirmed" && i.rank);
   return r?.rank && r.editorValue?.field === "style.captions.textBox" ? { rank: r.rank, value: r.editorValue.value } : null;
 }
@@ -288,12 +288,15 @@ function applySavedCaptionEdge(c: Ctx, changes: PersonalizeChange[], skipped: Pe
 // The saved caption edge after the caption style and box (which decide whether an edge is drawn) and before the shadow.
 const ORDER = ["typography.font", "typography.background", "captions.style", "captions.placement", "captions.background", CAPTION_EDGE_STEP, "typography.shadow", "captions.highlight"];
 
+/** What of a package the rules here read: its decisions, and the record of the caption edge the person saved. */
+export type CutKnowledge = Pick<EditingContextPackage, "decisions" | "filtered">;
+
 /**
  * Applies the package's confirmed decisions to a copy of the cut. The cut
  * passed in is not changed. `words` are the clips' transcripts, for picking key
  * words when the cut has none.
  */
-export function personalizeEdl(edl: Edl, pkg: EditingContextPackage, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule } = {}): Personalized {
+export function personalizeEdl(edl: Edl, pkg: CutKnowledge, opts: { words?: Record<string, TranscriptWord[] | null | undefined>; keyWords?: KeyWordsRule } = {}): Personalized {
   const keyWords = opts.keyWords ?? "enforced";
   const changes: PersonalizeChange[] = [];
   const skipped: PersonalizeSkip[] = [];
