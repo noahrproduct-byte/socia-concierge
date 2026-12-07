@@ -41,6 +41,13 @@ describe("the words", () => {
   it("a proposal's saved name carries its counts and fits the store's 120 characters", () => {
     expect(W.proposalName({ kind: "caption_position", thing: "where the captions sit", toWords: "the top", cuts: 4, of: 5, everyCut: true })).toBe("Where the captions sit: the top (4 of the last 5 cuts you changed by hand)");
     for (const everyCut of [true, false]) expect(W.proposalName({ kind: "caption_animation", thing: "how the captions come in", toWords: "x".repeat(300), cuts: 10, of: 10, everyCut }).length).toBeLessThanOrEqual(120);
+    // Review: the value is never cut to make room for the counts. Where the sentence's own words do not fit beside
+    // it, the short form of the counts is used, and it is still true ("counted" names the cuts the rule counted).
+    const scale = W.proposalName({ kind: "caption_animation", thing: "how the captions come in", toWords: "Scale bounce", cuts: 6, of: 10, everyCut: false });
+    expect(scale).toBe("How the captions come in: Scale bounce (6 of 10 cuts counted)");
+    const font = W.proposalName({ kind: "caption_font", thing: "the captions' font", toWords: "Montserrat (CapCut Classic)", cuts: 6, of: 10, everyCut: false });
+    expect(font).toMatch(/^Captions' font: Montserrat \(CapCut Classic\) \(6 of /);
+    for (const name of [scale, font]) expect(name.length).toBeLessThanOrEqual(120);
     expect(W.LEARNED_WORDS.no).toBe("Do not offer this again");
     expect(W.LEARNED_WORDS.lead).toMatch(/Nothing changes until you say yes, and a yes is used only once your editing style is confirmed\.$/);
     expect(W.rememberedName("the font", "Anton")).toBe("Font: Anton");

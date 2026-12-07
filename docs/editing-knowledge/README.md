@@ -1049,7 +1049,7 @@ for each thing a person changed by hand on one making of one cut, from what to w
 (`EDIT_RULE`, held in `fromEdits.test.ts`):
 
 1. Only cuts SOCIA made count (`cut_by` "socia"). A cut is one cut (its id) however many times SOCIA made it again
-   or it was saved, read in its latest state: the rows of its latest making only.
+   or it was saved, read in its latest state: the rows of the latest making it was changed by hand in.
 2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by hand
    and that have the thing (a recorded change of it, or the cut as stored now has it: a style set, a highlight colour
    set, more than one shot; `words.ts HAD_WORDS`). A cut whose stored version cannot be read cannot be checked: where

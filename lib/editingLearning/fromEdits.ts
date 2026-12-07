@@ -10,7 +10,8 @@
 // THE RULE (EDIT_RULE below; held in ./fromEdits.test.ts):
 //   1. Only the cuts SOCIA made count (cut_by "socia"): a change to the person's own edit is not a change to what
 //      SOCIA made. A cut is one cut (its id) however many times SOCIA made it again or it was saved, read in its
-//      latest state: the rows of its latest making only.
+//      latest state: the rows of the latest making it was changed by hand in (a later making nobody changed has
+//      no rows, so it is not what is read).
 //   2. The cuts a thing could have been changed on are the cuts SOCIA made that the person changed something on by
 //      hand (a recorded hand edit of any kind), and that have the thing: a recorded change of it, or the cut as stored
 //      now has it (the font of a cut with a style set, a highlight colour where one is set). A cut whose stored

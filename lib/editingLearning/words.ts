@@ -58,10 +58,15 @@ export function proposalFrom(from: readonly { words: string | null; cuts: number
   return `${sentenceCase(parts.join("; "))}.`;
 }
 
-/** The proposal's name once saved as a preference: what it is, and the counts it rests on. At most 120 characters. */
+/**
+ * The proposal's name once saved as a preference: what it is and the value chosen, then the counts it rests on. At
+ * most 120 characters. The value is never cut to make room for the counts: the fullest true form of the counts that
+ * fits beside the whole value is used (the sentence's own words; then "n of m cuts counted"; then none).
+ */
 export const proposalName = (p: Counted): string => {
-  const tail = ` (${p.cuts} of ${countedCuts(p)})`;
   const head = `${sentenceCase(p.thing.replace(/^the /, ""))}: ${p.toWords}`;
+  const tails = [` (${p.cuts} of ${countedCuts(p)})`, ` (${p.cuts} of ${p.of} cuts counted)`, ""];
+  const tail = tails.find((t) => head.length + t.length <= 120) ?? "";
   return `${head.slice(0, 120 - tail.length)}${tail}`;
 };
 
