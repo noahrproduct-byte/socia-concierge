@@ -35,6 +35,15 @@ const FALLBACK = { input: 4, output: 20 };
 const HAIKU_55 = /haiku-5-5/i;
 export const HAIKU_55_LONG_FROM = 100_000;
 const HAIKU_55_LONG = { input: 0.5, output: 2.5 };
+
+/**
+ * A model's list price in USD per million tokens: the usual card, and the long-prompt card with the prompt size
+ * it starts after, for a model that has one (Haiku 5.5). The same table claudeMicros prices from. Pure.
+ */
+export function listPrice(model: string | null | undefined): { input: number; output: number; long?: { input: number; output: number; fromTokens: number } } {
+  const p = TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
+  return { input: p.input, output: p.output, ...(HAIKU_55.test(model ?? "") ? { long: { ...HAIKU_55_LONG, fromTokens: HAIKU_55_LONG_FROM } } : {}) };
+}
 const WEB_SEARCH_USD = 0.01;
 export const TRANSCRIBE_USD_PER_HOUR = 0.21;
 export const MUSIC_USD_PER_MINUTE = 0.15;
@@ -66,7 +75,8 @@ export function claudeMicros(model: string | null | undefined, usage: Usage | nu
   if (!usage) return 0;
   const n = (v: number | null | undefined) => (typeof v === "number" && v > 0 ? v : 0);
   const prompt = n(usage.input_tokens) + n(usage.cache_read_input_tokens) + n(usage.cache_creation_input_tokens);
-  const p = HAIKU_55.test(model ?? "") && prompt > HAIKU_55_LONG_FROM ? HAIKU_55_LONG : TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
+  const card = listPrice(model);
+  const p = card.long && prompt > card.long.fromTokens ? card.long : card;
   // A cache write costs 1.25x on the 5-minute lifetime and 2x on the 1-hour one (lib/planStepsServer.ts uses
   // the hour). The split comes from usage.cache_creation; tokens it doesn't account for are priced as 5-minute.
   const written = n(usage.cache_creation_input_tokens);
