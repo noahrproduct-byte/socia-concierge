@@ -64,7 +64,7 @@
 //
 // One finding for each place of the schema (lib/editingKnowledge/style.ts
 // TOLD_LEAVES), with its parts. As for what a look saw (./seenFindings.ts,
-// whose header says the rule in full), the answer AS A WHOLE is counted too: M
+// whose header says the rule in full, and whose choose and valueAt are used here), the answer AS A WHOLE is counted too: M
 // the videos that tell every kept part, N those that agree on every kept part,
 // and a part is kept only where the set with it still stands (M at least three,
 // N at least three in five of M) and does not go from five videos or more to
@@ -80,7 +80,7 @@
 // on a real account, and no real transcript or reading has been counted yet.
 
 import { z } from "zod";
-import { TOLD_LEAVES, VIDEO_THIRDS, styleSpec, type FoundFrom, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { TOLD_LEAVES, VIDEO_THIRDS, type FoundFrom, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { restsOnSpeech, speechFacts, type SpeechFacts } from "@/lib/videoObservations/speech";
 import { readStory, type Story } from "@/lib/videoObservations/story";
 import { readTranscript, type Transcript } from "@/lib/videoObservations/transcript";
@@ -90,8 +90,9 @@ import type { ASK_KINDS, StoryRole } from "@/lib/videoObservations/vocab";
 import { MORE_THAN_ONE, countNear, countOf, type Had, type HadNumber, type NearScale } from "./countRule";
 import { wasRead } from "./evidence";
 import { PATTERN_RULE, confidenceOf, measuredVideos, type PatternConfidence } from "./patterns";
-import type { SeenPart } from "./seenFindings";
+import { SEEN_CONFIDENCE, SEEN_WHY, choose, valueAt, wholeConfidence, type SeenPart } from "./seenFindings";
 import { OWN_ORIGINS, type DnaVideo } from "./types";
+import { TOLD_ASK_WORDS, TOLD_END_WORDS, TOLD_NAMES, TOLD_NOTHING_KEPT_WORDS, TOLD_ROLE_WORDS, TOLD_SUBJECT_WORDS, TOLD_THIRD_WORDS } from "./words";
 
 export const TOLD_RULE = {
   /** The opening, in seconds from the start: words said in it, text on screen in it, the first frame looked at in it. */
@@ -105,13 +106,8 @@ export type ToldOf = (typeof TOLD_LEAVES)[string]["of"];
 export const TOLD_PATH = Object.fromEntries(Object.entries(TOLD_LEAVES).map(([path, v]) => [v.of, path])) as Record<ToldOf, string>;
 const TOLD_ORDER: readonly ToldOf[] = ["heard", "hook", "story", "ask"];
 
-/** What each finding is called. It becomes the name of the preference an answer makes. */
-export const TOLD_NAMES: Record<ToldOf, string> = {
-  heard: "Speech, as counted from this brand's transcripts",
-  hook: "Openings, as found in this brand's videos",
-  story: "How videos are told, as read from this brand's transcripts",
-  ask: "Calls to action said or shown, as found in this brand's videos",
-};
+/** What each finding is called (./words.ts, read in the browser too). It becomes the name of the preference an answer makes. */
+export { TOLD_NAMES };
 /** How each finding's parts are named in a sentence about one of them: "Speech: the pace of speech ...". */
 const LEAD: Record<ToldOf, string> = { heard: "Speech", hook: "Openings", story: "How videos are told", ask: "Calls to action" };
 
@@ -120,12 +116,13 @@ export const NOT_SEEN = "not_seen";
 const NO = "cannot_tell";
 const OPENING = TOLD_RULE.openingSec;
 
-const ROLE_WORDS: Record<StoryRole, string> = { hook: "hook", setup: "setup", problem: "problem", main_points: "main points", payoff: "payoff", call_to_action: "call to action", sign_off: "sign off", other: "something else" };
-const ASK_WORDS: Record<(typeof ASK_KINDS)[number], string> = { follow: "to follow", comment: "to comment", save: "to save", share: "to share", visit: "to visit", buy: "to buy", book: "to book", dm: "to send a direct message" };
-const THIRD_WORDS: Record<(typeof VIDEO_THIRDS)[number], string> = { start: "the first third", middle: "the middle third", end: "the last third" };
+// The words for a value are ./words.ts's, so a finding and the row of an answer to it say a value the same way.
+const ROLE_WORDS: Record<StoryRole, string> = TOLD_ROLE_WORDS as Record<StoryRole, string>;
+const ASK_WORDS: Record<(typeof ASK_KINDS)[number], string> = TOLD_ASK_WORDS as Record<(typeof ASK_KINDS)[number], string>;
+const THIRD_WORDS: Record<(typeof VIDEO_THIRDS)[number], string> = TOLD_THIRD_WORDS as Record<(typeof VIDEO_THIRDS)[number], string>;
 /** The role a video ends on, as it reads after "the last part is". */
-const END_WORDS: Record<StoryRole, string> = { hook: "the hook", setup: "the setup", problem: "the problem", main_points: "the main points", payoff: "the payoff", call_to_action: "a call to action", sign_off: "a sign off", other: "something else" };
-const SUBJECT_WORDS: Record<string, string> = { person_to_camera: "a person to camera", person_not_to_camera: "a person not to camera", hands_or_process: "hands or a process", product_or_object: "a product or object", food_or_drink: "food or drink", place: "a place", screen_or_graphic: "a screen or graphic", text_only: "text only" };
+const END_WORDS: Record<StoryRole, string> = TOLD_END_WORDS as Record<StoryRole, string>;
+const SUBJECT_WORDS: Record<string, string> = TOLD_SUBJECT_WORDS;
 
 // --- one video ----------------------------------------------------------------------------------------------------
 
@@ -380,41 +377,18 @@ export type ToldPatterns = {
 };
 
 /**
- * What the confidence word of a whole finding rests on: the rule of a finding from what a look saw
- * (./seenFindings.ts SEEN_CONFIDENCE), word for word. These are counts, so none says "measured".
+ * What the confidence word of a whole finding rests on: the rule of a finding from what a look saw, the very same
+ * sentences (./seenFindings.ts SEEN_CONFIDENCE), so the two cannot drift. These are counts, so none says "measured".
  */
-export const TOLD_CONFIDENCE: Record<PatternConfidence, string> = {
-  high: `At least ${PATTERN_RULE.high.videos} of the brand's own videos tell every part in the answer, and at least three in four of them agree on all of it.`,
-  medium: `At least ${PATTERN_RULE.medium.videos} of the brand's own videos tell every part in the answer, and at least three in five of them agree on all of it.`,
-  low: `Fewer than ${PATTERN_RULE.medium.videos} of the brand's own videos tell every part in the answer.`,
-};
+export const TOLD_CONFIDENCE: Record<PatternConfidence, string> = SEEN_CONFIDENCE;
 export const TOLD_WHY = {
-  notTogether: "Left out of the answer: too few videos have it together with the parts that are in it.",
+  notTogether: SEEN_WHY.notTogether,
   refused: "Left out of the answer: the value could not be kept in the form SOCIA keeps what was found.",
 } as const;
-export const TOLD_NOTHING_KEPT = "nothing here can be kept as usual across the videos counted.";
+export const TOLD_NOTHING_KEPT = `${TOLD_NOTHING_KEPT_WORDS.charAt(0).toLowerCase()}${TOLD_NOTHING_KEPT_WORDS.slice(1)}`;
 /** The longest a finding's one-line account may be (as ./seenFindings.ts SEEN_SAYS_MAX). */
 export const TOLD_SAYS_MAX = 440;
 
-type Whole = { told: string[]; agree: string[] };
-const stands = (w: Whole): boolean => w.told.length >= PATTERN_RULE.minVideos && w.agree.length / w.told.length >= PATTERN_RULE.usualShare;
-const wholeConfidence = (told: number, agree: number): PatternConfidence => (told > 0 ? confidenceOf(told, agree / told) : "low");
-
-/** The parts that are kept and the whole they make: the rule of ./seenFindings.ts choose, for parts that belong to nothing. */
-function choose(cands: { key: string; agreeing: string[]; told: string[] }[]): { kept: Set<string>; why: Map<string, string>; whole: Whole } {
-  const kept = new Set<string>();
-  const why = new Map<string, string>();
-  let whole: Whole | null = null;
-  const order = cands.map((c, i) => ({ c, i })).sort((a, b) => b.c.agreeing.length - a.c.agreeing.length || a.i - b.i).map((x) => x.c);
-  for (const c of order) {
-    const next: Whole = whole === null ? { told: [...new Set(c.told)], agree: [...new Set(c.agreeing)] } : { told: whole.told.filter((id) => c.told.includes(id)), agree: whole.agree.filter((id) => c.agreeing.includes(id)) };
-    const thinner = whole !== null && whole.told.length >= PATTERN_RULE.medium.videos && next.told.length < PATTERN_RULE.medium.videos;
-    if (!stands(next) || thinner) { why.set(c.key, TOLD_WHY.notTogether); continue; }
-    kept.add(c.key);
-    whole = next;
-  }
-  return { kept, why, whole: whole ?? { told: [], agree: [] } };
-}
 
 /** The value of the kept parts as the schema's place holds it. */
 function innerOf(of: ToldOf, kept: readonly { property: string; value: string | null; range: { min: number; max: number } | null }[]): Record<string, unknown> {
@@ -429,12 +403,6 @@ function innerOf(of: ToldOf, kept: readonly { property: string; value: string | 
     else if (p.value != null) inner[p.property] = p.value;
   }
   return inner;
-}
-function valueAt(path: string, inner: Record<string, unknown>): StyleSpec | null {
-  if (!Object.keys(inner).length) return null;
-  const [section, leaf] = path.split(".");
-  const parsed = styleSpec.safeParse({ [section]: { [leaf]: inner } });
-  return parsed.success ? parsed.data : null;
 }
 
 /** "the pace of speech is between 140 and 180 words a minute (4 of 5 videos)"; a sighting: "words are said in the first 3 seconds (4 of 5 videos)". */
@@ -515,8 +483,8 @@ function toldFrom(read: Read): ToldPatterns {
     const counted = TOLD_PARTS.filter((p) => p.of === of).flatMap((part) => { const r = countPart(part, videos, notes); return r ? [{ part, ...r }] : []; });
     patterns.push(...counted.map((c) => c.pattern));
     if (!counted.length) continue;
-    // A sighting can be kept only where it was seen.
-    const chosen = choose(counted.filter(({ pattern: p }) => p.usual && p.value != null && p.value !== NOT_SEEN).map(({ pattern: p, told }) => ({ key: p.property, agreeing: p.agreeing, told })));
+    // A sighting can be kept only where it was seen. The one rule for a whole finding (./seenFindings.ts choose).
+    const chosen = choose(counted.filter(({ pattern: p }) => p.usual && p.value != null && p.value !== NOT_SEEN).map(({ pattern: p, told }) => ({ key: p.property, value: p.value!, agreeing: p.agreeing, told })));
     let parts: ToldPart[] = counted.map(({ part, pattern: p }) => {
       const kept = chosen.kept.has(p.property);
       const words = p.value == null ? null : part.kind === "number" ? part.rangeWords!(p.range!) : part.kind === "sighting" ? "found" : part.words ? part.words(p.value) : p.value;

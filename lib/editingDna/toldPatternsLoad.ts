@@ -1,7 +1,7 @@
 // What was heard in a brand's own videos and how they are told, counted across
 // them from the rows as they stand (heard step 2b; ./toldPatterns.ts). Server
-// only. Called by nothing yet: the screen step reads it beside the findings
-// from what a look saw (./seenFindingsLoad.ts).
+// only. Read beside the findings from what a look saw (./seenFindingsLoad.ts),
+// whose findings it is appended to for the brand as a whole.
 //
 // The same reading as the text on screen and the picture (./textPatternsLoad.ts,
 // ./visualPatternsLoad.ts): the brand's videos are read as that brand's

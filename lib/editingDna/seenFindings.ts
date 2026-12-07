@@ -70,6 +70,12 @@
 // something is refused without that thing. All the kept parts give exactly the
 // finding's own value, count and line. A "no" is always to the whole finding.
 //
+// What was HEARD in the brand's videos and how they are told (./toldPatterns.ts, heard step 2b) is appended to the
+// nine as four more findings (seenFindingsFrom's third argument). They are counted there, by the same whole-finding
+// rule (choose, below, is the one both use), and every field of theirs is final here. `from` says what each was
+// found in. They are answered whole only: seenChoice refuses parts of one (docs/editing-knowledge/PERSONAL-DNA.md,
+// "Heard in a brand's videos: counted and shown").
+//
 // What a confirmed finding does on a cut: for eight of the nine, nothing. The
 // editor has no operation that takes a description in a look's words
 // (lib/editingKnowledge/capabilities.ts look_as_seen), so it is kept in the
@@ -83,17 +89,23 @@
 // carriedFrom); the rest of the captions as seen reaches no cut either.
 
 import { leaves, same } from "@/lib/editingKnowledge/conflicts";
-import { SEEN_LEAVES, styleSpec, type StyleSpec } from "@/lib/editingKnowledge/style";
+import { SEEN_LEAVES, isFoundPath, styleSpec, type FoundFrom, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { PATTERN_RULE, confidenceOf, type PatternConfidence } from "./patterns";
 import { ROLE_WORDS, TEXT_PROPERTIES, valueWords, type TextPattern, type TextPatterns } from "./textPatterns";
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, KIND_WORDS, SEEN, TECHNIQUES_PROPERTIES, visualValueWords, type VisualPattern, type VisualPatterns } from "./visualPatterns";
+import type { ToldOf, ToldPatterns } from "./toldPatterns";
 import { SEEN_CHOICE, SEEN_NOTHING_KEPT } from "./words";
 
 export type SeenOf = (typeof SEEN_LEAVES)[string]["of"];
 /** The place each thing is kept at ("caption" → "captions.seen"). */
 export const SEEN_PATH = Object.fromEntries(Object.entries(SEEN_LEAVES).map(([path, v]) => [v.of, path])) as Record<SeenOf, string>;
 const TEXT_OF: readonly SeenOf[] = ["caption", "headline", "supporting", "label", "call_to_action", "end_card"];
-export const isSeenPath = (path: string): boolean => Object.hasOwn(SEEN_LEAVES, path);
+/**
+ * A place answered from what was found in the brand's videos, seen or heard (style.ts FOUND_LEAVES): made by answering
+ * a finding, never written by hand, answered with yes or no. The four places for what was heard are held to exactly
+ * what the nine are, so one test serves both.
+ */
+export const isSeenPath = (path: string): boolean => isFoundPath(path);
 
 /** What each finding is called. It becomes the name of the preference an answer makes. */
 export const SEEN_NAMES: Record<SeenOf, string> = {
@@ -143,7 +155,10 @@ export type SeenPart = {
 export type SeenFinding = {
   /** The place an answer is kept at: "captions.seen". */
   path: string;
-  of: SeenOf;
+  /** What it is about: one of the nine things a look sees, or one of the four found in what was heard (./toldPatterns.ts). */
+  of: SeenOf | ToldOf;
+  /** What it was found in (style.ts FOUND_LEAVES): "look" for the nine; "transcript" or "both" for the four from what was heard. */
+  from: FoundFrom;
   /** The finding's name, and the name of the preference an answer makes. */
   what: string;
   /** Observed, and not confirmed by anyone: it reaches no cut. */
@@ -168,9 +183,16 @@ export type SeenFinding = {
 export type SeenFindings = {
   /** The brand's own videos that count and were looked at: for the text on screen, and for composition, techniques or colour. */
   looked: { text: number; visual: number };
+  /** The nine from what a look saw, then (where `heard` is given) the four from what was heard, each with its `from`. */
   findings: SeenFinding[];
-  /** What has no pattern and why, and what the counts rest on, in the counting modules' own words. */
+  /** What has no pattern and why, and what the counts rest on, in the counting modules' own words. A look's only. */
   notes: string[];
+  /**
+   * What was heard, where it was counted (./toldPatterns.ts): the brand's own videos that count and have a transcript
+   * (`videos`), of those the ones whose words are taken as said (`said`) and those with a reading of how they are told
+   * that is counted (`told`), and that count's own notes. Absent where it was not counted (a kind's findings).
+   */
+  heard?: { videos: number; said: number; told: number; notes: string[] };
 };
 
 
@@ -217,16 +239,18 @@ const withPart = (w: Whole | null, c: Candidate): Whole => (w === null
   ? { told: Array.from(new Set(c.told)), agree: Array.from(new Set(c.agreeing)) }
   : { told: w.told.filter((id) => c.told.includes(id)), agree: w.agree.filter((id) => c.agreeing.includes(id)) });
 /** Whether a whole stands by the rule every pattern has: enough videos tell all of it, and enough of those agree on all of it. */
-const stands = (w: Whole): boolean => w.told.length >= PATTERN_RULE.minVideos && w.agree.length / w.told.length >= PATTERN_RULE.usualShare;
+export const stands = (w: Whole): boolean => w.told.length >= PATTERN_RULE.minVideos && w.agree.length / w.told.length >= PATTERN_RULE.usualShare;
 /** The whole's confidence word, by the rule every pattern has. */
 export const wholeConfidence = (told: number, agree: number): PatternConfidence => (told > 0 ? confidenceOf(told, agree / told) : "low");
 
 /**
  * Which of the parts that have a usual value are kept, and the whole they make (see the header). Parts that belong
  * to nothing first, then the colours that belong to something (each only where its owner was kept with a value that
- * has a colour); in each group the part most videos agree on first, ties in the order given. Deterministic.
+ * has a colour); in each group the part most videos agree on first, ties in the order given. Deterministic. The one rule
+ * for a whole finding, from a look or from what was heard (./toldPatterns.ts calls it too; none of its parts belongs to
+ * anything, so for it only the first group is ever met).
  */
-function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, string>; whole: Whole } {
+export function choose(cands: Candidate[]): { kept: Set<string>; why: Map<string, string>; whole: Whole } {
   const kept = new Set<string>();
   const why = new Map<string, string>();
   const valueOf = new Map(cands.map((c) => [c.key, c.value]));
@@ -275,8 +299,8 @@ function innerOf(parts: readonly Pick<SeenPart, "property" | "value">[]): Record
   if (graphics.length) inner.graphics = graphics;
   return inner;
 }
-/** The value at a place, checked by the schema: null where it is empty or the schema would refuse it. */
-function valueAt(path: string, inner: Record<string, unknown>): StyleSpec | null {
+/** The value at a place, checked by the schema: null where it is empty or the schema would refuse it. Shared with ./toldPatterns.ts. */
+export function valueAt(path: string, inner: Record<string, unknown>): StyleSpec | null {
   if (!Object.keys(inner).length) return null;
   const [section, leaf] = path.split(".");
   const parsed = styleSpec.safeParse({ [section]: { [leaf]: inner } });
@@ -335,7 +359,7 @@ function finding(of: SeenOf, built: Built): SeenFinding | null {
   const kept = parts.filter((p) => p.kept);
   const confidence = kept.length ? wholeConfidence(count, together) : "low";
   return {
-    path, of, what: SEEN_NAMES[of], status: "observed", usual: kept.length > 0, value, parts,
+    path, of, from: "look", what: SEEN_NAMES[of], status: "observed", usual: kept.length > 0, value, parts,
     count, together, confidence, rule: SEEN_CONFIDENCE[confidence],
     says: seenSays(SEEN_NAMES[of], kept, { together, count }),
   };
@@ -346,8 +370,10 @@ const ROLE_OF: Record<string, SeenOf> = { caption: "caption", headline: "headlin
 /**
  * The findings from the patterns as they were counted. Pure; never throws. A kind of text or of picture with no
  * counted pattern has no finding: the counting modules' notes say why (too few videos, the model unsure).
+ * `told`: what was heard, counted (./toldPatterns.ts). Its four findings are appended as they are (every field is
+ * final), its counts and notes go in `heard`; none of it changes the nine.
  */
-export function seenFindingsFrom(text: TextPatterns, visual: VisualPatterns): SeenFindings {
+export function seenFindingsFrom(text: TextPatterns, visual: VisualPatterns, told?: ToldPatterns): SeenFindings {
   const findings: SeenFinding[] = [];
   for (const of of TEXT_OF) {
     const f = finding(of, textFinding(of, text.patterns.filter((p) => ROLE_OF[p.role] === of)));
@@ -359,7 +385,9 @@ export function seenFindingsFrom(text: TextPatterns, visual: VisualPatterns): Se
   }
   // Each module's notes are its own words; one said by both is said once.
   const notes = Array.from(new Set([...text.notes, ...visual.notes]));
-  return { looked: { text: text.looked, visual: visual.looked }, findings, notes };
+  if (!told) return { looked: { text: text.looked, visual: visual.looked }, findings, notes };
+  findings.push(...told.findings);
+  return { looked: { text: text.looked, visual: visual.looked }, findings, notes, heard: { videos: told.heard, said: told.said, told: told.told, notes: told.notes } };
 }
 
 // --- Which parts are the customer's style ---------------------------------------------------------------------------
@@ -379,8 +407,11 @@ export type SeenChoice = ({ ok: true } & SeenChosen) | { ok: false; error: strin
  *   - the value holds exactly the chosen parts, in the finding's order, put together by the finding's own builder and
  *     checked by the schema.
  * Every kept part gives exactly the finding's own value, count, together, confidence, rule and line.
+ * A finding from what was heard (`from` not "look") is answered whole only: any choice of its parts is refused
+ * (SEEN_CHOICE.wholeOnly). Its value is put together by ./toldPatterns.ts, not by the builder here.
  */
 export function seenChoice(f: SeenFinding, properties: readonly string[]): SeenChoice {
+  if (f.from !== "look") return { ok: false, error: SEEN_CHOICE.wholeOnly };
   if (!properties.length) return { ok: false, error: SEEN_CHOICE.none };
   if (new Set(properties).size !== properties.length) return { ok: false, error: SEEN_CHOICE.twice };
   const kept = f.parts.filter((p) => p.kept);
@@ -426,6 +457,8 @@ export function seenAnswerParts(f: Pick<SeenFinding, "path">, value: StyleSpec |
  * (A "no" is about the whole finding: ./answers.ts answerTo compares it with the whole value only.) Pure.
  */
 export function seenStillGives(f: SeenFinding, value: StyleSpec | null | undefined): boolean {
+  // Answered whole only: about the finding while it holds the very value.
+  if (f.from !== "look") return f.usual && f.value != null && same(f.value, value);
   const parts = seenAnswerParts(f, value);
   if (!parts || !f.usual) return false;
   const again = seenChoice(f, parts);

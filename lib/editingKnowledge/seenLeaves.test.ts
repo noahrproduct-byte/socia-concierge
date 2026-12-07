@@ -139,7 +139,7 @@ describe("a value at any of the nine is saved, and nothing on a cut changes", ()
       expect([path, block === contextBlock(without).text, block.includes(path), block.includes(`TEST seen ${path}`)]).toEqual([path, true, false, false]);
       // Everything the package decided is the same too; what differs is the count of what was left out, and why.
       expect([path, JSON.stringify(pkg.decisions) === JSON.stringify(without.decisions), JSON.stringify(pkg.constraints) === JSON.stringify(without.constraints), JSON.stringify(pkg.parts) === JSON.stringify(without.parts)]).toEqual([path, true, true, true]);
-      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given a description in a look's words, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: 1 }]);
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that hold only what was seen or heard in the brand's videos, with no part of it carried into the editor's settings", reason: "kept in the profile; no cut is given what was seen or heard in the words it was found in, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)", count: 1 }]);
       expect(without.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([]);
       // The whole block is the same, character for character, whatever value the place holds: nothing of it is given.
       const other = styleSpec.parse(at(path, path.startsWith("composition.treatment") ? { effect: "vignette" } : path === "composition.seen" ? { framing: "wide" } : path === "color.seen" ? { grade: "pastel" } : { weight: "thin" })) as StyleSpec;
@@ -282,7 +282,7 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(JSON.stringify(a.parts)).toBe(JSON.stringify(b.parts));
     expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
     expect(JSON.stringify(a)).not.toMatch(/#abcdef|captions\.seen/);
-    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
+    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen or heard in the brand's videos", reason: "what they say was seen or heard is not given to a cut in the words it was found in (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
   });
 
   it("a project's own settings in a request are treated the same way: what they say was seen is given to no cut, the rest is used", async () => {
@@ -404,7 +404,13 @@ describe("the four places for what was heard: held to everything the nine are he
       const pkg = await ask([...own, ...FOUR.map((path) => pref(WS_A, { ...stated, kind, category: path.split(".")[0] as StyleCategory, name: `TEST found ${path}`, value: styleSpec.parse(at(path, TOLD_ONE[path])) as StyleSpec }))]);
       expect([kind, contextBlock(pkg).text === baseBlock.text, JSON.stringify(pkg.parts) === JSON.stringify(base.parts), JSON.stringify(pkg.decisions) === JSON.stringify(base.decisions)]).toEqual([kind, true, true, true]);
       expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => c.count)).toEqual([4]);
+      // The count's own words are true of what was heard too: never "a look's words" for these.
+      expect(pkg.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.what, c.reason])).toEqual([["preferences that hold only what was seen or heard in the brand's videos, with no part of it carried into the editor's settings", "kept in the profile; no cut is given what was seen or heard in the words it was found in, and no part of this one was carried into the editor's own settings (only parts of a stated, confirmed answer about the captions that name an editor's choice can be: D65)"]]);
     }
+    // A project's own settings that say something about what was heard are counted in the same words.
+    const req = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" }, projectOverrides: { cta: { found: { kind: "comment" } } } } as never, deps({ prefs: own }));
+    expect(contextBlock(req).text).toBe(baseBlock.text);
+    expect(req.filtered.counts.filter((c) => c.inventory === "D64").map((c) => [c.library, c.what])).toEqual([["request", "this project's settings, for what they say was seen or heard in the brand's videos"]]);
   });
 
   it("beside what the brand says at the same section, a found value takes nothing from it: the rest of a preference is used as it was", async () => {

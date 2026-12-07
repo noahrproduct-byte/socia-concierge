@@ -296,6 +296,13 @@ export type ProfileView = {
    * at: then there is nothing to show, and nothing is shown.
    */
   seen: { findings: SeenView[]; notes: string[]; looked: { text: number; visual: number } } | null;
+  /**
+   * What was heard in the brand's own videos and how they are told (./toldPatterns.ts, heard step 2b): its four
+   * findings, as a seen finding is shown (the same row view), its notes, and how many videos were heard (`heard.videos`),
+   * counted for anything said (`said`) and read for how they are told (`told`). Null where no video that counts has a
+   * transcript on record. For the brand as a whole only: nothing under a kind of video.
+   */
+  told: { findings: SeenView[]; notes: string[]; heard: { videos: number; said: number; told: number } } | null;
   preferences: PreferenceView[];
   /**
    * For each measured thing (how the picture measures, how loud the sound is): the names of the brand's standing
@@ -327,7 +334,8 @@ const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "exp
  */
 function seenAnswer(f: SeenFinding, preferences: Preference[], scope: string | null = null): PatternAnswer | null {
   const a = answerTo(f, preferences, (value) => seenStillGives(f, value), scope);
-  if (!a || !a.matches || a.standing !== "stated") return a;
+  // A finding from what was heard is answered whole: an answer never carries parts.
+  if (!a || !a.matches || a.standing !== "stated" || f.from !== "look") return a;
   const held = new Set(seenAnswerParts(f, preferences.find((p) => p.id === a.preferenceId)?.value) ?? []);
   const kept = f.parts.filter((p) => p.kept).map((p) => p.property);
   const parts = kept.filter((p) => held.has(p));
@@ -354,6 +362,13 @@ function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean,
   if (kind) return { ...f, answer: seenAnswer(f, preferences, key), own, beside: [], level: findingLevel(f.path, confirmed, f.value, undefined, kind.scope) };
   return { ...f, answer: seenAnswer(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value, asideOf(asAnswer(f.value), preferences.filter((x) => !answers(x, f.path)), savedCaptions)) };
 }
+
+/**
+ * Said among "what SOCIA does not know yet" in place of ./patterns.ts PATTERN_NOTES.onlyPace once something found in
+ * what was heard is shown (hooks and structure then have findings), with or without what a look saw.
+ */
+export const MEASURED_ONLY_HEARD = "Patterns measured from each file are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Typography, captions, transitions and music have none yet.";
+export const MEASURED_ONLY_BOTH = "Patterns measured from each file are found in a video's length and pace, in how its picture measures (brightness, contrast, colour) and in how loud its sound is. Transitions and music have none yet.";
 
 /**
  * Said among "what SOCIA does not know yet" in place of ./patterns.ts PATTERN_NOTES.onlyPace once something a look
@@ -563,10 +578,14 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   };
   const beside = Object.fromEntries(Object.keys(MEASURED_LEAVES).map((path) => [path, besideMeasured(path, standing).map((x) => x.name)] as const).filter(([, names]) => names.length));
   // What a look saw is shown only where a video that counts has been looked at; with none, nothing is said about it.
-  const looked = seen && (seen.looked.text > 0 || seen.looked.visual > 0) ? seen : null;
+  // Its findings are the nine from a look: the four from what was heard are shown apart (`told`, below).
+  const looked = seen && (seen.looked.text > 0 || seen.looked.visual > 0) ? { ...seen, findings: seen.findings.filter((f) => f.from === "look") } : null;
+  // What was heard is shown only where a video that counts has a transcript on record.
+  const heard = seen?.heard && seen.heard.videos > 0 ? { ...seen.heard, findings: seen.findings.filter((f) => f.from !== "look") } : null;
   // Once something a look saw is shown, the note that says typography and captions have no pattern is no longer so,
-  // wherever on the page it stands (the brand's notes and each kind's).
-  const noted = (notes: string[]) => notes.map((n) => (looked?.findings.length && n === PATTERN_NOTES.onlyPace ? MEASURED_ONLY : n));
+  // wherever on the page it stands (the brand's notes and each kind's); once something heard is, the same for hooks and structure.
+  const swap = looked?.findings.length ? (heard?.findings.length ? MEASURED_ONLY_BOTH : MEASURED_ONLY) : heard?.findings.length ? MEASURED_ONLY_HEARD : null;
+  const noted = (notes: string[]) => notes.map((n) => (swap && n === PATTERN_NOTES.onlyPace ? swap : n));
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
@@ -596,6 +615,7 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
       notes: noted([...found.all.notes, ...found.notes]),
     },
     seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed, savedCaptions)), notes: looked.notes, looked: looked.looked } : null,
+    told: heard ? { findings: heard.findings.map((f) => seenView(f, standing, confirmed, savedCaptions)), notes: heard.notes, heard: { videos: heard.videos, said: heard.said, told: heard.told } } : null,
     preferences: active.map(shown),
     beside,
   };

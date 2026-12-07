@@ -87,7 +87,8 @@ describe("one finding for each of the nine places, with its parts", () => {
     expect(cap.parts[1].words).toBeNull();
     expect(cap).toMatchObject({ path: "captions.seen", of: "caption", what: SEEN_NAMES.caption, status: "observed", usual: true, value: { captions: { seen: { weight: "bold" } } } });
     expect(at(f, "headline")).toMatchObject({ path: "typography.headlineSeen", value: { typography: { headlineSeen: { weight: "heavy" } } }, count: 3, confidence: "low" });
-    expect(Object.keys(cap).sort()).toEqual(["confidence", "count", "of", "parts", "path", "rule", "says", "status", "together", "usual", "value", "what"]);
+    expect(Object.keys(cap).sort()).toEqual(["confidence", "count", "from", "of", "parts", "path", "rule", "says", "status", "together", "usual", "value", "what"]);
+    expect(cap.from).toBe("look");
   });
 
   it("no finding for a kind with no counted pattern", () => {

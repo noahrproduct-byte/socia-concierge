@@ -13,6 +13,11 @@
 // techniques and colour: four in all, each asked in parts of 25 files), and
 // both the brand's findings and each kind's are counted from that one reading.
 // Counting by kind adds no read.
+//
+// What was heard in the brand's videos and how they are told (./toldPatternsLoad.ts brandToldPatterns, heard step
+// 2b) is read beside it, from the same rows, and its four findings are appended to the brand's (never to a kind's).
+// That is four more reads of the same store (the transcript, the reading of it, and again the text on screen and
+// the composition, which it needs with the frames' times), with the same isolation: this customer's own files only.
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
@@ -21,6 +26,7 @@ import { seenByKind, type SeenByKind } from "./seenKindFindings";
 import { listVideos } from "./store";
 import type { DnaVideo } from "./types";
 import { brandTextPatterns, brandTypography } from "./textPatternsLoad";
+import { brandToldPatterns } from "./toldPatternsLoad";
 import { brandVisualPatterns, brandVisualSeen } from "./visualPatternsLoad";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
@@ -32,23 +38,25 @@ type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 export async function brandSeenFindings(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenFindings>> {
   const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
   if (!all.ok) return all;
-  const [text, visual] = await Promise.all([brandTextPatterns(ctx, svc, all.data), brandVisualPatterns(ctx, svc, all.data)]);
+  const [text, visual, told] = await Promise.all([brandTextPatterns(ctx, svc, all.data), brandVisualPatterns(ctx, svc, all.data), brandToldPatterns(ctx, svc, all.data)]);
   if (!text.ok) return text;
   if (!visual.ok) return visual;
-  return { ok: true, data: seenFindingsFrom(text.data, visual.data) };
+  if (!told.ok) return told;
+  return { ok: true, data: seenFindingsFrom(text.data, visual.data, told.data) };
 }
 
 /**
  * The brand's findings and each of its own kinds of video's (./seenKindFindings.ts seenByKind), from one reading of
- * what was seen: the same four reads brandSeenFindings makes, and no more. `all` is exactly brandSeenFindings's.
+ * what was seen: the same reads brandSeenFindings makes, and no more. `all` is exactly brandSeenFindings's.
  */
 export async function brandSeenByKind(ctx: BrandCtx, svc: Svc, rows?: DnaVideo[]): Promise<StoreResult<SeenByKind>> {
   const all: StoreResult<DnaVideo[]> = rows ? { ok: true, data: rows } : await listVideos(ctx);
   if (!all.ok) return all;
-  const [text, visual] = await Promise.all([brandTypography(ctx, svc, all.data), brandVisualSeen(ctx, svc, all.data)]);
+  const [text, visual, told] = await Promise.all([brandTypography(ctx, svc, all.data), brandVisualSeen(ctx, svc, all.data), brandToldPatterns(ctx, svc, all.data)]);
   if (!text.ok) return text;
   if (!visual.ok) return visual;
-  return { ok: true, data: seenByKind(all.data, text.data, visual.data) };
+  if (!told.ok) return told;
+  return { ok: true, data: seenByKind(all.data, text.data, visual.data, told.data) };
 }
 
 /**
