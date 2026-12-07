@@ -391,7 +391,7 @@ Noah's rule: from the moment an item is loaded, it either reaches the package or
 which stage dropped it and why. `package.filtered` (`FilterReport` in `types.ts`) is that record, the
 sibling of `budget.omitted` (which starts at removal, after the conflicts):
 
-- `filtered.items`: `FilteredItem` (the three Personal Editing DNA inventories D62, D63 and D64 are counted in
+- `filtered.items`: `FilteredItem` (the four Personal Editing DNA inventories D62, D63, D64 and D65 are counted in
   `filtered.counts` and never named here), one per item of this brand that the person stated, chose, named or
   confirmed (explicit, temporary for this project and confirmed preferences and the style sheet's notes,
   rejections, `projectOverrides`, chosen references, named techniques, the approved or confirmed existing
@@ -552,7 +552,8 @@ selected tech, ref-only tech, pattern, evidence.
 | D61 | retrieve.ts:668-671 | filter | Footage summary 500, transcript 600, SOCIA's fuller version 600, SOCIA's guidance 600 | supporting text | nothing | supporting text shortening, documented above |
 | D62 | cut.ts `holdingBack`, with `lib/editingDna/cutAuthority.ts` `HELD_UNTIL_CONFIRMED` | load | Preferences made in My Editing Style (Personal Editing DNA), on a cut made under the existing behaviour: the customer has not confirmed the brand's editing profile | all preference kinds made there, rejections too | did not exist | counts (a count and the reason; never named). Not dropped once the profile is confirmed |
 | D63 | cut.ts `holdingBack` (marks), with `lib/editingDna/cutAuthority.ts` `SET_ASIDE` and `holdBackFor` | load | Preferences the customer set aside in My Editing Style (taken out, or replaced by a copy that is still in use), on a cut governed by the confirmed profile | any preference that stands outside the profile | did not exist | counts (a count and the reason; never named). Not dropped under the existing behaviour: there the marks are not read and the preferences are read as before |
-| D64 | retrieve.ts (stage 1, before the brand's preferences are listed), with `conflicts.ts` `withoutSeen` | filter | What a preference, or a request's project settings, says at a place that holds what was SEEN in the brand's own videos (`style.ts` `SEEN_LEAVES`, Personal Editing DNA): the whole preference where it says nothing else, that part of it otherwise | all preference kinds, rejections too | did not exist | counts (a count and the reason; never named). Nothing of it reaches an item, a decision, a constraint or the block, so a confirmed one costs a cut no room |
+| D64 | retrieve.ts (stage 1, before the brand's preferences are listed), with `conflicts.ts` `withoutSeen` | filter | What a preference, or a request's project settings, says at a place that holds what was SEEN in the brand's own videos (`style.ts` `SEEN_LEAVES`, Personal Editing DNA): the whole preference where it says nothing else, that part of it otherwise | all preference kinds, rejections too | did not exist | counts (a count and the reason; never named). Nothing of it reaches an item, a decision, a constraint or the block in a look's words, so a confirmed one costs a cut no room (three parts of the captions as seen are carried into the editor's own places: D65) |
+| D65 | retrieve.ts (stage 1, with D64), with `conflicts.ts` `carriedFrom` and `existingStyle.ts` `savedOnCaptions` | filter | The parts of a confirmed preference's captions as seen (`captions.seen`) that name one of the editor's own choices exactly (`conflicts.ts` `SEEN_IN_EDITOR_TERMS`: the caption box, the slot, key words): carried into `captions.background`, `captions.placement` and `captions.highlight`, or not carried because something already speaks to that setting (the brand's saved video settings on captions, the same preference, another preference of the brand, this project's settings, a newer answer about what was seen) | explicit, confirmed preferences only | did not exist | counts (two counts, carried and not carried, each with the reason; never named). A carried part is then a value of the preference at the editor's own place, weighed and applied like any confirmed preference for that setting |
 
 Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
 retrieval reads; ids for tests too):
@@ -762,7 +763,7 @@ At the same rank the entry scoped to this format comes first, then the newer one
 - A path whose editor capability is `none` (for example `typography.position`, no free text position)
   has no winner: the decision names the capability and a constraint says it cannot be set. (The nine places that
   hold what a look at a brand's videos saw, Personal Editing DNA, never get that far: what a preference says there
-  is taken out in stage 1, inventory D64, so they have no decision and no constraint.)
+  is taken out in stage 1, inventory D64, so they have no decision and no constraint. Three parts of the captions as seen are first carried into the caption box, slot and key words, D65, and are decided there.)
 - A technique the editor cannot carry out (`canExecute` finds a missing capability) is shown, marked
   "Not executable", lends no style value, and adds an `unsupported_capability` constraint.
 - A rejected preference is not a candidate. It becomes an `avoid` constraint, and every weaker
