@@ -19,10 +19,14 @@ type AaiTranscript = {
 };
 
 const key = () => (process.env.ASSEMBLYAI_API_KEY ?? "").trim();
+/** How long a delete is waited for. */
+export const REMOVE_MS = 15_000;
 
-async function call<T>(path: string, init: RequestInit): Promise<T> {
+/** One request. `timeoutMs`: stop waiting after that long (a caller that gives none waits as long as the platform lets it, as before). */
+async function call<T>(path: string, init: RequestInit, timeoutMs?: number): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
+    ...(typeof timeoutMs === "number" && timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     headers: { authorization: key(), "content-type": "application/json", ...(init.headers ?? {}) },
   });
   const text = await res.text();
@@ -53,13 +57,13 @@ export const assemblyAI: TranscriptionProvider = {
     // Optional model pin (e.g. "universal"); the account default otherwise.
     if (opts?.speakers) body.speaker_labels = true;
     if (process.env.ASSEMBLYAI_SPEECH_MODEL) body.speech_model = process.env.ASSEMBLYAI_SPEECH_MODEL;
-    const r = await call<AaiTranscript>("/transcript", { method: "POST", body: JSON.stringify(body) });
+    const r = await call<AaiTranscript>("/transcript", { method: "POST", body: JSON.stringify(body) }, opts?.timeoutMs);
     if (!r?.id) throw new Error("AssemblyAI returned no transcript id.");
     return { provider: "assemblyai", id: r.id };
   },
 
-  async poll(job): Promise<TranscriptionPoll> {
-    const r = await call<AaiTranscript>(`/transcript/${encodeURIComponent(job.id)}`, { method: "GET" });
+  async poll(job, opts): Promise<TranscriptionPoll> {
+    const r = await call<AaiTranscript>(`/transcript/${encodeURIComponent(job.id)}`, { method: "GET" }, opts?.timeoutMs);
     if (r.status === "queued" || r.status === "processing") return { status: r.status };
     if (r.status === "error") return { status: "error", error: r.error || "Transcription failed." };
     const words: TranscriptWord[] = (r.words ?? []).map((w) => ({
@@ -78,5 +82,18 @@ export const assemblyAI: TranscriptionProvider = {
       createdAt: new Date().toISOString(),
     };
     return { status: "done", transcript };
+  },
+
+  // DELETE /v2/transcript/{transcript_id}: "Remove the data from the transcript and mark it as deleted". 200 with
+  // the transcript object is done. 404 is taken as done too: a transcript this module made that the provider no
+  // longer has is not there to delete. Sent once, no retry; nothing of the answer is read or logged.
+  async remove(job) {
+    try {
+      const res = await fetch(`${BASE}/transcript/${encodeURIComponent(job.id)}`, { method: "DELETE", headers: { authorization: key() }, signal: AbortSignal.timeout(REMOVE_MS) });
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: res.ok || res.status === 404 };
+    } catch {
+      return { ok: false };
+    }
   },
 };

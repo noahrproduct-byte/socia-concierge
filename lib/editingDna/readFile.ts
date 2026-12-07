@@ -81,6 +81,7 @@ import type { ReadingInput } from "./store";
 import type { Cost, Measurements } from "./types";
 import type { TakenFrame } from "@/lib/videoObservations/look";
 import { STILL_LIMITS, takeStills } from "@/lib/videoObservations/stills";
+import { wavSeconds } from "@/lib/transcribe/limits";
 
 export const READ_LIMITS = { maxBytes: 40_000_000, fetchMs: 20_000, scanMs: 60_000, extentMs: 20_000, lookMs: 30_000, listenMs: 30_000, loudMs: 15_000, listenMaxSec: 300, rate: VOICE_READ_RATE } as const;
 
@@ -543,24 +544,10 @@ export async function stillsOfFile(url: string, a: { fingerprint: string; times:
   const times = a.times.filter((t) => typeof t === "number" && Number.isFinite(t) && t >= 0);
   if (!times.length) return { ok: true, taken: [], asked: 0, cost: cost() };
 
-  const target = (deps.allowed ?? readableVideo)(url);
-  if (!target) return fail("not_allowed", "SOCIA may not fetch a file from this address.");
-  const bin = deps.bin === undefined ? await ffmpeg() : deps.bin;
-  if (!bin) return fail("no_ffmpeg", "The tool that reads video files is not available here.");
-  let bytes: Uint8Array | null;
-  try {
-    const res = await (deps.fetchImpl ?? fetch)(target, { signal: AbortSignal.timeout(READ_LIMITS.fetchMs), redirect: "error" });
-    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return fail("fetch_failed", `The file could not be fetched (status ${res.status}).`); }
-    const body = await bodyUpTo(res, READ_LIMITS.maxBytes);
-    fetched = body.fetched;
-    bytes = body.bytes;
-  } catch {
-    return fail("fetch_failed", "The file could not be fetched.");
-  }
-  if (!bytes) return fail("too_large", `The file is larger than ${Math.round(READ_LIMITS.maxBytes / 1_000_000)} MB, which is the most SOCIA reads.`);
-  if (!bytes.byteLength) return fail("fetch_failed", "The file came back empty.");
-  // The stills are evidence for the video that was read, so they are taken only from that very file.
-  if (fingerprintBytes(bytes) !== a.fingerprint) return fail("changed", "The file at this address is not the file that was read, so no still was taken from it.");
+  const had = await fileAgain(url, a.fingerprint, deps, "no still was taken from it");
+  fetched = had.fetched;
+  if (!had.ok) return fail(had.reason, had.detail);
+  const { bin, bytes } = had;
 
   let dir: string | null = null;
   try {
@@ -575,6 +562,122 @@ export async function stillsOfFile(url: string, a: { fingerprint: string; times:
     if (left <= 0) return fail("no_time", "Fetching and opening the file used up the time there was, so no still was tried.");
     const taken = await takeStills(bin, file, times, exec, { now, picture: `0:${probe.videoIndex}`, limits: { allMs: left } });
     return { ok: true, taken, asked: times.length, cost: cost() };
+  } catch {
+    return fail("read_failed", "The file could not be read.");
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * The file at `url` again, under the same rules as a read (the same addresses, no redirect, the same size limit),
+ * and only if it is the very file that was read: its fingerprint must be the one on record. `what` ends the sentence
+ * said when it is not ("..., so <what>."). `fetched`: the bytes that arrived, whatever came of it.
+ */
+async function fileAgain(url: string, fingerprint: string, deps: Pick<ReadDeps, "allowed" | "fetchImpl" | "bin">, what: string): Promise<{ ok: true; bin: string; bytes: Uint8Array; fetched: number } | { ok: false; reason: ReadFailure["reason"] | "changed"; detail: string; fetched: number }> {
+  const target = (deps.allowed ?? readableVideo)(url);
+  if (!target) return { ok: false, reason: "not_allowed", detail: "SOCIA may not fetch a file from this address.", fetched: 0 };
+  const bin = deps.bin === undefined ? await ffmpeg() : deps.bin;
+  if (!bin) return { ok: false, reason: "no_ffmpeg", detail: "The tool that reads video files is not available here.", fetched: 0 };
+  let bytes: Uint8Array | null;
+  let fetched = 0;
+  try {
+    const res = await (deps.fetchImpl ?? fetch)(target, { signal: AbortSignal.timeout(READ_LIMITS.fetchMs), redirect: "error" });
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return { ok: false, reason: "fetch_failed", detail: `The file could not be fetched (status ${res.status}).`, fetched: 0 }; }
+    const body = await bodyUpTo(res, READ_LIMITS.maxBytes);
+    fetched = body.fetched;
+    bytes = body.bytes;
+  } catch {
+    return { ok: false, reason: "fetch_failed", detail: "The file could not be fetched.", fetched };
+  }
+  if (!bytes) return { ok: false, reason: "too_large", detail: `The file is larger than ${Math.round(READ_LIMITS.maxBytes / 1_000_000)} MB, which is the most SOCIA reads.`, fetched };
+  if (!bytes.byteLength) return { ok: false, reason: "fetch_failed", detail: "The file came back empty.", fetched };
+  // What is taken is evidence for the video that was read, so it is taken only from that very file.
+  if (fingerprintBytes(bytes) !== fingerprint) return { ok: false, reason: "changed", detail: `The file at this address is not the file that was read, so ${what}.`, fetched };
+  return { ok: true, bin, bytes, fetched };
+}
+
+/**
+ * The sound a recogniser is sent (lib/videoObservations/listen.ts): one channel, at the rate the reader listens at,
+ * 16 bits a sample, as a WAV file. The same format the editor's browser uploads for a transcript
+ * (lib/transcribe/limits.ts isExpectedWav), so its length is its size (wavSeconds).
+ */
+export const SOUND_AGAIN = { rate: 16_000, maxSec: READ_LIMITS.listenMaxSec } as const;
+/** The longest the timed steps of taking the sound from a file again can take: the fetch, opening the file, decoding the sound. */
+export const SOUND_AGAIN_MAX_MS = READ_LIMITS.fetchMs + READ_LIMITS.extentMs + READ_LIMITS.listenMs;
+
+export type SoundAgain =
+  /** `wav`: the whole file, header and all, held in memory only. `seconds`: its length, from its size. `videoSec`: the length the video states. */
+  | { ok: true; wav: Uint8Array; seconds: number; videoSec: number; cost: Cost }
+  /**
+   * `changed`: not the file that was read. `no_sound`: it has no sound track. `too_long`: over the most the reader
+   * hears at once, or its length is not stated. `not_covered`: the sound that could be decoded does not cover the
+   * video, or runs past it. `no_time`: fetching and opening the file left no time to decode the sound (this server
+   * or the network at that moment, not the file).
+   */
+  | { ok: false; reason: ReadFailure["reason"] | "changed" | "no_time" | "no_sound" | "too_long" | "not_covered"; detail: string; cost: Cost };
+
+/** A 44-byte header for `dataBytes` of one channel of 16-bit samples at SOUND_AGAIN.rate. Pure. */
+export function wavHeader(dataBytes: number): Uint8Array {
+  const h = new Uint8Array(44);
+  const dv = new DataView(h.buffer);
+  const text = (at: number, s: string) => { for (let i = 0; i < 4; i++) h[at + i] = s.charCodeAt(i); };
+  text(0, "RIFF"); dv.setUint32(4, 36 + dataBytes, true); text(8, "WAVE");
+  text(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, SOUND_AGAIN.rate, true); dv.setUint32(28, SOUND_AGAIN.rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  text(36, "data"); dv.setUint32(40, dataBytes, true);
+  return h;
+}
+
+/**
+ * The sound of a file that was already read, for a transcript, without measuring anything again. The file is fetched
+ * under the same rules as a read, and nothing is taken from it unless it is the very file that was read (its
+ * fingerprint). Its first sound track is decoded to one channel at 16 kHz and given back as a WAV in memory. Refused,
+ * with nothing given back: a file with no sound track, a video over SOUND_AGAIN.maxSec (or `maxSec`, which can only
+ * be lower) or whose length is not stated, and sound that does not cover the video or runs past it by the reader's
+ * own rule (./measure.ts covers). The file is on this server only for the length of this call. Never throws.
+ */
+export async function soundOfFile(url: string, a: { fingerprint: string; maxSec?: number }, deps: Pick<ReadDeps, "allowed" | "fetchImpl" | "bin" | "now" | "exec"> = {}): Promise<SoundAgain> {
+  const now = deps.now ?? Date.now;
+  const exec = deps.exec ?? run;
+  const started = now();
+  let fetched = 0;
+  const cost = (): Cost => ({ seconds: Math.max(0, Math.round((now() - started) / 10) / 100), ...(fetched > 0 ? { bytes: fetched } : {}) });
+  const fail = (reason: Extract<SoundAgain, { ok: false }>["reason"], detail: string): SoundAgain => ({ ok: false, reason, detail, cost: cost() });
+  const maxSec = typeof a.maxSec === "number" && a.maxSec > 0 && a.maxSec < SOUND_AGAIN.maxSec ? a.maxSec : SOUND_AGAIN.maxSec;
+
+  const had = await fileAgain(url, a.fingerprint, deps, "no sound was taken from it");
+  fetched = had.fetched;
+  if (!had.ok) return fail(had.reason, had.detail);
+  const { bin, bytes } = had;
+
+  let dir: string | null = null;
+  try {
+    dir = await mkdtemp(join(tmpdir(), "dna-read-"));
+    const file = join(dir, "video");
+    await writeFile(file, bytes);
+    const opened = await exec(bin, ["-hide_banner", "-nostdin", "-i", file], READ_LIMITS.extentMs, 5_000_000);
+    if (opened.stopped || opened.code === null) return fail("read_failed", "The file could not be opened in time.");
+    const probe = probeFrom(opened.err);
+    if (!probe.hasAudio) return fail("no_sound", READ_NOTES.noSound);
+    const length = probe.durationSec;
+    if (length == null) return fail("too_long", "The video's length is not stated, so nothing says its sound covers it, and no sound was taken.");
+    if (length > maxSec) return fail("too_long", `The video is longer than ${maxSec} seconds, the most SOCIA hears at once, so no sound was taken.`);
+    const left = SOUND_AGAIN_MAX_MS - (now() - started);
+    if (left <= 0) return fail("no_time", "Fetching and opening the file used up the time there was, so the sound was not decoded.");
+    // Decoded a little past the stated length, so sound that runs past it is seen to.
+    const pcm = await exec(bin, ["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-t", String(maxSec + 1), "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(SOUND_AGAIN.rate), "-f", "s16le", "pipe:1"], Math.min(READ_LIMITS.listenMs, left), (maxSec + 1) * SOUND_AGAIN.rate * 2 + 1_000_000);
+    if (pcm.stopped) return fail("no_time", "Decoding the sound was stopped before it finished, so no sound was taken.");
+    if (pcm.code !== 0) return fail("read_failed", READ_NOTES.soundNotRead);
+    const dataBytes = Math.floor(pcm.out.length / 2) * 2;
+    const seconds = Math.round((dataBytes / 2 / SOUND_AGAIN.rate) * 1000) / 1000;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    if (!covers(seconds, length)) return fail("not_covered", `The sound that could be decoded is ${r2(seconds)} seconds and the video is ${r2(length)}, so no sound was taken.`);
+    if (!covers(length, seconds)) return fail("not_covered", `The sound runs past the length the video states (${r2(seconds)} seconds were decoded and the video states ${r2(length)}), so no sound was taken.`);
+    const wav = new Uint8Array(44 + dataBytes);
+    wav.set(wavHeader(dataBytes), 0);
+    wav.set(pcm.out.subarray(0, dataBytes), 44);
+    return { ok: true, wav, seconds: wavSeconds(wav.byteLength), videoSec: length, cost: cost() };
   } catch {
     return fail("read_failed", "The file could not be read.");
   } finally {

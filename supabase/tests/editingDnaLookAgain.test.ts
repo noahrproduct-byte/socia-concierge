@@ -20,7 +20,7 @@ import { instagramFiles, runSlice, startRun, type RunDeps } from "@/lib/editingD
 import { JOB, pickUpLooks, studiedBrands, type JobDeps } from "@/lib/editingDna/runJob";
 import { getProfile, listVideos, setVideoExcluded } from "@/lib/editingDna/store";
 import { STUDY_LOOK, type StudyLookDeps } from "@/lib/editingDna/studyLook";
-import { OBSERVATION_KINDS, OBSERVATION_LIMITS, fileKey, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, OBSERVATION_LIMITS, fileKey, type LookKind } from "@/lib/videoObservations/keys";
 import { lookAtTypography, lookBudget, type TakenFrame } from "@/lib/videoObservations/look";
 
 vi.mock("@/lib/anthropic", () => ({ anthropic: { messages: { create: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }) } }, createOnce: vi.fn(async () => { throw new Error("TEST the model is never called in a test"); }), FAST_MODEL: "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -33,7 +33,7 @@ const at = (ms: number) => new Date(T0 + ms);
 const MODEL = "claude-sonnet-5-5";
 const USAGE = { input_tokens: 7000, output_tokens: 400 };
 const PAID = claudeMicros(MODEL, USAGE);
-const ALL = [...OBSERVATION_KINDS];
+const ALL = [...LOOK_KINDS];
 const FILE = (id: string) => `https://scontent.cdninstagram.com/v/${id}.mp4`;
 const media = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({
   id: `${prefix}${String(i).padStart(2, "0")}`, media_type: "VIDEO", media_product_type: "REELS", timestamp: new Date(Date.UTC(2026, 10, 1) - i * 86_400_000).toISOString(),
@@ -47,7 +47,7 @@ const caption = { role: "caption", frames: [1, 2], font: { category: "sans", wid
 const kindsIn = (prompt: string) => ALL.filter((k) => prompt.includes(`"${k}":`));
 const answerFor = (prompt: string, frames: TakenFrame[]): unknown => {
   const each = frames.map((_, i) => i);
-  const whole: Record<ObservationKind, unknown> = {
+  const whole: Record<LookKind, unknown> = {
     typography: { hasText: true, elements: [caption] },
     composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
     techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },

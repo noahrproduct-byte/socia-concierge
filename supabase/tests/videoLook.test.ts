@@ -11,7 +11,7 @@ import { seed } from "./seed";
 import { claudeMicros } from "@/lib/aiSpend";
 import { igKey } from "@/lib/videoObservations/keys";
 import { LOOK, LOOK_NOTES, LOOK_VERSION, lookAtTypography, lookAtVideo, lookBudget, lookPrompt, type LookDeps, type TakenFrame } from "@/lib/videoObservations/look";
-import { OBSERVATION_KINDS, OBSERVATION_LIMITS, type ObservationKind } from "@/lib/videoObservations/keys";
+import { LOOK_KINDS, OBSERVATION_LIMITS, type LookKind } from "@/lib/videoObservations/keys";
 import { VISUAL_NOTES } from "@/lib/videoObservations/visual";
 import { estimateLook, estimateStudy } from "@/lib/videoObservations/cost";
 import { OBSERVATION_GONE, claimObservation, readObservation } from "@/lib/videoObservations/store";
@@ -219,12 +219,12 @@ describe("what comes back from the model is held to what was sent", () => {
 });
 
 describe("one look for every kind a video still needs", () => {
-  const ALL = [...OBSERVATION_KINDS];
+  const ALL = [...LOOK_KINDS];
   const later = (min: number) => new Date(T0.getTime() + min * 60_000);
   /** A made-up answer with a part for each kind asked for, describing each frame that was sent. */
-  const parts = (frames: TakenFrame[], kinds: readonly ObservationKind[], over: Partial<Record<ObservationKind, unknown>> = {}) => {
+  const parts = (frames: TakenFrame[], kinds: readonly LookKind[], over: Partial<Record<LookKind, unknown>> = {}) => {
     const each = frames.map((_, i) => i);
-    const whole: Record<ObservationKind, unknown> = {
+    const whole: Record<LookKind, unknown> = {
       typography: { hasText: true, elements: [{ ...caption, frames: [0] }] },
       composition: { frames: each.map((frame) => ({ frame, framing: "close_up", subject: "food_or_drink", angle: "top_down", subjectPlace: "center", people: "none", confidence: "high" })) },
       techniques: { frames: each.map((frame) => ({ frame, layout: "full_frame", graphics: [], background: "as_filmed", effect: "none", confidence: "high" })) },
@@ -233,8 +233,8 @@ describe("one look for every kind a video still needs", () => {
     return Object.fromEntries(kinds.map((k) => [k, k in over ? over[k] : whole[k]]));
   };
   /** A model that answers about whichever kinds the words ask for, and remembers what it was asked. */
-  const model = (over: Partial<Record<ObservationKind, unknown>> = {}, usage: typeof USAGE = USAGE) => {
-    const calls: { kinds: ObservationKind[]; maxOutputTokens: number | undefined; frames: number }[] = [];
+  const model = (over: Partial<Record<LookKind, unknown>> = {}, usage: typeof USAGE = USAGE) => {
+    const calls: { kinds: LookKind[]; maxOutputTokens: number | undefined; frames: number }[] = [];
     const ask: LookDeps["ask"] = async (prompt, frames, opts) => {
       const kinds = ALL.filter((k) => prompt.includes(`"${k}":`));
       calls.push({ kinds, maxOutputTokens: opts?.maxOutputTokens, frames: frames.length });
@@ -364,7 +364,7 @@ describe("one look for every kind a video still needs", () => {
     // All four at the ceiling of 16 frames on the faster model fit under 10 cents; on the larger model they do not.
     const b = lookBudget(ALL);
     expect(b).toEqual({ promptTokens: 2100, outputTokens: 5400 });
-    const at16 = (m: string, kinds: readonly ObservationKind[]) => estimateLook({ frames: 16, model: m, ...lookBudget(kinds) }).usd;
+    const at16 = (m: string, kinds: readonly LookKind[]) => estimateLook({ frames: 16, model: m, ...lookBudget(kinds) }).usd;
     expect([at16(MODEL, ALL) <= 0.1, at16("claude-opus-5-5", ALL) <= 0.1, at16("claude-opus-5-5", ["color"]) <= 0.1]).toEqual([true, false, true]);
     expect(Math.round(at16(MODEL, ALL) * 10_000) / 10_000).toBe(0.0965);
     expect(lookBudget(["typography"]).outputTokens).toBe(LOOK.maxOutputTokens);
