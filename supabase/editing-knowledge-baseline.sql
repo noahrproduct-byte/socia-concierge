@@ -290,7 +290,9 @@ seed_ids(id, v) as (values
   ('sound-of-the-action', 1), ('strongest-line-first', 1), ('question-hook', 1), ('pov-premise-line', 1),
   ('matched-before-after', 1), ('niche-repeated-opening-lines', 1), ('product-reveal', 1), ('process-bookends', 1),
   ('one-action-shown-whole', 1), ('burst-then-hold', 1), ('hard-cuts-by-default', 1), ('caption-pages-mid-frame', 1),
-  ('selective-word-emphasis', 1)
+  ('selective-word-emphasis', 1), ('one-take-skit', 1), ('food-reel-two-second-beat', 1), ('food-reel-text-led', 1),
+  ('product-a-or-b', 1), ('talking-head-one-take', 1), ('two-act-story', 1), ('screen-demo-zoom-fade', 1),
+  ('demo-steps-held', 1), ('two-text-moments-at-most', 1)
 ),
 -- (end of the lists shared word for word by the precheck, baseline and postcheck)
 objects(step, kind, name, tbl, obj, present) as (

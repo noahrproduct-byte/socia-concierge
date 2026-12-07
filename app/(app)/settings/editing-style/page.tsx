@@ -4,6 +4,7 @@ import { Empty, ErrorBlock, PageTitle } from "@/components/system";
 import EditingStyle from "@/components/editingStyle/EditingStyle";
 import { editingStylePage } from "@/lib/editingDna/page";
 import { rangeThings } from "@/lib/editingDna/ownRange";
+import { startingStylesWithLevels } from "@/lib/editingDna/coldStartLevels";
 import { PATTERN_CONFIDENCE } from "@/lib/editingDna/patterns";
 import "@/components/editingStyle/editing-style.css";
 
@@ -48,6 +49,7 @@ export default async function EditingStylePage() {
       </div>
     );
   }
-  // What a range can be set for by hand, with the numbers the style schema keeps for each, worked out on the server.
-  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} timeZone={page.timeZone} things={rangeThings()} />;
+  // What a range can be set for by hand, with the numbers the style schema keeps for each, and the ready-made styles a
+  // brand with no videos of its own can start from, with what the editor does with each: worked out on the server.
+  return <EditingStyle initial={page.view} rules={PATTERN_CONFIDENCE} timeZone={page.timeZone} things={rangeThings()} starting={startingStylesWithLevels()} />;
 }
