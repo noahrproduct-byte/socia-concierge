@@ -40,7 +40,7 @@ describe("the active-brand rule's reach", () => {
   it("shows no value for the switch until it is read, and offers a retry when it can't be", () => {
     // Component tests can't run TSX here: the rendering rules are checked in the source.
     const src = read("components/settings/AutomaticAiSwitch.tsx");
-    expect(src).toMatch(/useState<boolean \| null>\(null\)/);
+    expect(src).toMatch(/useState<boolean \| null>\(initial\?\.on \?\? null\)/);
     expect(src).toMatch(/\{on != null && <Switch /);
     expect(src).toMatch(/Loading this setting\./);
     expect(src).toMatch(/Try again/);

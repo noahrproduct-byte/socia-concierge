@@ -92,8 +92,12 @@ function PlaybookView({ p }: { p: Playbook }) {
   );
 }
 
-export default function NicheScanCard({ compact = false }: { compact?: boolean }) {
-  const [view, setView] = useState<ScanView | null>(null);
+export default function NicheScanCard({ compact = false, initial }: {
+  compact?: boolean;
+  /** Fixture lab only (app/dev/background-lab): show this view instead of reading it. */
+  initial?: ScanView;
+}) {
+  const [view, setView] = useState<ScanView | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -108,8 +112,8 @@ export default function NicheScanCard({ compact = false }: { compact?: boolean }
 
   const running = view?.progress && (view.progress.status === "queued" || view.progress.status === "running");
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!initial) void load();
+  }, [load, initial]);
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => void load(), POLL_MS);

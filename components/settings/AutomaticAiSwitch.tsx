@@ -10,11 +10,14 @@ import { ACTIVE_WINDOW_DAYS } from "@/lib/backgroundAi/rule";
 
 const LOAD_FAILED = "SOCIA couldn't load this setting.";
 
-export default function AutomaticAiSwitch({ canEdit }: { canEdit: boolean }) {
-  const [on, setOn] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(true);
+/** Fixture lab only (app/dev/background-lab): a state to show instead of reading the setting. */
+export type AutomaticAiInitial = { on: boolean | null; loading?: boolean; failed?: boolean };
+
+export default function AutomaticAiSwitch({ canEdit, initial }: { canEdit: boolean; initial?: AutomaticAiInitial }) {
+  const [on, setOn] = useState<boolean | null>(initial?.on ?? null);
+  const [loading, setLoading] = useState(initial ? Boolean(initial.loading) : true);
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(initial?.failed ? LOAD_FAILED : null);
 
   const load = useCallback(async () => {
     setLoading(true); setErr(null);
@@ -31,7 +34,7 @@ export default function AutomaticAiSwitch({ canEdit }: { canEdit: boolean }) {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (!initial) void load(); }, [load, initial]);
 
   async function save(next: boolean) {
     setSaving(true); setErr(null);

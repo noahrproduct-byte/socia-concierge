@@ -17,12 +17,14 @@ import type { SyncProblem } from "@/lib/commentDrafts";
 import { SUGGEST_SKIP } from "@/lib/commentDraftFlags";
 import { inboxCounts, noDraftLine, replyLabel, replyPlaceholder, stillPendingLine } from "@/lib/commentInbox";
 
-type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[]; pending?: number | null };
+export type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[]; pending?: number | null };
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
-export default function CommentsInbox({ initial, connected, auto: initialAuto, canChangeAuto }: {
+export default function CommentsInbox({ initial, connected, auto: initialAuto, canChangeAuto, initialSync }: {
   initial: CommentDraft[];
+  /** Fixture lab only (app/dev/background-lab): the header as after a check. */
+  initialSync?: SyncInfo;
   connected: { facebook: boolean; instagram: boolean };
   /** Automatic replies for this brand; null before the database supports them (the switch isn't shown). */
   auto: { enabled: boolean } | null;
@@ -36,7 +38,7 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
   const [busy, setBusy] = useState<Record<string, "send" | "skip" | "redraft">>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [syncing, setSyncing] = useState(false);
-  const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null);
+  const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(initialSync ?? null);
   const [syncErr, setSyncErr] = useState<string | null>(null);
 
   const open = items.filter((d) => d.status === "drafted" || d.status === "failed");
