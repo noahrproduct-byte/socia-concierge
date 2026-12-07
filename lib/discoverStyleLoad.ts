@@ -11,6 +11,9 @@ import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { coverImage } from "@/lib/nicheScan/study";
+import { createServiceClient } from "@/lib/supabase/service";
+import { noteReused, pruneAnalysisCache, publicKey, readAnalysisCache, writeAnalysisCache } from "@/lib/analysisCache";
+import { createHash } from "node:crypto";
 import { brandKind, fitRules } from "./discoverRules";
 import { accountStyle, isStyle, sanitizeMemory, STYLES, STYLE_MEANS, FIT_VERDICTS, type AccountStyle, type FitVerdict, type Style, type StyleMemory } from "./discoverStyle";
 
@@ -56,9 +59,15 @@ ${STYLES.map((s) => `- ${s}: ${STYLE_MEANS[s]}`).join("\n")}
 - unclear: the image doesn't show which.
 Judge only what the image shows. Return every id you were given.`;
 
-/** Each cover's style, by id; null when it couldn't be read or looked unclear. */
-export async function classifyCovers(ownerId: string, covers: { id: string; thumb: string | null }[]): Promise<Map<string, Style | null>> {
-  const out = new Map<string, Style | null>();
+/** What the model said about one cover: a style, "unclear" (it looked and couldn't tell), or null (no answer: not read, left out, or the call failed). */
+type CoverLabel = Style | "unclear" | null;
+
+/**
+ * Each cover's label, by id, one call per PER_CALL covers. `onBatch` hears each call's answers as soon as it is
+ * back, so what was paid for is kept even when a later call fails (and throws, as before).
+ */
+async function labelCovers(ownerId: string, covers: { id: string; thumb: string | null }[], onBatch?: (labels: Map<string, CoverLabel>) => Promise<void>): Promise<Map<string, CoverLabel>> {
+  const out = new Map<string, CoverLabel>();
   for (let i = 0; i < covers.length; i += PER_CALL) {
     const batch = covers.slice(i, i + PER_CALL);
     const images = await Promise.all(batch.map((c) => coverImage(c.thumb)));
@@ -86,19 +95,77 @@ export async function classifyCovers(ownerId: string, covers: { id: string; thum
       rows = [];
     }
     const byId = new Map(rows.filter((r) => typeof r.id === "string").map((r) => [r.id as string, r.style]));
-    batch.forEach((c, j) => { if (images[j]) out.set(c.id, isStyle(byId.get(c.id)) ? (byId.get(c.id) as Style) : null); });
+    const got = new Map<string, CoverLabel>();
+    batch.forEach((c, j) => {
+      if (!images[j]) return;
+      const s = byId.get(c.id);
+      got.set(c.id, isStyle(s) ? s : s === "unclear" ? "unclear" : null);
+    });
+    for (const [id, l] of got) out.set(id, l);
+    if (onBatch) await onBatch(got).catch(() => undefined);
   }
   return out;
 }
 
-/** Each account's style from its covers, by key; accounts whose covers couldn't be read are left out. */
-export async function styleAccounts(ownerId: string, accounts: { key: string; thumbs: (string | null)[] }[], now: Date): Promise<Record<string, AccountStyle>> {
-  const covers = accounts.flatMap((a) => a.thumbs.filter(Boolean).map((t, i) => ({ id: `${a.key}#${i}`, thumb: t })));
+/** Each cover's style, by id; null when it couldn't be read or looked unclear. */
+export async function classifyCovers(ownerId: string, covers: { id: string; thumb: string | null }[]): Promise<Map<string, Style | null>> {
+  const labels = await labelCovers(ownerId, covers);
+  return new Map([...labels].map(([id, l]) => [id, l && l !== "unclear" ? l : null]));
+}
+
+// ------------------------------------------------- one read per cover ----
+// A cover's style is a fact about a public Reel's cover image, the same for every brand that meets it, so it is read
+// once and kept by the Reel's short code (lib/analysisCache.ts), not once per brand and again every week. Only the
+// label is kept: nothing about the brand. Which accounts a brand looks at, and what their style means for it, stay
+// in the brand's own memory (brand_detail.discover). The brand's own Reels are not kept here.
+
+/** Kept as "cover-style:<version>:ig:<code>". The version moves with the instructions and the answer's shape, so a change reads every cover again. */
+export const COVER_STYLE_PREFIX = "cover-style";
+export const COVER_STYLE_VERSION = `v1-${createHash("sha256").update(SYSTEM).update(JSON.stringify(schema)).digest("hex").slice(0, 10)}`;
+/** As long as SOCIA keeps what it saw in a public Reel (reel_watches, supabase/trend-watch.sql: 45 days). */
+export const COVER_STYLE_MAX_AGE_MS = 45 * 86_400_000;
+type KeptCover = { style: Style | "unclear" };
+const keptLabel = (v: unknown): Style | "unclear" | null => {
+  const s = (v as KeptCover | null)?.style;
+  return isStyle(s) || s === "unclear" ? s : null;
+};
+
+/** Test seam: the service client the cover store uses. */
+export const coverStore = { svc: () => createServiceClient() };
+
+/**
+ * Each account's style from its covers, by key; accounts whose covers couldn't be read are left out. `codes`, when
+ * given, are the Instagram short codes of the posts the covers belong to, in the same order as `thumbs`: a cover
+ * with a code is read from what was kept for it when it was seen before, and kept when it is read now.
+ */
+export async function styleAccounts(ownerId: string, accounts: { key: string; thumbs: (string | null)[]; codes?: (string | null)[] }[], now: Date): Promise<Record<string, AccountStyle>> {
+  const perAccount = accounts.map((a) => ({
+    key: a.key,
+    covers: a.thumbs.map((t, i) => ({ thumb: t, code: a.codes?.[i] ?? null })).filter((c) => Boolean(c.thumb)),
+  }));
+  const covers = perAccount.flatMap((a) => a.covers.map((c, i) => ({ id: `${a.key}#${i}`, thumb: c.thumb, key: publicKey(COVER_STYLE_PREFIX, COVER_STYLE_VERSION, c.code) })));
   if (!covers.length) return {};
-  const labels = await classifyCovers(ownerId, covers);
+  const svc = covers.some((c) => c.key) ? coverStore.svc() : null;
+  const kept = await readAnalysisCache<KeptCover>(svc, covers.map((c) => c.key).filter((k): k is string => Boolean(k)), COVER_STYLE_MAX_AGE_MS, now);
+  const labels = new Map<string, Style | "unclear" | null>();
+  for (const c of covers) {
+    const l = c.key ? keptLabel(kept.get(c.key)) : null;
+    if (l) labels.set(c.id, l);
+  }
+  const toRead = covers.filter((c) => !labels.has(c.id));
+  if (labels.size) noteReused(ownerId, "discover_styles", { task: "discover_styles", items: labels.size });
+  if (toRead.length) {
+    const keyOf = new Map(toRead.map((c) => [c.id, c.key]));
+    const read = await labelCovers(ownerId, toRead, async (got) => {
+      const rows = [...got].flatMap(([id, l]) => { const key = keyOf.get(id); return key && l ? [{ key, data: { style: l } satisfies KeptCover }] : []; });
+      if (rows.length) await writeAnalysisCache(svc, rows, now);
+    });
+    for (const [id, l] of read) labels.set(id, l);
+    void pruneAnalysisCache(svc, COVER_STYLE_PREFIX, COVER_STYLE_MAX_AGE_MS, now);
+  }
   const out: Record<string, AccountStyle> = {};
-  for (const a of accounts) {
-    const s = accountStyle(a.thumbs.filter(Boolean).map((_, i) => labels.get(`${a.key}#${i}`) ?? null), now.toISOString());
+  for (const a of perAccount) {
+    const s = accountStyle(a.covers.map((_, i) => { const l = labels.get(`${a.key}#${i}`) ?? null; return l && l !== "unclear" ? l : null; }), now.toISOString());
     if (s) out[a.key] = s;
   }
   return out;
