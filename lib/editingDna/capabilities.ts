@@ -29,10 +29,9 @@
 // The transcript (the words a speech recogniser wrote down, with their times)
 // and the storytelling (a model's reading of those words for how the video is
 // told) are worked out from their rows in the same store, as the looks are
-// (lib/videoObservations/transcript.ts, story.ts). Nothing makes either yet:
-// these states are read by nothing that starts work, and heardNeeded is
-// called by nothing (docs/editing-knowledge/PERSONAL-DNA.md, "Heard in a
-// brand's videos").
+// (lib/videoObservations/transcript.ts, story.ts). heardNeeded is read by one
+// pass only, behind settings that are off (./listenAgain.ts;
+// docs/editing-knowledge/PERSONAL-DNA.md, "Heard in a brand's videos").
 
 import { LOOK_KINDS, notNow, type HeardKind, type LookKind, type ObservationKind } from "@/lib/videoObservations/keys";
 import { LOOK_VERSION } from "@/lib/videoObservations/look";
@@ -202,7 +201,7 @@ export function looksNeeded(video: Video, rows: ObservationState[], now: Date): 
  * The heard kinds a video still needs, in the order they are made: the transcript when it is missing, outdated, or
  * failed and allowed another try now; the storytelling the same way, but only once the transcript is current and
  * `told` says its words are taken as said. Without `told`, the storytelling is never needed: whether its words were
- * said is not known until the transcript is read. Called by nothing yet.
+ * said is not known until the transcript is read. Read by ./listenAgain.ts.
  */
 export function heardNeeded(video: Video, rows: ObservationState[], now: Date, told?: Told): HeardKind[] {
   const caps = capabilitiesOf(video, rows, now, told);

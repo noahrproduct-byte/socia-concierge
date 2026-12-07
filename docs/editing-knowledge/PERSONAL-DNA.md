@@ -2643,8 +2643,9 @@ Limits of this pass, as built:
 ## Heard in a brand's videos: transcripts and storytelling (built in part, not switched on)
 
 The words said in a customer's own videos, and a model's reading of those words for how each video is told, on the
-shared store of what is known about a video. Step 1 holds the shapes only: nothing calls them yet, nothing is
-transcribed, no model is asked, nothing is paid for and nothing is shown.
+shared store of what is known about a video. Built: the shapes (below), and the pass that makes them, behind three
+settings that are off on every server. Nothing has been transcribed or read for real, nothing is counted from them
+and nothing is shown.
 
 **Two heard kinds** (`lib/videoObservations/keys.ts`). `LOOK_KINDS` are the four a look gives, unchanged;
 `HEARD_KINDS` are `transcript` and `storytelling`; `OBSERVATION_KINDS` is both. A heard kind is held only under a
@@ -2689,11 +2690,66 @@ the video (the reading keeps neither its silence nor its music); otherwise worke
 Storytelling is worked out from its rows the same way, and is not possible when the transcript is, or, given what
 the words rest on, when they are not taken as said. `heardNeeded` gives the transcript when it is missing,
 outdated or failed with its wait over, and the storytelling the same way only once the transcript is current and
-its words are taken as said. Nothing calls it, and no job reads these two states.
+its words are taken as said. Only the pass below reads it.
+
+**The settings** (read at the moment of use; any value but these is off; none is set on any server):
+
+| Setting | Allows | Cost |
+| --- | --- | --- |
+| `EDITING_DNA_TRANSCRIPT=reuse` | copying a transcript an editor clip of the same file, of the same customer, already has | none |
+| `EDITING_DNA_TRANSCRIPT=1` | that, and paying the recogniser for the rest | $0.21 an audio hour; at most $0.02 a video by its estimate (`EDITING_DNA_TRANSCRIPT_MAX_USD` can only lower it) |
+| `EDITING_DNA_STORY=1` | one model call a video, on its transcript | at most $0.02 a video by its estimate (`EDITING_DNA_STORY_MAX_USD` can only lower it) |
+
+A transcript of 60 s costs $0.0035 (300 s, the longest heard: $0.0175); a study of 60 one-minute videos, $0.21, at
+worst $1.05. A reading at Sonnet-class prices is about 1,400 tokens in ($0.0028) and at most 700 out ($0.0070), at
+most about $0.01; 60 of them about $0.59. Both, about $0.80 for 60 videos. Every cost goes to the day's total for
+automatic jobs (`addJobSpend`), never to a customer's monthly ceiling or credits.
+
+**The pass** (`lib/editingDna/listenAgain.ts`, run by the job after the looks: `runJob.ts` `pickUpListens`, through the
+same pages of brands). For a brand's videos that count, it runs what `heardNeeded` gives, the transcript first and
+then the reading, at most 3 videos a brand a call. Before each step: the setting, the time left in the call (95 s
+for a transcript that may be paid for), and the day's ceiling for automatic jobs (a total that cannot be read counts
+as reached). A brand switched off is passed over; media that could not be loaded, or a fault of this server, writes
+nothing and stops the pass.
+
+**A transcript** (`lib/videoObservations/listen.ts` `transcribeVideo`): (1) the row: one on record is given back; one
+being made, failed in the last six hours or out of tries is left. (2) A recogniser's job an earlier try sent is
+collected, never sent again. (3) An editor clip of the same file (`studio_clips.transcript`, by this customer and
+the fingerprint) is copied at no cost if its length covers the video. (4) Only when paying is allowed: the estimate
+from the video's length; the sound, from the very file that was read (`readFile.ts` `soundOfFile`: the reader's
+addresses, no redirect, its size limit, the fingerprint checked before anything is taken; one channel, 16 kHz, 16-bit
+WAV; refused when it does not cover the video or the video is over 300 s); the estimate again from the sound's own
+length; then the claim. (5) The sound is put in the private bucket at `<owner>/dna/<fingerprint>.wav`, signed for 10
+minutes and sent; the job's id is noted on the try at once; the job is waited for at most 150 s. (6) The answer is
+kept only if its length matches the sound sent and the video. The recogniser reports a whole number of seconds
+(AssemblyAI's `audio_duration` is an integer), so a second's rounding is allowed: to be confirmed against a first
+real answer. The sound is removed from the bucket whatever happens.
+
+**A reading** (`tell.ts` `tellStory`, the call in `askStory.ts`): only where the transcript has at least 10 words and
+the reader judged speech likely; then the estimate, the claim, and exactly one call (`createOnce`, no retries, 30 s,
+model `ANTHROPIC_MODEL_DNA_STORY`, else the look's). The fixed instructions go first and the transcript's numbered
+segments last. An answer cut off or not in the shape asked for is a failed try, paid for, and nothing is asked again.
+
+**Nothing paid twice**: one row per video, kind and version, final once done; the claim before any paid call (of
+two requests, one is sent); a job's id noted as soon as it is sent and collected by the next try; a new job only when
+the one noted ended in the recogniser's own error; a job's cost written on the row once; a try waits well under the
+10 minutes after which it could be taken over; one customer's brands share a key, two customers never do. A job sent
+and not answered adds its estimate to the day's total, once.
+
+**What goes where**: the recogniser (AssemblyAI, already the editor's) gets a signed address of the WAV, whose path
+holds the customer's id and the file's fingerprint, and the app's usual options (punctuation, language detection, no
+speaker labels); never the Instagram address. The model (Anthropic) gets the fixed instructions and the transcript's
+words in numbered segments: no times, nothing about the brand or the customer. The WAV is removed from the bucket
+after every try. The transcript is kept under the customer's own key while the file is in one of their profiles.
+Nothing heard, and no address of the sound, is logged or written in an error.
+
+**Before any setting is set**: a line on the privacy page naming AssemblyAI and Anthropic for this use; one real
+transcript checked against the whole-seconds rule above; deleting the recogniser's copy after it is stored (not
+built: the app's AssemblyAI module has no delete call and its exact shape is not in the code); and Noah's word.
 
 ## Not built yet
 
-Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (no words, no transcript: its shapes are built and nothing makes one, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either), and storytelling; transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
+Anything a model describes or interprets other than what a look at stills can keep (the text on screen, composition, techniques and colour, above: built, behind a setting that is off, never run on a real video); anything about speech or music beyond whether each is likely (transcripts and readings of how a video is told are built behind settings that are off, see "Heard in a brand's videos"; no named song, no level of one against the other, no measured share of either); transitions other than a cut and a dissolve (a wipe, a slide, a whip, a dissolve between two moving shots); patterns a customer can see in anything but length, pace, how the picture measures and
 how loud the sound is (findings from what a look saw in on-screen text, composition, techniques and colour are built, saved when answered, and used by no cut but for three parts of an answer about the captions; the counting of how often speech and music are likely is built and shown nowhere); preferences by kind of video (only the patterns by kind exist), the rest of the My editing
 style screen (forms for anything but a range, previews, a cold start from uploads), confirmed preferences setting
 more of a cut than Phase 2's rules

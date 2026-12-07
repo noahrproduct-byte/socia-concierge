@@ -14,6 +14,7 @@
 
 import type { BrandCtx, StoreResult } from "@/lib/editingKnowledge/store";
 import type { IgMediaItem } from "@/lib/instagramSync";
+import { LISTEN_AGAIN, listenToReadVideos, type HeardAgain, type ListenAgainDeps } from "./listenAgain";
 import { LOOK_AGAIN, lookAtReadVideos, type LookAgainDeps, type LookedAgain } from "./lookAgain";
 import { READ_MAX_MS } from "./readFile";
 import { RUN, instagramFiles, instagramGone, runSlice, startRun, stopRun, type RunDeps, type SliceResult, type StartResult } from "./run";
@@ -45,6 +46,11 @@ export type JobDeps = {
    * guards and the model of the study's look, and the stills-only fetch. Not passed, or giving nothing: no such pass.
    */
   lookAgain?: (a: { leftMs: () => number }) => Pick<LookAgainDeps, "look" | "stills"> | undefined;
+  /**
+   * What the pass that hears videos already read needs (./listenAgain.ts), made for one call of the job: the
+   * settings, guards, recogniser, bucket and model, and the sound-only fetch. Not passed, or giving nothing: no such pass.
+   */
+  listenAgain?: (a: { leftMs: () => number }) => Pick<ListenAgainDeps, "heard" | "sound"> | undefined;
   now?: () => Date;
 };
 
@@ -185,33 +191,80 @@ export async function pickUpLooks(deps: JobDeps, opts: { began?: number; brands?
   const leftMs = () => JOB.limitMs - JOB.marginMs - (clock().getTime() - began);
   const again = deps.lookAgain?.({ leftMs });
   if (!again || !again.look.on()) return [];
-  const out: LooksPicked[] = [];
-  const size = Math.max(1, Math.floor(opts.brands ?? LOOK_AGAIN.brands));
+  return throughStudiedBrands<LooksPicked>(deps, { size: opts.brands, needsMs: LOOK_AGAIN.needsMs, leftMs }, async (brand) => {
+    try {
+      if (!(await deps.enabled(brand).catch(() => false))) return { out: { brand, outcome: "off" } };
+      const r = await lookAtReadVideos(ctxOf(deps.svc, brand), { ...again, fileFor: filesOnce(deps, brand) });
+      if (!r.ok) return { out: { brand, outcome: "error", error: r.error } };
+      if (r.data.stopped === "no_media") return { out: { brand, outcome: "no_media", needed: r.data.needed, error: r.data.looked.at(-1)?.note ?? "" } };
+      // The day's ceiling, the setting, or a fault of this server stops every brand alike.
+      const stop = r.data.stopped === "job_budget" || r.data.stopped === "off" || r.data.stopped === "server";
+      return { out: { brand, outcome: r.data.looked.length ? "looked" : "nothing", looked: r.data.looked, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) }, stop };
+    } catch (e) {
+      return { out: { brand, outcome: "error", error: (e as Error)?.message ?? String(e) } };
+    }
+  });
+}
+
+/** A brand's files, by video: its media is loaded once, and only when a video of the brand needs its file. */
+function filesOnce(deps: JobDeps, brand: Brand): LookAgainDeps["fileFor"] {
+  let media: Promise<LookAgainDeps["fileFor"]> | null = null;
+  return async (v) => {
+    media ??= deps.instagram(brand).then((ig) => (ig ? instagramFiles(ig.media) : instagramGone));
+    return (await media)(v);
+  };
+}
+
+/**
+ * The brands whose study has ended, a page at a time (LOOK_AGAIN.brands to a page, at most LOOK_AGAIN.pages pages),
+ * each handed to `visit` while the call has `needsMs` left. A visit that says `stop` ends the pass for every brand.
+ */
+async function throughStudiedBrands<T>(deps: JobDeps, a: { size?: number; needsMs: number; leftMs: () => number }, visit: (brand: Brand) => Promise<{ out: T; stop?: boolean }>): Promise<T[]> {
+  const out: T[] = [];
+  const size = Math.max(1, Math.floor(a.size ?? LOOK_AGAIN.brands));
   pages: for (let page = 0; page < LOOK_AGAIN.pages; page++) {
     const brands = await studiedBrands(deps.svc, size, page * size);
     for (const brand of brands) {
-      if (leftMs() < LOOK_AGAIN.needsMs) break pages;
-      try {
-        if (!(await deps.enabled(brand).catch(() => false))) { out.push({ brand, outcome: "off" }); continue; }
-        // Loaded once, and only when a video of this brand needs its file.
-        let media: Promise<LookAgainDeps["fileFor"]> | null = null;
-        const fileFor: LookAgainDeps["fileFor"] = async (v) => {
-          media ??= deps.instagram(brand).then((ig) => (ig ? instagramFiles(ig.media) : instagramGone));
-          return (await media)(v);
-        };
-        const r = await lookAtReadVideos(ctxOf(deps.svc, brand), { ...again, fileFor });
-        if (!r.ok) { out.push({ brand, outcome: "error", error: r.error }); continue; }
-        if (r.data.stopped === "no_media") { out.push({ brand, outcome: "no_media", needed: r.data.needed, error: r.data.looked.at(-1)?.note ?? "" }); continue; }
-        out.push({ brand, outcome: r.data.looked.length ? "looked" : "nothing", looked: r.data.looked, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) });
-        // The day's ceiling, the setting, or a fault of this server stops every brand alike.
-        if (r.data.stopped === "job_budget" || r.data.stopped === "off" || r.data.stopped === "server") break pages;
-      } catch (e) {
-        out.push({ brand, outcome: "error", error: (e as Error)?.message ?? String(e) });
-      }
+      if (a.leftMs() < a.needsMs) break pages;
+      const r = await visit(brand);
+      out.push(r.out);
+      if (r.stop) break pages;
     }
     if (brands.length < size) break;
   }
   return out;
+}
+
+export type ListensPicked = { brand: Brand; outcome: "heard" | "nothing" | "off" | "no_media" | "error"; heard?: HeardAgain[]; needed?: number; stopped?: string; error?: string };
+
+/**
+ * After the looks: hears videos that were read and still need a transcript or a reading of one (./listenAgain.ts),
+ * brand by brand, a few videos each, for as long as the call has time, through the same pages of brands as the
+ * looks. Nothing happens unless EDITING_DNA_TRANSCRIPT or EDITING_DNA_STORY is set on the server (./runDeps.ts gives
+ * no such pass otherwise). A brand whose account is switched off is passed over; media that cannot be loaded writes
+ * nothing about its videos. The day's ceiling, the settings, too little time, or a fault of this server stops every
+ * brand alike.
+ */
+export async function pickUpListens(deps: JobDeps, opts: { began?: number; brands?: number } = {}): Promise<ListensPicked[]> {
+  const clock = deps.now ?? (() => new Date());
+  const began = opts.began ?? clock().getTime();
+  const leftMs = () => JOB.limitMs - JOB.marginMs - (clock().getTime() - began);
+  const again = deps.listenAgain?.({ leftMs });
+  if (!again || (again.heard.transcriptMode() === "off" && !again.heard.storyOn())) return [];
+  // The least any step needs: a brand is not opened with less than that left.
+  const needsMs = Math.min(LISTEN_AGAIN.reuseMs, LISTEN_AGAIN.storyMs);
+  return throughStudiedBrands<ListensPicked>(deps, { size: opts.brands, needsMs, leftMs }, async (brand) => {
+    try {
+      if (!(await deps.enabled(brand).catch(() => false))) return { out: { brand, outcome: "off" } };
+      const r = await listenToReadVideos(ctxOf(deps.svc, brand), { ...again, fileFor: filesOnce(deps, brand) });
+      if (!r.ok) return { out: { brand, outcome: "error", error: r.error } };
+      if (r.data.stopped === "no_media") return { out: { brand, outcome: "no_media", needed: r.data.needed, error: r.data.heard.at(-1)?.note ?? "" } };
+      const stop = r.data.stopped === "job_budget" || r.data.stopped === "off" || r.data.stopped === "server" || r.data.stopped === "no_time";
+      return { out: { brand, outcome: r.data.heard.length ? "heard" : "nothing", heard: r.data.heard, needed: r.data.needed, ...(r.data.stopped ? { stopped: r.data.stopped } : {}) }, stop };
+    } catch (e) {
+      return { out: { brand, outcome: "error", error: (e as Error)?.message ?? String(e) } };
+    }
+  });
 }
 
 export type BrandStart = { ok: true; data: StartResult } | { ok: false; code: "off" | "no_media" | "error"; error: string };
