@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, Checkbox, ConfirmDialog, Empty, Field, Input,
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
-import { CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
+import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
 
@@ -182,7 +182,7 @@ function AnswerLabel({ yes, after, forKind }: { yes: boolean; after: boolean; fo
   return <>{text}{forKind && <>{" for this kind"}<span className="s-sr">: {forKind.name}</span></>}</>;
 }
 
-function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under, forKind }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** The three choices where a preference of the customer's own stands in the way; set with onAnswer. */ conflict?: ConflictActions; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean; /** A kind's own pattern: an answer is for that kind only. */ forKind?: ForKind }) {
+function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under, forKind, levelSaid }: { p: PatternView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice?: Notice; onAnswer?: (path: string, answer: "confirm" | "reject") => void; /** The three choices where a preference of the customer's own stands in the way; set with onAnswer. */ conflict?: ConflictActions; /** Set where the row sits under a heading of its own level (a kind of video). */ under?: boolean; /** A kind's own pattern: an answer is for that kind only. */ forKind?: ForKind; /** The level is said once above the kinds (every answer there has the same one), so the row does not say it again. */ levelSaid?: boolean }) {
   const Name = under ? "h4" : "h3";
   const id = rowId(p.path, forKind);
   // An answer counts as this pattern's only while it is about the value the pattern has now (lib/editingDna/answers.ts).
@@ -203,7 +203,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under,
           once they have said yes (the preference's own row says its level) and not where a preference of their own
           stands in the way. The fuller account stays under the fold, without a label: a finding is in use nowhere, so
           nothing there may read as if it were. */}
-      {onAnswer && p.usual && !stated && !p.own?.blocksYes && <p className="es-note es-level-line"><span className="es-level">{p.level.label}.</span> {p.level.says}</p>}
+      {onAnswer && p.usual && !stated && !p.own?.blocksYes && !levelSaid && <p className="es-note es-level-line"><span className="es-level">{p.level.label}.</span> {p.level.says}</p>}
       {onAnswer && p.usual && besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes)) && <p className="es-note">{besideWords(p.beside, stated, "answer", Boolean(p.own?.blocksYes))}</p>}
       {onAnswer && conflict && inConflict(p) && p.own && <Conflict p={p} own={p.own} rejected={rejected} busy={busy} actions={conflict} />}
       {onAnswer && p.usual && !(conflict && inConflict(p)) && (
@@ -251,7 +251,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under,
  * with a sentence. "Not my style" is always to the whole finding, and says so. After a yes with some of the parts,
  * the notice is the saved answer's own level (the route's answer), not the finding's.
  */
-function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; /** `parts`: some of the kept parts, by their keys; absent for all of them and for a "no". Absent: shown, not answered. */ onAnswer?: (path: string, answer: "confirm" | "reject", parts?: string[]) => Promise<boolean>; /** A kind's own finding: an answer is for that kind only. */ forKind?: ForKind; /** For a kind's finding: the parts (keys) where it and the brand as a whole both have a usual value and disagree. */ differs?: string[] }) {
+function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSaid }: { f: SeenView; videos: Map<string, VideoView>; busy: string | null; notice: Notice; /** `parts`: some of the kept parts, by their keys; absent for all of them and for a "no". Absent: shown, not answered. */ onAnswer?: (path: string, answer: "confirm" | "reject", parts?: string[]) => Promise<boolean>; /** A kind's own finding: an answer is for that kind only. */ forKind?: ForKind; /** For a kind's finding: the parts (keys) where it and the brand as a whole both have a usual value and disagree. */ differs?: string[]; /** The level is said once above the kinds, so the row does not say it again. */ levelSaid?: boolean }) {
   const Name = forKind ? "h4" : "h3";
   const id = rowId(f.path, forKind);
   const stated = Boolean(f.answer?.matches) && f.answer?.standing === "stated";
@@ -312,7 +312,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs }: { f: S
       {/* The whole's count is about every part listed; with some unticked it is not the count of what would be kept, so it is not shown. */}
       {kept.length > 1 && !some && <p className="es-note">{f.together} of the {count(f.count, "video")} that tell every part listed here agree on all of them.</p>}
       {/* The level is the whole finding's. Where what the editor sets depends on the parts kept, it is not said of some of them. */}
-      {onAnswer && f.usual && (!stated || changing) && !f.own?.blocksYes && (some && SEEN_SET_BY_VALUE.has(f.path) && !forKind
+      {onAnswer && f.usual && (!stated || changing) && !f.own?.blocksYes && !levelSaid && (some && SEEN_SET_BY_VALUE.has(f.path) && !forKind
         ? <p className="es-note es-level-line">{SEEN_SOME_PARTS_LEVEL}</p>
         : <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>)}
       {f.usual && beside && <p className="es-note">{beside}</p>}
@@ -358,29 +358,43 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs }: { f: S
  * on (`k.canAnswer`) each finding offers an answer for this kind only; otherwise everything is shown and nothing is
  * offered.
  */
-function KindBlock({ k, videos, rules, busy, notice, onAnswer, onSeenAnswer }: {
+function KindBlock({ k, videos, rules, busy, notice, levelSaid, saidAbove, onAnswer, onSeenAnswer }: {
   k: KindView; videos: Map<string, VideoView>; rules: Rules; busy: string | null; notice: Notice;
+  /** Every answer in the section has the same level and it is said once above the kinds. */
+  levelSaid: boolean;
+  /** The notes every kind carries: said once above the kinds, not here. */
+  saidAbove: string[];
   onAnswer: (k: KindView, path: string, answer: "confirm" | "reject") => void;
   onSeenAnswer: (k: KindView, f: SeenView, answer: "confirm" | "reject", parts?: string[]) => Promise<boolean>;
 }) {
   const forKind = { key: k.key, name: k.kind };
   const seen = k.seen;
+  const found = k.patterns.length + (seen?.findings.length ?? 0);
+  const body = (
+    <div className="es-kind-body">
+      {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} under forKind={forKind} levelSaid={levelSaid} onAnswer={k.canAnswer ? (path, answer) => onAnswer(k, path, answer) : undefined} />)}</ul>}
+      {seen && (seen.looked.text > 0 || seen.looked.visual > 0) && <p className="es-note">{seenKindLead(seen.looked)}</p>}
+      {seen && seen.notes.map((n) => <p key={`seen:${n}`} className="es-note">{n}</p>)}
+      {seen && seen.findings.length > 0 && (
+        <ul className="es-list es-list--plain">
+          {seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} forKind={forKind} differs={f.differs} levelSaid={levelSaid} onAnswer={k.canAnswer ? (path, answer, parts) => onSeenAnswer(k, f, answer, parts) : undefined} />)}
+        </ul>
+      )}
+    </div>
+  );
   return (
     <section className="es-kind">
       <div className="es-item-head">
         <h3>{k.kind}</h3>
         <span className="es-item-meta">{count(k.videos, "video")}</span>
       </div>
-      {k.notes.map((n) => <p key={n} className="es-note">{n}</p>)}
+      {k.notes.filter((n) => !saidAbove.includes(n)).map((n) => <p key={n} className="es-note">{n}</p>)}
       {k.differs.length > 0 && <p className="es-note">{kindDiffersWords(differsWords(k.differs))}</p>}
-      {k.patterns.length > 0 && <ul className="es-list es-list--plain">{k.patterns.map((p) => <PatternRow key={p.path} p={p} videos={videos} rules={rules} busy={busy} notice={notice} under forKind={forKind} onAnswer={k.canAnswer ? (path, answer) => onAnswer(k, path, answer) : undefined} />)}</ul>}
-      {seen && (seen.looked.text > 0 || seen.looked.visual > 0) && <p className="es-note">{seenKindLead(seen.looked)}</p>}
-      {seen && seen.notes.map((n) => <p key={`seen:${n}`} className="es-note">{n}</p>)}
-      {seen && seen.findings.length > 0 && (
-        <ul className="es-list es-list--plain">
-          {seen.findings.map((f) => <SeenRow key={f.path} f={f} videos={videos} busy={busy} notice={notice} forKind={forKind} differs={f.differs} onAnswer={k.canAnswer ? (path, answer, parts) => onSeenAnswer(k, f, answer, parts) : undefined} />)}
-        </ul>
-      )}
+      {/* A brand can have many kinds and each as many findings as the brand itself: a kind's findings are folded, shut
+          at first, so the section reads as a list of kinds. With nothing found there is nothing to fold. */}
+      {found > 0
+        ? <details className="es-why es-kind-more"><summary>{count(found, "finding")}<span className="s-sr">: {k.kind}</span></summary>{body}</details>
+        : body}
     </section>
   );
 }
@@ -672,6 +686,8 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   };
 
   const confirmed = Boolean(view.confirmedAt);
+  const kindLevel = sharedKindLevel(view.patterns.kinds);
+  const kindNotes = sharedKindNotes(view.patterns.kinds);
   const videos = new Map(view.videos.map((v) => [v.id, v]));
   const kinds = Array.from(new Set(view.videos.map((v) => v.kind?.name).filter((k): k is string => Boolean(k)))).sort();
   const studied = view.run.status !== "none";
@@ -784,8 +800,17 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
           {view.patterns.kinds.length > 0 && (
             <section className="es-section">
               <h2 className="es-h2">By kind of video</h2>
-              <p className="es-lead">{kindsLead(view.patterns.kinds.some((k) => k.canAnswer))}</p>
-              {view.patterns.kinds.map((k) => <KindBlock key={k.key} k={k} videos={videos} rules={rules} busy={busy} notice={notice}
+              <p className="es-lead">{kindsLead(view.patterns.kinds.some((k) => k.canAnswer), Boolean(kindLevel))}</p>
+              {/* Said once for the whole section, not under each kind or finding: the level of an answer, where every
+                  answer here has the same one (while no cut names a kind of video they all do; where two differ each
+                  finding says its own), and the notes every kind carries. */}
+              {(kindLevel || kindNotes.length > 0) && (
+                <div className="es-kind-said">
+                  {kindLevel && <p className="es-note es-level-line"><span className="es-level">{kindLevel.label}.</span> {kindLevel.says} {KIND_LEVEL_ALL}</p>}
+                  {kindNotes.map((n) => <p key={n} className="es-note">{n}</p>)}
+                </div>
+              )}
+              {view.patterns.kinds.map((k) => <KindBlock key={k.key} k={k} videos={videos} rules={rules} busy={busy} notice={notice} levelSaid={Boolean(kindLevel)} saidAbove={kindNotes}
                 // An answer for this kind only: the request names the kind by its key, and the server finds it in the rows again.
                 // What is said once it is saved is the saved preference's own level (the route's answer), not the finding's.
                 onAnswer={(kind, path, answer) => void change(`${answer}:${rowId(path, { key: kind.key, name: kind.kind })}`, `pattern:${rowId(path, { key: kind.key, name: kind.kind })}`, () => call("/api/editing-dna/preferences", "POST", { [answer]: path, kind: kind.key }),

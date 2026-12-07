@@ -13,7 +13,7 @@ import { levelScope, preferenceView, profileView } from "./profileView";
 import { SEEN_KIND_NOTES, seenByKind } from "./seenKindFindings";
 import { KIND_READ, LEVEL_LABELS, SAYS, findingLevel, pathLevel } from "./supportLevel";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
-import { KIND_GONE, KIND_READ_ONLY, kindAnswerSaved, kindDiffersWords, kindsLead, removeAsk, scopeOnly, scopeWords, seenKindLead, stageWords } from "./words";
+import { KIND_GONE, KIND_LEVEL_ALL, KIND_READ_ONLY, sharedKindLevel, sharedKindNotes, kindAnswerSaved, kindDiffersWords, kindsLead, removeAsk, scopeOnly, scopeWords, seenKindLead, stageWords } from "./words";
 
 const NOW = "2026-12-06T15:00:00.000Z";
 const profile = (confirmed = false): DnaProfile => ({
@@ -192,10 +192,49 @@ describe("a brand's kinds on the screen (./profileView.ts)", () => {
   });
 });
 
+describe("the level said once above the kinds (./words.ts sharedKindLevel)", () => {
+  it("is the one level every answer for a kind has while no cut names a kind, and is not said where none can be answered", () => {
+    const { rows, seen } = brand();
+    const off = profileView(profile(), rows, [], [], [], seen.all, false, { seenKinds: seen.kinds });
+    expect(sharedKindLevel(off.patterns.kinds)).toBeNull();
+    const on = profileView(profile(), rows, [], [], [], seen.all, false, { seenKinds: seen.kinds, kindAnswers: true });
+    const said = sharedKindLevel(on.patterns.kinds)!;
+    expect(said).toEqual({ label: LEVEL_LABELS.saved, says: `If you say this is your style for this kind of video: ${SAYS.savedKind.charAt(0).toLowerCase()}${SAYS.savedKind.slice(1)}` });
+    // It is every answerable finding's own level, word for word: nothing is said of a finding that its row would not have said.
+    const each = on.patterns.kinds.flatMap((k) => [...k.patterns, ...(k.seen?.findings ?? [])]).filter((f) => f.usual);
+    expect(each.length).toBeGreaterThan(2);
+    for (const f of each) expect([f.level.label, f.level.says]).toEqual([said.label, said.says]);
+  });
+  it("is not said where two answers differ (cuts naming a kind), nor of a single finding, nor of a finding with no usual value", () => {
+    const { rows, seen } = brand();
+    const read = profileView(profile(), rows, [], [], [], seen.all, false, { seenKinds: seen.kinds, kindAnswers: true, cutsNameKinds: true });
+    const levels = new Set(read.patterns.kinds.flatMap((k) => [...k.patterns, ...(k.seen?.findings ?? [])]).filter((f) => f.usual).map((f) => f.level.says));
+    expect(levels.size).toBeGreaterThan(1);
+    expect(sharedKindLevel(read.patterns.kinds)).toBeNull();
+    const a = { usual: true, level: { label: "A", says: "One." } };
+    const kind = (findings: { usual: unknown; level: { label: string; says: string } }[], canAnswer = true) => ({ canAnswer, patterns: findings, seen: null });
+    expect(sharedKindLevel([kind([a])])).toBeNull();
+    expect(sharedKindLevel([kind([a]), kind([a])])).toEqual({ label: "A", says: "One." });
+    expect(sharedKindLevel([kind([a]), kind([{ ...a, level: { label: "A", says: "Two." } }])])).toBeNull();
+    // A finding with no usual value shows no level and is not counted; a kind that cannot be answered is not either.
+    expect(sharedKindLevel([kind([a, { usual: null, level: { label: "B", says: "Other." } }]), kind([a])])).toEqual({ label: "A", says: "One." });
+    expect(sharedKindLevel([kind([a, a], false), kind([a])])).toBeNull();
+  });
+  it("the lead promises a level on each finding only where each says its own, and a note every kind carries is said once", () => {
+    expect(kindsLead(true)).toMatch(/Each says what SOCIA's editor does with it\.$/);
+    expect(kindsLead(true, true)).toMatch(/kept beside your answer for the brand as a whole\.$/);
+    expect(kindsLead(false, true)).toBe(kindsLead(false));
+    expect(sharedKindNotes([{ notes: ["A.", "B."] }, { notes: ["B.", "C."] }])).toEqual(["B."]);
+    // One kind alone keeps its notes: there is nothing to say twice.
+    expect(sharedKindNotes([{ notes: ["A."] }])).toEqual([]);
+    expect(sharedKindNotes([])).toEqual([]);
+  });
+});
+
 describe("the sentences a person reads", () => {
   it("are whole, in sentence case, with no dash and nothing unfilled", () => {
     const all = [
-      KINDS_OFF, KIND_BRAND_ONLY, KIND_GONE, KIND_READ_ONLY, KIND_READ.trim(), SAYS.savedKind, SAYS.savedKindSeen, kindDiffersWords("cuts a minute, loudness"), kindsLead(true), kindsLead(false),
+      KINDS_OFF, KIND_BRAND_ONLY, KIND_GONE, KIND_LEVEL_ALL, KIND_READ_ONLY, KIND_READ.trim(), SAYS.savedKind, SAYS.savedKindSeen, kindDiffersWords("cuts a minute, loudness"), kindsLead(true), kindsLead(false), kindsLead(true, true), kindsLead(false, true),
       seenKindLead({ text: 3, visual: 0 }), seenKindLead({ text: 1, visual: 4 }), seenKindLead({ text: 0, visual: 1 }),
       kindAnswerSaved("confirm", { level: "saved", says: SAYS.savedKind }, false), kindAnswerSaved("reject", { level: "guidance", says: SAYS.guidance }, false), kindAnswerSaved("confirm", null, true, true),
       scopeWords({ formats: ["kind:x"], kind: { key: "x", name: "X", known: false } }),

@@ -699,12 +699,37 @@ export function scopeWords(p: { formats?: readonly string[] | null; platforms?: 
 /** What a kind of video differs in from the brand as a whole (the rule compares each kind with the whole brand, its own videos included). */
 export const kindDiffersWords = (what: string): string => `Differs from the brand as a whole in: ${what}.`;
 
-/** Said above the kinds of video: what each shows, and whether it can be answered. */
-export function kindsLead(canAnswer: boolean): string {
+/**
+ * Said above the kinds of video: what each shows, and whether it can be answered. `levelSaid`: what the editor does
+ * with an answer is said once under this (every answer has the same level), so this does not promise it of each.
+ */
+export function kindsLead(canAnswer: boolean, levelSaid = false): string {
   const lead = "The same measures within each kind, and what a look saw in its videos where enough of them were looked at. A kind is yours where you set it on a video; otherwise it is SOCIA's suggestion.";
   return canAnswer
-    ? `${lead} An answer here is for that kind of video only, and is kept beside your answer for the brand as a whole. Each says what SOCIA's editor does with it.`
+    ? `${lead} An answer here is for that kind of video only, and is kept beside your answer for the brand as a whole.${levelSaid ? "" : " Each says what SOCIA's editor does with it."}`
     : `${lead} These cannot be answered yet.`;
+}
+
+/** After the level said once above the kinds of video: it is every answer's there. */
+export const KIND_LEVEL_ALL = "That is so for every finding below.";
+
+/**
+ * The one level every answer under "By kind of video" has, where they all have the same one: said once above the
+ * kinds in place of the same sentence on every finding. Null where no kind can be answered, where one finding at
+ * most could be, and where two of them differ (each then says its own). Pure.
+ */
+export function sharedKindLevel(kinds: readonly { canAnswer: boolean; patterns: readonly LevelSaid[]; seen: { findings: readonly LevelSaid[] } | null }[]): { label: string; says: string } | null {
+  const levels = kinds.filter((k) => k.canAnswer).flatMap((k) => [...k.patterns, ...(k.seen?.findings ?? [])]).filter((f) => f.usual).map((f) => f.level);
+  const first = levels[0];
+  if (!first || levels.length < 2) return null;
+  return levels.every((l) => l.label === first.label && l.says === first.says) ? { label: first.label, says: first.says } : null;
+}
+type LevelSaid = { usual: unknown; level: { label: string; says: string } };
+
+/** The notes every kind carries, where there are two kinds or more: said once above them, not under each. Pure. */
+export function sharedKindNotes(kinds: readonly { notes: readonly string[] }[]): string[] {
+  if (kinds.length < 2) return [];
+  return kinds[0].notes.filter((n) => kinds.every((k) => k.notes.includes(n)));
 }
 
 /** Said of a kind's own finding in place of what the editor would do with it, while answers for a kind are not switched on. */
