@@ -28,8 +28,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type UnderstandResult = { ok: true; yield: YieldResult } | { ok: false; error: string };
 
-export async function runUnderstand(client: Supa, args: { projectId: string; acct: AccountContext; deadlineAt: number }): Promise<UnderstandResult> {
-  const { projectId, acct, deadlineAt } = args;
+export async function runUnderstand(client: Supa, args: { projectId: string; ownerId: string; acct: AccountContext; deadlineAt: number }): Promise<UnderstandResult> {
+  const { projectId, ownerId, acct, deadlineAt } = args;
   const startedAt = new Date().toISOString();
   let progress: UnderstandProgress = { stage: "understanding", done: 0, total: 0, startedAt, updatedAt: startedAt };
   const setProgress = async (patch: Partial<UnderstandProgress>) => {
@@ -42,7 +42,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
   };
 
   try {
-    const rows = (await clipRows(client, projectId)).filter((r) => r.status === "uploaded" || r.status === "ready");
+    const rows = (await clipRows(client, projectId, ownerId)).filter((r) => r.status === "uploaded" || r.status === "ready");
     if (!rows.length) return fail("No uploaded clips to understand.");
     await setProgress({ total: rows.length, done: rows.filter((r) => r.card).length });
 
@@ -57,7 +57,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
 
     // 2) One card per clip that lacks one (reused clips already have theirs).
     await setProgress({ stage: "understanding", transcribing: 0 });
-    const fresh = await clipRows(client, projectId);
+    const fresh = await clipRows(client, projectId, ownerId);
     const todo = fresh.filter((r) => !r.card && (r.status === "uploaded" || r.status === "ready"));
     const urls = await frameUrls(client, todo);
     const inputs = toClipInputs(todo, urls);
@@ -79,7 +79,7 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
     });
 
     // 3) The batch, then arithmetic over the proposals.
-    const ready = (await clipRows(client, projectId)).filter((r) => r.card);
+    const ready = (await clipRows(client, projectId, ownerId)).filter((r) => r.card);
     if (!ready.length) return fail(failures ? "SOCIA couldn't understand any of these clips. Try again, or re-export the files as H.264 MP4." : "No clip could be understood.");
     await setProgress({ stage: "grouping" });
     const batchUrls = await frameUrls(client, ready);

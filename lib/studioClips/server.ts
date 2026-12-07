@@ -118,8 +118,13 @@ export async function updateProject(client: Supa, id: string, patch: Partial<Pic
   if (error) throw error;
 }
 
-export async function clipRows(client: Supa, projectId: string): Promise<ClipRow[]> {
-  const { data, error } = await client.from("studio_clips").select("*").eq("project_id", projectId).order("position", { ascending: true });
+/**
+ * A project's clips: only the owner's own. A clip row's project_id can be edited by its owner's session, so a clip
+ * pointed at someone else's project is never read into it (its facts, transcript and card feed that project's cuts
+ * and paid model calls). `ownerId` is the project's owner, the account every clip of it is saved under.
+ */
+export async function clipRows(client: Supa, projectId: string, ownerId: string): Promise<ClipRow[]> {
+  const { data, error } = await client.from("studio_clips").select("*").eq("project_id", projectId).eq("user_id", ownerId).order("position", { ascending: true });
   if (error) throw error;
   return (data ?? []) as ClipRow[];
 }
@@ -146,7 +151,7 @@ export async function loadProject(client: Supa, ownerId: string, wsId: string | 
   const row = await getProjectRow(client, ownerId, wsId, id);
   if (!row) return null;
   const [rows, builds] = await Promise.all([
-    clipRows(client, id),
+    clipRows(client, id, ownerId),
     client.from("studio_builds").select("opportunity_idx").eq("project_id", id).eq("user_id", ownerId),
   ]);
   const urls = await frameUrls(client, rows);
@@ -161,7 +166,7 @@ export async function loadProject(client: Supa, ownerId: string, wsId: string | 
 export async function deleteProject(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<boolean> {
   const row = await getProjectRow(client, ownerId, wsId, id);
   if (!row) return false;
-  const rows = await clipRows(client, id);
+  const rows = await clipRows(client, id, ownerId);
   for (const c of rows) {
     const folder = !c.purged_at ? clipFolderOf(c) : null;
     if (folder) await removeFolder(client, folder);
@@ -195,11 +200,11 @@ export async function registerClip(client: Supa, args: { ownerId: string; viewer
   const { ownerId, viewerId, wsId, ent, project, input } = args;
   if (!(input.durationSec > 0)) return { ok: false, status: 400, body: { error: "SOCIA couldn't read this file's length." } };
 
-  const existing = await clipRows(client, project.id);
+  const existing = await clipRows(client, project.id, ownerId);
   if (existing.some((c) => c.fingerprint === input.fingerprint && !c.purged_at)) {
     return { ok: false, status: 409, body: { error: "This clip is already in the project.", duplicate: true } };
   }
-  const [totals, ownerBytes] = await Promise.all([projectTotals(client, project.id), ownerStorageBytes(client, ownerId)]);
+  const [totals, ownerBytes] = await Promise.all([projectTotals(client, project.id, ownerId), ownerStorageBytes(client, ownerId)]);
   const fit: FitResult = checkClipFits(ent, totals, ownerBytes, { bytes: input.bytes, durationSec: input.durationSec });
   if (!fit.ok) return "plan" in fit ? { ok: false, status: 403, body: fit.plan as unknown as Record<string, unknown> } : { ok: false, status: 400, body: { error: fit.message } };
 
@@ -349,7 +354,7 @@ export async function loadBuildRow(client: Supa, ownerId: string, wsId: string |
 export async function buildPlayerData(client: Supa, ownerId: string, wsId: string | null, buildId: string, canEdit: boolean): Promise<BuildPlayerData | null> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) return null;
-  const rows = (await clipRows(client, row.project_id)).filter((r) => r.source_path && !r.purged_at && r.status !== "expired" && clipOwnsPath(r, r.source_path));
+  const rows = (await clipRows(client, row.project_id, ownerId)).filter((r) => r.source_path && !r.purged_at && r.status !== "expired" && clipOwnsPath(r, r.source_path));
   // Stabilized copies that are done and live in the clip's own folder are signed with the source.
   // Copies recorded on the row (once supabase/studio-stabilize.sql has run) and copies found in the clip's folder (the
   // truth without the column): a cut that asks for a strength finds its copy after a reload either way.
@@ -385,7 +390,7 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));
   const [music, voice] = await Promise.all([madeTracks(client, row), voicePaths.length ? signUrls(client, voicePaths).catch(() => ({})) : Promise.resolve({})]);
-  const build = rowToBuild(row, await clipRows(client, row.project_id));
+  const build = rowToBuild(row, await clipRows(client, row.project_id, ownerId));
   // The last video made from this cut is a public file in scheduled-media (the draft post plays it): the editor offers it to download.
   if (row.render_path) build.renderUrl = client.storage.from("scheduled-media").getPublicUrl(row.render_path).data.publicUrl;
   return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music, voice };
@@ -442,7 +447,7 @@ export async function isManualBuild(client: Supa, ownerId: string, wsId: string 
  */
 export async function manualBuild(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; preset?: { style: EdlStyle; width: number; height: number } | null }): Promise<StudioBuild> {
   const { ownerId, wsId, project, preset } = args;
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   const existing = await loadBuild(client, ownerId, project.id, MANUAL_IDX, rows);
   if (existing) return existing;
   const ready = rows.filter((r) => r.source_path && !r.purged_at && r.status !== "expired" && (r.duration_s ?? 0) > 0).sort((a, b) => a.position - b.position);
@@ -478,7 +483,7 @@ export async function manualBuild(client: Supa, args: { ownerId: string; wsId: s
  */
 export async function clipBuild(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; clipId: string; preset?: { style: EdlStyle; width: number; height: number } | null }): Promise<StudioBuild> {
   const { ownerId, wsId, project, clipId, preset } = args;
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   const clip = rows.find((r) => r.id === clipId);
   if (!clip || !clip.source_path || clip.purged_at || clip.status === "expired" || !((clip.duration_s ?? 0) > 0)) throw new Error("That clip isn't ready to post.");
   const idx = clipIdx(clip.position);
@@ -514,7 +519,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
 export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
-  const rows = await clipRows(client, row.project_id);
+  const rows = await clipRows(client, row.project_id, ownerId);
   const forEdl = rows.map(toClipForEdl);
   // A cut made from a brief keeps its brief through every save, so Regenerate still follows it.
   const edl = withBrief(revalidateEdl(edited, forEdl).edl, row.edl?.brief);
@@ -550,7 +555,7 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if ((row.regenerations ?? 0) >= MAX_REGENERATIONS) throw new Error(`This post has been regenerated ${MAX_REGENERATIONS} times, the limit for one build. Edit the cut directly, or open another post.`);
   const project = await getProjectRow(client, ownerId, wsId, row.project_id);
   if (!project) throw new Error("That post is not in this project's results.");
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   // A cut made from a brief has no Content Yield post behind it: the brief is the post.
   const brief = isBriefIdx(row.opportunity_idx) ? row.edl?.brief ?? null : null;
   const opp = brief
@@ -654,9 +659,9 @@ export async function copyClipsInto(client: Supa, args: { ownerId: string; viewe
     const src = byId.get(id);
     const folder = src ? clipFolderOf(src) : null;
     if (!src || !folder) { skipped.push("A clip whose footage is no longer stored was left out."); continue; }
-    const existing = await clipRows(client, project.id);
+    const existing = await clipRows(client, project.id, ownerId);
     if (existing.some((c) => c.fingerprint === src.fingerprint && !c.purged_at)) continue;
-    const [totals, ownerBytes] = await Promise.all([projectTotals(client, project.id), ownerStorageBytes(client, ownerId)]);
+    const [totals, ownerBytes] = await Promise.all([projectTotals(client, project.id, ownerId), ownerStorageBytes(client, ownerId)]);
     const fit = checkClipFits(ent, totals, ownerBytes, { bytes: src.bytes, durationSec: src.duration_s ?? 0 });
     if (!fit.ok) { skipped.push(`${src.name}: ${"plan" in fit ? fit.plan.error : fit.message}`); continue; }
     const row: Record<string, unknown> = {
@@ -740,7 +745,7 @@ export async function listVideos(client: Supa, ownerId: string, wsId: string | n
 export async function wholeFromBrief(client: Supa, args: { ownerId: string; wsId: string | null; project: ProjectRow; prompt: string; music: boolean; tighten?: boolean; acct?: AccountContext; preset?: { style: EdlStyle; width: number; height: number } | null; voiceover?: VoiceoverAsk }): Promise<StudioBuild> {
   // `music` in the brief is the person's to act on in the editor now (their own playlist); the cut is made without a track.
   const { ownerId, wsId, project, prompt, tighten, preset } = args;
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   const all = rows.filter((r) => r.source_path && !r.purged_at && r.status !== "expired" && (r.duration_s ?? 0) > 0).sort((a, b) => a.position - b.position);
   if (!all.length) throw new Error("Add a clip first.");
   // Takes of one line: the cleanest one is in the whole video, the others stay in the clips.
@@ -797,7 +802,7 @@ export async function buildFromBrief(client: Supa, args: {
   // The person's own request: the only text keepPersonLines and keepBriefWords read (their quoted lines, word for word
   // and in their letters), and the words the model is told decide each property.
   const asked = askedOf(parts);
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   const all = rows.filter((r) => r.card && !r.purged_at && r.status !== "expired");
   if (!all.length) throw new Error("SOCIA hasn't understood these clips yet. Run Understand this footage first.");
   // Takes of one line (lib/studioClips/takes.ts): the cleanest one is offered to the cut, the others stay in the clips.
@@ -1059,7 +1064,7 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   const { ownerId, wsId, project, idx, acct } = args;
   const opp: Opportunity | undefined = project.yield?.opportunities.find((o) => o.idx === idx);
   if (!opp) throw new Error("That post is not in this project's results.");
-  const rows = await clipRows(client, project.id);
+  const rows = await clipRows(client, project.id, ownerId);
   const picked = rows.filter((r) => opp.clipIds.includes(r.id));
   // Takes of one line among the post's clips: the cleanest one goes to the cut, the others stay in the clips.
   const takes = takesOf(picked);

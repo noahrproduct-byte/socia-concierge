@@ -49,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const wsId = ctx.workspace?.id ?? null;
     const project = await getProjectRow(ctx.client, ctx.ownerId, wsId, id);
     if (!project) return projectMissing(ctx, id);
-    const [rows, acct] = await Promise.all([clipRows(ctx.client, project.id), accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx))]);
+    const [rows, acct] = await Promise.all([clipRows(ctx.client, project.id, ctx.ownerId), accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx))]);
     const usable = rows.filter((c) => !c.purged_at && c.status !== "expired");
     const brand = [acct.niche ? `Niche: ${acct.niche}` : null, acct.goals ? `Goal: ${acct.goals}` : null, brandContext(acct.brand) || null].filter(Boolean).join("\n");
     const text = [

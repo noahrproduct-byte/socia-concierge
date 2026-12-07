@@ -33,14 +33,14 @@ Rules you never break:
 - When the video ends on a card naming a place, never name a different place in the voice; the card and the voice agree.`;
 
 /** The words of every clip the cut uses, for the need decision. */
-async function cutWords(client: Supa, projectId: string) {
-  const rows = await clipRows(client, projectId);
+async function cutWords(client: Supa, projectId: string, ownerId: string) {
+  const rows = await clipRows(client, projectId, ownerId);
   return Object.fromEntries(rows.map((r) => [r.id, r.transcript?.words ?? null]));
 }
 
 /** Whether this cut wants a voice, from its own speech and brief. */
-export async function voiceNeedFor(client: Supa, edl: Edl, projectId: string): Promise<VoiceNeed> {
-  return needsVoiceover(edl, await cutWords(client, projectId), edl.brief?.prompt ?? null, edl.brief?.voiceover?.on === true);
+export async function voiceNeedFor(client: Supa, edl: Edl, projectId: string, ownerId: string): Promise<VoiceNeed> {
+  return needsVoiceover(edl, await cutWords(client, projectId, ownerId), edl.brief?.prompt ?? null, edl.brief?.voiceover?.on === true);
 }
 
 /** The model's script for the cut, fitted to its shots. */

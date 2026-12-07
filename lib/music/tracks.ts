@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
 import { signUrls, storageClient } from "@/lib/studioClips/storage";
+import { createServiceClient } from "@/lib/supabase/service";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { soundName } from "./soundName";
 import { MAX_TRACK_SEC } from "./limits";
@@ -28,6 +29,50 @@ export const MAX_TRACKS = 200;
 export const trackPath = (uploaderId: string, id: string, ext: string) => `${uploaderId}/library/music/${id}.${ext}`;
 /** The uploader's own folder: what the bucket's owner policies allow the browser to write. */
 export const ownsTrackPath = (uploaderId: string, path: string) => path.startsWith(`${uploaderId}/library/music/`);
+
+const TRACK_PATH = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/library\/music\/([^/]+)\.([a-z0-9]+)$/i;
+/** Who uploaded a track's file (the first folder of its path), or null when the path isn't a track's. */
+export const trackUploaderOf = (path: unknown): string | null => (typeof path === "string" ? TRACK_PATH.exec(path)?.[1]?.toLowerCase() ?? null : null);
+
+/**
+ * True when a track record's file is its own: exactly <uploader>/library/music/<record id>.<ext>, the uploader being
+ * the owner or one of the owner's team (`uploaders`). A record's path can be edited by its owner's session (the
+ * studio_tracks row, or the brand row it falls back to), and the server signs, lists and deletes it with the service
+ * role, so a record whose path fails this is treated as not there: never signed, confirmed or deleted.
+ */
+export function trackOwnsPath(row: { id: string; path: unknown }, uploaders: ReadonlySet<string>): boolean {
+  if (typeof row.path !== "string") return false;
+  const m = TRACK_PATH.exec(row.path);
+  if (!m) return false;
+  const [, uploader, file, ext] = m;
+  return uploaders.has(uploader.toLowerCase()) && ownsTrackPath(uploader, row.path) && file === row.id && (TRACK_EXTS as readonly string[]).includes(ext.toLowerCase());
+}
+
+/** The people whose folder may hold the owner's tracks: the owner and the members of the owner's workspaces. Read with the service role; on any error, the owner alone. */
+export async function trackUploaders(client: Supa, ownerId: string): Promise<Set<string>> {
+  const out = new Set([ownerId.toLowerCase()]);
+  try {
+    const db = createServiceClient() ?? client;
+    const { data: ws, error } = await db.from("workspaces").select("id").eq("owner_id", ownerId);
+    if (error) return out;
+    const ids = ((ws ?? []) as { id: string }[]).map((w) => w.id);
+    if (!ids.length) return out;
+    const { data: members, error: mErr } = await db.from("workspace_members").select("user_id").in("workspace_id", ids);
+    if (mErr) return out;
+    for (const m of (members ?? []) as { user_id: string }[]) if (m.user_id) out.add(String(m.user_id).toLowerCase());
+  } catch {
+    /* the owner alone */
+  }
+  return out;
+}
+
+/** The records whose file is their own (trackOwnsPath); the team is looked up only when a file isn't in the owner's folder. */
+async function ownedTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<TrackRow[]> {
+  if (!rows.length) return rows;
+  const owner = ownerId.toLowerCase();
+  const uploaders = rows.some((r) => trackUploaderOf(r.path) !== owner) ? await trackUploaders(client, ownerId) : new Set([owner]);
+  return rows.filter((r) => trackOwnsPath(r, uploaders));
+}
 
 const COLS = "id, user_id, workspace_id, name, source_name, path, duration_s, bytes, ready, created_at, last_used_at";
 const cleanName = (v: unknown, fallback: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : fallback);
@@ -87,12 +132,18 @@ export async function listTracks(client: Supa, ownerId: string, wsId: string | n
       return (data ?? []) as TrackRow[];
     },
     async () => storedList(await readDetail(client, ownerId, wsId)).filter((s) => s.ready).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((s) => rowOf(s, ownerId, wsId)),
-  );
+  ).then((all) => ownedTracks(client, ownerId, all));
   const urls = await signUrls(client, rows.map((r) => r.path)).catch(() => ({}) as Record<string, string>);
   return rows.map((r) => toTrack(r, urls[r.path] ?? null));
 }
 
 export async function loadTrack(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<TrackRow | null> {
+  // A record whose file isn't its own is not found (trackOwnsPath): confirm, rename, delete and the cut's music all start here.
+  const row = await loadTrackRecord(client, ownerId, wsId, id);
+  return row && (await ownedTracks(client, ownerId, [row])).length ? row : null;
+}
+
+async function loadTrackRecord(client: Supa, ownerId: string, wsId: string | null, id: string): Promise<TrackRow | null> {
   return viaTable<TrackRow | null>(
     async () => {
       const { data, error } = await scopeToWorkspace(client.from("studio_tracks").select(COLS).eq("user_id", ownerId).eq("id", id).limit(1), wsId);

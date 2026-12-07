@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STUDIO_BUCKET, type StabilizeStrength } from "./types";
-import { signUrls, storageClient } from "./storage";
+import { clipOwnsPath, signUrls, storageClient } from "./storage";
 
 type Supa = SupabaseClient;
 
@@ -97,6 +97,9 @@ export type StabilizeArgs = {
  * Returns the storage path. Throws with a plain message on failure.
  */
 export async function stabilizeClip({ client, clip, strength, onProgress }: StabilizeArgs): Promise<string> {
+  // The row's source path is editable by its owner's session; it is downloaded and written next to with the service
+  // role, so it must be inside the clip's own folder.
+  if (!clipOwnsPath(clip, clip.source_path)) throw new Error("The clip's file couldn't be read from storage.");
   const bin = await ffmpegBin();
   if (!bin) throw new Error("ffmpeg is not available on this server.");
   const folder = clip.source_path.slice(0, clip.source_path.lastIndexOf("/") + 1);
