@@ -24,6 +24,8 @@ import { getEntitlements, getLimit, canUseFeature, upgradeFor } from "@/lib/enti
 import { isOwnAccount, ownAccounts, type OwnAccounts } from "@/lib/ownAccounts";
 import { listTracked } from "@/lib/trackedCompetitors";
 import { resolveContext, brandWorkspace, can } from "@/lib/context";
+import { noteBrandOpened } from "@/lib/backgroundAi/load";
+import { scheduleBackground } from "@/lib/background";
 import { createServiceClient } from "@/lib/supabase/service";
 import { dismissedHandles } from "@/lib/competitorAutoPick";
 import { fitOf, reelKey, reelVerdictOf, tooSmallToSuggest, mainPlatform, sameStyle, styleKey, styleStale, styleWord, triedRecently, type AccountStyle, type StyleMemory } from "@/lib/discoverStyle";
@@ -42,6 +44,8 @@ import { openAutoSlots, qualifies } from "@/lib/competitorTopUp";
 import type { BrandDetail } from "@/lib/profile";
 import type { ProvenReel } from "@/lib/trendSignals";
 import { isPlatformMediaUrl } from "@/lib/fetchGuard";
+import { pauseFor } from "@/lib/backgroundAi/load";
+import { pauseLine, pauseState } from "@/lib/backgroundAi/rule";
 
 
 // Discover (Noah, 2026-11-14): the competitors the person tracks at the top, the
@@ -66,6 +70,8 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
   // Everything below reads the ACTIVE Brand Workspace, which may belong to
   // someone who invited this person: data helpers take (ctx.client, ctx.ownerId).
   const ctx = await resolveContext(supabase, user.id);
+  // Opening Discover or the Dashboard is using the brand (lib/backgroundAi): recorded at most once a day, after the response.
+  scheduleBackground("brand opened", () => noteBrandOpened(ctx));
   const now = new Date();
   const since = now.getTime() - 60 * 86_400_000;
 
@@ -361,9 +367,10 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     nicheHandlesFrom(nicheAccounts.tracked, [...nicheAccounts.suggested, ...Object.keys(memory.nicheFound)], memory, now));
   const recentForBrand = trendingFor(recent.reels, { mine });
   const brandKey = brandKeyOf(ctx);
-  const [discovery, firstPass] = await Promise.all([
+  const [discovery, firstPass, trendPause] = await Promise.all([
     discoveryRow(ctx.ownerId, brandKey).catch(() => null),
     Promise.resolve(rankNiche(recentForBrand, recent.obs, { ...nicheIn, covered: recent.covered }, now)),
+    pauseFor(ctx, "trend_watch").catch(() => null),
   ]);
   // What SOCIA saw in the Reels it watched (shared by every brand), shown on their cards.
   const watches = (await readWatches(firstPass.niche.map((r) => reelKey(r.url) ?? r.url)).catch(() => null))?.ok;
@@ -410,6 +417,9 @@ export async function loadDiscoverData(supabase: SupabaseClient<any, any, any>, 
     trendingWaiting: trendCanJudge && igRes.enabled ? trendRanked.waiting : 0,
     trendAuto: discovery?.auto === true,
     trendUpdatedAt: discovery?.refreshed_at ?? null,
+    // Automatic discovery paused while nobody used the brand (lib/backgroundAi): the last run's decision, cleared
+    // when someone opens the brand. The owner's own switch for it is shown beside it; the general one doesn't apply.
+    trendPaused: discovery?.auto === true ? pauseLine(pauseState(null, trendPause, false), { what: "Automatic trend updates" }) : null,
     trendCanManage: can(ctx, "manage_workspace"),
     adapted: await adaptedKeys(ctx, (profile?.brand_detail ?? null) as BrandDetail | null, profile?.niche ?? null, profile?.brand_name ?? null).catch(() => []),
     copyFrom: [...copyAccounts, ...foundAccounts],
