@@ -67,6 +67,8 @@ const SAVED: unknown[] = [
   { video: { brand: { style: { font: "montserrat", textBox: "none", captions: { box: true, preset: "classic" } }, width: 1080, height: 1920 } } },
   { video: { sheet: { direction: { captions: "clean" }, notes: [], cutPauses: false, sources: ["TEST"], at: "2026-11-28T00:00:00.000Z" } } },
   { video: { sheet: { direction: { pace: "calm" }, notes: [], cutPauses: false, sources: ["TEST"], at: "2026-11-28T00:00:00.000Z" } } },
+  // A note that is about nothing to do with captions still stops the carry: nothing reads what a note is about.
+  { video: { sheet: { direction: { pace: "calm" }, notes: ["Keep the energy upbeat and friendly"], cutPauses: false, sources: ["TEST"], at: "2026-11-28T00:00:00.000Z" } } },
 ];
 const SEEN_PARTS = { position: ["top", "middle", "bottom", "lower_middle", undefined], background: ["none", "box", "pill", "band", undefined], highlight: ["none", "color", "weight", undefined] } as const;
 const TIMES = ["2026-11-29T00:00:00.000Z", "2026-11-30T00:00:00.000Z"];

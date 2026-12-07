@@ -212,7 +212,7 @@ describe("the words", () => {
   });
 
   it("seenLead: the videos looked at for the text and for the picture are given apart whenever both were, even when the numbers are equal", () => {
-    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. SOCIA's editor can use part of an answer about captions, and nothing of the others yet. An answer it cannot use is saved and does not change your videos today.";
+    const tail = "Each part gives how many of the videos counted for it agree. A part can be in your answer only where at least three in five do, and one that too few videos share with the rest of the answer is left out. An answer is saved in your editing style. SOCIA's editor can act on little of this yet: at most the caption box, where captions sit and whether key words are highlighted. Anything else does not change your videos today.";
     expect(seenLead({ text: 1, visual: 1 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 1 video for the picture). ${tail}`);
     expect(seenLead({ text: 4, visual: 4 })).toBe(`What a model said it saw in still frames of this brand's own videos (4 videos for the text on screen, 4 videos for the picture). ${tail}`);
     expect(seenLead({ text: 1, visual: 3 })).toBe(`What a model said it saw in still frames of this brand's own videos (1 video for the text on screen, 3 videos for the picture). ${tail}`);
@@ -378,7 +378,7 @@ describe("a captions answer: saved where no word names an editor choice, partly 
 
   it("naming one (the top): partly everywhere, with a sentence that names exactly that; the held row keeps the staging line, because confirming changes a cut", () => {
     const f = seenOf(TOP);
-    const sentence = "SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part, depending on the cut: captions at the top. Nothing is set where this brand's saved video settings say something about captions. Anything else in it is kept and does not change your videos today.";
+    const sentence = "SOCIA's editor does part of this. When SOCIA makes a new cut this applies to, a rule sets only this part, depending on the cut: captions at the top. Nothing is set while this brand has caption settings or style sheet notes saved for its videos. Anything else in it is kept and does not change your videos today.";
     expect(SAYS.partlySeen("captions at the top")).toBe(sentence);
     expect([f.level.level, f.level.says]).toEqual(["partly", `If you say this is your style, once your editing style is confirmed: ${sentence}`]);
     expect(f.level.onConfirm).toEqual(savedLevelWords("partly", LEAD, true));
@@ -502,7 +502,7 @@ describe("faults found in round two, now fixed", () => {
     // The same answer for a brand whose saved settings say nothing about captions: partly, and the condition is still said.
     const free = profileView(profile(), [], [answer], [], [], null, false).preferences.find((p) => p.id === answer.id)!;
     expect(free.level).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
-    expect(free.level!.says).toContain("Nothing is set where this brand's saved video settings say something about captions.");
+    expect(free.level!.says).toContain("Nothing is set while this brand has caption settings or style sheet notes saved for its videos.");
   });
 
   it("a captions preference that also says a slot in the editor's terms keeps its own slot on a cut, and its row does not promise the seen one", async () => {

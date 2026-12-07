@@ -87,11 +87,15 @@ export const SAYS = {
    * says something about (in the same preference, another one, or a newer answer about what was seen), so what
    * was seen is not used for them. Anything else in it is given to nobody.
    */
-  partlySeen: (part: string, asideNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${asideNames.length ? ` This brand's editing style already says something about ${listed(asideNames)}, so what was seen is not used for ${asideNames.length > 1 ? "those" : "that"}.` : ""} Nothing is set where this brand's saved video settings say something about captions. Anything else in it is kept and does not change your videos today.`,
+  partlySeen: (part: string, asideNames: readonly string[] = []) => `SOCIA's editor does part of this. ${WHEN}, a rule sets only this part, depending on the cut: ${part}.${asideNames.length ? ` This brand's editing style already says something about ${listed(asideNames)}, so what was seen is not used for ${asideNames.length > 1 ? "those" : "that"}.` : ""} Nothing is set while this brand has caption settings or style sheet notes saved for its videos. Anything else in it is kept and does not change your videos today.`,
   /** Where every setting the value names is one the brand's editing style already says something about: nothing would be set. */
   savedAside: "This brand's editing style already says something about each setting SOCIA's editor could set from this, so what was seen is not used for them and this does not change your videos today. It is kept in your editing style.",
-  /** Where the brand's saved video settings say something about captions: they stand whole, and nothing would be set. */
-  savedByStyle: "This brand's saved video settings already say something about captions, so SOCIA's editor sets nothing from this and it does not change your videos today. It is kept in your editing style.",
+  /**
+   * Where the brand's saved video settings stop the carry (existingStyle.ts savedOnCaptions): a caption setting, or
+   * any note on the approved style sheet. A note may be about anything, so this says what is saved and does not
+   * say the note is about captions. They stand whole, and nothing would be set.
+   */
+  savedByStyle: "This brand has caption settings or style sheet notes saved for its videos, and those come first, so SOCIA's editor sets nothing from this and it does not change your videos today. It is kept in your editing style.",
   with: (other: string) => `SOCIA's editor uses this only together with the ${other}: a rule reads the two at once, and this sets nothing by itself. It is also given to the editing model as guidance.`,
   guidance: `${WHEN}, it is given to the editing model as guidance for the edit. It does not set anything in SOCIA's editor.`,
   rejected: `${WHEN}, the editing model is told to avoid this. It does not set anything in SOCIA's editor.`,
@@ -102,10 +106,6 @@ export const SAYS = {
   savedScoped: "No cut reads this today, so it does not change your videos. It is kept in your editing style.",
 } as const;
 
-/**
- * The level of one path as one holder holds it. `scoped`: the preference is for some kinds of video or some
- * platforms only (no cut reads it today, except a rejection, which the model is told to avoid). Pure.
- */
 const listed = (xs: readonly string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 /** What a rule would set from one carried part, in words (the three places of conflicts.ts SEEN_IN_EDITOR_TERMS). */
 function carriedWords(leaf: string, v: unknown): string {
@@ -118,6 +118,8 @@ function carriedWords(leaf: string, v: unknown): string {
 const HELD_NAMES: Record<string, string> = { "captions.background": "the caption box", "captions.placement": "where captions sit", "captions.highlight": "how key words are highlighted" };
 
 /**
+ * The level of one path as one holder holds it. `scoped`: the preference is for some kinds of video or some
+ * platforms only (no cut reads it today, except a rejection, which the model is told to avoid). Pure.
  * `value`: the whole style the path is part of, where it is known. `aside`: the settings a cut would not carry it
  * into, each with why, where they are known (the cut's own rule: conflicts.ts carriedFrom). Both matter only at a
  * place whose parts are carried into the editor's settings (conflicts.ts SEEN_IN_EDITOR_TERMS): the level and the

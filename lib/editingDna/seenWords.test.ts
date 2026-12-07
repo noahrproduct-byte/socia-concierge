@@ -16,6 +16,7 @@ import { TEXT_NOTES, type TextPattern } from "./textPatterns";
 import { VISUAL_NOTES } from "./visualPatterns";
 import { SAYS, findingLevel, savedLevelWords } from "./supportLevel";
 import type { Aside } from "./support";
+import { removeAsk, seenLead } from "./words";
 
 const ORDER = ["captions.background", "captions.placement", "captions.highlight"];
 const values: StyleSpec[] = [];
@@ -80,7 +81,7 @@ describe("the sentences about a captions answer", () => {
         if (asideCount) expect(f.says, tag).toMatch(asideCount > 1 ? /is not used for those\./ : /is not used for that\./);
         else expect(f.says, tag).not.toMatch(/Something else/);
         // The condition it cannot know is always stated, and what is kept is said to change nothing.
-        expect(f.says, tag).toContain("Nothing is set where this brand's saved video settings say something about captions.");
+        expect(f.says, tag).toContain("Nothing is set while this brand has caption settings or style sheet notes saved for its videos.");
         expect(f.onConfirm.confirmed, tag).toBe("Saved as your style. It is in your preferences now. From the next new cut on, a rule sets part of it in SOCIA's editor, depending on the cut, and anything else in it is kept and changes nothing.");
       }
       n++;
@@ -98,9 +99,30 @@ describe("the sentences about a captions answer", () => {
     const answer = pref(WS_A, { ...stated, category: "captions", name: "TEST answer", value: styleSpec.parse({ captions: { seen: { position: "top" } } }), source: DECISION_SOURCE.confirmed });
     const of = (saved: boolean) => preferenceView(answer, [], saved).level!;
     expect(of(false)).toMatchObject({ level: "partly", says: SAYS.partlySeen("captions at the top") });
-    expect(of(false).says).toContain("Nothing is set where this brand's saved video settings say something about captions.");
+    expect(of(false).says).toContain("Nothing is set while this brand has caption settings or style sheet notes saved for its videos.");
     expect(preferenceView(answer).level).toEqual(of(false));
     expect(of(true)).toMatchObject({ level: "saved", says: SAYS.savedByStyle });
+  });
+
+  it("what is said of the brand's saved settings is true whatever stopped the carry: it names caption settings or style sheet notes, and never says a note is about captions", () => {
+    for (const s of [SAYS.savedByStyle, SAYS.partlySeen("captions at the top")]) {
+      expect(s).toMatch(/caption settings or style sheet notes saved for its videos/);
+      expect(s).not.toMatch(/say(s)? something about captions/);
+    }
+  });
+
+  it("the lead above the findings promises no brand that the editor will use its answer: it says the most the editor can act on", () => {
+    const lead = seenLead({ text: 3, visual: 0 }, 2);
+    expect(lead).toMatch(/SOCIA's editor can act on little of this yet: at most the caption box, where captions sit and whether key words are highlighted\. Anything else does not change your videos today\.$/);
+    expect(lead).not.toMatch(/can use part of an answer about captions|Each one says/);
+    expect(wellFormed(lead.slice(lead.indexOf("An answer is saved")))).toEqual([]);
+  });
+
+  it("removing an answer about the captions that a cut acts on is said to stop that, on a confirmed profile; one the editor can use in no part is only taken out", () => {
+    const row = (level: "partly" | "saved") => ({ name: "TEST answer", madeHere: true, standing: "stated", stage: null, setAside: null, replaces: null, range: null, levels: [{ path: "captions.seen", level }] });
+    expect(removeAsk(row("partly") as never, true).body).toBe("It is no longer read when SOCIA makes a new cut for this brand. Its history is kept.");
+    expect(removeAsk(row("saved") as never, true).body).toBe("It is taken out of your editing style. Its history is kept.");
+    expect(removeAsk(row("partly") as never, false).body).toBe("It is taken out of your editing style. Its history is kept.");
   });
 
   it("the reason a part stands aside is the cut's own: the row's aside is carriedFrom's, holder by holder", () => {

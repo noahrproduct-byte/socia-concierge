@@ -103,7 +103,7 @@ export const CAPABILITIES = {
   },
   look_as_seen: {
     status: "none",
-    what: "Setting a cut's text, framing, treatment or colour from how the brand's own videos look, described in the words a look at their frames uses (bold, large, lower middle, close up, a warm film look). The editor's settings are its own fonts, presets, slots and adjustments, and nothing turns one of these descriptions into them.",
+    what: "Setting a cut's text, framing, treatment or colour from how the brand's own videos look, described in the words a look at their frames uses (bold, large, lower middle, close up, a warm film look). The editor's settings are its own fonts, presets, slots and adjustments, and nothing turns one of these descriptions into them, but for three words of the captions' that name an editor's choice exactly (the box on or off, the top, middle or bottom, key words highlighted or not): those are carried into the caption settings' own places and set by their rules.",
     editorFields: [],
     // Read at 85972294 (2026-12-06), for Phase 3's findings from what a look saw.
     ref: "lib/editingKnowledge/style.ts:377 (SEEN_LEAVES: the places that hold such a description); lib/editingKnowledge/personalize.ts:256 (RULE_PATHS: no rule reads one of them)",

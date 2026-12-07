@@ -2385,12 +2385,13 @@ any other preference, and the count's reason says so.
 rule in part, and a stated preference there is at "Partially supported" where at least one part of its value
 would be carried. The sentence names exactly those parts in plain words ("captions on a box", "captions at the
 bottom", "no key words highlighted"), names the settings that the brand's editing style already says something
-about and says what was seen is not used for those, says nothing is set where the brand's saved
-video settings say something about captions, and ends: "Anything else in it is kept and does not change your
+about and says what was seen is not used for those, says nothing is set while the brand has caption settings or style sheet notes saved for its videos (it names the
+notes because any note stops the carry, whatever it is about), and ends: "Anything else in it is kept and does not change your
 videos today." The notice after an answer says a rule sets part of it "depending on the cut": a cut's own
 rules can leave a part unset (key words the person's brief already states, a cut in which nobody speaks). Where nothing would be carried the level is "Learned and saved, but not yet supported by the editor",
 with the reason: none of the answer's words names a choice the editor has; or the brand's editing style already
-says something about each setting it names; or the saved video settings speak of captions. A finding is weighed
+says something about each setting it names; or the brand has caption settings or style sheet notes saved for its videos (the sentence says what is saved, and
+does not say a note is about captions). A finding is weighed
 as the answer it would become. The screen asks `carriedFrom` with what it has: the brand's standing preferences,
 and one yes or no on the saved video settings, read after the route's gate for this brand only
 (`savedStyleLoad.ts`, by the store's own loader and the reader a cut uses), and only for a profile whose page depends on it: one with a
@@ -2503,7 +2504,11 @@ The counting modules' notes (what the counts rest on, what could not be counted)
 video was looked at and nothing could be counted, the section says only that and where the reasons are. Once a
 finding is shown, the note that said typography and captions have no pattern is replaced by one that is still
 true. Where both the text and the picture were looked at, the lead gives the two numbers of videos apart, since
-they need not be the same videos. An
+they need not be the same videos. The lead promises no brand that its answer will be used: it says an answer is
+saved, and the most the editor can act on ("at most the caption box, where captions sit and whether key words
+are highlighted"); what it is for one finding is on that finding's own line until it is answered. Removing an
+answer about the captions that a cut acts on in part is said, on a confirmed profile, to stop it being read; one
+the editor can use in no part is only said to be taken out. An
 answered finding's row in the preferences says its value part by part in plain words, and, where it is something the
 editor cannot use in any part, does not say "not used until you confirm": confirming changes nothing for it. (An answer about the captions that a cut would act on in part does say it.) If
 the looks cannot be read when the page loads, the profile is shown without the section and the failure is

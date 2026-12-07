@@ -107,8 +107,9 @@ export function blockedPath(path: string): { id: string; what: string; ref: stri
 }
 
 /**
- * What a rejection says, as the editing model is told to avoid it: each place with its value. What was SEEN in the
- * brand's videos is kept and reaches no cut, as a wish or as a "no" (style.ts SEEN_LEAVES): a customer who says it
+ * What a rejection says, as the editing model is told to avoid it: each place with its value. A "no" to what was
+ * SEEN in the brand's videos is kept and reaches no cut (style.ts SEEN_LEAVES; of a wish, three parts of the
+ * captions do, carriedFrom below): a customer who says it
  * is not their style is told that changes no video today, so it is never handed to the editing model as something
  * to avoid. Null: the rejection speaks only to such places, and no line is written for it. "" for a rejection with
  * no style value at all (its name alone is said).
