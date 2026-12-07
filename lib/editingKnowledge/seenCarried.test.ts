@@ -5,8 +5,7 @@
 // (retrieveEditingContext, contextBlock) and the rules that set a cut (personalizeEdl). Pure; no model call. Every
 // preference is synthetic ("TEST").
 //
-// Tests named "FINDING:" are written with it.fails: each asserts what the comments and the customer's words promise,
-// and fails today. When the source is fixed, vitest reports it, and the test becomes a plain `it`.
+// The faults the first round found (written then as it.fails) are fixed in source and held here as plain tests.
 
 import { describe, expect, it } from "vitest";
 import { SEEN_IN_EDITOR_TERMS, seenInEditorTerms } from "./conflicts";
@@ -56,7 +55,12 @@ const d64 = (pkg: Pkg) => pkg.filtered.counts.filter((c) => c.inventory === "D64
 const CARRIED = "parts of what was seen of the captions carried over into the editor's own settings";
 const NOT_CARRIED = "parts of what was seen of the captions not carried over";
 const ONLY_SEEN = "preferences that hold only what was seen in the brand's videos";
-const USED_WITHOUT = "preferences used without what they say was seen in the brand's videos";
+const USED_WITHOUT = "preferences that also say something else than what was seen in the brand's videos";
+const USED_WITHOUT_REASON = "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used";
+const CARRIED_REASON = "the look's word names one of the editor's choices exactly (the caption box, the slot, key words), so it is weighed like any confirmed preference for that setting";
+const NOT_CARRIED_REASON = "something already speaks to that setting (the brand's saved video style on captions, the same preference, another preference of the brand, or this project's settings), and that stands";
+/** The brand's saved video style with these caption fields (box left out unless given). */
+const savedStyle = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -228,25 +232,37 @@ describe("it never competes: where the brand holds anything else at a place, not
     });
   }
 
-  it("the saved video style saying a slot or the box: not carried there", async () => {
-    const detail = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", ...captions } }, width: 1080, height: 1920 } } });
-    for (const [captions, rest] of [
-      [{ position: "bottom", box: false }, { captions: { highlight: { mode: "none" } } }],
-      [{ position: "middle" }, { captions: { background: { kind: "none" }, highlight: { mode: "none" } } }],
-      [{ box: true }, { captions: { placement: { slot: "top" }, highlight: { mode: "none" } } }],
-    ] as [Record<string, unknown>, StyleSpec][]) {
+  it("the saved video style saying anything about captions (a slot, the box, the preset only): nothing at all is carried", async () => {
+    for (const captions of [{ position: "bottom", box: false }, { position: "middle" }, { box: true }, {}]) {
       const p = seenPref(NAMES_ALL);
-      const got = await ask([p], {}, detail(captions));
-      expect([captions, whole(got) === whole(await ask([asPlain(p, rest)], {}, detail(captions)))]).toEqual([captions, true]);
+      const got = await ask([p], {}, savedStyle(captions));
+      // The seen-only answer is then a preference that holds only what was seen: the cut is the brand's without it.
+      expect([captions, whole(got) === whole(await ask([], {}, savedStyle(captions))), d65(got), d64(got)]).toEqual([captions, true, [[NOT_CARRIED, 3]], [[ONLY_SEEN, 1]]]);
     }
   });
 
-  it("the edit direction the owner approved (captions bold: key words) holds the highlight: not carried there", async () => {
+  it("the edit direction the owner approved (captions bold) is a saved caption setting: nothing is carried", async () => {
     const detail = { video: { sheet: { direction: { captions: "bold" }, notes: [], cutPauses: false, sources: ["TEST"], at: "2026-11-28T00:00:00.000Z" } } };
     const p = seenPref(NAMES_ALL);
     const got = await ask([p], {}, detail);
-    expect(got.decisions.find((d) => d.path === "captions.highlight")!.winner.provenance.entryId).not.toBe(p.id);
-    expect(whole(got)).toBe(whole(await ask([asPlain(p, { captions: { background: { kind: "none" }, placement: { slot: "top" } } })], {}, detail)));
+    expect(got.decisions.filter((d) => d.winner.provenance.entryId === p.id)).toEqual([]);
+    expect(whole(got)).toBe(whole(await ask([], {}, detail)));
+  });
+
+  it("a saved style with no caption setting (font, text box, accent only), another brand's saved style, and defaults nobody chose do not stop the carry", async () => {
+    const noCaptions = { video: { brand: { style: { font: "anton", accent: "#5b4bd6", textBox: "dark" }, width: 1080, height: 1920 } } };
+    for (const [what, detail, ws] of [
+      ["no caption setting", noCaptions, undefined],
+      ["another brand's", savedStyle({ position: "lower", highlight: "#ff0000", textBox: "outline" }), "bbbbbbbb-1111-4000-8000-000000000002"],
+    ] as [string, unknown, string | undefined][]) {
+      const p = seenPref(NAMES_ALL);
+      const pkg = await retrieveEditingContext({ brandId: WS_A, brief: { prompt: "TEST a video" } }, deps({ prefs: [p], detail, ...(ws ? { detailWorkspace: ws } : {}) }));
+      expect([what, pkg.decisions.filter((d) => d.winner.provenance.entryId === p.id).map((d) => d.path).sort(), d65(pkg)]).toEqual([what, ["captions.background", "captions.highlight", "captions.placement"], [[CARRIED, 3]]]);
+    }
+    // Defaults the saved style filled in (B3, not confirmed) are not the owner's: the style above with no captions
+    // records the caption fields as defaults, and still the carry happens. Shown from the package's own record.
+    const pkg = await ask([seenPref(NAMES_ALL)], {}, noCaptions);
+    expect(pkg.filtered.counts.some((c) => c.inventory === "B3")).toBe(true);
   });
 
   it("a seen answer whose own value says a slot in the editor's terms keeps its own slot", async () => {
@@ -273,23 +289,29 @@ describe("it never competes: where the brand holds anything else at a place, not
     expect((await ask([p, theirs])).decisions.find((d) => d.path === "captions.placement")!.winner.provenance.entryId).toBe(p.id);
   });
 
-  it("this project's own settings (projectOverrides) at the place: the project's slot wins; the seen slot is still carried and is weighed as a loser", async () => {
+  it("this project's own settings (projectOverrides) at a place: nothing is carried there; the other two are", async () => {
+    for (const [over, rest] of [
+      [{ captions: { placement: { slot: "bottom" } } }, { captions: { background: { kind: "none" }, highlight: { mode: "none" } } }],
+      [{ captions: { background: { kind: "box" } } }, { captions: { placement: { slot: "top" }, highlight: { mode: "none" } } }],
+      [{ captions: { highlight: { mode: "selective" } } }, { captions: { background: { kind: "none" }, placement: { slot: "top" } } }],
+    ] as [StyleSpec, StyleSpec][]) {
+      const p = seenPref(NAMES_ALL);
+      const pkg = await ask([p], { projectOverrides: over });
+      expect([over, whole(pkg) === whole(await ask([asPlain(p, rest)], { projectOverrides: over })), d65(pkg)]).toEqual([over, true, [[CARRIED, 2], [NOT_CARRIED, 1]]]);
+    }
+    // Project settings that say only what was seen speak to no editor setting, and hold nothing.
     const p = seenPref(NAMES_ALL);
-    const pkg = await ask([p], { projectOverrides: SLOT });
-    const d = pkg.decisions.find((x) => x.path === "captions.placement")!;
-    expect([d.winner.rank, d.winner.value]).toEqual(["project_instruction", { slot: "bottom" }]);
-    expect(personalizeEdl(cut(), pkg).edl.style!.captions.position).toBe("bottom");
-    // Unlike every other source of the brand, it competes: it is counted as carried, and its value is in the package.
-    expect(d65(pkg)).toEqual([[CARRIED, 3]]);
-    expect(JSON.stringify(d.losers ?? d)).toContain(p.id);
+    expect(d65(await ask([p], { projectOverrides: { captions: { seen: { position: "bottom" } } } as never }))).toEqual([[CARRIED, 3]]);
   });
 
-  it("two confirmed seen answers both naming a slot: both are carried and compete with each other", async () => {
-    const a = seenPref({ position: "top" });
-    const b = seenPref({ position: "middle" });
+  it("two confirmed seen answers both naming a slot (the store can hold two): both are carried, they compete, and the newer wins", async () => {
+    const a = seenPref({ position: "top" }, { updatedAt: "2026-11-29T00:00:00.000Z" });
+    const b = seenPref({ position: "middle" }, { updatedAt: "2026-11-30T00:00:00.000Z" });
     const pkg = await ask([a, b]);
     expect(d65(pkg)).toEqual([[CARRIED, 2]]);
-    expect(pkg.decisions.filter((d) => d.path === "captions.placement")).toHaveLength(1);
+    const d = pkg.decisions.find((x) => x.path === "captions.placement")!;
+    expect([d.winner.provenance.entryId, d.winner.value]).toEqual([b.id, { slot: "middle" }]);
+    expect(JSON.stringify(d)).toContain(a.id);
   });
 });
 
@@ -351,76 +373,111 @@ describe("a captions answer none of whose words names an editor choice still cos
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-describe("the counts (D64, D65)", () => {
+describe("the counts (D64, D65): words and numbers", () => {
   const SLOT = pref(WS_A, { ...stated, category: "captions", name: "TEST slot", value: { captions: { placement: { slot: "bottom" } } } });
   const ALL3 = pref(WS_A, { ...stated, category: "captions", name: "TEST all three", value: { captions: { placement: { slot: "bottom" }, background: { kind: "box" }, highlight: { mode: "selective" } } } });
+  const reasons = (pkg: Pkg) => Object.fromEntries(pkg.filtered.counts.filter((c) => c.inventory === "D64" || c.inventory === "D65").map((c) => [c.what, c.reason]));
 
   it("each case, as the numbers are", async () => {
-    // Everything carried: counted in D65 only.
     expect([d64(await ask([seenPref(NAMES_ALL)])), d65(await ask([seenPref(NAMES_ALL)]))]).toEqual([[], [[CARRIED, 3]]]);
-    // Some carried: still not "holds only what was seen".
     const part = await ask([seenPref(NAMES_ALL), SLOT]);
     expect([d64(part), d65(part)]).toEqual([[], [[CARRIED, 2], [NOT_CARRIED, 1]]]);
-    // Nothing carried because everything is held elsewhere: the preference holds only what was seen, given to no cut.
     const none = await ask([seenPref(NAMES_ALL), ALL3]);
     expect([d64(none), d65(none)]).toEqual([[[ONLY_SEEN, 1]], [[NOT_CARRIED, 3]]]);
-    // A rejection naming all three: held only, nothing counted in D65 (nothing could be carried from it).
     const no = await ask([pref(WS_A, { ...stated, kind: "rejected", category: "captions", name: SEEN_NAME, value: seenValue(NAMES_ALL) })]);
     expect([d64(no), d65(no)]).toEqual([[[ONLY_SEEN, 1]], []]);
-    // One that also says a caption style: used for the rest (D64) and three parts carried (D65).
     const mixed = await ask([{ ...seenPref(NAMES_ALL), value: { captions: { style: "subtitle", seen: seenValue(NAMES_ALL).captions!.seen } } as StyleSpec }]);
     expect([d64(mixed), d65(mixed)]).toEqual([[[USED_WITHOUT, 1]], [[CARRIED, 3]]]);
   });
 
-  it.fails("FINDING: D64 says of a preference that what it says was seen is 'given to no cut', while three parts of it were carried to the cut", async () => {
+  it("the words: D64 for a preference with other leaves no longer says nothing seen reaches a cut, and points to D65", async () => {
     const mixed = await ask([{ ...seenPref(NAMES_ALL), value: { captions: { style: "subtitle", seen: seenValue(NAMES_ALL).captions!.seen } } as StyleSpec }]);
-    const c = mixed.filtered.counts.find((x) => x.inventory === "D64")!;
-    // The count's reason should not say "given to no cut" of a preference something was carried from.
-    expect(c.reason).not.toMatch(/given to no cut/);
+    expect(reasons(mixed)[USED_WITHOUT]).toBe(USED_WITHOUT_REASON);
+    expect(reasons(mixed)[USED_WITHOUT]).not.toMatch(/given to no cut/);
+    expect(reasons(mixed)[CARRIED]).toBe(CARRIED_REASON);
   });
 
-  it.fails("FINDING: D65 'not carried' says another preference holds the setting, when it is the preference's own value that does", async () => {
+  it("the words: D65 'not carried' names every holder it counts, the preference's own value among them", async () => {
     const p = seenPref({ position: "top" });
     const own = { ...p, value: { captions: { placement: { slot: "bottom" }, seen: { position: "top" } } } as StyleSpec };
-    const pkg = await ask([own]);
-    const c = pkg.filtered.counts.find((x) => x.inventory === "D65" && x.what === NOT_CARRIED)!;
-    expect(c.count).toBe(1);
-    expect(c.reason).not.toMatch(/another preference/);
+    for (const [what, pkg] of [
+      ["own value", await ask([own])],
+      ["another preference", await ask([p, SLOT])],
+      ["project settings", await ask([p], { projectOverrides: { captions: { placement: { slot: "bottom" } } } })],
+      ["saved style", await ask([p], {}, savedStyle({ position: "lower" }))],
+    ] as [string, Pkg][]) expect([what, d65(pkg), reasons(pkg)[NOT_CARRIED]]).toEqual([what, [[NOT_CARRIED, 1]], NOT_CARRIED_REASON]);
+    expect(NOT_CARRIED_REASON).toMatch(/saved video style.*the same preference.*another preference.*this project's settings/);
   });
 
-  it.fails("FINDING: D65 counts as carried, 'so the editor's rule for that setting acts on it', the parts of a preference the cut then leaves out for its scope", async () => {
+  it("D65 'carried' still counts the parts of a preference that the cut then leaves out for its scope; its words now say it is weighed like any confirmed preference, which is true of a scoped one", async () => {
     const pkg = await ask([seenPref(NAMES_ALL, {}, { platforms: ["tiktok"] })]);
     expect(pkg.decisions.filter((d) => d.path.startsWith("captions."))).toEqual([]);
-    expect(d65(pkg)).toEqual([]);
+    expect(d65(pkg)).toEqual([[CARRIED, 3]]);
+    expect(reasons(pkg)[CARRIED]).toMatch(/weighed like any confirmed preference/);
   });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-describe("FINDINGS: the saved video style holds caption settings that are not style leaves, and the carried parts beat them", () => {
-  const detail = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions: { size: "m", uppercase: false, preset: "classic", box: false, ...captions } }, width: 1080, height: 1920 } } });
-
-  it.fails("FINDING: the owner saved the caption position 'lower' (no slot in the schema); a seen 'top' moves the cut's captions to the top anyway", async () => {
-    const p = seenPref({ position: "top" });
-    const pkg = await ask([p], {}, detail({ position: "lower" }));
-    // The saved style says where the captions go; the comment says the saved video style stands.
-    expect(personalizeEdl(cut(), pkg).changes.filter((c) => c.path === "captions.placement")).toEqual([]);
+describe("the saved video style's caption settings that are not style leaves stand: nothing is carried while it has any", () => {
+  it("the owner saved the caption position 'lower' (no slot in the schema): the seen top does not move the captions", async () => {
+    const pkg = await ask([seenPref({ position: "top" })], {}, savedStyle({ position: "lower" }));
+    const e = cut();
+    expect(personalizeEdl(e, pkg).changes.filter((c) => c.path === "captions.placement")).toEqual([]);
+    expect(personalizeEdl(e, pkg).edl.style!.captions.position).toBe("lower");
   });
 
-  it.fails("FINDING: the owner saved a highlight colour; a seen highlight colour replaces it on the cut", async () => {
-    const p = seenPref({ highlight: "color", highlightColor: "#33cc66" });
-    const pkg = await ask([p], {}, detail({ highlight: "#ff0000" }));
+  it("the owner saved a highlight colour: the seen colour does not replace it", async () => {
+    const pkg = await ask([seenPref({ highlight: "color", highlightColor: "#33cc66" })], {}, savedStyle({ highlight: "#ff0000" }));
     const e = cut();
     e.style!.captions.highlight = "#ff0000";
     expect(personalizeEdl(e, pkg).edl.style!.captions.highlight).toBe("#ff0000");
   });
 
-  it.fails("FINDING: the owner saved a caption edge (outline); a seen box turns the box on and the saved edge is skipped", async () => {
-    const p = seenPref({ background: "pill" });
-    const pkg = await ask([p], {}, detail({ textBox: "outline", box: undefined }));
-    expect(pkg.decisions.find((d) => d.path === "captions.background")!.winner.provenance.entryId).toBe(p.id);
+  it("the owner saved a caption edge (outline) and no box: a seen pill does not turn the box on, and the edge is applied", async () => {
+    const pkg = await ask([seenPref({ background: "pill" })], {}, savedStyle({ textBox: "outline" }));
+    expect(pkg.decisions.find((d) => d.path === "captions.background")).toBeUndefined();
     const done = personalizeEdl(cut(), pkg);
     expect(done.skipped.filter((s) => s.path === "captions.edge")).toEqual([]);
-    expect(done.edl.style!.captions.box).toBe(false);
+    expect([done.edl.style!.captions.box, done.edl.style!.captions.textBox]).toEqual([false, "outline"]);
+  });
+
+  const onlyCaptions = (captions: Record<string, unknown>) => ({ video: { brand: { style: { font: "montserrat", accent: "#5b4bd6", textBox: "none", captions }, width: 1080, height: 1920 } } });
+  it.fails("FINDING: a saved style whose only caption setting is a highlight colour (or a caption size, animation or font) does not stop the carry: its record's field is the whole style, and only its `fields` name the captions", async () => {
+    const pkg = await ask([seenPref({ highlight: "color", highlightColor: "#33cc66" })], {}, onlyCaptions({ highlight: "#ff0000" }));
+    const e = cut();
+    e.style!.captions.highlight = "#ff0000";
+    expect(personalizeEdl(e, pkg).edl.style!.captions.highlight).toBe("#ff0000");
+  });
+  for (const captions of [{ size: "l" }, { highlight: "#ff0000" }, { font: "anton" }]) {
+    it.fails(`FINDING: a saved style whose only caption setting is ${JSON.stringify(captions)} (a confirmed D22 record) does not stop the carry`, async () => {
+      const pkg = await ask([seenPref(NAMES_ALL)], {}, onlyCaptions(captions));
+      expect(pkg.filtered.items.some((i) => i.inventory === "D22" && i.kind === "confirmed")).toBe(true);
+      expect(d65(pkg)).toEqual([[NOT_CARRIED, 3]]);
+    });
+  }
+
+  it("a saved style whose only caption setting has no style leaf and a record of its own (position lower, a caption edge) stops the carry by its record alone", async () => {
+    const only = onlyCaptions;
+    for (const captions of [{ position: "lower" }, { textBox: "outline" }]) {
+      const pkg = await ask([seenPref(NAMES_ALL)], {}, only(captions));
+      // No preference of the saved style speaks of captions; its confirmed record does.
+      expect([captions, pkg.decisions.filter((d) => d.path.startsWith("captions.") && d.winner.provenance.library === "brand"), d65(pkg)]).toEqual([captions, [], [[NOT_CARRIED, 3]]]);
+    }
+  });
+
+  it("a stored caption field the editor does not read (confirmed B3 record) also stops the carry", async () => {
+    const pkg = await ask([seenPref(NAMES_ALL)], {}, savedStyle({ TESTjunk: 1 }));
+    expect(pkg.filtered.items.some((i) => i.inventory === "B3" && i.kind === "confirmed")).toBe(true);
+    expect(d65(pkg)).toEqual([[NOT_CARRIED, 3]]);
+  });
+});
+
+describe("FINDINGS after the D2 fixes", () => {
+  it.fails("FINDING: project settings the schema refuses (so none of them is used) still stop the seen slot from being carried", async () => {
+    const p = seenPref({ position: "top" });
+    const pkg = await ask([p], { projectOverrides: { captions: { placement: { slot: "nowhere" } } } as never });
+    expect(pkg.filtered.items.some((i) => i.inventory === "D48")).toBe(true);
+    expect(pkg.decisions.find((d) => d.path === "captions.placement")?.winner.provenance.entryId).toBe(p.id);
   });
 });

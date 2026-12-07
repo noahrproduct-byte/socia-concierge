@@ -281,7 +281,7 @@ describe("what was seen takes no room on a cut, however many answers a brand has
     expect(JSON.stringify(a.parts)).toBe(JSON.stringify(b.parts));
     expect(JSON.stringify(a.decisions)).toBe(JSON.stringify(b.decisions));
     expect(JSON.stringify(a)).not.toMatch(/#abcdef|captions\.seen/);
-    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences used without what they say was seen in the brand's videos", reason: "that part is kept in the profile and given to no cut; the rest of the preference is used", count: 1 }]);
+    expect(a.filtered.counts.filter((c) => c.inventory === "D64")).toEqual([{ inventory: "D64", stage: "filter", library: "preferences", what: "preferences that also say something else than what was seen in the brand's videos", reason: "what they say was seen is not given to a cut in a look's words (see D65 for the parts carried into the editor's own settings); the rest of the preference is used", count: 1 }]);
   });
 
   it("a project's own settings in a request are treated the same way: what they say was seen is given to no cut, the rest is used", async () => {

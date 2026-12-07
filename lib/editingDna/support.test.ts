@@ -163,8 +163,8 @@ describe("the mark of a value as one holder holds it", () => {
       const own = supportOfPath(path);
       for (const holder of HOLDERS) {
         const m = supportFor(path, holder);
-        if (Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) && holder !== "stated" && holder !== "pattern") {
-          // Held any other way than stated for the brand, what was seen reaches no cut: the place's own mark, the editor cannot do it.
+        if (Object.hasOwn(SEEN_IN_EDITOR_TERMS, path) && holder !== "stated") {
+          // Held any other way than stated for the brand (a measured pattern included), what was seen reaches no cut: the place's own mark, the editor cannot do it.
           expect([path, holder, m.level, m.capability, m.status, "rule" in m]).toEqual([path, holder, "unsupported", "look_as_seen", "none", false]);
           if (holder === "this_project_only") expect(m.says.endsWith(ONE_PROJECT_READ), path).toBe(true);
           continue;
