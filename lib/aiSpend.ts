@@ -28,6 +28,22 @@ const TOKEN_PRICES: { match: RegExp; input: number; output: number }[] = [
 ];
 /** An unknown model is priced like the most expensive one, never as free. */
 const FALLBACK = { input: 4, output: 20 };
+/**
+ * Claude Haiku 5.5 past 100,000 prompt tokens (input plus cache reads and writes, all read from the usage): this
+ * price for the whole request, the way long-context prices apply. Below it, the haiku row above.
+ */
+const HAIKU_55 = /haiku-5-5/i;
+export const HAIKU_55_LONG_FROM = 100_000;
+const HAIKU_55_LONG = { input: 0.5, output: 2.5 };
+
+/**
+ * A model's list price in USD per million tokens: the usual card, and the long-prompt card with the prompt size
+ * it starts after, for a model that has one (Haiku 5.5). The same table claudeMicros prices from. Pure.
+ */
+export function listPrice(model: string | null | undefined): { input: number; output: number; long?: { input: number; output: number; fromTokens: number } } {
+  const p = TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
+  return { input: p.input, output: p.output, ...(HAIKU_55.test(model ?? "") ? { long: { ...HAIKU_55_LONG, fromTokens: HAIKU_55_LONG_FROM } } : {}) };
+}
 const WEB_SEARCH_USD = 0.01;
 export const TRANSCRIBE_USD_PER_HOUR = 0.21;
 export const MUSIC_USD_PER_MINUTE = 0.15;
@@ -37,19 +53,40 @@ export const VOICE_USD_PER_1K_CHARS = 0.08;
 type Usage = {
   input_tokens?: number | null; output_tokens?: number | null;
   cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null;
+  /** How a cache write splits by lifetime, when the API reports it. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null;
   server_tool_use?: { web_search_requests?: number | null } | null;
 };
+
+/**
+ * Cache prices as a multiple of the input price: a read, a 5-minute write and a 1-hour write. A read costs 0.05x
+ * on Claude Opus 5.5 and Sonnet 5.5 ($0.20 and $0.10 per million tokens) and 0.1x on every other model.
+ */
+export const CACHE_READ_X = 0.1;
+export const CACHE_READ_55_X = 0.05;
+const READ_55 = /claude-(opus|sonnet)-5-5/i;
+export const CACHE_WRITE_5M_X = 1.25;
+export const CACHE_WRITE_1H_X = 2;
+/** What a cache read costs on `model`, as a multiple of its input price. Pure. */
+export const cacheReadX = (model: string | null | undefined): number => (READ_55.test(model ?? "") ? CACHE_READ_55_X : CACHE_READ_X);
 
 /** One Claude response's cost in millionths of a dollar. Pure. */
 export function claudeMicros(model: string | null | undefined, usage: Usage | null | undefined): number {
   if (!usage) return 0;
-  const p = TOKEN_PRICES.find((x) => x.match.test(model ?? "")) ?? FALLBACK;
   const n = (v: number | null | undefined) => (typeof v === "number" && v > 0 ? v : 0);
+  const prompt = n(usage.input_tokens) + n(usage.cache_read_input_tokens) + n(usage.cache_creation_input_tokens);
+  const card = listPrice(model);
+  const p = card.long && prompt > card.long.fromTokens ? card.long : card;
+  // A cache write costs 1.25x on the 5-minute lifetime and 2x on the 1-hour one (lib/planStepsServer.ts uses
+  // the hour). The split comes from usage.cache_creation; tokens it doesn't account for are priced as 5-minute.
+  const written = n(usage.cache_creation_input_tokens);
+  const hour = Math.min(written, n(usage.cache_creation?.ephemeral_1h_input_tokens));
   // Per million tokens, so a token costs `price` micro-dollars.
   const usd =
     n(usage.input_tokens) * p.input +
-    n(usage.cache_read_input_tokens) * p.input * 0.1 +
-    n(usage.cache_creation_input_tokens) * p.input * 1.25 +
+    n(usage.cache_read_input_tokens) * p.input * cacheReadX(model) +
+    (written - hour) * p.input * CACHE_WRITE_5M_X +
+    hour * p.input * CACHE_WRITE_1H_X +
     n(usage.output_tokens) * p.output +
     n(usage.server_tool_use?.web_search_requests) * WEB_SEARCH_USD * 1_000_000;
   return Math.round(usd);

@@ -16,6 +16,7 @@ import { Button, Card, CardHeader, Checkbox, ConfirmDialog, Empty, Field, Input,
 import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, rangeHint, readRange, removeNowBody, adoptDiscoveredBody, shownOf, type RangeField, type RangeThing } from "@/lib/editingDna/rangeWords";
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
+import { Preview, PreviewsProvider } from "./Previews";
 import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
 
 const POLL_MS = 5000;
@@ -198,6 +199,7 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under,
         </span>
       </div>
       <p className="es-says">{p.says}</p>
+      {!under && !forKind && <Preview at={`pattern:${p.path}`} />}
       {/* How far SOCIA's editor would carry it out if it were their style (lib/editingDna/supportLevel.ts): a plain label
           and one short sentence, in the open beside the answer it is about, and only while that answer is open: not
           once they have said yes (the preference's own row says its level) and not where a preference of their own
@@ -225,7 +227,8 @@ function PatternRow({ p, videos, rules, busy, notice, onAnswer, conflict, under,
           <dt>How consistent</dt>
           <dd>{rules[p.confidence]}</dd>
           <dt>What was measured</dt>
-          <dd>The middle value of {p.what} is {p.typical}. The lowest measured is {p.spread.min} and the highest is {p.spread.max}.</dd>
+          {/* The shots are drawn in the same entry: a dl holds only its terms and their descriptions. */}
+          <dd>The middle value of {p.what} is {p.typical}. The lowest measured is {p.spread.min} and the highest is {p.spread.max}.{!under && !forKind && <Preview at={`shots:${p.path}`} />}</dd>
           {p.recent && (<><dt>Newest videos</dt><dd>{p.recent.seen} of the newest {p.recent.of} agree.</dd></>)}
           <dt>Videos that agree</dt>
           <dd><VideoLinks ids={p.agreeing} videos={videos} /></dd>
@@ -320,6 +323,7 @@ function SeenRow({ f, videos, busy, notice, onAnswer, forKind, differs, levelSai
       {onAnswer && f.usual && (!stated || changing) && !f.own?.blocksYes && !levelSaid && (some && SEEN_SET_BY_VALUE.has(f.path) && !forKind
         ? <p className="es-note es-level-line">{SEEN_SOME_PARTS_LEVEL}</p>
         : <p className="es-note es-level-line"><span className="es-level">{f.level.label}.</span> {f.level.says}</p>)}
+      {!forKind && <Preview at={`seen:${f.path}`} />}
       {f.usual && beside && <p className="es-note">{beside}</p>}
       {/* Shown, not answered (a kind's finding while answers for a kind are off): only the answer already given, if any. */}
       {!onAnswer && f.usual && (stated || rejected) && <p className="es-answered">{answered ? seenPartsAnswered(answered.map(labelOf)) : stated ? "You said this is your style for this kind." : "You said this is not your style for this kind."}</p>}
@@ -523,6 +527,7 @@ function PreferenceRow({ p, confirmed, busy, notice, things, onRemove, onRemoveN
           {lines.map((l) => (<div key={l.path}><dt>{l.section}: {l.label.toLowerCase()}</dt><dd>{l.words}</dd></div>))}
         </dl>
       )}
+      <Preview at={`pref:${p.id}`} />
       {thing && editing && (
         <form className="es-range" onSubmit={save} noValidate>
           <RangeFields thing={thing} id={`es-range-${p.id}`} from={from} to={to} setFrom={typing("from", setFrom)} setTo={typing("to", setTo)} disabled={busy != null} error={error}>
@@ -703,7 +708,11 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
   const canConfirm = Boolean(view.confirmedAt) || (studied && !underWay && somethingToConfirm);
   const shownPrefs = STANDING_GROUPS.map((g) => ({ ...g, items: view.preferences.filter((p) => g.standing.includes(p.standing)) })).filter((g) => g.items.length);
 
+  // A video's name as the videos table says it (VideoRow), for the shot rows.
+  const nameOf = (id: string) => { const v = videos.get(id); return v?.label || (v?.publishedAt ? `Video from ${day(v.publishedAt)}` : "Untitled video"); };
+
   return (
+    <PreviewsProvider previews={view.previews} nameOf={nameOf}>
     <div className="es">
       <PageTitle
         title="My editing style"
@@ -919,5 +928,6 @@ function Screen({ initial, rules, things }: { initial: ProfileView; rules: Rules
         onConfirm={async () => { await change("unconfirm", "confirm", () => call("/api/editing-dna/confirm", "DELETE"), "Stopped. SOCIA makes this brand's cuts as it did before."); setStopping(false); }}
       />
     </div>
+    </PreviewsProvider>
   );
 }

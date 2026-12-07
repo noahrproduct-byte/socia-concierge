@@ -7,7 +7,8 @@ import { brandWorkspace } from "@/lib/context";
 import { updateWorkspace } from "@/lib/workspaces";
 import { currentDetail, freshDetail } from "@/lib/intel/understandLoad";
 import type { BrandDetail } from "@/lib/profile";
-import { anthropic, FAST_MODEL, effortFor } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { coverImage } from "@/lib/nicheScan/study";
 import { brandKind, fitRules } from "./discoverRules";
@@ -70,12 +71,13 @@ export async function classifyCovers(ownerId: string, covers: { id: string; thum
       content.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
     });
     if (!content.length) continue;
+    const model = modelFor("discover_styles");
     const res = (await anthropic.messages.create({
-      model: FAST_MODEL, max_tokens: 1500, system: SYSTEM,
-      output_config: { format: { type: "json_schema", schema }, ...effortFor(FAST_MODEL, "low") },
+      model, max_tokens: TASKS.discover_styles.maxTokens, system: SYSTEM,
+      output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS.discover_styles.effort) },
       messages: [{ role: "user", content }],
     } as never)) as unknown as { content: { type: string; text?: string }[] };
-    recordAiUsage(ownerId, "discover_styles", res);
+    recordAiUsage(ownerId, "discover_styles", res, { task: "discover_styles" });
     let rows: { id?: unknown; style?: unknown }[] = [];
     try {
       const parsed = JSON.parse(res.content.find((b) => b.type === "text")?.text ?? "{}") as { covers?: { id?: unknown; style?: unknown }[] };
@@ -151,12 +153,13 @@ export async function judgeFit(ownerId: string, brand: BrandForFit, accounts: Fi
       ...a.captions.slice(0, 4).map((c) => `Caption: ${c.replace(/\s+/g, " ").slice(0, 160)}`),
     ].join("\n")).join("\n\n");
     try {
+      const model = modelFor("discover_fit");
       const res = (await anthropic.messages.create({
-        model: FAST_MODEL, max_tokens: 800, system: FIT_SYSTEM,
-        output_config: { format: { type: "json_schema", schema: fitSchema }, ...effortFor(FAST_MODEL, "low") },
+        model, max_tokens: TASKS.discover_fit.maxTokens, system: FIT_SYSTEM,
+        output_config: { format: { type: "json_schema", schema: fitSchema }, ...effortFor(model, TASKS.discover_fit.effort) },
         messages: [{ role: "user", content: `${about}\n\nAccounts:\n${list}` }],
       } as never)) as unknown as { content: { type: string; text?: string }[] };
-      recordAiUsage(ownerId, "discover_styles", res);
+      recordAiUsage(ownerId, "discover_styles", res, { task: "discover_fit" });
       const parsed = JSON.parse(res.content.find((b) => b.type === "text")?.text ?? "{}") as { accounts?: { id?: unknown; verdict?: unknown }[] };
       for (const r of parsed.accounts ?? []) {
         const j = Number(r.id);
@@ -219,12 +222,13 @@ export async function judgeReels(ownerId: string, brand: BrandForFit & { style?:
       if (img) content.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
     });
     try {
+      const model = modelFor("discover_reels");
       const res = (await anthropic.messages.create({
-        model: FAST_MODEL, max_tokens: 2000, system: REEL_SYSTEM,
-        output_config: { format: { type: "json_schema", schema: reelSchema }, ...effortFor(FAST_MODEL, "low") },
+        model, max_tokens: TASKS.discover_reels.maxTokens, system: REEL_SYSTEM,
+        output_config: { format: { type: "json_schema", schema: reelSchema }, ...effortFor(model, TASKS.discover_reels.effort) },
         messages: [{ role: "user", content }],
       } as never)) as unknown as { content: { type: string; text?: string }[] };
-      recordAiUsage(ownerId, "discover_styles", res);
+      recordAiUsage(ownerId, "discover_styles", res, { task: "discover_reels" });
       const parsed = JSON.parse(res.content.find((b) => b.type === "text")?.text ?? "{}") as { reels?: { id?: unknown; copyable?: unknown; make?: unknown }[] };
       for (const r of parsed.reels ?? []) {
         const j = Number(r.id);

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { humanText } from "@/lib/studioClips/overlay";
 import { LIMITS } from "@/lib/inputLimits";
-import { anthropic, MODEL, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { createClient } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/profile";
@@ -228,19 +229,20 @@ Respond with ONLY one JSON object (no markdown fences, no preamble) in exactly t
     // The full analysis schema is too large for structured outputs ("compiled
     // grammar is too large"), so the shape is given in the prompt and parsed
     // tolerantly; every field is mapped defensively below.
+    const model = modelFor("studio_analyze");
     const params = {
-      model: MODEL,
-      max_tokens: 20000,
+      model,
+      max_tokens: TASKS.studio_analyze.maxTokens,
       system: SYSTEM,
       // Medium, the model's own default: "high" made it think far longer than a rating is worth waiting for.
-      output_config: effortFor(MODEL, "medium"),
+      output_config: effortFor(model, TASKS.studio_analyze.effort),
       messages: [{ role: "user", content: [...images, { type: "text", text }] }],
     };
     const startedAt = Date.now();
     // output_config is newer than this SDK's types; it is sent as-is.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params as any, { signal: AbortSignal.timeout(MODEL_BUDGET_MS) });
-    recordAiUsage(ctx.ownerId, "studio_analyze", res);
+    recordAiUsage(ctx.ownerId, "studio_analyze", res, { task: "studio_analyze" });
     // Counts only: how long ratings really take.
     console.log("[studio/analyze] done", JSON.stringify({ ms: Date.now() - startedAt, stop: res.stop_reason, outputTokens: res.usage?.output_tokens, textChars: res.content.reduce((n, b) => n + (b.type === "text" ? b.text.length : 0), 0), frames: body.frames.length }));
     if (res.stop_reason === "refusal") {

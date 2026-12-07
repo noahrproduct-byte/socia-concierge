@@ -16,7 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Ctx } from "@/lib/context";
 import { storageClient } from "@/lib/studioClips/storage";
 import { STUDIO_BUCKET } from "@/lib/studioClips/types";
-import { anthropic, effortFor, FAST_MODEL, MODEL } from "@/lib/anthropic";
+import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { loadDiscoverData } from "@/lib/discoverData";
 import { youtubeExamples } from "@/lib/research/gather";
@@ -152,7 +153,7 @@ const UNDERSTAND_SCHEMA = {
 } as const;
 
 async function understand(ownerId: string, idea: string, account: string, signal?: AbortSignal): Promise<IdeaRead> {
-  const out = await callJson(ownerId, "video_workspace_research", UNDERSTAND_SYSTEM, UNDERSTAND_SCHEMA, `${account}\n\nTheir idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, 1200, FAST_MODEL, "low", signal);
+  const out = await callJson(ownerId, "video_workspace_research", UNDERSTAND_SYSTEM, UNDERSTAND_SCHEMA, `${account}\n\nTheir idea:\n<<<\n${idea.replace(/<<<|>>>/g, "")}\n>>>`, "video_workspace_understand", signal);
   const strs = (v: unknown, n: number, len: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n) : []);
   const d = (out?.dims ?? {}) as Record<string, unknown>;
   return {
@@ -265,10 +266,14 @@ const DETAILS_SCHEMA = {
   required: ["segments"],
 } as const;
 
-async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, maxTokens: number, model = MODEL, effort: "low" | "medium" | "high" = "medium", signal?: AbortSignal): Promise<Record<string, unknown> | null> {
+type WsTask = "video_workspace_understand" | "video_workspace_research" | "video_workspace_details" | "video_workspace_plan";
+
+async function callJson(ownerId: string, feature: "video_workspace_research" | "video_workspace_plan", system: string, schema: unknown, user: string, task: WsTask, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
+  const model = modelFor(task);
+  const began = Date.now();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = await anthropic.messages.stream({ model, max_tokens: maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, effort) }, messages: [{ role: "user", content: user }] } as any, signal ? { signal } : undefined).finalMessage();
-  recordAiUsage(ownerId, feature, res);
+  const res = await anthropic.messages.stream({ model, max_tokens: TASKS[task].maxTokens, system, output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS[task].effort) }, messages: [{ role: "user", content: user }] } as any, signal ? { signal } : undefined).finalMessage();
+  recordAiUsage(ownerId, feature, res, { task, ms: Date.now() - began });
   // A cut-off answer is not half an answer.
   if (res.stop_reason === "max_tokens") return null;
   const block = res.content.find((b) => b.type === "text");
@@ -286,7 +291,7 @@ async function segmentDetails(ownerId: string, account: string, idea: string, di
     `The timeline:\n${d.segments.map((g, i) => `${i} | ${g.title} | ${g.from} to ${g.to} s | seen: ${g.footage} | edit: ${g.edit}${g.text ? ` | on screen: "${g.text}"` : ""}`).join("\n")}`,
     used.length ? `Reference videos it builds on (captions only):\n${used.map((r) => `- ${r.creator}: "${(r.caption ?? "").slice(0, 120)}"`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
-  const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, 2500, FAST_MODEL, "low", signal).catch(() => null);
+  const out = await callJson(ownerId, "video_workspace_research", DETAILS_SYSTEM, DETAILS_SCHEMA, user, "video_workspace_details", signal).catch(() => null);
   const rows = Array.isArray(out?.segments) ? (out!.segments as Record<string, unknown>[]) : [];
   const segments = sanitizeSegments(d.segments.map((g, i) => ({ ...g, details: rows.find((r) => r.index === i) ?? null })));
   return { ...d, segments };
@@ -312,7 +317,7 @@ async function research(args: ResearchArgs, signal: AbortSignal): Promise<WsRese
   stage(`Choosing the closest of ${cands.length} videos and laying out three timelines`);
   const ids = new Map(cands.map((c, i) => [`V${i + 1}`, c]));
   const listText = [...ids].map(([id, c]) => `${id} | ${c.platform} ${c.format} by ${c.creator} (${c.source}) | ${fmt(c.views)} views${c.likes != null ? `, ${fmt(c.likes)} likes` : ""}${c.multiplier != null ? `, ${c.multiplier.toFixed(1)}x the creator's usual ${c.basis === "channel average" ? "views" : c.basis}` : ", no usual to compare with"}${provenRef(c) ? ` | did well (${PROVEN_VS_USUAL}x or more)` : ""} | caption or title: "${(c.line || c.caption || "").replace(/\s+/g, " ").slice(0, 140)}"`).join("\n");
-  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, 12000, MODEL, "medium", signal);
+  const out = await callJson(args.ownerId, "video_workspace_research", RESEARCH_SYSTEM, RESEARCH_SCHEMA, `${args.account}\n\nTheir idea:\n<<<\n${args.idea.replace(/<<<|>>>/g, "")}\n>>>\n\n${dims}\n\nThe videos SOCIA has read (${ids.size}):\n${listText || "(none)"}`, "video_workspace_research", signal);
   if (out == null) throw new Error("SOCIA couldn't work out directions for that idea just now. Try again, or say a little more about it.");
   const refs: WsRef[] = (Array.isArray(out?.refs) ? out!.refs as Record<string, unknown>[] : []).flatMap((r) => {
     const c = ids.get(String(r.id ?? ""));
@@ -391,7 +396,7 @@ export async function planVideo(args: {
     refsText ? `Reference videos they chose:\n${refsText}` : "No reference videos were chosen.",
     args.change && args.current ? `The current plan:\n${JSON.stringify(args.current)}\n\nChange asked for: ${PLAN_CHANGES[args.change]} Keep every other part exactly as it is.` : "",
   ].filter(Boolean).join("\n\n");
-  const out = await callJson(args.ownerId, "video_workspace_plan", PLAN_SYSTEM, PLAN_SCHEMA, user, 6000);
+  const out = await callJson(args.ownerId, "video_workspace_plan", PLAN_SYSTEM, PLAN_SCHEMA, user, "video_workspace_plan");
   const plan = sanitizePlan(out);
   if (!plan) throw new Error("SOCIA couldn't write the plan just now. Try again.");
   const when = await bestTime(args.client, args.ownerId, args.wsId, args.tz).catch(() => null);

@@ -5,6 +5,8 @@
 // sees them. Images reach the model as short-lived signed URLs, never as
 // bytes through this function.
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
+import { TASKS, taskMaxTokens, type TaskId } from "@/lib/ai/tasks";
+import { cachedSystem } from "@/lib/ai/cache";
 import { recordAiUsage, type AiFeature } from "@/lib/aiUsage";
 import { brandContext } from "@/lib/prompt";
 import type { BrandDetail } from "@/lib/profile";
@@ -148,23 +150,28 @@ ${speech ? `Speech with times:\n${speech}` : "No speech was transcribed."}
 The images that follow are frames at ${ref.frames.map((f) => `${f.t}s`).join(", ")}.` },
     ...ref.frames.map((f) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpeg } })),
   ];
-  const { data, model } = await structured<unknown>("studio_edl", system, content, BREAKDOWN_SCHEMA, 6000, { ownerId: acct.ownerId, feature: "clip_edl" });
+  const { data, model } = await structured<unknown>("reference_breakdown", system, content, BREAKDOWN_SCHEMA, TASKS.reference_breakdown.maxTokens, { ownerId: acct.ownerId, feature: "clip_edl" });
   return { raw: data, model };
 }
 
-export async function structured<T>(task: Parameters<typeof modelFor>[0], system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature }): Promise<{ data: T; model: string }> {
+/**
+ * One structured call for a registry task (lib/ai/tasks.ts). With `cache`, the system prompt carries a 5-minute
+ * cache breakpoint (lib/ai/cache.ts): only for instructions that are the same on every call of a fan-out.
+ */
+export async function structured<T>(task: TaskId, system: string, content: Content, schema: unknown, maxTokens: number, usage: { ownerId?: string; feature: AiFeature }, opts: { cache?: boolean } = {}): Promise<{ data: T; model: string }> {
   const model = modelFor(task);
+  const effort = TASKS[task].effort;
   const params = {
     model,
     max_tokens: maxTokens,
-    system,
-    output_config: { format: { type: "json_schema", schema }, ...effortFor(model) },
+    system: opts.cache ? cachedSystem(system) : system,
+    output_config: { format: { type: "json_schema", schema }, ...(effort ? effortFor(model, effort) : {}) },
     messages: [{ role: "user", content }],
   };
   // An answer cut off at the budget is asked for again with more room by the client (lib/anthropic.ts).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(usage.ownerId, usage.feature, res);
+  recordAiUsage(usage.ownerId, usage.feature, res, { task });
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
@@ -196,7 +203,11 @@ const CARD_SCHEMA = {
 
 type CardOut = Omit<ClipCard, "model" | "createdAt" | "speech"> & { speech: { present: boolean; summary: string; hookLine: string } };
 
-export async function clipCard(clip: ClipInput, acct: AccountContext): Promise<ClipCard> {
+/**
+ * One clip's card. `cache` marks the instructions (the same for every clip) for prompt caching: the job turns it
+ * on only when there are enough cards for later ones to read what the first ones wrote (lib/studioClips/job.ts).
+ */
+export async function clipCard(clip: ClipInput, acct: AccountContext, opts: { cache?: boolean } = {}): Promise<ClipCard> {
   const system = `You describe one raw video clip for a social media strategist who will later combine clips into posts. ${HONESTY}
 Moments: walk through the frames in time order and list what really happens, as an editor logging footage would. Up to 12 moments, each one specific action with exact times read from the frames, usually 1 to 6 seconds, never a whole scene ("the wheel cuts the first line across the pizza, 12.4 to 13.6", not "cutting the pizza, 11 to 22"). Each has a label and a strength: "strong" (would hold attention on its own), "good" (usable), "weak" (unusable). Cover the clip; a clip with nothing usable has one weak moment spanning it.
 Log these whenever they happen: one unbroken move from start to finish, kept as one moment (a pizza coming out of the oven, past the lens and into the box); the same action repeated, one moment per repeat; the clean look at the finished thing, before hands or shadows cross it; a logo, sign or shop name readable straight on. Mark as "weak" any stretch where nothing happens, or an arm or hand covers the subject, or a shadow falls across half of it.
@@ -213,7 +224,7 @@ ${accountText(acct)}
 The ${clip.frames.length} images that follow are frames at ${clip.frames.map((f) => `${f.t.toFixed(1)}s`).join(", ")}, in that order.` },
     ...clip.frames.map((f) => ({ type: "image" as const, source: { type: "url" as const, url: f.url } })),
   ];
-  const { data, model } = await structured<CardOut>("studio_clip", system, content, CARD_SCHEMA, 3000, { ownerId: acct.ownerId, feature: "clip_card" });
+  const { data, model } = await structured<CardOut>("studio_clip", system, content, CARD_SCHEMA, TASKS.studio_clip.maxTokens, { ownerId: acct.ownerId, feature: "clip_card" }, { cache: opts.cache });
   const d = Math.max(0.1, clip.durationSec);
   const moments = (data.moments ?? [])
     .map((m) => ({ ...m, start: Math.max(0, Math.min(m.start, d)), end: Math.max(0, Math.min(m.end, d)) }))
@@ -280,7 +291,7 @@ ${withCards.map(cardText).join("\n\n")}
 The images that follow are one frame from each clip, in the same order (${withCards.map((c) => clipLabel(c.position)).join(", ")}).` },
     ...withCards.filter((c) => c.frames.length).map((c) => ({ type: "image" as const, source: { type: "url" as const, url: (c.frames[Math.min(1, c.frames.length - 1)] ?? c.frames[0]).url } })),
   ];
-  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, 4000, { ownerId: acct.ownerId, feature: "clip_batch" });
+  const { data, model } = await structured<GroupsOut>("studio_batch", system, content, GROUPS_SCHEMA, TASKS.studio_batch.maxTokens, { ownerId: acct.ownerId, feature: "clip_batch" });
   const groups: ProposedGroup[] = (data.groups ?? []).map((g) => ({
     title: g.title, angle: g.angle, clipIds: g.clipIds ?? [], moments: g.moments ?? [],
     opener: g.opener?.clipId ? g.opener : null,
@@ -390,6 +401,6 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, EDL_SCHEMA, brief ? 16000 : 8000, { ownerId: acct.ownerId, feature: "clip_edl" });
+  const { data, model } = await structured<RawEdl>("studio_edl", system, content, EDL_SCHEMA, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl" });
   return { raw: data, model };
 }

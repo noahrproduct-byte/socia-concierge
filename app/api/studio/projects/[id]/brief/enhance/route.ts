@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { anthropic, FAST_MODEL, effortFor, aiFailure, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { anthropic, modelFor, effortFor, aiFailure, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { requireFeature } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
@@ -60,14 +61,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       acct.playbook ? `# ${acct.playbook}` : null,
       body?.hasReference === true || refFacts ? `# Reference video\nA reference video is attached. The editor copies its length, pace and text style.${refFacts ? ` ${refFacts}` : ""}` : null,
     ].filter(Boolean).join("\n\n");
+    const model = modelFor("brief_enhance");
     const params2 = {
-      model: FAST_MODEL, max_tokens: 1500, system: ENHANCE_SYSTEM,
-      output_config: { format: { type: "json_schema", schema: ENHANCE_SCHEMA }, ...effortFor(FAST_MODEL, "medium") },
+      model, max_tokens: TASKS.brief_enhance.maxTokens, system: ENHANCE_SYSTEM,
+      output_config: { format: { type: "json_schema", schema: ENHANCE_SCHEMA }, ...effortFor(model, TASKS.brief_enhance.effort) },
       messages: [{ role: "user", content: text }],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res = await anthropic.messages.create(params2 as any);
-    recordAiUsage(ctx.ownerId, "brief_enhance", res);
+    recordAiUsage(ctx.ownerId, "brief_enhance", res, { task: "brief_enhance" });
     const block = res.content.find((b) => b.type === "text");
     const out = sanitizeEnhanced(block && "text" in block ? JSON.parse(block.text) : null);
     if (!out) return NextResponse.json({ error: "SOCIA couldn't improve that prompt. Try adding a few more words." }, { status: 422 });

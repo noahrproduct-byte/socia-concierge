@@ -1,4 +1,5 @@
 import { anthropic, effortFor, modelFor } from "@/lib/anthropic";
+import { TASKS } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
 import { AnalysisError } from "./analysis";
 import { countryArt } from "./countryMap";
@@ -130,15 +131,15 @@ export function effectsFrom(data: unknown, said: SaidWord[]): EdlScene[] {
 
 export async function picturesFor(said: SaidWord[], prompt: string, ownerId: string, wanted: SceneFxId[] = []): Promise<EdlScene[]> {
   if (!said.length) return [];
-  const model = modelFor("studio_edl");
+  const model = modelFor("studio_visuals");
   const words = said.slice(0, 900).map((w, i) => `${i + 1}|${w.sec.toFixed(1)}|${w.text}`).join("\n");
   const user = `The words (number|second|word):\n${words}\n\n${prompt.trim() ? `The person editing asked: """${prompt.trim().slice(0, 1200)}"""` : "The person editing gave no instructions: picture only what clearly deserves it, and use an effect only where the words clearly call for one."}`;
   const picked = wanted.length ? `\n\nThe person picked these effects themselves: ${wanted.map((id) => `"${id}"`).join(", ")}. Use every one of them exactly once, each on the moment in the words it fits best, with its text taken from what is said there. Use no effect they did not pick.` : "";
-  const params = { model, max_tokens: 6000, system: SYSTEM, messages: [{ role: "user", content: user + picked }], output_config: { ...effortFor(model, "medium") } };
+  const params = { model, max_tokens: TASKS.studio_visuals.maxTokens, system: SYSTEM, messages: [{ role: "user", content: user + picked }], output_config: { ...effortFor(model, TASKS.studio_visuals.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
-  recordAiUsage(ownerId, "studio_visuals", res);
+  recordAiUsage(ownerId, "studio_visuals", res, { task: "studio_visuals" });
   if (res.stop_reason === "refusal") throw new AnalysisError("refusal", "The model declined this request.");
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";

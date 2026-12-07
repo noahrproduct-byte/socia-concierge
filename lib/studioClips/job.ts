@@ -16,6 +16,12 @@ import type { UnderstandProgress, UnderstandStage, YieldResult } from "./types";
 type Supa = SupabaseClient<any, any, any>;
 
 const CARD_CONCURRENCY = 4;
+/**
+ * The card instructions are cached (lib/ai/cache.ts) only when this many cards or more are made in one run. The
+ * first CARD_CONCURRENCY start together and each writes the cache (1.25x the instructions' input price); every
+ * later card reads it (0.1x). With 4 starting together that is cheaper than no cache from the 6th card on.
+ */
+export const CARD_CACHE_FROM = CARD_CONCURRENCY + 2;
 const STT_POLL_MS = 2500;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -56,10 +62,11 @@ export async function runUnderstand(client: Supa, args: { projectId: string; acc
     const urls = await frameUrls(client, todo);
     const inputs = toClipInputs(todo, urls);
     let failures = 0;
+    const cache = inputs.length >= CARD_CACHE_FROM;
     await pool(inputs, CARD_CONCURRENCY, async (input) => {
       if (Date.now() > deadlineAt - 45_000) { failures++; return; }
       try {
-        const card = await clipCard(input, acct);
+        const card = await clipCard(input, acct, { cache });
         await client.from("studio_clips").update({ card, status: "ready", error: null, updated_at: new Date().toISOString() }).eq("id", input.id);
       } catch (e) {
         failures++;
