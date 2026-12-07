@@ -1,0 +1,93 @@
+// The decision evaluation cases (decisions.ts, decisions.cases.ts), checked with no model: every case is well formed;
+// the record the real path makes for it (retrieval, the ladder, personalizeEdl, decisionRecordFrom, from a stand-in
+// answer) passes, with the person's reading given as this project's instruction; every statement fails on a record
+// changed to break only it; and, from the words alone, exactly the cases whose words ask for something fail today,
+// because nothing on main reads words into the record (the decision step, workstream D, is to).
+import { describe, expect, it } from "vitest";
+import { cutDecisionSchema } from "@/lib/creativeDecision/types";
+import { DECISION_CASES } from "./decisions.cases";
+import { STAND_IN_ANSWER, cutAndRecord, decisionCaseProblems, decisionJobs, decisionRequest, flip, holdsOn, scoreDecision, type DecisionCase } from "./decisions";
+import { requestHash } from "./evalRun";
+import { LEVELS } from "./levels";
+
+const recordFor = async (c: DecisionCase, mode: "structured" | "words") => cutAndRecord(await decisionRequest(c, mode), STAND_IN_ANSWER).decision;
+
+describe("the decision cases", () => {
+  it("are well formed, with unique ids, at a level, and the checker finds a broken case", () => {
+    expect(DECISION_CASES.flatMap(decisionCaseProblems)).toEqual([]);
+    expect(new Set(DECISION_CASES.map((c) => c.id)).size).toBe(DECISION_CASES.length);
+    for (const c of DECISION_CASES) expect(LEVELS).toContain(c.level);
+    const bad: DecisionCase = { ...DECISION_CASES[0], id: "Bad Id", expected: [], mustNot: [{ says: "", check: { kind: "wins", path: "nopath", rank: "nope" as never } }] };
+    const problems = decisionCaseProblems(bad).join("\n");
+    for (const p of ["lower-case words", "nothing is expected", "a statement without words", "is not a path", "no rank"]) expect(problems).toContain(p);
+  });
+
+  it("cover who wins, what is unsupported, guidance and the transcript", () => {
+    const checks = DECISION_CASES.flatMap((c) => [...c.expected, ...c.mustNot].map((s) => s.check));
+    expect(checks.some((k) => k.kind === "wins" && k.rank === "project_instruction")).toBe(true);
+    expect(checks.some((k) => k.kind === "wins" && k.rank === "confirmed_preference")).toBe(true);
+    expect(checks.some((k) => k.kind === "wins" && k.rank === "professional_principle")).toBe(true);
+    expect(checks.some((k) => k.kind === "unsupported")).toBe(true);
+    expect(DECISION_CASES.some((c) => c.brief.guide && c.mustNot.some((s) => s.check.kind === "decidedAt" && s.check.rank === "project_instruction"))).toBe(true);
+    expect(DECISION_CASES.some((c) => c.footage === "asks" && c.mustNot.some((s) => s.check.kind === "decidedAt" && s.check.rank === "project_instruction"))).toBe(true);
+  });
+
+  it("each pass on the record the real path makes once the person's words are read (given as this project's instruction)", async () => {
+    for (const c of DECISION_CASES) {
+      const rec = await recordFor(c, "structured");
+      expect(cutDecisionSchema.safeParse(rec).success, c.id).toBe(true);
+      expect(scoreDecision(c, rec), c.id).toEqual({ result: "pass", failed: [] });
+    }
+  });
+
+  it("fail on a record changed to break any one statement, and name that statement", async () => {
+    for (const c of DECISION_CASES) {
+      const rec = await recordFor(c, "structured");
+      for (const st of c.expected) {
+        const wrong = flip(rec, st.check, false);
+        expect(holdsOn(st.check, wrong), `${c.id}: ${st.says}`).toBe(false);
+        const score = scoreDecision(c, wrong);
+        expect(score.result, `${c.id}: ${st.says}`).toBe("fail");
+        expect(score.failed).toContain(`expected: ${st.says}`);
+      }
+      for (const st of c.mustNot) {
+        const wrong = flip(rec, st.check, true);
+        expect(holdsOn(st.check, wrong), `${c.id}: ${st.says}`).toBe(true);
+        expect(scoreDecision(c, wrong).failed).toContain(`must not: ${st.says}`);
+      }
+    }
+  });
+
+  it("fail on the two mistakes they exist for: the instruction ignored, SOCIA's guidance taken as the request", async () => {
+    const ignored = DECISION_CASES.find((c) => c.id === "instruction-beats-preference-text-box")!;
+    const rec = await recordFor(ignored, "structured");
+    const bg = rec.properties.find((p) => p.path === "typography.background")!;
+    // The brand's light box put back as the winner, the person's instruction dropped from the record.
+    const wrong = { ...rec, properties: rec.properties.map((p) => (p === bg ? { ...p, source: { ...p.losers[0] }, losers: p.losers.slice(1) } : p)) };
+    expect(scoreDecision(ignored, wrong).result).toBe("fail");
+    const guidance = DECISION_CASES.find((c) => c.id === "guidance-is-not-the-request")!;
+    const g = await recordFor(guidance, "words");
+    const taken = { ...g, properties: g.properties.map((p) => (p.path === "typography.background" ? { ...p, source: { rank: "project_instruction" as const, provenance: { library: "request" as const, source: "TEST read from SOCIA's guidance", evidence: "inferred" as const, confidence: "unknown" as const } } } : p)) };
+    expect(scoreDecision(guidance, taken).failed).toEqual(expect.arrayContaining([expect.stringMatching(/^must not: a property decided by an instruction/), expect.stringMatching(/^expected: the text background is won by the brand/)]));
+  });
+
+  it("from the words alone, today, exactly the cases whose words ask for something fail: nothing on main reads them into the record", async () => {
+    const failing: string[] = [];
+    for (const c of DECISION_CASES) if ((scoreDecision(c, await recordFor(c, "words"))).result === "fail") failing.push(c.id);
+    expect(failing).toEqual(DECISION_CASES.filter((c) => c.reading).map((c) => c.id));
+  });
+
+  it("are jobs for the shared runner: one call a case, keyed and grouped by case", () => {
+    const jobs = decisionJobs(DECISION_CASES, DECISION_CASES.map((c) => ({ model: "m", max_tokens: 1, messages: [{ role: "user", content: c.id }] })));
+    expect(jobs.map((j) => j.caseId)).toEqual(DECISION_CASES.map((c) => c.id));
+    expect(new Set(jobs.map((j) => j.key)).size).toBe(jobs.length);
+    expect(jobs.every((j) => j.group === j.key && j.key.startsWith("decision:"))).toBe(true);
+  });
+
+  it("build the same request every time, so a resumed run recognises its answered calls", async () => {
+    for (const c of DECISION_CASES) {
+      const [a, b] = [await decisionRequest(c, "words"), await decisionRequest(c, "words")];
+      expect(requestHash({ text: a.text, knowledge: a.acct.knowledge ?? null }), c.id).toBe(requestHash({ text: b.text, knowledge: b.acct.knowledge ?? null }));
+    }
+  });
+});
