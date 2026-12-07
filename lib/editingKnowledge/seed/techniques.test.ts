@@ -6,11 +6,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { techniqueInput } from "../types";
+import { DETAIL_FIELDS, partnerId, techniqueInput } from "../types";
+import { detailRow } from "../store";
+import { combinationIssues } from "../combinations";
 import { isCapabilityId, canExecute } from "../capabilities";
 import { SEED_TECHNIQUES } from "./techniques";
-import { HELD_BACK } from "./heldBack";
-import { seedRow, seedSql } from "./sql";
+import { HELD_BACK, HELD_BACK_REASONS } from "./heldBack";
+import { SEED_DETAIL_FIELDS, seedRow, seedSql } from "./sql";
 
 const all = SEED_TECHNIQUES.map((s) => s.technique);
 const ids = new Set(all.map((t) => t.id));
@@ -21,18 +23,21 @@ const RULES_REVIEWED = "2026-12-07T00:00:00.000Z";
 const rules = [...all, ...held].filter((t) => t.reviewedAt === RULES_REVIEWED);
 
 describe("Library 2 seed", () => {
-  it("holds 52 techniques with unique ids and positive seed versions: the first 25, the 9 rules of 2026-12-07 sent as text, and 18 editor rules", () => {
-    expect(all.length).toBe(52);
-    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED && t.reach !== "editor_rule").map((t) => t.id)).toEqual([
+  it("holds 63 techniques with unique ids and positive seed versions: the first 25, the 9 rules of 2026-12-07 sent as text, 24 editor rules, 2 combinations and 3 staged", () => {
+    expect(all.length).toBe(63);
+    expect(all.filter((t) => t.reach === "staged").map((t) => t.id)).toEqual(["no-setup-opening", "slow-push-or-hold", "one-hue-one-accent"]);
+    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED && t.reach !== "editor_rule" && t.reach !== "staged" && !t.combination).map((t) => t.id)).toEqual([
       "one-take-skit", "food-reel-two-second-beat", "food-reel-text-led", "product-a-or-b", "talking-head-one-take",
       "two-act-story", "screen-demo-zoom-fade", "demo-steps-held", "two-text-moments-at-most",
     ]);
-    // The editor rules (moved from heldBack.ts on branch ws-rules): all of 2026-12-07, none scoped to a format or a platform.
+    // The combinations (Phase 4): held apart by retrieval as groups, never sent as text.
+    expect(all.filter((t) => t.combination).map((t) => t.id)).toEqual(["hero-shot-with-action-sound", "hero-shot-with-premise-line"]);
+    // The editor rules (18 moved from heldBack.ts on branch ws-rules, 6 of Phase 4): all of 2026-12-07, none scoped to a format or a platform.
     const editorRules = all.filter((t) => t.reach === "editor_rule");
-    expect(editorRules.length).toBe(18);
+    expect(editorRules.length).toBe(24);
     for (const t of editorRules) expect([t.reviewedAt, t.formats ?? [], t.platforms ?? []], t.id).toEqual([RULES_REVIEWED, [], []]);
     // Every other entry is sent as text, as before: none names a reach.
-    for (const t of all.filter((x) => x.reach !== "editor_rule")) expect(t.reach, t.id).toBeUndefined();
+    for (const t of all.filter((x) => x.reach !== "editor_rule" && x.reach !== "staged")) expect(t.reach, t.id).toBeUndefined();
     expect(ids.size).toBe(all.length);
     for (const s of SEED_TECHNIQUES) expect(Number.isInteger(s.seedVersion) && s.seedVersion >= 1).toBe(true);
   });
@@ -63,7 +68,7 @@ describe("Library 2 seed", () => {
 
   it("related, conflicting and combinable techniques exist, and conflicts are mutual", () => {
     for (const t of all) {
-      for (const r of [...(t.related ?? []), ...(t.conflicts ?? []), ...(t.hook?.combinesWith ?? [])]) {
+      for (const r of [...(t.related ?? []), ...(t.conflicts ?? []), ...(t.hook?.combinesWith ?? []).map(partnerId), ...(t.combination?.members ?? []).map((m) => m.id)]) {
         expect(ids.has(r), `${t.id} -> ${r}`).toBe(true);
         expect(r).not.toBe(t.id);
       }
@@ -158,7 +163,7 @@ describe("every cited source resolves", () => {
   });
 
   it("the entries of 2026-12-07 cite only files in the repository, each as file:lines (RULE NAME): the lines exist and the name is in the file", () => {
-    expect(rules.length).toBe(28);
+    expect(rules.length).toBe(28 + 6 + 2 + 14);
     for (const t of rules) {
       for (const e of t.evidence) {
         for (const p of pathsOf(e)) expect(exists(p), `${t.id}: ${p}`).toBe(true);
@@ -189,8 +194,13 @@ describe("every cited source resolves", () => {
 // ---------------------------------------------------------------------------
 
 describe("seed/heldBack.ts", () => {
-  it("holds 1 entry (cuts-on-the-beat), valid, cited, executable, with an id the seed does not use", () => {
-    expect(held.map((t) => t.id)).toEqual(["cuts-on-the-beat"]);
+  it("holds 12 entries, each with its reason, valid, cited, executable, with an id the seed does not use", () => {
+    expect(held.map((t) => t.id)).toEqual([
+      "cuts-on-the-beat", "cuts-land-on-musical-moments", "music-ducks-under-speech", "music-levels-by-speech", "music-starts-on-lift",
+      "caption-motion-in-emphasis-out", "even-speech-level", "inspect-the-render", "text-clear-of-the-face", "grade-only-to-fix",
+      "native-text-voice", "filming-direction-names-spot-and-camera",
+    ]);
+    for (const t of held) expect(HELD_BACK_REASONS[t.id], t.id).toBeTruthy();
     for (const t of held) {
       const r = techniqueInput.safeParse(t);
       expect(r.success ? "" : `${t.id}: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`).toBe("");
@@ -218,12 +228,30 @@ describe("seed/heldBack.ts", () => {
   });
 });
 
+describe("hooks and combinations across the library", () => {
+  it("every combination's members exist and no two conflict unless it says why; every hook partner exists and a hook partner lists it back", () => {
+    expect(combinationIssues([...all])).toEqual([]);
+  });
+
+  it("each hook says its kind, one of the kinds its style lists", () => {
+    for (const t of all.filter((x) => x.hook)) expect(t.hook!.kind, t.id).toBeTruthy();
+  });
+
+  it("the seed's detail fields are the type's", () => {
+    expect([...SEED_DETAIL_FIELDS]).toEqual([...DETAIL_FIELDS]);
+  });
+});
+
 describe("supabase/editing-knowledge-seed.sql", () => {
   it("stores each entry exactly as the schema reads it (defaults and normalisation agree)", () => {
     for (const t of all) {
-      const { reviewedAt, isSynthetic, reach, ...parsed } = techniqueInput.parse(t);
-      const { reviewedAt: r2, isSynthetic: s2, reach: c2, ...row } = seedRow(t);
+      const p = techniqueInput.parse(t);
+      const { reviewedAt, isSynthetic, reach, ...parsed } = p;
+      for (const k of DETAIL_FIELDS) delete (parsed as Record<string, unknown>)[k];
+      const { reviewedAt: r2, isSynthetic: s2, reach: c2, detail, ...row } = seedRow(t);
       expect(row, t.id).toEqual(parsed);
+      // The detail column holds what the store writes for the same technique.
+      expect(detail, t.id).toEqual(detailRow(p));
       // An absent reach is stored as "text", what every technique was before the column.
       expect([r2, s2, c2]).toEqual([reviewedAt, isSynthetic, reach ?? "text"]);
     }

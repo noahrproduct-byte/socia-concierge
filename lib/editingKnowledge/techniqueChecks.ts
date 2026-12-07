@@ -38,6 +38,7 @@ import { checkCut, cutTimes, CHECK, type CheckId, type CutCheck } from "@/lib/st
 import { timeline } from "@/lib/studioClips/timeline";
 import { HOUSE_TRANSITIONS } from "@/lib/studioClips/houseStyle";
 import { presetOf } from "@/lib/textPresets";
+import { phase4Checks } from "./techniqueChecksPhase4";
 
 export type CheckStatus = "met" | "not_met" | "not_checkable";
 
@@ -56,9 +57,9 @@ export type TechniqueCheck = {
 /** What a check may read besides the cut: the clips (transcript words, silences, measured frames) and the music's tempo. */
 export type CutData = { clips?: ClipForEdl[] | null; beat?: { bpm: number; offsetSec: number } | null };
 
-type Result = Omit<LineCheck, "line">;
-type Cut = { edl: Edl; clips: ClipForEdl[] | null; beat: CutData["beat"]; pacing: () => PacingReport; check: () => CutCheck; durationSec: () => number };
-type Rule = (cut: Cut) => Result;
+export type Result = Omit<LineCheck, "line">;
+export type Cut = { edl: Edl; clips: ClipForEdl[] | null; beat: CutData["beat"]; pacing: () => PacingReport; check: () => CutCheck; durationSec: () => number };
+export type Rule = (cut: Cut) => Result;
 
 // ---------------------------------------------------------------------------
 // Reasons a line cannot be checked on a cut
@@ -89,7 +90,7 @@ const notWritten = (what: string): Rule => nc(`The cut's data could tell this ($
  * joins      two shots or more
  * beat       a tempo for the music
  */
-type Need = "text" | "textValid" | "clips" | "joins" | "beat";
+export type Need = "text" | "textValid" | "clips" | "joins" | "beat";
 /** What a measured line reads. `judges: false`: it reads the cut but can never come back met (see checkability). */
 export type CheckSpec = { about: "shots" | "joins" | "text" | "speech" | "frames" | "logo"; needs?: Need[]; judges?: false; why?: string };
 const MEASURED = new WeakMap<Rule, CheckSpec>();
@@ -678,6 +679,9 @@ export const TECHNIQUE_CHECKS: Record<string, Record<string, Rule>> = {
     "At most two text lines in the whole video": textLinesAtMost(2),
     "No reaction line": MEANING,
   },
+
+  // ---- Phase 4 (2026-12-07): ./techniqueChecksPhase4.ts, built with the same tools ----
+  ...phase4Checks({ measure, nc, nope, met, notMet, judge, PICTURE, SOUND, MEANING, NOT_A_CUT, openingByTime, openingEndsBeforePayoff }),
 };
 
 // ---------------------------------------------------------------------------

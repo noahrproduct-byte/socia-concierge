@@ -32,7 +32,7 @@ requirement built in part counts half.
 | 1 Editing engine fundamentals | 3 of 3 | Four-part brief, clean defaults, instruction cases | none (live checks deferred) |
 | 2 Knowledge architecture | 10 of 10 | Three libraries, retrieval, conflict ladder, rollout switch | none (live checks deferred) |
 | 3 Personal Editing DNA | 23.5 of 28 (about 85%) | Study, measures, looks, kinds, answers, levels, carry into the editor | see "Phase 3, frozen" |
-| 4 Professional editing mastery | 0 of 2 | 25 sourced techniques reach the model as text | 4a, 4b |
+| 4 Professional editing mastery | 0 of 2 | 25 sourced techniques reach the model as text. Branch `ws-phase4` (not merged): 63 seed entries (34 sent as text, 24 editor rules, 2 combinations, 3 staged: in the library, not released to cuts), 12 held back with reasons, 29 of 30 categories with a sourced entry (25 in the seed, 4 held back only; emotion has none); research fields, support levels, combinations and staged techniques in the type | 4a, 4b |
 | 5 Competitive editing intelligence | 0 of 4 | Competitor numbers, watched Reels, measured pace patterns | 5a to 5d |
 | 6 Unified creative decision engine | 0 of 5 | The architecture (`docs/editor/CREATIVE_DECISIONS.md`); ten separate readers | 6a to 6e |
 | 7 Continuous learning | 0 of 3 | Hand edits are recorded; post results are read; nothing joins them | 7a to 7c |

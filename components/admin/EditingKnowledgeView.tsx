@@ -225,6 +225,14 @@ function Retrieval({ pkg, prompt }: { pkg: EditingContextPackage; prompt: string
   );
 }
 
+/** How a technique reaches a cut (lib/editingKnowledge/types.ts TECHNIQUE_REACHES, combinationSpec), in words. */
+function reachLabel(t: { reach?: string; combination?: unknown }): string {
+  if (t.combination) return "Combination, returned as a group";
+  if (t.reach === "editor_rule") return "Editor rule, never sent";
+  if (t.reach === "staged") return "Staged, not sent to cuts yet";
+  return "Sent as text";
+}
+
 export default function EditingKnowledgeView({ view, inputs, problems, flagOn }: { view: AdminView; inputs: AdminInputs; problems: string[]; flagOn: boolean }) {
   const b = view.brand;
   return (
@@ -369,7 +377,7 @@ export default function EditingKnowledgeView({ view, inputs, problems, flagOn }:
                       <td className="id">{t.name}<span className="sub">{t.id}, {t.category.replace(/_/g, " ")}. {t.evidence[0]?.source ?? ""}</span></td>
                       <td>{t.evidenceClass.replace(/_/g, " ")}, {t.confidence}</td>
                       <td>{t.capabilities.join(", ") || "Nothing listed"}</td>
-                      <td>{t.status}<span className="sub">{updated(t.updatedAt)}</span></td>
+                      <td>{t.status}<span className="sub">{reachLabel(t)}. {updated(t.updatedAt)}</span></td>
                       <td className="num">{t.version}</td>
                       <td>
                         {t.history.ok

@@ -142,6 +142,7 @@ expected_columns(step, tbl, col, typ) as (values
   ('2 editing-knowledge.sql', 'editing_techniques', 'change_by', 'uuid'),
   ('3 editing-knowledge-seed.sql', 'editing_techniques', 'seed_version', 'integer'),
   ('3 editing-knowledge-seed.sql', 'editing_techniques', 'reach', 'text'),
+  ('3 editing-knowledge-seed.sql', 'editing_techniques', 'detail', 'jsonb'),
   ('2 editing-knowledge.sql', 'reference_videos', 'id', 'uuid'),
   ('2 editing-knowledge.sql', 'reference_videos', 'user_id', 'uuid'),
   ('2 editing-knowledge.sql', 'reference_videos', 'workspace_id', 'uuid'),
@@ -287,9 +288,9 @@ expected_policies(step, tbl, pol) as (values
 seed_ids(id, v) as (values
   ('clean-default-text', 1), ('ending-follows-brand', 1), ('structured-font-matching', 1), ('no-automatic-opening-headline', 1),
   ('caption-style-independent', 1), ('captions-vs-onscreen-text', 1), ('change-one-element', 1), ('sentence-whole-picture-over-voice', 1),
-  ('shot-needs-a-reason', 1), ('text-clear-of-captions', 1), ('per-line-text-box', 1), ('hero-shot-first', 1),
-  ('sound-of-the-action', 1), ('strongest-line-first', 1), ('question-hook', 1), ('pov-premise-line', 1),
-  ('matched-before-after', 1), ('niche-repeated-opening-lines', 1), ('product-reveal', 1), ('process-bookends', 1),
+  ('shot-needs-a-reason', 1), ('text-clear-of-captions', 1), ('per-line-text-box', 1), ('hero-shot-first', 2),
+  ('sound-of-the-action', 2), ('strongest-line-first', 2), ('question-hook', 2), ('pov-premise-line', 2),
+  ('matched-before-after', 2), ('niche-repeated-opening-lines', 1), ('product-reveal', 1), ('process-bookends', 1),
   ('one-action-shown-whole', 1), ('burst-then-hold', 1), ('hard-cuts-by-default', 1), ('caption-pages-mid-frame', 1),
   ('selective-word-emphasis', 1), ('one-take-skit', 1), ('food-reel-two-second-beat', 1), ('food-reel-text-led', 1),
   ('product-a-or-b', 1), ('talking-head-one-take', 1), ('two-act-story', 1), ('screen-demo-zoom-fade', 1),
@@ -298,7 +299,10 @@ seed_ids(id, v) as (values
   ('one-hero-hold', 1), ('cut-on-action', 1), ('hook-inside-three-seconds', 1), ('short-text-lines', 1),
   ('opener-on-the-action', 1), ('no-shot-drags', 1), ('ending-room-to-land', 1), ('text-time-to-read', 1),
   ('short-form-average-cut', 1), ('energetic-quick-cuts', 1), ('calm-premium-long-shots', 1), ('dissolve-only-without-speech', 1),
-  ('speech-pauses-tightened', 1), ('clean-cut-no-glitches', 1)
+  ('speech-pauses-tightened', 1), ('clean-cut-no-glitches', 1),
+  ('voice-first-quiet-b-roll', 1), ('action-sound-leads', 1), ('punch-in-for-variety', 1), ('text-starts-and-ends-with-its-shot', 1),
+  ('one-take-per-line', 1), ('safe-zone-for-text', 1), ('hero-shot-with-action-sound', 1), ('hero-shot-with-premise-line', 1),
+  ('no-setup-opening', 1), ('slow-push-or-hold', 1), ('one-hue-one-accent', 1)
 ),
 -- (end of the lists shared word for word by the precheck, baseline and postcheck)
 objects(step, kind, name, tbl, obj, present) as (

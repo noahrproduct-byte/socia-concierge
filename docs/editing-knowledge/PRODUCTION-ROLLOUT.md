@@ -13,7 +13,7 @@ The files, all in `supabase/`:
 | `editing-knowledge-baseline.sql` | Records the starting point: which of the pack's objects already exist, row counts, stored technique ids | One new server-only table |
 | `edit-patterns.sql` | Step 1: the pattern table (only if it was never run) | Yes |
 | `editing-knowledge.sql` | Step 2: the three libraries, the history, their rules | Yes |
-| `editing-knowledge-seed.sql` | Step 3: SOCIA's 52 techniques (25 until 2026-12-07, 34 until branch ws-rules, whose 18 editor rules need its new `reach` column: run it only once that branch's code is deployed) | Yes |
+| `editing-knowledge-seed.sql` | Step 3: SOCIA's 63 techniques (25 until 2026-12-07, 34 until branch ws-rules, whose 18 editor rules need its new `reach` column; 52 until branch ws-phase4, whose 2 combinations need its new `detail` column and whose 3 staged techniques need code that knows `reach = 'staged'`: run it only once the branch's code is deployed, and do not roll the code back below it afterwards without first deprecating the staged rows) | Yes |
 | `editing-knowledge-rollout.sql` | Step 4: the account list (identical to PR #447's file) | Yes |
 | `editing-knowledge-postcheck.sql` | Checks everything landed and nothing else changed | No, read only |
 | `editing-knowledge-delete-fix.sql` | Replaces one function, so a brand or an account that has editing knowledge can be deleted. Needed once on any database where `editing-knowledge.sql` was applied before this fix was merged. Not checked by the precheck or the postcheck: its own last row reads `fixed = true` | One function replaced; no table or row touched |
@@ -238,8 +238,8 @@ What it does to data:
 - Two limits on `reach`. The rollback drops only columns the baseline recorded as added, so on a database
   whose baseline was taken before the `reach` column existed, take a new baseline with the current pack
   before running the seed, or `reach` stays after a rollback. And after the seed has run, do not roll the
-  CODE back to a version from before `reach` while the knowledge switch is on for any account: that code
-  reads the 18 editor rules as ordinary techniques and sends them in the knowledge block. Roll the SQL
+  CODE back to a version from before `reach` and `detail` while the knowledge switch is on for any account: that code
+  reads the editor rules, the staged techniques and the combinations as ordinary techniques and sends them in the knowledge block. Roll the SQL
   back first, or turn the switch off first.
 - It drops whole tables only if this rollout created them. It refuses, stopping with a message and
   changing nothing, while any table it would drop holds a brand's data: any row in
@@ -247,7 +247,7 @@ What it does to data:
   a row of `editing_knowledge_history` about a brand's preferences, references or patterns. Also
   while a column it would drop from a kept table (on `edit_patterns`: `workspace_id`,
   `contradictions`, `explanation`, `explanation_basis`, `reference_ids`; on `editing_techniques`:
-  `seed_version`, `reach`) holds any value other than its default. The message says which. Do not delete
+  `seed_version`, `reach`, `detail`) holds any value other than its default. The message says which. Do not delete
   those rows to make it run: ask.
 - Dropped with their rows, as they hold no customer data: `editing_techniques` (the seed's
   techniques, any an admin added, and any admin change to them), `editing_knowledge_history` while
