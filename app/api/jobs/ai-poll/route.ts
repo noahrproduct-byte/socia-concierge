@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { isCronRequest } from "@/lib/cronAuth";
 import { runOpenJobs } from "@/lib/aiStudio/runner";
 import { sweepAndReconcile } from "@/lib/costLedger/sweep";
@@ -11,11 +11,14 @@ export const maxDuration = 300;
 // when nobody has the page open and a webhook was missed. CRON_SECRET.
 async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
-  const jobs = await runOpenJobs();
-  // Then the cost ledger's overdue and uncertain reservations (lib/costLedger/sweep.ts); null before cost-ledger.sql.
-  const ledger = await sweepAndReconcile();
-  const result = { ...jobs, ledger };
+  const result = await runOpenJobs();
   console.log("[ai-poll]", JSON.stringify(result));
+  // After the response: the cost ledger's overdue and uncertain reservations (lib/costLedger/sweep.ts), held to
+  // SWEEP_BUDGET_MS, well under this route's limit. It never delays the poll's own answer.
+  after(async () => {
+    const ledger = await sweepAndReconcile();
+    if (ledger) console.log("[ai-poll] ledger", JSON.stringify(ledger));
+  });
   return NextResponse.json(result);
 }
 export async function GET(req: Request) { return run(req); }

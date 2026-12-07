@@ -11,7 +11,7 @@ vi.mock("@/lib/providerAlarm", async (orig) => ({ ...(await orig<typeof import("
 vi.mock("./store", async (orig) => ({
   ...(await orig<typeof import("./store")>()),
   guardReserve: vi.fn(async (e: { micros: number; key: string | null; provider: string }) => {
-    h.log.push(`reserve:${e.provider}:${e.micros}${e.key ? `:${e.key}` : ""}`);
+    h.log.push(`reserve:${e.provider}:${e.micros}${e.key && !e.key.startsWith("reserve:op:") ? `:${e.key}` : ""}`);
     return h.answers.shift() ?? { ok: true, id: "row", created: true, status: "reserved", wouldRefuse: null, periodMicros: 0, ceilingMicros: null };
   }),
   settleCost: vi.fn(async (id: string, micros: number | null) => { h.log.push(`settle:${micros}`); return { id, status: "settled", changed: true }; }),
@@ -44,23 +44,24 @@ describe("ElevenLabs music", () => {
   it("reserves the track's price before asking, and settles after", async () => {
     vi.stubGlobal("fetch", fetchLogged(() => new Response(new Uint8Array(4000), { status: 200 })));
     await composeMusic({ prompt: "calm", seconds: 30, ownerId: OWNER });
-    expect(h.log).toEqual([`reserve:elevenlabs:${musicMicros(30)}`, "provider", `settle:${musicMicros(30)}`]);
+    await vi.waitFor(() => expect(h.log).toEqual([`reserve:elevenlabs:${musicMicros(30)}`, "provider", `settle:${musicMicros(30)}`]));
   });
   it("releases a busy answer and marks a lost connection uncertain", async () => {
     vi.stubGlobal("fetch", fetchLogged(() => new Response("busy", { status: 429 })));
     await expect(composeMusic({ prompt: "calm", seconds: 30 })).rejects.toThrow(/busy/);
-    expect(h.log.at(-1)).toBe("release");
+    await vi.waitFor(() => expect(h.log.at(-1)).toBe("release"));
     h.log = [];
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("socket"); }));
     await expect(composeMusic({ prompt: "calm", seconds: 30 })).rejects.toThrow();
-    expect(h.log.at(-1)).toBe("uncertain");
+    await vi.waitFor(() => expect(h.log.at(-1)).toBe("uncertain"));
   });
   it("in enforce never asks when refused", async () => {
     vi.stubEnv("COST_GUARD_MODE", "enforce");
     h.answers = [{ ok: false, refused: "system_ceiling", periodMicros: 1, ceilingMicros: 1 }];
     const f = fetchLogged(() => new Response(new Uint8Array(4000)));
     vi.stubGlobal("fetch", f);
-    await expect(composeMusic({ prompt: "calm", seconds: 30 })).rejects.toMatchObject({ code: "cost_refused" });
+    // The route answers it as a busy service (429), with no credits used.
+    await expect(composeMusic({ prompt: "calm", seconds: 30 })).rejects.toMatchObject({ kind: "busy" });
     expect(f).not.toHaveBeenCalled();
   });
 });
@@ -69,11 +70,11 @@ describe("ElevenLabs voice", () => {
   it("reserves the line's characters before asking, and settles after; a rejected line is released", async () => {
     vi.stubGlobal("fetch", fetchLogged(() => Response.json({ audio_base64: Buffer.from("mp3").toString("base64"), alignment: null })));
     await speakLine({ text: "Hello there", voiceId: "v1", ownerId: OWNER });
-    expect(h.log).toEqual([`reserve:elevenlabs:${voiceMicros(11)}`, "provider", `settle:${voiceMicros(11)}`]);
+    await vi.waitFor(() => expect(h.log).toEqual([`reserve:elevenlabs:${voiceMicros(11)}`, "provider", `settle:${voiceMicros(11)}`]));
     h.log = [];
     vi.stubGlobal("fetch", fetchLogged(() => new Response("bad", { status: 422 })));
     await expect(speakLine({ text: "Hello there", voiceId: "v1" })).rejects.toThrow();
-    expect(h.log.at(-1)).toBe("release");
+    await vi.waitFor(() => expect(h.log.at(-1)).toBe("release"));
   });
 });
 
@@ -84,18 +85,30 @@ describe("AssemblyAI transcription", () => {
     poll: async () => (status === "done" ? { status: "done", transcript: { provider: "assemblyai", language: "en", text: "", words: [], durationMs: heardMs, createdAt: "" } } : { status: "error", error: "x" }),
   });
 
-  it("reserves the audio's length before submitting, settles at it, and corrects it with an adjustment when the real length is known", async () => {
+  it("reserves the audio's known length before submitting and settles at it (the recorder's own figure)", async () => {
     const p = withTranscriptionCost(inner());
     const job = await p.submit("https://a", { ownerId: OWNER, costSeconds: 60 });
-    expect(h.log).toEqual([`reserve:assemblyai:${transcriptionMicros(60)}`, "provider", `settle:${transcriptionMicros(60)}`]);
+    await vi.waitFor(() => expect(h.log).toEqual([`reserve:assemblyai:${transcriptionMicros(60)}`, "provider", `settle:${transcriptionMicros(60)}`]));
     await p.poll(job);
     await flush();
-    expect(h.log.at(-1)).toBe(`adjust:${transcriptionMicros(61)}:adjust:assemblyai:t1`);
+    expect(h.log.some((l) => l.startsWith("adjust:"))).toBe(false);
   });
 
-  it("reserves the longest audio when the length isn't known, never nothing", async () => {
-    await withTranscriptionCost(inner()).submit("https://a");
+  it("reserves the longest audio when the length isn't known, never nothing, and corrects it from the transcript", async () => {
+    const p = withTranscriptionCost(inner());
+    const job = await p.submit("https://a");
     expect(h.log[0]).toBe(`reserve:assemblyai:${transcriptionMicros(LONGEST_AUDIO_SECONDS)}`);
+    await p.poll(job);
+    await vi.waitFor(() => expect(h.log.at(-1)).toBe(`adjust:${transcriptionMicros(61)}:adjust:assemblyai:t1`));
+  });
+
+  it("with costNoWait, never waits for the reservation (a ledger that hangs costs the submission nothing)", async () => {
+    const { guardReserve } = await import("./store");
+    vi.mocked(guardReserve).mockImplementationOnce(() => new Promise(() => {}));
+    const began = Date.now();
+    await withTranscriptionCost(inner()).submit("https://a", { costSeconds: 30, costNoWait: true });
+    expect(Date.now() - began).toBeLessThan(200);
+    expect(h.log).toContain("provider");
   });
 });
 
@@ -113,7 +126,7 @@ describe("Higgsfield generations", () => {
   };
 
   it("reserves the job's quote as credit-paid work with numbered attempts, before submitting", async () => {
-    expect(generationReserveSpec(job)).toMatchObject({ provider: "higgsfield", estimateMicros: 357_000, creditsPaid: true, key: `generation_job:${job.id}`, attempts: 3 });
+    expect(generationReserveSpec(job)).toMatchObject({ provider: "higgsfield", estimateMicros: 357_000, creditsPaid: true, key: `generation_job:${job.id}`, attempts: 60 });
     expect(generationReserveKey(job.id)).toBe(`reserve:generation_job:${job.id}`);
     await submitGenerationJob(svc, job);
     expect(h.log).toEqual([`reserve:higgsfield:357000:reserve:generation_job:${job.id}#1`, "provider"]);

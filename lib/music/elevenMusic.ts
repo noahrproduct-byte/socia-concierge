@@ -10,7 +10,7 @@
 // never leaves it, and only the reason for a failure is logged.
 
 import { musicMicros } from "@/lib/aiSpend";
-import { elevenLabsFailure, withCost } from "@/lib/costLedger/guard";
+import { elevenLabsFailure, isCostRefused, withCost } from "@/lib/costLedger/guard";
 
 const API = "https://api.elevenlabs.io";
 export const MUSIC_MODEL = () => process.env.ELEVENLABS_MUSIC_MODEL?.trim() || "music_v2_5";
@@ -37,15 +37,22 @@ async function fail(res: Response): Promise<never> {
  */
 export async function composeMusic(args: { prompt: string; seconds: number; signal?: AbortSignal; ownerId?: string | null }): Promise<{ audio: Uint8Array; model: string }> {
   const seconds = Math.min(600, Math.max(3, args.seconds));
-  return withCost(
-    {
-      provider: "elevenlabs", feature: "music_track", model: MUSIC_MODEL(), ownerId: args.ownerId ?? undefined,
-      estimateMicros: musicMicros(seconds), estimateBasis: "seconds_list_price", units: { audio_seconds: seconds, purpose: "music" },
-    },
-    () => composeOnce(args),
-    () => ({ micros: musicMicros(seconds), units: { audio_seconds: seconds, price_basis: "list_price" } }),
-    { onError: elevenLabsFailure },
-  );
+  try {
+    return await withCost(
+      {
+        provider: "elevenlabs", feature: "music_track", model: MUSIC_MODEL(), ownerId: args.ownerId ?? undefined,
+        estimateMicros: musicMicros(seconds), estimateBasis: "seconds_list_price", units: { audio_seconds: seconds, purpose: "music" },
+      },
+      () => composeOnce(args),
+      () => ({ micros: musicMicros(seconds), units: { audio_seconds: seconds, price_basis: "list_price" } }),
+      // The track route records the same call (lib/aiUsage.ts recordMusic): one ledger row for both.
+      { onError: elevenLabsFailure, claim: { kind: "music", amount: args.seconds } },
+    );
+  } catch (e) {
+    // Enforce mode only: the guard refused before anything was asked; the route answers as for a busy service.
+    if (isCostRefused(e)) throw new MusicError("busy", "AI music is paused for a moment. Try again later. No credits were used.");
+    throw e;
+  }
 }
 
 async function composeOnce(args: { prompt: string; seconds: number; signal?: AbortSignal }): Promise<{ audio: Uint8Array; model: string }> {

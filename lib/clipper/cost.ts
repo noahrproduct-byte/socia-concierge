@@ -25,7 +25,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { CLIP_MODEL_FACTOR, CLIP_SOURCE_USD_PER_MINUTE } from "@/lib/credits/config";
 import { vizardEntry, vizardUnknownEntry } from "@/lib/costLedger/core";
 import { recordCostLater } from "@/lib/costLedger/store";
-import { classifyFailure, isCostRefused, releaseTicket, reserveFor, settleTicket, uncertainTicket, type Ticket } from "@/lib/costLedger/guard";
+import { classifyFailure, guardMode, isCostRefused, later, releaseTicket, reserveFor, settleTicket, uncertainTicket, type Ticket } from "@/lib/costLedger/guard";
 import { RETRY_POLICY } from "@/lib/costLedger/retries";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ClipperError, type ClipperProvider, type ClipperSource } from "./provider";
@@ -82,7 +82,7 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
     async submitJob(source, options) {
       const scope = scopes.getStore();
       const clipModel = options?.clipModel ?? null;
-      const job = scope?.job ?? (scope ? await findQueuedJob(scope.owner, source, scope.svc) : null);
+      const job = scope?.job ?? (scope && guardMode() !== "off" ? await findQueuedJob(scope.owner, source, scope.svc) : null);
       let ticket: Ticket | null = null;
       try {
         const e = job ? vizardEntry(job, "pending", PRICE) : null;
@@ -96,7 +96,7 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
       } catch (e) {
         if (isCostRefused(e)) {
           // Enforce only. A duplicate: another submission of this job is open or done, so this one waits (queued).
-          if (e.reason === "duplicate" || e.reason === "key_conflict") throw new ClipperError("This job is already being submitted.", "duplicate", true);
+          if (e.reason === "duplicate" || e.reason === "key_conflict" || e.reason === "retries_exhausted") throw new ClipperError("This job is already being submitted.", "duplicate", true);
           throw new ClipperError("The clipper can't start this job right now.", "cost_refused", false);
         }
         ticket = null;
@@ -106,13 +106,14 @@ export function withCostRecording(p: ClipperProvider): ClipperProvider {
         out = await p.submitJob(source, options);
       } catch (e) {
         const err = e as ClipperError;
-        void (err?.retryable || classifyFailure(e) === "release" ? releaseTicket(ticket) : uncertainTicket(ticket));
+        const rule = err?.retryable || classifyFailure(e) === "release" ? "release" : "uncertain";
+        later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
         throw e;
       }
       try {
         const settled = Boolean(ticket?.id && job);
-        if (settled) void settleTicket(ticket, vizardEntry(job!, out.providerJobId, PRICE).micros, { clip_minutes: Math.max(1, Math.ceil(job!.source_minutes)), estimated: true, price_basis: "socia_placeholder" });
-        else if (ticket?.id) void settleTicket(ticket, null, { price_basis: "unknown" });
+        if (settled) later(() => settleTicket(ticket, vizardEntry(job!, out.providerJobId, PRICE).micros, { clip_minutes: Math.max(1, Math.ceil(job!.source_minutes)), estimated: true, price_basis: "socia_placeholder" }));
+        else if (ticket?.id) later(() => settleTicket(ticket, null, { price_basis: "unknown" }));
         accepted(out.providerJobId, clipModel, Boolean(ticket?.id));
       } catch (e) {
         console.error("[clipper] cost not recorded:", (e as Error)?.message ?? e);

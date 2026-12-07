@@ -35,8 +35,6 @@ export async function pageCapture(address: string, ownerId: string | null = null
   const page = publicPage(address);
   if (!page) return null;
   const q = new URLSearchParams({ url: page.url, screenshot: "true", meta: "false", embed: "screenshot.url", "screenshot.type": "jpeg", "viewport.width": "720", "viewport.height": "860", "viewport.deviceScaleFactor": "1" });
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   const key = process.env.MICROLINK_API_KEY;
   // Set once the service has answered (a request it served); recorded after the timeout window, never inside it.
   let answered = false;
@@ -45,10 +43,12 @@ export async function pageCapture(address: string, ownerId: string | null = null
   try {
     ticket = await reserveFor({ provider: "microlink", feature: entry.feature, ownerId, estimateMicros: entry.micros, estimateBasis: "plan_share", units: entry.units });
   } catch (e) {
-    clearTimeout(timer);
     if (isCostRefused(e)) return null; // enforce only: the picture is left out, as when the service can't be reached
     throw e;
   }
+  // The service's 14 s start once the reservation is made, so the wait for it never shortens them.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(`${SERVICE}?${q.toString()}`, { signal: ctl.signal, redirect: "follow", headers: key ? { "x-api-key": key } : undefined });
     answered = true;

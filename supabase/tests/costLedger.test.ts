@@ -18,12 +18,10 @@
 // overshoot bound under real concurrency; the first is Postgres's documented
 // row-lock behaviour, the second follows from it, neither is SOCIA code.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { installLedger } from "./costLedgerInstall";
 import { asRequest, freshDatabase, refused, rowsAs, type Db } from "./harness";
 
-const SQL = readFileSync(join(__dirname, "..", "cost-ledger.sql"), "utf8");
 const A = "00000000-0000-0000-0000-00000000c0a1";
 const B = "00000000-0000-0000-0000-00000000c0b2";
 const svc = { role: "service_role" } as const;
@@ -48,11 +46,16 @@ const record = (user: string | null, micros: number | null, key: string | null, 
     [user, feature, micros, JSON.stringify({ tokens_in: 100, tokens_out: 50 }), key],
   )).rows[0], true));
 
-const RESERVE = `select * from public.socia_cost_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
+// The guard's reservation (socia_cost_guard_reserve) in enforce mode, with an account and a system ceiling for one
+// period, as the first version's socia_cost_reserve took them. Keys are put in the reservations' key space.
+const RESERVE = `select * from public.socia_cost_guard_reserve(p_user => $1, p_workspace => null, p_provider => 'vizard', p_feature => 'clipper', p_model => null,
    p_source => 'user', p_job => null, p_reserve_micros => $2, p_units => '{"clip_minutes": 10}'::jsonb, p_ref_kind => 'clip_job', p_ref_id => null,
-   p_key => $3, p_credits => null, p_account_ceiling => $4, p_system_ceiling => $5, p_period => $6, p_now => $7)`;
+   p_key => $3, p_credits => null, p_limits => $4::jsonb, p_mode => 'enforce', p_ttl_seconds => 86400, p_flag => null, p_now => $5)`;
 type Ceilings = { account?: number; system?: number; period?: "month" | "day"; now?: string };
-const reserveArgs = (user: string | null, micros: number, key: string | null, c: Ceilings) => [user, micros, key, c.account ?? null, c.system ?? null, c.period ?? "month", c.now ?? NOW];
+const reserveArgs = (user: string | null, micros: number, key: string | null, c: Ceilings) => [user, micros, key == null ? null : `reserve:${key}`, JSON.stringify([
+  ...(c.account != null ? [{ scope: "account", period: c.period ?? "month", micros: c.account }] : []),
+  ...(c.system != null ? [{ scope: "system", period: c.period ?? "month", micros: c.system }] : []),
+]), c.now ?? NOW];
 const reserve = (user: string | null, micros: number, key: string | null, c: Ceilings = {}) =>
   serial(() => asRequest(db, svc, async (tx) => (await tx.query<Reserved>(RESERVE, reserveArgs(user, micros, key, c))).rows[0], true));
 
@@ -70,8 +73,8 @@ const total = async (user: string | null, all: boolean, period: "month" | "day",
 beforeAll(async () => {
   ({ db } = await freshDatabase());
   await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@example.com'), ('${B}', 'b@example.com')`);
-  await db.exec(SQL);
-  await db.exec(SQL); // safe to re-run
+  await installLedger(db);
+  await installLedger(db); // safe to re-run
 }, 180_000);
 
 describe("cost-ledger.sql", () => {
@@ -96,12 +99,13 @@ describe("cost-ledger.sql", () => {
   it("refuses a key that already belongs to another owner, in record and reserve, without raising", async () => {
     await record(A, 100, "shared-key");
     expect(await record(B, 100, "shared-key")).toEqual({ entry_id: null, entry_status: null, created: false, refused: "key_conflict" });
-    expect(await reserve(B, 100, "shared-key")).toMatchObject({ entry_id: null, created: false, refused: "key_conflict" });
-    // A reservation's key, later recorded by another owner, is refused the same way.
-    await reserve(A, 100, "reserved-key");
-    expect((await record(B, 1, "reserved-key")).refused).toBe("key_conflict");
+    // A reservation's key, reserved again by another owner, is refused the same way.
+    const mine = await reserve(A, 100, "reserved-key");
+    expect(await reserve(B, 100, "reserved-key")).toMatchObject({ entry_id: null, created: false, refused: "key_conflict" });
+    // A recorder can't take a reservation's key at all.
+    expect((await record(B, 1, "reserve:reserved-key")).refused).toBe("key_space");
     // The same owner gets the existing row back.
-    expect(await reserve(A, 100, "shared-key")).toMatchObject({ created: false, refused: null, entry_status: "settled" });
+    expect(await reserve(A, 100, "reserved-key")).toMatchObject({ entry_id: mine.entry_id, created: false, refused: null, entry_status: "reserved" });
   });
 
   it("stores an unknown cost as unknown, never as a confident 0", async () => {
@@ -228,7 +232,7 @@ describe("cost-ledger.sql", () => {
     expect((await reserve(B, 1, "sys:2", { system: before + room, period: "day", now: today })).refused).toBe("system_ceiling");
     // The next day the same reservation is still pending, so it still counts.
     expect(await total(null, true, "day", new Date(Date.now() + 86_400_000).toISOString())).toBeGreaterThanOrEqual(room);
-    await expect(reserve(B, 1, "sys:4", { period: "week" as never })).rejects.toThrow(/month or day/);
+    await expect(reserve(B, 1, "sys:4", { system: 1, period: "week" as never })).rejects.toThrow(/month or day/);
   });
 
   it("moves reserved to settled, released or uncertain, and never back", async () => {
@@ -275,7 +279,7 @@ describe("cost-ledger.sql", () => {
       expect((await refused(db, who, `insert into public.cost_ledger (provider, feature, source, status, micro_usd) values ('anthropic', 'x', 'user', 'settled', 1)`)).refused).toBe(true);
       expect((await refused(db, who, `delete from public.cost_ledger`)).refused).toBe(true);
       expect((await refused(db, who, `select * from public.socia_cost_record($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
-      expect((await refused(db, who, `select * from public.socia_cost_reserve($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
+      expect((await refused(db, who, `select * from public.socia_cost_guard_reserve($1, null, 'anthropic', 'ask', null, 'user', null, 1, '{}'::jsonb, null, null, null, null)`, [A])).refused).toBe(true);
       for (const fn of ["socia_cost_settle($1, 0)", "socia_cost_release($1)", "socia_cost_mark_uncertain($1)"]) {
         expect((await refused(db, who, `select * from public.${fn}`, [anyRow.id])).refused).toBe(true);
       }

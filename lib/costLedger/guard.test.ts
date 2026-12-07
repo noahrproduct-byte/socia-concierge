@@ -19,7 +19,8 @@ function deps(mode: GuardMode, answers: GuardReserved[] = [{ ok: true, id: "r1",
     ...defaultDeps,
     mode: () => mode,
     budgets: () => B,
-    accountCapMicros: vi.fn(async () => 15_000_000),
+    cachedCap: vi.fn((): number | null | undefined => 15_000_000),
+    fetchCap: vi.fn(async () => 15_000_000),
     alarm: vi.fn(async () => {}),
     sleep: async () => {},
     reserve: vi.fn(async (entry: Record<string, unknown>, opts: Record<string, unknown>) => {
@@ -132,7 +133,8 @@ describe("reserveFor and withCost in shadow (the default)", () => {
     let n = 0;
     d.settle = vi.fn(async () => (++n < 3 ? null : { id: "r1", status: "settled", changed: true }));
     await withCost(spec, async () => 1, () => ({ micros: 1 }), { deps: d });
-    expect(d.settle).toHaveBeenCalledTimes(3);
+    // After the call, never in its path: retried in the background.
+    await vi.waitFor(() => expect(d.settle).toHaveBeenCalledTimes(3));
   });
 
   it("takes owner, source and credits from the context, and background from a running job", async () => {

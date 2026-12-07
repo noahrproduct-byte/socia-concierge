@@ -8,12 +8,10 @@
 // in its own transaction (the invariant test below); that a second session then waits on those row locks is
 // Postgres's documented behaviour, not SOCIA code.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { installLedger } from "./costLedgerInstall";
 import { asRequest, freshDatabase, refused, rowsAs, type Db } from "./harness";
 
-const SQL = readFileSync(join(__dirname, "..", "cost-ledger.sql"), "utf8");
 const A = "00000000-0000-0000-0000-00000000d0a1";
 const B = "00000000-0000-0000-0000-00000000d0b2";
 const C = "00000000-0000-0000-0000-00000000d0c3";
@@ -49,7 +47,7 @@ async function totalsMatchRows(): Promise<void> {
 beforeAll(async () => {
   ({ db } = await freshDatabase());
   await db.exec(`insert into auth.users (id) values ('${A}'), ('${B}'), ('${C}')`);
-  await db.exec(SQL);
+  await installLedger(db);
 }, 180_000);
 
 describe("socia_cost_guard_reserve", () => {
@@ -89,7 +87,9 @@ describe("socia_cost_guard_reserve", () => {
   it("lets a soft limit (an enabled automation) pass in enforce, noting it; a hard system limit still refuses", async () => {
     const soft: Limit = { scope: "account_source", period: "month", micros: 1, soft: true };
     const r = await guard({ user: B, micros: 100, source: "background", limits: [soft] });
-    expect(r).toMatchObject({ created: true, refused: null, would_refuse: "account_source_ceiling" });
+    // Enforce would not refuse it, so it is not a would-be refusal: a note.
+    expect(r).toMatchObject({ created: true, refused: null, would_refuse: null });
+    expect(await row(r.entry_id!)).toMatchObject({ would_refuse: null, guard_note: "soft:account_source_ceiling" });
     const hard: Limit = { scope: "system_source", period: "day", micros: 1 };
     expect((await guard({ user: B, micros: 100, source: "background", limits: [soft, hard] })).refused).toBe("system_source_ceiling");
   });
@@ -240,6 +240,84 @@ describe("socia_cost_sweep", () => {
     // Running it again changes nothing more for these rows.
     await q(`select * from public.socia_cost_sweep()`);
     expect((await row(higgs.entry_id!)).status).toBe("uncertain");
+    await totalsMatchRows();
+  });
+});
+
+describe("review round 3", () => {
+  it("leaves no totals row behind for a refused reservation, and none of an account's after it is deleted (S3)", async () => {
+    const gone = "00000000-0000-0000-0000-00000000d1a1";
+    await db.exec(`insert into auth.users (id) values ('${gone}')`);
+    const before = (await q<{ n: number }>(`select count(*)::int n from public.cost_ledger_totals where scope like $1`, [`account:${gone}%`]))[0].n;
+    expect(before).toBe(0);
+    expect((await guard({ user: gone, micros: 10, limits: [{ scope: "account", period: "month", micros: 1 }] })).refused).toBe("account_ceiling");
+    expect(await q(`select scope, bucket from public.cost_ledger_totals where scope like $1`, [`account:${gone}%`])).toEqual([]);
+    // A reservation that goes ahead leaves only its pending rows (the period rows it locked were zero and are gone).
+    const r = await guard({ user: gone, micros: 10, limits: [{ scope: "account", period: "month", micros: 100 }] });
+    expect((await q<{ bucket: string }>(`select bucket from public.cost_ledger_totals where scope like $1`, [`account:${gone}%`])).map((x) => x.bucket)).toEqual(["pending", "pending"]);
+    await settle(r.entry_id!, 4);
+    await db.query(`delete from auth.users where id = $1`, [gone]);
+    expect(await q(`select scope from public.cost_ledger_totals where scope like $1`, [`account:${gone}%`])).toEqual([]);
+    await totalsMatchRows();
+  });
+
+  it("applies a statement's totals changes once, for every row it touched (statement-level triggers, M3)", async () => {
+    const trig = await q<{ tgname: string; level: string }>(`select tgname, case when (tgtype & 1) = 1 then 'row' else 'statement' end level from pg_trigger
+      where tgrelid = 'public.cost_ledger'::regclass and tgname like 'cost_ledger_totals%' order by 1`);
+    expect(trig).toEqual([
+      { tgname: "cost_ledger_totals_delete", level: "statement" }, { tgname: "cost_ledger_totals_insert", level: "statement" }, { tgname: "cost_ledger_totals_update", level: "statement" },
+    ]);
+    // One statement over many accounts' rows (as the sweep's) keeps every total right.
+    for (let i = 0; i < 6; i++) await guard({ user: i % 2 ? A : B, micros: 5 + i, provider: "anthropic", ttl: 1, now: new Date(Date.now() - 60_000).toISOString() });
+    await q(`update public.cost_ledger set status = 'uncertain' where status = 'reserved' and expires_at < now()`);
+    await totalsMatchRows();
+  });
+
+  it("finds a reservation by its operation key through an index, and a record that comes first takes the key (S2, S4)", async () => {
+    const idx = await q<{ d: string }>(`select indexdef d from pg_indexes where indexname = 'cost_ledger_reservation_key_idx'`);
+    expect(idx[0]?.d).toMatch(/\(reservation_key\)/);
+    // The reservation's caller gave up waiting, so the cost is recorded under the reservation's key first...
+    const [rec] = await q<{ entry_id: string; created: boolean }>(`select * from public.socia_cost_record($1, null, 'anthropic', 'ask', null, 'user', null, 77, '{}'::jsonb, null, null, null, null, false, 'reserve:op:late-1')`, [A]);
+    expect(rec.created).toBe(true);
+    // ...and the reservation, committing late, finds that row and adds nothing.
+    const late = await guard({ user: A, micros: 500, key: "reserve:op:late-1" });
+    expect(late).toMatchObject({ entry_id: rec.entry_id, created: false, entry_status: "settled" });
+    expect((await q<{ n: number }>(`select count(*)::int n from public.cost_ledger where reservation_key = 'reserve:op:late-1' or idempotency_key = 'reserve:op:late-1'`))[0].n).toBe(1);
+    // The other order: the reservation is there, the record settles it.
+    const r = await guard({ user: A, micros: 500, key: "reserve:op:late-2" });
+    const [rec2] = await q<{ entry_id: string; created: boolean }>(`select * from public.socia_cost_record($1, null, 'anthropic', 'ask', null, 'user', null, 66, '{}'::jsonb, null, null, null, null, false, 'reserve:op:late-2')`, [A]);
+    expect(rec2).toMatchObject({ entry_id: r.entry_id, created: false });
+    expect(Number((await row(r.entry_id!)).micro_usd)).toBe(66);
+  });
+
+  it("corrects a row the sweep settled as unknown when its real cost arrives, and clears expired on a real settle (S6)", async () => {
+    const past = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const swept = await guard({ user: A, micros: 900, ttl: 60, now: past });
+    const expired = await guard({ user: A, micros: 900, ttl: 1, now: new Date(Date.now() - 60_000).toISOString() });
+    await q(`select * from public.socia_cost_sweep(now(), 500, 172800)`);
+    expect(await row(swept.entry_id!)).toMatchObject({ status: "settled", cost_unknown: true });
+    expect((await row(expired.entry_id!)).units).toMatchObject({ expired: true });
+    // The real cost arrives late: an adjustment row with the difference, the swept row untouched.
+    await settle(swept.entry_id!, 120);
+    const adj = await q<{ micro_usd: string }>(`select micro_usd from public.cost_ledger where adjusts = $1`, [swept.entry_id]);
+    expect(adj.map((a) => Number(a.micro_usd))).toEqual([120 - 900]);
+    await settle(swept.entry_id!, 120); // again: nothing more
+    expect(await q(`select 1 from public.cost_ledger where adjusts = $1`, [swept.entry_id])).toHaveLength(1);
+    await settle(expired.entry_id!, 50);
+    expect((await row(expired.entry_id!)).units).not.toHaveProperty("expired");
+    await totalsMatchRows();
+  });
+
+  it("names an owner and makes the ledger say what ai_spend was told (attribute with micros)", async () => {
+    const r = await guard({ user: null, micros: 1000 });
+    await q(`select * from public.socia_cost_attribute($1, $2, null, 'caption', null, 333)`, [r.entry_id, A]);
+    expect(await row(r.entry_id!)).toMatchObject({ user_id: A, status: "settled" });
+    expect(Number((await row(r.entry_id!)).micro_usd)).toBe(333);
+    // Already settled at another figure: an adjustment brings it to the recorded one.
+    const s = await guard({ user: null, micros: 1000 });
+    await settle(s.entry_id!, 300);
+    await q(`select * from public.socia_cost_attribute($1, $2, null, 'caption', null, 333)`, [s.entry_id, A]);
+    expect((await q<{ m: string }>(`select micro_usd m from public.cost_ledger where adjusts = $1`, [s.entry_id])).map((x) => Number(x.m))).toEqual([33]);
     await totalsMatchRows();
   });
 });

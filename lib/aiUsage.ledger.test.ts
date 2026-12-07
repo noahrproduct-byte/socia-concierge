@@ -75,13 +75,18 @@ describe("AI usage into the cost ledger", () => {
     expect(((h.recordCost.mock.calls[0] as unknown[])[0] as { units: Record<string, unknown> }).units).not.toHaveProperty("retried");
   });
 
-  it("leaves transcription, music and voice to the cost guard, which reserves and settles the provider call itself", () => {
-    // (Shadow, the default: lib/transcribe/cost.ts, lib/music/elevenMusic.ts and lib/voiceover/elevenlabs.ts write the row.)
+  it("in shadow (the default), records transcription, music and voice with their providers exactly as before when no reservation was made for them", () => {
     recordTranscription(OWNER, "clipper", 600);
     recordMusic(OWNER, 30);
     recordVoice(OWNER, 1200);
-    expect(h.recordCost).not.toHaveBeenCalled();
-    // The owner's month and the jobs' total are kept as before.
+    const rows = h.recordCost.mock.calls.map((c) => (c as unknown[])[0] as { provider: string; feature: string; micros: number });
+    expect(rows.map((r) => [r.provider, r.feature, r.micros])).toEqual([
+      ["assemblyai", "transcribe", transcriptionMicros(600)],
+      ["elevenlabs", "music_track", musicMicros(30)],
+      ["elevenlabs", "voiceover", voiceMicros(1200)],
+    ]);
+    // Written exactly as main writes them: no reservation key.
+    for (const c of h.recordCost.mock.calls) expect((c as unknown[])[2]).toBeUndefined();
     expect(h.addSpend.mock.calls).toEqual([[OWNER, transcriptionMicros(600)], [OWNER, musicMicros(30)], [OWNER, voiceMicros(1200)]]);
   });
 

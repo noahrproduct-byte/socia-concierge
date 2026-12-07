@@ -37,7 +37,7 @@ export interface TranscriptionProvider {
    * Start transcribing the audio at a fetchable (signed, short-lived) URL. `timeoutMs`: give up waiting after that long.
    * `ownerId` and `costSeconds` (the audio's length, when known) are for the cost guard (lib/transcribe/cost.ts) only.
    */
-  submit(audioUrl: string, opts?: { language?: string | null; speakers?: boolean; timeoutMs?: number; ownerId?: string | null; costSeconds?: number | null }): Promise<TranscriptionJob>;
+  submit(audioUrl: string, opts?: { language?: string | null; speakers?: boolean; timeoutMs?: number; ownerId?: string | null; costSeconds?: number | null; costNoWait?: boolean }): Promise<TranscriptionJob>;
   /** One status check; callers decide how often to poll. `timeoutMs`: give up waiting after that long. */
   poll(job: TranscriptionJob, opts?: { timeoutMs?: number }): Promise<TranscriptionPoll>;
   /**

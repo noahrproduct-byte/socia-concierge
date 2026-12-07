@@ -46,14 +46,14 @@ export function retryOnMaxTokens(client: Anthropic): void {
     const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
     if (clean?.stream) return raw(clean, options);
     // One reservation for the call, sized for the worst case including the cut-off retry below.
-    return guardClaudeCall(clean, { allowRetry: true }, () => retried(clean, options));
+    return guardClaudeCall(clean, { allowRetry: true, signal: options?.signal ?? null }, () => retried(clean, options));
   };
   // The same call with no second try, for a caller that has a hard time limit and a cost ceiling and would rather
   // have a cut-off answer than a second, larger, streamed call (createOnce, below).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (messages as any).createOnce = (params: any, options?: any) => {
     const clean = params ? { ...params, system: wellFormed(params.system), messages: wellFormed(params.messages) } : params;
-    return guardClaudeCall(clean, { allowRetry: false }, () => raw(clean, options));
+    return guardClaudeCall(clean, { allowRetry: false, signal: options?.signal ?? null }, () => raw(clean, options));
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retried = async (params: any, options?: any) => {

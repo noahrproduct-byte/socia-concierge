@@ -153,7 +153,9 @@ describe("the client's fetch (streams callers make themselves)", () => {
     expect(h.log[0]).toMatch(/^reserve:/);
     expect(h.log[1]).toBe("send");
     expect(h.log[2]).toBe(`settle:row-1:${claudeMicros("claude-opus-5-5", { input_tokens: 1200, cache_read_input_tokens: 0, output_tokens: 300 })}`);
-    expect(reservationFor({ id: "msg_s1" })).toBe("row-1");
+    const found = reservationFor({ id: "msg_s1" });
+    expect(found?.key).toMatch(/^reserve:op:/);
+    expect(await found?.ready).toBe("row-1");
   });
 
   it("marks uncertain when the reader stops early, releases a 429, and leaves other requests alone", async () => {
@@ -188,7 +190,7 @@ describe("sseUsage and usageUnits", () => {
     const r = sseUsage();
     const s = `data: ${JSON.stringify(START)}\n\ndata: ${JSON.stringify(DELTA)}\n\n`;
     r.push(s.slice(0, 17)); r.push(s.slice(17));
-    expect(r.result()).toEqual({ id: "msg_s1", model: "claude-opus-5-5", usage: { input_tokens: 1200, cache_read_input_tokens: 0, output_tokens: 300 }, stop: "end_turn" });
+    expect(r.result()).toEqual({ id: "msg_s1", model: "claude-opus-5-5", usage: { input_tokens: 1200, cache_read_input_tokens: 0, output_tokens: 300 }, stop: "end_turn", textChars: 0 });
     expect(usageUnits({ input_tokens: 1, output_tokens: 2, server_tool_use: { web_search_requests: 1 } }, "end_turn")).toMatchObject({ tokens_in: 1, tokens_out: 2, web_searches: 1, stop_reason: "end_turn" });
   });
 });

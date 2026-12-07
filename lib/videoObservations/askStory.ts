@@ -11,6 +11,7 @@
 //     the estimate and the time, and claimed the video;
 //   - it does not interpret the answer: ./story.ts decides what is kept.
 
+import { RESERVE_BUDGET_MS } from "@/lib/costLedger/guard";
 import { FAST_MODEL, createOnce, effortFor } from "@/lib/anthropic";
 // Read only when an answer comes back, never while this module loads (a test of the look may stand in for that module).
 import * as lookCall from "./askModel";
@@ -38,7 +39,9 @@ export const askStoryWithin = (timeoutMs: number): StoryAsk => async (prompt, op
     ...(Object.keys(effort).length ? { output_config: effort } : {}),
     messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
   };
-  const res = await createOnce(body, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms) });
+  // `timeout` starts when the request is sent; the signal starts now, before the cost guard's reservation
+  // (lib/costLedger/guard.ts RESERVE_BUDGET_MS), so it is given that wait on top.
+  const res = await createOnce(body, { timeout: ms, maxRetries: 0, signal: AbortSignal.timeout(ms + RESERVE_BUDGET_MS) });
   const m = res as { model?: string; usage?: { input_tokens?: number; output_tokens?: number } | null; stop_reason?: string; content?: { type: string; text?: string }[] };
   return { answer: lookCall.answerFrom(m.stop_reason, m.content?.find((b) => b.type === "text")?.text), model: m.model ?? STORY_MODEL, usage: m.usage ?? null };
 };

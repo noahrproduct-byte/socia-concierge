@@ -43,7 +43,7 @@
 
 import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { cleanUnits, costRow, type CostCeilings, type CostEntry, type CostStatus, type CostUnits } from "./core";
+import { cleanUnits, costRow, type CostEntry, type CostStatus, type CostUnits } from "./core";
 
 type Err = { message?: string; code?: string } | null | undefined;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -55,8 +55,14 @@ export const MISSING_RETRY_MS = 10 * 60_000;
 /** How often the same kind of failure may be logged again. */
 export const LOG_EVERY_MS = 10 * 60_000;
 
-let missingUntil = 0;
+/**
+ * What this process learned is missing, per function AND per set of argument names (a signature), never for
+ * the whole ledger: an older cost-ledger.sql (the one on main) has socia_cost_record without p_reservation_key
+ * and no socia_cost_guard_reserve, and neither absence may stop the plain record from writing.
+ */
+const missingUntil = new Map<string, number>();
 const lastLogged = new Map<string, number>();
+const signature = (fn: string, args: Record<string, unknown>) => `${fn}(${Object.keys(args).sort().join(",")})`;
 
 /** Postgres and PostgREST codes for a missing table or function: cost-ledger.sql hasn't run. Codes only, never message text. */
 const MISSING_CODES = new Set(["42P01", "42883", "PGRST202", "PGRST205"]);
@@ -67,7 +73,7 @@ const OWNER_GONE = "23503";
 const JOB_REFS = new Set(["generation_job"]);
 
 /** For tests: forget what this process learned about the ledger. */
-export const resetLedgerState = () => { missingUntil = 0; lastLogged.clear(); };
+export const resetLedgerState = () => { missingUntil.clear(); lastLogged.clear(); };
 
 type Failure = "not_installed" | "no_service" | "error";
 
@@ -78,11 +84,11 @@ function log(kind: string, now: number, ...args: unknown[]): void {
   console.error(...args);
 }
 
-function failed(e: Err | unknown, now: number, quiet = false): Failure {
+function failed(e: Err | unknown, now: number, quiet = false, sig = "cost_ledger"): Failure {
   const err = e as Err;
   if (ledgerMissing(err)) {
-    missingUntil = now + MISSING_RETRY_MS;
-    log("not_installed", now, "[cost-ledger] not recorded until supabase/cost-ledger.sql has run");
+    missingUntil.set(sig, now + MISSING_RETRY_MS);
+    log(`not_installed:${sig}`, now, `[cost-ledger] ${sig} is not installed (supabase/cost-ledger.sql); skipped for 10 minutes`);
     return "not_installed";
   }
   const code = err?.code ?? "unknown";
@@ -98,23 +104,30 @@ type Called<T> = { row: T | null } | { failure: Failure; code?: string };
 /** One rpc. `quietCode`: an error code the caller handles itself, so it isn't logged here. */
 /** The longest a guard reservation waits for the database before it is treated as a failure ("error"). */
 export const RESERVE_TIMEOUT_MS = 2000;
+/**
+ * The longest any other ledger write waits (records, settles, releases): none of them is awaited by a caller,
+ * but none may queue forever behind a lock either (cost-ledger.sql's totals rebuild, a stuck connection).
+ */
+export const WRITE_TIMEOUT_MS = 10_000;
 
-async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string, timeoutMs?: number): Promise<Called<T>> {
+/** Whether `fn` with these argument names is known to be missing right now. */
+export const knownMissing = (fn: string, args: Record<string, unknown>, now = Date.now()): boolean => (missingUntil.get(signature(fn, args)) ?? 0) > now;
+
+async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string, timeoutMs = WRITE_TIMEOUT_MS): Promise<Called<T>> {
   const now = Date.now();
-  if (now < missingUntil) return { failure: "not_installed" };
+  const sig = signature(fn, args);
+  if ((missingUntil.get(sig) ?? 0) > now) return { failure: "not_installed" };
   const client = svc ?? createServiceClient();
   if (!client) return { failure: "no_service" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const sent = client.rpc(fn, args) as Promise<{ data: unknown; error: Err }>;
-    const { data, error } = timeoutMs
-      ? await Promise.race([sent, new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`${fn} took longer than ${timeoutMs} ms`), { code: "timeout" })), timeoutMs); })])
-      : await sent;
-    if (error) return { failure: failed(error, now, Boolean(quietCode) && error.code === quietCode), code: error.code };
-    if (missingUntil) missingUntil = 0;
+    const { data, error } = await Promise.race([sent, new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`${fn} took longer than ${timeoutMs} ms`), { code: "timeout" })), timeoutMs); })]);
+    if (error) return { failure: failed(error, now, Boolean(quietCode) && error.code === quietCode, sig), code: error.code };
+    missingUntil.delete(sig);
     return { row: first<T>(data) };
   } catch (e) {
-    return { failure: failed(e, now) };
+    return { failure: failed(e, now, false, sig), code: (e as Err)?.code };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -130,6 +143,10 @@ export async function recordCost(e: CostEntry, svc: Svc | null = null, opts: { r
     // The guard's reservation for this same call (lib/costLedger/guard.ts): settled instead of a second row.
     const settles = opts.reservationKey ? { p_reservation_key: opts.reservationKey } : {};
     let r = await call<Out>("socia_cost_record", { ...row, ...settles, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
+    // An older cost-ledger.sql (main's) has no p_reservation_key: the same record without it, exactly as main writes it.
+    if (!("row" in r) && r.failure === "not_installed" && opts.reservationKey) {
+      r = await call<Out>("socia_cost_record", { ...row, p_micros: micros }, svc, row.p_user ? OWNER_GONE : undefined);
+    }
     // The owner was deleted meanwhile: keep the cost, with nothing that points at the deleted account.
     if (!("row" in r) && r.code === OWNER_GONE && row.p_user) {
       if (row.p_ref_kind && JOB_REFS.has(row.p_ref_kind)) return null;
@@ -157,41 +174,6 @@ export function recordCostLater(e: CostEntry, svc: Svc | null = null, opts: { re
     after(() => recordCost(e, svc, opts));
   } catch {
     void recordCost(e, svc, opts);
-  }
-}
-
-export type Reservation =
-  /** created = false: the key already had a row, and status is that row's (it may be settled or released, not live). */
-  | { allowed: true; id: string; created: boolean; status: CostStatus }
-  /** Not written, nothing was checked (see the reasons at the top of this file). */
-  | { allowed: true; id: null; created: false; unrecorded: Failure }
-  | { allowed: false; refused: "account_ceiling" | "system_ceiling"; periodMicros: number }
-  /** The key already belongs to another owner's row. */
-  | { allowed: false; refused: "key_conflict"; periodMicros: null };
-
-/**
- * Set `e.micros` aside before a provider call, unless it would take the
- * owner's (or everyone's) pending plus settled cost for the period past a
- * ceiling. A repeat with the same key returns the first reservation.
- */
-export async function reserveCost(e: CostEntry, ceilings: CostCeilings = {}, svc: Svc | null = null): Promise<Reservation> {
-  const unrecorded = (why: Failure) => ({ allowed: true, id: null, created: false, unrecorded: why }) as const;
-  try {
-    const { micros, ...row } = costRow(e);
-    const cap = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-    const r = await call<{ entry_id: string | null; entry_status: CostStatus | null; created: boolean; refused: string | null; period_micros: number | string | null }>("socia_cost_reserve", {
-      ...row, p_reserve_micros: micros ?? 0,
-      p_account_ceiling: cap(ceilings.accountMicros), p_system_ceiling: cap(ceilings.systemMicros), p_period: ceilings.period ?? "month",
-    }, svc);
-    if (!("row" in r)) return unrecorded(r.failure);
-    const x = r.row;
-    if (!x) return unrecorded("error");
-    if (x.refused === "account_ceiling" || x.refused === "system_ceiling") return { allowed: false, refused: x.refused, periodMicros: Number(x.period_micros ?? 0) };
-    if (x.refused === "key_conflict") return { allowed: false, refused: "key_conflict", periodMicros: null };
-    return x.entry_id && x.entry_status ? { allowed: true, id: x.entry_id, created: Boolean(x.created), status: x.entry_status } : unrecorded("error");
-  } catch (err) {
-    failed(err, Date.now());
-    return unrecorded("error");
   }
 }
 
@@ -227,9 +209,9 @@ export type PendingRow = {
 };
 
 /** Reservations still open (reserved or uncertain), oldest first, optionally older than `olderThan`. Empty when unreadable. */
-export async function pendingReservations(opts: { olderThan?: Date; limit?: number } = {}, svc: Svc | null = null): Promise<PendingRow[]> {
+export async function pendingReservations(opts: { olderThan?: Date; limit?: number; providers?: string[] } = {}, svc: Svc | null = null): Promise<PendingRow[]> {
   const now = Date.now();
-  if (now < missingUntil) return [];
+  if ((missingUntil.get("cost_ledger") ?? 0) > now) return [];
   const client = svc ?? createServiceClient();
   if (!client) return [];
   try {
@@ -237,6 +219,7 @@ export async function pendingReservations(opts: { olderThan?: Date; limit?: numb
       .select("id, created_at, user_id, provider, feature, status, reserved_micro_usd, ref_kind, ref_id, idempotency_key")
       .in("status", ["reserved", "uncertain"]);
     if (opts.olderThan) q = q.lt("created_at", opts.olderThan.toISOString());
+    if (opts.providers?.length) q = q.in("provider", opts.providers);
     const { data, error } = await q.order("created_at", { ascending: true }).limit(Math.min(500, Math.max(1, opts.limit ?? 100)));
     if (error) { failed(error, now); return []; }
     return ((data ?? []) as PendingRow[]).map((r) => ({ ...r, reserved_micro_usd: Number(r.reserved_micro_usd) }));
@@ -265,7 +248,7 @@ export type GuardReserved =
  */
 export async function guardReserve(
   e: CostEntry,
-  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null },
+  o: { limits: CostLimit[]; mode: "enforce" | "shadow"; ttlSeconds: number; flag?: string | null; reservationKey?: string | null; timeoutMs?: number },
   svc: Svc | null = null,
 ): Promise<GuardReserved> {
   try {
@@ -276,8 +259,8 @@ export async function guardReserve(
     type Out = { entry_id: string | null; entry_status: CostStatus | null; created: boolean; refused: string | null; would_refuse: string | null; period_micros: number | string | null; ceiling_micros: number | string | null };
     const r = await call<Out>("socia_cost_guard_reserve", {
       ...row, p_reserve_micros: micros ?? 0, p_limits: limits, p_mode: o.mode,
-      p_ttl_seconds: Math.max(1, Math.round(o.ttlSeconds)), p_flag: o.flag ?? null,
-    }, svc, undefined, RESERVE_TIMEOUT_MS);
+      p_ttl_seconds: Math.max(1, Math.round(o.ttlSeconds)), p_flag: o.flag ?? null, p_reservation_key: o.reservationKey ?? null,
+    }, svc, undefined, Math.max(1, Math.min(RESERVE_TIMEOUT_MS, o.timeoutMs ?? RESERVE_TIMEOUT_MS)));
     if (!("row" in r)) return { ok: null, failure: r.failure };
     const x = r.row;
     if (!x) return { ok: null, failure: "error" };
@@ -297,7 +280,7 @@ export async function guardReserve(
  */
 export async function attributeCost(
   id: string | null | undefined, ownerId: string | null | undefined, feature: string | null, units?: CostUnits,
-  workspaceId: string | null = null, svc: Svc | null = null,
+  workspaceId: string | null = null, svc: Svc | null = null, micros: number | null = null,
 ): Promise<boolean> {
   if (!id) return false;
   try {
@@ -305,6 +288,7 @@ export async function attributeCost(
     if (ownerId && !p_user) return false; // an owner that is not an account id names nothing; no owner (system work) names only the feature
     const r = await call<{ entry_id: string; changed: boolean }>("socia_cost_attribute", {
       p_id: id, p_user, p_workspace, p_feature: feature ? p_feature : null, p_units: units ? cleanUnits(units) : null,
+      ...(micros != null && Number.isFinite(micros) ? { p_micros: Math.max(0, Math.round(micros)) } : {}),
     }, svc, OWNER_GONE);
     return "row" in r && Boolean(r.row?.changed);
   } catch (err) {

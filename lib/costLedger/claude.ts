@@ -20,7 +20,7 @@
 // caching (2x input), plus max_tokens of output, plus every web search the tools allow. Server only.
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { claudeMicros, listPrice, CACHE_WRITE_1H_X } from "@/lib/aiSpend";
+import { claudeMicros, hasListPrice, listPrice, CACHE_WRITE_1H_X } from "@/lib/aiSpend";
 import { cacheWriteSplit, type CostUnits } from "./core";
 import { CostRefused, guardMode, isCostRefused, later, releaseTicket, reserveFor, settleTicket, uncertainTicket, classifyFailure, type Ticket } from "./guard";
 
@@ -72,37 +72,43 @@ export function claudeEstimate(body: Body, opts: { allowRetry: boolean }): { mic
 
 type Usage = Parameters<typeof claudeMicros>[1] & { server_tool_use?: { web_search_requests?: number | null } | null };
 
-/** The ledger units of a response's usage. Pure. */
-export function usageUnits(usage: Usage | null | undefined, stop?: string | null): CostUnits {
+/** The ledger units of a response's usage; a model without its own list price is priced at the fallback, an estimate. Pure. */
+export function usageUnits(usage: Usage | null | undefined, stop?: string | null, model?: string | null): CostUnits {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  const listed = model == null || hasListPrice(model);
   return {
     tokens_in: n(usage?.input_tokens), tokens_out: n(usage?.output_tokens),
     cache_read: n(usage?.cache_read_input_tokens), cache_write: n(usage?.cache_creation_input_tokens),
     ...cacheWriteSplit(usage ?? null), web_searches: n(usage?.server_tool_use?.web_search_requests),
-    ...(stop ? { stop_reason: stop } : {}), price_basis: "list_price",
+    ...(stop ? { stop_reason: stop } : {}),
+    ...(listed ? { price_basis: "list_price" } : { price_basis: "fallback_price", estimated: true }),
   };
 }
 
 // ---- Which reservation an answer belongs to ------------------------------------------------------
 
 const REMEMBER_MS = 15 * 60_000;
-const byMessage = new Map<string, { id: string; at: number }>();
+type Remembered = { key: string | null; ready: Promise<string | null>; at: number };
+const byMessage = new Map<string, Remembered>();
 
 function remember(messageId: unknown, t: Ticket | null): void {
-  if (typeof messageId !== "string" || !t?.id) return;
+  if (typeof messageId !== "string" || !t?.key || t.mode === "off") return;
   const now = Date.now();
   if (byMessage.size > 5000) for (const [k, v] of byMessage) if (now - v.at > REMEMBER_MS || byMessage.size > 4000) byMessage.delete(k);
-  byMessage.set(messageId, { id: t.id, at: now });
+  byMessage.set(messageId, { key: t.key, ready: t.ready, at: now });
 }
 
-/** The ledger row reserved for this answer, if the guard reserved one (read once: the entry is forgotten). */
-export function reservationFor(res: unknown): string | null {
+/**
+ * The guard's reservation for this answer (its key, and its row once known), read once; null when the guard
+ * was off for it. lib/aiUsage.ts names that row, or records under its key when the reservation didn't happen.
+ */
+export function reservationFor(res: unknown): { key: string | null; ready: Promise<string | null> } | null {
   const id = (res as { id?: unknown } | null)?.id;
   if (typeof id !== "string") return null;
   const hit = byMessage.get(id);
   if (!hit) return null;
   byMessage.delete(id);
-  return Date.now() - hit.at <= REMEMBER_MS ? hit.id : null;
+  return Date.now() - hit.at <= REMEMBER_MS ? { key: hit.key, ready: hit.ready } : null;
 }
 
 // ---- 1. The create wrapper ----------------------------------------------------------------------
@@ -110,11 +116,11 @@ export function reservationFor(res: unknown): string | null {
 const inCall = new AsyncLocalStorage<{ ticket: Ticket | null }>();
 
 /**
- * Run one call of the shared client under one reservation: reserved before `fn` sends anything, settled
- * with the answer's usage afterwards, released or marked uncertain when it fails. Throws CostRefused (enforce
- * only) before anything is sent.
+ * Run one call of the shared client under one reservation: reserved before `fn` sends anything (at most
+ * RESERVE_BUDGET_MS of waiting), then settled, released or marked uncertain after the response is returned,
+ * never in the caller's path. Throws CostRefused (enforce only) before anything is sent.
  */
-export async function guardClaudeCall<T>(params: Body, opts: { allowRetry: boolean; task?: string | null }, fn: () => Promise<T>): Promise<T> {
+export async function guardClaudeCall<T>(params: Body, opts: { allowRetry: boolean; task?: string | null; signal?: AbortSignal | null }, fn: () => Promise<T>): Promise<T> {
   if (guardMode() === "off") return fn();
   const est = claudeEstimate(params, opts);
   const ticket = await reserveFor({
@@ -122,39 +128,49 @@ export async function guardClaudeCall<T>(params: Body, opts: { allowRetry: boole
     units: { max_tokens: est.maxTokens, ...(opts.task ? { task: opts.task } : {}) },
   });
   return inCall.run({ ticket }, async () => {
+    // Aborted before anything was sent: nothing can have been billed.
+    if (opts.signal?.aborted) later(() => releaseTicket(ticket, { stop_reason: "aborted_before_send" }));
     let res: T;
     try {
       res = await fn();
     } catch (e) {
-      const rule = classifyFailure(e);
+      const rule = opts.signal?.aborted && isAbort(e) && !sentInCall.has(ticket) ? "release" : classifyFailure(e);
       later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
       throw e;
     }
     const r = res as { id?: unknown; model?: string; usage?: Usage; stop_reason?: string } | null;
     remember(r?.id, ticket);
-    later(() => settleTicket(ticket, r?.usage ? claudeMicros(r.model ?? params?.model, r.usage) : null, usageUnits(r?.usage, r?.stop_reason)));
+    const model = r?.model ?? params?.model ?? null;
+    later(() => settleTicket(ticket, r?.usage ? claudeMicros(model, r.usage) : null, usageUnits(r?.usage, r?.stop_reason, model)));
     return res;
   });
 }
+
+/** The calls whose request left SOCIA (the fetch below saw it go out), so an abort after it is uncertain, not released. */
+const sentInCall = new WeakSet<Ticket>();
+const isAbort = (e: unknown) => /abort/i.test(String((e as { name?: unknown } | null)?.name ?? "")) || /abort/i.test(String((e as Error | null)?.message ?? ""));
 
 // ---- 2. The fetch (streams the callers make themselves) ------------------------------------------
 
 const MESSAGES = /\/v1\/messages(\?|$)/;
 
-/** A minimal SSE reader: the message id, and the usage of message_start merged with every message_delta. */
-export function sseUsage(): { push: (text: string) => void; result: () => { id: string | null; model: string | null; usage: Usage | null; stop: string | null } } {
+/** A minimal SSE reader: the message id, the usage of message_start merged with every message_delta, and the text streamed. */
+export function sseUsage(): { push: (text: string) => void; result: () => { id: string | null; model: string | null; usage: Usage | null; stop: string | null; textChars: number } } {
   let buf = "";
   let id: string | null = null; let model: string | null = null; let stop: string | null = null;
   let usage: Record<string, unknown> | null = null;
+  let textChars = 0;
   const line = (l: string) => {
     if (!l.startsWith("data:")) return;
     try {
-      const ev = JSON.parse(l.slice(5).trim()) as { type?: string; message?: { id?: string; model?: string; usage?: Record<string, unknown> }; usage?: Record<string, unknown>; delta?: { stop_reason?: string } };
+      const ev = JSON.parse(l.slice(5).trim()) as { type?: string; message?: { id?: string; model?: string; usage?: Record<string, unknown> }; usage?: Record<string, unknown>; delta?: { stop_reason?: string; text?: string; partial_json?: string; thinking?: string } };
       if (ev.type === "message_start" && ev.message) {
         id = ev.message.id ?? null; model = ev.message.model ?? null; usage = { ...(ev.message.usage ?? {}) };
       } else if (ev.type === "message_delta") {
         usage = { ...(usage ?? {}), ...Object.fromEntries(Object.entries(ev.usage ?? {}).filter(([, v]) => v != null)) };
         if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+      } else if (ev.type === "content_block_delta" && ev.delta) {
+        textChars += (ev.delta.text ?? ev.delta.partial_json ?? ev.delta.thinking ?? "").length;
       }
     } catch { /* not JSON: not a usage event */ }
   };
@@ -164,8 +180,18 @@ export function sseUsage(): { push: (text: string) => void; result: () => { id: 
       let i: number;
       while ((i = buf.indexOf("\n")) >= 0) { line(buf.slice(0, i).replace(/\r$/, "")); buf = buf.slice(i + 1); }
     },
-    result: () => ({ id, model, usage: usage as Usage | null, stop }),
+    result: () => ({ id, model, usage: usage as Usage | null, stop, textChars }),
   };
+}
+
+/**
+ * What a stream that stopped early cost, from what it sent: its usage so far, with the output counted as at
+ * least the text streamed (one token per three characters, an estimate). Null when nothing at all arrived. Pure.
+ */
+export function partialUsage(r: ReturnType<ReturnType<typeof sseUsage>["result"]>): Usage | null {
+  if (!r.usage && !r.textChars) return null;
+  const out = Math.max(Number(r.usage?.output_tokens) || 0, Math.ceil(r.textChars / 3));
+  return { ...(r.usage ?? {}), output_tokens: out };
 }
 
 /** A response that says the guard refused the request: a 400, which the SDK does not retry. */
@@ -177,12 +203,18 @@ function refusedResponse(e: CostRefused): Response {
 
 /**
  * The client's fetch with the guard in front of every streamed request made outside a wrapper call. Never
- * changes a request or an answer; in shadow it never refuses.
+ * changes a request or an answer (the body is passed through byte for byte); in shadow it never refuses.
  */
 export function guardedFetch(inner: typeof fetch): typeof fetch {
   return async (input, init) => {
+    const call = inCall.getStore();
+    if (call) {
+      // Part of a wrapper call's reservation: note that the request went out, and pass it through.
+      if (call.ticket) sentInCall.add(call.ticket);
+      return inner(input, init);
+    }
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
-    if (inCall.getStore() || guardMode() === "off" || (init?.method ?? "GET").toUpperCase() !== "POST" || !MESSAGES.test(url) || typeof init?.body !== "string") {
+    if (guardMode() === "off" || (init?.method ?? "GET").toUpperCase() !== "POST" || !MESSAGES.test(url) || typeof init?.body !== "string") {
       return inner(input, init);
     }
     let body: Body = null;
@@ -195,11 +227,14 @@ export function guardedFetch(inner: typeof fetch): typeof fetch {
       if (isCostRefused(e)) return refusedResponse(e as CostRefused);
       throw e;
     }
+    const model = body?.model ?? null;
+    const abortedBefore = Boolean(init?.signal?.aborted);
     let res: Response;
     try {
       res = await inner(input, init);
     } catch (e) {
-      later(() => uncertainTicket(ticket));
+      // Aborted before it was sent: nothing billed. Any other failure, or an abort mid-flight: unknown.
+      later(() => (abortedBefore ? releaseTicket(ticket, { stop_reason: "aborted_before_send" }) : uncertainTicket(ticket)));
       throw e;
     }
     if (!res.ok) {
@@ -207,13 +242,13 @@ export function guardedFetch(inner: typeof fetch): typeof fetch {
       later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
       return res;
     }
-    if (!ticket?.id) return res;
-    const model = body?.model ?? null;
+    if (!ticket?.key) return res;
     if (!/text\/event-stream/.test(res.headers.get("content-type") ?? "") || !res.body) {
       // Not a stream after all: the JSON answer's usage.
       res.clone().json().then((j: { id?: string; model?: string; usage?: Usage; stop_reason?: string }) => {
         remember(j?.id, ticket);
-        later(() => settleTicket(ticket, j?.usage ? claudeMicros(j.model ?? model, j.usage) : null, usageUnits(j?.usage, j?.stop_reason)));
+        const m = j?.model ?? model;
+        later(() => settleTicket(ticket, j?.usage ? claudeMicros(m, j.usage) : null, usageUnits(j?.usage, j?.stop_reason, m)));
       }, () => later(() => uncertainTicket(ticket)));
       return res;
     }
@@ -221,10 +256,20 @@ export function guardedFetch(inner: typeof fetch): typeof fetch {
     const sse = sseUsage();
     const decoder = new TextDecoder();
     let seen = false;
-    const finish = (ok: boolean) => {
+    let finished = false;
+    const finish = (complete: boolean) => {
+      if (finished) return;
+      finished = true;
       const r = sse.result();
-      if (ok && r.usage) later(() => settleTicket(ticket, claudeMicros(r.model ?? model, r.usage), usageUnits(r.usage, r.stop)));
-      else later(() => uncertainTicket(ticket, { ...usageUnits(r.usage, r.stop) }));
+      const m = r.model ?? model;
+      if (complete && r.usage) {
+        later(() => settleTicket(ticket, claudeMicros(m, r.usage), usageUnits(r.usage, r.stop, m)));
+        return;
+      }
+      // Stopped early: settled at what was received (an estimate), or uncertain when nothing came back.
+      const part = partialUsage(r);
+      if (part) later(() => settleTicket(ticket, claudeMicros(m, part), { ...usageUnits(part, r.stop ?? "stopped_early", m), estimated: true, price_basis: "partial_stream" }));
+      else later(() => uncertainTicket(ticket));
     };
     const stream = new ReadableStream<Uint8Array>({
       async pull(ctl) {
@@ -240,7 +285,7 @@ export function guardedFetch(inner: typeof fetch): typeof fetch {
         }
       },
       cancel(reason) {
-        // The caller stopped reading (an abort): what was generated is billed, and how much is unknown.
+        // The caller stopped reading (an abort): the upstream is closed, and what was received is what is known.
         finish(false);
         return reader.cancel(reason);
       },

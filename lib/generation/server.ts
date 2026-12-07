@@ -14,7 +14,7 @@ import { copyUrlToBucket, extOf, mediaPath, removePaths, signedUrl } from "@/lib
 import { generationEntry } from "@/lib/costLedger/core";
 import { recordCostLater } from "@/lib/costLedger/store";
 import { STORYBOARD_IDEA_ID } from "@/lib/storyboardDraw";
-import { classifyFailure, isCostRefused, releaseTicket, reserveFor, reserveKey, uncertainTicket, type GuardSpec, type Ticket } from "@/lib/costLedger/guard";
+import { classifyFailure, isCostRefused, later, releaseTicket, reserveFor, reserveKey, uncertainTicket, type GuardSpec, type Ticket } from "@/lib/costLedger/guard";
 import { RETRY_POLICY } from "@/lib/costLedger/retries";
 
 /** The guard's key for a generation job (attempts are '#1', '#2' ... after it). */
@@ -187,7 +187,7 @@ export async function submitGenerationJob(svc: Supa, job: GenerationJobRow, webh
     if (isCostRefused(e)) {
       // Another submission of this job is open or done: leave the job for the poll. Past a ceiling: the job
       // stops and its credits go back (enforce mode only).
-      if (e.reason === "duplicate" || e.reason === "key_conflict") return job;
+      if (e.reason === "duplicate" || e.reason === "key_conflict" || e.reason === "retries_exhausted") return job;
       return fail(svc, job, "AI Studio can't start this generation right now. Your credits were returned.", true);
     }
     throw e;
@@ -199,7 +199,8 @@ export async function submitGenerationJob(svc: Supa, job: GenerationJobRow, webh
     }).catch(async (e) => {
       // Refused (busy, not configured, rejected) is not billed; anything else may have been.
       const err = e as GenerationError & { status?: number };
-      await (err.retryable || err.code === "not_configured" || classifyFailure(e) === "release" ? releaseTicket(ticket) : uncertainTicket(ticket));
+      const rule = err.retryable || err.code === "not_configured" || classifyFailure(e) === "release" ? "release" : "uncertain";
+      later(() => (rule === "release" ? releaseTicket(ticket) : uncertainTicket(ticket)));
       throw e;
     });
     const now = new Date().toISOString();

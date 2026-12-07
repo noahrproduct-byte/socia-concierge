@@ -157,7 +157,7 @@ async function syncAllBrandComments(svc: Supa, skip: Set<string>, plans: Map<str
       const ws = b.workspace_id ? (await workspacesByIds(svc, [b.workspace_id])).get(b.workspace_id) ?? null : null;
       if (ws?.suspended) continue;
       const profile = await getProfile(svc, b.user_id, ws && !ws.isDefault ? ws : null);
-      await withCostContext({ ownerId: b.user_id, workspaceId: b.workspace_id }, () => syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true }));
+      await withCostContext({ ownerId: b.user_id, workspaceId: b.workspace_id, essential: true }, () => syncCommentDrafts(svc, b.user_id, b.workspace_id, brandVoiceFrom(profile, ws?.name ?? null), { classify: true }));
       synced++;
     } catch (e) {
       console.error("[comment-sync]", (e as Error)?.message ?? e);

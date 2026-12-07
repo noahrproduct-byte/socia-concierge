@@ -12,10 +12,27 @@
 //   enforce   a reservation past a ceiling is refused: the call is not made and CostRefused is thrown.
 //             Turning this on is Noah's decision.
 //
+// What a guarded call waits for (shadow and enforce alike):
+//   before the provider call   at most RESERVE_BUDGET_MS (2 s) in all: the plan lookup and the reservation
+//                              share that one budget. In shadow the plan is never looked up in the caller's
+//                              path: a cached figure is used, or the account ceiling is skipped for that
+//                              reservation while the figure is fetched in the background. A call can also ask
+//                              not to wait at all (noWait, shadow only): the reservation then runs alongside.
+//   after the provider call    nothing. Settle, release, uncertain and attribute run after the response
+//                              (next/server after) or fire and forget, each with its own time limit, and the
+//                              sweep (lib/costLedger/sweep.ts) is the backstop for any that fail.
+//
+// Recording stays as it was. Every recorder (lib/aiUsage.ts, the Higgsfield and Vizard recorders, Microlink)
+// still writes its row when there is no reservation for its call (the guard off, the ledger's new functions
+// not installed, the reservation failed): exactly the row main writes. When there is one, the recorder names
+// it instead (attribute, or settle by its key), so one call is one row. A reservation that timed out in the
+// caller but committed later is found by its key and adds nothing (supabase/cost-ledger.sql socia_cost_record).
+//
 // Allowances (all tracked in the one ledger, all enforced inside the SQL reservation):
 //   user work        the account's month, at the plan's AI ceiling (lib/aiSpend.ts capUsdFor), except when
 //                    the customer paid credits for the action: credits are then the customer-facing limit
-//                    and only the system ceilings apply (Noah, 2026-12-06).
+//                    and only the system ceilings apply (Noah, 2026-12-06). A plan that can't be read never
+//                    counts as Free: the account ceiling is skipped for that reservation (enforce alarms).
 //   background work  its own room per account per month (a share of the plan's ceiling, with a floor), so a
 //                    job can't eat a customer's room; and the background source system-wide per day (the job
 //                    ceiling, JOB_AI_DAILY_CAP_USD). An automation the customer turned on (automatic comment
@@ -27,9 +44,8 @@
 // Fail closed (enforce only):
 //   ledger not installed   a no-op in every mode (the ledger was never in force).
 //   ledger erroring        (installed but the call failed, timed out, or no service key) background and free
-//                          work is refused; user work goes ahead with an admin alarm. A person is waiting, the
-//                          older checks (aiBudgetDenied, credits, rate limits) still stand in front of their
-//                          work, and refusing would turn a database hiccup into an outage of every feature.
+//                          work is refused; user work, an automation the customer turned on and work marked
+//                          essential (the comment inbox sync) go ahead with an admin alarm.
 //   no estimate            refused in enforce; in shadow a provider-wide upper bound is reserved and the row
 //                          says no_estimate. A reservation of 0 is never made for an unknown cost.
 //   a repeated key         the earlier outcome, never a fresh permission: refused in enforce ('duplicate');
@@ -43,9 +59,9 @@ import { currentJob, jobCapUsd } from "@/lib/jobBudget";
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
 import { createServiceClient } from "@/lib/supabase/service";
 import { capUsdFor } from "@/lib/aiSpend";
-import { sourceFor, type CostProvider, type CostSource, type CostUnits } from "./core";
+import type { CostProvider, CostSource, CostUnits } from "./core";
 import { attemptKey } from "./retries";
-import { guardReserve, markUncertain, recordCost, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
+import { guardReserve, markUncertain, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
 
 export type GuardMode = "off" | "shadow" | "enforce";
 
@@ -55,6 +71,9 @@ export function guardMode(raw: string | undefined = process.env.COST_GUARD_MODE)
   return v === "off" || v === "enforce" ? v : "shadow";
 }
 
+/** The most a guarded call waits before its provider call: the plan lookup and the reservation together. */
+export const RESERVE_BUDGET_MS = 2000;
+
 // ---- Who a call is for, when the code making it doesn't say ------------------------------------
 
 /** What the code around a call knows about it: the owner who pays, the feature, and how it is paid. */
@@ -62,10 +81,14 @@ export type CostContext = {
   ownerId?: string | null; workspaceId?: string | null; feature?: string | null; source?: CostSource;
   /** The customer paid credits for this action: credits are the limit, not the account's AI ceiling. */
   creditsPaid?: boolean;
-  /** An automation the customer turned on (automatic comment replies): never stopped by its account room. */
+  /** An automation the customer turned on (automatic comment replies): never stopped by its account room or a ledger outage. */
   automation?: boolean;
+  /** Work that must not stop for a ledger outage (the comment inbox sync); still held to its allowances. */
+  essential?: boolean;
   /** The length of the media a call inside will be billed by, when known (a transcription's audio). */
   mediaSeconds?: number | null;
+  /** What the calls inside are about (a clip job), so the sweep can correct an estimate from it. */
+  ref?: { kind: string; id: string } | null;
 };
 const contexts = new AsyncLocalStorage<CostContext>();
 
@@ -78,15 +101,18 @@ export const costContext = (): CostContext | null => contexts.getStore() ?? null
 // ---- Allowances ----------------------------------------------------------------------------------
 
 const USD = 1_000_000;
+/** A dollar figure from the environment: any number from 0 up ("0" is a ceiling of nothing, not the default). */
 const usdEnv = (raw: string | undefined, fallback: number) => {
+  if (raw == null || raw.trim() === "") return fallback;
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
 
 /**
  * The ceilings in millionths of a dollar. Every default is a placeholder for Noah to set (the report lists
  * them): system $250 a day and $4,000 a month; free work $25 a day across SOCIA and $2 per account a month;
- * background per account half the plan's ceiling, at least $2; background across SOCIA the job ceiling.
+ * background per account half the plan's ceiling, at least $2; background across SOCIA the job ceiling
+ * (COST_BACKGROUND_SYSTEM_DAY_USD overrides it, 0 included).
  */
 export type Budgets = {
   systemDayMicros: number; systemMonthMicros: number;
@@ -98,10 +124,10 @@ export function budgets(env: Record<string, string | undefined> = process.env): 
   return {
     systemDayMicros: Math.round(usdEnv(env.COST_SYSTEM_DAY_USD, 250) * USD),
     systemMonthMicros: Math.round(usdEnv(env.COST_SYSTEM_MONTH_USD, 4000) * USD),
-    backgroundSystemDayMicros: Math.round(jobCapUsd(env.JOB_AI_DAILY_CAP_USD) * USD),
+    backgroundSystemDayMicros: Math.round(usdEnv(env.COST_BACKGROUND_SYSTEM_DAY_USD, jobCapUsd(env.JOB_AI_DAILY_CAP_USD)) * USD),
     freeSystemDayMicros: Math.round(usdEnv(env.COST_FREE_SYSTEM_DAY_USD, 25) * USD),
     freeAccountMonthMicros: Math.round(usdEnv(env.COST_FREE_ACCOUNT_MONTH_USD, 2) * USD),
-    backgroundAccountShare: Number.isFinite(share) && share > 0 && share <= 1 ? share : 0.5,
+    backgroundAccountShare: env.COST_BACKGROUND_ACCOUNT_SHARE != null && env.COST_BACKGROUND_ACCOUNT_SHARE.trim() !== "" && Number.isFinite(share) && share >= 0 && share <= 1 ? share : 0.5,
     backgroundAccountFloorMicros: Math.round(usdEnv(env.COST_BACKGROUND_ACCOUNT_FLOOR_USD, 2) * USD),
   };
 }
@@ -163,139 +189,197 @@ export type GuardSpec = {
   ownerId?: string | null; workspaceId?: string | null;
   /** The most this can cost, in millionths of a dollar; null = no estimate (see the top of this file). */
   estimateMicros: number | null; estimateBasis?: string;
-  /** "<kind>:<id>", stored as "reserve:<kind>:<id>": the same key twice is the same operation. */
+  /** "<kind>:<id>", stored as "reserve:<kind>:<id>": the same key twice is the same operation. Unset: one of its own. */
   key?: string | null;
-  creditsPaid?: boolean; automation?: boolean; credits?: number | null;
+  creditsPaid?: boolean; automation?: boolean; essential?: boolean; credits?: number | null;
   ttlSeconds?: number; units?: CostUnits; ref?: { kind: string; id: string } | null;
   /** Numbered attempts allowed for this key (lib/costLedger/retries.ts RETRY_POLICY); unset = one, unnumbered. */
   attempts?: number;
+  /** Shadow only: don't wait for the reservation at all; it is made alongside the provider call. */
+  noWait?: boolean;
 };
 
-/** A reservation the call runs under. id null: nothing was reserved (off, not installed, or unreadable). */
-export type Ticket = { id: string | null; key: string | null; mode: GuardMode; wouldRefuse: string | null; provider: CostProvider };
+/**
+ * A reservation the call runs under. `key` is the operation's key (always set when the guard is on), so a
+ * recorder can settle the reservation, or write under that key when the reservation didn't happen. `id` is the
+ * row when it is known now; `ready` resolves to it (or null when nothing was reserved) in every case.
+ */
+export type Ticket = { id: string | null; key: string | null; mode: GuardMode; wouldRefuse: string | null; provider: CostProvider; ready: Promise<string | null> };
 
 type Deps = {
   reserve: typeof guardReserve;
   settle: (id: string, micros: number | null, units?: CostUnits) => Promise<Moved>;
   release: (id: string, units?: CostUnits) => Promise<Moved>;
   uncertain: (id: string, units?: CostUnits) => Promise<Moved>;
-  accountCapMicros: (ownerId: string) => Promise<number | null>;
+  /** The account's monthly ceiling: cached (synchronous, undefined when not cached) and fetched. */
+  cachedCap: (ownerId: string) => number | null | undefined;
+  fetchCap: (ownerId: string) => Promise<number | null>;
   alarm: typeof raiseAdminAlarm;
   mode: () => GuardMode;
   budgets: () => Budgets;
   sleep: (ms: number) => Promise<void>;
+  now: () => number;
 };
 
 const capCache = new Map<string, { at: number; micros: number | null }>();
+const capLoading = new Map<string, Promise<number | null>>();
 const CAP_TTL_MS = 60_000;
 
-/** The account's monthly AI ceiling in micros (lib/aiSpend.ts capUsdFor), cached a minute; null when unreadable. */
-async function defaultAccountCap(ownerId: string): Promise<number | null> {
+function cachedCap(ownerId: string): number | null | undefined {
   const hit = capCache.get(ownerId);
-  if (hit && Date.now() - hit.at < CAP_TTL_MS) return hit.micros;
-  let micros: number | null = null;
-  try {
-    const svc = createServiceClient();
-    if (svc) {
-      const { getEntitlements } = await import("@/lib/entitlements");
-      const ent = await getEntitlements(svc, ownerId);
-      micros = Math.round(capUsdFor(ent) * USD);
-    }
-  } catch {
-    micros = null;
-  }
-  if (capCache.size > 5000) capCache.clear();
-  capCache.set(ownerId, { at: Date.now(), micros });
-  return micros;
+  return hit && Date.now() - hit.at < CAP_TTL_MS ? hit.micros : undefined;
 }
+
+/** The account's monthly AI ceiling in micros (lib/aiSpend.ts capUsdFor), cached a minute; null when unreadable. */
+function fetchCap(ownerId: string): Promise<number | null> {
+  const loading = capLoading.get(ownerId);
+  if (loading) return loading;
+  const p = (async () => {
+    let micros: number | null = null;
+    try {
+      const svc = createServiceClient();
+      if (svc) {
+        const { getEntitlements } = await import("@/lib/entitlements");
+        const ent = await getEntitlements(svc, ownerId);
+        micros = Math.round(capUsdFor(ent) * USD);
+      }
+    } catch {
+      micros = null;
+    }
+    if (capCache.size > 5000) capCache.clear();
+    capCache.set(ownerId, { at: Date.now(), micros });
+    return micros;
+  })().finally(() => capLoading.delete(ownerId));
+  capLoading.set(ownerId, p);
+  return p;
+}
+
+/** For tests: forget the cached plans. */
+export const resetGuardState = () => { capCache.clear(); capLoading.clear(); claims.clear(); };
 
 export const defaultDeps: Deps = {
   reserve: (e, o) => guardReserve(e, o),
   settle: (id, micros, units) => settleCost(id, micros, units),
   release: (id, units) => releaseCost(id, units),
   uncertain: (id, units) => markUncertain(id, units),
-  accountCapMicros: defaultAccountCap,
+  cachedCap,
+  fetchCap,
   alarm: (a) => raiseAdminAlarm(a),
   mode: () => guardMode(),
   budgets: () => budgets(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
 };
 
 /** The stored reservation key for a spec's natural key. Pure. */
 export const reserveKey = (key: string | null | undefined): string | null => {
   const k = typeof key === "string" ? key.trim() : "";
   if (!k) return null;
-  return (k.startsWith("reserve:") ? k : `reserve:${k}`).slice(0, 200);
+  return (k.startsWith("reserve:") ? k : `reserve:${k}`).slice(0, 190);
 };
 
 function hourKey(now = new Date()): string {
   return now.toISOString().slice(0, 13);
 }
 
+/** `p`, or `fallback` once `ms` have passed. Never rejects. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p.catch(() => fallback),
+    new Promise<T>((r) => { timer = setTimeout(() => r(fallback), Math.max(0, ms)); }),
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 /**
  * Reserve for one operation. Returns the ticket the call runs under; throws CostRefused only in enforce mode.
+ * Waits at most RESERVE_BUDGET_MS, and not at all with noWait in shadow.
  */
 export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Promise<Ticket> {
   const mode = deps.mode();
-  const none = (wouldRefuse: string | null = null): Ticket => ({ id: null, key: null, mode, wouldRefuse, provider: spec.provider });
-  if (mode === "off") return none();
+  if (mode === "off") return { id: null, key: null, mode, wouldRefuse: null, provider: spec.provider, ready: Promise.resolve(null) };
+  const key = reserveKey(spec.key) ?? `reserve:op:${randomUUID()}`;
+  if (spec.noWait && mode === "shadow") {
+    const inner = reserveInner(spec, key, mode, deps);
+    return { id: null, key, mode, wouldRefuse: null, provider: spec.provider, ready: inner.then((t) => t.id, () => null) };
+  }
+  return reserveInner(spec, key, mode, deps);
+}
+
+async function reserveInner(spec: GuardSpec, key: string, mode: GuardMode, deps: Deps): Promise<Ticket> {
+  const started = deps.now();
+  const left = () => Math.max(50, RESERVE_BUDGET_MS - (deps.now() - started));
+  const none = (wouldRefuse: string | null = null): Ticket => ({ id: null, key, mode, wouldRefuse, provider: spec.provider, ready: Promise.resolve(null) });
   const ctx = costContext();
   const ownerId = spec.ownerId ?? ctx?.ownerId ?? null;
   const job = spec.job ?? currentJob();
   const source: CostSource = spec.source ?? ctx?.source ?? (job ? "background" : "user");
   const creditsPaid = spec.creditsPaid ?? ctx?.creditsPaid ?? false;
   const automation = spec.automation ?? ctx?.automation ?? false;
+  const failOpen = source === "user" || automation || (spec.essential ?? ctx?.essential ?? false);
   const enforce = mode === "enforce";
 
   let flag: string | null = null;
   let micros = spec.estimateMicros;
-  if (micros == null || !Number.isFinite(micros) || micros <= 0) {
-    if (micros === 0) {
-      // A call that is free by its plan (Microlink's free tier): nothing to set aside, but it is still recorded.
-    } else {
-      if (enforce) throw new CostRefused("no_estimate");
-      micros = FALLBACK_ESTIMATE_MICROS[spec.provider];
-      flag = "no_estimate";
-    }
+  if (micros == null || !Number.isFinite(micros) || micros < 0) {
+    if (enforce) throw new CostRefused("no_estimate");
+    micros = FALLBACK_ESTIMATE_MICROS[spec.provider];
+    flag = "no_estimate";
   }
 
-  const cap = ownerId ? await deps.accountCapMicros(ownerId).catch(() => null) : null;
+  // The account's ceiling: the cached figure, never a lookup in shadow (it is fetched for next time); in enforce
+  // a lookup within the budget. Unreadable: the account ceiling is skipped, never taken as Free's.
+  let cap: number | null = null;
+  const needsCap = Boolean(ownerId) && !(source === "user" && creditsPaid) && source !== "free";
+  if (ownerId && needsCap) {
+    const c = deps.cachedCap(ownerId);
+    if (c !== undefined) cap = c;
+    else if (enforce) cap = await within(deps.fetchCap(ownerId), Math.floor(left() / 2), null);
+    else void deps.fetchCap(ownerId).catch(() => null);
+    if (enforce && cap == null) {
+      void deps.alarm({
+        fingerprint: `cost-guard:plan:${hourKey()}`, platform: "spend",
+        title: "Spending guard couldn't read an account's plan",
+        body: "The guard couldn't read an account's plan in time, so that reservation was checked against the system ceilings only. Check the database if this repeats.",
+        detail: `${spec.provider} ${spec.feature}`,
+      });
+    }
+  }
   const limits = limitsFor({ source, ownerId, creditsPaid, automation }, cap, deps.budgets());
-  const key = reserveKey(spec.key);
   const entry = {
     ownerId, workspaceId: spec.workspaceId ?? ctx?.workspaceId ?? null,
     provider: spec.provider, feature: spec.feature || ctx?.feature || "unknown", model: spec.model ?? null,
-    source, job, micros: micros ?? 0,
+    source, job, micros,
     units: { ...(spec.units ?? {}), ...(spec.estimateBasis ? { estimate_basis: spec.estimateBasis } : {}) },
-    ref: spec.ref ?? null, key, credits: spec.credits ?? null,
+    ref: spec.ref ?? ctx?.ref ?? null, key, credits: spec.credits ?? null,
   };
-  const opts = { limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag };
+  const opts = () => ({ limits, mode: enforce ? ("enforce" as const) : ("shadow" as const), ttlSeconds: spec.ttlSeconds ?? TTL_SECONDS[spec.provider], flag, reservationKey: key, timeoutMs: left() });
   let r: GuardReserved;
-  const attempts = key && spec.attempts && spec.attempts > 0 ? Math.min(10, Math.floor(spec.attempts)) : 0;
+  const attempts = spec.attempts && spec.attempts > 0 ? Math.min(100, Math.floor(spec.attempts)) : 0;
   if (attempts) {
     // Numbered attempts (lib/costLedger/retries.ts): the next one only after the last was released.
     r = { ok: null, failure: "error" };
     let n = 1;
     for (; n <= attempts; n++) {
-      r = await safeReserve(deps, { ...entry, key: attemptKey(key!, n) }, opts);
+      r = await safeReserve(deps, { ...entry, key: attemptKey(key, n) }, opts());
       if (!(r.ok === true && !r.created && r.status === "released")) break;
     }
     if (n > attempts) {
       if (enforce) throw new CostRefused("retries_exhausted");
-      r = await safeReserve(deps, { ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts, flag: "retries_exhausted" });
+      r = await safeReserve(deps, { ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts(), flag: "retries_exhausted" });
     }
   } else {
-    r = await safeReserve(deps, entry, opts);
+    r = await safeReserve(deps, entry, opts());
   }
 
   if (r.ok === null) {
     if (r.failure === "not_installed") return none();
     if (!enforce) return none();
-    if (source !== "user") throw new CostRefused("ledger_unavailable");
+    if (!failOpen) throw new CostRefused("ledger_unavailable");
     void deps.alarm({
       fingerprint: `cost-guard:ledger:${hourKey()}`, platform: "spend",
       title: "Spending guard couldn't reach the cost ledger",
-      body: "The cost ledger didn't answer, so SOCIA let a customer's action through without a reservation. Automatic jobs and free features are paused until it answers again. Check the database and the spend page.",
+      body: "The cost ledger didn't answer, so SOCIA let a customer's action (or an automation they turned on) through without a reservation. Other automatic jobs and free features are paused until it answers again. Check the database and the spend page.",
       detail: `${spec.provider} ${entry.feature}: ${r.failure}`,
     });
     return none("ledger_unavailable");
@@ -306,8 +390,10 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
   if (repeat || conflict) {
     if (enforce) throw new CostRefused(conflict ? "key_conflict" : "duplicate", { status: r.ok === true ? r.status : undefined });
     // Shadow: the call goes ahead, under its own row that says it was a repeat.
-    r = await safeReserve(deps, { ...entry, key: key ? `${key}#dup:${randomUUID()}`.slice(0, 200) : null }, { ...opts, flag: conflict ? "key_conflict" : "duplicate" });
+    const dup = `${key}#dup:${randomUUID()}`.slice(0, 200);
+    r = await safeReserve(deps, { ...entry, key: dup }, { ...opts(), flag: conflict ? "key_conflict" : "duplicate", reservationKey: dup });
     if (r.ok !== true) return none(conflict ? "key_conflict" : "duplicate");
+    return { id: r.id, key: dup, mode, wouldRefuse: r.wouldRefuse, provider: spec.provider, ready: Promise.resolve(r.id) };
   }
 
   if (r.ok === false) {
@@ -321,7 +407,7 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
     }
     throw new CostRefused(r.refused, { periodMicros: r.periodMicros, ceilingMicros: r.ceilingMicros });
   }
-  return { id: r.id, key, mode, wouldRefuse: r.wouldRefuse, provider: spec.provider };
+  return { id: r.id, key, mode, wouldRefuse: r.wouldRefuse, provider: spec.provider, ready: Promise.resolve(r.id) };
 }
 
 /** deps.reserve, never throwing: a failure of its own is an unreadable ledger. */
@@ -344,23 +430,7 @@ async function moveWithRetry(fn: () => Promise<Moved>, deps: Deps): Promise<Move
   return null;
 }
 
-/** The real cost of a ticket's call; null micros = unknown (stored as unknown, counting what was reserved). */
-export function settleTicket(t: Ticket | null, micros: number | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> {
-  const id = t?.id;
-  return id ? moveWithRetry(() => deps.settle(id, micros, units), deps) : Promise.resolve(null);
-}
-/** The provider can't have billed: nothing was paid. */
-export function releaseTicket(t: Ticket | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> {
-  const id = t?.id;
-  return id ? moveWithRetry(() => deps.release(id, units), deps) : Promise.resolve(null);
-}
-/** Nobody knows whether the provider billed: the reservation keeps counting until reconciled. */
-export function uncertainTicket(t: Ticket | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> {
-  const id = t?.id;
-  return id ? moveWithRetry(() => deps.uncertain(id, units), deps) : Promise.resolve(null);
-}
-
-/** Run a ledger move after the response when inside a request, at once otherwise. Never throws. */
+/** Run `fn` after the response inside a request, at once (unawaited) otherwise. Never throws, never makes the caller wait. */
 export function later(fn: () => Promise<unknown>): void {
   const run = (): Promise<unknown> => {
     try { return fn().catch(() => undefined); } catch { return Promise.resolve(); }
@@ -370,6 +440,67 @@ export function later(fn: () => Promise<unknown>): void {
   } catch {
     void run();
   }
+}
+
+const move = (t: Ticket | null, deps: Deps, fn: (id: string) => Promise<Moved>): Promise<Moved> =>
+  !t || t.mode === "off" ? Promise.resolve(null) : t.ready.then((id) => (id ? moveWithRetry(() => fn(id), deps) : null), () => null);
+
+/** The real cost of a ticket's call; null micros = unknown. Scheduled with later() by callers; returns when done (tests). */
+export const settleTicket = (t: Ticket | null, micros: number | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> =>
+  move(t, deps, (id) => deps.settle(id, micros, units));
+/** The provider can't have billed: nothing was paid. */
+export const releaseTicket = (t: Ticket | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> =>
+  move(t, deps, (id) => deps.release(id, units));
+/** Nobody knows whether the provider billed: the reservation keeps counting until reconciled. */
+export const uncertainTicket = (t: Ticket | null, units?: CostUnits, deps: Deps = defaultDeps): Promise<Moved> =>
+  move(t, deps, (id) => deps.uncertain(id, units));
+
+// ---- Recorders and reservations ------------------------------------------------------------------
+// A guarded call's ticket is offered here for the recorder that runs after it in the same process (lib/aiUsage.ts
+// recordMusic, recordVoice, recordTranscription), matched by kind, owner and amount. A recorder that finds one
+// names that reservation instead of writing a second row; one that finds none writes its row as before, and
+// leaves a note so a reservation offered just after it (a recorder that runs before its call) releases itself.
+
+type Offer = { key: string | null; ready: Promise<string | null>; at: number };
+const claims = new Map<string, Offer[]>();
+const recorded = new Map<string, number[]>();
+const CLAIM_MS = 120_000;
+const claimKey = (kind: string, ownerId: string | null | undefined, amount: number) => `${kind}:${ownerId ?? "-"}:${Math.round(amount)}`;
+
+function prune(now: number): void {
+  if (claims.size + recorded.size < 2000) return;
+  for (const [k, v] of claims) { const keep = v.filter((o) => now - o.at < CLAIM_MS); if (keep.length) claims.set(k, keep); else claims.delete(k); }
+  for (const [k, v] of recorded) { const keep = v.filter((at) => now - at < CLAIM_MS); if (keep.length) recorded.set(k, keep); else recorded.delete(k); }
+}
+
+/**
+ * After a guarded call: hand its ticket to the recorder that runs next. True when the recorder already ran and
+ * wrote the row (it runs before its call in a few places): the caller then releases its reservation instead.
+ */
+export function offerClaim(kind: string, ownerId: string | null | undefined, amount: number, t: Ticket): boolean {
+  if (t.mode === "off") return false;
+  const now = Date.now();
+  prune(now);
+  const k = claimKey(kind, ownerId, amount);
+  const notes = (recorded.get(k) ?? []).filter((at) => now - at < CLAIM_MS);
+  if (notes.length) {
+    notes.shift();
+    if (notes.length) recorded.set(k, notes); else recorded.delete(k);
+    return true;
+  }
+  claims.set(k, [...(claims.get(k) ?? []), { key: t.key, ready: t.ready, at: now }]);
+  return false;
+}
+
+/** For a recorder: the guarded call's reservation, if one was offered; otherwise null (and a note is left). */
+export function takeClaim(kind: string, ownerId: string | null | undefined, amount: number): Offer | null {
+  const now = Date.now();
+  const k = claimKey(kind, ownerId, amount);
+  const list = (claims.get(k) ?? []).filter((o) => now - o.at < CLAIM_MS);
+  const o = list.shift() ?? null;
+  if (list.length) claims.set(k, list); else claims.delete(k);
+  if (!o && guardMode() !== "off") recorded.set(k, [...(recorded.get(k) ?? []), now]);
+  return o;
 }
 
 export type FailureRule = "release" | "uncertain";
@@ -404,14 +535,15 @@ export function elevenLabsFailure(e: unknown): FailureRule {
 /**
  * Reserve, run, then settle with what `settle` makes of the result, or release / mark uncertain on a failure
  * (by `onError`, default classifyFailure). The provider is called only after the reservation; in enforce mode a
- * refused reservation throws CostRefused and the provider is never called. The settle is awaited (and retried);
- * a settle that fails for good leaves the reservation for the sweep.
+ * refused reservation throws CostRefused and the provider is never called. Nothing after the provider call is
+ * awaited: the settle runs later (lib/costLedger/guard.ts later). `claim`: the recorder that runs after this call
+ * (kind and amount as the recorder sees them), so the call is one ledger row.
  */
 export async function withCost<T>(
   spec: GuardSpec,
   run: (t: Ticket) => Promise<T>,
   settle: (value: T) => { micros: number | null; units?: CostUnits } | null,
-  opts: { onError?: (e: unknown) => FailureRule; deps?: Deps } = {},
+  opts: { onError?: (e: unknown) => FailureRule; deps?: Deps; claim?: { kind: string; amount: number } } = {},
 ): Promise<T> {
   const deps = opts.deps ?? defaultDeps;
   const t = await reserveFor(spec, deps);
@@ -420,25 +552,17 @@ export async function withCost<T>(
     value = await run(t);
   } catch (e) {
     const rule = (opts.onError ?? classifyFailure)(e);
-    if (rule === "release") await releaseTicket(t, undefined, deps);
-    else await uncertainTicket(t, undefined, deps);
+    later(() => (rule === "release" ? releaseTicket(t, undefined, deps) : uncertainTicket(t, undefined, deps)));
     throw e;
   }
   let s: { micros: number | null; units?: CostUnits } | null = null;
   try { s = settle(value); } catch { s = { micros: null }; }
+  const done = s;
+  // The recorder already wrote this call's row: the reservation steps aside.
+  const recordedFirst = Boolean(opts.claim && done != null && offerClaim(opts.claim.kind, spec.ownerId ?? costContext()?.ownerId ?? null, opts.claim.amount, t));
   // A result that says nothing was done (null) releases; otherwise its cost is settled.
-  if (s == null) await releaseTicket(t, undefined, deps);
-  else if (t.id) await settleTicket(t, s.micros, s.units, deps);
-  else if (t.mode !== "off") {
-    // Nothing was reserved (the ledger unreadable or not installed): the cost is still recorded, as the
-    // recorders did before the guard (a no-op when the ledger isn't installed).
-    const ctx = costContext();
-    later(() => recordCost({
-      ownerId: spec.ownerId ?? ctx?.ownerId ?? null, workspaceId: spec.workspaceId ?? ctx?.workspaceId ?? null,
-      provider: spec.provider, feature: spec.feature || ctx?.feature || "unknown", model: spec.model ?? null,
-      source: spec.source ?? ctx?.source ?? sourceFor(spec.job ?? currentJob()), job: spec.job ?? currentJob(),
-      micros: s.micros, units: { ...(spec.units ?? {}), ...(s.units ?? {}) }, ref: spec.ref ?? null, credits: spec.credits ?? null,
-    }));
-  }
+  if (done == null) later(() => releaseTicket(t, undefined, deps));
+  else if (recordedFirst) later(() => releaseTicket(t, { price_basis: "recorded_separately" }, deps));
+  else later(() => settleTicket(t, done.micros, done.units, deps));
   return value;
 }

@@ -5,9 +5,8 @@
 // while its submit was in flight and a job submitted twice; none of them
 // reaches ai_spend. The provider APIs themselves are test doubles.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { installLedger } from "./costLedgerInstall";
 import { freshDatabase, type Db } from "./harness";
 import { pgClient } from "./pgClient";
 
@@ -46,7 +45,6 @@ import { submitClipJob, type ClipJobRow } from "@/lib/clipper/server";
 import { clipCostScope, recordAccepted } from "@/lib/clipper/cost";
 import { resetLedgerState } from "@/lib/costLedger/store";
 
-const SQL = readFileSync(join(__dirname, "..", "cost-ledger.sql"), "utf8");
 const OWNER = "00000000-0000-0000-0000-00000000d0a1";
 const svcRole = { role: "service_role" } as const;
 let db: Db;
@@ -90,7 +88,7 @@ async function clipJob(id: string, url = "https://youtu.be/abcdefg"): Promise<Cl
 beforeAll(async () => {
   ({ db } = await freshDatabase());
   await db.exec(`insert into auth.users (id, email) values ('${OWNER}', 'owner@example.com')`);
-  await db.exec(SQL);
+  await installLedger(db);
   h.db = db;
   resetLedgerState();
 }, 180_000);

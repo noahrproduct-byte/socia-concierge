@@ -51,13 +51,13 @@ export const RETRY_POLICY: Record<RetryKind, RetryRule> = {
     duplicates: "ElevenLabs takes no idempotency key; each line is its own reservation.",
   },
   higgsfield_submit: {
-    attempts: 3,
-    retry: "A job left queued after a busy answer (retryable) is submitted again by the poller: up to 3 attempts, each reserved; a busy answer is released.",
+    attempts: 60,
+    retry: "A job left queued after a busy answer (retryable) is submitted again by the poller every minute, as before the guard: each attempt reserved, a busy answer released. Past 60 attempts the job simply stays queued (it is never failed for it) until the job's own age limit ends it.",
     duplicates: "Higgsfield gets Idempotency-Key = the job id (lib/generation/higgsfield.ts). SOCIA: reservation key generation_job:<job id>, so the create route and the poller can't both reserve one attempt.",
   },
   vizard_submit: {
-    attempts: 3,
-    retry: "A job left queued after a busy answer is submitted again by the poller: up to 3 attempts.",
+    attempts: 60,
+    retry: "A job left queued after a busy answer is submitted again by the poller, as before the guard: each attempt reserved, a busy answer released. Past 60 the job stays queued.",
     duplicates: "Vizard documents no idempotency key. SOCIA: reservation key vizard:clip_job:<job id>, so the create route and the poller can't both submit one attempt.",
   },
   microlink: {

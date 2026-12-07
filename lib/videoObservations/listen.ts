@@ -70,7 +70,7 @@ import { estimateTranscript } from "./cost";
 import { OBSERVATION_LIMITS, fileKey, notNow, ownerOfKey, type NotNow } from "./keys";
 import { claimObservation, claimToCollect, failObservation, finishObservation, noteClosed, noteTry, readObservation, type Claim, type ObservationRow } from "./store";
 import { TRANSCRIPT_VERSION, readTranscript, transcriptFrom, type Transcript } from "./transcript";
-import { withCostContext } from "@/lib/costLedger/guard";
+import { RESERVE_BUDGET_MS, withCostContext } from "@/lib/costLedger/guard";
 
 type Svc = NonNullable<ReturnType<typeof createServiceClient>>;
 
@@ -450,7 +450,8 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     try {
       const ms = limit(deps, "submitMs");
       // The cost guard reserves the sound's own length for this owner (lib/transcribe/cost.ts); the recogniser gets only the address.
-      job = await within(withCostContext({ ownerId: owner, mediaSeconds: sound.seconds }, () => provider.submit(url, { timeoutMs: ms })), ms);
+      // The guard may wait up to RESERVE_BUDGET_MS before the submission is sent; the submission keeps its own ms.
+      job = await within(withCostContext({ ownerId: owner, mediaSeconds: sound.seconds }, () => provider.submit(url, { timeoutMs: ms })), ms + RESERVE_BUDGET_MS);
       if (!job || typeof job.id !== "string" || !job.id) throw new Error("no job");
     } catch {
       // Sent, and whether it was received is not known: the estimate is on the day's total already.
