@@ -1051,6 +1051,21 @@ Not done here: a kind's patterns are not preferences and are tied to no format o
 fixed formats and a brand's own kinds are still two different lists). (When this part was built no screen showed
 them; the My editing style screen now lists them under "By kind of video", where they cannot be answered.)
 
+### A preference for one kind of video (the scope; built, used by nothing yet)
+
+The first step towards answering a kind's patterns: the editing knowledge system can hold and read a preference
+for one of the brand's own kinds of video. Such a preference is an ordinary `editing_preferences` row whose
+`formats` hold exactly one entry `kind:<key>`, the key being the kind's name as `kindKey` writes it
+(`lib/editingKnowledge/kindScope.ts`, where `kindName` and `kindKey` now live; `kindPatterns.ts` re-exports them).
+A cut reads it only when its request names that exact key, and otherwise is exactly what it would be without it
+(inventory D66 in `README.md`, where the rule is written once). The kind's name is never given to the editing model.
+
+What is not there yet: nothing in the product writes a kind entry (no route takes `formats`), and no cut names a
+kind (`CUTS_NAME_KINDS.brief` is false; `CutKnowledgeArgs.kind` is passed by no caller). The database refuses
+every kind entry until the owner runs `supabase/editing-dna-kinds.sql`, after `editing-knowledge.sql`; it
+replaces one check, touches no row, and has not been run on any database a customer uses. Answering a kind's
+findings on My Editing Style, and a cut that says its kind, follow in the next steps.
+
 ## Speech and music across a brand's videos (built, called by nothing)
 
 `lib/editingDna/audioPatterns.ts` counts, across a brand's own videos, how many the detectors judged likely to have
