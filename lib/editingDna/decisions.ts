@@ -32,7 +32,7 @@ import type { Preference } from "@/lib/editingKnowledge/types";
 import { ALREADY_YOURS, DECISION_SOURCE, answerFor, answersAt, collidesWith } from "./answers";
 import { RANGE_NOTES, changeableRange, rangeIn, rangeValue } from "./ownRange";
 import { patternsOf } from "./patterns";
-import { isSeenPath } from "./seenFindings";
+import { isSeenPath, seenChoice } from "./seenFindings";
 import { brandSeenFindings } from "./seenFindingsLoad";
 import type { createServiceClient } from "@/lib/supabase/service";
 import { leaves } from "@/lib/editingKnowledge/conflicts";
@@ -55,6 +55,10 @@ export const DECISION_NOTES = {
   seenNothingKept: "Nothing of this can be kept as a usual look right now, so there is nothing to confirm or reject.",
   /** What was seen in the brand's videos is kept where no browser session can read it; without the server's own reader there is nothing to answer from. */
   seenNotRead: "SOCIA couldn't read what was seen in this brand's videos just now, so nothing was changed.",
+  /** Parts are chosen only of a finding from what a look saw; a measured finding is one value. */
+  partsOnlySeen: "Only what was seen in this brand's videos can be answered part by part.",
+  /** "Not my style" is said of the whole finding, never of some of its parts. */
+  noIsWhole: "Saying it is not your style is about the whole finding, not some of its parts.",
   nothingToChange: "Say what to change: the name, the value, or both.",
   /** The customer already holds a preference of their own that the new one would contradict or repeat. Their own words are named back to them. */
   alreadyYours: (name: string) => `${ALREADY_YOURS} ("${name}"). Change or remove that one first.`,
@@ -160,7 +164,7 @@ const categoryOf = (value: StyleSpec): StyleCategory | null => (Object.keys(valu
  * A place that holds what was seen (lib/editingKnowledge/style.ts SEEN_LEAVES) is answered from the looks on record,
  * read with the server's own reader (`svc`); every other path from what the files measure.
  */
-async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null): Promise<StoreResult<Finding>> {
+async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null, parts?: readonly string[]): Promise<StoreResult<Finding>> {
   if (isSeenPath(path)) {
     if (!svc) return { ok: false, code: "db", error: DECISION_NOTES.seenNotRead };
     const seen = await brandSeenFindings(ctx, svc);
@@ -168,8 +172,14 @@ async function findingAt(ctx: BrandCtx, path: string, svc?: Svc | null): Promise
     const f = seen.data.findings.find((x) => x.path === path);
     if (!f) return fail("not_found", DECISION_NOTES.noPattern);
     if (!f.usual || !f.value) return fail("invalid", DECISION_NOTES.seenNothingKept);
-    return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen" } };
+    if (!parts) return { ok: true, data: { path, what: f.what, says: f.says, value: f.value, count: f.count, basis: "seen" } };
+    // Some of the parts: chosen from the finding as it stands now, by the request's property keys only. The value,
+    // the count and the line are worked out here, never taken from the request.
+    const chosen = seenChoice(f, parts);
+    if (!chosen.ok) return fail("invalid", chosen.error);
+    return { ok: true, data: { path, what: f.what, says: chosen.says, value: chosen.value, count: chosen.count, basis: "seen" } };
   }
+  if (parts) return fail("invalid", DECISION_NOTES.partsOnlySeen);
   const rows = await listVideos(ctx);
   if (!rows.ok) return rows;
   const pattern = patternsOf(rows.data).patterns.find((p) => p.path === path);
@@ -194,9 +204,11 @@ function answerOf(pattern: Finding, answer: "confirm" | "reject", now: Date) {
   };
 }
 
-async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null): Promise<StoreResult<Preference>> {
+async function decidePatternHeld(ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null, opts: DecideOpts = {}): Promise<StoreResult<Preference>> {
   if (!ctx.viewerId) return fail("invalid", DECISION_NOTES.noPerson);
-  const found = await findingAt(ctx, path, svc);
+  // A "no" is always to the whole finding.
+  if (opts.parts && answer !== "confirm") return fail("invalid", DECISION_NOTES.noIsWhole);
+  const found = await findingAt(ctx, path, svc, opts.parts);
   if (!found.ok) return found;
   const pattern = found.data;
   const category = path.split(".")[0] as StyleCategory;
@@ -646,9 +658,14 @@ async function oneAtATime<T>(ctx: BrandCtx, decide: () => Promise<StoreResult<T>
   }
 }
 
+/**
+ * What else an answer can say. `parts`: for a finding from what a look saw, and "confirm" only, which of its kept
+ * parts are the customer's style, by their property keys (./seenFindings.ts seenChoice). Absent: all of them.
+ */
+export type DecideOpts = { parts?: readonly string[] };
 /** The customer confirms or rejects what SOCIA found for one style path (decidePatternHeld). */
 /** `svc`: the server's own reader, needed only to answer what was seen in the brand's videos (./seenFindingsLoad.ts). */
-export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now, svc));
+export const decidePattern = (ctx: BrandCtx, path: string, answer: "confirm" | "reject", now = new Date(), svc?: Svc | null, opts: DecideOpts = {}): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => decidePatternHeld(ctx, path, answer, now, svc, opts));
 /** The customer adds a preference of their own for the whole brand (addPreferenceHeld). */
 export const addPreference = (ctx: BrandCtx, input: { category: StyleCategory; name: string; value: StyleSpec }, now = new Date()): Promise<StoreResult<Preference>> => oneAtATime(ctx, () => addPreferenceHeld(ctx, input, now));
 /** The customer changes a preference's name or value (changePreferenceHeld). */

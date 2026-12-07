@@ -31,7 +31,7 @@ import { patternsByKind } from "./kindPatterns";
 import { MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
 import { PATTERN_NOTES, type ObservedPattern } from "./patterns";
-import type { SeenFinding, SeenFindings } from "./seenFindings";
+import { seenAnswerParts, seenStillGives, type SeenFinding, type SeenFindings } from "./seenFindings";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
 import type { KeptChoice, SetAsideMark } from "./store";
@@ -155,7 +155,11 @@ export type PatternView = ObservedPattern & {
  * parts with their own counts, the customer's answer to it, and what stands in the way of one.
  */
 export type SeenView = SeenFinding & {
-  /** The customer's answer for the whole brand, and whether it is about the value the finding has now (./answers.ts). */
+  /**
+   * The customer's answer for the whole brand, and whether it is about the finding as it stands (./answers.ts): a
+   * "that is my style" to some of the parts matches while those parts, chosen again, give its value, and then
+   * carries them in `parts`; one to all of them, or a "no", carries none.
+   */
   answer: PatternAnswer | null;
   /**
    * A preference of the customer's own at the same place that is not an answer to this finding, where a yes or a no
@@ -270,6 +274,20 @@ const asideOf = (p: CarrySource, others: readonly Preference[], savedCaptions: b
 /** A finding's value as the answer it would become: stated, confirmed, and newer than anything the brand holds (an earlier answer is replaced). */
 const asAnswer = (value: StyleSpec | null): CarrySource => ({ id: "", kind: "explicit", confidence: "confirmed", value, updatedAt: "9999-12-31T23:59:59.999Z" });
 
+/**
+ * The customer's answer to a seen finding. A "that is my style" can hold some of the kept parts (./seenFindings.ts
+ * seenChoice): it is about the finding as it stands while those parts, chosen again, give its very value, and then it
+ * carries which parts, where they are not all of them. A "no" is about the whole value only.
+ */
+function seenAnswer(f: SeenFinding, preferences: Preference[]): PatternAnswer | null {
+  const a = answerTo(f, preferences, (value) => seenStillGives(f, value));
+  if (!a || !a.matches || a.standing !== "stated") return a;
+  const held = new Set(seenAnswerParts(f, preferences.find((p) => p.id === a.preferenceId)?.value) ?? []);
+  const kept = f.parts.filter((p) => p.kept).map((p) => p.property);
+  const parts = kept.filter((p) => held.has(p));
+  return parts.length < kept.length ? { ...a, parts } : a;
+}
+
 /** A seen finding as a person is shown it. `preferences`: the brand's standing ones. */
 function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean, savedCaptions: boolean): SeenView {
   let own: SeenView["own"] = null;
@@ -281,7 +299,7 @@ function seenView(f: SeenFinding, preferences: Preference[], confirmed: boolean,
     const theirs = inWay.find((x) => !agreeing(x)) ?? inWay[0] ?? no;
     if (theirs) own = { name: theirs.name, blocksYes: inWay.length > 0, blocksNo: Boolean(no), standing: theirs.kind === "rejected" ? "rejected" : "stated", agrees: agreeing(theirs) };
   }
-  return { ...f, answer: answerTo(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value, asideOf(asAnswer(f.value), preferences.filter((x) => !answers(x, f.path)), savedCaptions)) };
+  return { ...f, answer: seenAnswer(f, preferences), own, beside: besideSeen(f.path, preferences).map((x) => x.name), level: findingLevel(f.path, confirmed, f.value, asideOf(asAnswer(f.value), preferences.filter((x) => !answers(x, f.path)), savedCaptions)) };
 }
 
 /**
