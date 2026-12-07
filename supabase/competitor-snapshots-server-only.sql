@@ -56,6 +56,8 @@ drop policy if exists "Users write their own ig competitor snapshots" on public.
 drop policy if exists "Users update their own ig competitor snapshots" on public.ig_competitor_snapshots;
 revoke all on public.ig_competitor_snapshots from anon, authenticated;
 grant all on public.ig_competitor_snapshots to service_role;
+-- The Trending pool reads every customer's recent rows newest first (lib/discoverTrending.ts).
+create index if not exists ig_competitor_snapshots_fetched_idx on public.ig_competitor_snapshots (fetched_at desc);
 
 -- ---------------------------------------------------------------------------
 -- 2. intelligence_jobs: written by SOCIA's server only.

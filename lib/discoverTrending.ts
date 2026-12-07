@@ -173,27 +173,33 @@ const FULL_COLS = "user_id, handle, display_name, profile_picture, followers, me
 /** The light index is read a page at a time, up to INDEX_MAX reads (user, account and time only). */
 const INDEX_PAGE = 1000;
 const INDEX_MAX = 20_000;
-/** Accounts asked for at once when the chosen reads are fetched in full. */
-const HANDLES_AT_ONCE = 100;
+/** Reads asked for in one query when the chosen reads are fetched in full (any mix of owners). */
+const KEYS_AT_ONCE = 100;
+/** How long one owner's own reads are kept, and for how many owners at most. */
+const OWN_TTL_MS = 5 * 60_000;
+const OWN_MAX = 500;
+/** An Instagram username as SOCIA saves it: safe to put in a filter as it is. */
+const HANDLE = /^[a-z0-9._]{1,30}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The trusted window as a query: a row stamped in the future would otherwise sort first. */
 const inWindow = <Q extends { gte: (c: string, v: string) => Q; lte: (c: string, v: string) => Q }>(q: Q, now: Date): Q =>
   q.gte("fetched_at", new Date(now.getTime() - READ_WITHIN_MS).toISOString()).lte("fetched_at", new Date(now.getTime() + FUTURE_SKEW_MS).toISOString());
 
-/** The full rows of chosen reads, fetched per owner. */
+/**
+ * The full rows of chosen reads: KEYS_AT_ONCE reads per query whatever their owners, so the 800 places take at most
+ * 8 queries. Each query is one filter of (owner and accounts) pairs.
+ */
 async function fullRows(svc: Svc, keys: SnapKey[]): Promise<SnapRow[]> {
-  const byOwner = new Map<string, string[]>();
-  for (const k of keys) if (k.user_id) byOwner.set(k.user_id, [...(byOwner.get(k.user_id) ?? []), k.handle]);
-  const asks: [string, string[]][] = [];
-  for (const [owner, handles] of byOwner) for (let i = 0; i < handles.length; i += HANDLES_AT_ONCE) asks.push([owner, handles.slice(i, i + HANDLES_AT_ONCE)]);
+  const ok = keys.filter((k) => k.user_id && UUID.test(k.user_id) && HANDLE.test(k.handle));
   const out: SnapRow[] = [];
-  for (let i = 0; i < asks.length; i += 8) {
-    const got = await Promise.all(asks.slice(i, i + 8).map(async ([owner, handles]) => {
-      const { data, error } = await svc.from("ig_competitor_snapshots").select(FULL_COLS).eq("user_id", owner).in("handle", handles);
-      if (error) throw error;
-      return (data ?? []) as SnapRow[];
-    }));
-    for (const g of got) out.push(...g);
+  for (let i = 0; i < ok.length; i += KEYS_AT_ONCE) {
+    const byOwner = new Map<string, string[]>();
+    for (const k of ok.slice(i, i + KEYS_AT_ONCE)) byOwner.set(k.user_id!, [...(byOwner.get(k.user_id!) ?? []), k.handle]);
+    const filter = [...byOwner].map(([owner, handles]) => `and(user_id.eq.${owner},handle.in.(${handles.map((h) => `"${h}"`).join(",")}))`).join(",");
+    const { data, error } = await svc.from("ig_competitor_snapshots").select(FULL_COLS).or(filter);
+    if (error) throw error;
+    out.push(...((data ?? []) as SnapRow[]));
   }
   return out;
 }
@@ -212,16 +218,25 @@ async function readSnapshotRows(svc: Svc, now: Date): Promise<SnapRow[]> {
     const page = (data ?? []) as SnapKey[];
     index.push(...page);
     if (page.length < INDEX_PAGE) break;
+    if (from + INDEX_PAGE >= INDEX_MAX) console.error(`[discover/trending] the pool's index stopped at ${INDEX_MAX} reads; older reads in the window were not considered`);
   }
   return trustedSnapshotRows(await fullRows(svc, fairShare(index, now)), now);
 }
 
-/** One owner's own recent reads, every one (an owner's own pool never loses them to the shared limit). */
+const ownCache = new Map<string, { at: number; rows: SnapRow[] }>();
+
+/** One owner's own recent reads, every one (an owner's own pool never loses them to the shared limit). Kept five minutes per owner. */
 async function ownRows(svc: Svc, ownerId: string, now: Date): Promise<SnapRow[]> {
+  const hit = ownCache.get(ownerId);
+  if (hit && now.getTime() - hit.at < OWN_TTL_MS) return hit.rows;
   const { data, error } = await inWindow(svc.from("ig_competitor_snapshots").select(FULL_COLS).eq("user_id", ownerId), now)
     .order("fetched_at", { ascending: false }).limit(PER_OWNER_MAX);
   if (error) throw error;
-  return trustedSnapshotRows((data ?? []) as SnapRow[], now);
+  const rows = trustedSnapshotRows((data ?? []) as SnapRow[], now);
+  ownCache.delete(ownerId);
+  ownCache.set(ownerId, { at: now.getTime(), rows });
+  if (ownCache.size > OWN_MAX) ownCache.delete(ownCache.keys().next().value!);
+  return rows;
 }
 
 /**

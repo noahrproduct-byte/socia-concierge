@@ -52,22 +52,27 @@ export function trackOwnsPath(row: { id: string; path: unknown }, uploaders: Rea
   return uploaders.has(uploader.toLowerCase()) && ownsTrackPath(uploader, row.path) && file === row.id && (TRACK_EXTS as readonly string[]).includes(ext.toLowerCase());
 }
 
-/** The people whose folder may hold the owner's tracks: the owner and the members of the owner's workspaces. Read with the service role; on any error, the owner alone. */
-export async function trackUploaders(client: Supa, ownerId: string): Promise<Set<string>> {
+/**
+ * The people whose folder may hold the owner's tracks: the owner and the members of the owner's workspaces. Read with
+ * the service role. `known` is false when the read failed: then only the owner's folder is known, and nothing may be
+ * judged a former member's from it.
+ */
+export async function trackUploaders(client: Supa, ownerId: string): Promise<{ uploaders: Set<string>; known: boolean }> {
   const out = new Set([ownerId.toLowerCase()]);
+  const unknown = (why: string) => { console.error("[tracks] team read failed; only the owner's folder is trusted this time:", why); return { uploaders: out, known: false }; };
   try {
     const db = createServiceClient() ?? client;
     const { data: ws, error } = await db.from("workspaces").select("id").eq("owner_id", ownerId);
-    if (error) return out;
+    if (error) return unknown(error.message);
     const ids = ((ws ?? []) as { id: string }[]).map((w) => w.id);
-    if (!ids.length) return out;
+    if (!ids.length) return { uploaders: out, known: true };
     const { data: members, error: mErr } = await db.from("workspace_members").select("user_id").in("workspace_id", ids);
-    if (mErr) return out;
+    if (mErr) return unknown(mErr.message);
     for (const m of (members ?? []) as { user_id: string }[]) if (m.user_id) out.add(String(m.user_id).toLowerCase());
-  } catch {
-    /* the owner alone */
+    return { uploaders: out, known: true };
+  } catch (e) {
+    return unknown((e as Error)?.message ?? String(e));
   }
-  return out;
 }
 
 /**
@@ -82,27 +87,34 @@ export function formerTeamTrack(row: { id: string; path: unknown }, uploaders: R
 }
 
 /**
- * Whether a cut's stored soundtrack file may be signed: a library track's own file under the owner's or a current
- * member's folder (trackOwnsPath, with the soundtrack's track id), or a project music file SOCIA made under
- * <owner>/<project>/music/. Anything else is treated as no soundtrack.
+ * Whether a cut's stored soundtrack file may be signed for this response: "yes" for a library track's own file under
+ * the owner's or a current member's folder (trackOwnsPath, with the soundtrack's track id) or a project music file SOCIA
+ * made under <owner>/<project>/music/; "no" otherwise; "unknown" when the team could not be read. Only "yes" is
+ * signed. The stored soundtrack is never changed by this: it only decides whether this response carries a link.
  */
-export async function soundtrackOwned(client: Supa, st: { trackId?: unknown; path?: unknown } | null | undefined, ownerId: string, projectId: string): Promise<boolean> {
-  if (!st || typeof st.path !== "string" || typeof st.trackId !== "string") return false;
+export async function soundtrackOwned(client: Supa, st: { trackId?: unknown; path?: unknown } | null | undefined, ownerId: string, projectId: string): Promise<"yes" | "no" | "unknown"> {
+  if (!st || typeof st.path !== "string" || typeof st.trackId !== "string") return "no";
   const parts = st.path.split("/");
-  if (parts.some((p) => p === "" || p === "." || p === "..") || st.path.includes("\\")) return false;
-  if (st.path.startsWith(`${ownerId}/${projectId}/music/`) && parts.length === 4) return true;
+  if (parts.some((p) => p === "" || p === "." || p === "..") || st.path.includes("\\")) return "no";
+  if (st.path.startsWith(`${ownerId}/${projectId}/music/`) && parts.length === 4) return "yes";
   const who = trackUploaderOf(st.path);
-  if (!who) return false;
-  const uploaders = who === ownerId.toLowerCase() ? new Set([who]) : await trackUploaders(client, ownerId);
-  return trackOwnsPath({ id: st.trackId, path: st.path }, uploaders);
+  if (!who) return "no";
+  if (who === ownerId.toLowerCase()) return trackOwnsPath({ id: st.trackId, path: st.path }, new Set([who])) ? "yes" : "no";
+  const team = await trackUploaders(client, ownerId);
+  if (trackOwnsPath({ id: st.trackId, path: st.path }, team.uploaders)) return "yes";
+  return team.known ? "no" : "unknown";
 }
 
-/** The records whose file is their own (trackOwnsPath), and the former team's (formerTeamTrack); the team is looked up only when a file isn't in the owner's folder. */
+/**
+ * The records whose file is their own (trackOwnsPath), and the former team's (formerTeamTrack); the team is looked up
+ * only when a file isn't in the owner's folder. When the team can't be read, tracks outside the owner's folder are in
+ * neither list this time: never judged a former member's on a failed read.
+ */
 async function sortTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<{ owned: TrackRow[]; former: TrackRow[] }> {
   if (!rows.length) return { owned: [], former: [] };
   const owner = ownerId.toLowerCase();
-  const uploaders = rows.some((r) => trackUploaderOf(r.path) !== owner) ? await trackUploaders(client, ownerId) : new Set([owner]);
-  return { owned: rows.filter((r) => trackOwnsPath(r, uploaders)), former: rows.filter((r) => formerTeamTrack(r, uploaders)) };
+  const team = rows.some((r) => trackUploaderOf(r.path) !== owner) ? await trackUploaders(client, ownerId) : { uploaders: new Set([owner]), known: true };
+  return { owned: rows.filter((r) => trackOwnsPath(r, team.uploaders)), former: team.known ? rows.filter((r) => formerTeamTrack(r, team.uploaders)) : [] };
 }
 async function ownedTracks(client: Supa, ownerId: string, rows: TrackRow[]): Promise<TrackRow[]> {
   return (await sortTracks(client, ownerId, rows)).owned;

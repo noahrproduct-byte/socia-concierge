@@ -325,7 +325,8 @@ export async function runSlice(svc: Supa, jobId: string, budgetMs = SLICE_MS): P
   const why = invalidState(state, canUseFeature(ent, "niche_intelligence") ? "full" : "lite");
   if (why) {
     console.error("[niche-scan] invalid job", JSON.stringify({ jobId, why }));
-    await finish(svc, jobId, state, "This research job isn't valid.");
+    // A full scan whose owner's plan no longer has full research (or a planted one) is told so in plain words.
+    await finish(svc, jobId, state, why === "size not on the plan" ? "Your plan no longer includes full niche research, so this research stopped." : "This research job isn't valid.");
     return state.phase;
   }
   try {
@@ -376,20 +377,26 @@ export async function closeStale(svc: Supa, now: Date): Promise<void> {
 }
 
 /** Brands whose playbook is older than a week: up to `limit`, oldest first. */
-export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<{ userId: string; workspaceId: string | null }[]> {
+export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<{ userId: string; workspaceId: string | null; key: string }[]> {
   const cut = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut).order("updated_at", { ascending: true }).limit(limit);
   if (error) return [];
   return ((data ?? []) as { niche: string }[]).map((r) => {
     const parts = r.niche.replace(/:playbook:v1$/, "").split(":");
-    return { userId: parts[0], workspaceId: parts[1] ?? null };
+    return { userId: parts[0], workspaceId: parts[1] ?? null, key: r.niche };
   }).filter((b) => /^[0-9a-f-]{36}$/i.test(b.userId));
 }
 
-/** Start the weekly refresh for a brand from the scheduled job. */
-export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: string | null }): Promise<string | null> {
+/**
+ * Start the weekly refresh for a brand from the scheduled job. A brand that can't be refreshed (paused, removed, or a
+ * workspace its key's user doesn't own) has its playbook's date moved to now, nothing else and no paid work, so it
+ * goes to the back of the due list instead of holding the front for ever.
+ */
+export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: string | null; key?: string }): Promise<string | null> {
   const ctx = await ctxFor(svc, b.userId, b.workspaceId);
-  return ctx ? startNicheScan(ctx, "cron", { force: true }) : null;
+  if (ctx) return startNicheScan(ctx, "cron", { force: true });
+  if (b.key) await svc.from("niche_trends").update({ updated_at: new Date().toISOString() }).eq("niche", b.key).then(() => null, () => null);
+  return null;
 }
 
 export type ScanView = { jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null };

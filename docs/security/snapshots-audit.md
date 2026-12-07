@@ -4,6 +4,26 @@ Until `supabase/competitor-snapshots-server-only.sql` ran, a signed-in browser s
 `ig_competitor_snapshots` and `intelligence_jobs`, and its own niche playbook keys in `niche_trends`. After the file
 runs, only SOCIA's server can. These queries find rows that SOCIA's server would not have written.
 
+## Deploy order
+
+1. Merge and deploy the code from the pull request. Wait until the deploy is live.
+2. Then run `supabase/competitor-snapshots-server-only.sql` in the SQL editor. Running it before the code is live
+   would empty every competitor view and stop analysis jobs being recorded until the code is live.
+3. Then run the three read-only queries below.
+4. Only if they return rows you want gone, run the optional cleanup block at the end of the SQL file.
+
+## What customers may notice
+
+- Music from a former team member: a sound uploaded by someone who is no longer on the team no longer plays in old
+  cuts (the cut keeps its music setting; it just plays without it). The owner sees that sound in the playlist with
+  "Uploaded by someone no longer on your team. You can remove it." and can remove it. Members don't see it.
+- Rarely, and only for a moment: if SOCIA can't read the team list, a current member's sound is missing from the
+  playlist and plays in no cut until the next load. Nothing is removed or changed.
+- A full niche scan that was running when the owner's plan lost full niche research stops with "Your plan no longer
+  includes full niche research, so this research stopped."
+
+Nothing else changes for customers.
+
 ## How to run them
 
 1. Open Supabase, then SQL Editor, then New query.

@@ -282,7 +282,9 @@ export default function MusicBox({ buildId, edl, canEdit, fixture, speechPct = 0
   };
 
   const del = async (t: Track) => {
-    if (!window.confirm(`Remove “${t.name}” from your playlist? A video using it keeps playing it until you pick another sound.`)) return;
+    // A former team member's sound already plays in no video (lib/music/tracks.ts soundtrackOwned), so it says so.
+    const ask = t.unavailable ? `Remove “${t.name}” from your playlist? Videos that use it already play without it.` : `Remove “${t.name}” from your playlist? A video using it keeps playing it until you pick another sound.`;
+    if (!window.confirm(ask)) return;
     setBusyId(t.id);
     const res = await fetch(`/api/studio/tracks/${t.id}`, { method: "DELETE" }).catch(() => null);
     setBusyId(null);

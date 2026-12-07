@@ -12,7 +12,7 @@ const T_PLANT = "33333333-3333-4333-8333-333333333333";
 const VICTIM_FILE = `${VICTIM}/proj-v/clip-v/source.mp4`;
 
 type Row = Record<string, unknown>;
-const state = { tracks: [] as Row[], members: [] as Row[], signed: [] as string[], listed: [] as string[], removed: [] as string[], dropped: [] as unknown[] };
+const state = { tracks: [] as Row[], members: [] as Row[], signed: [] as string[], listed: [] as string[], removed: [] as string[], dropped: [] as unknown[], teamFails: false };
 
 function db() {
   return {
@@ -28,7 +28,8 @@ function db() {
         const src = table === "studio_tracks" ? state.tracks : table === "workspaces" ? [{ id: "ws-1", owner_id: OWNER }] : table === "workspace_members" ? state.members : [];
         return src.filter((r) => filters.every(([c, v]) => (Array.isArray(v) ? v.includes(r[c]) : r[c] === v)));
       };
-      q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(res);
+      q.then = (res: (v: unknown) => unknown) =>
+        Promise.resolve(state.teamFails && table === "workspace_members" ? { data: null, error: { message: "timeout" } } : { data: rows(), error: null }).then(res);
       return q;
     },
     storage: {
@@ -55,7 +56,7 @@ beforeEach(() => {
     track(T_PLANT, VICTIM_FILE),
   ];
   state.members = [{ workspace_id: "ws-1", user_id: MEMBER }];
-  state.signed = []; state.listed = []; state.removed = []; state.dropped = [];
+  state.signed = []; state.listed = []; state.removed = []; state.dropped = []; state.teamFails = false;
 });
 
 const client = () => db() as never;
@@ -130,5 +131,21 @@ describe("a track a former team member left", () => {
     expect(t?.url).toBe(`https://signed/${OWNER}/library/music/${T_OWN}.m4a`);
     expect(await deleteTrack(client(), OWNER, null, T_OWN)).toBe(true);
     expect(state.removed).toEqual([`${OWNER}/library/music/${T_OWN}.m4a`]);
+  });
+});
+
+describe("when the team can't be read", () => {
+  it("a current member's track is left out this time (not shown as a former member's, not removable); the owner's own still lists", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.teamFails = true;
+    const list = await listTracks(client(), OWNER, null, { isOwner: true });
+    expect(list.map((t) => t.id)).toEqual([T_OWN]);
+    expect(list.some((t) => t.unavailable)).toBe(false);
+    expect(await deleteTrack(client(), OWNER, null, T_MEMBER, { isOwner: true })).toBe(false);
+    expect(state.dropped).toEqual([]);
+    expect(state.removed).toEqual([]);
+    state.teamFails = false;
+    expect((await listTracks(client(), OWNER, null, { isOwner: true })).find((t) => t.id === T_MEMBER)?.url).toBeTruthy();
+    log.mockRestore();
   });
 });

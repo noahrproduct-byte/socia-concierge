@@ -389,26 +389,22 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
       };
     });
   const voicePaths = (row.edl?.voiceover?.lines ?? []).map((l) => l.path).filter((p): p is string => Boolean(p) && ownsVoicePath(ownerId, row.project_id, buildId)(p!));
-  // A stored soundtrack whose file isn't this library's is no soundtrack: not signed, not shown (soundtrackOwned).
-  const own = row.edl?.soundtrack ? await soundtrackOwned(client, row.edl.soundtrack, ownerId, row.project_id) : true;
-  const shown = own || !row.edl ? row : { ...row, edl: withoutSoundtrack(row.edl) };
-  const [music, voice] = await Promise.all([madeTracks(client, shown, ownerId, row.project_id), voicePaths.length ? signUrls(client, voicePaths).catch(() => ({})) : Promise.resolve({})]);
-  const build = rowToBuild(shown, await clipRows(client, row.project_id, ownerId));
+  const [music, voice] = await Promise.all([madeTracks(client, row, ownerId, row.project_id), voicePaths.length ? signUrls(client, voicePaths).catch(() => ({})) : Promise.resolve({})]);
+  const build = rowToBuild(row, await clipRows(client, row.project_id, ownerId));
   // The last video made from this cut is a public file in scheduled-media (the draft post plays it): the editor offers it to download.
   if (row.render_path) build.renderUrl = client.storage.from("scheduled-media").getPublicUrl(row.render_path).data.publicUrl;
   return { build, sources, canEdit, manual: isOwnCutIdx(row.opportunity_idx), music, voice };
 }
 
-const withoutSoundtrack = <E extends { soundtrack?: unknown }>(edl: E): E => { const { soundtrack: _s, ...rest } = edl; void _s; return rest as E; };
-
 /**
- * The cut's soundtrack, playable: its signed link by track id (empty when the cut has no music, the file is gone, or
- * the stored path isn't this library's file: lib/music/tracks.ts soundtrackOwned).
+ * The cut's soundtrack, playable: its signed link by track id. Empty when the cut has no music, the file is gone, or
+ * the stored path can't be shown to be this library's file right now (lib/music/tracks.ts soundtrackOwned): the cut then
+ * plays without music this time, and its stored soundtrack is left as it is.
  */
 export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<Record<string, string>> {
   const st = row.edl?.soundtrack;
   if (!st?.path) return {};
-  if (!(await soundtrackOwned(client, st, ownerId, projectId).catch(() => false))) return {};
+  if ((await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const)) !== "yes") return {};
   try {
     const urls = await signUrls(client, [st.path]);
     return urls[st.path] ? { [st.trackId]: urls[st.path] } : {};
@@ -535,9 +531,7 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   // The track stays the cut's own (a save that only moved the levels keeps it); another must be in the playlist.
   const wanted = (edited.soundtrack as { trackId?: unknown } | undefined)?.trackId;
   const fromPlaylist = typeof wanted === "string" && wanted !== row.edl?.soundtrack?.trackId ? await loadTrack(client, ownerId, wsId, wanted).catch(() => null) : null;
-  // The stored soundtrack is kept through a save only when its file is this library's (soundtrackOwned).
-  const current = row.edl?.soundtrack && (await soundtrackOwned(client, row.edl.soundtrack, ownerId, row.project_id).catch(() => false)) ? row.edl.soundtrack : null;
-  const soundtrack = sanitizeSoundtrack(edited.soundtrack, current, () => (fromPlaylist?.ready ? { name: fromPlaylist.name, path: fromPlaylist.path } : null));
+  const soundtrack = sanitizeSoundtrack(edited.soundtrack, row.edl?.soundtrack, () => (fromPlaylist?.ready ? { name: fromPlaylist.name, path: fromPlaylist.path } : null));
   if (soundtrack) edl.soundtrack = soundtrack;
   // The voiceover's lines and audio are the server's (only voicing changes them); the person's switch and level come through.
   const stored = sanitizeVoiceover(row.edl?.voiceover, ownsVoicePath(ownerId, row.project_id, buildId));
