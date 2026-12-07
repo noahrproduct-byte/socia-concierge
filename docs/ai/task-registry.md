@@ -105,9 +105,10 @@ job and from a click.
 `lib/studioClips/keyWordIdentity.test.ts`, so its effort (the default, high) and its 6,000 stay in that file. Both
 override mechanisms move its model; its usage rows carry no `task`.
 
-**Not in the registry:** the Editing DNA look (`lib/videoObservations/askModel.ts`, Phase 3) picks its own model
+**Not in the registry:** the Editing DNA looks (`lib/videoObservations/askModel.ts` and `askStory.ts`, Phase 3). The first picks its own model
 with `ANTHROPIC_MODEL_DNA_LOOK` (Sonnet by default, low effort, up to 6,000, sent once). `SOCIA_MODEL_OVERRIDES`
-does not move it. It is not cached: the frames are sent before the prompt.
+does not move it. It is not cached: the frames are sent before the prompt. The second (`askStory.ts`) uses
+`ANTHROPIC_MODEL_DNA_STORY`, then `ANTHROPIC_MODEL_DNA_LOOK`, then Sonnet, at low effort.
 
 ## Follow-ups (not done in B1)
 
