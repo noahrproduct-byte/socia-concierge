@@ -148,6 +148,29 @@ export async function buildCaptionContext(ctx: Ctx, input: CaptionInput): Promis
       : Promise.resolve(null),
     wants("facebook") ? settle(getFbSnapshot(client, ownerId, wsId ?? undefined), null) : Promise.resolve(null),
   ]);
+  return captionContextFrom({ bits, accounts, known, plan, build, snap, tt, fb }, input, ctx.workspace?.name ?? null);
+}
+
+/** What buildCaptionContext read, before it is turned into the caption's facts and prompt. */
+export type CaptionSources = {
+  bits: Awaited<ReturnType<typeof workspaceBits>>;
+  accounts: Awaited<ReturnType<typeof loadPickerAccountsDetailed>>["accounts"];
+  known: Awaited<ReturnType<typeof readKnown>>;
+  plan: PlanItem | null;
+  build: StudioBuildFacts | null;
+  snap: Awaited<ReturnType<typeof getIgSnapshot>> | null;
+  tt: { username: string | null; videos: TtVideo[] | null } | null;
+  fb: Awaited<ReturnType<typeof getFbSnapshot>> | null;
+};
+
+/**
+ * The caption's facts, gaps and verified-facts prompt from what was read (buildCaptionContext's second half, moved
+ * without a change so the cost evaluation builds the same prompt from fixed sources). Pure.
+ */
+export function captionContextFrom(src: CaptionSources, input: CaptionInput, workspaceName: string | null): CaptionContext {
+  const { bits, accounts, known, plan, build, snap, tt, fb } = src;
+  const collaborators = uniq(input.collaborators).slice(0, 3);
+  const tagged = uniq(input.userTags).filter((u) => !collaborators.includes(u)).slice(0, 20);
   const { profile, workspaces, igByWs, current, others } = bits;
 
   const facts: Fact[] = [];
@@ -159,7 +182,7 @@ export async function buildCaptionContext(ctx: Ctx, input: CaptionInput): Promis
   // ---- Brand ------------------------------------------------------------------
   const bd = profile?.brand_detail ?? null;
   const brandName = current.brandName;
-  const wsName = ctx.workspace?.name ?? null;
+  const wsName = workspaceName;
   const brandLines = [
     brandName ? `Brand name: ${brandName}` : null,
     wsName && wsName !== brandName ? `Brand Workspace: ${wsName}` : null,

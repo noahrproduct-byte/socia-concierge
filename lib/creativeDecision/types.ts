@@ -63,6 +63,9 @@ export function jsonChars(v: unknown, limit: number): number {
 /** Plain JSON of at most `max` characters. */
 const json = (max = VALUE_MAX_CHARS): z.ZodType<unknown> => z.unknown().refine((v) => { const n = jsonChars(v, max); return n >= 0 && n <= max; }, `A value in a decision record is plain JSON of at most ${max} characters`);
 
+/** A string, cut to `max` characters (never refused for its length). */
+const cut = (max: number) => z.preprocess((v) => (typeof v === "string" ? v.slice(0, max) : v), z.string().max(max));
+
 /** A word from an open list: one this code does not know reads as "unknown". */
 const open = <T extends readonly [string, ...string[]]>(words: T) => z.enum(words).catch("unknown" as T[number]);
 
@@ -127,13 +130,15 @@ void _allLibraries;
 
 /** lib/editingKnowledge/types.ts Provenance, as stored: where a value came from and how far it can be trusted. */
 export const provenanceSchema = z.object({
-  library: z.enum(PROVENANCE_LIBRARIES),
-  entryId: z.string().max(200).optional(),
-  version: z.number().int().min(0).optional(),
+  // Tolerant: a provenance is copied from library rows, so a word this code does not know reads as "unknown", a version
+  // that is not a whole number is left out and a string over its length is cut. A record is never refused for one.
+  library: z.enum([...PROVENANCE_LIBRARIES, "unknown"] as const).catch("unknown"),
+  entryId: cut(200).optional().catch(undefined),
+  version: z.number().int().min(0).optional().catch(undefined),
   /** One of SOCIA's own fixed sources, or SOURCE_NOT_KEPT (./record.ts keptSource); never words of the person's. */
-  source: z.string().max(300),
-  evidence: evidenceKind,
-  confidence,
+  source: cut(300).catch("unknown"),
+  evidence: z.union([evidenceKind, z.literal("unknown")]).catch("unknown"),
+  confidence: confidence.catch("unknown"),
 });
 
 /** A source that spoke to a property, with its rank on the ladder and the value it said. */
@@ -180,7 +185,7 @@ export const propertyDecisionSchema = z.object({
   losers: z.array(ranked.extend({ lost: open(LOST_BECAUSE) })).max(LIMITS.losers),
   execution: open(EXECUTIONS),
   /** Where `applied`: the editor field set, what it held before and after, and whether that differed. */
-  applied: z.object({ field: z.string().max(120), from: json(), to: json(), changed: z.boolean(), capability: z.string().max(80).optional() }).optional(),
+  applied: z.object({ field: cut(120), from: json(), to: json(), changed: z.boolean(), capability: cut(80).optional().catch(undefined) }).optional(),
   notes: z.array(note).max(LIMITS.notes),
 });
 export type PropertyDecision = z.infer<typeof propertyDecisionSchema>;
@@ -223,7 +228,7 @@ const unsupportedAsk = z.object({
   /** The style path asked for; null where only the capability is known. */
   path: z.string().max(120).nullable(),
   /** The capability id the editor lacks (lib/editingKnowledge/capabilities.ts). */
-  capability: z.string().max(80).nullable(),
+  capability: cut(80).nullable().catch(null),
   reason: open(UNSUPPORTED_REASONS),
   /** Who asked for it, by rank; empty where the record cannot say. */
   by: z.array(ranked.omit({ value: true })).max(LIMITS.askers),

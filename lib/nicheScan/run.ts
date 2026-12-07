@@ -6,12 +6,14 @@
 
 import { scanPatterns } from "../editPatterns/fromScan";
 import { saveScanPatterns } from "../editPatterns/store";
+import { SCAN_REFERENCES, deadlineIn, removeStaleScanReferences, saveScanReferences } from "../editingKnowledge/references/save";
 import { createServiceClient } from "../supabase/service";
 import { brandWorkspace, nicheScopeId, type Ctx } from "../context";
 import { workspacesByIds, scopeToWorkspace } from "../workspaces";
 import { getEntitlements, canUseFeature } from "../entitlements";
 import { spendState } from "../aiSpend";
 import { scheduleBackground } from "../background";
+import { raiseAdminAlarm } from "../providerAlarm";
 import { appOrigin } from "../oauth/config";
 import { listTracked } from "../trackedCompetitors";
 import { isOwnAccount } from "../ownAccounts";
@@ -29,6 +31,8 @@ import {
 } from "./plan";
 import { buildPlaybook, patternCount, standsFor, playbookInsights, playbookKey, playbookPrompt, readPlaybook, type Playbook, type WatchedReel } from "./playbook";
 import { studyBatch, writeTemplates } from "./study";
+import { automaticAiOn, openGate, pauseFor, type Gate } from "../backgroundAi/load";
+import { competitorsChanged, pauseState, RECHECK_MS, type PauseState, type RunCounts } from "../backgroundAi/rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -273,8 +277,18 @@ async function step(ctx: Ctx, state: ScanState, now: Date): Promise<ScanState> {
       playbook.scanned.reels = state.counts.reelsRead;
       await ctx.client.from("niche_trends").upsert({ niche: playbookKey(nicheScopeId(ctx)), data: playbook, updated_at: playbook.builtAt }, { onConflict: "niche" });
       await storeInsights(ctx, ["niche_scan"], playbookInsights(playbook), now).catch(() => null);
-      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step.
-      await saveScanPatterns(createServiceClient() ?? ctx.client, nicheScopeId(ctx), scanPatterns(watched, state.niche, now));
+      // The studied Reels as the brand's reference videos (Library 3; docs/editing-knowledge/README.md, "Competitive
+      // library"): only for an account the editing knowledge switch is on for, replacing the last scan's, all within
+      // SCAN_REFERENCES.budgetMs. Off, nothing is written or removed. Best effort: it never fails the scan or changes
+      // what the scan returns.
+      const svc = createServiceClient() ?? ctx.client;
+      const refCtx = { client: svc, ownerId: ctx.ownerId, workspace: ctx.workspace ? { id: ctx.workspace.id } : null };
+      const refDeadline = deadlineIn(SCAN_REFERENCES.budgetMs);
+      const refs = await saveScanReferences(refCtx, watched, state.niche, now, { deadline: refDeadline }).catch(() => null);
+      // The editing patterns the measured Reels show (lib/editPatterns), for the editor's research step, each naming its references.
+      const patternsSaved = await saveScanPatterns(svc, nicheScopeId(ctx), scanPatterns(watched, state.niche, now, refs?.ids), { sourced: Boolean(refs?.on) });
+      // Only once the new patterns are saved: no saved pattern then names a removed reference.
+      if (refs?.on && patternsSaved) await removeStaleScanReferences(refCtx, refs.keep, refDeadline).catch(() => null);
       state.counts.patterns = patternCount(playbook);
       state.phase = "done";
       return state;
@@ -376,30 +390,117 @@ export async function closeStale(svc: Supa, now: Date): Promise<void> {
     .eq("kind", NICHE_SCAN_KIND).in("status", ["queued", "running"]).lt("created_at", since);
 }
 
-/** Brands whose playbook is older than a week: up to `limit`, oldest first. */
-export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<{ userId: string; workspaceId: string | null; key: string }[]> {
+/** A due playbook as the weekly refresh sees it. */
+export type DuePlaybook = { key: string; userId: string; workspaceId: string | null; updatedAt: string | null };
+
+/**
+ * Brands whose playbook is older than a week, oldest first, up to `limit`, leaving out the ones the refresh
+ * already looked at in the last RECHECK_MS (their playbook carries `checkedAt`), so brands it skipped can never
+ * keep brands in use from being reached.
+ */
+export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<DuePlaybook[]> {
   const cut = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut).order("updated_at", { ascending: true }).limit(limit);
-  if (error) return [];
-  return ((data ?? []) as { niche: string }[]).map((r) => {
+  const recheck = new Date(now.getTime() - RECHECK_MS).toISOString();
+  const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut)
+    .or(`data->>checkedAt.is.null,data->>checkedAt.lt.${recheck}`)
+    .order("updated_at", { ascending: true }).limit(limit);
+  if (error) {
+    // Never quiet: a list that can't be read would stop every brand's weekly research with nothing to show for it.
+    const msg = (error as { message?: string }).message ?? String(error);
+    console.error("[niche-scan] due playbooks unreadable:", msg);
+    await raiseAdminAlarm({
+      fingerprint: `niche-scan-due:${now.toISOString().slice(0, 10)}`,
+      platform: "jobs",
+      title: "Weekly niche research can't list its brands",
+      body: "SOCIA couldn't read which brands' niche research is due, so no weekly refresh started. Research a person starts still runs. The reason is in the server log under [niche-scan].",
+      detail: msg,
+      now,
+    }).catch(() => null);
+    return [];
+  }
+  return ((data ?? []) as { niche: string; updated_at?: string | null }[]).map((r) => {
     const parts = r.niche.replace(/:playbook:v1$/, "").split(":");
-    return { userId: parts[0], workspaceId: parts[1] ?? null, key: r.niche };
+    return { key: r.niche, userId: parts[0], workspaceId: parts[1] ?? null, updatedAt: r.updated_at ?? null };
   }).filter((b) => /^[0-9a-f-]{36}$/i.test(b.userId));
 }
 
 /**
- * Start the weekly refresh for a brand from the scheduled job. A brand that can't be refreshed (paused, removed, or a
- * workspace its key's user doesn't own) has its playbook's date moved to now, nothing else and no paid work, so it
- * goes to the back of the due list instead of holding the front for ever.
+ * Note on a due playbook that the refresh looked at it now, so it isn't looked at again for RECHECK_MS. Only
+ * `data.checkedAt` changes: updated_at (the "Read" date screens show) stays, and a playbook rewritten since it
+ * was listed is left alone. A new playbook carries no checkedAt. Best effort.
  */
-export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: string | null; key?: string }): Promise<string | null> {
-  const ctx = await ctxFor(svc, b.userId, b.workspaceId);
-  if (ctx) return startNicheScan(ctx, "cron", { force: true });
-  if (b.key) await svc.from("niche_trends").update({ updated_at: new Date().toISOString() }).eq("niche", b.key).then(() => null, () => null);
-  return null;
+export async function markChecked(svc: Supa, b: DuePlaybook, now: Date): Promise<void> {
+  try {
+    const { data, error } = await svc.from("niche_trends").select("data").eq("niche", b.key).maybeSingle();
+    const current = (data as { data?: Record<string, unknown> } | null)?.data;
+    if (error || !current || !b.updatedAt) return;
+    await svc.from("niche_trends").update({ data: { ...current, checkedAt: now.toISOString() } }).eq("niche", b.key).eq("updated_at", b.updatedAt);
+  } catch { /* looked at again on the next run */ }
 }
 
-export type ScanView = { jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null };
+/**
+ * Whether the brand's tracked Instagram competitors posted since its playbook was written
+ * (lib/backgroundAi/rule.ts competitorsChanged): null when that can't be told.
+ */
+export async function competitorsPostedSince(svc: Supa, b: { userId: string; workspaceId: string | null }, since: string | null): Promise<boolean | null> {
+  if (!since) return null;
+  const tracked = await listTracked<{ platform: string; handle: string }>(svc, b.userId, "platform, handle", { workspaceId: b.workspaceId }).catch(() => null);
+  const handles = [...new Set((tracked ?? []).filter((t) => t.platform === "instagram").map((t) => handleOf(t.handle)))];
+  if (!handles.length) return null;
+  const { data, error } = await svc.from("ig_competitor_snapshots").select("handle, fetched_at, media").eq("user_id", b.userId).in("handle", handles);
+  if (error) return null;
+  return competitorsChanged(handles, (data ?? []) as { handle: string; fetched_at: string | null; media: unknown }[], since);
+}
+
+/** Playbooks read per page while looking for brands in use; pages per run. */
+const DUE_PAGE = 100;
+const DUE_PAGES = 10;
+
+/**
+ * The weekly refresh: start up to `limit` scans for brands whose playbook is over a week old, skipping brands
+ * nobody has used lately, brands with "Automatic niche research" off, and brands where nothing new was posted
+ * (lib/backgroundAi). Every playbook looked at is stamped, so the next pages (and the next runs, for
+ * RECHECK_MS) reach the ones behind it. Scans a person starts never come here.
+ */
+export async function refreshDue(
+  svc: Supa, now: Date, limit = 2, gate: Gate = openGate(svc, "niche_scan", now),
+  opts: { pageSize?: number; pages?: number } = {},
+): Promise<{ started: number; counts: RunCounts }> {
+  const pageSize = opts.pageSize ?? DUE_PAGE;
+  let started = 0;
+  for (let page = 0; page < (opts.pages ?? DUE_PAGES) && started < limit; page++) {
+    // Always the first page: what this run looked at is stamped and drops out of the list.
+    const due = await duePlaybooks(svc, now, pageSize);
+    if (!due.length) break;
+    await gate.prime(due.map((b) => ({ ownerId: b.userId, workspaceId: b.workspaceId })));
+    for (const b of due) {
+      if (started >= limit) break;
+      const d = await gate.check({ ownerId: b.userId, workspaceId: b.workspaceId }, { resultAt: b.updatedAt, changed: () => competitorsPostedSince(svc, b, b.updatedAt) });
+      // Nothing can run while SOCIA can't see which brands are in use; nothing is stamped, so they're looked at again next run.
+      if (!d.run && d.reason === "unreadable") return { started, counts: await gate.finish({ started, stopped: "unreadable" }) };
+      await markChecked(svc, b, now);
+      if (!d.run) continue;
+      if (await refreshBrand(svc, b)) started++;
+    }
+    if (due.length < pageSize) break;
+  }
+  return { started, counts: await gate.finish({ started }) };
+}
+
+/** Start the weekly refresh for a brand from the scheduled job. */
+export async function refreshBrand(svc: Supa, b: { userId: string; workspaceId: string | null }): Promise<string | null> {
+  const ctx = await ctxFor(svc, b.userId, b.workspaceId);
+  return ctx ? startNicheScan(ctx, "cron", { force: true }) : null;
+}
+
+export type ScanView = {
+  jobId: string | null; progress: ScanProgress | null; playbook: Playbook | null; playbookAt: string | null; niche: string | null;
+  /**
+   * Why the weekly refresh isn't running for this brand (lib/backgroundAi): its "Automatic niche research" switch,
+   * read now, is off; or the last run found it not in use (cleared when someone opens it). null otherwise.
+   */
+  paused?: PauseState;
+};
 
 /**
  * What the card shows for the active brand: the latest scan's progress and
@@ -408,7 +509,10 @@ export type ScanView = { jobId: string | null; progress: ScanProgress | null; pl
  */
 export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): Promise<ScanView> {
   const svc = createServiceClient() ?? ctx.client;
-  const [job, stored] = await Promise.all([latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx))]);
+  const [job, stored, note, switchOn] = await Promise.all([
+    latestJob(svc, ctx.ownerId, ctx.workspace?.id ?? null), readStoredPlaybook(svc, nicheScopeId(ctx)),
+    pauseFor(ctx, "niche_scan"), automaticAiOn(ctx).catch(() => null),
+  ]);
   const state = readState(job?.result);
   if (job && opts.continueRun !== false && (job.status === "queued" || job.status === "running")) {
     const held = job.started_at && Date.now() - Date.parse(job.started_at) < LEASE_MS;
@@ -420,6 +524,7 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
     playbook: stored.playbook,
     playbookAt: stored.updatedAt,
     niche: state?.niche ?? stored.playbook?.niche ?? (await nicheNow(ctx).catch(() => null)),
+    paused: pauseState(switchOn, note),
   };
 }
 

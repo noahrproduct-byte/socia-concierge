@@ -17,6 +17,7 @@ import { addRangeBody, changeRangeBody, customizeBody, keepBody, keepMineBody, r
 import type { KindView, PatternView, PreferenceView, ProfileView, SeenView, VideoView } from "@/lib/editingDna/profileView";
 import type { RunView } from "@/lib/editingDna/runView";
 import { Preview, PreviewsProvider } from "./Previews";
+import FromYourEdits from "@/components/editingLearning/FromYourEdits";
 import { ColdStart } from "./ColdStart";
 import { COLD_START, coldStart, startSavedWords, startingStyles, type StartingStyle } from "@/lib/editingDna/coldStart";
 import { KIND_LEVEL_ALL, sharedKindLevel, sharedKindNotes, CONFIDENCE_WORDS, REASON_WORDS, STEP_STATE_WORDS, CONFLICT_CHOICES, awaitsAnswer, besideSeenWords, besideWords, seenAwaitsAnswer, seenLead, toldLead, SEEN_CONFIDENCE_WORDS, SEEN_NOTHING_KEPT, TOLD_NOTHING_KEPT_WORDS, callError, alsoWords, canCustomize, conflictLead, conflictSaved, customizeAsk, inConflict, keptWords, ownAgrees, ownAgreesWords, adoptDiscoveredAsk, count, dayWords, differsWords, changeNowAsk, levelSays, kindAnswerSaved, kindDiffersWords, kindsLead, seenKindLead, KIND_READ_ONLY, ownBlocksWords, patternName, progressNotRead, removalSaidAt, removeAsk, removeNowAsk, rowActions, savedWords, scopeWords, SEEN_NO_IS_WHOLE, SEEN_NO_PART, SEEN_PARTS_ASK, SEEN_SET_BY_VALUE, SEEN_SOME_PARTS_LEVEL, seenPartsAnswered, seenPartsSaved, stageWords, styleWords, supportWords, type Ask } from "@/lib/editingDna/words";
@@ -865,6 +866,9 @@ function Screen({ initial, rules, things, starting }: { initial: ProfileView; ru
               )}
             </section>
           )}
+          {/* What SOCIA learned from the person's own edits and from how the brand's posts did (lib/editingLearning): drawn
+              only where there is something to show. */}
+          <FromYourEdits onSaved={() => reload("preferences")} />
           {view.patterns.kinds.length > 0 && (
             <section className="es-section">
               <h2 className="es-h2">By kind of video</h2>

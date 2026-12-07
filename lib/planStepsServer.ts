@@ -22,7 +22,7 @@ import { loadPlanContext, planMixFor } from "@/lib/planContext";
 import {
   IDEA_SCHEMA, PLANS_PER_WEEK, StepError, acceptDay, allWritten, auditSchema, auditTask, beginRetry, cleanIdeaCard,
   detailsTask, editDay, finishDay, ideaTask, ideasBeyondSlots, newBuild, nextWaiting, ownIdeaFor, planSlots, reviewingIndex,
-  rewriteDay, pickEarlier, withIdea,
+  rewriteDay, pickEarlier, stepPrompt, withIdea,
 } from "@/lib/planSteps";
 
 const COLS = "id, client_handle, niche, platform, data, created_at";
@@ -40,14 +40,12 @@ type StepTask = Extract<TaskId, "plan_step_idea" | "plan_step_post" | "plan_step
 
 async function stepCall(ownerId: string, step: string, context: string, task: string, schema: object, id: StepTask): Promise<unknown> {
   const model = modelFor(id);
+  const { system, messages } = stepPrompt(SYSTEM, context, task);
   const params = {
     model,
     max_tokens: TASKS[id].maxTokens,
-    system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral", ttl: "1h" } }],
-    messages: [{ role: "user", content: [
-      { type: "text", text: context, cache_control: { type: "ephemeral", ttl: "1h" } },
-      { type: "text", text: task },
-    ] }],
+    system,
+    messages,
     output_config: { format: { type: "json_schema", schema }, ...effortFor(model, TASKS[id].effort) },
   };
   const began = Date.now();

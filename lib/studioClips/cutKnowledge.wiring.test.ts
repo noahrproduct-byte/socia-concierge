@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
   rollout: null as unknown,
   personal: null as null | { governs: "legacy" | "dna"; reason: string },
   asked: [] as unknown[][],
+  tamper: null as null | ((k: CutKnowledge) => void),
+  recordThrows: false,
+  decideThrows: false,
+  executeThrows: false,
 }));
 
 vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<Record<string, unknown>>()), anthropic: { messages: { create: (...a: unknown[]) => h.create(...a) } }, modelFor: () => "claude-sonnet-5-5", effortFor: () => ({}) }));
@@ -42,8 +46,14 @@ vi.mock("@/lib/editingKnowledge/cut", async (orig) => {
       // The account list (lib/editingKnowledge/flag.ts): unless a test sets h.rollout, the cut's owner owns the brand and is listed.
       const { rolloutClient } = await import("@/lib/editingKnowledge/testFixtures");
       const k = await real.knowledgeForCut(a, deps, { ...o, svc: h.rollout ?? rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
+      if (k && h.tamper) h.tamper(k);
       h.got.push(k);
       return k;
+    },
+    // The decision step's account check, over the same in-memory account list as above (h.rollout, else the owner listed).
+    decisionStepFor: async (a: { ownerId: string; wsId: string | null }) => {
+      const { rolloutClient } = await import("@/lib/editingKnowledge/testFixtures");
+      return real.decisionStepFor(a, { svc: h.rollout ?? rolloutClient({ listed: [a.ownerId], brands: a.wsId ? { [a.wsId]: a.ownerId } : {} }) });
     },
   };
 });
@@ -55,7 +65,23 @@ vi.mock("@/lib/editingDna/cutAuthority", async (orig) => {
   return { ...real, personalStyleFor: async (...a: Parameters<typeof real.personalStyleFor>) => { h.asked.push(a); return h.personal ?? real.personalStyleFor(...a); } };
 });
 
-import { buildFromBrief, buildOpportunity, type ProjectRow } from "./server";
+// The record's builders, made to throw on demand (a record must never cost a customer their cut).
+vi.mock("@/lib/creativeDecision/record", async (orig) => {
+  const real = await orig<typeof import("@/lib/creativeDecision/record")>();
+  return { ...real, decisionRecordFrom: (...a: Parameters<typeof real.decisionRecordFrom>) => { if (h.recordThrows) throw new Error("TEST record builder threw"); return real.decisionRecordFrom(...a); } };
+});
+
+// The decision step's two calls, made to throw on demand (the cut must fall back to the switch-off path, never be lost).
+vi.mock("@/lib/creativeDecision/decide", async (orig) => {
+  const real = await orig<typeof import("@/lib/creativeDecision/decide")>();
+  return {
+    ...real,
+    decideCut: (...a: Parameters<typeof real.decideCut>) => { if (h.decideThrows) throw new Error("TEST decideCut threw"); return real.decideCut(...a); },
+    executeDecided: (...a: Parameters<typeof real.executeDecided>) => { if (h.executeThrows) throw new Error("TEST executeDecided threw"); return real.executeDecided(...a); },
+  };
+});
+
+import { buildFromBrief, buildOpportunity, regenerateBuild, wholeFromBrief, type ProjectRow } from "./server";
 import { FIXTURE_CLIPS, FIXTURE_OPP } from "./opportunityEdl.fixtures";
 import { styleLines, templateById } from "./styleTemplates";
 import type { ReferenceBreakdown } from "./reference";
@@ -73,6 +99,7 @@ import type { VoiceoverAsk } from "./types";
 import { edlDurationSec } from "./edl";
 import { revalidateEdl } from "./edl";
 import { saveBuildEdl } from "./server";
+import { readDecision } from "@/lib/creativeDecision/record";
 import { isLengthNote, lengthAimOf, lengthNote } from "@/lib/editingKnowledge/lengthAim";
 
 type Row = Record<string, unknown>;
@@ -140,6 +167,7 @@ const TYPED = "A short video of me explaining our morning dish, then the plate."
 const SHEET = { direction: { pace: "calm" }, notes: ["TEST sheet note: slow push-ins and small clean words."], cutPauses: false };
 
 beforeEach(() => {
+  h.tamper = null; h.recordThrows = false; h.decideThrows = false; h.executeThrows = false;
   h.create.mockReset();
   h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} });
   h.deps = deps({ prefs: BRAND_A });
@@ -400,7 +428,12 @@ describe("a cut that names a kind of video (slice \"kinds\", step 3)", () => {
       h.deps = deps({ prefs: [brandFont()] });
       const without = await brief(null, DNA);
       expect(none.text).toBe(without.text);
-      expect({ ...none.edl, id: undefined }).toEqual({ ...without.edl, id: undefined });
+      // The decision record is the one difference, and a true one: the kind's preference was read here and lost the
+      // font to the brand's, which the record keeps as a loser; there it was never read. The winner is the same value at the same rank (its entry id is the fixture's own).
+      expect({ ...none.edl, id: undefined, decision: undefined }).toEqual({ ...without.edl, id: undefined, decision: undefined });
+      const font = (e: Edl) => e.decision!.properties.find((p) => p.path === "typography.font")!;
+      const sum = (e: Edl) => { const f = font(e); return [f.value, f.source?.rank, f.source?.provenance.source, f.execution]; };
+      expect(sum(none.edl)).toEqual(sum(without.edl));
     });
 
     it("another kind: the kind is kept on the brief, its own preference is not read, the cut is the brand's", async () => {
@@ -699,10 +732,11 @@ describe("personalisation: TEST Brand A and TEST Brand B, with EDITING_KNOWLEDGE
     }
     // Second check, on the source: in each build path the personalised cut is what asNewCut is given, and nothing
     // after it but the removal of turned-off key words and, on a post SOCIA suggests only, the note about a confirmed
-    // length (which assigns the cut's notes and nothing else); between them only comments.
+    // length (which assigns the cut's notes and nothing else); between them only comments. (personalized also returns
+    // what it did, for the decision record, which is written after these steps and changes nothing in them.)
     const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
     const LENGTH_LINE = "if (aim) edl.notes = [...edl.notes.filter((n) => !isLengthNote(n)), lengthNote(aim, edlDurationSec(edl))];";
-    const steps = src.match(/const mine = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(aim\) edl\.notes = \[\.\.\.edl\.notes\.filter\(\(n\) => !isLengthNote\(n\)\), lengthNote\(aim, edlDurationSec\(edl\)\)\];\n(?:\s*\/\/[^\n]*\n)*)?\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
+    const steps = src.match(/const \{ edl: mine, done \} = personalized\(themed[^\n]*\n\s*Object\.assign\(edl, asNewCut\(mine[^\n]*\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(aim\) edl\.notes = \[\.\.\.edl\.notes\.filter\(\(n\) => !isLengthNote\(n\)\), lengthNote\(aim, edlDurationSec\(edl\)\)\];\n(?:\s*\/\/[^\n]*\n)*)?\s*if \(mine !== themed && !mine\.emphasis\) delete edl\.emphasis;/g);
     expect(steps).toHaveLength(2);
     // The first is buildFromBrief's, with no length note; the second buildOpportunity's, with it.
     expect(steps!.map((x) => [x.includes("asNewCut(mine, { brief: asked })"), x.includes(LENGTH_LINE)])).toEqual([[true, false], [false, true]]);
@@ -919,7 +953,10 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
         h.deps = deps({ prefs: [...BRAND_A, LEN(min, max)] });
         const withRange = await briefWith(o);
         const what = `${name} ${min}-${max}`;
-        expect(withRange.edl, what).toEqual(without.edl);
+        // The cut is the same; its decision record is not, and says why: the range was read and given to the model only.
+        expect({ ...withRange.edl, decision: undefined }, what).toEqual({ ...without.edl, decision: undefined });
+        expect(withRange.edl.decision!.properties.find((p) => p.path === "pacing.durationSec"), what).toMatchObject({ execution: "guidance" });
+        expect(without.edl.decision!.properties.find((p) => p.path === "pacing.durationSec"), what).toBeUndefined();
         expect(withRange.sent, what).toEqual(without.sent);
         expect([what, withRange.calls]).toEqual([what, without.calls]);
         expect(withRange.edl.targetSec, what).not.toEqual({ min, max });
@@ -1081,5 +1118,412 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     expect(floor.match(/shaped\([^\n]*, person, aim\)/g)).toHaveLength(2);
     expect(floor).toContain("const len = edlDurationSec(aim ? shaped(first.raw, forEdl, acct, asked, pick.id, pick, briefed, person) : edl);");
     expect(floor).toContain("if (edlDurationSec(second) > edlDurationSec(edl)) { edl = second; model = again.model; }");
+  });
+});
+
+// ===========================================================================
+// The decision record on the saved cut (roadmap 6a, wired by workstream D): written by both build paths from what
+// they did, carried through a person's save, and never taken from the browser.
+describe("the decision record on the saved cut", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+
+  it("both build paths write it from what they did: the package read, what personalisation applied, the readers that classified", async () => {
+    for (const kind of ["brief", "opportunity"] as const) {
+      const p = projectFor(WS_A);
+      const db = fakeDb(p);
+      if (kind === "brief") await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      else await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      const r = saved(db.tables).decision!;
+      expect(r.madeBy, kind).toBe("separate_readers");
+      expect(r.inputs.personal_dna.status, kind).toBe("present");
+      expect(r.classification, kind).toMatchObject({ scheme: "edit_style", by: "pick_style" });
+      // The brand's confirmed font was applied by the editor, from what personalizeEdl returned.
+      expect(r.properties.find((x) => x.path === "typography.font"), kind).toMatchObject({ execution: "applied", value: expect.anything(), applied: { changed: true } });
+      expect(JSON.stringify(r), kind).not.toContain(TYPED);
+    }
+  });
+
+  it("a person's save keeps the stored record, and a record sent from the browser is never taken", async () => {
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    await buildFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!;
+    row.id = "b-test";
+    const made = row.edl as Edl;
+    const stored = made.decision!;
+    const updates: Row[] = [];
+    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+    const forged = { ...stored, madeBy: "decision_step" as const, properties: [] };
+    await saveBuildEdl(client, OWNER, WS_A, "b-test", { ...made, decision: forged, segments: made.segments.map((s, i) => (i === 0 ? { ...s, out: s.out - 0.2 } : s)) });
+    expect((updates[0].edl as Edl).decision).toEqual(stored);
+    // A cut with no record (made before it existed) is saved with none, whatever the browser sends.
+    row.edl = { ...made, decision: undefined };
+    await saveBuildEdl(client, OWNER, WS_A, "b-test", { ...made, decision: forged });
+    expect("decision" in (updates[1].edl as Edl)).toBe(false);
+  });
+
+  const updating = (db: ReturnType<typeof fakeDb>, updates: Row[]) => ({ from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } }) as never;
+
+  it("why no library was read is said: off, or the retrieval that took too long", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    const a = fakeDb();
+    await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(saved(a.tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "off" });
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    const slow = deps({ prefs: BRAND_A });
+    h.deps = { ...slow, loadPreferences: () => new Promise((r) => setTimeout(() => r(BRAND_A as never), 2500)) };
+    const b = fakeDb();
+    await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    expect(saved(b.tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "timed_out" });
+  });
+
+  it("making a cut again writes what happened there: no library read, nothing personalised again, the style kept with the earlier record's reader, or the person's", async () => {
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    db.tables.studio_projects = [p as unknown as Row];
+    await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    const row = db.tables.studio_builds.at(-1)!;
+    row.id = "b-test";
+    const before = (row.edl as Edl).decision!;
+    const updates: Row[] = [];
+    await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "faster", acct: ACCT });
+    const again = (updates[0].edl as Edl).decision!;
+    expect(again.madeBy).toBe("separate_readers");
+    for (const k of ["personal_dna", "professional", "competitive"] as const) expect(again.inputs[k].status).toBe("not_read");
+    expect(again.properties).toEqual([]);
+    expect(again.classification).toEqual(before.classification);
+    await regenerateBuild(updating(db, updates), { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "restyle", acct: ACCT, style: "calm" });
+    expect((updates[1].edl as Edl).decision!.classification).toEqual({ scheme: "edit_style", value: "calm", by: "person", basis: "asked" });
+  });
+
+  it("the whole video, finished as asked: the style's reader, and no model or library read", async () => {
+    delete process.env.EDITING_KNOWLEDGE;
+    const p = projectFor(WS_A);
+    const db = fakeDb(p);
+    for (const r of db.tables.studio_clips) r.source_path = "TEST/path.mp4";
+    await wholeFromBrief(db.client, { ownerId: OWNER, wsId: WS_A, project: p, prompt: "add captions", music: false, acct: ACCT });
+    const r = saved(db.tables).decision!;
+    expect(r.madeBy).toBe("separate_readers");
+    expect(r.classification).toMatchObject({ scheme: "edit_style", by: "pick_style" });
+    expect(r.inputs.brand).toEqual({ status: "not_read", count: null, unit: null });
+    expect(r.inputs.personal_dna.status).toBe("not_read");
+    expect(r.inputs.instruction).toEqual({ status: "present", count: 1, unit: "parts" });
+    expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+// ===========================================================================
+// Roadmap 6d: with CREATIVE_DECISION_ENGINE=1 retrieval is given the footage, the clips' roles, the lessons and the
+// playbook; the lessons and the playbook become labelled items of the package. Off, the request is what it was.
+describe("what retrieval is given for the decision step (6d)", () => {
+  const LEARNED = "TEST-LESSONS-LINE: close-ups beat the median";
+  const PLAY = "TEST-PLAYBOOK-LINE: the niche opens on the plate";
+  const acct: AccountContext = { ...ACCT, learned: LEARNED, playbook: PLAY };
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+
+  it("off: no footage, roles, lessons or playbook reach retrieval, and the lessons and playbook go as free text as before", async () => {
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const { client } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    for (const k of ["footage", "lessons", "playbook"]) expect(k in h.seen[0]).toBe(false);
+    expect(h.got[0]!.pkg.sections.footageUnderstanding.status).toBe("empty");
+    expect(sentTexts()[0]).toContain(`# How this account's earlier Content Studio posts did\n${LEARNED}`);
+    expect(sentTexts()[0]).toContain(`# ${PLAY}`);
+  });
+
+  it("on, on both build paths: counted footage, roles and the two texts as items with their provenance; no transcript words; no second copy as free text", async () => {
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    for (const kind of ["brief", "opportunity"] as const) {
+      h.seen.length = 0; h.got.length = 0; h.create.mockClear();
+      const { client } = fakeDb();
+      if (kind === "brief") await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      else await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct, knowledge: { patternScope: SCOPE } });
+      const a = h.seen[0];
+      expect(a.footage!.counts, kind).toEqual({ clips: 2, seconds: 14, withSpeech: 1, silent: 1, unread: 0, repeats: 0 });
+      // No clip here is a repeated take, and no other role is known: no role is claimed.
+      expect(a.footage!.assets, kind).toEqual([]);
+      // The clips' words are never in the summary (the fixture's transcript says "every single morning").
+      expect(a.footage!.summary, kind).not.toMatch(/every single morning/);
+      const pkg = h.got[0]!.pkg;
+      expect(pkg.sections.footageUnderstanding, kind).toMatchObject({ status: "filled", items: [expect.objectContaining({ part: "footage_analysis", kind: "data" })] });
+      expect(pkg.sections.contentClassification.emptyReason, kind).toMatch(/decision step/);
+      expect(pkg.sections.editingExecution.emptyReason, kind).toMatch(/decision record/);
+      expect(pkg.parts.brand.find((i) => i.text.includes("TEST-LESSONS-LINE"))?.provenance, kind).toMatchObject({ library: "brand", evidence: "statistical_association" });
+      expect(pkg.parts.competitive.find((i) => i.text.includes("TEST-PLAYBOOK-LINE"))?.provenance, kind).toMatchObject({ library: "patterns" });
+      // Brand A's block is full: a line the block leaves out for length is still sent as free text, so each text
+      // reaches the model exactly once, in the block or beside it.
+      const text = sentTexts()[0];
+      const inBlock = (t: string) => text.split(BLOCK_HEADING)[1].includes(t);
+      expect([inBlock("TEST-LESSONS-LINE"), text.includes("# How this account's earlier Content Studio posts did")], kind).toContain(true);
+      expect(inBlock("TEST-LESSONS-LINE") !== text.includes("# How this account's earlier Content Studio posts did"), kind).toBe(true);
+      expect(inBlock("TEST-PLAYBOOK-LINE") !== text.includes(`# ${PLAY}`), kind).toBe(true);
+    }
+  });
+
+  it("on, with room in the block: both texts move into it, under the data heading, and are not sent beside it", async () => {
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    h.deps = deps({ prefs: [] });
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const text = sentTexts()[0];
+    const block = text.split(BLOCK_HEADING)[1];
+    expect(block).toContain("TEST-LESSONS-LINE");
+    expect(block).toContain("TEST-PLAYBOOK-LINE");
+    expect(text).not.toContain("# How this account's earlier Content Studio posts did");
+    expect(text).not.toContain(`# ${PLAY}`);
+    // The record says each moved, how long it was, and that the block sent it shortened.
+    const r = saved(tables).decision!;
+    expect(r.properties.find((p) => p.path === "input.lessons")).toMatchObject({ value: { chars: LEARNED.length, shortened: true }, execution: "guidance" });
+    expect(r.properties.find((p) => p.path === "input.playbook")).toMatchObject({ value: { chars: PLAY.length, shortened: true } });
+  });
+});
+
+// ===========================================================================
+// Roadmap 6c: the separate readers replaced behind CREATIVE_DECISION_ENGINE=1, end to end with a stand-in model.
+describe("the decision step behind the switch (6c)", () => {
+  const reply = (extra: Record<string, unknown>) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, ...extra }) }], usage: {} });
+  type P = { output_config: { format: { schema: { properties: Record<string, unknown> } } } };
+  const schemas = () => h.create.mock.calls.map((c) => Object.keys((c[0] as P).output_config.format.schema.properties));
+  const briefCut = async () => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  const postCut = async () => { const { client, tables } = fakeDb(); await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } }); return saved(tables); };
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE", "1"); });
+
+  it("a brief: one call asking for the reading; the person's words as read decide the style; the disagreeing genre does not shape the cut; the record explains", async () => {
+    reply({ genre: "food_reel", decision: { style: "demo", asks: [] } });
+    const edl = await briefCut();
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(schemas()[0]).toContain("decision");
+    // The prompt names no style: the footage is not measured as talk, and no word reader was consulted for it.
+    expect(sentTexts()[0]).not.toContain("This video's editing style:");
+    expect(edl.editStyle).toBe("demo");
+    expect(edl.genre).toBeUndefined();
+    expect(edl.notes.some((n) => /^SOCIA's read of the footage and its editing style disagree/.test(n))).toBe(false);
+    const r = edl.decision!;
+    expect(r.madeBy).toBe("decision_step");
+    expect(r.classification).toEqual({ scheme: "edit_style", value: "demo", by: "decision_step", basis: "asked" });
+    expect(r.otherClassifications).toEqual(expect.arrayContaining([expect.objectContaining({ by: "pick_style" }), { scheme: "house_genre", value: "food_reel", by: "model_genre" }]));
+    expect(r.properties.find((p) => p.path === "classification.house_genre")).toMatchObject({ execution: "not_applied" });
+    expect(r.direction).toMatchObject({ id: "demo", by: "decision_step" });
+  });
+
+  it("no reading in the answer: today's readers decide (pickStyle's style, the genre acted on), and the record says so", async () => {
+    reply({ genre: "talking_head_reel" });
+    const edl = await briefCut();
+    expect(edl.genre).toBe("talking_head_reel");
+    expect(edl.decision!.classification).toMatchObject({ by: "pick_style" });
+    expect(edl.decision!.madeBy).toBe("decision_step");
+  });
+
+  it("a suggested post: no reading is asked for; never the business type: the model's genre decides over the default", async () => {
+    reply({ genre: "sports_montage" });
+    const edl = await postCut();
+    expect(schemas()[0]).not.toContain("decision");
+    expect(edl.editStyle).toBe("energetic");
+    expect(edl.decision!.classification).toEqual({ scheme: "edit_style", value: "energetic", by: "model_genre", basis: "footage" });
+    reply({});
+    const plain = await postCut();
+    // ACCT is a cafe: today's reader says food and process from the business type; the step says so only as its default.
+    expect(plain.decision!.classification).toMatchObject({ value: "process", basis: "default", by: "decision_step" });
+  });
+
+  it("Rule A on the real path: key words named in a grounded two-word quote are set over the brand's confirmed none only because main's keyWordsRule lets the typed words decide this cut", async () => {
+    vi.stubEnv("EDITING_KNOWLEDGE", "1");
+    h.deps = deps({ prefs: BRAND_A });
+    reply({ decision: { style: "none", asks: [{ target: "key_words", operation: "change", scope: "whole", words: ["dish"], quote: "morning dish" }] } });
+    const edl = await briefCut();
+    expect(edl.emphasis).toContain("dish");
+    expect(edl.decision!.properties.find((p) => p.path === "captions.highlight")).toMatchObject({ execution: "applied", source: { rank: "project_instruction" } });
+    // A pace ask leaves main's rule as it is: the model's marks stay, as with the switch off.
+    reply({ decision: { style: "none", asks: [{ target: "pace", operation: "change", scope: "whole", quote: "morning dish" }] } });
+    expect((await briefCut()).emphasis).toContain("morning");
+  });
+
+  it("on only for an account the editing knowledge rollout is on for: off with the setting and an unlisted owner, off with the owner listed and the setting unset", async () => {
+    reply({ decision: { style: "calm", asks: [] } });
+    expect((await briefCut()).decision!.madeBy).toBe("decision_step");
+    // The setting "1", the owner not on the list (another account is): the cut is the separate readers' and the model is not asked.
+    h.rollout = rolloutFixture({ listed: ["u-someone-else"], brands: { [WS_A]: OWNER } });
+    h.create.mockClear();
+    const unlisted = await briefCut();
+    expect(unlisted.decision!.madeBy).toBe("separate_readers");
+    expect(schemas()[0]).not.toContain("decision");
+    // The owner listed, EDITING_KNOWLEDGE=1, the setting unset: off (decide.test.ts shows nothing is read for it).
+    h.rollout = null;
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const unset = await briefCut();
+    expect(unset.decision!.madeBy).toBe("separate_readers");
+    // The setting "1" and the owner listed, but the master switch off: off.
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    delete process.env.EDITING_KNOWLEDGE;
+    expect((await briefCut()).decision!.madeBy).toBe("separate_readers");
+  });
+});
+
+// ===========================================================================
+// Roadmap 6e: what the person's words ask, done where the editor has the field, end to end with a stand-in model.
+describe("instruction scope behind the switch (6e), never more permissive than main", () => {
+  const replyFor = (asks: unknown[]) => h.create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ ...MODEL_EDL, decision: { style: "none", asks } }) }], usage: {} });
+  const briefCut = async (prompt: string | null = TYPED, extra: Partial<BriefParts> = {}) => { const { client, tables } = fakeDb(); await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt, ...extra, reference: null, knowledge: { patternScope: SCOPE } } as never); return saved(tables); };
+  const look = (e: Edl) => ({ captions: e.captions, captionsOff: e.captionsOff ?? null, emphasis: e.emphasis ?? null, scenes: e.scenes ?? null });
+  beforeEach(() => { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+
+  it("the reviewer's table: each leaves the captions, key words and graphics as the switch-off path does for the same inputs", async () => {
+    const rows: { prompt: string; ask: Record<string, unknown> }[] = [
+      { prompt: "make it punchy", ask: { target: "captions", operation: "remove", scope: "whole", quote: "it" } },
+      { prompt: "show the dish", ask: { target: "key_words", operation: "add", scope: "whole", quote: "the" } },
+      { prompt: "make it punchy", ask: { target: "captions", operation: "remove", scope: "whole", quote: "make it punchy" } },
+      { prompt: "show the dish", ask: { target: "key_words", operation: "add", scope: "whole", quote: "show the dish" } },
+      { prompt: "make it punchy", ask: { target: "key_words", operation: "remove", scope: "whole", quote: "make it punchy" } },
+      { prompt: "make it punchy", ask: { target: "graphics", operation: "add", scope: "whole", amount: "many", quote: "make it punchy" } },
+    ];
+    for (const { prompt, ask } of rows) {
+      vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+      replyFor([ask]);
+      const on = await briefCut(prompt);
+      delete process.env.CREATIVE_DECISION_ENGINE;
+      const off = await briefCut(prompt);
+      expect([prompt, ask, look(on)]).toEqual([prompt, ask, look(off)]);
+      expect(on.decision!.madeBy, JSON.stringify(ask)).toBe("decision_step");
+    }
+  });
+
+  it("key words: add keeps the cut's marks and adds the named word; only replaces them; a range changes only marks said inside it", async () => {
+    const PROMPT = "TEST please highlight dish in this one";
+    const keyWords = async (ask: Record<string, unknown> | null) => {
+      if (ask) { vi.stubEnv("CREATIVE_DECISION_ENGINE", "1"); replyFor([{ quote: "highlight dish", ...ask }]); }
+      else { delete process.env.CREATIVE_DECISION_ENGINE; replyFor([]); }
+      return (await briefCut(PROMPT)).emphasis;
+    };
+    const add = { target: "key_words", operation: "add", words: ["dish"] };
+    for (const prefs of [[], BRAND_A]) {
+      // Nothing stored, then Brand A's confirmed "none" with keyWordsRule saying `stated` (typed words): the same.
+      h.deps = deps({ prefs });
+      const off = await keyWords(null);
+      expect(off).toEqual(["morning", "six"]);
+      expect(await keyWords({ ...add, scope: "whole" })).toEqual([...off!, "dish"]);
+      expect(await keyWords({ ...add, scope: "range", fromSec: 0, toSec: 5 })).toEqual(["morning", "six", "dish"]);
+    }
+    h.deps = deps({ prefs: [] });
+    // "Only these words": what main computes had the model marked only "dish" (pickEmphasis adds the number word).
+    expect(await keyWords({ target: "key_words", operation: "change", scope: "whole", words: ["dish"] })).toEqual(["dish", "six"]);
+    // Only inside 0 to 2.5 s ("dish" is said at 1.5 s; "morning" and "six" after 3 s): the marks outside stay as they were.
+    expect(await keyWords({ target: "key_words", operation: "change", scope: "range", fromSec: 0, toSec: 2.5, words: ["dish"] })).toEqual(["morning", "six", "dish"]);
+  });
+
+  it("a part is recorded as not done; graphics asked for are recorded as not done by the cut", async () => {
+    replyFor([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2, quote: "morning dish" }, { target: "graphics", operation: "add", scope: "whole", amount: "many", quote: "morning dish" }]);
+    const edl = await briefCut();
+    expect(edl.captions).toEqual({ source: "transcript" });
+    expect(edl.decision!.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" }), expect.objectContaining({ path: "graphics.amount", reason: "no_field" })]);
+  });
+
+  it("asks read from SOCIA's text alone are never followed", async () => {
+    replyFor([{ target: "key_words", operation: "change", scope: "whole", words: ["dish"], quote: "TEST SOCIA brief" }]);
+    const edl = await briefCut(null, { expanded: "TEST SOCIA brief: mark dish" });
+    expect(edl.emphasis).not.toContain("dish");
+    expect(edl.decision!.properties.find((p) => p.path === "instruction.not_grounded")).toMatchObject({ execution: "not_applied" });
+  });
+
+  it("if the step throws, the cut is made by the switch-off path and the record says the step failed; never lost", async () => {
+    replyFor([]);
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const off = await briefCut();
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const which of ["decideThrows", "executeThrows"] as const) {
+      h.decideThrows = which === "decideThrows"; h.executeThrows = which === "executeThrows";
+      const edl = await briefCut();
+      expect({ segments: edl.segments, style: edl.style, ...look(edl) }, which).toEqual({ segments: off.segments, style: off.style, ...look(off) });
+      // The record says what the cut carries: today's readers' style where the step failed before deciding, the step's
+      // own (which shaped the cut) where it failed after.
+      expect(edl.decision!.madeBy, which).toBe(which === "decideThrows" ? "separate_readers" : "decision_step");
+      expect(edl.decision!.classification!.value, which).toBe(edl.editStyle);
+      expect(edl.decision!.properties.find((p) => p.path === "decision_step"), which).toMatchObject({ execution: "not_applied" });
+    }
+  });
+});
+
+// ===========================================================================
+// Review of PR #516: a record never costs a customer their cut; the reason no package came is the first one given; an
+// empty package is not "not read".
+describe("the record is contained (review findings 1 and 2)", () => {
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+  const both = async () => {
+    const a = fakeDb(); await buildFromBrief(a.client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const b = fakeDb(); await buildOpportunity(b.client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+    return [saved(a.tables), saved(b.tables)];
+  };
+
+  it("rows with an unlisted evidence word, a null version and an over-long capability: the cut is saved, with a record that reads them tolerantly", async () => {
+    h.tamper = (k) => {
+      const d = k.pkg.decisions[0];
+      d.winner.provenance = { ...d.winner.provenance, evidence: "TEST-unlisted" as never, version: null as never };
+      k.pkg.constraints.push({ kind: "unsupported_capability", text: "x", provenance: { library: "editor", entryId: "c".repeat(300), source: "capability map: x", evidence: "technical_fact", confidence: "high" } });
+    };
+    for (const edl of await both()) {
+      expect(edl.segments.length).toBeGreaterThan(0);
+      const r = readDecision(edl.decision)!;
+      expect(r).not.toBeNull();
+      const p = r.properties.find((x) => x.source?.provenance.evidence === "unknown")!;
+      expect(p.source!.provenance.version).toBeUndefined();
+      expect(r.unsupported.every((u) => (u.capability ?? "").length <= 80)).toBe(true);
+    }
+  });
+
+  it("a record builder that throws, at each of the four call sites: the cut is saved as it would be minus the record, and the log line is written", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const four = async () => {
+      const [brief, post] = await both();
+      const p = projectFor(WS_A);
+      const db = fakeDb(p);
+      db.tables.studio_projects = [p as unknown as Row];
+      await buildOpportunity(db.client, { ownerId: OWNER, wsId: WS_A, project: p, idx: 0, acct: ACCT, knowledge: { patternScope: SCOPE } });
+      const row = db.tables.studio_builds.at(-1)!;
+      row.id = "b-test";
+      const updates: Row[] = [];
+      const updating = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+      await regenerateBuild(updating, { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "faster", acct: ACCT });
+      const w = fakeDb(p);
+      for (const r of w.tables.studio_clips) r.source_path = "TEST/path.mp4";
+      await wholeFromBrief(w.client, { ownerId: OWNER, wsId: WS_A, project: p, prompt: "add captions", music: false, acct: ACCT });
+      return [brief, post, updates[0].edl as Edl, saved(w.tables)];
+    };
+    const kept = await four();
+    expect(kept.every((e) => e.decision)).toBe(true);
+    log.mockClear();
+    h.recordThrows = true;
+    const lost = await four();
+    lost.forEach((edl, i) => {
+      expect("decision" in edl, `site ${i}`).toBe(false);
+      expect({ ...edl, id: undefined }, `site ${i}`).toEqual({ ...kept[i], decision: undefined, id: undefined });
+    });
+    const lines = log.mock.calls.map((c) => c.join(" ")).filter((l) => l.includes("decision record"));
+    // Five: the four sites, and the suggested post made first so there is a cut to make again (buildOpportunity once more).
+    expect(lines).toEqual(Array(5).fill("[studio] the cut's decision record could not be made; the cut is saved without one."));
+  });
+
+  it("retrieval that times out and answers late: the reason kept is timed_out (a 1.7 s list read, a 2.5 s model call)", async () => {
+    const base = rolloutFixture({ listed: ["u-someone-else"], brands: { [WS_A]: OWNER } });
+    const slow = <T extends object>(o: T): T => new Proxy(o, { get(t, k) {
+      const v = (t as Record<string | symbol, unknown>)[k];
+      if (k === "maybeSingle") return async () => { await new Promise((r) => setTimeout(r, 1700)); return (v as () => Promise<unknown>).call(t); };
+      return typeof v === "function" ? (...a: unknown[]) => { const out = (v as (...x: unknown[]) => unknown).apply(t, a); return out && typeof out === "object" ? slow(out as object) : out; } : v;
+    } });
+    h.rollout = { from: (t: string) => slow(base.from(t)) };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.create.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 2500)); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(MODEL_EDL) }], usage: {} }; });
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(saved(tables).decision!.inputs.personal_dna).toMatchObject({ status: "not_read", notRead: "timed_out" });
+  }, 20000);
+
+  it("a package read with nothing to show is not recorded as not read", async () => {
+    h.deps = deps({ prefs: [], techniques: [] });
+    const { client, tables } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct: ACCT, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    expect(h.got).toEqual([null]);
+    const r = saved(tables).decision!;
+    expect(r.inputs.personal_dna).toEqual({ status: "absent", count: 0, unit: "items" });
+    expect(sentTexts()[0]).not.toContain(BLOCK_HEADING);
   });
 });

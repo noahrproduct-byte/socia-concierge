@@ -55,3 +55,6 @@ docs/rater/samples/*
 # Reel bot runtime files (local only)
 demo-video/reel-bot/keep-on.log
 demo-video/reel-bot/.daily-*
+
+# Model evaluation results (scripts/evals/cost-efficiency.ts): journals, ledgers, reports; local only
+/evals/out/

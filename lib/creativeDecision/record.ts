@@ -192,6 +192,8 @@ export const FIXED_SOURCES: ReadonlySet<string> = new Set([
   "brand video style saved by the owner or an Admin", "brand video style saved by the owner or an Admin (caption edge)",
   "style sheet approved by the person", "video style confirmed by the person", "video style read from the account's own Reels, not confirmed",
   "ffmpeg scene cuts and lengths of the account's own Reels",
+  // The decision step's own (lib/creativeDecision/decide.ts ASK_PROVENANCE).
+  "the person's own words for this video, as the editing model read them",
 ]);
 /** Sources SOCIA builds from ids and fixed words (retrieve.ts, conflicts.ts, existingStyle.ts). */
 const FIXED_SOURCE_FORMS: readonly RegExp[] = [
@@ -454,9 +456,29 @@ function within(r: CutDecision): CutDecision {
 
 /**
  * The record of a cut made by today's code. Every field it cannot know is said as unknown; nothing is invented. The
- * result is checked against the schema, so a record that would not read back is never returned.
+ * result is checked against the schema, so a record that would not read back is never returned. Never throws: a value
+ * out of range is read tolerantly (types.ts), and a record that still does not parse is null (the cut is saved without
+ * one; a record must never cost a customer their cut).
  */
-export function decisionRecordFrom(a: DecisionRecordArgs): CutDecision {
+export function decisionRecordFrom(a: DecisionRecordArgs): CutDecision | null {
+  try {
+    return parsedRecord(recordFrom(a));
+  } catch {
+    return null;
+  }
+}
+
+/** A record through the schema and its size limit, or null; never throws. Shared with the decision step's record (decide.ts). */
+export function parsedRecord(r: CutDecision): CutDecision | null {
+  try {
+    const p = cutDecisionSchema.safeParse(within(r));
+    return p.success ? (p.data as CutDecision) : null;
+  } catch {
+    return null;
+  }
+}
+
+function recordFrom(a: DecisionRecordArgs): CutDecision {
   const classification: Classification | null = a.style ? { scheme: "edit_style", value: a.style.id, by: "pick_style", ...(a.style.basis ? { basis: a.style.basis } : {}) } : null;
   const others: Classification[] = a.genre ? [{ scheme: "house_genre", value: a.genre, by: "model_genre" }] : [];
   const record: CutDecision = {
@@ -470,7 +492,7 @@ export function decisionRecordFrom(a: DecisionRecordArgs): CutDecision {
     unsupported: unsupportedFrom(a.pkg),
     cost: { ...(a.cost ?? {}) },
   };
-  return cutDecisionSchema.parse(within(record)) as CutDecision;
+  return record;
 }
 
 /**
