@@ -8,6 +8,9 @@ import type { CheckOpts, Gate, JobBrand } from "../backgroundAi/load";
 
 let db: ReturnType<typeof fakeDb>;
 vi.mock("../supabase/service", () => ({ createServiceClient: () => db }));
+const alarms: { fingerprint: string; title: string }[] = [];
+vi.mock("../providerAlarm", async (orig) => ({ ...(await orig<typeof import("../providerAlarm")>()), raiseAdminAlarm: async (a: { fingerprint: string; title: string }) => { alarms.push(a); } }));
+let dueFails = false;
 vi.mock("../entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }), canUseFeature: () => true }));
 
 const { refreshDue } = await import("./run");
@@ -42,8 +45,11 @@ function dueRows(q: Q): Row[] {
 const scansStarted = () => db.log.filter((q) => q.table === "intelligence_jobs" && q.op === "insert").map((q) => (q.payload as { workspace_id: string }).workspace_id);
 
 beforeEach(() => {
+  alarms.length = 0;
+  dueFails = false;
   rows = ["wA", "wB", "wC"].map((w, i) => playbook(w, i));
   db = fakeDb((q: Q) => {
+    if (q.table === "niche_trends" && q.op === "select" && filterOf(q, "niche", "like") && dueFails) return { data: null, error: { message: "column data->>checkedAt does not exist" } };
     if (q.table === "niche_trends" && q.op === "select" && filterOf(q, "niche", "like")) return { data: dueRows(q).slice(0, q.limit).map(({ niche, updated_at }) => ({ niche, updated_at })), error: null };
     if (q.table === "niche_trends" && q.op === "select") return { data: rows.find((r) => r.niche === filterOf(q, "niche")) ?? null, error: null };
     if (q.table === "niche_trends" && q.op === "update") {
@@ -118,5 +124,17 @@ describe("the weekly niche research", () => {
     expect(runs[0]).toEqual(["idle0", "idle1", "idle2", "idle3"]);
     expect(runs[1]).toEqual(["idle4", "idle5", "idle6", "busy"]);
     expect(scansStarted()).toEqual(["busy"]);
+  });
+
+  it("says loudly when the due list can't be read: a log line and the admins' alarm, once a day", async () => {
+    dueFails = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { gate, asked } = fakeGate(() => ({ run: true, why: "in_use" }));
+    const out = await refreshDue(db, NOW, 2, gate);
+    expect(out.started).toBe(0);
+    expect(asked).toEqual([]);
+    expect(alarms.map((a) => a.fingerprint)).toEqual(["niche-scan-due:2026-12-06"]);
+    expect(err.mock.calls.some((c) => String(c[0]).includes("due playbooks unreadable"))).toBe(true);
+    err.mockRestore();
   });
 });

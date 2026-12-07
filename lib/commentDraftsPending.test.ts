@@ -27,12 +27,14 @@ const { syncCommentDrafts } = await import("./commentDrafts");
 
 type Stored = Record<string, unknown>;
 let stored: Stored[];
+const pendingReads: Q[] = [];
 let db: ReturnType<typeof fakeDb>;
 const brand = { name: "Cafe", niche: null, location: null, notes: null } as never;
 
 beforeEach(() => {
   modelCalls.length = 0;
   stored = [];
+  pendingReads.length = 0;
   comments = [{ commentId: "c1", text: "Love this" }, { commentId: "c2", text: "So good" }];
   db = fakeDb((q: Q) => {
     if (q.table !== "comment_drafts") return undefined;
@@ -44,7 +46,12 @@ beforeEach(() => {
     }
     // The seen check, then the pending ones.
     if (filterOf(q, "comment_id", "in")) return { data: stored.map((r) => ({ platform: r.platform, comment_id: r.comment_id })), error: null };
-    return { data: stored.filter((r) => r.status === "drafted" && r.error === filterOf(q, "error")), error: null };
+    pendingReads.push(q);
+    const ws = filterOf(q, "workspace_id");
+    const all = stored
+      .filter((r) => r.status === "drafted" && r.error === filterOf(q, "error") && (ws === undefined || r.workspace_id === ws))
+      .sort((a, b) => String(a.comment_created_at).localeCompare(String(b.comment_created_at)));
+    return { data: all.slice(0, q.limit), count: all.length, error: null };
   });
 });
 
@@ -73,5 +80,23 @@ describe("comments while drafting is paused", () => {
     expect(modelCalls).toHaveLength(2);
     expect(stored.every((s) => s.draft === "Thank you!" && s.error == null)).toBe(true);
     expect(r.drafted).toBe(2);
+  });
+
+  it("drain the backlog first, store new comments past the cap without a draft, and say how many still have none", async () => {
+    // 25 comments waiting from while drafting was paused, then 3 new ones.
+    for (let k = 0; k < 25; k++) stored.push({ id: `old${k}`, user_id: "u1", workspace_id: "w1", platform: "instagram", account_id: "a", post_id: "m1", comment_id: `old${k}`, comment_text: "Nice", comment_created_at: `2026-12-01T00:${String(k).padStart(2, "0")}:00Z`, draft: null, status: "drafted", error: DRAFT_PENDING });
+    comments = [{ commentId: "n1", text: "Hi" }, { commentId: "n2", text: "Hey" }, { commentId: "n3", text: "Yo" }];
+    const r = await syncCommentDrafts(db, "u1", "w1", brand, {});
+    expect(modelCalls).toHaveLength(20);
+    expect(stored.filter((s) => String(s.id).startsWith("old") && s.draft === "Thank you!").map((s) => s.id)).toEqual(Array.from({ length: 20 }, (_, k) => `old${k}`));
+    expect(stored.filter((s) => String(s.comment_id).startsWith("n")).map((s) => [s.comment_id, s.draft, s.error])).toEqual([["n1", null, DRAFT_PENDING], ["n2", null, DRAFT_PENDING], ["n3", null, DRAFT_PENDING]]);
+    expect(r).toMatchObject({ drafted: 20, capped: true, pending: 8 });
+  });
+
+  it("find a brand's waiting comments the way the inbox lists them: by workspace when there is one, else all the owner's", async () => {
+    await syncCommentDrafts(db, "u1", "w1", brand, {});
+    expect(pendingReads.at(-1)!.filters).toContainEqual(["eq", "workspace_id", "w1"]);
+    await syncCommentDrafts(db, "u1", null, brand, {});
+    expect(pendingReads.at(-1)!.filters.some(([, col]) => col === "workspace_id")).toBe(false);
   });
 });

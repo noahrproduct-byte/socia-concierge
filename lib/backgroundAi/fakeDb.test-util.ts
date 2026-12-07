@@ -11,7 +11,7 @@ export type Q = {
   limit?: number;
   single: boolean;
 };
-export type Answer = { data: unknown; error: unknown };
+export type Answer = { data: unknown; error: unknown; count?: number | null };
 
 // The client's own type is far wider than what the code under test uses; the fake stands in for it, with its log.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

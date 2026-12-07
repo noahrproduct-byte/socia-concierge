@@ -12,6 +12,7 @@ import { workspacesByIds, scopeToWorkspace } from "../workspaces";
 import { getEntitlements, canUseFeature } from "../entitlements";
 import { spendState } from "../aiSpend";
 import { scheduleBackground } from "../background";
+import { raiseAdminAlarm } from "../providerAlarm";
 import { appOrigin } from "../oauth/config";
 import { listTracked } from "../trackedCompetitors";
 import { isOwnAccount } from "../ownAccounts";
@@ -363,7 +364,20 @@ export async function duePlaybooks(svc: Supa, now: Date, limit = 3): Promise<Due
   const { data, error } = await svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").lt("updated_at", cut)
     .or(`data->>checkedAt.is.null,data->>checkedAt.lt.${recheck}`)
     .order("updated_at", { ascending: true }).limit(limit);
-  if (error) return [];
+  if (error) {
+    // Never quiet: a list that can't be read would stop every brand's weekly research with nothing to show for it.
+    const msg = (error as { message?: string }).message ?? String(error);
+    console.error("[niche-scan] due playbooks unreadable:", msg);
+    await raiseAdminAlarm({
+      fingerprint: `niche-scan-due:${now.toISOString().slice(0, 10)}`,
+      platform: "jobs",
+      title: "Weekly niche research can't list its brands",
+      body: "SOCIA couldn't read which brands' niche research is due, so no weekly refresh started. Research a person starts still runs. The reason is in the server log under [niche-scan].",
+      detail: msg,
+      now,
+    }).catch(() => null);
+    return [];
+  }
   return ((data ?? []) as { niche: string; updated_at?: string | null }[]).map((r) => {
     const parts = r.niche.replace(/:playbook:v1$/, "").split(":");
     return { key: r.niche, userId: parts[0], workspaceId: parts[1] ?? null, updatedAt: r.updated_at ?? null };

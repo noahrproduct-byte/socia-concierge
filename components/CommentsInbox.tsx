@@ -14,9 +14,10 @@ import type { CommentDraft } from "@/lib/commentDrafts";
 import "./comments.css";
 
 import type { SyncProblem } from "@/lib/commentDrafts";
-import { DRAFT_PENDING, SUGGEST_SKIP } from "@/lib/commentDraftFlags";
+import { SUGGEST_SKIP } from "@/lib/commentDraftFlags";
+import { inboxCounts, noDraftLine, replyLabel, replyPlaceholder, stillPendingLine } from "@/lib/commentInbox";
 
-type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[] };
+type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[]; pending?: number | null };
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
@@ -40,6 +41,10 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
 
   const open = items.filter((d) => d.status === "drafted" || d.status === "failed");
   const history = items.filter((d) => d.status === "sent" || d.status === "skipped");
+  // Comments stored without a drafted reply (lib/commentInbox.ts) aren't waiting for approval.
+  const counts = inboxCounts(open);
+  const noDraft = noDraftLine(counts.noDraft);
+  const stillPending = stillPendingLine(syncInfo?.pending);
 
   const patch = (id: string, p: Partial<CommentDraft>) => setItems((xs) => xs.map((d) => (d.id === id ? { ...d, ...p } : d)));
   const setBusyFor = (id: string, b: "send" | "skip" | "redraft" | null) => setBusy((m) => { const n = { ...m }; if (b) n[id] = b; else delete n[id]; return n; });
@@ -50,7 +55,7 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
       const res = await fetch("/api/comments/sync", { method: "POST" });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error || "Couldn't check for comments.");
-      setSyncInfo({ scanned: j.scanned, newComments: j.newComments, drafted: j.drafted, capped: j.capped, facebook: j.facebook, instagram: j.instagram, problems: Array.isArray(j.problems) ? j.problems : [] });
+      setSyncInfo({ scanned: j.scanned, newComments: j.newComments, drafted: j.drafted, capped: j.capped, facebook: j.facebook, instagram: j.instagram, problems: Array.isArray(j.problems) ? j.problems : [], pending: typeof j.pending === "number" ? j.pending : null });
       if (Array.isArray(j.drafts)) setItems(j.drafts);
     } catch (e) {
       setSyncErr(e instanceof Error ? e.message : "Couldn't check for comments.");
@@ -102,8 +107,9 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
     <div className="cm">
       <div className="cm-bar">
         <div className="cm-bar-meta">
-          {open.length ? <><b>{open.length}</b> waiting for your approval</> : syncInfo?.problems.length ? "Nothing waiting, but some comments couldn't be read." : "Nothing waiting; you're all caught up."}
-          {syncInfo && <> · checked {syncInfo.scanned} comment{syncInfo.scanned === 1 ? "" : "s"}, {syncInfo.newComments} new{syncInfo.capped ? " (drafting the rest on the next check)" : ""}</>}
+          {counts.awaiting ? <><b>{counts.awaiting}</b> waiting for your approval</> : noDraft ? "Nothing waiting for approval" : syncInfo?.problems.length ? "Nothing waiting, but some comments couldn't be read." : "Nothing waiting; you're all caught up."}
+          {noDraft && <> · {noDraft}</>}
+          {syncInfo && <> · checked {syncInfo.scanned} comment{syncInfo.scanned === 1 ? "" : "s"}, {syncInfo.newComments} new{stillPending ? `; ${stillPending}` : ""}</>}
         </div>
         <button type="button" className="cm-sync" onClick={sync} disabled={syncing || noPlatforms} title={noPlatforms ? "Connect Facebook or Instagram first" : ""}>
           {syncing ? <Loader2 size={14} className="cp-spin" /> : <RefreshCw size={14} />} {syncing ? "Checking…" : "Check for new comments"}
@@ -149,9 +155,9 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
                   {d.post_caption && <p className="cm-post">on: {d.post_caption}</p>}
                 </div>
                 <div className="cm-draft">
-                  <span className="cm-draft-label"><Sparkles size={12} /> SOCIA&apos;s suggested reply</span>
+                  <span className="cm-draft-label"><Sparkles size={12} /> {replyLabel(d)}</span>
                   {skipSuggested && <p className="cm-skip">SOCIA suggests not replying: this looks like spam or a bot. Skip it, or write a reply yourself.</p>}
-                  <textarea value={value} onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))} placeholder={skipSuggested ? "Write a reply only if you want to answer this one." : d.error === DRAFT_PENDING ? "No reply drafted yet. Check for new comments to draft one, or write yours here." : d.draft == null ? "SOCIA couldn't draft a reply for this one. Write yours here." : ""} aria-label="Reply text" />
+                  <textarea value={value} onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))} placeholder={replyPlaceholder(d)} aria-label="Reply text" />
                   <div className="cm-actions">
                     <button type="button" className="cm-btn primary" disabled={Boolean(b) || !value.trim()} onClick={() => act(d, "send")}>
                       {b === "send" ? <Loader2 size={14} className="cp-spin" /> : <Send size={14} />} Approve &amp; send

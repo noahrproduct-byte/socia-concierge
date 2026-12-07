@@ -82,10 +82,14 @@ export function pickBreakout(input: { ig?: IgMediaItem[] | null; fb?: FbPost[] |
   return best;
 }
 
-/** Comment replies SOCIA drafted that wait for a person; counted as the Comments inbox lists them. */
+/**
+ * Comment replies SOCIA drafted that wait for a person; counted as the Comments inbox lists them. Only rows
+ * with reply text: a comment stored while drafting was paused (lib/backgroundAi) has no reply yet, and the
+ * card says "SOCIA drafted the replies".
+ */
 export async function loadWaitingComments(client: Supa, ownerId: string, wsId: string | null): Promise<TodayFacts["comments"]> {
   try {
-    let q = client.from("comment_drafts").select("comment_created_at, created_at", { count: "exact" }).eq("user_id", ownerId).eq("status", "drafted");
+    let q = client.from("comment_drafts").select("comment_created_at, created_at", { count: "exact" }).eq("user_id", ownerId).eq("status", "drafted").not("draft", "is", null);
     if (wsId) q = q.eq("workspace_id", wsId);
     const { data, count, error } = await q.order("created_at", { ascending: true }).limit(1);
     if (error) return null;
