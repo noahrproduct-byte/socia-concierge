@@ -166,6 +166,14 @@ describe("the shot rows", () => {
     expect(by.has(partial.id)).toBe(false);
     expect(by.get(noTimes.id)).toMatchObject({ drawn: false, says: PREVIEW_SAYS.shotsNotDrawn.cuts });
     expect(by.get(many.id)).toMatchObject({ drawn: false, says: PREVIEW_SAYS.shotsNotDrawn.many });
+    // One scale of time for every strip: the longest drawn video is the whole width and each other is its share of
+    // it; a video that is not drawn does not set the scale (the 160 s one here does not shrink the others).
+    const drawn = s.rows.filter((r) => r.drawn);
+    const sec = (id: string) => rows.find((x) => x.id === id)!.measurements.durationSec!;
+    const longest = Math.max(...drawn.map((r) => sec(r.id)));
+    expect(longest).toBe(21);
+    for (const r of drawn) if (r.drawn) expect(r.span).toBeCloseTo(sec(r.id) / longest, 3);
+    expect(drawn.some((r) => r.drawn && r.span === 1)).toBe(true);
     // The opening shot is measured over a whole scan only, so a partial scan's row is under no finding either; its
     // state is still "not drawn" by shotsOf itself.
     expect(shotsOf(partial.measurements)).toBeNull();
@@ -221,6 +229,20 @@ describe("the caption sample", () => {
     expect(profileView(profile(), [], [a]).previews?.[`pref:${a.id}`]).toEqual({ kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNothing });
   });
 
+  it("two pictures that would be the same are not drawn: a key word highlighted in the colour the captions start with", () => {
+    // The sample line starts with one key word in the editor's starting highlight colour. A rule that sets exactly that changes no pixel.
+    const same = answer({ highlight: "color", highlightColor: DEFAULT_STYLE.captions.highlight! });
+    expect(profileView(profile(), [], [same]).previews?.[`pref:${same.id}`]).toEqual({ kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNothing });
+    // A colour the eye cannot tell from the starting one (within the counting rule's distance): said, not drawn.
+    const near = answer({ highlight: "color", highlightColor: "#ffd400" });
+    expect(profileView(profile(), [], [near]).previews?.[`pref:${near.id}`]).toEqual({ kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNear });
+    // Another colour is a picture that differs, and is drawn.
+    const other = answer({ highlight: "color", highlightColor: "#33cc66" });
+    const c = caption(profileView(profile(), [], [other]).previews?.[`pref:${other.id}`]);
+    expect(c.drawn).toBe(true);
+    if (c.drawn) expect([c.before.captions.highlight === c.after.captions.highlight, c.after.captions.highlight]).toEqual([false, "#33cc66"]);
+  });
+
   it("nothing where nothing is carried: saved captions, a kind scope, a platform scope, a rejection, SOCIA's note, another preference in the way, one set aside", () => {
     const seen = { position: "top" };
     const cases: { prefs: Preference[]; saved?: boolean; marks?: Parameters<typeof profileView>[3] }[] = [
@@ -259,7 +281,7 @@ describe("the words", () => {
     const a = answer({ position: "middle", background: "pill", highlight: "color", highlightColor: "#33cc66" });
     const v = profileView(profile(), rows, [own, a], [], [], seenOf({ position: "top" }), false);
     const said = Object.values(v.previews ?? {}).flatMap(every);
-    const fixed = [PREVIEW_SAYS.findingNoBand, PREVIEW_SAYS.shots, PREVIEW_SAYS.captionNothing, ...Object.values(PREVIEW_SAYS.shotsNotDrawn)];
+    const fixed = [PREVIEW_SAYS.findingNoBand, PREVIEW_SAYS.shots, PREVIEW_SAYS.captionNothing, PREVIEW_SAYS.captionNear, ...Object.values(PREVIEW_SAYS.shotsNotDrawn)];
     const sentences = [...said.filter((s) => /[.!?]$/.test(s) && s.includes(" ")), ...fixed];
     expect(sentences.length).toBeGreaterThan(20);
     for (const s of sentences) {

@@ -33,6 +33,7 @@ import { PACE_NOTES, paceOf, shotsOf } from "./pace";
 import { MEASURES, measuredVideos, type ObservedPattern } from "./patterns";
 import type { SeenFinding } from "./seenFindings";
 import { standingOf } from "./staging";
+import { TEXT_RULE } from "./textPatterns";
 import type { DnaVideo } from "./types";
 import { unitOf } from "./words";
 
@@ -55,7 +56,7 @@ export type BarPreview = {
 /** One shot, as a share of the video's stated length: where it starts and how wide it is, 0 to 1. */
 export type ShotBlock = { start: number; width: number };
 export type ShotRow =
-  | { id: string; label: string | null; agrees: boolean; drawn: true; blocks: ShotBlock[]; /** aria-label text */ aria: string }
+  | { id: string; label: string | null; agrees: boolean; drawn: true; blocks: ShotBlock[]; /** The video's length against the longest drawn here, 0 to 1: every strip is on one scale of time. */ span: number; /** aria-label text */ aria: string }
   | { id: string; label: string | null; agrees: boolean; drawn: false; says: string };
 export type ShotsPreview = { kind: "shots"; rows: ShotRow[]; says: string };
 export type CaptionPreview =
@@ -94,7 +95,7 @@ export const PREVIEW_SAYS = {
   preference: (min: number, max: number, path: string) => `The outlined band is your range, ${num(min)} to ${num(max)}${withUnit(path)}. Each mark is one video SOCIA measured. This shows what was measured in your videos, not what a new cut will run.`,
   preferenceLabel: (n: number, lo: number, hi: number, path: string, band: { min: number; max: number }, inside: number) =>
     `Your range, ${num(band.min)} to ${num(band.max)}${withUnit(path)}. ${videos(n)}, from ${num(lo)} to ${num(hi)}: ${are(inside)} inside your range and ${n - inside} outside it.`,
-  shots: "Each block is one shot, from the cuts SOCIA measured. Width is time.",
+  shots: "Each block is one shot, from the cuts SOCIA measured. Width is time, on one scale for every video here, so a longer video is a longer row.",
   shotsLabel: (n: number, sec: number) => `${n} ${n === 1 ? "shot" : "shots"} over ${num(sec)} seconds.`,
   shotsNotDrawn: {
     cuts: "SOCIA does not have every cut of this video, so its shots are not drawn.",
@@ -106,6 +107,7 @@ export const PREVIEW_SAYS = {
   caption: (sets: string[], how: "sets" | "would set" | "finding", edge: boolean) =>
     `Left: the editor's starting captions. Right: the same line with what a rule ${how === "finding" ? "would set if you say this is your style" : `${how} from this answer`}, depending on the cut: ${sets.join("; ")}. The words are a sample, not from your videos. ${edge ? "The typeface, size and edge are" : "The typeface and size are"} the editor's, not what was seen in your videos.`,
   captionNothing: "What a rule would set from this is what the editor's starting captions already have, so there is nothing to draw.",
+  captionNear: "What a rule would set from this differs from the editor's starting captions only in a highlight colour very close to the one they start with, so a picture would show no difference and none is drawn.",
 } as const;
 
 /** The sample line and its one marked key word. Not from anyone's videos. */
@@ -173,9 +175,12 @@ export function previewsOf(input: PreviewsInput): Previews {
     if (p.path.startsWith("pacing.") && p.path !== "pacing.durationSec") {
       const rows = [...p.agreeing.map((id) => [id, true] as const), ...p.differing.map((id) => [id, false] as const)].flatMap(([id, agrees]) => {
         const m = measured.get(id);
-        return m ? [shotRow(id, labels.get(id) ?? null, agrees, m)] : [];
+        return m ? [{ row: shotRow(id, labels.get(id) ?? null, agrees, m), sec: m.durationSec ?? 0 }] : [];
       });
-      if (rows.length) out[`shots:${p.path}`] = { kind: "shots", rows, says: PREVIEW_SAYS.shots };
+      // One scale of time for every strip: each video's length against the longest drawn.
+      const longest = Math.max(0, ...rows.filter((r) => r.row.drawn).map((r) => r.sec));
+      const scaled = rows.map(({ row, sec }) => (row.drawn && longest > 0 ? { ...row, span: Math.round((sec / longest) * 1e4) / 1e4 } : row));
+      if (scaled.length) out[`shots:${p.path}`] = { kind: "shots", rows: scaled, says: PREVIEW_SAYS.shots };
     }
   }
 
@@ -224,7 +229,14 @@ function shotRow(id: string, label: string | null, agrees: boolean, m: DnaVideo[
     const end = Math.round((Math.min(s.start + s.sec, d) / d) * 1e4) / 1e4;
     return end > start ? [{ start, width: Math.round((end - start) * 1e4) / 1e4 }] : [];
   });
-  return { id, label, agrees, drawn: true, blocks, aria: PREVIEW_SAYS.shotsLabel(blocks.length, d) };
+  return { id, label, agrees, drawn: true, blocks, span: 1, aria: PREVIEW_SAYS.shotsLabel(blocks.length, d) };
+}
+
+/** Two hex colours within TEXT_RULE.colorNear of each other on red, green and blue. False where either is not a six-digit hex. */
+function coloursNear(a: string, b: string): boolean {
+  const rgb = (h: string) => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null);
+  const [x, y] = [rgb(a), rgb(b)];
+  return Boolean(x && y && x.every((v, i) => Math.abs(v - y[i]) <= TEXT_RULE.colorNear));
 }
 
 /** The sample line in the editor's starting look: one segment, captions from speech, one marked key word. A new copy each time. */
@@ -255,6 +267,15 @@ function captionSample(carried: Record<string, unknown>, how: "sets" | "would se
   const sets = done.changes.filter((c) => c.path.startsWith("captions.")).map((c) => c.what);
   if (!sets.length || !done.edl.style) return { kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNothing };
   const after = done.edl.style;
+  // A rule can set what the starting captions already have (a key word in the colour they start with, no box where
+  // there is none): two pictures that are the same would show nothing, so none is drawn and the sentence says why.
+  const sameWords = JSON.stringify(cut.emphasis ?? []) === JSON.stringify(done.edl.emphasis ?? []);
+  if (sameWords && JSON.stringify(cut.style) === JSON.stringify(after)) return { kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNothing };
+  // The same where the only difference is a highlight colour the eye cannot tell from the starting one: within the
+  // distance at which two colours are counted as one when a brand's videos are counted (./textPatterns.ts TEXT_RULE.colorNear).
+  const [from, to] = [cut.style!.captions.highlight, after.captions.highlight];
+  const butColour = JSON.stringify({ ...cut.style, captions: { ...cut.style!.captions, highlight: null } }) === JSON.stringify({ ...after, captions: { ...after.captions, highlight: null } });
+  if (sameWords && butColour && from && to && coloursNear(from, to)) return { kind: "caption", drawn: false, says: PREVIEW_SAYS.captionNear };
   return {
     kind: "caption", drawn: true, words: SAMPLE_LINE.words,
     before: cut.style!, after,

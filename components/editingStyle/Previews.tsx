@@ -79,7 +79,7 @@ function ShotRows({ p, nameOf }: { p: ShotsPreview; nameOf?: (id: string) => str
     <li key={r.id} className="es-pv-row">
       <span className="es-pv-row-name">{nameOf?.(r.id) ?? r.label ?? "Untitled video"}</span>
       {r.drawn ? (
-        <svg className="es-pv-svg es-pv-svg--strip" role="img" aria-label={r.aria} width="100%" focusable="false">
+        <svg className="es-pv-svg es-pv-svg--strip" role="img" aria-label={r.aria} style={{ width: pct(r.span) }} focusable="false">
           {r.blocks.map((b, i) => <rect key={i} className="es-pv-shot" x={pct(b.start)} width={pct(b.width)} y="0" height="100%" />)}
         </svg>
       ) : <span className="es-pv-row-says">{r.says}</span>}

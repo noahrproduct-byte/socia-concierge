@@ -51,7 +51,7 @@ const PREVIEWS: Previews = {
   "shots:pacing.shotSpread": {
     kind: "shots",
     rows: [
-      { id: "v1", label: "TEST First video", agrees: true, drawn: true, blocks: [{ start: 0, width: 0.25 }, { start: 0.25, width: 0.75 }], aria: "TEST 2 shots aria" },
+      { id: "v1", label: "TEST First video", agrees: true, drawn: true, blocks: [{ start: 0, width: 0.25 }, { start: 0.25, width: 0.75 }], span: 0.5, aria: "TEST 2 shots aria" },
       { id: "v2", label: null, agrees: false, drawn: false, says: "TEST not drawn says" },
     ],
     says: "TEST shots says",
@@ -119,6 +119,8 @@ describe("visual previews", () => {
     expect(html).toContain('role="img" aria-label="TEST 2 shots aria"');
     expect(count(html, /<rect class="es-pv-shot"/g)).toBe(2);
     expect(html).toContain('x="25%" width="75%"');
+    // The strip is as wide as the video is long against the longest drawn (span 0.5: half the row).
+    expect(html).toMatch(/<svg class="es-pv-svg es-pv-svg--strip" role="img" aria-label="TEST 2 shots aria" style="width:50%"/);
     expect(html).toContain('<span class="es-pv-row-name">TEST First video</span>');
     expect(html).toContain('<span class="es-pv-row-says">TEST not drawn says</span>');
     expect(count(html, /<svg /g)).toBe(1);
