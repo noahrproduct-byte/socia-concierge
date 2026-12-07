@@ -13,7 +13,7 @@ vi.mock("@/lib/anthropic", () => ({
 }));
 vi.mock("@/lib/aiUsage", () => ({ recordAiUsage: () => undefined }));
 
-import { cachedSystem, withCachedSystem, EPHEMERAL } from "./cache";
+import { cachedSystem, withCachedSystem, withCachedSystemSplit, EPHEMERAL } from "./cache";
 import { clipCard } from "@/lib/studioClips/analysis";
 import { CARD_CACHE_FROM } from "@/lib/studioClips/job";
 import { opsFor } from "@/lib/studioClips/instructModel";
@@ -87,15 +87,31 @@ describe("the editor's chat (Edit by instruction)", () => {
 
 describe("Ask SOCIA", () => {
   const route = readFileSync(join(process.cwd(), "app/api/ask/route.ts"), "utf8");
-  it("sends both the answer and the repair pass with the cached system prompt", () => {
-    expect(route).toMatch(/anthropic\.messages\.stream\(withCachedSystem\(params\) as any\)/);
-    expect(route).toMatch(/anthropic\.messages\.create\(\{ \.\.\.withCachedSystem\(params\), messages: \[\.\.\.convo,/);
+  it("sends both the answer and the repair pass with the system prompt split at its stable start", () => {
+    expect(route).toMatch(/anthropic\.messages\.stream\(withCachedSystemSplit\(params, stableSystem\) as any\)/);
+    expect(route).toMatch(/anthropic\.messages\.create\(\{ \.\.\.withCachedSystemSplit\(params, stableSystem\), messages: \[\.\.\.convo,/);
     // No other way to send: every call in the route goes through one of those two.
     expect(route.match(/anthropic\.messages\.(create|stream)\(/g)).toHaveLength(2);
   });
-  it("keeps the volatile parts (the date, the evidence, the question) in the messages, not the system prompt", () => {
+  it("the stable start is the account, the page and the product, and the system prompt is the same text in the same order as before", () => {
+    expect(route).toContain("const stableSystem = `${ev.system}\\n${productBlock()}\\n`;");
     const system = /system: `([^`]*)`,\n\s*output_config: \{ format: \{ type: "json_schema", schema: askAnswerSchema/.exec(route)?.[1] ?? "";
-    expect(system).toBe("${ev.system}\\n${productBlock()}\\n${researchOn ? RESEARCH_RULES : NO_RESEARCH}\\n${BRIEF_RULES}\\n${SCHEDULE_RULES}");
+    expect(system).toBe("${stableSystem}${researchOn ? RESEARCH_RULES : NO_RESEARCH}\\n${BRIEF_RULES}\\n${SCHEDULE_RULES}");
+    // The volatile parts (the date, the evidence, the question) are in the messages.
     expect(route).toMatch(/const convo: Msg\[\] = \[\{ role: "user", content: `\$\{ev\.evidence\}\\n\\n\$\{schedEvidence\}/);
+  });
+  it("a research turn and a revision share the cached stable start, and their joined blocks are the old string", () => {
+    const stable = "You are SOCIA. The account: a pizza place.\nProduct facts.\n";
+    const research = { system: `${stable}RESEARCH RULES\nBRIEF\nSCHEDULE`, messages: [{ role: "user", content: "Tuesday 9:41. Make me a reel" }] };
+    const revise = { system: `${stable}NO RESEARCH\nBRIEF\nSCHEDULE`, messages: [{ role: "user", content: "Tuesday 9:44. Shorter" }] };
+    const a = withCachedSystemSplit(research, stable), b = withCachedSystemSplit(revise, stable);
+    expect(a.system.map((x) => x.text).join("")).toBe(research.system);
+    expect(b.system.map((x) => x.text).join("")).toBe(revise.system);
+    expect(a.system[0]).toEqual(b.system[0]);
+    expect(a.system[0]).toEqual({ type: "text", text: stable, cache_control: { type: "ephemeral" } });
+    expect(a.system.map((x) => x.cache_control)).toEqual([EPHEMERAL, EPHEMERAL]);
+    expect(marks(a.messages)).toBe(0);
+    // Without the stable start (it never happens in the route), the whole prompt is one cached block.
+    expect(withCachedSystemSplit({ system: "Other" }, stable).system).toEqual(cachedSystem("Other"));
   });
 });

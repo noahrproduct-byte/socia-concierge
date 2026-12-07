@@ -10,9 +10,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
 
-// What every call ran on before the registry (origin/main 2026-12-06, docs/finance/feature-cost-inventory.md
-// section B): model with no variables set, effort, max_tokens. Changing a value here is a product decision, made
-// one task at a time with evidence (docs/plans/cost-efficiency-2026-12-06.md); this table is how it shows up.
+// What every call ran on before the registry (origin/main f9fc9399, 2026-12-06): model with no variables set,
+// effort, max_tokens. Changing a value here is a product decision, made one task at a time with evidence (cost
+// efficiency plan, slice B2 onward); this table is how it shows up.
 const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: number, env: string]> = {
   ask: [SONNET, "medium", 16000, "ANTHROPIC_MODEL_ASK"],
   ask_intent: [SONNET, "low", 400, "ANTHROPIC_MODEL_ASK"],
@@ -73,7 +73,6 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   studio_instruct: [SONNET, "low", 1500, "ANTHROPIC_MODEL_STUDIO_INSTRUCT"],
   clipper_pick: [OPUS, "high", 6000, "ANTHROPIC_MODEL_CLIPPER_PICK"],
   clipper_frame: [SONNET, "medium", 3000, "ANTHROPIC_MODEL_CLIPPER_FRAME"],
-  dna_look: [SONNET, "low", 6000, "ANTHROPIC_MODEL_DNA_LOOK"],
 };
 
 describe("the task registry", () => {
@@ -81,9 +80,12 @@ describe("the task registry", () => {
     expect([...TASK_IDS].sort()).toEqual(Object.keys(PINNED).sort());
     for (const id of TASK_IDS) {
       const [model, effort, maxTokens, env] = PINNED[id];
-      expect({ id, model: taskModel(id), viaModelFor: modelFor(id), effort: aiTask(id).effort, maxTokens: aiTask(id).maxTokens, env: aiTask(id).env })
-        .toEqual({ id, model, viaModelFor: model, effort, maxTokens, env });
+      // A task wired for its model only keeps its effort and limit in its own file: only the model is the registry's.
+      const drives = aiTask(id).wired !== "model only";
+      expect({ id, model: taskModel(id), viaModelFor: modelFor(id), env: aiTask(id).env, ...(drives ? { effort: aiTask(id).effort, maxTokens: aiTask(id).maxTokens } : {}) })
+        .toEqual({ id, model, viaModelFor: model, env, ...(drives ? { effort, maxTokens } : {}) });
     }
+    expect(TASK_IDS.filter((id) => aiTask(id).wired)).toEqual(["clipper_pick"]);
   });
 
   it("gives Make This Video with a brief its larger limit, and every other case the usual one", () => {

@@ -1,7 +1,7 @@
 // Every Claude task SOCIA runs, in one place: which model it runs on, how hard the model thinks (effort), the
 // most it may write (max_tokens), whether it runs without anyone waiting (a batch candidate) and which cheaper
-// setting is worth testing next (documentation only, never applied here). Cost efficiency slice B1
-// (docs/plans/cost-efficiency-2026-12-06.md); the table for people is docs/ai/task-registry.md.
+// setting is worth testing next (documentation only, never applied here). Cost efficiency slice B1; the table
+// for people is docs/ai/task-registry.md.
 //
 // The values are the ones each call used before the registry existed: moving a call onto its task changes
 // nothing it sends. lib/ai/tasks.test.ts pins every value, so a change has to be made on purpose, one task at a
@@ -41,8 +41,13 @@ export type TaskSpec = {
   background: "no" | "sometimes" | "yes";
   /** The cheaper setting worth benchmarking before any change. Documentation only: nothing reads it. */
   candidate: string;
-  /** Where the call is made. */
+  /** Where the call is made: the first word is the file, which lib/ai/tasks.wiring.test.ts reads. */
   where: string;
+  /**
+   * "model only": the call takes its model from the registry (modelFor) but keeps its own effort and max_tokens
+   * in its file, which can't be changed here; effort and maxTokens then describe that file, they don't drive it.
+   */
+  wired?: "model only";
 };
 
 export const TASKS = {
@@ -114,10 +119,11 @@ export const TASKS = {
   reference_breakdown: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_EDL", effort: "high", maxTokens: 6000, background: "no", where: "lib/studioClips/analysis.ts breakDownReference (also Learn my editing style)", candidate: "effort medium" },
   studio_visuals: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_EDL", effort: "medium", maxTokens: 6000, background: "no", where: "lib/studioClips/visualsModel.ts", candidate: "effort low" },
   studio_instruct: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_INSTRUCT", effort: "low", maxTokens: 1500, background: "no", where: "lib/studioClips/instructModel.ts (editor chat)", candidate: "none yet" },
-  clipper_pick: { tier: "advanced", base: "main", env: "ANTHROPIC_MODEL_CLIPPER_PICK", effort: "high", maxTokens: 6000, background: "yes", where: "lib/clipper/socia.ts", candidate: "effort medium; batch" },
+  /** lib/clipper/socia.ts is pinned byte for byte (lib/studioClips/keyWordIdentity.test.ts): its 6000 and default "high" stay in that file. */
+  clipper_pick: { tier: "advanced", base: "main", env: "ANTHROPIC_MODEL_CLIPPER_PICK", effort: "high", maxTokens: 6000, background: "yes", where: "lib/clipper/socia.ts", candidate: "effort medium; batch", wired: "model only" },
   clipper_frame: { tier: "light", base: "fast", env: "ANTHROPIC_MODEL_CLIPPER_FRAME", effort: "medium", maxTokens: 3000, background: "no", where: "app/api/clipper/clips/[id]/reframe/route.ts", candidate: "effort low" },
-  /** Phase 3 owns this call (lib/videoObservations/askModel.ts): listed here, not wired. Its limit is per look, up to this. */
-  dna_look: { tier: "light", base: "fast", env: "ANTHROPIC_MODEL_DNA_LOOK", effort: "low", maxTokens: 6000, background: "yes", where: "lib/videoObservations/askModel.ts (not wired to the registry; Phase 3)", candidate: "batch" },
+  // Not here: the Editing DNA look (lib/videoObservations/askModel.ts, Phase 3) picks its own model with
+  // ANTHROPIC_MODEL_DNA_LOOK, Sonnet by default, low effort, sent once. SOCIA_MODEL_OVERRIDES can't move it.
 } as const satisfies Record<string, TaskSpec>;
 
 export type TaskId = keyof typeof TASKS;

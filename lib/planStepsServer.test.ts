@@ -3,10 +3,12 @@ import type { Deliverable } from "./schema";
 
 // The AI: answers by the schema it was asked for, and remembers each request.
 const calls: { params: Record<string, unknown> }[] = [];
+const { modelTasks } = vi.hoisted(() => ({ modelTasks: [] as string[] }));
 let ideaN = 0;
 vi.mock("@/lib/anthropic", () => ({
   MODEL: "claude-opus-5-5",
-  modelFor: () => "claude-opus-5-5",
+  // The model the registry gives the task it is asked for (lib/ai/tasks.ts), and a note of which task that was.
+  modelFor: (task: string) => { modelTasks.push(task); return task.startsWith("plan_step_") ? `model-for-${task}` : "unexpected-task"; },
   effortFor: (_m: string, effort = "high") => ({ effort }),
   anthropic: {
     messages: {
@@ -76,7 +78,7 @@ import { acceptStep, retryStep, startStepPlan } from "./planStepsServer";
 
 const form = { clientHandle: "@salvos", niche: "Pizza", platform: "Instagram", brandVoice: "", recentPosts: "", competitors: "", goal: "", ideas: "Saturday rush" };
 
-beforeEach(() => { rows = []; calls.length = 0; ideaN = 0; released.length = 0; });
+beforeEach(() => { rows = []; calls.length = 0; modelTasks.length = 0; ideaN = 0; released.length = 0; });
 
 describe("a plan built one day at a time", () => {
   it("writes only the first idea at the start, with the context cached", async () => {
@@ -93,6 +95,9 @@ describe("a plan built one day at a time", () => {
     expect(p.messages[0].content[1].cache_control).toBeUndefined();
     expect(p.messages[0].content[1].text).toContain("Saturday rush");
     expect(p.output_config.effort).toBe("medium");
+    // The idea step runs as its registry task: its model and its limit.
+    expect(modelTasks).toEqual(["plan_step_idea"]);
+    expect(calls[0].params).toMatchObject({ model: "model-for-plan_step_idea", max_tokens: 8000 });
   });
 
   it("accepting writes the post in the background and shows the next idea; the last day brings the week's read", async () => {
@@ -116,6 +121,12 @@ describe("a plan built one day at a time", () => {
     expect(d.weeklyPlan[1]).toMatchObject({ animated: true, hook: "One oven", format: "Animated video" });
     // 3 ideas, 2 filmed posts (the animated one needs no call), 1 week read.
     expect(calls).toHaveLength(6);
+    // Each step as its own task, with that task's model and limit.
+    const asked = calls.map((c) => [c.params.model, c.params.max_tokens]);
+    expect([...modelTasks].sort()).toEqual(["plan_step_idea", "plan_step_idea", "plan_step_idea", "plan_step_post", "plan_step_post", "plan_step_review"]);
+    expect(asked.filter(([m]) => m === "model-for-plan_step_idea").every(([, t]) => t === 8000)).toBe(true);
+    expect(asked.filter(([m]) => m !== "model-for-plan_step_idea").sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
+      .toEqual([["model-for-plan_step_post", 16000], ["model-for-plan_step_post", 16000], ["model-for-plan_step_review", 16000]]);
   });
 
   it("a day's other ideas stop at two", async () => {

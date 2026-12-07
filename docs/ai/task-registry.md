@@ -1,7 +1,7 @@
 # AI task registry
 
 Every Claude call SOCIA makes names a task in `lib/ai/tasks.ts`. The task decides the model, the effort and the
-answer limit. Cost efficiency slice B1 (`docs/plans/cost-efficiency-2026-12-06.md`) moved every call onto a task
+answer limit. Cost efficiency slice B1 moved every call onto a task
 **with the values it had before**; `lib/ai/tasks.test.ts` pins them. A change is made one task at a time, with
 evidence (slice B2 builds the comparison).
 
@@ -19,14 +19,16 @@ paid for a second call, and `duration_ms`.
 ## Prompt caching
 
 Caching is used where the same instructions are sent again within five minutes. A cache write costs 1.25x the
-input price (5-minute lifetime) and a read 0.1x; the 1-hour lifetime writes at 2x (`lib/aiSpend.ts` prices both
-from `usage.cache_creation`). The minimum cacheable prefix on Opus 5.5 and Sonnet 5.5 is 512 tokens; a shorter one
-is not cached and costs nothing extra. Only stable text sits before the breakpoint; nothing was reworded or
-reordered.
+input price (5-minute lifetime) or 2x (1-hour lifetime). A read costs 0.05x on Opus 5.5 and Sonnet 5.5 and 0.1x on
+other models. `lib/aiSpend.ts` prices all of these per response, writes split by `usage.cache_creation`; it also
+prices Haiku 5.5 at $0.50/$2.50 per million for a request whose prompt (input plus cache reads and writes) passes
+100,000 tokens, applied to the whole request. The minimum cacheable prefix on Opus 5.5, Sonnet 5.5 and Haiku 5.5 is
+512 tokens; a shorter one is not cached and costs nothing extra. Only stable text sits before a breakpoint; nothing
+was reworded or reordered.
 
 | Call | Breakpoint | Stable part, share of input (estimate) | When it is read back |
 |---|---|---|---|
-| Ask SOCIA answer and repair | end of the system prompt (account, page rules, SOCIA's rules) | about 3,000 to 6,000 tokens, roughly 40% of a first question | the repair pass in the same request; follow-up questions on the same page within 5 minutes |
+| Ask SOCIA answer and repair | two, same text and order: after the stable start (account, page rules, product facts), and at the end of the system prompt (research or no-research rules, brief and scheduling rules) | stable start about 1,500 to 5,000 tokens; the rest about 850 to 1,450; together roughly 40% of a first question | both: the repair pass, and a follow-up in the same mode within 5 minutes. The stable start only: a follow-up in the other mode (research, then a revision) |
 | Build from Clips clip cards | end of the card instructions | about 620 tokens, 5 to 25% (frames dominate) | every card after the first four, in runs of 6 or more cards (`CARD_CACHE_FROM`) |
 | Edit by instruction (editor chat) | end of the edit instructions | about 1,100 tokens, 40 to 70% | the next instruction within 5 minutes |
 | Plan steps (already cached before B1) | system prompt and account context, 1 hour | most of the input | every step of the same plan |
@@ -96,12 +98,16 @@ job and from a click.
 | reference_breakdown | standard | Sonnet | high | 6,000 | ANTHROPIC_MODEL_STUDIO_EDL | 1 | no | no: one call | effort medium |
 | studio_visuals | standard | Sonnet | medium | 6,000 | ANTHROPIC_MODEL_STUDIO_EDL | 1 | no | no: one call | effort low |
 | studio_instruct | standard | Sonnet | low | 1,500 | ANTHROPIC_MODEL_STUDIO_INSTRUCT | 1 per message | no | yes (system) | none yet |
-| clipper_pick | advanced | Opus | high | 6,000 | ANTHROPIC_MODEL_CLIPPER_PICK | 1 per attempt | yes | no: one call | effort medium; batch |
+| clipper_pick (model only) | advanced | Opus | high (in its file) | 6,000 (in its file) | ANTHROPIC_MODEL_CLIPPER_PICK | 1 per attempt | yes | no: one call | effort medium; batch |
 | clipper_frame | light | Sonnet | medium | 3,000 | ANTHROPIC_MODEL_CLIPPER_FRAME | 1 per reframe | no | no: system varies with the clip's share | effort low |
-| dna_look | light | Sonnet | low | up to 6,000 | ANTHROPIC_MODEL_DNA_LOOK | about 1 per video | yes | no: Phase 3 owns the call; images come before the prompt | batch |
 
-`dna_look` is listed for completeness: `lib/videoObservations/askModel.ts` (Phase 3) still picks its own model
-and is not wired to the registry.
+**clipper_pick** is wired for its model only: `lib/clipper/socia.ts` is pinned byte for byte by
+`lib/studioClips/keyWordIdentity.test.ts`, so its effort (the default, high) and its 6,000 stay in that file. Both
+override mechanisms move its model; its usage rows carry no `task`.
+
+**Not in the registry:** the Editing DNA look (`lib/videoObservations/askModel.ts`, Phase 3) picks its own model
+with `ANTHROPIC_MODEL_DNA_LOOK` (Sonnet by default, low effort, up to 6,000, sent once). `SOCIA_MODEL_OVERRIDES`
+does not move it. It is not cached: the frames are sent before the prompt.
 
 ## Follow-ups (not done in B1)
 
@@ -111,9 +117,10 @@ and is not wired to the registry.
 - **Competitor search turns.** Each `pause_turn` continuation resends the prompt plus all search results so far
   (tens of thousands of tokens). A breakpoint on the last message would make turn 3 read turn 2's prefix, but
   turn 2 happens only sometimes; measure how often first.
-- **Ask: cache the evidence for the repair pass.** A second breakpoint at the end of the messages would let the
-  repair read the whole evidence block, but every question would pay the write. Worth it only if the repair rate
-  (logged as `[ask] turn ... problems`) is above about a fifth.
+- **Ask: cache the evidence for the repair pass.** A third breakpoint at the end of the messages would let the
+  repair read the whole evidence block, but every question would pay the write (0.25x extra against 0.95x saved
+  per repair on Sonnet 5.5). Worth it only if the repair rate (logged as `[ask] turn ... problems`) is above about
+  a quarter.
 - **EDL and regenerations.** The cut's instructions are long (about 2,200 tokens plus the house style). A
   breakpoint helps only when a regenerate follows within five minutes; measure the gap first.
 - **Animated story rewrite.** The rewrite resends the same system and brand block. Cache it only if rewrites are
