@@ -8,7 +8,7 @@ import { getLimit, type Entitlements } from "@/lib/entitlements";
 import { getProfile } from "@/lib/profile";
 import type { Workspace } from "@/lib/workspaces";
 import { scopeToWorkspace } from "@/lib/workspaces";
-import { signUrls, clipFolder, clipFolderOf, clipOwnsPath, removeFolder, storageClient } from "./storage";
+import { signUrls, signUrlsChecked, clipFolder, clipFolderOf, clipOwnsPath, removeFolder, storageClient } from "./storage";
 import { checkClipFits, projectTotals, ownerStorageBytes, type FitResult } from "./limits";
 import { copyPaths, dedupeByFootage, MAX_COPY, nextPosition, type LibraryClip } from "./library";
 import { opportunityEdl, type AccountContext, type ClipInput } from "./analysis";
@@ -404,20 +404,21 @@ export async function buildPlayerData(client: Supa, ownerId: string, wsId: strin
 }
 
 /**
- * The cut's soundtrack, playable: its signed link by track id. When the stored path can't be shown to be this
- * library's file (lib/music/tracks.ts soundtrackOwned) it is not signed, and `unserved` says why: `cannot_verify` when
- * the team couldn't be read (loading again may work), `not_available` when it isn't this account's file. The cut then
- * plays without music this time; its stored soundtrack is left exactly as it is. A file that is simply gone is neither.
+ * The cut's soundtrack, playable: its signed link by track id. When it isn't served, `unserved` says why:
+ * `cannot_verify` when the team couldn't be read or the signing call failed (loading again may work);
+ * `not_available` when it isn't this account's file (lib/music/tracks.ts soundtrackOwned) or the file is gone (signing
+ * answered with no link for it). The cut then plays without music this time; its stored soundtrack is left exactly as
+ * it is.
  */
 export async function madeTracks(client: Supa, row: { edl: { soundtrack?: { trackId: string; path: string } } | null }, ownerId: string, projectId: string): Promise<{ music: Record<string, string>; unserved: MusicUnserved | null }> {
   const st = row.edl?.soundtrack;
   if (!st?.path) return { music: {}, unserved: null };
   const owned = await soundtrackOwned(client, st, ownerId, projectId).catch(() => "unknown" as const);
   if (owned !== "yes") return { music: {}, unserved: { trackId: st.trackId, reason: owned === "unknown" ? "cannot_verify" : "not_available" } };
-  // Verified but not signed (signing failed or gave no link): not served this time, said as cannot_verify, never as
-  // "no link and no reason" (lib/studioClips/musicExport.ts musicLinkBlock).
-  const urls = await signUrls(client, [st.path]).catch(() => ({}) as Record<string, string>);
-  return urls[st.path] ? { music: { [st.trackId]: urls[st.path] }, unserved: null } : { music: {}, unserved: { trackId: st.trackId, reason: "cannot_verify" } };
+  const signed = await signUrlsChecked(client, [st.path]).catch(() => ({ urls: {} as Record<string, string>, failed: true }));
+  const url = signed.urls[st.path];
+  if (url) return { music: { [st.trackId]: url }, unserved: null };
+  return { music: {}, unserved: { trackId: st.trackId, reason: signed.failed ? "cannot_verify" : "not_available" } };
 }
 
 /** The plan feature a build needs: the person's own edit is on every plan; SOCIA's first cut is Starter and up. */

@@ -82,7 +82,7 @@ describe("the client render paths check before rendering or saving", () => {
     for (const later of ["const saved = await save();", "/export`, { method: \"POST\" }", "renderMediaOnWeb({"]) expect(s.indexOf(later, decide)).toBeGreaterThan(decide);
     expect(s).toContain("const MUSIC_RELOAD_MS = 10_000;");
     expect(s).toContain('resolve("timeout"), MUSIC_RELOAD_MS');
-    expect(s).toContain('if (outcome === "cancelled") { setExp({ phase: "idle"');
+    expect(s).toContain('if (outcome === "cancelled" || ctrl.signal.aborted) { cancelled(); return; }');
     expect(s).toContain(': { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null }');
     expect(s).toContain("Loading this video&apos;s music");
     // The render uses the link and beat that load gave, not the stale ones.
@@ -93,6 +93,33 @@ describe("the client render paths check before rendering or saving", () => {
     const s = src("components/studio/ClipBuilder.tsx");
     expect(s).toContain("const musicNotPlaying = Boolean(edl?.soundtrack && !musicUrl);");
     expect(s).toContain("unserved={musicNotPlaying ? musicReason : null}");
+  });
+
+  it("the first load sets the soundtrack's link in the same update as the cut (no frame shows loaded music as not loaded)", () => {
+    const s = src("components/studio/ClipBuilder.tsx");
+    const first = s.indexOf("      lastLoad.current = j;\n      setData(j);");
+    expect(first).toBeGreaterThan(-1);
+    const links = s.indexOf("setTrackUrls((u) => linksAfterLoad(u, j));", first);
+    expect(links).toBeGreaterThan(first);
+    // Before the cut itself is set (same synchronous block, one render).
+    expect(links).toBeLessThan(s.indexOf("else setEdl(loaded);", first));
+  });
+
+  it("Cancel pressed before or during the music reload returns to idle with nothing saved or asked for", () => {
+    const s = src("components/studio/ClipBuilder.tsx");
+    const gate = s.indexOf('setExp({ phase: "music"');
+    const early = s.indexOf("if (ctrl.signal.aborted) { cancelled(); return; }", gate);
+    expect(early).toBeGreaterThan(gate);
+    expect(early).toBeLessThan(s.indexOf("refreshSources({ retryMusic: true })", gate));
+    expect(s.indexOf('if (outcome === "cancelled" || ctrl.signal.aborted) { cancelled(); return; }', gate)).toBeGreaterThan(gate);
+    expect(s.match(/if \(ctrl\.signal\.aborted\) \{ cancelled\(\); return; \}/g)).toHaveLength(2);
+    expect(s.indexOf("const saved = await save();", gate)).toBeGreaterThan(s.lastIndexOf("cancelled(); return; }"));
+  });
+
+  it("removing a sound says what it now means for a video using it", () => {
+    const s = src("components/studio/MusicBox.tsx");
+    expect(s).toContain("A video using it will need another sound before it can be exported.");
+    expect(s).not.toContain("keeps playing it until you pick another sound");
   });
 
   it("a reload during an export never re-snaps the cut to the beat (no edit, nothing dirtied)", () => {

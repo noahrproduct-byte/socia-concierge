@@ -9,14 +9,6 @@ const T = "11111111-1111-4111-8111-111111111111";
 const signed: string[] = [];
 const failSign = { on: false as boolean | "empty" };
 
-vi.mock("./storage", async (orig) => ({
-  ...(await orig<typeof import("./storage")>()),
-  signUrls: async (_c: unknown, paths: string[]) => {
-    if (failSign.on === true) throw new Error("storage down");
-    if (failSign.on === "empty") return {};
-    signed.push(...paths); return Object.fromEntries(paths.map((p) => [p, `https://signed/${p}`]));
-  },
-}));
 const members = { list: [] as string[] };
 const db = {
   from: (table: string) => {
@@ -25,13 +17,24 @@ const db = {
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: table === "workspaces" ? [{ id: "ws" }] : members.list.map((user_id) => ({ user_id })), error: null }).then(res);
     return q;
   },
+  // Storage as Supabase answers: an error for a failed call; a row with no link for an object that isn't there.
+  storage: {
+    from: () => ({
+      createSignedUrls: async (paths: string[]) => {
+        if (failSign.on === true) return { data: null, error: { message: "storage down" } };
+        if (failSign.on === "empty") return { data: paths.map((p) => ({ path: p, signedUrl: null, error: "Object not found" })), error: null };
+        signed.push(...paths);
+        return { data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}`, error: null })), error: null };
+      },
+    }),
+  },
 };
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db }));
 
 const { madeTracks } = await import("./server");
 const cut = (path: string, trackId = T) => ({ edl: { soundtrack: { trackId, path } } });
 
-beforeEach(() => { signed.length = 0; members.list = []; });
+beforeEach(() => { signed.length = 0; members.list = []; failSign.on = false; vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
 describe("madeTracks", () => {
   it("a planted soundtrack is not signed and plays nothing", async () => {
@@ -56,11 +59,12 @@ describe("madeTracks", () => {
 });
 
 describe("madeTracks when signing fails", () => {
-  it("a verified track that can't be signed is reported as cannot_verify, never as no link and no reason", async () => {
+  it("a signing call that fails is cannot_verify; a deleted file is not_available; never no link and no reason", async () => {
     failSign.on = true;
     expect(await madeTracks(db as never, cut(`${OWNER}/library/music/${T}.m4a`), OWNER, "proj-1")).toEqual({ music: {}, unserved: { trackId: T, reason: "cannot_verify" } });
+    // The call answered with no link for it: the file is gone, not a passing failure.
     failSign.on = "empty";
-    expect(await madeTracks(db as never, cut(`${OWNER}/library/music/${T}.m4a`), OWNER, "proj-1")).toEqual({ music: {}, unserved: { trackId: T, reason: "cannot_verify" } });
+    expect(await madeTracks(db as never, cut(`${OWNER}/library/music/${T}.m4a`), OWNER, "proj-1")).toEqual({ music: {}, unserved: { trackId: T, reason: "not_available" } });
     failSign.on = false;
   });
 });

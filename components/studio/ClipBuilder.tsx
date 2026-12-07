@@ -261,6 +261,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       signedAt.current = Date.now();
       lastLoad.current = j;
       setData(j);
+      // The soundtrack's link in the same update as the cut, so no frame shows its music as not loaded when it was.
+      setTrackUrls((u) => linksAfterLoad(u, j));
       // A cut saved before every new cut carried a theme (2026-11-13) opens with a theme applied and its silent shots
       // quiet; it is saved with the next change. That theme is the one stored cuts have always opened in
       // (LEGACY_THEME_ID): the clean default is for new cuts only (2026-11-29 ruling on PR #439).
@@ -831,12 +833,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (edl.soundtrack && !musicUrl) {
         // One reload, at most 10 seconds, and Cancel stops it; nothing is saved or asked for until it answers.
         setExp({ phase: "music", progress: 0, message: null, postId: null });
+        const cancelled = () => { setExp({ phase: "idle", progress: 0, message: null, postId: null }); };
+        if (ctrl.signal.aborted) { cancelled(); return; }
         const outcome = fixture ? "loaded" : await new Promise<"loaded" | "failed" | "timeout" | "cancelled">((resolve) => {
           const t = window.setTimeout(() => resolve("timeout"), MUSIC_RELOAD_MS);
           ctrl.signal.addEventListener("abort", () => { window.clearTimeout(t); resolve("cancelled"); }, { once: true });
           void refreshSources({ retryMusic: true }).then((ok) => { window.clearTimeout(t); resolve(ok ? "loaded" : "failed"); }, () => { window.clearTimeout(t); resolve("failed"); });
         });
-        if (outcome === "cancelled") { setExp({ phase: "idle", progress: 0, message: null, postId: null }); return; }
+        if (outcome === "cancelled" || ctrl.signal.aborted) { cancelled(); return; }
         const { block, url: freshUrl } = outcome === "loaded" ? musicAfterReload(edl, fixture ? data : lastLoad.current) : { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null };
         if (block) { setExp({ phase: "error", progress: 0, message: block, postId: null }); return; }
         // The music came back for this export: the cut is rendered as it is, never re-snapped to the beat while it renders.
@@ -845,6 +849,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         renderMusicUrl = freshUrl;
         const measured = freshUrl ? await beatOfTrack(freshUrl).catch(() => null) : null;
         renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
+        if (ctrl.signal.aborted) { cancelled(); return; }
       }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
