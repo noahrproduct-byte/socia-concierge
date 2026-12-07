@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       .catch(() => null);
     if (!head || !isExpectedWav(head)) return NextResponse.json({ transcript: null, reason: "failed" });
     if (seconds != null) recordTranscription(ctx.ownerId, purpose, seconds);
-    const transcript = await transcribeUrl(provider, url, Date.now() + 75_000);
+    const transcript = await transcribeUrl(provider, url, Date.now() + 75_000, { ownerId: ctx.ownerId, costSeconds: seconds });
     return NextResponse.json(transcript ? { transcript } : { transcript: null, reason: "timeout" });
   } catch (e) {
     console.error("[quick-transcribe]", (e as Error)?.message ?? e);

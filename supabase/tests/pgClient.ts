@@ -59,9 +59,17 @@ export function pgClient(db: Db, who: As) {
     /** A call to a public function with named arguments that returns one value (PostgREST rpc). */
     async rpc(fn: string, args: Record<string, unknown> = {}): Promise<Result> {
       const names = Object.keys(args).map(ident);
-      const sql = `select public.${ident(fn)}(${names.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as v`;
+      const call = `public.${ident(fn)}(${names.map((k, i) => `${k} => $${i + 1}`).join(", ")})`;
       try {
-        const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<{ v: unknown }>(sql, names.map((k) => args[k] ?? null)), true));
+        // A function that returns a table (returns table / setof) answers with its rows, as PostgREST does;
+        // any other function with its one value.
+        const sql = `select (select p.proretset from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1) as rs`;
+        const set = (await serial(db, () => asRequest(db, who, (tx) => tx.query<{ rs: boolean | null }>(sql, [fn]), true))).rows[0]?.rs === true;
+        if (set) {
+          const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<Record<string, unknown>>(`select * from ${call}`, names.map((k) => args[k] ?? null)), true));
+          return { data: r.rows, error: null };
+        }
+        const r = await serial(db, () => asRequest(db, who, (tx) => tx.query<{ v: unknown }>(`select ${call} as v`, names.map((k) => args[k] ?? null)), true));
         return { data: r.rows[0]?.v ?? null, error: null };
       } catch (e) {
         const err = e as { message: string; code?: string };

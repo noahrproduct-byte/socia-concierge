@@ -226,7 +226,7 @@ export type SoundFor =
 /** The recogniser as a transcript needs it (lib/transcribe/types.ts TranscriptionProvider), each call held to the time it is given. */
 export type Recogniser = {
   readonly name: string;
-  submit: (audioUrl: string, opts: { timeoutMs: number }) => Promise<TranscriptionJob>;
+  submit: (audioUrl: string, opts: { timeoutMs: number; ownerId?: string | null; costSeconds?: number | null }) => Promise<TranscriptionJob>;
   poll: (job: TranscriptionJob, opts: { timeoutMs: number }) => Promise<TranscriptionPoll>;
   /** Deletes the recogniser's copy of a job; `ok` false when it could not. */
   remove: (job: TranscriptionJob) => Promise<{ ok: boolean }>;
@@ -448,7 +448,7 @@ export async function transcribeVideo(deps: ListenDeps, a: ListenInput): Promise
     let job: TranscriptionJob;
     try {
       const ms = limit(deps, "submitMs");
-      job = await within(provider.submit(url, { timeoutMs: ms }), ms);
+      job = await within(provider.submit(url, { timeoutMs: ms, ownerId: owner, costSeconds: sound.seconds }), ms);
       if (!job || typeof job.id !== "string" || !job.id) throw new Error("no job");
     } catch {
       // Sent, and whether it was received is not known: the estimate is on the day's total already.

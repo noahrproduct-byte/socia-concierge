@@ -6,7 +6,7 @@ import { callMeta } from "./ai/callMeta";
 import type { TaskId } from "./ai/tasks";
 import { cacheWriteSplit, usageEntry, type CostUnits } from "./costLedger/core";
 import { attributeCost, recordCost } from "./costLedger/store";
-import { later } from "./costLedger/guard";
+import { guardMode, later } from "./costLedger/guard";
 import { reservationFor } from "./costLedger/claude";
 
 // What each AI call actually cost, from the response's own usage numbers, so
@@ -61,14 +61,16 @@ export function usageProps(feature: AiFeature, res: unknown, meta?: UsageMeta): 
  * `reserved`: the ledger row the cost guard already reserved and settled for this call (lib/costLedger/guard.ts).
  * That row is then only given its owner and feature; no second row is written, so the call counts once.
  */
-function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0, ledgerUnits: CostUnits = {}, reserved: string | null = null): void {
+function write(ownerId: string | null | undefined, props: Record<string, unknown>, micros = 0, ledgerUnits: CostUnits = {}, reserved: string | null = null, ledger = true): void {
   // Inside an automatic job the cost also counts toward the jobs' daily ceiling (lib/jobBudget.ts).
   const job = currentJob();
   if (job) void addJobSpend(micros);
   // Every call also goes into the cost ledger (lib/costLedger), system work without an owner included.
   // Measurement only: the ledger stops nothing and never fails the request.
   // Building the row is inside the try too, so nothing about the ledger can stop the writes below.
-  if (reserved) {
+  if (!ledger) {
+    // The provider call itself was reserved and settled by the cost guard (lib/costLedger/guard.ts).
+  } else if (reserved) {
     try {
       const units: CostUnits = {
         ...(typeof props.task === "string" ? { task: props.task } : {}),
@@ -115,17 +117,17 @@ export function recordAiUsage(ownerId: string | null | undefined, feature: AiFea
 /** Record seconds of audio sent for transcription (billed by audio length). */
 export function recordTranscription(ownerId: string | null | undefined, purpose: string, seconds: number): void {
   if (!(seconds > 0)) return;
-  write(ownerId, { feature: "transcribe", purpose, provider: "assemblyai", audio_seconds: Math.round(seconds) }, transcriptionMicros(seconds));
+  write(ownerId, { feature: "transcribe", purpose, provider: "assemblyai", audio_seconds: Math.round(seconds) }, transcriptionMicros(seconds), {}, null, guardMode() === "off");
 }
 
 /** Record seconds of music generated (ElevenLabs, billed by length). */
 export function recordMusic(ownerId: string | null | undefined, seconds: number): void {
   if (!(seconds > 0)) return;
-  write(ownerId, { feature: "music_track", provider: "elevenlabs", audio_seconds: Math.round(seconds) }, musicMicros(seconds));
+  write(ownerId, { feature: "music_track", provider: "elevenlabs", audio_seconds: Math.round(seconds) }, musicMicros(seconds), {}, null, guardMode() === "off");
 }
 
 /** Record characters voiced for a voiceover (ElevenLabs text to speech, billed per character). */
 export function recordVoice(ownerId: string | null | undefined, chars: number): void {
   if (!(chars > 0)) return;
-  write(ownerId, { feature: "voiceover", provider: "elevenlabs", characters: Math.round(chars) }, voiceMicros(chars));
+  write(ownerId, { feature: "voiceover", provider: "elevenlabs", characters: Math.round(chars) }, voiceMicros(chars), {}, null, guardMode() === "off");
 }

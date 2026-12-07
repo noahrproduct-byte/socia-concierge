@@ -97,7 +97,7 @@ type Called<T> = { row: T | null } | { failure: Failure; code?: string };
 
 /** One rpc. `quietCode`: an error code the caller handles itself, so it isn't logged here. */
 /** The longest a guard reservation waits for the database before it is treated as a failure ("error"). */
-export const RESERVE_TIMEOUT_MS = 3000;
+export const RESERVE_TIMEOUT_MS = 2000;
 
 async function call<T>(fn: string, args: Record<string, unknown>, svc: Svc | null, quietCode?: string, timeoutMs?: number): Promise<Called<T>> {
   const now = Date.now();

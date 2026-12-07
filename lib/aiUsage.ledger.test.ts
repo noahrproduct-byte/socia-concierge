@@ -30,7 +30,7 @@ import { markCall } from "./ai/callMeta";
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const res = { model: "claude-sonnet-5-5", usage: { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } };
 
-beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); req.on = false; req.queued = []; });
+beforeEach(() => { for (const f of Object.values(h)) f.mockClear(); req.on = false; req.queued = []; vi.unstubAllEnvs(); });
 
 describe("AI usage into the cost ledger", () => {
   it("records a person's Claude call in all three places", async () => {
@@ -75,7 +75,18 @@ describe("AI usage into the cost ledger", () => {
     expect(((h.recordCost.mock.calls[0] as unknown[])[0] as { units: Record<string, unknown> }).units).not.toHaveProperty("retried");
   });
 
-  it("records transcription, music and voice with their providers", () => {
+  it("leaves transcription, music and voice to the cost guard, which reserves and settles the provider call itself", () => {
+    // (Shadow, the default: lib/transcribe/cost.ts, lib/music/elevenMusic.ts and lib/voiceover/elevenlabs.ts write the row.)
+    recordTranscription(OWNER, "clipper", 600);
+    recordMusic(OWNER, 30);
+    recordVoice(OWNER, 1200);
+    expect(h.recordCost).not.toHaveBeenCalled();
+    // The owner's month and the jobs' total are kept as before.
+    expect(h.addSpend.mock.calls).toEqual([[OWNER, transcriptionMicros(600)], [OWNER, musicMicros(30)], [OWNER, voiceMicros(1200)]]);
+  });
+
+  it("with the guard off, records transcription, music and voice with their providers", () => {
+    vi.stubEnv("COST_GUARD_MODE", "off");
     recordTranscription(OWNER, "clipper", 600);
     recordMusic(OWNER, 30);
     recordVoice(OWNER, 1200);

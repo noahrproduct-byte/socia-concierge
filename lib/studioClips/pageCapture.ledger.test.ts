@@ -10,15 +10,15 @@ vi.mock("next/server", () => ({ after: () => { throw new Error("outside a reques
 vi.mock("@/lib/aiSpend", () => ({ addSpend: h.addSpend }));
 
 import { pageCapture } from "./pageCapture";
-import { resetLedgerState } from "@/lib/costLedger/store";
+import { RESERVE_TIMEOUT_MS, resetLedgerState } from "@/lib/costLedger/store";
 
 const OWNER = "11111111-2222-4333-8444-555555555555";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
-beforeEach(() => { resetLedgerState(); h.rpc.mockClear(); h.addSpend.mockClear(); });
+beforeEach(() => { resetLedgerState(); h.rpc.mockClear(); h.addSpend.mockClear(); vi.stubEnv("COST_GUARD_MODE", "off"); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-describe("Microlink in the cost ledger", () => {
+describe("Microlink in the cost ledger (the recorder, with the guard off)", () => {
   it("records an answered capture for the owner without waiting for the ledger", async () => {
     vi.stubEnv("MICROLINK_API_KEY", "test-key");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JPEG, { status: 200, headers: { "content-type": "image/jpeg" } })));
@@ -45,4 +45,19 @@ describe("Microlink in the cost ledger", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(h.rpc).not.toHaveBeenCalled();
   });
+});
+
+describe("Microlink through the cost guard (shadow)", () => {
+  it("reserves before the request; a ledger that never answers delays the capture at most the reserve limit, then it is recorded as before", async () => {
+    vi.stubEnv("COST_GUARD_MODE", "shadow");
+    vi.stubEnv("MICROLINK_API_KEY", "test-key");
+    const order: string[] = [];
+    h.rpc.mockImplementation((fn: string) => order.push(fn));
+    vi.stubGlobal("fetch", vi.fn(async () => { order.push("fetch"); return new Response(JPEG, { status: 200, headers: { "content-type": "image/jpeg" } }); }));
+    const began = Date.now();
+    const shot = await pageCapture("https://example.com/pricing", OWNER);
+    expect(shot?.host).toBe("example.com");
+    expect(Date.now() - began).toBeLessThan(RESERVE_TIMEOUT_MS + 1500);
+    await vi.waitFor(() => expect(order).toEqual(["socia_cost_guard_reserve", "fetch", "socia_cost_record"]));
+  }, 10_000);
 });

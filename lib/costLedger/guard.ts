@@ -43,9 +43,9 @@ import { currentJob, jobCapUsd } from "@/lib/jobBudget";
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
 import { createServiceClient } from "@/lib/supabase/service";
 import { capUsdFor } from "@/lib/aiSpend";
-import type { CostProvider, CostSource, CostUnits } from "./core";
+import { sourceFor, type CostProvider, type CostSource, type CostUnits } from "./core";
 import { attemptKey } from "./retries";
-import { guardReserve, markUncertain, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
+import { guardReserve, markUncertain, recordCost, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
 
 export type GuardMode = "off" | "shadow" | "enforce";
 
@@ -64,6 +64,8 @@ export type CostContext = {
   creditsPaid?: boolean;
   /** An automation the customer turned on (automatic comment replies): never stopped by its account room. */
   automation?: boolean;
+  /** The length of the media a call inside will be billed by, when known (a transcription's audio). */
+  mediaSeconds?: number | null;
 };
 const contexts = new AsyncLocalStorage<CostContext>();
 
@@ -275,15 +277,15 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
     r = { ok: null, failure: "error" };
     let n = 1;
     for (; n <= attempts; n++) {
-      r = await deps.reserve({ ...entry, key: attemptKey(key!, n) }, opts);
+      r = await safeReserve(deps, { ...entry, key: attemptKey(key!, n) }, opts);
       if (!(r.ok === true && !r.created && r.status === "released")) break;
     }
     if (n > attempts) {
       if (enforce) throw new CostRefused("retries_exhausted");
-      r = await deps.reserve({ ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts, flag: "retries_exhausted" });
+      r = await safeReserve(deps, { ...entry, key: `${key}#over:${randomUUID()}`.slice(0, 200) }, { ...opts, flag: "retries_exhausted" });
     }
   } else {
-    r = await deps.reserve(entry, opts);
+    r = await safeReserve(deps, entry, opts);
   }
 
   if (r.ok === null) {
@@ -304,7 +306,7 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
   if (repeat || conflict) {
     if (enforce) throw new CostRefused(conflict ? "key_conflict" : "duplicate", { status: r.ok === true ? r.status : undefined });
     // Shadow: the call goes ahead, under its own row that says it was a repeat.
-    r = await deps.reserve({ ...entry, key: key ? `${key}#dup:${randomUUID()}`.slice(0, 200) : null }, { ...opts, flag: conflict ? "key_conflict" : "duplicate" });
+    r = await safeReserve(deps, { ...entry, key: key ? `${key}#dup:${randomUUID()}`.slice(0, 200) : null }, { ...opts, flag: conflict ? "key_conflict" : "duplicate" });
     if (r.ok !== true) return none(conflict ? "key_conflict" : "duplicate");
   }
 
@@ -320,6 +322,15 @@ export async function reserveFor(spec: GuardSpec, deps: Deps = defaultDeps): Pro
     throw new CostRefused(r.refused, { periodMicros: r.periodMicros, ceilingMicros: r.ceilingMicros });
   }
   return { id: r.id, key, mode, wouldRefuse: r.wouldRefuse, provider: spec.provider };
+}
+
+/** deps.reserve, never throwing: a failure of its own is an unreadable ledger. */
+async function safeReserve(deps: Deps, ...args: Parameters<Deps["reserve"]>): Promise<GuardReserved> {
+  try {
+    return await deps.reserve(...args);
+  } catch {
+    return { ok: null, failure: "error" };
+  }
 }
 
 /** Try a ledger move up to three times; a reservation left open is caught by the sweep (lib/costLedger/sweep.ts). */
@@ -351,10 +362,13 @@ export function uncertainTicket(t: Ticket | null, units?: CostUnits, deps: Deps 
 
 /** Run a ledger move after the response when inside a request, at once otherwise. Never throws. */
 export function later(fn: () => Promise<unknown>): void {
+  const run = (): Promise<unknown> => {
+    try { return fn().catch(() => undefined); } catch { return Promise.resolve(); }
+  };
   try {
-    after(() => fn().catch(() => undefined));
+    after(run);
   } catch {
-    void fn().catch(() => undefined);
+    void run();
   }
 }
 
@@ -374,6 +388,17 @@ export function classifyFailure(e: unknown): FailureRule {
   if (status === 529) return "release";
   if (status >= 400 && status < 500 && status !== 408) return "release";
   return "uncertain";
+}
+
+/**
+ * An ElevenLabs error (lib/music/elevenMusic.ts MusicError, lib/voiceover/elevenlabs.ts VoiceError): refused
+ * before any work (not configured, rejected, busy: 401 to 429) is released; "failed" (a timeout, a 5xx, an empty
+ * file after a 200) is uncertain. Pure.
+ */
+export function elevenLabsFailure(e: unknown): FailureRule {
+  const kind = (e as { kind?: unknown } | null)?.kind;
+  if (kind === "not_configured" || kind === "rejected" || kind === "busy") return "release";
+  return classifyFailure(e);
 }
 
 /**
@@ -403,6 +428,17 @@ export async function withCost<T>(
   try { s = settle(value); } catch { s = { micros: null }; }
   // A result that says nothing was done (null) releases; otherwise its cost is settled.
   if (s == null) await releaseTicket(t, undefined, deps);
-  else await settleTicket(t, s.micros, s.units, deps);
+  else if (t.id) await settleTicket(t, s.micros, s.units, deps);
+  else if (t.mode !== "off") {
+    // Nothing was reserved (the ledger unreadable or not installed): the cost is still recorded, as the
+    // recorders did before the guard (a no-op when the ledger isn't installed).
+    const ctx = costContext();
+    later(() => recordCost({
+      ownerId: spec.ownerId ?? ctx?.ownerId ?? null, workspaceId: spec.workspaceId ?? ctx?.workspaceId ?? null,
+      provider: spec.provider, feature: spec.feature || ctx?.feature || "unknown", model: spec.model ?? null,
+      source: spec.source ?? ctx?.source ?? sourceFor(spec.job ?? currentJob()), job: spec.job ?? currentJob(),
+      micros: s.micros, units: { ...(spec.units ?? {}), ...(s.units ?? {}) }, ref: spec.ref ?? null, credits: spec.credits ?? null,
+    }));
+  }
   return value;
 }
