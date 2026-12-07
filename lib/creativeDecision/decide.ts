@@ -1,0 +1,437 @@
+// The decision step (roadmap 6b to 6e; docs/editor/CREATIVE_DECISIONS.md, "The decision step as built", is the one
+// description of it). Server only: it reads the CREATIVE_DECISION_ENGINE setting.
+//
+// One step makes the cut's one classification and its direction, and decides what the person's words ask of the
+// captions, the key words and the graphics, with each decision kept on the cut's record (./types.ts) with its source,
+// its rank, what lost and what the editor did with it. It replaces, behind the switch, the separate readers on the
+// server: pickStyle's reading of words and of the business type (lib/studioClips/profiles.ts), and the editing
+// model's genre acted on by itself (lib/studioClips/houseStyle.ts applyHouseStyle).
+//
+// Decided in software (rules): which reading of the footage was measured (the speech in the clips, retakes left out:
+// profiles.ts styleForFootage with no words and no business type), whose words may name a style (typed words only,
+// R1), the order the classification is taken in (the person, the footage measured, the footage as the model saw it,
+// then the plain default; never the business type, R9), whether the model's genre may shape the cut (only where it
+// agrees with that classification or names a shape and no style), the length asked (askedSeconds over the person's
+// words and settings), the rank of every property (lib/editingKnowledge/conflicts.ts resolveConflicts, the one ladder:
+// no second one is made here) and what the editor can execute (lib/editingKnowledge/capabilities.ts).
+//
+// Taken from the model's existing answer (./answer.ts, no added call): which style the person's own words name, and
+// what they ask of each property and over what part of the video. Where the answer does not say, today's readers
+// decide that part, and the record says which.
+//
+// Never read as the person's request: SOCIA's fuller version and guidance (the brief's `expanded` and `guide`), a
+// transcript, a reference, anything quoted as data. An answer's reading is taken only for a cut whose brief holds the
+// person's own words or settings, and a style only where they typed words.
+
+import { CAPABILITIES } from "@/lib/editingKnowledge/capabilities";
+import { decidedByRejection, resolveConflicts, type Candidate, type Rejection } from "@/lib/editingKnowledge/conflicts";
+import type { KeyWordsRule, PersonalizeChange, PersonalizeSkip } from "@/lib/editingKnowledge/personalize";
+import type { ConflictRank, EditingContextPackage, EditAsset, Provenance, StyleDecision } from "@/lib/editingKnowledge/types";
+import type { StyleSpec } from "@/lib/editingKnowledge/style";
+import { checkEmphasis } from "@/lib/clipper/emphasis";
+import { settingsOf, type BriefParts } from "@/lib/studioClips/briefParts";
+import type { RawEdl } from "@/lib/studioClips/edl";
+import { pickEmphasis } from "@/lib/studioClips/emphasis";
+import { EDIT_STYLES, GENRE_STYLE, askedSeconds, styleForFootage, type EditStyleId, type StyleBasis, type StylePick } from "@/lib/studioClips/profiles";
+import { captionsForEdl } from "@/lib/studioClips/timeline";
+import type { ClipCard, Edl, TranscriptWord } from "@/lib/studioClips/types";
+import { readAnswer, type Ask, type AskTarget } from "./answer";
+import { decisionRecordFrom } from "./record";
+import { cutDecisionSchema, rankIndex, type Classification, type CutDecision, type Direction, type PropertyDecision, type Reader, type UnsupportedAsk } from "./types";
+
+/** The switch: CREATIVE_DECISION_ENGINE, read at the moment of use, on only when it is exactly "1". Set nowhere. */
+export function decisionEngineOn(): boolean {
+  return process.env.CREATIVE_DECISION_ENGINE === "1";
+}
+
+// ---------------------------------------------------------------------------
+// Inputs
+// ---------------------------------------------------------------------------
+
+/** A clip the cut was offered, as the decision step reads it: measured facts and SOCIA's card, never a transcript's words as text. */
+export type DecideClip = {
+  id: string; position: number; durationSec: number;
+  /** For measuring speech only (profiles.ts usableSpeechSec); never read as words. */
+  words: TranscriptWord[] | null | undefined;
+  /** Sound not transcribed yet: its speech is unknown, not absent. */
+  unread?: boolean;
+  card?: Pick<ClipCard, "subject" | "speech"> | null;
+};
+
+export type DecideInput = {
+  /** The brief's four parts, kept apart by who said them (lib/studioClips/briefParts.ts); null: nothing was asked in words. */
+  brief: BriefParts | null;
+  /** The clips offered to the cut (repeated takes already left out). */
+  clips: DecideClip[];
+  /** Every clip of the project the cut could see, for the asset roles (repeats and clips not offered included). */
+  allClipIds?: string[];
+  /** Repeated takes left out of the cut (lib/studioClips/takes.ts). */
+  repeats?: ReadonlySet<string>;
+  /** The editing context package, when it arrived (EDITING_KNOWLEDGE on, listed, within its time limit). */
+  pkg: EditingContextPackage | null;
+  /** The editing model's answer, once there is one: its genre and its `decision` field. */
+  answer?: RawEdl | null;
+  /** Today's style reader (pickStyle through styleFor), used only where the answer does not say. */
+  readers: { pick: StylePick };
+  /** A style the person chose for this cut by a control ("make it again in another style"). */
+  chosenStyle?: EditStyleId | null;
+  /** Today's key-words rule for the package (lib/editingKnowledge/personalize.ts keyWordsRule); null without a package. */
+  keyWords: KeyWordsRule | null;
+  lookKept?: boolean;
+};
+
+const has = (s: string | null | undefined) => Boolean(s?.trim());
+/** The person said something for this video: their typed words or settings they chose. SOCIA's text never counts. */
+export const personSaid = (b: BriefParts | null | undefined) => has(b?.prompt) || has(b?.chosen);
+
+// ---------------------------------------------------------------------------
+// What retrieval is given (6d)
+// ---------------------------------------------------------------------------
+
+export type FootageCounts = { clips: number; seconds: number; withSpeech: number; silent: number; unread: number; repeats: number };
+
+/**
+ * The footage for retrieval: counts, and what each clip is from SOCIA's card (its subject), never a word of a
+ * transcript; and each clip's role as far as the cut knows it. The cut knows two roles: a repeated take of a line
+ * (`alternative_take`) and a clip it was not offered (`unused`). For every other clip the role is not known, and
+ * `unused` stands for that, as the request's types have no "unknown" role.
+ */
+export function footageForRetrieval(input: Pick<DecideInput, "clips" | "allClipIds" | "repeats">): { summary: string; counts: FootageCounts; assets: EditAsset[] } {
+  const clips = input.clips;
+  const speech = (c: DecideClip) => Boolean(c.words?.length);
+  const counts: FootageCounts = {
+    clips: clips.length,
+    seconds: Math.round(clips.reduce((a, c) => a + Math.max(0, c.durationSec), 0)),
+    withSpeech: clips.filter(speech).length,
+    silent: clips.filter((c) => !speech(c) && !c.unread).length,
+    unread: clips.filter((c) => c.unread).length,
+    repeats: input.repeats?.size ?? 0,
+  };
+  const line = (c: DecideClip) => `clip ${c.position + 1}, ${Math.round(c.durationSec)} s, ${speech(c) ? "speech" : c.unread ? "sound not read yet" : "no speech"}${c.card?.subject ? `: ${c.card.subject.replace(/\s+/g, " ").trim().slice(0, 80)}` : ""}`;
+  const summary = `${counts.clips} clip${counts.clips === 1 ? "" : "s"}, ${counts.seconds} s; ${counts.withSpeech} with speech, ${counts.silent} without, ${counts.unread} not read yet${counts.repeats ? `; ${counts.repeats} repeated take${counts.repeats === 1 ? "" : "s"} left out` : ""}. ${clips.map(line).join("; ")}.`;
+  const ids = input.allClipIds ?? clips.map((c) => c.id);
+  const assets: EditAsset[] = ids.map((id) => ({ id, role: input.repeats?.has(id) ? "alternative_take" : "unused" }));
+  return { summary, counts, assets };
+}
+
+// ---------------------------------------------------------------------------
+// Classification
+// ---------------------------------------------------------------------------
+
+/** The editing style, who decided it and on what; `note` is the pick the cut's notes are written from (null: no note). */
+export type DecidedStyle = { id: EditStyleId; basis: StyleBasis; by: Reader; note: StylePick | null };
+
+/** The footage's own reading of speech: styleForFootage with no words and no business type, so only the measurement speaks. */
+function measured(input: Pick<DecideInput, "clips" | "brief">): StylePick {
+  const videoSec = askedSeconds(settingsOf(input.brief ?? { prompt: null }));
+  return styleForFootage({ typed: null, niche: null, videoSec, clips: input.clips.map((c) => ({ id: c.id, position: c.position, durationSec: c.durationSec, words: c.words, unread: c.unread })) });
+}
+
+// The notes reuse the sentences the cut's notes already have (profiles.ts pickStyle), so no new words reach the person.
+const WHY = { chosen: "you chose it", asked: "your prompt asked for it", footage: "the speech in your clips can carry the video", default: "nothing in your prompt or the speech pointed to another style" } as const;
+
+/**
+ * The style for the model's prompt, before its answer: only what a rule can decide without the person's words being
+ * read (a style the person chose by a control, or footage measured as talk). Null: the prompt names no style and the
+ * model chooses the genre; the style is decided from its answer (decideCut).
+ */
+export function styleBeforeCut(input: Pick<DecideInput, "clips" | "brief" | "chosenStyle">): EditStyleId | null {
+  if (input.chosenStyle) return input.chosenStyle;
+  const m = measured(input);
+  return m.basis === "footage" ? m.id : null;
+}
+
+const genreStyle = (genre: string | null | undefined): EditStyleId | null => (genre && Object.prototype.hasOwnProperty.call(GENRE_STYLE, genre) ? GENRE_STYLE[genre as keyof typeof GENRE_STYLE] : null);
+
+// ---------------------------------------------------------------------------
+// The decision
+// ---------------------------------------------------------------------------
+
+export type Decided = {
+  style: DecidedStyle;
+  /** The model's genre and whether it shapes the cut (applyHouseStyle). */
+  genre: { value: string | null; kept: boolean };
+  direction: Direction;
+  settings: {
+    /** Who decides the brand's "no key words" on this cut; null: as today (no package, or the answer did not say). */
+    keyWords: KeyWordsRule | null;
+    /** What the person's words ask, as the model read them; [] when nothing or when they cannot be the person's. */
+    asks: Ask[];
+    /** A length named in the person's words or settings, in seconds (askedSeconds); null when none. */
+    lengthSec: number | null;
+  };
+  /** Which parts came from the model's answer; a part it did not give was decided by today's reader. */
+  fromAnswer: { style: boolean; asks: boolean };
+  /** Asks the answer gave for a cut whose brief holds nothing of the person's: never followed. */
+  ignoredAsks: number;
+  /** What each reader said, for the record. */
+  readers: Classification[];
+};
+
+/**
+ * The one decision for a cut, from its inputs and, once there is one, the model's answer. Pure and deterministic: the
+ * server calls it on each answer before the cut is shaped, and again on the answer kept.
+ */
+export function decideCut(input: DecideInput): Decided {
+  const answer = readAnswer((input.answer as { decision?: unknown } | null | undefined)?.decision);
+  const said = personSaid(input.brief);
+  const typed = has(input.brief?.prompt);
+  const genre = input.answer?.genre ?? null;
+  const seen = genreStyle(genre);
+  const m = measured(input);
+  const pick = input.readers.pick;
+  const readers: Classification[] = [
+    { scheme: "edit_style", value: pick.id, by: "pick_style", ...(pick.basis ? { basis: pick.basis } : {}) },
+    ...(genre ? [{ scheme: "house_genre" as const, value: genre, by: "model_genre" as const }] : []),
+  ];
+
+  // Today's readers decide where the answer has no reading at all (no `decision` field): pickStyle's choice, the
+  // model's genre acted on as before. The record says so (classification by pick_style).
+  const noReading = !answer && said;
+  let style: DecidedStyle;
+  let genreKept = true;
+  if (input.chosenStyle) style = { id: input.chosenStyle, basis: "asked", by: "person", note: { id: input.chosenStyle, why: WHY.chosen, basis: "asked" } };
+  else if (noReading) style = { id: pick.id, basis: pick.basis ?? "default", by: "pick_style", note: pick };
+  else {
+    // A style named in the person's typed words, as the model read them; where the answer gives the rest but not the
+    // style, today's reading of the typed words (and only of them) stands in for it.
+    const asked: EditStyleId | null = !typed ? null : answer?.style ? (answer.style === "none" ? null : answer.style) : pick.basis === "asked" ? pick.id : null;
+    const askedBy: Reader = answer?.style ? "decision_step" : "pick_style";
+    if (asked) style = { id: asked, basis: "asked", by: askedBy, note: { id: asked, why: WHY.asked, basis: "asked" } };
+    else if (m.basis === "footage") style = { id: m.id, basis: "footage", by: "decision_step", note: { ...m, why: WHY.footage } };
+    else if (seen) style = { id: seen, basis: "footage", by: "model_genre", note: null };
+    else style = { id: "process", basis: "default", by: "decision_step", note: { id: "process", why: WHY.default, basis: "default", ...(m.unread ? { unread: m.unread } : {}) } };
+    // The genre shapes the cut only where it agrees with the one classification, or names a shape and no style.
+    genreKept = !seen || seen === style.id;
+  }
+
+  const asks = said && answer?.asks ? answer.asks : [];
+  const ignoredAsks = !said && answer?.asks ? answer.asks.length : 0;
+  // Key words, S1: a saved "none" stays enforced unless the person's words are about key words. Only where the answer
+  // said what their words are about, and only for a brief that holds their words; otherwise as today.
+  const keyWords: KeyWordsRule | null = input.pkg && said && answer?.asks ? (asks.some((a) => a.target === "key_words") ? "stated" : "enforced") : input.keyWords;
+  const s = EDIT_STYLES[style.id];
+  return {
+    style,
+    genre: { value: genre, kept: genreKept },
+    direction: { id: style.id, settings: { joins: s.joins, speech: s.speech, text: s.text }, by: style.by },
+    settings: { keyWords, asks, lengthSec: askedSeconds(settingsOf(input.brief ?? { prompt: null })) },
+    fromAnswer: { style: Boolean(answer?.style) && typed, asks: Boolean(answer?.asks) && said },
+    ignoredAsks,
+    readers,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Execution (6e): captions, key words, graphics; everything else recorded
+// ---------------------------------------------------------------------------
+
+/** The person's words, as the editing model read them: their instruction for this video, rank 2. */
+export const ASK_PROVENANCE: Provenance = { library: "request", source: "the person's own words for this video, as the editing model read them", evidence: "inferred", confidence: "medium" };
+const ASK_SOURCE = { rank: "project_instruction" as const, provenance: ASK_PROVENANCE };
+
+export const NOTES = {
+  rangeCaptions: "The editor has no field for captions in part of the video: not done, and not claimed.",
+  scope: "The editor cannot limit this to part of the video or to one element: not done, and not claimed.",
+  noSpeech: "The cut has no spoken words to caption.",
+  noWordsSaid: "None of the words named were said in the cut.",
+  outsideToo: "Words said both inside and outside the range were left unmarked: the editor marks a word wherever it is said.",
+  styleMarks: "Caption styles that mark the word being said still do so; this sets only the stored key words.",
+  graphicsAfter: "The cut step makes no graphics: they come from the editor's graphics control after the cut.",
+  modelDoes: "The editing model acts on this in its own answer (its cut, its lines, its ending); nothing after it sets it.",
+  noField: "No field of the model's answer or the editor carries this: recorded, not done.",
+  badRange: "The time range given was not a range inside the cut.",
+  ignored: "The answer named asks, but the brief holds no words or settings of the person's: SOCIA's guidance is never read as their request.",
+} as const;
+
+/** Targets the model's own answer carries out (its segments, its text lines, its ending). */
+const MODEL_DOES: readonly AskTarget[] = ["headline", "overlays", "end_card", "pace", "transitions", "length", "other"];
+/** Targets no field carries (G5, G6, G7). */
+const NO_FIELD: readonly AskTarget[] = ["animation", "typography", "capitalisation"];
+const CAPABILITY: Partial<Record<AskTarget, keyof typeof CAPABILITIES>> = { key_words: "caption_word_highlight", typography: "font_per_line", capitalisation: "caption_case", animation: "text_look_per_purpose" };
+
+/** What an ask was, without its words: the record keeps how many words were named, never the words. */
+const askValue = (a: Ask): Record<string, unknown> => ({ operation: a.operation, scope: a.scope, ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}), ...(a.toSec !== undefined ? { toSec: a.toSec } : {}), ...(a.amount ? { amount: a.amount } : {}), ...(a.words ? { keyWords: a.words.length } : {}) });
+
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]/gu, "");
+
+export type Executed = { edl: Edl; properties: PropertyDecision[]; unsupported: UnsupportedAsk[] };
+
+/**
+ * The key-words decision on the ladder: the person's ask against the package's sources for captions.highlight, resolved
+ * by conflicts.ts. Only its winner and rule are kept here; what lost is taken from the package's own entry in the record
+ * (record.ts), so no style value reaches the record except through record.ts.
+ */
+function keyWordsDecision(pkg: EditingContextPackage | null, value: { mode: "none" | "selective" }): StyleDecision {
+  const prior = pkg?.decisions.find((d) => d.path === "captions.highlight") ?? null;
+  const style = (v: unknown) => ({ captions: { highlight: v } }) as unknown as StyleSpec;
+  const candidates: Candidate[] = [{ rank: "project_instruction", provenance: ASK_PROVENANCE, style: style(value), label: "the person's words", order: 0 }];
+  const rejections: Rejection[] = [];
+  if (prior) {
+    const from = decidedByRejection(prior) ? prior.losers : [prior.winner, ...prior.losers];
+    from.forEach((s, i) => candidates.push({ rank: s.rank, provenance: s.provenance, style: style(s.value), label: s.provenance.source, order: i + 1 }));
+    if (decidedByRejection(prior)) rejections.push({ rank: prior.winner.rank, provenance: prior.winner.provenance, style: style((prior.winner.value as { avoid: unknown }).avoid), label: prior.winner.provenance.source });
+  }
+  return resolveConflicts(candidates, rejections).decisions.find((d) => d.path === "captions.highlight")!;
+}
+
+/**
+ * Carries out what the person's words ask of the captions, the key words and the graphics, where the editor has a
+ * field for it (G1, G8, G4), over the whole video or, for key words, a time range (S1 to S3 as far as a cut can say
+ * them). Everything else they ask is recorded: done by the model's own answer, or not done and said so. Pure.
+ */
+export function executeDecided(edl: Edl, decided: Decided, words: Record<string, TranscriptWord[] | null | undefined>, pkg: EditingContextPackage | null): Executed {
+  let out: Edl = { ...edl };
+  const properties: PropertyDecision[] = [];
+  const unsupported: UnsupportedAsk[] = [];
+  const said = () => captionsForEdl({ ...out, captions: out.captions ?? { source: "transcript" } }, words);
+  const prop = (path: string, a: Ask, execution: PropertyDecision["execution"], notes: string[], extra: Partial<PropertyDecision> = {}): PropertyDecision =>
+    ({ path, kind: "execution", value: askValue(a), source: ASK_SOURCE, losers: [], execution, notes, ...extra });
+  const notDone = (path: string, a: Ask, reason: UnsupportedAsk["reason"], note: string) => {
+    const capability = CAPABILITY[a.target] ?? null;
+    unsupported.push({ path, capability, reason, by: [ASK_SOURCE] });
+    properties.push(prop(path, a, "unsupported", [note]));
+  };
+  const range = (a: Ask) => (a.scope === "range" && a.fromSec !== undefined && a.toSec !== undefined && a.fromSec >= 0 && a.toSec > a.fromSec ? { from: a.fromSec * 1000, to: a.toSec * 1000 } : null);
+
+  for (const a of decided.settings.asks) {
+    if (a.target === "captions") {
+      const path = "captions.shown";
+      if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.rangeCaptions); continue; }
+      const was = out.captions ? "on" : "off";
+      if (a.operation === "keep") { properties.push(prop(path, a, "applied", [], { applied: { field: "captions", from: was, to: was, changed: false } })); continue; }
+      if (a.operation === "remove") {
+        out = { ...out, captions: null, captionsOff: true };
+        properties.push(prop(path, a, "applied", [], { applied: { field: "captions", from: was, to: "off", changed: was !== "off" } }));
+        continue;
+      }
+      if (!said().length) { properties.push(prop(path, a, "not_applied", [NOTES.noSpeech])); continue; }
+      const next: Edl = { ...out, captions: { source: "transcript" } };
+      delete next.captionsOff;
+      out = next;
+      properties.push(prop(path, a, "applied", [], { applied: { field: "captions", from: was, to: "on", changed: was !== "on" } }));
+      continue;
+    }
+    if (a.target === "key_words") {
+      const path = "captions.highlight";
+      if (a.scope === "element") { notDone(path, a, "scope", NOTES.scope); continue; }
+      const r = a.scope === "range" ? range(a) : null;
+      if (a.scope === "range" && !r) { notDone(path, a, "scope", NOTES.badRange); continue; }
+      const before = out.emphasis ?? [];
+      const spoken = said();
+      const tokens = spoken.map((c) => c.text.trim());
+      const inside = new Set(r ? spoken.filter((c) => c.startMs >= r.from && c.startMs < r.to).map((c) => norm(c.text)) : []);
+      const outside = new Set(r ? spoken.filter((c) => c.startMs < r.from || c.startMs >= r.to).map((c) => norm(c.text)) : []);
+      const named = a.words?.length ? checkEmphasis(a.words, tokens) : null;
+      const notes: string[] = [];
+      let next: string[];
+      if (a.operation === "keep") next = before;
+      else if (a.operation === "remove") {
+        next = r ? before.filter((w) => !inside.has(w)) : [];
+        if (r && before.some((w) => inside.has(w) && outside.has(w))) notes.push(NOTES.outsideToo);
+      } else if (r) {
+        const add = (named ?? before).filter((w) => inside.has(w));
+        const clean = add.filter((w) => !outside.has(w));
+        if (clean.length < add.length) notes.push(NOTES.outsideToo);
+        next = [...before, ...clean.filter((w) => !before.includes(w))];
+      } else next = named ?? (before.length ? before : pickEmphasis(out, words, []));
+      if (named && !named.length) notes.push(NOTES.noWordsSaid);
+      if (a.operation === "remove" || (!next.length && a.operation !== "keep")) notes.push(NOTES.styleMarks);
+      const d = keyWordsDecision(pkg, { mode: a.operation === "remove" && !r ? "none" : "selective" });
+      const changed = JSON.stringify(next) !== JSON.stringify(before);
+      const executed = { ...out };
+      if (next.length) executed.emphasis = next; else delete executed.emphasis;
+      out = executed;
+      const winner = d.winner;
+      // The winner is the person's ask (rank 2); its value is the mode and the ask's shape, never the words named.
+      properties.push({
+        path, kind: "style", value: { mode: (winner.value as { mode?: string } | null)?.mode ?? null, ...askValue(a) },
+        source: { rank: winner.rank, provenance: winner.provenance }, rule: d.rule,
+        // Filled from the package's own entry by decidedRecord.
+        losers: [],
+        execution: next.length || a.operation === "remove" || before.length ? "applied" : "not_applied",
+        applied: { field: "emphasis", from: { keyWords: before.length }, to: { keyWords: next.length }, changed, capability: "caption_word_highlight" },
+        notes: notes.slice(0, 10),
+      });
+      continue;
+    }
+    if (a.target === "graphics") {
+      const path = "graphics.amount";
+      if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.scope); continue; }
+      if (a.operation === "remove" || a.operation === "keep") {
+        const n = out.scenes?.length ?? 0;
+        if (a.operation === "remove" && n) { const next = { ...out }; delete next.scenes; out = next; }
+        properties.push(prop(path, a, "applied", [], { applied: { field: "scenes", from: n, to: a.operation === "remove" ? 0 : n, changed: a.operation === "remove" && n > 0 } }));
+        continue;
+      }
+      notDone(path, a, "no_field", NOTES.graphicsAfter);
+      continue;
+    }
+    const path = `instruction.${a.target}`;
+    if (a.scope !== "whole") { notDone(path, a, "scope", NOTES.scope); continue; }
+    if (NO_FIELD.includes(a.target)) { notDone(path, a, "no_field", NOTES.noField); continue; }
+    if (MODEL_DOES.includes(a.target)) properties.push(prop(path, a, "elsewhere", [NOTES.modelDoes]));
+  }
+  if (decided.ignoredAsks) properties.push({ path: "instruction.ignored", kind: "execution", value: { asks: decided.ignoredAsks }, losers: [], execution: "not_applied", notes: [NOTES.ignored] });
+  return { edl: out, properties, unsupported };
+}
+
+// ---------------------------------------------------------------------------
+// The record of a cut made by the decision step
+// ---------------------------------------------------------------------------
+
+const CLASSIFIED_NOTE: Record<Reader, string> = {
+  person: "Chosen by the person for this cut.",
+  decision_step: "Decided by the decision step: the person's typed words as the editing model read them, else the footage measured, else the plain default; never the business type.",
+  model_genre: "Taken from the editing model's genre, its reading of the footage: nothing the person said or the measured speech decided it.",
+  pick_style: "Today's reader decided it: the editing model's answer did not say what the person's words ask.",
+};
+const GENRE_DROPPED = "The editing model's genre named another style than the one decided, so its house-style rules were not applied.";
+const GENRE_KEPT = "The editing model's genre agrees with the decided style or names a shape only; its house-style rules were applied.";
+const READER_OVERRIDDEN = "What the separate readers said is kept in otherClassifications; the decision step did not act on what disagrees.";
+
+/**
+ * A property the person's words decided, where the package also spoke to its path: the package's winner and losers
+ * (as record.ts wrote them) become its losers, each lost to the stronger rank, or to the order at the same rank.
+ */
+function withPackageLosers(p: PropertyDecision, before: PropertyDecision | undefined): PropertyDecision {
+  if (!before || p.kind !== "style" || !p.source) return p;
+  const w = rankIndex(p.source.rank);
+  const lost = (r: ConflictRank) => (rankIndex(r) === w ? "same_rank_order" as const : rankIndex(r) > w ? "lower_rank" as const : "unknown" as const);
+  // Only what said something else lost; a source that agreed with the person is not a loser (conflicts.ts does the same).
+  const mode = (v: unknown) => (v && typeof v === "object" ? (v as { mode?: unknown }).mode : undefined);
+  const differs = (v: unknown) => mode(v) !== mode(p.value);
+  const losers = [...(before.source && differs(before.value) ? [{ rank: before.source.rank, provenance: before.source.provenance, value: before.value, lost: lost(before.source.rank) }] : []), ...before.losers.filter((l) => differs(l.value)).map((l) => ({ ...l, lost: lost(l.rank) }))];
+  return { ...p, losers: losers.slice(0, 50), notes: [...p.notes, ...before.notes].slice(0, 10) };
+}
+
+/**
+ * The record of a cut the decision step decided: today's record of the package and of what personalisation did
+ * (record.ts decisionRecordFrom), with the step's classification, direction and executions in place of the separate
+ * readers'. Checked against the schema.
+ */
+export function decidedRecord(decided: Decided, a: { brief: BriefParts | null; pkg: EditingContextPackage | null; personalized: { changes: PersonalizeChange[]; skipped: PersonalizeSkip[] } | null; lookKept?: boolean; footageClips: number; brandRead?: boolean; executed: Executed }): CutDecision {
+  const base = decisionRecordFrom({ brief: a.brief, pkg: a.pkg, personalized: a.personalized, lookKept: a.lookKept, style: { id: decided.style.id, basis: decided.style.basis }, genre: decided.genre.value, footageClips: a.footageClips, ...(a.brandRead !== undefined ? { brandRead: a.brandRead } : {}) });
+  const classification: Classification = { scheme: "edit_style", value: decided.style.id, by: decided.style.by, basis: decided.style.basis };
+  const others = decided.readers.filter((r) => !(r.scheme === classification.scheme && r.value === classification.value && r.by === classification.by));
+  const executedPaths = new Set(a.executed.properties.map((p) => p.path));
+  const notes = [CLASSIFIED_NOTE[decided.style.by], ...(others.some((o) => o.scheme === "edit_style" && o.value !== classification.value) ? [READER_OVERRIDDEN] : [])];
+  const properties: PropertyDecision[] = [
+    { path: "classification.edit_style", kind: "execution", value: decided.style.id, losers: [], execution: "applied", applied: { field: "editStyle", from: null, to: decided.style.id, changed: true }, notes },
+    ...(decided.genre.value ? [{ path: "classification.house_genre", kind: "execution" as const, value: decided.genre.value, losers: [], execution: decided.genre.kept ? "applied" as const : "not_applied" as const, notes: [decided.genre.kept ? GENRE_KEPT : GENRE_DROPPED] }] : []),
+    // The package's own decision on a path the person's words decided is replaced by the one that includes it as a loser.
+    ...base.properties.filter((p) => !executedPaths.has(p.path)),
+    ...a.executed.properties.map((p) => withPackageLosers(p, base.properties.find((b) => b.path === p.path && b.kind === "style"))),
+    ...(decided.settings.lengthSec ? [{ path: "length.asked", kind: "execution" as const, value: decided.settings.lengthSec, source: ASK_SOURCE, losers: [], execution: "guidance" as const, notes: [] }] : []),
+  ];
+  const record: CutDecision = {
+    ...base,
+    madeBy: "decision_step",
+    classification,
+    otherClassifications: others.slice(0, 5),
+    direction: decided.direction,
+    properties: properties.slice(0, 200),
+    unsupported: [...base.unsupported, ...a.executed.unsupported].slice(0, 50),
+  };
+  return cutDecisionSchema.parse(record) as CutDecision;
+}

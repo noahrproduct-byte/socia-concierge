@@ -1170,3 +1170,64 @@ describe("the decision record on the saved cut", () => {
     expect(h.create).not.toHaveBeenCalled();
   });
 });
+
+// ===========================================================================
+// Roadmap 6d: with CREATIVE_DECISION_ENGINE=1 retrieval is given the footage, the clips' roles, the lessons and the
+// playbook; the lessons and the playbook become labelled items of the package. Off, the request is what it was.
+describe("what retrieval is given for the decision step (6d)", () => {
+  const LEARNED = "TEST-LESSONS-LINE: close-ups beat the median";
+  const PLAY = "TEST-PLAYBOOK-LINE: the niche opens on the plate";
+  const acct: AccountContext = { ...ACCT, learned: LEARNED, playbook: PLAY };
+  beforeEach(() => { vi.stubEnv("EDITING_KNOWLEDGE", "1"); h.deps = deps({ prefs: BRAND_A }); });
+
+  it("off: no footage, roles, lessons or playbook reach retrieval, and the lessons and playbook go as free text as before", async () => {
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    const { client } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    for (const k of ["footage", "lessons", "playbook"]) expect(k in h.seen[0]).toBe(false);
+    expect(h.got[0]!.pkg.sections.footageUnderstanding.status).toBe("empty");
+    expect(sentTexts()[0]).toContain(`# How this account's earlier Content Studio posts did\n${LEARNED}`);
+    expect(sentTexts()[0]).toContain(`# ${PLAY}`);
+  });
+
+  it("on, on both build paths: counted footage, roles and the two texts as items with their provenance; no transcript words; no second copy as free text", async () => {
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    for (const kind of ["brief", "opportunity"] as const) {
+      h.seen.length = 0; h.got.length = 0; h.create.mockClear();
+      const { client } = fakeDb();
+      if (kind === "brief") await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+      else await buildOpportunity(client, { ownerId: OWNER, wsId: WS_A, project, idx: 0, acct, knowledge: { patternScope: SCOPE } });
+      const a = h.seen[0];
+      expect(a.footage!.counts, kind).toEqual({ clips: 2, seconds: 14, withSpeech: 1, silent: 1, unread: 0, repeats: 0 });
+      expect(a.footage!.assets.map((x) => x.role), kind).toEqual(["unused", "unused"]);
+      // The clips' words are never in the summary (the fixture's transcript says "every single morning").
+      expect(a.footage!.summary, kind).not.toMatch(/every single morning/);
+      const pkg = h.got[0]!.pkg;
+      expect(pkg.sections.footageUnderstanding, kind).toMatchObject({ status: "filled", items: [expect.objectContaining({ part: "footage_analysis", kind: "data" })] });
+      expect(pkg.sections.contentClassification.emptyReason, kind).toMatch(/decision step/);
+      expect(pkg.sections.editingExecution.emptyReason, kind).toMatch(/decision record/);
+      expect(pkg.parts.brand.find((i) => i.text.includes("TEST-LESSONS-LINE"))?.provenance, kind).toMatchObject({ library: "brand", evidence: "statistical_association" });
+      expect(pkg.parts.competitive.find((i) => i.text.includes("TEST-PLAYBOOK-LINE"))?.provenance, kind).toMatchObject({ library: "patterns" });
+      // Brand A's block is full: a line the block leaves out for length is still sent as free text, so each text
+      // reaches the model exactly once, in the block or beside it.
+      const text = sentTexts()[0];
+      const inBlock = (t: string) => text.split(BLOCK_HEADING)[1].includes(t);
+      expect([inBlock("TEST-LESSONS-LINE"), text.includes("# How this account's earlier Content Studio posts did")], kind).toContain(true);
+      expect(inBlock("TEST-LESSONS-LINE") !== text.includes("# How this account's earlier Content Studio posts did"), kind).toBe(true);
+      expect(inBlock("TEST-PLAYBOOK-LINE") !== text.includes(`# ${PLAY}`), kind).toBe(true);
+    }
+  });
+
+  it("on, with room in the block: both texts move into it, under the data heading, and are not sent beside it", async () => {
+    vi.stubEnv("CREATIVE_DECISION_ENGINE", "1");
+    h.deps = deps({ prefs: [] });
+    const { client } = fakeDb();
+    await buildFromBrief(client, { ownerId: OWNER, wsId: WS_A, project, acct, prompt: TYPED, reference: null, knowledge: { patternScope: SCOPE } });
+    const text = sentTexts()[0];
+    const block = text.split(BLOCK_HEADING)[1];
+    expect(block).toContain("TEST-LESSONS-LINE");
+    expect(block).toContain("TEST-PLAYBOOK-LINE");
+    expect(text).not.toContain("# How this account's earlier Content Studio posts did");
+    expect(text).not.toContain(`# ${PLAY}`);
+  });
+});

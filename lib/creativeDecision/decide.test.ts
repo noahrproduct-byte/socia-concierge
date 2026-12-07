@@ -1,0 +1,193 @@
+// The decision step (decide.ts) with stand-in model answers: no model is called. Each reading the step takes from the
+// answer is tested both present and absent (today's readers decide then), and the boundaries: SOCIA's guidance, a
+// transcript and data are never the person's request; the business type never decides the classification.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { decideCut, decidedRecord, decisionEngineOn, executeDecided, footageForRetrieval, styleBeforeCut, NOTES, type DecideClip, type DecideInput } from "./decide";
+import { readAnswer } from "./answer";
+import { readDecision } from "./record";
+import { validateEdl, type ClipForEdl, type RawEdl } from "@/lib/studioClips/edl";
+import type { StylePick } from "@/lib/studioClips/profiles";
+import type { EditingContextPackage, StyleDecision } from "@/lib/editingKnowledge/types";
+import type { Edl, TranscriptWord } from "@/lib/studioClips/types";
+
+const MARK = "ZQMARKER";
+const said = `this is the one dish we make every single morning at six for ${MARK}`.split(" ");
+const words: TranscriptWord[] = said.map((text, i) => ({ text, startMs: 500 + i * 400, endMs: 800 + i * 400, confidence: 0.9 }));
+const talk: DecideClip = { id: "clip-a", position: 0, durationSec: 30, words: [...words, ...words.map((w) => ({ ...w, startMs: w.startMs + 6000, endMs: w.endMs + 6000 })), ...words.map((w) => ({ ...w, startMs: w.startMs + 12000, endMs: w.endMs + 12000 }))], card: { subject: "a person at a counter", speech: { present: true, summary: `${MARK} summary`, hookLine: MARK } } };
+const quiet: DecideClip = { id: "clip-b", position: 1, durationSec: 20, words: null, card: { subject: "the plate", speech: { present: false, summary: "", hookLine: null } } };
+const nichePick: StylePick = { id: "energetic", why: "of the kind of business this is (the footage did not decide it)", basis: "niche" };
+
+const input = (over: Partial<DecideInput> = {}): DecideInput => ({
+  brief: { prompt: "TEST a short video of the dish", expanded: null, chosen: null, guide: null },
+  clips: [quiet], pkg: null, readers: { pick: nichePick }, keyWords: null, ...over,
+});
+const answer = (decision: unknown, genre?: string): RawEdl => ({ segments: [], ...(genre ? { genre } : {}), ...(decision !== undefined ? { decision } : {}) } as RawEdl);
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the switch", () => {
+  it("is on only for exactly 1", () => {
+    for (const [v, on] of [["1", true], [" 1", false], ["true", false], ["0", false]] as const) { vi.stubEnv("CREATIVE_DECISION_ENGINE", v); expect([v, decisionEngineOn()]).toEqual([v, on]); }
+    vi.unstubAllEnvs();
+    delete process.env.CREATIVE_DECISION_ENGINE;
+    expect(decisionEngineOn()).toBe(false);
+  });
+});
+
+describe("the answer's field", () => {
+  it("is read tolerantly: what parses is kept, a malformed ask is dropped, an absent part is null", () => {
+    expect(readAnswer(undefined)).toBeNull();
+    expect(readAnswer({ style: "loud" })).toBeNull();
+    expect(readAnswer({ style: "demo" })).toEqual({ style: "demo", asks: null });
+    expect(readAnswer({ asks: [{ target: "captions", operation: "remove", scope: "whole" }, { target: "x" }] })).toEqual({ style: null, asks: [{ target: "captions", operation: "remove", scope: "whole" }] });
+  });
+});
+
+describe("one classification", () => {
+  it("before the answer: only a chosen style or measured talk names a style for the prompt", () => {
+    expect(styleBeforeCut({ clips: [quiet], brief: null })).toBeNull();
+    expect(styleBeforeCut({ clips: [talk], brief: null })).toBe("talking");
+    expect(styleBeforeCut({ clips: [talk], brief: null, chosenStyle: "calm" })).toBe("calm");
+  });
+
+  it("the person's typed words, as the model read them, decide; what the separate readers said is kept", () => {
+    const d = decideCut(input({ answer: answer({ style: "demo", asks: [] }, "food_reel") }));
+    expect(d.style).toMatchObject({ id: "demo", basis: "asked", by: "decision_step" });
+    expect(d.fromAnswer).toEqual({ style: true, asks: true });
+    expect(d.genre).toEqual({ value: "food_reel", kept: false });
+    expect(d.readers).toEqual([{ scheme: "edit_style", value: "energetic", by: "pick_style", basis: "niche" }, { scheme: "house_genre", value: "food_reel", by: "model_genre" }]);
+  });
+
+  it("the business type never decides: measured footage, then the model's genre, then the plain default", () => {
+    expect(decideCut(input({ clips: [talk], answer: answer({ style: "none", asks: [] }, "saas_demo") })).style).toMatchObject({ id: "talking", by: "decision_step", basis: "footage" });
+    const g = decideCut(input({ answer: answer({ style: "none", asks: [] }, "sports_montage") }));
+    expect(g.style).toMatchObject({ id: "energetic", by: "model_genre", note: null });
+    expect(g.genre.kept).toBe(true);
+    const shape = decideCut(input({ answer: answer({ style: "none", asks: [] }, "one_take_skit") }));
+    expect(shape.style).toMatchObject({ id: "process", basis: "default" });
+    expect(shape.genre.kept).toBe(true);
+  });
+
+  it("SOCIA's guidance and fuller version never name a style or ask anything, whatever the answer says", () => {
+    const d = decideCut(input({ brief: { prompt: null, expanded: "TEST SOCIA: a calm demo with no captions", chosen: null, guide: "TEST guide: energetic" }, answer: answer({ style: "calm", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) }));
+    expect(d.style.basis).not.toBe("asked");
+    expect(d.settings.asks).toEqual([]);
+    expect(d.ignoredAsks).toBe(1);
+    // A suggested post: nothing was asked in words at all.
+    expect(decideCut(input({ brief: null, answer: answer({ style: "talking", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) })).settings.asks).toEqual([]);
+  });
+
+  it("settings the person chose may ask things, but only typed words name a style (R1)", () => {
+    const d = decideCut(input({ brief: { prompt: null, chosen: "TEST Captions: none", expanded: null, guide: null }, answer: answer({ style: "calm", asks: [{ target: "captions", operation: "remove", scope: "whole" }] }) }));
+    expect(d.style.basis).not.toBe("asked");
+    expect(d.settings.asks).toHaveLength(1);
+  });
+
+  it("with no reading in the answer, today's readers decide, and the record will say so", () => {
+    const d = decideCut(input({ answer: answer(undefined, "food_reel") }));
+    expect(d.style).toMatchObject({ id: "energetic", by: "pick_style", note: nichePick });
+    expect(d.genre.kept).toBe(true);
+    expect(d.fromAnswer).toEqual({ style: false, asks: false });
+    // The answer gave asks but no style: the typed words are read by today's reader for the style only.
+    const half = decideCut(input({ readers: { pick: { id: "demo", why: "your prompt asked for it", basis: "asked" } }, answer: answer({ asks: [] }) }));
+    expect(half.style).toMatchObject({ id: "demo", by: "pick_style", basis: "asked" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+const forEdl: ClipForEdl[] = [{ id: "clip-a", position: 0, durationSec: 30, words: talk.words!, silences: null, medianLuma: null, warmth: null, brightness: null, contrastLevel: null, rmsDb: null, audioLevel: null, hasSpeech: true }];
+const cut = (): Edl => {
+  const e = validateEdl({ segments: [{ clipId: "clip-a", in: 0, out: 12 }], text: [], enhance: [], cta: null, music: null, caption: "", notes: [] }, forEdl).edl;
+  return { ...e, captions: { source: "transcript" }, emphasis: ["dish", "six"] };
+};
+const wordsOf = { "clip-a": talk.words };
+const brandNone = (): EditingContextPackage => ({
+  decisions: [{ path: "captions.highlight", winner: { rank: "confirmed_preference", provenance: { library: "preferences", entryId: "p1", version: 1, source: "TEST brand: no key words", evidence: "confirmed_preference", confidence: "confirmed" }, value: { mode: "none" } }, losers: [], rule: "Only confirmed preference speaks to this, so it stands.", why: "x" } as StyleDecision],
+  parts: { customer_instructions: [], socia_guidance: [], footage_analysis: [], dialogue: [], brand: [], personal_dna: [{ part: "personal_dna", kind: "preference", provenance: { library: "preferences", entryId: "p1", version: 1, source: "TEST brand: no key words", evidence: "confirmed_preference", confidence: "confirmed" }, text: "x" }], professional: [], competitive: [], business_objectives: [], platform_requirements: [], capabilities: [] },
+  constraints: [], budget: { maxChars: 4000, invalidMaxChars: null, chars: 0, mandatoryChars: 0, overBudget: false, omitted: [] },
+} as unknown as EditingContextPackage);
+const run = (asks: unknown[], pkg: EditingContextPackage | null = null) => {
+  const d = decideCut(input({ clips: [talk], pkg, keyWords: pkg ? "stated" : null, answer: answer({ style: "none", asks }) }));
+  return { d, x: executeDecided(cut(), d, wordsOf, pkg) };
+};
+
+describe("what the person's words ask, executed where the editor has the field (6e)", () => {
+  it("captions off for the whole video: off; for a part: not done, recorded as scope", () => {
+    const off = run([{ target: "captions", operation: "remove", scope: "whole" }]);
+    expect([off.x.edl.captions, off.x.edl.captionsOff]).toEqual([null, true]);
+    expect(off.x.properties[0]).toMatchObject({ path: "captions.shown", execution: "applied", applied: { from: "on", to: "off", changed: true } });
+    const part = run([{ target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 2 }]);
+    expect(part.x.edl.captions).toEqual({ source: "transcript" });
+    expect(part.x.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" })]);
+    expect(part.x.properties[0]).toMatchObject({ execution: "unsupported", notes: [NOTES.rangeCaptions] });
+  });
+
+  it("key words off for the whole video beat the brand's saved preference on the one ladder; on-topic or not, a stored none stays enforced only when the words are not about key words", () => {
+    const off = run([{ target: "key_words", operation: "remove", scope: "whole" }], brandNone());
+    expect(off.x.edl.emphasis).toBeUndefined();
+    expect(off.x.properties[0]).toMatchObject({ path: "captions.highlight", kind: "style", source: { rank: "project_instruction" }, execution: "applied" });
+    // The brand said the same: nothing lost. Asking for key words, the brand's "none" loses to rank 2.
+    expect(off.x.properties[0].rule).toMatch(/^Only explicit instruction/);
+    const on = run([{ target: "key_words", operation: "add", scope: "whole" }], brandNone());
+    expect(on.x.properties[0].rule).toMatch(/^Rule 2/);
+    expect(on.x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(off.d.settings.keyWords).toBe("stated");
+    // Words about the captions only: the brand's "none" is enforced (S1), not left to the model.
+    expect(run([{ target: "captions", operation: "add", scope: "whole" }], brandNone()).d.settings.keyWords).toBe("enforced");
+    // No reading in the answer: today's rule.
+    expect(decideCut(input({ pkg: brandNone(), keyWords: "stated", answer: answer(undefined) })).settings.keyWords).toBe("stated");
+  });
+
+  it("only the words named, as said; a range keeps marks outside it and says when a word is said on both sides", () => {
+    const only = run([{ target: "key_words", operation: "change", scope: "whole", words: ["morning", "nope"] }]);
+    expect(only.x.edl.emphasis).toEqual(["morning"]);
+    // The first sentence runs 0.5 to 5.3 s of the cut, and is said again from 6.5 s: every word in it is also said outside.
+    const r = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 0, toSec: 5.4 }]);
+    expect(r.x.edl.emphasis).toBeUndefined();
+    expect(r.x.properties[0].notes).toContain(NOTES.outsideToo);
+    const bad = run([{ target: "key_words", operation: "remove", scope: "range", fromSec: 4, toSec: 1 }]);
+    expect(bad.x.edl.emphasis).toEqual(["dish", "six"]);
+    expect(bad.x.unsupported[0]).toMatchObject({ reason: "scope" });
+  });
+
+  it("graphics: none is applied, some or many are recorded as not done by the cut; typography and the like are recorded; lines are the model's", () => {
+    const x = run([
+      { target: "graphics", operation: "remove", scope: "whole" },
+      { target: "graphics", operation: "add", scope: "whole", amount: "many" },
+      { target: "typography", operation: "change", scope: "whole" },
+      { target: "headline", operation: "remove", scope: "whole" },
+      { target: "transitions", operation: "change", scope: "range", fromSec: 1, toSec: 3 },
+    ]).x;
+    expect(x.properties.map((p) => [p.path, p.execution])).toEqual([["graphics.amount", "applied"], ["graphics.amount", "unsupported"], ["instruction.typography", "unsupported"], ["instruction.headline", "elsewhere"], ["instruction.transitions", "unsupported"]]);
+    expect(x.unsupported.map((u) => u.reason)).toEqual(["no_field", "no_field", "scope"]);
+  });
+});
+
+describe("the record of a cut the decision step made", () => {
+  it("says the step made it, which reader classified, what each other reader said, what was done; it holds no words", () => {
+    const pkg = brandNone();
+    const { d, x } = run([{ target: "key_words", operation: "change", scope: "whole", words: [MARK.toLowerCase()] }, { target: "captions", operation: "remove", scope: "range", fromSec: 0, toSec: 1 }], pkg);
+    const r = decidedRecord(d, { brief: { prompt: `TEST ${MARK} typed`, expanded: null, chosen: null, guide: null }, pkg, personalized: { changes: [], skipped: [] }, footageClips: 1, executed: x });
+    expect(readDecision(r)).toEqual(r);
+    expect(r.madeBy).toBe("decision_step");
+    expect(r.classification).toEqual({ scheme: "edit_style", value: "talking", by: "decision_step", basis: "footage" });
+    expect(r.otherClassifications).toEqual([{ scheme: "edit_style", value: "energetic", by: "pick_style", basis: "niche" }]);
+    expect(r.direction).toEqual({ id: "talking", settings: { joins: "cut", speech: "tight", text: "hook" }, by: "decision_step" });
+    const hl = r.properties.filter((p) => p.path === "captions.highlight");
+    expect(hl).toHaveLength(1);
+    expect(hl[0].losers).toEqual([expect.objectContaining({ rank: "confirmed_preference", lost: "lower_rank" })]);
+    expect(r.unsupported).toEqual([expect.objectContaining({ path: "captions.shown", reason: "scope" })]);
+    expect(JSON.stringify(r).toLowerCase()).not.toContain(MARK.toLowerCase());
+  });
+
+  it("footage for retrieval: counts and SOCIA's subject lines, never a transcript's words; roles as far as the cut knows", () => {
+    const f = footageForRetrieval({ clips: [talk, quiet], allClipIds: ["clip-a", "clip-b", "clip-c", "clip-d"], repeats: new Set(["clip-c"]) });
+    expect(f.counts).toEqual({ clips: 2, seconds: 50, withSpeech: 1, silent: 1, unread: 0, repeats: 1 });
+    expect(f.summary).toContain("a person at a counter");
+    expect(f.summary).not.toContain(MARK);
+    expect(f.summary).not.toContain("morning");
+    expect(f.assets).toEqual([{ id: "clip-a", role: "unused" }, { id: "clip-b", role: "unused" }, { id: "clip-c", role: "alternative_take" }, { id: "clip-d", role: "unused" }]);
+  });
+});

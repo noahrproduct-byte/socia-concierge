@@ -55,7 +55,7 @@ import { keyWordsRule, type KeyWordsRule } from "./personalize";
 import { DEFAULT_MAX_CHARS, retrieveEditingContext, storeDeps, type RetrievalDeps, type RetrieveInput } from "./retrieve";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import type { ContentFormat, Platform } from "./style";
-import type { EditingContextPackage } from "./types";
+import type { EditAsset, EditingContextPackage } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -134,6 +134,15 @@ export type CutKnowledgeArgs = {
    * under `inventory`). Null or absent: every preference of the brand is read.
    */
   holdBack?: HeldBack | null;
+  /**
+   * The decision step's inputs (roadmap 6d), passed only by a cut made with CREATIVE_DECISION_ENGINE=1
+   * (lib/creativeDecision/decide.ts footageForRetrieval): a footage summary from the clip cards (counts and what each
+   * clip is, no transcript text), the counts, each clip's role as far as the cut knows it, and the account's lessons and
+   * niche playbook as labelled items instead of free text beside the package. Absent: the request is as it was.
+   */
+  footage?: { summary: string; counts: NonNullable<RetrieveInput["footageCounts"]>; assets: EditAsset[] } | null;
+  lessons?: string | null;
+  playbook?: string | null;
 };
 
 /**
@@ -210,6 +219,10 @@ export function cutRequest(a: CutKnowledgeArgs): RetrieveInput | null {
     objective: a.objective ?? null,
     projectId: a.projectId ?? null,
     maxChars: CUT_LIMITS.packageChars,
+    // Only when a decision step's cut sends them, so every other request is the object it was.
+    ...(a.footage ? { footageSummary: a.footage.summary, footageCounts: a.footage.counts, assets: a.footage.assets } : {}),
+    ...(a.lessons?.trim() ? { lessons: a.lessons } : {}),
+    ...(a.playbook?.trim() ? { playbook: a.playbook } : {}),
   };
 }
 

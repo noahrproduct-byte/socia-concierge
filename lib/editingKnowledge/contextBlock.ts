@@ -66,6 +66,9 @@ import { APPLIED_RANKS, type KeyWordsRule } from "./personalize";
 import { MEASURED_LEAVES } from "./style";
 import type { Constraint, EditingContextPackage, PackageItem, StyleDecision } from "./types";
 
+/** Where the account's own lessons are said to come from (retrieve.ts makes the item; shown here with the data). */
+export const LESSONS_SOURCE = "this account's earlier Content Studio posts against its median";
+
 /** Target size of the block, in characters. */
 export const BLOCK_MAX = 2000;
 
@@ -370,7 +373,10 @@ export function contextBlock(pkg: EditingContextPackage, opts: { maxChars?: numb
   for (const c of pkg.constraints) add("constraints", constraintLine(c), c.kind === "avoid" ? 1 : c.kind === "unsupported_capability" ? 6 : 7, { constraint: c.kind, ...(c.provenance.entryId ? { entryId: c.provenance.entryId } : {}) });
   for (const r of [...pkg.parts.business_objectives, ...pkg.parts.platform_requirements]) add("constraints", built((c) => `- Requirement: ${c(r.text, 120)} [${c(r.provenance.source, 50)}]`), 1, of(r));
   pkg.parts.professional.forEach((i, n) => add("guidance", techniqueLine(i), 4, of(i), n === 0));
-  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
+  // The account's own lessons are a data item of the brand part (retrieve.ts LESSONS_SOURCE, sent only by a cut the
+  // decision step makes); the brand's other fields are not shown here, as before.
+  const lessons = pkg.parts.brand.filter((i) => i.provenance.library === "brand" && i.provenance.source === LESSONS_SOURCE);
+  [...pkg.parts.competitive, ...pkg.parts.footage_analysis, ...pkg.parts.dialogue, ...lessons].forEach((i, n) => add("data", dataLine(i), 4, of(i), n === 0));
   // A conflict the person's confirmed choice won comes before one SOCIA's knowledge settled.
   for (const d of pkg.decisions) if (d.losers.length) add("decided", decisionLine(d), d.winner.provenance.confidence === "confirmed" ? 3 : 5, { path: d.path });
 

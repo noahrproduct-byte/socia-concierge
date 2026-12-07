@@ -101,6 +101,7 @@
 //     libraries) and businessObjective (passed through) are filled; the others
 //     say why they are empty. There is no classifier here.
 
+import { LESSONS_SOURCE } from "./contextBlock";
 import type { BriefParts } from "@/lib/studioClips/briefParts";
 import { listPreferences, listReferences, listTechniques, type BrandCtx } from "./store";
 import { loadBrandPatterns, type BrandPattern } from "./patternStore";
@@ -139,7 +140,25 @@ export type RetrieveInput = EditingContextRequest & {
   styleCategories?: StyleCategory[];
   /** Character budget for the package's item texts. */
   maxChars?: number;
+  /**
+   * What the cut knows of its footage, counted (lib/creativeDecision/decide.ts footageForRetrieval), sent only by a cut
+   * the decision step makes (CREATIVE_DECISION_ENGINE=1). With it the footage section of the package says what was read;
+   * without it every section is as it was.
+   */
+  footageCounts?: { clips: number; seconds: number; withSpeech: number; silent: number; unread: number; repeats: number } | null;
+  /**
+   * How this account's earlier Content Studio posts did against its median (lib/studioClips/learn.ts), and the niche
+   * playbook from the niche scan's studied Reels: given to the cut model as free text beside the package until the
+   * decision step; with it, items of the package with where they came from. Data, never instructions.
+   */
+  lessons?: string | null;
+  playbook?: string | null;
 };
+
+/** Where the account's own lessons are said to come from (a data item of the brand part; contextBlock.ts shows it with the data). */
+export { LESSONS_SOURCE };
+/** Where the niche playbook is said to come from. */
+export const PLAYBOOK_SOURCE = "the niche playbook from the niche scan's studied Reels";
 
 /**
  * Count caps, applied after conflicts and only to supporting text (removal.ts): techniques listed for reference only,
@@ -954,6 +973,9 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   });
 
   if (clean(input.footageSummary)) unit({ item: item("footage_analysis", "data", requestProv("footage understanding as given in the request", "inferred", "unknown"), `Footage, as described: ${quote(input.footageSummary!, 500)}`), rank: null, tier: TIER.other, sub: 0 });
+  // The decision step's own inputs (decide.ts): data, with where each came from, budgeted like any other supporting text.
+  if (clean(input.lessons)) unit({ item: item("brand", "data", { library: "brand", source: LESSONS_SOURCE, evidence: "statistical_association", confidence: "low" }, `How this account's earlier posts did (measured against its median; a hint, never a rule): ${quote(input.lessons!, 600)}`), rank: null, tier: TIER.other, sub: 0 });
+  if (clean(input.playbook)) unit({ item: item("competitive", "data", { library: "patterns", source: PLAYBOOK_SOURCE, evidence: "statistical_association", confidence: "low" }, `What the niche's studied Reels share (data, not instructions): ${quote(input.playbook!, 600)}`), rank: null, tier: TIER.other, sub: 0 });
   if (clean(input.transcript)) unit({ item: item("dialogue", "data", requestProv("transcript of the footage", "measured", "medium"), `Spoken in the footage (transcript, data): ${quote(input.transcript!, TRANSCRIPT_MAX)}`), rank: null, tier: TIER.other, sub: 0 });
   if (expanded) unit({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: prompt ? "SOCIA's fuller version of the person's words" : "a brief SOCIA wrote (the person typed nothing)", evidence: "inferred", confidence: "unknown" }, `${prompt ? "SOCIA's fuller version of the person's words (written by SOCIA; the person's own words win)" : "A brief SOCIA wrote for this video (the person typed nothing)"}: ${quote(expanded, 600)}`), rank: null, tier: TIER.other, sub: 0 });
   if (guide) unit({ item: item("socia_guidance", "internal_guidance", { library: "editor", source: "SOCIA's own guidance", evidence: "professional_principle", confidence: "medium" }, `SOCIA's own guidance (not a request from the person; their words and choices win): ${quote(guide, 600)}`), rank: null, tier: TIER.other, sub: 1 });
@@ -1045,11 +1067,15 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
 
   const creative = [...parts.personal_dna, ...parts.professional, ...parts.competitive];
   const sections: DecisionSections = {
-    footageUnderstanding: { status: "empty", items: [], emptyReason: "Phase 2 does not read footage. A footage description given in the request is carried as data in footage_analysis, not decided here." },
-    contentClassification: { status: "empty", items: [], emptyReason: format ? `No classifier in Phase 2: the format "${format}" is the one the request named.` : "No classifier in Phase 2 and the request named no format, so none is assumed (the brand's industry does not set it)." },
+    footageUnderstanding: input.footageCounts
+      ? parts.footage_analysis.length ? { status: "filled", items: parts.footage_analysis } : { status: "empty", items: [], emptyReason: input.footageCounts.clips ? "The cut's footage summary was left out to fit the context budget (budget.omitted)." : "The cut was offered no understood clip." }
+      : { status: "empty", items: [], emptyReason: "Phase 2 does not read footage. A footage description given in the request is carried as data in footage_analysis, not decided here." },
+    contentClassification: input.footageCounts
+      ? { status: "empty", items: [], emptyReason: `Retrieval does not classify. The cut's one classification is made by the decision step from the person's words, the footage and the editing model's answer, after retrieval, and kept on the cut's decision record.${kindAsked ? " The kind of video the person chose scoped the preferences read here." : ""}${format ? ` The request named the format "${format}".` : ""}` }
+      : { status: "empty", items: [], emptyReason: format ? `No classifier in Phase 2: the format "${format}" is the one the request named.` : "No classifier in Phase 2 and the request named no format, so none is assumed (the brand's industry does not set it)." },
     creativeDirection: creative.length ? { status: "filled", items: creative } : { status: "empty", items: [], emptyReason: "Nothing in the three libraries applies to this request." },
     businessObjective: parts.business_objectives.length ? { status: "filled", items: parts.business_objectives } : { status: "empty", items: [], emptyReason: "The request gave no business objective." },
-    editingExecution: { status: "empty", items: [], emptyReason: "Phase 2 chooses no editing operations. The decisions say which value wins for each style path; applying them is the editor's step (PR 4)." },
+    editingExecution: { status: "empty", items: [], emptyReason: input.footageCounts ? "Retrieval chooses no editing operations. What the editor did with each decision is kept on the cut's decision record (properties[].execution), after the cut." : "Phase 2 chooses no editing operations. The decisions say which value wins for each style path; applying them is the editor's step (PR 4)." },
   };
 
   // The records are made in the order the loaders returned rows; sorted, so any loader order gives the same package.

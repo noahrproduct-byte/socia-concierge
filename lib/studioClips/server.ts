@@ -46,10 +46,13 @@ import { audioLine } from "@/lib/audio/server";
 import { videoKind, videoTitle, type VideoSummary } from "./videos";
 import type { BuildPlayerData, BuildSource, ClipCard, ClipFacts, ClipStatus, Edl, EdlBrief, GuideStep, Opportunity, ProjectStatus, RegenerateDirective, StudioBuild, StudioClip, StudioProject, Transcript, UnderstandProgress, YieldResult, VoiceoverAsk, StabilizeStrength } from "./types";
 import { listStable, type StabRecord, type StabilizedMap } from "./stabilize";
-import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
+import { cutBrief, knowledgeForCut, type CutKnowledge, type CutKnowledgeArgs, type CutKnowledgeInputs } from "@/lib/editingKnowledge/cut";
 import { LENGTH_PATH, personalizeEdl, personalizeNote, type KeyWordsRule, type Personalized } from "@/lib/editingKnowledge/personalize";
 import { decisionRecordFrom, readDecision } from "@/lib/creativeDecision/record";
 import type { CutDecision } from "@/lib/creativeDecision/types";
+import { decisionEngineOn, footageForRetrieval, type DecideClip } from "@/lib/creativeDecision/decide";
+import { LESSONS_SOURCE } from "@/lib/editingKnowledge/contextBlock";
+import { PLAYBOOK_SOURCE } from "@/lib/editingKnowledge/retrieve";
 import { brandContext } from "@/lib/prompt";
 import { holdBackFor, personalStyleFor } from "@/lib/editingDna/cutAuthority";
 import { isKindKey } from "@/lib/editingKnowledge/kindScope";
@@ -839,8 +842,12 @@ export async function buildFromBrief(client: Supa, args: {
   // it is kept on the cut's brief as a record and never given to the editing model. Absent, nothing here changes.
   const kind = personal.governs === "dna" && args.knowledge?.kind && isKindKey(args.knowledge.kind) ? args.knowledge.kind : null;
   if (kind) brief.kind = kind;
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}) });
-  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
+  // The decision step (CREATIVE_DECISION_ENGINE=1 only, lib/creativeDecision/decide.ts): retrieval is also given the
+  // footage, the clips' roles and the account's lessons and playbook. Off, nothing here changes.
+  const engine = decisionEngineOn();
+  const offered = usable.filter((r) => opp.clipIds.includes(r.id));
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: cutBrief(parts, Boolean(reference)), industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(kind ? { kind } : {}), ...(engine ? decisionInputs(offered, all, takes, acct) : {}) });
+  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
   const { edl, model } = await edlWithFloor((retry) => opportunityEdl(opp, toClipInputs(usable, urls), { ...cutAcct, audio }, undefined, briefText(brief), retry, pick.id), forEdl, footageSec, acct, pick, said, true, asked);
   if (!edl.segments.length) throw new Error("SOCIA couldn't build a usable cut from that. Make the brief more specific, or add clips.");
   // Every distinct clip the person gave is in the cut while there is room for it, and the cut is long enough to be a post.
@@ -1045,6 +1052,27 @@ function personalized(edl: Edl, knowledge: CutKnowledge | null, forEdl: ClipForE
   return { edl: out, done };
 }
 
+/** A clip as the decision step reads it (lib/creativeDecision/decide.ts): measured facts and its card. */
+function toDecideClip(r: ClipRow): DecideClip {
+  return { id: r.id, position: r.position, durationSec: r.duration_s ?? 0, words: r.transcript?.words, unread: !r.transcript && Boolean(r.audio_path) && r.facts?.audio?.hasAudio !== false && r.facts?.audio?.level !== "silent", card: r.card };
+}
+
+/** What retrieval is given for a cut the decision step makes (roadmap 6d): the footage counted and described, each clip's role, the lessons and the playbook. */
+function decisionInputs(offered: ClipRow[], seen: ClipRow[], takes: Takes, acct: AccountContext): Pick<CutKnowledgeArgs, "footage" | "lessons" | "playbook"> {
+  return { footage: footageForRetrieval({ clips: offered.map(toDecideClip), allClipIds: seen.map((r) => r.id), repeats: new Set(takes.repeats.keys()) }), lessons: acct.learned ?? null, playbook: acct.playbook ?? null };
+}
+
+/**
+ * The lessons and the playbook, once they are items of the package, are not sent a second time as free text beside it;
+ * one the block left out for length is still sent as before, so nothing the model read today is lost by the move.
+ */
+function movedIntoPackage(k: CutKnowledge): Partial<AccountContext> {
+  const left = k.blockRecord.omitted.map((o) => o.from);
+  const lessons = k.pkg.parts.brand.some((i) => i.provenance.source === LESSONS_SOURCE) && !left.some((f) => "part" in f && f.part === "brand");
+  const playbook = k.pkg.parts.competitive.some((i) => i.provenance.source === PLAYBOOK_SOURCE) && !left.some((f) => "part" in f && f.part === "competitive" && !("entryId" in f && f.entryId));
+  return { ...(lessons ? { learned: null } : {}), ...(playbook ? { playbook: null } : {}) };
+}
+
 /**
  * A cut from a brief is never held to the brand's confirmed length (buildOpportunity alone holds it: lengthAim.ts), so
  * where personalizeEdl said the length is held where the cut is shaped, on this cut the model only read it.
@@ -1115,8 +1143,9 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   // Nothing was asked in words here: the post is SOCIA's suggestion, so no brief goes to retrieval, and it names no
   // kind of video (its `knowledge` takes the pattern scope only). The same decision as a cut made from a brief (lib/editingDna/cutAuthority.ts): made once, here.
   const personal = await personalStyleFor(() => createServiceClient(), { ownerId, wsId });
-  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal) });
-  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block } : acct;
+  const engine = decisionEngineOn();
+  const knowledge = await knowledgeForCut({ client, ownerId, wsId, brief: null, industry: acct.niche, brandDetail: acct.brand, patternScope: args.knowledge?.patternScope ?? null, projectId: project.id, holdBack: holdBackFor(personal), ...(engine ? decisionInputs(used, picked, takes, acct) : {}) });
+  const cutAcct = knowledge ? { ...acct, knowledge: knowledge.block, ...(engine ? movedIntoPackage(knowledge) : {}) } : acct;
   // The brand's confirmed length for its videos (lib/editingKnowledge/lengthAim.ts), held here and nowhere else: this
   // post is SOCIA's own suggestion, so nothing was asked for it that the stored length could override. A cut made from
   // a brief (buildFromBrief) is never held to it, whoever wrote the brief. Null with editing knowledge off.
