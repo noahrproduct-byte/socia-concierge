@@ -99,7 +99,7 @@ export const CONFLICT_NOTES = {
   moved: "Your preferences have changed since this was shown. Load the page again and choose again.",
   foundMoved: "What SOCIA found here has changed since this was shown. Load the page again and choose again.",
   /** The three-way choice is about two numbers a person was shown. What was seen has none, so it is answered with yes or no only. */
-  seenNoChoice: "This is answered with yes or no. Remove your own preference about it first if you want to answer it.",
+  seenNoChoice: "This is answered with yes or no.",
 } as const;
 export const REPLACED_BY_FOUND = "Replaced by what SOCIA found, in My Editing Style";
 export const REPLACED_BY_OWN = "Replaced by your own numbers, in My Editing Style";

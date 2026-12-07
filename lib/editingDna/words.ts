@@ -383,8 +383,10 @@ export const removalSaidAt = (p: Pick<Staged, "madeHere" | "standing"> & { id: s
 export type Ask = { title: string; body: string; label: string; danger: boolean };
 const KEPT = "Its history is kept.";
 /** What is asked before a preference is taken out with the row's Remove. */
-export function removeAsk(p: Staged, confirmed: boolean): Ask {
+export function removeAsk(p: Staged & { levels?: readonly { path: string }[] }, confirmed: boolean): Ask {
   const title = `Remove "${p.name}"?`;
+  // An answer that is only about what was seen was never read for a cut, so removing it is not said to stop that.
+  const onlySeen = Boolean(p.levels?.length) && p.levels!.every((l) => SEEN_PATHS.has(l.path));
   if (live(p)) {
     // The way back can be refused for the customer's own preference (./decisions.ts keepPreference: not beside another
     // of their own, made since, about the same thing), so it is not promised "at any time". SOCIA's is always put back.
@@ -396,7 +398,7 @@ export function removeAsk(p: Staged, confirmed: boolean): Ask {
   }
   const earlier = p.replaces === p.name ? "The version in use before it" : `"${p.replaces}"`;
   const back = p.replaces ? (confirmed ? ` ${earlier} is used again in its place.` : ` ${earlier} stays as it is.`) : "";
-  return confirmed
+  return confirmed && !onlySeen
     ? { title, body: `It is no longer read when SOCIA makes a new cut for this brand.${back} ${KEPT}`, label: "Remove", danger: true }
     : { title, body: `It is taken out of your editing style.${back} ${KEPT}`, label: "Remove", danger: true };
 }

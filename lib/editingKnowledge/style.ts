@@ -370,10 +370,9 @@ export const MEASURED_LEAVES: Record<string, { gloss: string; beside: readonly s
  *   beside  the other places of this schema that can say the same thing another way (a hex colour, a slot, a
  *           font, a grade, a look for one kind of text, a measured range). Not all of them are places the editor
  *           has a setting for.
- *           One fact can so be held twice, once as seen and once as set. Nothing compares the two: a look says
- *           "lower middle" and the editor has three slots, and no rule maps one onto the other yet. The person is
- *           told when they hold both (lib/editingDna/answers.ts besideSeen). Today only the editor's own places
- *           reach a cut; a place here reaches none (STYLE_CAPABILITY: look_as_seen).
+ *           One fact can so be held twice, once as seen and once at another place. Nothing compares the two.
+ *           The person is told when they hold both (lib/editingDna/answers.ts besideSeen). A place here reaches no
+ *           cut (lib/editingKnowledge/retrieve.ts takes it out first); what the other places do on a cut is theirs.
  */
 export const SEEN_LEAVES: Record<string, { of: "caption" | "headline" | "supporting" | "label" | "call_to_action" | "end_card" | "composition" | "techniques" | "color"; beside: readonly string[] }> = {
   "captions.seen": { of: "caption", beside: ["captions.style", "captions.font", "captions.color", "captions.placement", "captions.sizeFrac", "captions.wordsPerPage", "captions.highlight", "captions.background", "captions.case"] },

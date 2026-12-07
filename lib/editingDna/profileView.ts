@@ -163,7 +163,7 @@ export type SeenView = SeenFinding & {
    * There is no three-way choice here: that choice is about two numbers.
    */
   own: { name: string; blocksYes: boolean; blocksNo: boolean; standing: "stated" | "rejected"; agrees: boolean } | null;
-  /** The names of the brand's stored preferences that speak about the same thing in the editor's own terms (./answers.ts besideSeen). */
+  /** The names of the brand's stored preferences that speak about the same thing another way, at another place of the schema (./answers.ts besideSeen). */
   beside: string[];
   /** How far SOCIA's editor would carry it out if the customer said it is their style (./supportLevel.ts). */
   level: FindingLevel;

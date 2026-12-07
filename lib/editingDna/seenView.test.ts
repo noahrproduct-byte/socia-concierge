@@ -18,7 +18,7 @@ import { TEXT_NOTES, TEXT_PROPERTIES, valueWords, type TextPattern } from "./tex
 import { COLOR_PROPERTIES, COMPOSITION_PROPERTIES, TECHNIQUES_PROPERTIES, VISUAL_NOTES, visualValueWords, type VisualPattern } from "./visualPatterns";
 import { ALIGNS, FONT_CATEGORIES, FONT_WIDTHS, GROUPINGS, HIGHLIGHTS, LETTER_CASES, LINE_SPACINGS, OUTLINES, POSITIONS, SHADOWS, SIZES, TEXT_BACKGROUNDS, WEIGHTS } from "@/lib/videoObservations/vocab";
 import { ANGLES, BACKGROUNDS, CONTRASTS, EFFECTS, FRAMINGS, GRADES, LAYOUTS, LIGHTS, PEOPLE, PLACES, STRENGTHS, SUBJECTS, TEMPERATURES } from "@/lib/videoObservations/visual";
-import { CONFIDENCE_WORDS, SEEN_CONFIDENCE_WORDS, besideSeenWords, leafName, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
+import { CONFIDENCE_WORDS, SEEN_CONFIDENCE_WORDS, besideSeenWords, leafName, removeAsk, seenAwaitsAnswer, seenLead, stageWords, styleWords } from "./words";
 import { freshProgress, type DnaProfile, type DnaVideo, type Measurements } from "./types";
 
 const NOW = "2026-12-06T15:00:00.000Z";
@@ -228,6 +228,16 @@ describe("the words", () => {
     expect(SEEN_CONFIDENCE_WORDS).toEqual({ high: "Consistent", medium: "Fairly consistent", low: "Few videos" });
     // The measured patterns' lowest word also covers videos that do not agree, and keeps its own label.
     expect(CONFIDENCE_WORDS.low).toBe("Not consistent");
+  });
+
+  it("removing an answer that is only about what was seen is not said to stop a cut reading it: no cut ever did", () => {
+    const answer = preferenceView(own({ source: DECISION_SOURCE.confirmed, value: CAPTIONS_VALUE }));
+    const row = { ...answer, stage: "used" as const };
+    expect(removeAsk(row, true).body).toBe("It is taken out of your editing style. Its history is kept.");
+    expect(removeAsk(row, false).body).toBe("It is taken out of your editing style. Its history is kept.");
+    // An answer to a measured finding, made here, on a confirmed profile: a cut does read it, and the dialog says it stops.
+    const measured = preferenceView(own({ source: DECISION_SOURCE.confirmed, category: "pacing", value: { pacing: { durationSec: { min: 20, max: 30 } } } as StyleSpec }));
+    expect(removeAsk({ ...measured, stage: "used" as const }, true).body).toBe("It is no longer read when SOCIA makes a new cut for this brand. Its history is kept.");
   });
 
   it("seenLead with no finding speaks of no part and no answer", () => {
