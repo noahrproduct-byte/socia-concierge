@@ -11,34 +11,36 @@ describe("waitlist emails", () => {
     vi.stubEnv("RESEND_API_KEY", ""); vi.stubEnv("WAITLIST_FROM_EMAIL", "");
     const f = vi.fn(); vi.stubGlobal("fetch", f);
     expect(emailConfigured()).toBe(false);
-    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe(false);
-    expect(await sendBatch([{ to: "a@example.com", email: launchEmail(SUPPORTER) }])).toBe(false);
+    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe("refused");
+    expect(await sendBatch([{ to: "a@example.com", email: launchEmail(SUPPORTER) }])).toBe("refused");
     expect(f).not.toHaveBeenCalled();
   });
 
   it("sends one branded email through Resend and reports what the provider said", async () => {
     vi.stubEnv("RESEND_API_KEY", "test-key"); vi.stubEnv("WAITLIST_FROM_EMAIL", "SOCIA <hello@sociaos.com>");
     const f = vi.fn(async () => new Response("{}", { status: 200 })); vi.stubGlobal("fetch", f);
-    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe(true);
+    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe("sent");
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.resend.com/emails");
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({ from: "SOCIA <hello@sociaos.com>", to: ["a@example.com"], subject: "You're officially one of SOCIA's first 100! 🎉" });
     expect(body.text).toContain("SOCIA-068-7F3A9C");
     f.mockResolvedValueOnce(new Response("no", { status: 422 }));
-    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe(false);
-    f.mockRejectedValueOnce(new Error("network"));
-    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe(false);
+    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe("refused");
+    f.mockResolvedValueOnce(new Response("busy", { status: 503 }));
+    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe("unknown");
+    f.mockRejectedValueOnce(new Error("timeout"));
+    expect(await sendConfirmation("a@example.com", SUPPORTER)).toBe("unknown");
   });
 
   it("sends a batch in one request, at most 100", async () => {
     vi.stubEnv("RESEND_API_KEY", "test-key"); vi.stubEnv("WAITLIST_FROM_EMAIL", "SOCIA <hello@sociaos.com>");
     const f = vi.fn(async () => new Response("{}", { status: 200 })); vi.stubGlobal("fetch", f);
-    expect(await sendBatch([{ to: "a@example.com", email: launchEmail(SUPPORTER) }, { to: "b@example.com", email: launchEmail(LATE) }])).toBe(true);
+    expect(await sendBatch([{ to: "a@example.com", email: launchEmail(SUPPORTER) }, { to: "b@example.com", email: launchEmail(LATE) }])).toBe("sent");
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.resend.com/emails/batch");
     expect(JSON.parse(init.body as string)).toHaveLength(2);
-    expect(await sendBatch(Array.from({ length: 101 }, (_, i) => ({ to: `p${i}@example.com`, email: launchEmail(LATE) })))).toBe(false);
+    expect(await sendBatch(Array.from({ length: 101 }, (_, i) => ({ to: `p${i}@example.com`, email: launchEmail(LATE) })))).toBe("refused");
   });
 
   it("sends an idempotency key so a timed-out send that went isn't sent twice", async () => {

@@ -7,7 +7,7 @@ import { Card, TableWrap } from "@/components/system/Card";
 import { Empty } from "@/components/system/Empty";
 import { buttonClass } from "@/components/system/Button";
 import { emailConfigured } from "@/lib/waitlist/confirmEmail";
-import { listWaitlist } from "@/lib/waitlist/server";
+import { listWaitlist, waitlistCount } from "@/lib/waitlist/server";
 import { LAUNCH_GOAL, formatNumber, isSupporter, progressOf } from "@/lib/waitlist/launch";
 import { couponId, discountReady } from "@/lib/waitlist/discount";
 import { getStripe } from "@/lib/stripe";
@@ -29,7 +29,8 @@ export default async function WaitlistAdminPage() {
   if (!isAdminEmail(user.email)) notFound();
   const { rows, ready, numbered, failed } = await listWaitlist();
   const mailOn = emailConfigured();
-  const progress = progressOf(rows.length);
+  // The same number the public page shows: the highest number given, which decides the first 100.
+  const progress = progressOf((await waitlistCount()) ?? rows.length);
   const ready100 = numbered && couponId() ? await discountReady(getStripe()) : false;
   const unsentWelcome = rows.filter((r) => !r.confirmation_sent_at).length;
   const unsentLaunch = rows.filter((r) => !r.launch_email_sent_at).length;

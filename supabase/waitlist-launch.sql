@@ -16,7 +16,8 @@
 -- code adds the row. public.waitlist_join(email, source) is how the page adds
 -- one: a second try with the same address returns the first try's row instead
 -- of adding one. Only SOCIA's server (service role) may call it. total is the
--- highest number given, which is what decides the first 100.
+-- highest number ever given (waitlist_position_mark), which is what decides
+-- the first 100.
 --
 -- Order: deploy first, then run this (after waitlist.sql). Until it runs, the
 -- page takes sign-ups without numbers and sends no email; afterwards the admin
@@ -39,13 +40,34 @@ $$;
 
 begin;
 
+-- The highest number ever given, so a number is never given twice even after
+-- the newest row is removed. Kept by an after-insert trigger, so an insert
+-- skipped as a duplicate leaves no gap.
+create table if not exists public.waitlist_position_mark (
+  id boolean primary key default true check (id),
+  last_position integer not null default 0
+);
+alter table public.waitlist_position_mark enable row level security;
+revoke all on public.waitlist_position_mark from anon, authenticated;
+grant all on public.waitlist_position_mark to service_role;
+insert into public.waitlist_position_mark (id, last_position) values (true, 0) on conflict (id) do nothing;
+
+create or replace function public.waitlist_mark_position()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.waitlist_position_mark set last_position = greatest(last_position, new.position) where id;
+  return null;
+end $$;
+
 -- Every insert gets the next number under the same lock, whichever code adds
 -- the row, so a sign-up that arrives while this runs still gets a number.
 create or replace function public.waitlist_assign_position()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform pg_advisory_xact_lock(hashtext('socia_waitlist_position'));
-  select coalesce(max(position), 0) + 1 into new.position from public.waitlist_signups;
+  select greatest(coalesce((select last_position from public.waitlist_position_mark where id), 0),
+                  coalesce((select last_position from public.waitlist_position_mark where id), 0)) + 1
+    into new.position;
   new.promo_code := case when new.position <= 100 then public.waitlist_promo_code(new.position) end;
   new.stripe_promotion_code_id := null;
   new.launch_email_sent_at := null;
@@ -55,6 +77,9 @@ end $$;
 drop trigger if exists waitlist_signups_position on public.waitlist_signups;
 create trigger waitlist_signups_position before insert on public.waitlist_signups
   for each row execute function public.waitlist_assign_position();
+drop trigger if exists waitlist_signups_mark on public.waitlist_signups;
+create trigger waitlist_signups_mark after insert on public.waitlist_signups
+  for each row execute function public.waitlist_mark_position();
 
 -- Numbers for rows that were already there, oldest first, after any numbered rows.
 do $$
@@ -68,6 +93,8 @@ begin
   update public.waitlist_signups w set position = numbered.n from numbered where w.id = numbered.id;
   update public.waitlist_signups set promo_code = public.waitlist_promo_code(position)
   where position <= 100 and promo_code is null;
+  update public.waitlist_position_mark
+     set last_position = greatest(last_position, (select coalesce(max(position), 0) from public.waitlist_signups)) where id;
 end $$;
 
 alter table public.waitlist_signups alter column position set not null;
@@ -91,15 +118,16 @@ begin
   perform pg_advisory_xact_lock(hashtext('socia_waitlist_position'));
   select * into v_row from public.waitlist_signups where email = v_email;
   if found then
-    return query select v_row.id, v_row.position, v_row.promo_code, false, (select max(position) from public.waitlist_signups);
+    return query select v_row.id, v_row.position, v_row.promo_code, false, (select last_position from public.waitlist_position_mark where id);
     return;
   end if;
   insert into public.waitlist_signups (email, source) values (v_email, p_source) returning * into v_row;
-  return query select v_row.id, v_row.position, v_row.promo_code, true, (select max(position) from public.waitlist_signups);
+  return query select v_row.id, v_row.position, v_row.promo_code, true, (select last_position from public.waitlist_position_mark where id);
 end $$;
 
 revoke all on function public.waitlist_join(text, text) from public, anon, authenticated;
 revoke all on function public.waitlist_promo_code(integer) from public, anon, authenticated;
 revoke all on function public.waitlist_assign_position() from public, anon, authenticated;
+revoke all on function public.waitlist_mark_position() from public, anon, authenticated;
 grant execute on function public.waitlist_join(text, text) to service_role;
 grant execute on function public.waitlist_promo_code(integer) to service_role;

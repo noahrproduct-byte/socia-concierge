@@ -21,9 +21,9 @@ export default function WaitlistAdminActions({ mailOn, launched, discountReady, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(kind === "welcome" ? { action: "retry-confirmations" } : { action: "send-launch", confirm: "send" }),
       });
-      const data = (await res.json().catch(() => null)) as { sent?: number; failed?: number; error?: string } | null;
+      const data = (await res.json().catch(() => null)) as { sent?: number; failed?: number; unconfirmed?: number; error?: string } | null;
       if (!res.ok || !data || data.error) setNote(data?.error ?? "That didn't work. Try again in a minute.");
-      else setNote(`${data.sent ?? 0} sent${data.failed ? `, ${data.failed} refused by the email provider (try again to retry them)` : ""}. Reload to see the table.`);
+      else setNote(`${data.sent ?? 0} sent${data.failed ? `, ${data.failed} refused by the email provider (try again to retry them)` : ""}${data.unconfirmed ? `, ${data.unconfirmed} got no answer from the provider in time (marked sent so nobody gets two; check Resend's log)` : ""}. Reload to see the table.`);
     } catch {
       setNote("SOCIA couldn't be reached. Check your connection and try again.");
     } finally {

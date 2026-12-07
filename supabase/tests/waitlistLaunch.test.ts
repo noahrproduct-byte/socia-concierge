@@ -64,6 +64,14 @@ describe("waitlist-launch.sql", () => {
     expect((await joinAs("after@example.com")).row_position).toBe(103);
   });
 
+  it("never gives a number twice, even after the newest row is removed", async () => {
+    const a = await joinAs("newest@example.com");
+    await db.exec(`delete from public.waitlist_signups where email = 'newest@example.com'`);
+    const b = await joinAs("next@example.com");
+    expect(b.row_position).toBe(a.row_position + 1);
+    expect(b.total).toBe(b.row_position);
+  });
+
   it("can't be given a code past 100 or a reused number", async () => {
     expect((await refused(db, { role: "service_role" }, "update public.waitlist_signups set promo_code = 'X' where position = 101")).refused).toBe(true);
     expect((await refused(db, { role: "service_role" }, "update public.waitlist_signups set position = 1 where position = 2")).refused).toBe(true);

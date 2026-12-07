@@ -49,8 +49,9 @@ const alarms = vi.hoisted(() => ({ raised: [] as string[] }));
 vi.mock("@/lib/providerAlarm", () => ({ raiseAdminAlarm: (a: { fingerprint: string }) => { alarms.raised.push(a.fingerprint); } }));
 
 const mail = vi.hoisted(() => ({ sent: [] as string[], members: [] as { position: number; promoCode: string | null }[], ok: true, configured: true }));
-vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
-vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return mail.ok; }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
+const result = () => (mail.ok ? "sent" : "refused");
+vi.mock("./confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return result(); }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
+vi.mock("@/lib/waitlist/confirmEmail", () => ({ sendConfirmation: async (to: string, m: { position: number; promoCode: string | null }) => { mail.sent.push(to); mail.members.push(m); return result(); }, emailConfigured: () => mail.configured, idempotencyKey: (k: string, ids: string[]) => `${k}:${ids.join(",")}` }));
 
 // Work scheduled to run after the response (next/server's after()).
 const later = vi.hoisted(() => ({ fns: [] as (() => Promise<void>)[] }));

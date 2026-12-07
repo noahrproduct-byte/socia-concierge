@@ -98,13 +98,13 @@ export function launchEmail(m: Member): Email {
       "1. Create your SOCIA account with this email address.",
       "2. Choose your plan.",
       `3. Your ${SUPPORTER_PERCENT_OFF}% discount is applied at checkout for you, with no code to type. It works once, and only for this address.`,
-      "Signed up with a different address? Reply to this email and we'll move your discount to it.",
     ];
-    const htmlHow = `<p style="margin:24px 0 0;font-size:16px;line-height:1.55;color:${INK};font-weight:600;">${how[0]}</p><ol style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;color:${ASH};">${how.slice(1).map((s) => `<li>${esc(s.replace(/^\d\. /, ""))}</li>`).join("")}</ol>`;
+    const moveNote = "Signed up with a different address? Reply to this email and we'll move your discount to it.";
+    const htmlHow = `<p style="margin:24px 0 0;font-size:16px;line-height:1.55;color:${INK};font-weight:600;">${how[0]}</p><ol style="margin:8px 0 0;padding-left:20px;font-size:16px;line-height:1.6;color:${ASH};">${how.slice(1).map((s) => `<li>${esc(s.replace(/^\d\. /, ""))}</li>`).join("")}</ol>` + p(moveNote);
     return {
       subject: `SOCIA is live, and your ${SUPPORTER_PERCENT_OFF}% discount is ready`,
       html: shell("SOCIA is live", "SOCIA is live", intro.map(p).join("") + p(`As one of our first ${LAUNCH_GOAL} supporters, your ${SUPPORTER_PERCENT_OFF}% discount is ready to use.`) + facts(rows) + htmlHow + button(signup, "Get started"), removeNote),
-      text: ["SOCIA is live", "", ...intro.flatMap((l) => [l, ""]), `As one of our first ${LAUNCH_GOAL} supporters, your ${SUPPORTER_PERCENT_OFF}% discount is ready to use.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", ...how, "", `Get started: ${signup}`, "", removeText, "", `SOCIA · ${SITE}`].join("\n"),
+      text: ["SOCIA is live", "", ...intro.flatMap((l) => [l, ""]), `As one of our first ${LAUNCH_GOAL} supporters, your ${SUPPORTER_PERCENT_OFF}% discount is ready to use.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", ...how, "", moveNote, "", `Get started: ${signup}`, "", removeText, "", `SOCIA · ${SITE}`].join("\n"),
     };
   }
   return {
@@ -115,17 +115,19 @@ export function launchEmail(m: Member): Email {
 }
 
 type Outgoing = { to: string; email: Email };
+/** sent: the provider accepted it; refused: it said no (safe to try again); unknown: no answer (it may have gone). */
+export type SendResult = "sent" | "refused" | "unknown";
 
 /** A stable key per email or batch, so the provider drops a repeat of a send that timed out but went. */
 export const idempotencyKey = (kind: string, ids: string[]) => `socia-waitlist-${kind}-${createHash("sha256").update([...ids].sort().join(".")).digest("hex")}`;
 
 const payload = (from: string, o: Outgoing) => ({ from, to: [o.to], reply_to: CONTACT_EMAIL, subject: o.email.subject, html: o.email.html, text: o.email.text });
 
-/** Sends the confirmation. true when the provider accepted it. Never throws. */
-export async function sendConfirmation(to: string, m: Member, key?: string): Promise<boolean> {
+/** Sends the confirmation. Never throws. */
+export async function sendConfirmation(to: string, m: Member, key?: string): Promise<SendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.WAITLIST_FROM_EMAIL;
-  if (!apiKey || !from) return false;
+  if (!apiKey || !from) return "refused";
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -134,18 +136,18 @@ export async function sendConfirmation(to: string, m: Member, key?: string): Pro
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) console.error("[waitlist] confirmation email refused:", res.status);
-    return res.ok;
+    return res.ok ? "sent" : res.status >= 500 ? "unknown" : "refused";
   } catch (e) {
     console.error("[waitlist] confirmation email failed:", (e as Error)?.message ?? e);
-    return false;
+    return "unknown";
   }
 }
 
-/** Sends up to 100 emails in one request (Resend's batch limit). true when the provider accepted the whole batch. Never throws. */
-export async function sendBatch(batch: Outgoing[], key?: string): Promise<boolean> {
+/** Sends up to 100 emails in one request (Resend's batch limit). Never throws. */
+export async function sendBatch(batch: Outgoing[], key?: string): Promise<SendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.WAITLIST_FROM_EMAIL;
-  if (!apiKey || !from || batch.length === 0 || batch.length > 100) return false;
+  if (!apiKey || !from || batch.length === 0 || batch.length > 100) return "refused";
   try {
     const res = await fetch("https://api.resend.com/emails/batch", {
       method: "POST",
@@ -154,9 +156,9 @@ export async function sendBatch(batch: Outgoing[], key?: string): Promise<boolea
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) console.error("[waitlist] email batch refused:", res.status);
-    return res.ok;
+    return res.ok ? "sent" : res.status >= 500 ? "unknown" : "refused";
   } catch (e) {
     console.error("[waitlist] email batch failed:", (e as Error)?.message ?? e);
-    return false;
+    return "unknown";
   }
 }

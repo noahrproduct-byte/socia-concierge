@@ -5,7 +5,7 @@
 
 import { createServiceClient } from "@/lib/supabase/service";
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
-import { idempotencyKey, sendConfirmation } from "./confirmEmail";
+import { idempotencyKey, sendConfirmation, type SendResult } from "./confirmEmail";
 import { LAUNCH_GOAL, isSupporter } from "./launch";
 
 export type JoinResult =
@@ -59,7 +59,8 @@ export async function joinWaitlist(email: string, source: string | null): Promis
     const stamp = new Date().toISOString();
     const { data: claimed } = await svc.from("waitlist_signups").update({ confirmation_sent_at: stamp }).eq("id", row.row_id).is("confirmation_sent_at", null).select("id");
     if (!(claimed ?? []).length) return;
-    if (!(await sendConfirmation(email, { position: row.row_position, promoCode: row.row_promo_code }, idempotencyKey("welcome", [row.row_id])))) {
+    // Released only when the provider said no; a timeout may have gone, so it stays sent rather than risk two.
+    if ((await sendConfirmation(email, { position: row.row_position, promoCode: row.row_promo_code }, idempotencyKey("welcome", [row.row_id]))) === "refused") {
       await svc.from("waitlist_signups").update({ confirmation_sent_at: null }).eq("id", row.row_id).eq("confirmation_sent_at", stamp);
     }
   };
@@ -86,8 +87,8 @@ async function joinWithoutNumbers(email: string, source: string | null): Promise
 export async function waitlistCount(): Promise<number | null> {
   const svc = createServiceClient();
   if (!svc) return null;
-  const top = await svc.from("waitlist_signups").select("position").order("position", { ascending: false }).limit(1);
-  if (!top.error) return ((top.data ?? [])[0] as { position?: number } | undefined)?.position ?? 0;
+  const mark = await svc.from("waitlist_position_mark").select("last_position").maybeSingle();
+  if (!mark.error && mark.data) return (mark.data as { last_position: number }).last_position;
   const { count, error } = await svc.from("waitlist_signups").select("id", { count: "exact", head: true });
   if (error || typeof count !== "number") {
     if (error) console.error("[waitlist] count failed:", error.code, error.message);
@@ -144,13 +145,14 @@ export function waitlistCsv(rows: CsvRow[]): string {
  * Sends emails to rows that haven't had one, safely under repeats and two admins at once: each row is
  * claimed (its sent-at column set) before its email goes, and released again if the provider refused, so
  * a retry picks it up and nobody gets two. kind: the confirmation (for rows whose send failed) or the
- * launch email. Returns how many went and how many failed.
+ * launch email. Returns how many went, how many the provider refused (picked up next time), and how many
+ * got no answer in time (left as sent: possibly not delivered, never sent twice).
  */
-export async function sendPending(kind: "confirmation" | "launch", build: (r: WaitlistRow) => import("./confirmEmail").Email, send: (batch: { to: string; email: import("./confirmEmail").Email }[], key: string) => Promise<boolean>): Promise<{ sent: number; failed: number } | null> {
+export async function sendPending(kind: "confirmation" | "launch", build: (r: WaitlistRow) => import("./confirmEmail").Email, send: (batch: { to: string; email: import("./confirmEmail").Email }[], key: string) => Promise<SendResult>): Promise<{ sent: number; failed: number; unconfirmed: number } | null> {
   const svc = createServiceClient();
   if (!svc) return null;
   const col = kind === "confirmation" ? "confirmation_sent_at" : "launch_email_sent_at";
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, unconfirmed = 0;
   const skip = new Set<string>();
   for (let round = 0; round < 200; round++) {
     const { data, error } = await svc.from("waitlist_signups").select(COLUMNS).is(col, null).order("position", { ascending: true }).limit(100 + skip.size);
@@ -164,13 +166,17 @@ export async function sendPending(kind: "confirmation" | "launch", build: (r: Wa
     const batch = todo.filter((r) => mine.has(r.id));
     if (!batch.length) continue;
     // The same rows give the same key, so a retry of a batch that timed out but went isn't sent twice.
-    if (await send(batch.map((r) => ({ to: r.email, email: build(r) })), idempotencyKey(kind === "confirmation" ? "welcome" : "launch", batch.map((r) => r.id)))) {
+    const result = await send(batch.map((r) => ({ to: r.email, email: build(r) })), idempotencyKey(kind === "confirmation" ? "welcome" : "launch", batch.map((r) => r.id)));
+    if (result === "sent") {
       sent += batch.length;
+    } else if (result === "unknown") {
+      // No answer in time: it may have gone, so these stay marked sent rather than risk anyone getting two.
+      unconfirmed += batch.length;
     } else {
       failed += batch.length;
       batch.forEach((r) => skip.add(r.id));
       await svc.from("waitlist_signups").update({ [col]: null }).in("id", batch.map((r) => r.id)).eq(col, stamp);
     }
   }
-  return { sent, failed };
+  return { sent, failed, unconfirmed };
 }
