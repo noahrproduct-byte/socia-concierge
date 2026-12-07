@@ -401,12 +401,8 @@ already uses. No model is asked anything.
     the job's own margin covers. Measured on this machine with
     the shipped ffmpeg on made-up sound: see "Speech and music across a brand's videos" below.
   - Neither is part of whether a reading is `completed`.
-- Where the text over the picture likely changes inside a shot (reader version 5, `textChanges.ts`). Not a
-  measurement: a detector's judgement, from the picture alone, of the moments where text laid over the picture
-  appears, goes or is replaced while the shot goes on, kept as `likelyTextChanges` (seconds) beside the
-  measurements, with a note that says what it is. It runs only after the pass for dissolves, in what is left of the
-  scan's own time, so a read takes no longer than before. It is used by the frame plan, nowhere else. See "Text
-  that changes inside a shot" below.
+- Where the text over the picture likely changes inside a shot (reader version 5): a likelihood, kept as
+  `likelyTextChanges` and used only by the frame plan. See "Text that changes inside a shot" below.
 - A reading is `completed` only when it holds the cuts and shot lengths to the end of the picture and, unless the
   file has no sound track, the share of silence (`wholeReading` in `measure.ts`). Anything less is `partial`. The
   frame's size and rate are not part of that: a file may not state them. Neither are the look and the loudness,
@@ -525,164 +521,53 @@ were not tuned on a customer's videos, and how often real footage gives a false 
 
 ## Text that changes inside a shot (`lib/editingDna/textChanges.ts`)
 
-**Why.** A look at a video's stills (below) is what finds the text on screen, and the frame plan chooses those
-stills from what the reader measured: a frame a little after each change of shot, and a few more inside a long
-shot. A caption that is replaced, appears or goes while the shot goes on has no change of shot to be caught by,
-and until reader version 5 the plan said so: "text that appears inside a shot can be missed". Noah's list for
-choosing frames (2026-12-05) includes "appearance of new text".
+This is the one place this pass is explained; the header of `textChanges.ts` holds the numbers, what its tests hold,
+and what is known to be wrong.
 
-**What it is.** A likelihood, not a measurement. Nothing reads a letter or knows that a shape is a letter: the
-detector finds a pattern that text laid over a picture usually makes and most of a picture does not, and anything
-else that makes the same pattern is taken for text too. It is kept as `likelyTextChanges`, under a name that says
-so, with a note on the reading: "Where the text over the picture changes inside a shot is a detector's likelihood,
-not a measurement, and how often it is right is not known. Text that moves, is on screen for under half a second
-or changes near a change of shot can be missed, and text in the scene can be taken for it." No accuracy is given
-anywhere, because none was measured: there are no videos whose changes of text a person has marked to measure it
-against.
+**What and why.** From reader version 5 the reader keeps `likelyTextChanges`: moments where text laid over the
+picture likely appears, goes or is replaced while a shot goes on, as judged from the picture alone, with no reading
+of letters and no known accuracy. The frame plan uses them to take a frame just after each, because a look at the
+stills is what finds the text on screen and such a change has no change of shot to be caught by. Nothing else uses
+them, and a customer never sees them.
 
-**How it is told.** Text added in an edit is drawn on top of the picture: it holds perfectly still while the
-picture under it moves or not, and its strokes are sharp, light against dark, packed close together along a line.
-The picture is decoded once more as small grey frames in its own shape (about 57,600 pixels: 180 by 320 for 9:16,
-320 by 180 for 16:9, 240 by 240 for a square), six a second. Over a stretch of three frames (half a second) a pixel
-is still when its grey level moves by no more than 14 of 255, nearly still when it moves by no more than 40 (grain
-moves a pixel that holds still), and a still stroke edge when it is still and, in every frame, differs from one of
-its four nearest neighbours by 90 or more. At each moment, with the stretch before and the stretch after:
+**The rule.** Sharp strokes that hold still while the picture under them does whatever it does, appearing or going
+densely along a line, at moments not near a cut or a dissolve the reader found and not explained as a change of the
+whole picture or of its light. The header says it in full.
 
-- a pixel nearly still on both sides at about the same average grey level (within 30) has not changed; any other
-  pixel appeared when it is a still stroke edge after, and went when it is one before;
-- the frame is cut into squares of 10 pixels a side; a square holds changed text when a fifth or more of its pixels
-  appeared (or went);
-- a change is kept only where three or more such squares lie side by side in one row: a line of text, about a
-  sixth of the frame wide in a 9:16 video, a short word at caption size.
+**Known to be wrong**, in short (numbers in the header): a dim or a flash of the whole picture over moving footage
+with a caption held is reported as a change (a fade to black at the end of a reel over moving footage gives a false
+change); a change of light on part of a still picture is refused only sometimes; text fading in or out over five
+frames or more over a slow pan of a smooth picture is often missed; a missed cut between two similar soft pictures
+with a caption in the second is reported; grain above 12 grey levels misses an appearing caption; a fade out is
+given when it begins, and text going in the last half second is given early. It cannot tell edit text from text in
+the scene.
 
-What is refused, so that it is not taken for text:
+**What a wrong answer costs.** A false change costs at most one frame of the look's plan; a missed one leaves the
+plan as it was before this pass (see "Which frames").
 
-- A change of shot. A change is not given when any of its moments has a stretch within a tenth of a second of a cut
-  or a dissolve the reader found, nor when it would be given closer than half a second to a cut or to any part of a
-  dissolve (from its start to its end, not its middle). A new caption that comes with a new shot is the shot's, and
-  the plan already looks just after it.
-- A change all over the picture between two pictures that hold still: in more than half of the squares, a tenth or
-  more of the pixels hold still on both sides and are not what they were (a cut the reader missed between two still
-  pictures, soft ones included; the whole picture held darker or lighter).
-- A picture that starts or stops moving, or a flash: a moment across which the share of the frame that holds still
-  changes by more than three tenths.
-- The light changing over the whole picture: a tenth or more of the frame outside the squares where text may have
-  changed nearly holds still on both sides, and there the grey levels after follow those before on one rising
-  straight line (slope 0.3 to 3, missed by no more than 6 on average) that moves them by 4 or more on average.
-  Grain moves pixels too, but at random, not along a line.
-- The light changing over part of the picture (a lamp on a sign, a light on a fence): a square holds no changed
-  text when its pixels that hold still on both sides and its stroke edges (still on either side), 20 or more, follow
-  the same kind of line, and its background (its pixels that are no stroke edge, where it has 10 or more) moved too.
-  The strokes are always in the fit, so a square whose text really appeared or went is never read as lit on its
-  background alone. (The third review found exactly that: over a smooth picture panning one to four pixels a frame,
-  the background shifts almost evenly, and captions were thrown away; appearances were found in 21 to 28 of 36 cases
-  a speed.) Text fading into a still background also follows a line, but its background does not move. With fewer
-  than 10 background pixels a square is judged on the pixels that hold still on both sides only.
-- A change that runs straight on from a change of light on the same squares: for text that appeared, the moment
-  just before its first; for text that went, the moment just after its last (the moments on the other side mix the
-  two pictures and can look lit when they are not, so they are not asked). A refusal elsewhere in the frame does
-  not count against it.
+**In the reader.** It runs after the pass for dissolves, only when that pass ran, in what is left of the scan's own
+time limit, and its search stops when that time is used up, so no read takes longer than before. Videos up to 180
+seconds and of one second or more. `likelyTextChanges` is present (even empty) only when it was looked for, and is
+kept only beside cut times kept one by one; the store refuses a list out of order or with a change at a change of
+shot. When it was not done, the reading says so in one short line under the video; when it was done, nothing is
+added to the video's notes (a standing sentence under every video would ask nothing of the customer). A video read
+before version 5 is not read again for it; its plan says that new text inside a shot can be missed.
 
-Text that appeared is given at the first frame that shows it whole (with grain, up to a third of a second later).
-Text that went is given at the first frame without it when it goes at once, and when the fade begins when it fades
-out: a caption fading out over a second is given about 0.8 seconds before it is gone. Text that appears as the light
-over the picture finishes changing is given up to a third of a second late, or not at all (on a busy still picture
-dimmed over a second, a caption appearing as the dim ended was missed). A change in the first half second is given at
-half a second. Changes closer together than half a second are one, at the first.
+**Time.** Measured on this Mac with other work running: the search takes about 12 ms for each second of video
+(0.2 s for 15 s, 0.4 s for 30 s, 0.7 to 0.8 s for 60 s, 2.1 to 2.4 s for 180 s; a reviewer under heavier load saw
+5 s for 180 s), plus the decode that makes its small frames (0.35 to 0.6 s on the 13 second reel). A study of 60
+videos of about 30 seconds spends under a minute on it in all. The result is kept with the video's measurements and
+reused by every later look and plan. The small frames are a second decode of the picture after the dissolve pass's.
+One ffmpeg run could feed both (two outputs), but it is not done: the two passes differ in rate and size, each now has
+its own time limit taken from what is left (one run would have to share one limit and one failure), and the dissolve
+pass's arguments and results are held by its own tests; that is more than a small, safe change.
 
-**What the reader does.** After the pass for dissolves, and only when that pass gave its answer (so a dissolve it
-could not look for is never the only thing between a change of text and a change of shot), in what is left of the
-scan's own 60 seconds: not begun with less than 3 seconds left, and the search itself stopped when the 60 seconds
-are used up. So a read takes no longer than it could before. Videos up to 180 seconds, as for dissolves. Each way it
-is not done is said in the reading: dissolves were not looked for (which includes a scan that was stopped and a
-picture whose end could not be read), so neither was this; the file does not state the size of its picture; too
-little time was left; the pass did not finish or did not reach the end of the picture; or the search ran out of the
-scan's time. Then `likelyTextChanges` is absent; present (even empty) means it was looked for. Where the changes of
-shot are too many to keep one by one, the changes of text are not kept either, with a note: nothing could then check
-that none is at a change of shot. The store refuses a list out of order, one with no changes of shot kept one by one,
-or one with a change of text at a change of shot. It is not part of whether a reading is `completed`. On this machine
-(shared with other work), the shipped ffmpeg's pass over Noah's 13 second reel took 0.35 to 0.6 seconds and the
-search 0.1 to 0.3 seconds; how long either takes on the server is not measured.
-
-**In the frame plan** (`framePlan.ts`). A change is looked at 0.3 seconds after it, in its own shot (no later than
-just before that shot's own picture ends; a change during a dissolve belongs to the shot after it), and moved out of
-a dissolve like any other moment. Changes of text are placed after every other moment, and never move, replace or
-relabel one: a change joins a close frame of its shot that was taken at or after the change (that frame shows it),
-is looked at just past a close frame taken before the change (that frame does not), and has no frame of its own
-where its shot has no room, which the plan says. Two moments in different shots never share a frame, for every kind
-of moment: a frame stays in the shot it is for (except in a video whose opening and ending are themselves closer than
-the gap, which has room for one frame and gets one, as before). (The second review found a caption going 0.47 seconds before a cut
-pulled the next shot's frame back before the cut, where it showed the shot before, still marked as that shot's.)
-Captions that change word by word can give a change every half second, a few hundred in a long video, so a flood
-cannot crowd out the opening, the shots or the ending: at most a quarter of the ceiling's frames (4 of 16) are given
-to changes of text ahead of the shots, chosen evenly from all of them, and any more are kept only where there is room
-once every other kind of moment has its frame. Where the plan without changes of text has a frame in every shot, one
-frame of each shot is kept before any change of text, so the plan with them has one in every shot too. The plan uses
-the stored times wherever a look is planned (a study's look, and a look at a video already read), because it reads
-them from the measurements it is given.
-
-**On the one real edit.** Noah's hand-cut reel (13.2 seconds, the shipped ffmpeg, the whole reader; run again after
-the second review on 2026-12-06). What is really there, from stills taken six a second: a first caption ("when it
-comes out looking like this") from about 0.17 seconds, fading out at about 4.0 seconds; a second ("and you still have
-to share it") fading in by about 4.5 seconds and out at about 9.3 seconds, as the picture dissolves to a pizza box
-(the dissolve the reader finds runs from about 9.49 to 9.92 seconds); and an end card ("Nashville, Tennessee", "Order
-now", "salvopizza.com") that fades in with the darkening picture at about 11.7 seconds, where the reader found a
-dissolve. Given: 0.5, 4 and 4.5. The 0.5 is the first caption appearing, given at half a second because it came
-earlier. The 4 and 4.5 are the first caption going and the second coming, and they also sit on a soft change of
-shot at about 4.2 seconds that the reader does not find (above): so they are changes of text and, as it happens, a
-change of shot. Not given: the second caption going at 9.33 (0.16 seconds before the dissolve begins, so too close to
-a change of shot to be told from it), and the end card (it comes with a dissolve the reader found; the shot's own
-frame just after that dissolve shows it). Nothing was given that is not a change of text. On this reel the frames
-these add show nothing the plan did not already see: the first caption is in the opening frame and the second in
-the frames the long first shot already had. So the plan is two frames longer (and its look a little dearer) for
-nothing new here. One reel proves little: it has two captions, clean, high-contrast and centred, and nothing that
-moves.
-
-**What it does not find, and does not claim to.**
-
-- Text that moves with the picture or across it: a sign the camera pans past, a title that drifts or scrolls, text
-  tracked onto something that moves.
-- Text on screen for under half a second, unless part of what is drawn holds still for longer. Captions that change
-  word by word several times a second are found as a run of changes no two closer than half a second, wherever part
-  of what is drawn (often the dark edge round the letters, where one word overlaps the next) holds still that long;
-  which words changed, and how many changes there really were, is not known.
-- A change closer than half a second to a cut or a dissolve the reader found; a change while the light over the
-  picture changes (one right after it can be found: a caption that appears as the picture finishes dimming is); a
-  change at the moment the picture starts or stops moving.
-- Small text (under about three squares of a line), thin or faint text, text with little contrast against what is
-  behind it, and a change of colour, size or style of text that stays where it was.
-- Text replaced in the same place by text that shares most of its strokes: in the second review, a word in a solid
-  box replaced by one whose strokes differ in about a quarter to a third of the box was missed in most tries.
-
-What it cannot tell apart: text added in the edit from text in the scene (a sign, a label, a clock or a screen that
-appears, goes, changes or stops moving is taken for text, and so is anything drawn sharp, light against dark and
-close together that holds still: a graphic, a logo, a sticker, a fence); burned-in subtitles from any other edit
-text; what goes from what is covered (a band that slides over the picture makes the picture's own edges go: a lower
-third that slides in can be given twice, from when it begins to cover the picture to a third of a second after it
-comes to rest); a change of text from a change of a graphic with fine detail.
-
-Known wrong: a sign whose light drops to about a fifth of what it was is taken for text that went (its contrast all
-but goes, which no light test here tells from text going).
-
-Grain: on frames made for the tests, grain of 4 to 25 grey levels (one standard deviation, every pixel, every frame)
-gave no change on a held caption or a still sharp picture; a caption that appeared under grain of up to 12 was found
-(up to a third of a second late), and under grain of 16 or 20 it was missed. Before the second review, grain of 6 on
-a still sharp band gave 12 false changes in 12 seconds. Real camera noise was not tried.
-
-Slow movement: over a smooth picture panning 0 to 6 pixels a frame (180 wide), with a caption at two or three times a
-small font, the third review's sweep (36 cases a speed) now finds every appearance at every speed, and every going
-but one at 4 pixels a frame (35 of 36). The detector before that review's fixes found 21 to 28 appearances of 36 at
-1 to 4 pixels a frame. A light flicker of one or two in a hundred over a slow pan no longer hides an appearing
-caption.
-
-The thresholds are SOCIA's own. They were set on that one real reel and on frames made for the tests (text appearing
-on a still and on a moving picture, a caption replaced, text fading in and out over up to a second, a cut, a
-dissolve, a flash and a strobe, a picture coming to rest, a lower third sliding in, words built up and replaced
-several times a second), and changed after an independent review attacked them with frames of its own (missed cuts
-between soft pictures, dims over one and two seconds, a sign relit, grain). They were not tuned on a customer's
-videos, and how often real footage gives a false change, or misses a real one, is not known. Videos read by an older
-reader do not have it and are not read again because the reader changed: their plans say that where text changes was
-not looked for, as before.
+**On the one real reel** (Noah's hand cut, 13.2 seconds, 2026-12-06): given 0.5, 4 and 4.5 (the first caption
+appearing, given at half a second because it came earlier; the first caption going and the second coming, which also
+sit on a soft change of shot the reader does not find). Not given: the second caption going at 9.33, 0.16 seconds
+before a dissolve, and the end card, which comes with a dissolve (the shot's own frame shows it). Nothing that is not
+a change of text was given. The frames these add show nothing the plan had not already seen on this reel. One reel
+proves little.
 
 ## A run
 
@@ -2190,35 +2075,40 @@ does with video (2026-12-05) found one such store already, `reel_watches` for th
 niche scan are not moved onto this one here, and still pay separately for a Reel they both meet.
 
 **Which frames** (`framePlan.ts`). Chosen from what the reader already measured in the video, not evenly spaced:
-the opening; a later moment of a first shot long enough to hold a line (never later than a long shot's first
-extra frame would be); each shot a little after its cut (so a
-dissolve has settled); extra frames inside a long shot, where framing or text can change without a cut; a frame
-just after each moment where the reader found the text over the picture likely changes inside a shot (above, "Text
-that changes inside a shot"), or where a caller says it does; the start of the last shot and the ending. Two videos of the same length get different frames at different moments. The limits
-can be set (most and fewest frames, the gaps, what counts as a long shot) inside hard ends. Past the ceiling
-(16 by default) the least informative kind of moment goes first: changes of text past a quarter of the ceiling,
-then the extra looks into long shots, then the start of the last shot, then the later moment of the first shot,
-then shots; the changes of text up to a quarter of the ceiling (chosen evenly from all of them), the ending and
-the opening are kept longest. Where there are changes of text and the plan without them has a frame in every shot,
-one frame of each shot is kept after the opening and the ending and before any change of text. Within a kind, a
-shot's only frame is not taken out while another frame of the same kind can be, from a shot that keeps one.
+the opening; a later moment of a first shot long enough to hold a line (never later than a long shot's first extra
+frame would be); each shot a little after its cut (so a dissolve has settled); extra frames inside a long shot, where
+framing or text can change without a cut; a frame just after each likely change of text (see "Text that changes
+inside a shot"), or where a caller says text changes; the start of the last shot and the ending. Two videos of the
+same length get different frames. The limits can be set inside hard ends. Moments of one shot closer than the gap
+share a frame; moments in two shots never do, so a frame stays in the shot it is for (a video whose opening and
+ending are themselves closer than the gap still gets one frame for both). Too few: frames are added through the
+widest stretches. Too many (16 by default): the least informative kind goes first (changes of text past a quarter
+of the ceiling, then the extra looks into long shots, the start of the last shot, the later moment of the first
+shot, then shots; the changes of text up to a quarter of the ceiling, chosen evenly, the ending and the opening are
+kept longest). Within a kind, a shot's only frame is not taken out while another of that kind can be, and otherwise
+the one that leaves the smallest hole goes, so what is kept stays spread through the video. What was left out is
+counted and said; where cuts were not measured, or only over the start, frames are spread and the plan says so.
+"Different caption treatments" and "important visual moments" cannot be known before a frame is looked at; the plan
+claims neither.
 
-What differs from the plan before the pass for text (a frozen copy, `framePlan.main.fixture.ts`, is compared
-against it on made-up videos with no change of text, `framePlan.main.test.ts`): two moments in different shots never
-share a frame, so a frame is no longer labelled for a shot it is not in (the old plan could label a frame just before
-a cut as the next shot's); frames in two shots can sit closer together than the gap; more moments are counted as left
-out; and a video often has more shots with a frame (about two in five of the made-up videos), never fewer, never
-without the opening or the ending where the old plan had them, never over the ceiling. A video whose opening and
-ending are closer than the gap still gets one frame for both. Where dissolves overlap one another (the reader never
-gives that) more frames can fall inside one than before; with dissolves apart, one or two videos in 60,000 do, at the
-video's very end, where the ending is taken whatever is there. Within a kind, the one that leaves the smallest hole is taken out, one at a time,
-so what is kept stays spread through the whole video (the first version dropped everything from the end, and a
-90 second video with a cut a second kept only its first 16 seconds; the second review found the loosest limits
-on a ten hour video took about nine seconds to plan, and the same plan is now found at once). What was left out is counted and said. Where cuts were not measured, or only over the start, frames are spread
-through the rest and the plan says so. Of the seven things Noah listed, "different caption treatments" and
-"important visual moments" cannot be known before a frame has been looked at; the plan claims neither. Where the
-reader did not look for changes of text (a video read before reader version 5, or one whose reading says why not),
-the plan says that text that appears inside a shot can be missed.
+Changes of text are placed after every other moment and never move, replace or relabel one: a change joins a close
+frame of its shot taken at or after it, is looked at just past a close frame taken before it, or gets no frame where
+its shot has no room (said in the plan). Where the plan without them has a frame in every shot, one frame of each
+shot is kept ahead of them, so the plan with them covers every shot too. Where the plan without them already missed
+shots, changes of text can cost shots their frame: in a review's random sample, about 2% of such plans covered up to
+4 fewer. A wrong change therefore costs at most one frame of the plan.
+
+Against the plan before the pass for text (a frozen copy, `framePlan.main.fixture.ts`, compared in
+`framePlan.main.test.ts` with no changes of text): labels are corrected (the old plan could label a frame just before
+a cut as the next shot's), frames in two shots can sit closer than the gap, more moments are counted as left out, and
+about two in five made-up videos have more shots with a frame. None has fewer frames, none loses the opening or the
+ending, none goes over the ceiling, and none covers fewer shots, with one exception found in 360,000: a made-up video
+whose dissolves overlap one another, which the reader never gives. With dissolves apart, one or two videos in 60,000
+have a frame inside a dissolve at the video's very end, where the ending is taken whatever is there.
+
+Time to plan: the loosest limits on a ten hour video with 2,000 cuts take about 0.1 seconds with no changes of
+text, and about 0.25 seconds with 400 of a caller's own; a stored list (videos up to 180 seconds) adds about a
+millisecond (measured on this Mac, 2026-12-06).
 
 **Taking the stills** (`lib/videoObservations/stills.ts`). One short run of the shipped ffmpeg for each chosen
 moment, from the picture the measurements are of (a file can hold more than one), in the video's own shape and
