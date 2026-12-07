@@ -32,6 +32,7 @@ import { patternsByKind } from "./kindPatterns";
 import { MEASURED_LEAVES, type StyleSpec } from "@/lib/editingKnowledge/style";
 import { changeableRange, rangeEffect, rangeIn, type OwnRange } from "./ownRange";
 import { PATTERN_NOTES, type ObservedPattern } from "./patterns";
+import { previewsOf, type Previews } from "./previews";
 import { seenAnswerParts, seenStillGives, type SeenFinding, type SeenFindings } from "./seenFindings";
 import { runView, type RunView } from "./runView";
 import { marksInForce, standingOf, type Standing } from "./staging";
@@ -258,6 +259,8 @@ export type ProfileView = {
    * added, as a finding does before it is answered. A thing with none is absent.
    */
   beside: Record<string, string[]>;
+  /** What is drawn beside a finding or a preference (./previews.ts), by key. Absent where there is nothing to draw. */
+  previews?: Previews;
 };
 
 const MADE_HERE: readonly string[] = Object.values(DECISION_SOURCE);
@@ -443,6 +446,8 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
   const views = videos.map(videoView);
   // Newest first, undated last, in one fixed order.
   views.sort((a, b) => (a.publishedAt === b.publishedAt ? (a.id < b.id ? -1 : 1) : a.publishedAt == null ? 1 : b.publishedAt == null ? -1 : a.publishedAt < b.publishedAt ? 1 : -1));
+  // Brand-wide findings and preferences only: a kind's own pattern has no preview.
+  const previews = previewsOf({ videos, patterns: found.all.patterns, seen: looked?.findings ?? [], preferences: active, standing, setAside: new Set(inForce.keys()), confirmed, savedCaptions, answerOf: asAnswer });
   return {
     run: runView(profile),
     confirmedAt: profile?.confirmedAt ?? null,
@@ -463,5 +468,6 @@ export function profileView(profile: DnaProfile | null, videos: DnaVideo[], pref
     seen: looked ? { findings: looked.findings.map((f) => seenView(f, standing, confirmed, savedCaptions)), notes: looked.notes, looked: looked.looked } : null,
     preferences: active.map(shown),
     beside,
+    ...(Object.keys(previews).length ? { previews } : {}),
   };
 }
