@@ -80,8 +80,10 @@ consolidated stage.
 - 6c (I) The separate style and genre readers replaced behind a switch; with it off, every cut is as today.
 - 6d (I) The cut's kind, a footage summary and asset roles passed into retrieval; lessons and the niche playbook
   become labelled items of the package.
-- 6e (I) Instruction scope for captions and key words (whole video or a time range); every other scope recorded
-  as unsupported, never claimed.
+- 6e (I) Instruction scope for key words (whole video or a time range): the step executes key-word asks only, and
+  only as far as main's editor lets a reading of the person's words act (`decide.ts` Rule A and Rule B). A typed
+  request about the captions (on, off, or over part of the video) is deliberately not turned into a caption change:
+  it is recorded as not applied or unsupported. Every other scope is recorded as unsupported, never claimed.
 - 6f (V) The 38 creative cases, the scope cases and new decision cases.
 
 **Phase 7, continuous learning**

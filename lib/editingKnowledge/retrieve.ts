@@ -69,6 +69,10 @@
 //     shares with the request only ORDER those, for the room that is left.
 //     They never order the selected techniques or preferences, because the
 //     total order breaks ties between values of the same rank (conflicts.ts).
+//   - A technique marked `reach: "editor_rule"` (types.ts TECHNIQUE_REACHES) is
+//     none of these: it is held apart as soon as the library is read, never
+//     selected, named, listed or sent, and lends nothing (counted only, D67).
+//     The active ones are returned in `editorRules` for the decision record.
 //   - A reference lends its characteristics only when the person chose it for
 //     this project (referenceIds), or when its format is known and is the
 //     request's known format. Any other reference, including every unchosen
@@ -117,7 +121,7 @@ import {
   AUDIO_OBSERVATION_KINDS, PACKAGE_PARTS, VISUAL_OBSERVATION_KINDS, allowedIn,
   type BudgetOmission, type ConflictRank, type Constraint, type DecisionSections, type EditingContextPackage, type EditingContextRequest,
   type FilteredCount, type FilteredItem, type FilteredKind, type FilterReport, type ItemKind,
-  type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
+  type EditorRuleEntry, type PackageItem, type PackagePart, type Preference, type Provenance, type ReferenceVideo, type Technique,
   type TechniqueCategory,
 } from "./types";
 
@@ -486,7 +490,20 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
   const loaded: unknown[][] = [];
   if (deps.sequential) for (const f of loaders) loaded.push(await f());
   else loaded.push(...(await Promise.all(loaders.map((f) => f()))));
-  const [libPrefs, techniques, references, rawPatterns, detail] = loaded as [Preference[], Technique[], ReferenceVideo[], Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>, { workspaceId: string; detail: unknown }[]];
+  const [libPrefs, loadedTechniques, references, rawPatterns, detail] = loaded as [Preference[], Technique[], ReferenceVideo[], Awaited<ReturnType<RetrievalDeps["loadPatterns"]>>, { workspaceId: string; detail: unknown }[]];
+  // Editor rules (types.ts TECHNIQUE_REACHES) are held apart here, before anything else reads the library: they are
+  // never named, selected, listed, budgeted or sent, and they lend no value, so every item, decision and constraint of
+  // the package (and the knowledge block made from it) is exactly what it is without them. They are counted like any
+  // row read (stats.considered; filtered.counts D67, or D39 for a deprecated one, which is not held). The active ones
+  // go to `editorRules` for the decision step's record.
+  const techniques = loadedTechniques.filter((t) => t.reach !== "editor_rule");
+  const ruleRows = loadedTechniques.filter((t) => t.reach === "editor_rule");
+  tally({ inventory: "D67", stage: "filter", library: "techniques", what: "editor rules (rules the editor applies by itself)", reason: "held apart in editorRules for the decision step's record: never sent to the model and never lending a value", count: ruleRows.filter((t) => t.status === "active").length });
+  tally({ inventory: "D39", stage: "filter", library: "techniques", what: "techniques that are not active", reason: "deprecated in SOCIA's library", count: ruleRows.filter((t) => t.status !== "active").length });
+  const editorRules: EditorRuleEntry[] = ruleRows
+    .filter((t) => t.status === "active")
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((t) => ({ id: t.id, name: t.name, category: t.category, evaluation: [...t.evaluation], provenance: { library: "techniques", entryId: t.id, version: t.version, source: t.evidence[0]?.source ?? "SOCIA editing knowledge", evidence: t.evidenceClass, confidence: t.confidence } }));
   // Each existing-style preference carries the workspace it was read from; one of another brand is dropped below like any other row.
   // The reader reads stored data of any shape field by field and does not throw (existingStyle.ts). Should it throw all
   // the same, retrieval goes on without the existing style and says so, as for a library that could not be read (D1).
@@ -515,7 +532,7 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
       } else tally({ inventory: d.inventory, stage: "load", library: "brand", what: d.what.startsWith("Brand video style") ? "brand video style fields with a default" : "values SOCIA read for the brand's existing style", reason: d.reason, count: 1 });
     }
   }
-  const considered = libPrefs.length + existing.length + techniques.length + references.length + rawPatterns.length;
+  const considered = libPrefs.length + existing.length + loadedTechniques.length + references.length + rawPatterns.length;
 
   // =====================================================================================
   // Stage 1: retrieve. Structured filters only; nothing is capped or cut in this stage.
@@ -1098,5 +1115,6 @@ export async function retrieveEditingContext(input: RetrieveInput, deps: Retriev
     stats: { latencyMs: Math.round((clock() - t0) * 100) / 100, considered, returned, chars },
     budget: { maxChars, invalidMaxChars, chars, mandatoryChars, overBudget, omitted },
     filtered,
+    ...(editorRules.length ? { editorRules } : {}),
   };
 }

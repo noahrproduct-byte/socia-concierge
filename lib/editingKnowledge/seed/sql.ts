@@ -19,7 +19,7 @@ import type { SeedTechnique } from "./techniques";
 export const SEED_COLUMNS = [
   "id", "name", "category", "description", "purpose", "use_cases", "avoid_cases", "industries", "formats", "platforms",
   "objectives", "examples", "mistakes", "capabilities", "related", "conflicts", "evaluation", "hook", "style", "evidence",
-  "evidence_class", "confidence", "status", "reviewed_at", "is_synthetic", "seed_version", "change_reason",
+  "evidence_class", "confidence", "status", "reviewed_at", "is_synthetic", "reach", "seed_version", "change_reason",
 ] as const;
 
 type Literal = { t: "text" | "text[]" | "jsonb" | "timestamptz" | "bool" | "int"; v: unknown };
@@ -32,7 +32,7 @@ export function seedRow(t: TechniqueInput) {
     objectives: t.objectives ?? [], examples: t.examples ?? [], mistakes: t.mistakes ?? [], capabilities: t.capabilities ?? [],
     related: t.related ?? [], conflicts: t.conflicts ?? [], evaluation: t.evaluation ?? [], hook: t.hook ?? null, style: t.style ?? {},
     evidence: t.evidence, evidenceClass: t.evidenceClass, confidence: t.confidence, status: t.status ?? "active",
-    reviewedAt: t.reviewedAt ?? null, isSynthetic: t.isSynthetic ?? false,
+    reviewedAt: t.reviewedAt ?? null, isSynthetic: t.isSynthetic ?? false, reach: t.reach ?? "text",
   };
 }
 
@@ -62,7 +62,7 @@ function values(s: SeedTechnique): string {
     { t: "text[]", v: r.capabilities }, { t: "text[]", v: r.related }, { t: "text[]", v: r.conflicts }, { t: "text[]", v: r.evaluation },
     { t: "jsonb", v: r.hook }, { t: "jsonb", v: r.style }, { t: "jsonb", v: r.evidence }, { t: "text", v: r.evidenceClass },
     { t: "text", v: r.confidence }, { t: "text", v: r.status }, { t: "timestamptz", v: r.reviewedAt }, { t: "bool", v: r.isSynthetic },
-    { t: "int", v: s.seedVersion }, { t: "text", v: `SOCIA seed, version ${s.seedVersion}` },
+    { t: "text", v: r.reach }, { t: "int", v: s.seedVersion }, { t: "text", v: `SOCIA seed, version ${s.seedVersion}` },
   ];
   return `(\n  ${cols.map(literal).join(",\n  ")}\n)`;
 }
@@ -84,6 +84,11 @@ const HEADER = `-- Library 2 seed: SOCIA's first Professional Editing Mastery te
 -- content is updated; an admin reactivates it through the store). Each
 -- overwrite bumps the technique's version and keeps the old one in
 -- editing_knowledge_history, like any other update.
+--
+-- ORDER: run this file only AFTER the code that reads \`reach\` is deployed (lib/editingKnowledge/store.ts and
+-- retrieve.ts, branch ws-rules). Code from before it does not know the column and would read every technique marked
+-- 'editor_rule' as an ordinary one, listing it in every cut's knowledge block. The code reads a database without the
+-- column as before (every technique 'text').
 `;
 
 /** The whole seed file. */
@@ -98,6 +103,10 @@ export function seedSql(seeds: readonly SeedTechnique[]): string {
   return `${HEADER}
 -- The seed version each technique last took from this file (null: not from the seed).
 alter table public.editing_techniques add column if not exists seed_version integer;
+-- How a technique reaches a cut (lib/editingKnowledge/types.ts TECHNIQUE_REACHES): 'text' is every technique before
+-- this column; 'editor_rule' is a rule the editor already applies, held apart by retrieval and never sent. The values
+-- are checked where techniques are written (the technique schema); the code reads any other value as 'text'.
+alter table public.editing_techniques add column if not exists reach text not null default 'text';
 
 insert into public.editing_techniques (
   ${SEED_COLUMNS.join(", ")}

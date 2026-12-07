@@ -124,6 +124,7 @@ expected_columns(step, tbl, col, typ) as (values
   ('2 editing-knowledge.sql', 'editing_techniques', 'change_reason', 'text'),
   ('2 editing-knowledge.sql', 'editing_techniques', 'change_by', 'uuid'),
   ('3 editing-knowledge-seed.sql', 'editing_techniques', 'seed_version', 'integer'),
+  ('3 editing-knowledge-seed.sql', 'editing_techniques', 'reach', 'text'),
   ('2 editing-knowledge.sql', 'reference_videos', 'id', 'uuid'),
   ('2 editing-knowledge.sql', 'reference_videos', 'user_id', 'uuid'),
   ('2 editing-knowledge.sql', 'reference_videos', 'workspace_id', 'uuid'),
@@ -275,7 +276,12 @@ seed_ids(id, v) as (values
   ('one-action-shown-whole', 1), ('burst-then-hold', 1), ('hard-cuts-by-default', 1), ('caption-pages-mid-frame', 1),
   ('selective-word-emphasis', 1), ('one-take-skit', 1), ('food-reel-two-second-beat', 1), ('food-reel-text-led', 1),
   ('product-a-or-b', 1), ('talking-head-one-take', 1), ('two-act-story', 1), ('screen-demo-zoom-fade', 1),
-  ('demo-steps-held', 1), ('two-text-moments-at-most', 1)
+  ('demo-steps-held', 1), ('two-text-moments-at-most', 1),
+  ('sports-montage-build', 1), ('fewer-segments-hold-longer', 1), ('ask-in-post-caption', 1), ('end-on-the-payoff', 1),
+  ('one-hero-hold', 1), ('cut-on-action', 1), ('hook-inside-three-seconds', 1), ('short-text-lines', 1),
+  ('opener-on-the-action', 1), ('no-shot-drags', 1), ('ending-room-to-land', 1), ('text-time-to-read', 1),
+  ('short-form-average-cut', 1), ('energetic-quick-cuts', 1), ('calm-premium-long-shots', 1), ('dissolve-only-without-speech', 1),
+  ('speech-pauses-tightened', 1), ('clean-cut-no-glitches', 1)
 ),
 -- (end of the lists shared word for word by the precheck, baseline and postcheck)
 found_objects(step, kind, name, present) as (

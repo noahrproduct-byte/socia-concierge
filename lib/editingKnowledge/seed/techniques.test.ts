@@ -21,12 +21,18 @@ const RULES_REVIEWED = "2026-12-07T00:00:00.000Z";
 const rules = [...all, ...held].filter((t) => t.reviewedAt === RULES_REVIEWED);
 
 describe("Library 2 seed", () => {
-  it("holds 34 techniques with unique ids and positive seed versions: the first 25 and the 9 rules of 2026-12-07", () => {
-    expect(all.length).toBe(34);
-    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED).map((t) => t.id)).toEqual([
+  it("holds 52 techniques with unique ids and positive seed versions: the first 25, the 9 rules of 2026-12-07 sent as text, and 18 editor rules", () => {
+    expect(all.length).toBe(52);
+    expect(all.filter((t) => t.reviewedAt === RULES_REVIEWED && t.reach !== "editor_rule").map((t) => t.id)).toEqual([
       "one-take-skit", "food-reel-two-second-beat", "food-reel-text-led", "product-a-or-b", "talking-head-one-take",
       "two-act-story", "screen-demo-zoom-fade", "demo-steps-held", "two-text-moments-at-most",
     ]);
+    // The editor rules (moved from heldBack.ts on branch ws-rules): all of 2026-12-07, none scoped to a format or a platform.
+    const editorRules = all.filter((t) => t.reach === "editor_rule");
+    expect(editorRules.length).toBe(18);
+    for (const t of editorRules) expect([t.reviewedAt, t.formats ?? [], t.platforms ?? []], t.id).toEqual([RULES_REVIEWED, [], []]);
+    // Every other entry is sent as text, as before: none names a reach.
+    for (const t of all.filter((x) => x.reach !== "editor_rule")) expect(t.reach, t.id).toBeUndefined();
     expect(ids.size).toBe(all.length);
     for (const s of SEED_TECHNIQUES) expect(Number.isInteger(s.seedVersion) && s.seedVersion >= 1).toBe(true);
   });
@@ -183,8 +189,8 @@ describe("every cited source resolves", () => {
 // ---------------------------------------------------------------------------
 
 describe("seed/heldBack.ts", () => {
-  it("holds 19 entries, each valid, cited, executable, with ids the seed does not use", () => {
-    expect(held.length).toBe(19);
+  it("holds 1 entry (cuts-on-the-beat), valid, cited, executable, with an id the seed does not use", () => {
+    expect(held.map((t) => t.id)).toEqual(["cuts-on-the-beat"]);
     for (const t of held) {
       const r = techniqueInput.safeParse(t);
       expect(r.success ? "" : `${t.id}: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`).toBe("");
@@ -215,10 +221,11 @@ describe("seed/heldBack.ts", () => {
 describe("supabase/editing-knowledge-seed.sql", () => {
   it("stores each entry exactly as the schema reads it (defaults and normalisation agree)", () => {
     for (const t of all) {
-      const { reviewedAt, isSynthetic, ...parsed } = techniqueInput.parse(t);
-      const { reviewedAt: r2, isSynthetic: s2, ...row } = seedRow(t);
+      const { reviewedAt, isSynthetic, reach, ...parsed } = techniqueInput.parse(t);
+      const { reviewedAt: r2, isSynthetic: s2, reach: c2, ...row } = seedRow(t);
       expect(row, t.id).toEqual(parsed);
-      expect([r2, s2]).toEqual([reviewedAt, isSynthetic]);
+      // An absent reach is stored as "text", what every technique was before the column.
+      expect([r2, s2, c2]).toEqual([reviewedAt, isSynthetic, reach ?? "text"]);
     }
   });
 

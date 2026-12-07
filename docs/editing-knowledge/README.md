@@ -152,7 +152,9 @@ After deploy, in the Supabase SQL editor: `edit-patterns.sql` (if it was never r
 `editing-knowledge.sql`. Both are safe to re-run. They need the workspace and team files
 (`workspaces.sql`, `team.sql`, `security-hardening.sql`), which production already has.
 
-Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing-knowledge.sql`.
+Then `editing-knowledge-seed.sql` (Library 2's first techniques), after `editing-knowledge.sql`, and only once the
+code that reads its `reach` column is deployed: code from before it would read the editor rules as ordinary
+techniques and list them in every cut's knowledge block. The code reads a database without the column as before.
 
 Then `editing-knowledge-rollout.sql` (the account list, "Rollout" below), after `editing-knowledge.sql`. Safe to
 re-run; it never touches the list's rows.
@@ -171,17 +173,18 @@ not need it. Tests: `supabase/tests/editingKnowledgeDelete.test.ts`.
 
 ## Library 2 seed
 
-`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 34 techniques, each citing where it
+`lib/editingKnowledge/seed/techniques.ts` holds SOCIA's 52 techniques, each citing where it
 comes from: Chapter 1 of the video editing course (PR #440), Noah's product decisions of
 2026-11-29 (as product principles), the house style and editing styles, the 2026-11-11 edit and
 food studies (`docs/studio/edit-references.md`), the niche playbook's hook rule and the brief's
 Product Reveal example. Nothing in it is new knowledge. The 9 added on 2026-12-07 describe the
 house style's genres and the editing styles that belong to one kind of video
 (`lib/studioClips/houseStyle.ts`, `profiles.ts`), each scoped to its format; those files still
-decide the cut. A further 19, the editor's rules with no format to scope them by (most apply to every cut;
-one genre has no format in the schema; two styles are chosen by industry), are written and checked in
-`seed/heldBack.ts` but are not in the seed (the file says why: added, they would change what a cut's
-model reads).
+decide the cut. 18 more are editor rules (`reach: "editor_rule"`): the editor's rules for every cut,
+its sports montage genre, and the styles it chooses, held apart by retrieval (inventory D67) and never
+sent; `docs/editor/CREATIVE_DECISIONS.md` section 18, "Editor rules on the record", says what is done
+with them. One rule stays in `seed/heldBack.ts`, not in the seed (the file
+says why: beat alignment is applied in the editor once music is added, not when the cut is made).
 
 `supabase/editing-knowledge-seed.sql` is generated from it: change an entry, raise its
 `seedVersion`, run `node scripts/editing-knowledge-seed.mjs` (Node 22.18+). A test fails while
@@ -203,15 +206,15 @@ cannot settle them. A line is met only when what it is about is in the cut and w
 can be measured (at least one, times that are numbers, each longer than 0 s), and as the line needs,
 text lines, the clips given and transcribed, two shots, or a tempo. Anything missing makes the line not
 checkable, with the reason. Only the seven lines in `MET_BY_ABSENCE` can be met by an absence ("at most
-two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 78 evaluation lines,
-23 can be met on a cut, 2 are measured but never judged (a sentence cut into at its start is not
-detected; no source gives a threshold for "shot lengths vary"), and 53 cannot be checked on any cut. Of
-the 37 held-back lines, 29 can be met and 8 cannot be checked.
+two text lines" with none; a prohibition with nothing to prohibit). Of the seed's 114 evaluation lines,
+51 can be met on a cut, 2 are measured but never judged (a sentence cut into at its start is not
+detected; no source gives a threshold for "shot lengths vary"), and 61 cannot be checked on any cut. Of
+the 1 held-back line, 1 can be met and 0 cannot be checked.
 
 <!-- technique-coverage:start -->
 <!-- Generated from lib/editingKnowledge/seed/coverage.ts. Do not edit by hand: UPDATE_COVERAGE_DOC=1 npx vitest run lib/editingKnowledge/seed/coverage.test.ts -->
 
-30 categories: 17 covered by 34 seed entries, 4 with sourced entries held back from the seed, 9 with no source yet. 19 entries are held back in all (`lib/editingKnowledge/seed/heldBack.ts`): No format to scope it by (a rule for every cut, a genre the schema has no format for, or a style chosen by industry): unscoped it would be listed in every cut's knowledge block, scoped to every format it would lend values to every format-named request. Waits for structured reading (workstream D) or the owner's decision.
+30 categories: 20 covered by 52 seed entries, 1 with sourced entries held back from the seed, 9 with no source yet. 18 seed entries are editor rules (`reach: "editor_rule"`, in *italics* below): rules the editor already applies to every cut or by its own genre and editing style, held apart by retrieval and never sent to the model, and recorded on a cut's decision record when the decision step makes it. 1 entry is held back in all (`lib/editingKnowledge/seed/heldBack.ts`): Applied in the editor once music of a known tempo is on the cut, not when the cut is made, and no classification of the cut (genre, editing style, speech) says whether it applies, so it cannot be recorded as an editor rule that applied.
 
 "No source yet" means no entry has been written from a source in the repository or a recorded decision of the owner's, so there is none and none is invented. It does not mean the editor does nothing there: the sources read so far are the house style, the editing styles, the pacing rules, the cut check and the speech edit; other code (the colour look, motion, music) has not been read for techniques.
 
@@ -220,16 +223,16 @@ the 37 held-back lines, 29 can be met and 8 cannot be checked.
 | fundamentals | covered (1 entry) | `captions-vs-onscreen-text` |  |
 | media_management | no source yet |  |  |
 | timeline | covered (1 entry) | `change-one-element` |  |
-| cutting | covered (2 entries) | `demo-steps-held`, `sentence-whole-picture-over-voice` | `calm-premium-long-shots`, `cut-on-action`, `energetic-quick-cuts`, `opener-on-the-action`, `short-form-average-cut` |
+| cutting | covered (7 entries, 5 of them editor rules) | *`calm-premium-long-shots`*, *`cut-on-action`*, `demo-steps-held`, *`energetic-quick-cuts`*, *`opener-on-the-action`*, `sentence-whole-picture-over-voice`, *`short-form-average-cut`* |  |
 | shot_selection | covered (2 entries) | `one-action-shown-whole`, `shot-needs-a-reason` |  |
 | composition | covered (1 entry) | `text-clear-of-captions` |  |
-| typography | covered (3 entries) | `clean-default-text`, `per-line-text-box`, `two-text-moments-at-most` | `short-text-lines`, `text-time-to-read` |
+| typography | covered (5 entries, 2 of them editor rules) | `clean-default-text`, `per-line-text-box`, *`short-text-lines`*, *`text-time-to-read`*, `two-text-moments-at-most` |  |
 | captions | covered (3 entries) | `caption-pages-mid-frame`, `caption-style-independent`, `selective-word-emphasis` |  |
-| audio_editing | sourced, held back (1 entry, not in the seed) |  | `speech-pauses-tightened` |
+| audio_editing | covered (1 entry, an editor rule) | *`speech-pauses-tightened`* |  |
 | music | no source yet |  |  |
 | beat_sync | sourced, held back (1 entry, not in the seed) |  | `cuts-on-the-beat` |
 | sound_design | no source yet |  |  |
-| transitions | covered (1 entry) | `hard-cuts-by-default` | `dissolve-only-without-speech` |
+| transitions | covered (2 entries, 1 of them an editor rule) | *`dissolve-only-without-speech`*, `hard-cuts-by-default` |  |
 | animation | no source yet |  |  |
 | cinematography | no source yet |  |  |
 | color_grading | no source yet |  |  |
@@ -237,16 +240,16 @@ the 37 held-back lines, 29 can be met and 8 cannot be checked.
 | spoken_hooks | covered (1 entry) | `strongest-line-first` |  |
 | text_hooks | covered (3 entries) | `no-automatic-opening-headline`, `pov-premise-line`, `question-hook` |  |
 | audio_hooks | covered (1 entry) | `sound-of-the-action` |  |
-| storytelling | covered (3 entries) | `process-bookends`, `product-reveal`, `two-act-story` | `end-on-the-payoff`, `ending-room-to-land` |
-| retention | covered (1 entry) | `burst-then-hold` | `fewer-segments-hold-longer`, `no-shot-drags`, `one-hero-hold` |
-| attention | sourced, held back (1 entry, not in the seed) |  | `hook-inside-three-seconds` |
+| storytelling | covered (5 entries, 2 of them editor rules) | *`end-on-the-payoff`*, *`ending-room-to-land`*, `process-bookends`, `product-reveal`, `two-act-story` |  |
+| retention | covered (4 entries, 3 of them editor rules) | `burst-then-hold`, *`fewer-segments-hold-longer`*, *`no-shot-drags`*, *`one-hero-hold`* |  |
+| attention | covered (1 entry, an editor rule) | *`hook-inside-three-seconds`* |  |
 | emotion | no source yet |  |  |
-| formats | covered (6 entries) | `food-reel-text-led`, `food-reel-two-second-beat`, `one-take-skit`, `product-a-or-b`, `screen-demo-zoom-fade`, `talking-head-one-take` | `sports-montage-build` |
+| formats | covered (7 entries, 1 of them an editor rule) | `food-reel-text-led`, `food-reel-two-second-beat`, `one-take-skit`, `product-a-or-b`, `screen-demo-zoom-fade`, *`sports-montage-build`*, `talking-head-one-take` |  |
 | social_editing | no source yet |  |  |
 | platform | no source yet |  |  |
-| conversion | covered (1 entry) | `ending-follows-brand` | `ask-in-post-caption` |
+| conversion | covered (2 entries, 1 of them an editor rule) | *`ask-in-post-caption`*, `ending-follows-brand` |  |
 | reference_analysis | covered (2 entries) | `niche-repeated-opening-lines`, `structured-font-matching` |  |
-| quality_control | sourced, held back (1 entry, not in the seed) |  | `clean-cut-no-glitches` |
+| quality_control | covered (1 entry, an editor rule) | *`clean-cut-no-glitches`* |  |
 <!-- technique-coverage:end -->
 
 ## Capability map
@@ -630,6 +633,7 @@ selected tech, ref-only tech, pattern, evidence.
 | D64 | retrieve.ts (stage 1, before the brand's preferences are listed), with `conflicts.ts` `withoutSeen` | filter | What a preference, or a request's project settings, says at a place that holds what was SEEN or HEARD in the brand's own videos (`style.ts` `FOUND_LEAVES`, Personal Editing DNA; the four for what was heard: `PERSONAL-DNA.md`, "Heard in a brand's videos: counted and shown"): the whole preference where it says nothing else and no part of it is carried (D65), that part of it otherwise. (A preference that says nothing else and has a part carried is in no D64 count: it is used, for the carried part only.) | all preference kinds, rejections too | did not exist | counts (a count and the reason; never named). Nothing of it reaches an item, a decision, a constraint or the block in a look's words, so a confirmed one costs a cut no room (three parts of the captions as seen are carried into the editor's own places: D65) |
 | D65 | retrieve.ts (stage 1, with D64), with `conflicts.ts` `carriedFrom` and `existingStyle.ts` `savedOnCaptions` | filter | The parts of a stated, confirmed preference's captions as seen (a "no", SOCIA's own note and one project's instruction are not counted here: nothing is ever carried from them) (`captions.seen`) that name one of the editor's own choices exactly; no other part of what was seen is counted here (`conflicts.ts` `SEEN_IN_EDITOR_TERMS`: the caption box, the slot, key words): carried into `captions.background`, `captions.placement` and `captions.highlight`, or not carried, for one of three reasons: something already speaks to that setting (the same preference; another preference of the brand, one project's only on that project's cuts; this project's settings; a newer answer about what was seen); the brand has a caption setting or any note on its approved style sheet saved for its videos (a note stops every part, whatever it is about, because nothing reads its words: it is not said to speak to the setting); or what the brand saved could not be read, or the detail a loader gave was another brand's | explicit, confirmed preferences only | did not exist | counts (two counts, carried and not carried, each with the reason; never named; zero counts are not recorded). A carried part is then a value of the preference at the editor's own place, weighed and applied like any confirmed preference for that setting. The count is taken before the format, platform, project and style-category filters, so a part of a preference for some kinds of video is counted as carried and then used only on a cut for them. For a preference that says nothing but what was seen, the package's record of evidence holds a fixed sentence in place of its own note, which lists the look's words |
 | D66 | retrieve.ts `prefApplies` (stage 1, before the format and platform scopes), with `kindScope.ts` | filter | A preference for one of the brand's own kinds of video (`formats` holding exactly one `kind:<key>` entry): left out unless the request names that exact key (`EditingContextRequest.kind`; passed only by `buildFromBrief`, from the brief's "Kind of video" chooser: `lib/editingDna/cutKinds.ts`). A malformed or mixed kind scope never applies | all preference kinds, rejections too | did not exist | item with its real rank, like D35, and nothing else: no `avoid` constraint for a rejection and no "kind unknown" constraint. The reason never names the kind or its key |
+| D67 | retrieve.ts (as soon as the techniques are read, before every other filter) | filter | Techniques marked `reach: "editor_rule"` (`types.ts` `TECHNIQUE_REACHES`): rules the editor already applies. Held apart in the package's `editorRules` (active ones only; a deprecated one is counted under D39), never named, selected, listed, budgeted or sent, and lending no value; counted in `stats.considered` as rows read | editor rules | did not exist | counts; the active ones listed in `editorRules` for the decision record (`lib/creativeDecision/editorRules.ts`) |
 
 Called by `existingStyle.ts` from outside `lib/editingKnowledge` and `lib/editPatterns` (bounds what
 retrieval reads; ids for tests too):
