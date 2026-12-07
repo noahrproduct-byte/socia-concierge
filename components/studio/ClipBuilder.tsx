@@ -22,7 +22,7 @@ import { captionMotion, type CaptionOverride } from "@/lib/studioClips/captionMo
 import AudioPanel from "./AudioPanel";
 import MusicBox from "./MusicBox";
 import CutMusicCard from "./CutMusicCard";
-import { musicExportBlock } from "@/lib/studioClips/musicExport";
+import { linksAfterLoad, musicAfterReload, musicExportBlock } from "@/lib/studioClips/musicExport";
 import VoiceoverCard from "./VoiceoverCard";
 import FinishPanel from "./FinishPanel";
 import TextLayersPanel from "./TextLayersPanel";
@@ -239,6 +239,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   // When the clips' links were signed (they last an hour: lib/studioClips/storage.ts); refreshed before they run out.
   const signedAt = useRef(Date.now());
+  /** The latest load of the cut's links (first load or refreshSources): what Export reads right after reloading. */
+  const lastLoad = useRef<BuildPlayerData | null>(null);
   const [loadTry, setLoadTry] = useState(0);
   /** The cut's music is being loaded again after it couldn't be checked (data.musicUnserved). */
   const [musicRetry, setMusicRetry] = useState(false);
@@ -255,6 +257,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res) { setLoadErr("Couldn't reach SOCIA. Check your connection and try again."); return; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setLoadErr(j?.error ?? "Couldn't load this build."); return; }
       signedAt.current = Date.now();
+      lastLoad.current = j;
       setData(j);
       // A cut saved before every new cut carried a theme (2026-11-13) opens with a theme applied and its silent shots
       // quiet; it is saved with the next change. That theme is the one stored cuts have always opened in
@@ -298,8 +301,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       return true;
     }
     signedAt.current = Date.now();
+    lastLoad.current = j;
     setData((d) => (d ? { ...d, sources: j.sources, music: j.music, voice: j.voice, musicUnserved: j.musicUnserved } : j));
-    if (j.music) setTrackUrls((u) => ({ ...u, ...j.music }));
+    // Music this load didn't serve has no link any more: an older signed link isn't kept as if it still played, so the
+    // card (with "Try again") and the export check read the same state. Served again later, it comes back here.
+    setTrackUrls((u) => linksAfterLoad(u, j));
     if (j.voice) setVoiceUrls((u) => ({ ...u, ...j.voice }));
     return true;
   }, [buildId, fixture]);
@@ -808,9 +814,19 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         setExp({ phase: "error", progress: 0, message: `This browser can't render video: ${why || "WebCodecs is unavailable."} Open SOCIA in Chrome or Edge on a computer to make the video; your edit is saved and opens there as it is.`, postId: null });
         return;
       }
-      // Music that wasn't served this load: refused before anything is saved or rendered (lib/studioClips/musicExport.ts).
-      const musicBlock = musicExportBlock(edl, data?.musicUnserved);
-      if (musicBlock) { setExp({ phase: "error", progress: 0, message: musicBlock, postId: null }); return; }
+      // Music the latest load didn't serve (the card shows why): the cut's links are loaded again first, as "Try again"
+      // does, and the export is refused, before anything is saved or rendered, only if that load still doesn't serve
+      // it (lib/studioClips/musicExport.ts). Served now, the export goes on with the fresh link and its beat.
+      let renderMusicUrl = musicUrl;
+      let renderBeat = beat;
+      if (musicExportBlock(edl, musicNotPlaying ? data?.musicUnserved : null)) {
+        if (!fixture) await refreshSources({ retryMusic: true });
+        const { block, url: freshUrl } = musicAfterReload(edl, fixture ? data : lastLoad.current);
+        if (block) { setExp({ phase: "error", progress: 0, message: block, postId: null }); return; }
+        renderMusicUrl = freshUrl;
+        const measured = freshUrl ? await beatOfTrack(freshUrl).catch(() => null) : null;
+        renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
+      }
       // What renders is the cut as saved: the server re-snaps cuts to words and pauses, so the file, the
       // saved edit and the preview after a reload are one and the same.
       let toRender: Edl = edl;
@@ -832,7 +848,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const renderTl = timeline(toRender);
       // The export waits for the cleaned sound, so the video sounds like the preview.
       const cleaned = cleanOn ? { ...cleanAudio, ...(await cleanFor()) } : {};
-      const props = exportProps({ edl: toRender, sources, musicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat });
+      const props = exportProps({ edl: toRender, sources, musicUrl: renderMusicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat: renderBeat });
       const render = async (message: string | null) => {
         setExp({ phase: "rendering", progress: 0, message, postId: null });
         const { getBlob } = await renderMediaOnWeb({
@@ -848,7 +864,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         return getBlob();
       };
       // SOCIA watches the file it made (lib/studioClips/renderCheck.ts); a render fault gets one more try.
-      const expect = { sound: Boolean(musicUrl) || anySpeech || voiceOn, music: Boolean(musicUrl) };
+      const expect = { sound: Boolean(renderMusicUrl) || anySpeech || voiceOn, music: Boolean(renderMusicUrl) };
       const inspect = async (b: Blob, message: string | null) => {
         setExp({ phase: "inspecting", progress: 1, message, postId: null });
         return inspectRender(b, toRender, expect, ctrl.signal);

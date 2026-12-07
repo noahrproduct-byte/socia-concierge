@@ -22,7 +22,7 @@ export default function CutMusicCard({ name, unserved, retrying = false, onRetry
   return (
     <div className="ov-card cba-current">
       <b><Music size={14} /> Music in this video</b>
-      {name == null ? <p>No sound in this video yet. Drop one below, or pick one from your playlist.</p>
+      {name == null ? <p>{canEdit ? "No sound in this video yet. Drop one below, or pick one from your playlist." : "No sound in this video yet."}</p>
         : unserved === "cannot_verify" ? (
           <div role="status">
             <p>{"This video's music couldn't be loaded just now. Nothing was removed."}</p>
@@ -30,7 +30,7 @@ export default function CutMusicCard({ name, unserved, retrying = false, onRetry
           </div>
         ) : unserved === "not_available" ? (
           <p role="status">{canEdit ? "This video's music isn't available to this account any more. Your video is unchanged. Pick another sound to replace it." : "This video's music isn't available to this account any more. Your video is unchanged."}</p>
-        ) : <p>“{name}” is in this video. Change the levels below, pick another sound from your playlist, or take it out.</p>}
+        ) : <p>“{name}” is in this video.{canEdit ? " Change the levels below, pick another sound from your playlist, or take it out." : ""}</p>}
       {note}
     </div>
   );

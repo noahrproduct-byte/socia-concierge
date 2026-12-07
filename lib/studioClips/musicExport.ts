@@ -20,3 +20,25 @@ export function musicExportBlock(edl: { soundtrack?: { trackId: string } | null 
 export function storedMusicBlock(owned: "yes" | "no" | "unknown" | null): string | null {
   return owned == null || owned === "yes" ? null : MUSIC_EXPORT_BLOCK[owned === "unknown" ? "cannot_verify" : "not_available"];
 }
+
+type Load = { music?: Record<string, string>; musicUnserved?: MusicUnserved | null } | null | undefined;
+
+/**
+ * The editor's soundtrack links after a load of the cut's links: the load's new links are added, and music the load
+ * didn't serve loses any older link, so nothing shows as playing (or exports) on a link the server just withheld. Pure.
+ */
+export function linksAfterLoad(urls: Record<string, string>, load: Load): Record<string, string> {
+  const next = { ...urls, ...(load?.music ?? {}) };
+  if (load?.musicUnserved?.trackId) delete next[load.musicUnserved.trackId];
+  return next;
+}
+
+/** Export after the cut's links were loaded again: refused with the reason if that load still didn't serve the music, else the fresh link. Pure. */
+export function musicAfterReload(edl: { soundtrack?: { trackId: string } | null } | null | undefined, fresh: Load): { block: string | null; url: string | null } {
+  const st = edl?.soundtrack;
+  if (!st) return { block: null, url: null };
+  const block = musicExportBlock(edl, fresh?.musicUnserved);
+  const url = fresh?.music?.[st.trackId] ?? null;
+  if (block) return { block, url: null };
+  return url ? { block: null, url } : { block: MUSIC_EXPORT_BLOCK.cannot_verify, url: null };
+}
